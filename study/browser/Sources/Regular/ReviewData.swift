@@ -43,36 +43,33 @@ func sampleReviewRun() throws -> Data {
     let content=[["piece":"text","text":words]]+pictures
     return try JSONSerialization.data(withJSONObject:["ownerReadThroughSequence":0,"messages":[["sequence":1,"content":content] as [String:Any]]] as [String:Any])
 }
-private func sampleReviewMessage() -> ReviewItem {
-    var item = ReviewItem(reviewItemType:"message",ticketId:"demo",title:"Lake poster",waitingSince:1,
-                          conversationId:"demo",ownerKind:"chief")
-    item.cardIdentity = "lake"
-    item.latestOwnerMessageSequence = 1
-    return item
-}
 struct UnsentAttempt { enum Status {case failed}; var state:Status }
-extension AppStore {
-    struct LoadError { let note:String }
-    var reviewQueueResource:ResourceHandle<ReviewQueueResponse> { .init(value:.init(available:true,installationId:nil,scope:nil,counts:nil,entries:[])) }
-    var errors:[String:LoadError] { [:] }
-    var view:ViewSnapshot? {nil}
-    var viewFreshAt:Date { Date() }
-    var runningWorkerCount:Int? { 0 }
-    var presentation:NavigationPresentation? { nil }
-    var contentCovered:Bool { false }
-    var review:ReviewResponse? { .init(items:[sampleReviewMessage()],current:true,entryTotal:1) }
-    func currentConversationID(_ owner:ConversationOwner)->String? { "demo" }
-    func refresh() async {}
-    func pull() async {}
-}
-enum PageReply { case chat(ConversationModel);case review(ReviewItem,Bool,ReviewMessageDecision,ReviewMessageActions,ReviewMessageActions.Resolution) }
-enum ArtifactDock { case ticketProposal(ticketID:String,source:TicketProposal),reviewProposal(itemID:String);case conversation(ConversationOwner), reviewMessage(itemID:String) }
 extension Haptics {
     static func prepare(_ value:Self) {}
     static func playError(shown:String?,now:String?) {}
 }
 extension APIClient {
-    var cardFiles:[String] { [] }
-    func conversationFileURL(_ id:String, storedFileID:String) throws ->URL { baseURL }
-    func downloadConversationFile(_ id:String,storedFileID:String,fileName:String,media:Bool,arriving:()->Void) async throws ->URL { throw APIError(status:404) }
+}
+
+@MainActor extension ResourceOwner {
+    func handle(_ key:ResourceRegistration<ReviewQueueResponse>)->ResourceHandle<ReviewQueueResponse> {
+        let wire=#"{"available":true,"counts":{"new_entries":1,"skipped_entries":0,"new_cards":1,"skipped_cards":0},"entries":[{"kind":"message","owner_kind":"chief","owner_id":"chief","recap":"","cards":[{"kind":"message","waiting_since":1,"conversation_id":"demo","skipped":false,"identity":"lake","skip_mark":{"messages":{"demo":1}},"sequence":1}]}]}"#
+        return .init(value:try? ReviewQueueResponse.decode(Data(wire.utf8)),resourceKey:key.key)
+    }
+    func handle(_ key:ResourceRegistration<DriverCatalog>)->ResourceHandle<DriverCatalog> {
+        let list=DriverCatalog(drivers:["Birch","Cedar"].map {
+            DriverPresentation(workerOnly:false,driverKind:$0,label:$0,accentColor:"#4761a0")
+        },defaultBackendInstanceId:"Birch")
+        return .init(value:list,resourceKey:key.key)
+    }
+    func handle(_ key:ResourceRegistration<RegularStaffUpdateStatus>)->ResourceHandle<RegularStaffUpdateStatus> {
+        .init(value:.init(state:"up_to_date",allowedActions:[],available:nil,attempt:nil,appSha:"",deadlineAt:nil,writesAdmitted:true,writePauseReason:nil,interruption:nil,machines:[],card:nil),resourceKey:key.key)
+    }
+    func handle(_ key:ResourceRegistration<ChiefDetail>)->ResourceHandle<ChiefDetail> {
+        let data=StaffData.shared
+        return .init(value:.init(employeeId:"chief",label:"The Boss",recap:"",skill:data.skills[0],launchDefaults:data.models[.boss] ?? .sample("Birch")),resourceKey:key.key)
+    }
+    func handle(_ key:ResourceRegistration<TicketBackendCatalog>)->ResourceHandle<TicketBackendCatalog> {
+        .init(value:.init(),resourceKey:key.key)
+    }
 }

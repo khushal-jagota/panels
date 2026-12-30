@@ -6,10 +6,6 @@ import Foundation
 extension EnvironmentValues {
 }
 extension APIClient {
-    func messagePage(_ link: MessagePageLink) async throws -> FiledHTML {
-        guard link.file.conversation == "demo", link.file.file == "page_1_0" else { throw APIError(status:404) }
-        return FiledHTML()
-    }
 }
 @Observable final class SealedFrame {
     enum Kind { case form, press }

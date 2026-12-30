@@ -2,19 +2,12 @@ import UIKit
 import Charts
 import SwiftUI
 import Foundation
-extension View { func holdsPagePlace()->Self {self} }
 extension EnvironmentValues {
-    @Entry var focusDocuments: [String:RegularStaffMarkdownMemo.Styled] = [:]
 }
-struct PreparedSelectableText {let size:CGSize}
-func FocusTextSlice(layout:PreparedSelectableText)->some View { Unsupported("Measured focus text") }
-func LiveHTMLPart(address:String,label:String?,title:String,inText:Bool,home:URL,files:[String])->some View { Unsupported("Live HTML") }
+func LiveHTMLPart(address:String,label:String?,title:String,inText:Bool,home:URL,files:CardFiles)->some View { Unsupported("Live HTML") }
 extension TextLink {static func styled(_ text:AttributedString)->AttributedString{text}}
 extension UIFont {static func monospacedSystemFont(ofSize size:CGFloat,weight:Weight)->UIFont {.monospacedDigitSystemFont(ofSize:size,weight:weight)}}
 extension String {func character(at index:Int)->UInt16 {utf16[utf16.index(utf16.startIndex,offsetBy:index)]}}
-extension RegularStaffSelectableText {
-    static func nativeText(_ value:AttributedString,font:UIFont,color:UIColor)->NSAttributedString { .init(string:String(value.characters),font:font) }
-}
 extension URLComponents {
     var percentEncodedPath:String {get { path } set { path=newValue }}
     var query:String? {get {url?.query} set {queryItems=newValue.flatMap{URLComponents(string:"https://demo.example.org/?"+$0)?.queryItems}}}
@@ -30,13 +23,14 @@ extension AttributedSubstring {
 extension String {
     struct Pattern:OptionSet {
         let rawValue:Int
-        static let regularExpression=Pattern(rawValue:1),caseInsensitive=Pattern(rawValue:2)
+        static let regularExpression=Pattern(rawValue:1),caseInsensitive=Pattern(rawValue:2),anchored=Pattern(rawValue:4)
     }
     func range(of pattern:String,options:Pattern)->Range<String.Index>? {
         guard let regex=try? Regex((options.contains(.caseInsensitive) ? "(?i)" : "") + pattern) else{return nil}
         return firstMatch(of:regex)?.range
     }
     func replacingOccurrences(of pattern:String,with value:String,options:Pattern)->String {
+        if options.contains(.anchored) { return hasPrefix(pattern) ? value + String(dropFirst(pattern.count)) : self }
         guard let regex=try? Regex(pattern) else{return self}
         return replacing(regex,with:value)
     }
@@ -46,14 +40,6 @@ extension NumberFormatter {
     var usesSignificantDigits:Bool {get {false} set{}}
     var maximumSignificantDigits:Int {get {12} set{}}
     var usesGroupingSeparator:Bool {get {false} set{}}
-}
-enum PagePresentation {
-    static func date(_ day:String?)->String {day ?? ""}
-    static func calendarDate(_ value:String)->Date? {
-        let parts=value.split(separator:"-").compactMap{Int($0)}
-        guard parts.count==3 else {return nil}
-        return Calendar.current.date(from:DateComponents(year:parts[0],month:parts[1],day:parts[2]))
-    }
 }
 extension AreaMark {
     enum Stacking {case unstacked}
@@ -84,4 +70,28 @@ extension BarMark {
     func cornerRadius(_ value:CGFloat)->Self {cornerRadius(Double(value),style:.circular)}
     func accessibilityLabel(_ label:String)->Self {self}
     func accessibilityValue(_ value:String)->Self {self}
+}
+extension String.Pattern {
+    static let numeric=Self(rawValue:8),diacriticInsensitive=Self(rawValue:16)
+}
+extension String {
+    func compare(_ other:String,options:Pattern,locale:Locale)->ComparisonResult {
+        func tokens(_ text:String)->[String] {
+            var value=options.contains(.caseInsensitive) ? text.lowercased():text
+            if options.contains(.diacriticInsensitive) {
+                value=String(value.unicodeScalars.filter{$0.properties.canonicalCombiningClass.rawValue==0})
+            }
+            guard options.contains(.numeric) else{return [value]}
+            return value.matches(of:/[0-9]+|[^0-9]+/).map{String($0.output)}
+        }
+        let lhs=tokens(self),rhs=tokens(other)
+        for (x,y) in zip(lhs,rhs) where x != y {
+            if let a=Int(x),let b=Int(y) {
+                if a==b {continue}
+                return a<b ? .orderedAscending:.orderedDescending
+            }
+            return x<y ? .orderedAscending:.orderedDescending
+        }
+        return lhs.count==rhs.count ? .orderedSame:lhs.count<rhs.count ? .orderedAscending:.orderedDescending
+    }
 }

@@ -4,22 +4,6 @@ import UIKit
 import UniformTypeIdentifiers
 
 enum ConversationTypography { static let body = Font.subheadline }
-@Observable final class VoiceRecorder {
-    enum Phase { case saved, recording, failed, idle }
-    var error: String?
-    let phase = Phase.idle
-    let starting = false, showingRing = false, formattedDuration = "", level = 0.0, startedAt = Date()
-    var boundAPI: APIClient? { nil }
-    func shown(by id: UUID) {}
-    func hidden(by id: UUID) {}
-    func preserve() {}
-    func finishRecordingForStop() {}
-    func cancel() { error=nil }
-    func restore(api: APIClient, draftID: String, savedWork: [PendingWork]) {}
-    func transcribe(api: APIClient) async -> Bool { false }
-    func start(api: APIClient, draftID: String) async { error = "⚠ Voice recording is unavailable in preview" }
-}
-func AnswersTile(current: @escaping () -> KeptAnswers.Summary?) -> some View { Unsupported("Saved answers") }
 struct AttachmentPicking {}
 struct AttachmentPickers: ViewModifier {
     @Binding var picking: AttachmentPicking
@@ -45,7 +29,6 @@ struct ScreenTextEntryContext {
 }
 extension EnvironmentValues {
     @Entry var screenTextEntry: ScreenTextEntryContext? = nil
-    @Entry var barAtSide: Bool = false
 }
 struct ConversationKeyboard {
     static let shared = Self()
@@ -54,20 +37,7 @@ struct ConversationKeyboard {
     func keepsKeyboard(for owner: ConversationOwner) -> Bool { false }
     func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {}
 }
-extension ConversationModel {
-    struct Status { var turnRunning = false }
-    var replyAnswers: ReplyAnswers { .init() }
-    var preparingOutgoingID: String? { nil }
-    var pendingRequests: [ConversationStatus.RequestIdentity] { [] }
-    var askDecision: ReviewAskDecision? { nil }
-    var lastKnownStatus: Status? { .init() }
-    var error: String? { nil }
-    func refresh(using api: APIClient,transcript: Bool) async {}
-}
 extension APIClient {
-}
-extension AppStore {
-    var connectionSession: Int { 0 }
 }
 extension NSItemProvider {
     var registeredContentTypes: [UTType] { [.image] }
@@ -75,15 +45,9 @@ extension NSItemProvider {
         Task { do { result(try await loadData(),nil) } catch { result(nil,error) } }
     }
 }
-extension DynamicTypeSize { func uiFont(_ style: UIFont.TextStyle) -> UIFont { style == .title ? .systemFont(ofSize:28) : .preferredFont(forTextStyle: style) } }
 extension UIImage { func byPreparingThumbnail(ofSize: CGSize) async -> UIImage? { nil } }
 extension View {
     func screenTextInput(_ id: UUID) -> some View { accessibilityIdentifier("conversation-input") }
     func conversationMetadata() -> some View { font(.footnote) }
     func pasteDestination<T>(for type:T.Type, action: ([T])->Void, validator: ([T])->[T]) -> Self { self }
-}
-
-struct CardErrors: PreferenceKey {
-    static var defaultValue: [String] { [] }
-    static func reduce(value: inout [String],nextValue: ()->[String]) { value += nextValue() }
 }

@@ -98,3 +98,24 @@ extension FileManager {
         if !attributes.isEmpty {throw CocoaError(.fileWriteUnknown)}
     }
 }
+extension FileManager {
+    func contentsEqual(atPath a:String,andPath b:String)->Bool {
+        guard let lhs=try? Data(contentsOf:URL(fileURLWithPath:a)),let rhs=try? Data(contentsOf:URL(fileURLWithPath:b)) else{return false}
+        return lhs==rhs
+    }
+    func replaceItemAt(_ target:URL,withItemAt source:URL)throws->URL {
+        let bytes=try Data(contentsOf:source)
+        try bytes.write(to:target,options:.atomic)
+        try removeItem(at:source)
+        return target
+    }
+}
+extension String {
+    init(contentsOf url:URL,encoding:String.Encoding)throws {
+        guard let text=String(data:try Data(contentsOf:url),encoding:encoding) else{throw CocoaError(.fileReadUnknown)}
+        self=text
+    }
+}
+extension AsyncThrowingStream.Continuation where Failure == Error {
+    func cancel(){finish(throwing:CancellationError())}
+}

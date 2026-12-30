@@ -2,20 +2,27 @@
 import SwiftUI
 import Foundation
 
-struct ConversationMediaFile { let url:URL }
 extension APIClient {
-    func pictureFile(_ picture:StripPicture,arriving:DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
-        let image=picture.key.hasSuffix("/dusk") ? "dusk" : "lake"
-        guard picture.key.hasSuffix("/"+image) else { throw APIError(status:404) }
-        await arriving()
-        return .init(url:URL(string:"https://demo.example.org/"+image+".svg")!)
-    }
 }
 extension UIImage {
-    init?(contentsOfFile path:String) { guard path=="/lake.svg" || path=="/dusk.svg" else{return nil}; self.init(local:String(path.dropFirst())) }
+    init?(contentsOfFile path:String) { guard let data=try? Data(contentsOf:URL(fileURLWithPath:path)),let name=LocalPicture.name(data) else{return nil}; self.init(local:name) }
     var size:CGSize { CGSize(width:820,height:616) }
 }
 @MainActor class UIViewController {
+    var presentedViewController:UIViewController?
+    weak var presentingViewController:UIViewController?
+    var isBeingPresented=false
+    func present(_ next:UIViewController,animated:Bool){
+        presentedViewController=next;next.presentingViewController=self
+        WindowPresenter.shared.present(next)
+    }
+    func dismiss(animated:Bool){
+        presentingViewController?.presentedViewController=nil
+        presentingViewController=nil
+        WindowPresenter.shared.hide(self)
+        viewDidDisappear(animated)
+    }
+    func viewDidDisappear(_ animated:Bool){}
     var view=UIView()
     let traitCollection=UITraitCollection()
     let navigationItem=UINavigationItem()
@@ -86,10 +93,9 @@ enum UIAccessibility {static let isReduceMotionEnabled=false}
 protocol UIScrollViewDelegate:AnyObject {}
 @MainActor class UIImageView:UIView {
     enum Mode {case scaleAspectFit}
-    enum Traits {case image}
-    var isAccessibilityElement=false, accessibilityTraits=Traits.image,contentMode=Mode.scaleAspectFit
+    var contentMode=Mode.scaleAspectFit
     var image:UIImage?
-    init(image:UIImage){self.image=image;super.init()}
+    init(image:UIImage){self.image=image;super.init(frame:.zero);accessibilityTraits = .image}
 }
 @MainActor class UITapGestureRecognizer {
     var numberOfTapsRequired=1,point=CGPoint.zero
@@ -100,8 +106,9 @@ protocol UIScrollViewDelegate:AnyObject {}
 }
 extension Color {init(white:Double,alpha:Double) {self=Color(white:white).opacity(alpha)}}
 @MainActor class UIScrollView:UIView {
+    var onOffset:(()->Void)?
     var contentSize=CGSize.zero
-    var contentOffset=CGPoint.zero {didSet {bounds.origin=contentOffset}}
+    var contentOffset=CGPoint.zero {didSet {bounds.origin=contentOffset;onOffset?()}}
     var contentInset=UIEdgeInsets(top:0,left:0,bottom:0,right:0)
     var adjustedContentInset:UIEdgeInsets {contentInset}
     var isTracking=false

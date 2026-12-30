@@ -7,42 +7,11 @@ extension URL {
     var absoluteURL: URL { self }
     var pathComponents: [String] { ["/"]+path.split(separator:"/").map(String.init) }
 }
-struct SmallPicture {
-    var image=UIImage(local:"lake.svg"), size=CGSize(width:820,height:616)
-    static func read(_ url:URL,scale:CGFloat,comparisonWidth:CGFloat)->Self? {
-        guard let image=UIImage(contentsOfFile:url.path) else {return nil}
-        return .init(image:image)
-    }
-    static func read<T>(_ source:T,scale:CGFloat) -> Self? { nil }
-}
-struct SmallPictures {
-    subscript(_ key:String)->SmallPicture? { key.hasSuffix("/lake") ? .init() : nil }
-    func keep(_ image:SmallPicture,_ key:String) {}
-    func forget(_ key:String) {}
-    func read(_ key:String,load:() async throws -> SmallPicture) async throws -> SmallPicture { try await load() }
-}
-extension AppStore { var smallPictures: SmallPictures { .init() } }
 extension APIClient {
-    func pictureURL(_ picture: StripPicture) throws -> URL { URL(string:baseURL.absoluteString+picture.key)! }
-    func smallPicture(_ picture:StripPicture,scale:CGFloat,isCover:Bool) async throws -> SmallPicture { throw APIError(status:404) }
-}
-struct FileWait {
-    enum Place { case notServed,ring,noAnswer,failed,lost }
-    let place:Place? = nil, load=0, read=0
-    func start() {}
-    func answer(load: Int) {}
-    @discardableResult func fail(_ error: Error) -> Bool {false}
-    func readAgain() {}
 }
 extension EnvironmentValues {
 }
-struct FocusSlice<Content:View>:View {
-    let margin: Double
-    @ViewBuilder let content: Content
-    var body: some View { content }
-}
 extension View {
-    func fileWait(_ wait: Binding<FileWait>,place: FileWait.Place?,name:String,quietInLoss:Bool=false,covers:Bool=false,retry:@escaping ()->Void) -> Self { self }
 }
 
 enum TextLink { static let ink=Color(hex:0xaa3463), underline=Color(hex:0xaa3463).opacity(0.45); static func styled(_ text:String) -> String { text } }

@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-extension AppStore {func refreshAgentAccounts()async {}}
 extension APIClient {
     func get(_ path:String)async throws->AgentAccounts {.init(accounts:[])}
     func get(_ path:String)async throws->AccountUse {throw APIError(status:501)}

@@ -13,13 +13,17 @@ struct NSRange: Equatable {
     var location: Int = 0
     var length: Int = 0
 }
-struct UIWindowScene {
-    struct Window { var safeAreaInsets = EdgeInsets() }
-    let keyWindow: Window?
+@MainActor final class UIWindowScene {
+    enum Phase {case foregroundActive}
+    var activationState=Phase.foregroundActive
+    var windows:[UIWindow]=[]
+    var keyWindow:UIWindow?{windows.last(where:{$0.isKeyWindow})}
 }
-struct UIApplication {
-    static let shared = Self()
-    var connectedScenes: [Any] { [] }
+final class UIApplication {
+    var isIdleTimerDisabled=false
+    func canOpenURL(_ url:URL)->Bool{false}
+    static let shared = UIApplication()
+    @MainActor var connectedScenes: [Any] { [UIWindow.scene] }
 }
 final class UIPasteboard {
     static let general = UIPasteboard()
@@ -33,6 +37,22 @@ final class UIPasteboard {
     func textViewDidChange(_ view: UITextView)
 }
 @MainActor class UIView {
+    var isHidden=false,alpha:CGFloat=1,isAccessibilityElement=false,accessibilityTraits=Traits.none
+    enum Traits {case image,none}
+    var associations:[UInt:Any]=[:],gestures:[UIGestureRecognizer]=[]
+    var autoresizingMask:Set<Spring>=[]
+    enum Spring {case flexibleHeight,flexibleWidth}
+    var canBecomeFirstResponder:Bool {false}
+    func canPerformAction(_ action:Selector,withSender sender:Any?)->Bool {false}
+    func copy(_ sender:Any?){}
+    func addGestureRecognizer(_ gesture:UIGestureRecognizer){gestures.append(gesture);gesture.view=self}
+    func addInteraction(_ menu:UIEditMenuInteraction){menu.host=self}
+    func addSubview(_ child:UIView){
+        child.removeFromSuperview()
+        subviews.append(child);child.superview=self
+    }
+    func bringSubviewToFront(_ child:UIView){addSubview(child)}
+    func point(inside p:CGPoint,with event:UIEvent?)->Bool{bounds.contains(p)}
     var tag=0, isUserInteractionEnabled=true
     var tintColor=UIColor(.black) {didSet {tintColorDidChange()}}
     var bounds:CGRect
@@ -43,9 +63,10 @@ final class UIPasteboard {
     var fittingHeight:CGFloat=0
     let traitCollection=UITraitCollection()
     let layer=CAShapeLayer()
-    var window:UIView? {self}
+    var window:UIWindow? {self as? UIWindow ?? UIWindow.main}
+    var accessibilityViewIsModal=false
     init(frame:CGRect){bounds=frame}
-    init(){bounds = .zero}
+    convenience init(){self.init(frame:.zero)}
     func layoutSubviews(){}
     func didMoveToWindow(){}
     func tintColorDidChange(){}
@@ -55,7 +76,7 @@ final class UIPasteboard {
     var backgroundColor = Color.clear
     var isFirstResponder = false
     @discardableResult func becomeFirstResponder() -> Bool { isFirstResponder = true; return true }
-    func resignFirstResponder() { isFirstResponder = false }
+    @discardableResult func resignFirstResponder() -> Bool { isFirstResponder = false;return true }
     var component: String {layer.parts.isEmpty ? "no-layout":"ring"}
     var payload: String {
         guard let arc=layer.parts.last else{return ""}
@@ -64,6 +85,11 @@ final class UIPasteboard {
     func receive(_ data: String) {}
 }
 @MainActor class UITextView: UIView {
+    var isEditable=true,isSelectable=true
+    var accessibilityCustomActions:[UIAccessibilityCustomAction]?
+    var textAlignment=NSTextAlignment.natural
+    var attributedText:NSAttributedString {get{textStorage} set{textStorage.setAttributedString(newValue);text=newValue.string}}
+    var linkTextAttributes:[NSAttributedString.Key:Any]=[:]
     var isScrollEnabled=true
     enum Correction {case no}
     enum Priority {case defaultLow}
@@ -77,9 +103,8 @@ final class UIPasteboard {
     let textStorage=NSTextStorage()
     init(frame:CGRect = .zero,textContainer:Container?=nil){super.init(frame:frame)}
     func setContentCompressionResistancePriority(_ value:Priority,for axis:Axis){}
-    func addSubview(_ view:UIView){}
+
     func setNeedsLayout(){}
-    func copy(_ sender:Any?){}
     func cut(_ sender:Any?){}
     func insertText(_ value:String){
         textStorage.replace(selectedRange,with:value)
@@ -90,7 +115,7 @@ final class UIPasteboard {
     let beginningOfDocument=0
     func position(from:Int,offset:Int)->Int? {from+offset}
     func caretRect(for position:Int)->CGRect {.zero}
-    final class Container { var lineFragmentPadding: CGFloat = 0 }
+    typealias Container=NSTextContainer
     let textContainer = Container()
     var textContainerInset = EdgeInsets()
     var textColor: UIColor?
@@ -141,7 +166,15 @@ extension UIViewRepresentable {
     static func dismantleUIView(_ view: UIViewType, coordinator: Coordinator) {}
     var body: some View {
         if UIViewType.self is UICollectionView.Type {return AnyView(CollectionHost(value:self))}
-        else {return AnyView(NativeHost(value:self))}
+        else if UIViewType.self is UITextView.Type {
+            let context=Context(coordinator:makeCoordinator())
+            let view=makeUIView(context:context)
+            if let text=view as? UITextView,!text.isEditable {
+                updateUIView(view,context:context)
+                return AnyView(text.browserSelection)
+            }
+        }
+        return AnyView(NativeHost(value:self))
     }
 }
 // A redraw can give a focused field a new DOM host. Reuse its native pair
@@ -196,3 +229,4 @@ enum ByteCountFormatter {
     enum Style { case file }
     static func string(fromByteCount count: Int64,countStyle: Style) -> String { String(count)+" bytes" }
 }
+extension NSRange {var upperBound:Int{location+length}}

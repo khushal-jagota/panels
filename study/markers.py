@@ -2,8 +2,8 @@
 import re
 from pathlib import Path
 # Implementations and adapters, not substitutes for absent content.
-implemented={'BarIcon','SaveErrorLine','RegularStaffSelectableText','RegularStaffSectionTitle',
-             'ReviewStudy','ScreenTextEntryScope','FocusSlice','CollectionHost','Unsupported'}
+implemented={'RegularStaffSectionTitle',
+             'ReviewStudy','ScreenTextEntryScope','CollectionHost','Unsupported'}
 def validate(folder):
     audited=[]
     for f in sorted(folder.glob('*.swift')):

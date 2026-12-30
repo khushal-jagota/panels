@@ -4,7 +4,6 @@ import Foundation
 
 
 extension View {func navigationDemand(_ key:String,selected:ViewOwner)->Self{self}}
-extension PageFrame {var inReview:Bool{false}}
 @Observable final class WorkerSample {
     static let shared=WorkerSample()
     nonisolated static let workflow:TicketWorkerType = {
@@ -18,18 +17,21 @@ extension PageFrame {var inReview:Bool{false}}
     var results=["brief":"Draw a **lake poster** with a white boat and a red stripe."]
 }
 extension Resources {
-    func handle(_ entry: ResourceRegistration<TicketRead>) -> ResourceHandle<TicketRead> {
+    func handle(_ entry: ResourceRegistration<TicketRead>) -> ResourceHandle<TicketRead> { Self.sampleTicketRead }
+    private static let sampleTicketRead:ResourceHandle<TicketRead> = {
         let wire = #"{"locale":"vps","machineId":"studio","machineName":"Studio","id":"poster","title":"Lake poster","workerType":"design","employeeBackend":"Birch","employeeLaunchModel":"Birch","employeeConfigurationEditable":false,"stage":"sketch","ticketStatus":"assigned","isBacklogged":false,"blocked":false,"ceiling":"sketch","ceilingHolder":{"kind":"chief","id":"chief"},"manager":{"kind":"manager","id":"lake"},"managerId":"lake","managerTitle":"Lake studio","conversationId":"demo","recap":"Check the lake poster.","recordSha256":"sample","fieldValues":{"brief":"Draw a **lake poster** with a white boat and a red stripe."},"fieldApprovals":{"brief":{"method":"approved","principal":{"kind":"chief","id":"chief"},"displayLabel":"Approved"}}}"#
         return .init(value:try! APIClient.decoder().decode(TicketRead.self, from:Data(wire.utf8)))
-    }
-    func handle(_ entry: ResourceRegistration<TicketWorkerTypes>) -> ResourceHandle<TicketWorkerTypes> {
+    }()
+    func handle(_ entry: ResourceRegistration<TicketWorkerTypes>) -> ResourceHandle<TicketWorkerTypes> { Self.sampleTicketWorkerTypes }
+    private static let sampleTicketWorkerTypes:ResourceHandle<TicketWorkerTypes> = {
         .init(value:.init(workerTypes:[WorkerSample.workflow]))
-    }
+    }()
     // Read the same wire format with the app's complete models. Only the transport is offline.
-    func handle(_ entry: ResourceRegistration<TicketCode>) -> ResourceHandle<TicketCode> {
+    func handle(_ entry: ResourceRegistration<TicketCode>) -> ResourceHandle<TicketCode> { Self.sampleTicketCode }
+    private static let sampleTicketCode:ResourceHandle<TicketCode> = {
         let wire = #"{"repositories":[{"name":"Lake studio","folder":null,"state":"ready","unpushedFiles":1,"pullRequests":[]}]}"#
         return .init(value:try! APIClient.decoder().decode(TicketCode.self, from: Data(wire.utf8)))
-    }
+    }()
     @MainActor func handle(_ entry: ResourceRegistration<TicketFieldBody>) -> ResourceHandle<TicketFieldBody> {
         let field=entry.key.split(separator:"/").last.map(String.init) ?? ""
         return .init(value:WorkerSample.fieldBody(field))
@@ -37,19 +39,9 @@ extension Resources {
 }
 extension APIClient {
 }
-@Observable final class TicketDecisionState {let noteAttachments=ComposerDraft();let noteFocused=false,pending=false;var busyAction:String?}
-struct TicketDecisionHost:ViewModifier {
-    let presentation:TicketPresentation,decision:TicketDecisionState,refresh:()async->Void
-    func body(content:Content)->some View{content}
-}
 extension EnvironmentValues {
 }
-func ReviewMoveSheet(ticket:TicketDetail,save:(TicketDetail,Principal,String)async throws->Void,found:(TicketDetail,Principal?)async->Void)->some View {Unsupported("Review move")}
-func StageReviewerSheet(ticket:TicketDetail,stage:String,save:(TicketDetail,Principal?)async throws->Void,found:(TicketDetail,Principal?)async->Void)->some View {Unsupported("Reviewer change")}
-func TicketActionsSheet(ticketID:String,ticket:TicketDetail,manifest:TicketWorkerType?,client:APIClient,onDeleted:()->Void,refresh:()async->Void)->some View {Unsupported("Worker actions")}
 func CommandApprovalStep(ticket:TicketDetail)->some View {Group{if ticket.isCommandStage {Unsupported("Command approval")}}}
-func TicketDecisionDock(presentation:TicketPresentation,proposal:TicketProposal,decision:TicketDecisionState)->some View {Unsupported("Worker decision")}
-func TicketWorkerSetup(ticket:TicketDetail,refresh:()async->Void)->some View {Unsupported("Worker setup")}
 extension View {
     func selectionDisabled(_ disabled:Bool)->some View {self.disabled(disabled)}
     func textLink()->some View {foregroundStyle(RegularStaffTheme.accent)}

@@ -58,7 +58,7 @@ struct BackgroundConfiguration {static func clear()->Self{Self()}}
     let contentView=UIView()
     var contentConfiguration:UIHostingConfiguration?
     var backgroundConfiguration:BackgroundConfiguration?
-    required override init(){super.init();contentView.superview=self;subviews=[contentView]}
+    required init(){super.init(frame:.zero);contentView.superview=self;subviews=[contentView]}
     func prepareForReuse(){contentConfiguration=nil}
     func preferredLayoutAttributesFitting(_ attributes:UICollectionViewLayoutAttributes)->UICollectionViewLayoutAttributes{attributes}
 }
@@ -182,11 +182,6 @@ typealias CFTimeInterval=TimeInterval
 }
 class WKWebView:UIView {}
 class UITextField:UIView {}
-extension UITextView {var isEditable:Bool{true}}
-extension RegularStaffTiming {
-    var duration:Double {0.25}
-    func progress(at time:Double)->Double {min(1,time/duration)}
-}
 typealias UIEdgeInsets=EdgeInsets
 
 // Keep the app's coordinator and layout across SwiftUI updates. DOM events carry

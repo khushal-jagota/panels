@@ -30,11 +30,6 @@ final class UINavigationItem {
     var scrollEdgeAppearance,compactAppearance,compactScrollEdgeAppearance: UINavigationBarAppearance?
     var selections=[UILabel]()
 }
-@MainActor extension RegularStaffSelectableText {
-    static func removeTitleSelections(from bar:UINavigationBar){bar.selections=[]}
-    static func refreshTitleSelections(in bar:UINavigationBar){bar.selections.removeAll{$0.superview==nil}}
-    static func install(on label:UILabel,in bar:UINavigationBar){bar.selections.append(label)}
-}
 struct BrowserTitleStyle:DOMViewRepresentable {
     let appearance:UINavigationBarAppearance
     var style:String {

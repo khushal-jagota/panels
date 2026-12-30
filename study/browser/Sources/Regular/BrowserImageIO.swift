@@ -30,8 +30,13 @@ let kCGImageSourceCreateThumbnailFromImageAlways="always",kCGImageSourceCreateTh
 let kCGImageSourceCreateThumbnailWithTransform="transform", kCGImageSourceThumbnailMaxPixelSize="maxSize"
 let kCGImageSourceShouldCache="cache",kCGImageDestinationLossyCompressionQuality="quality"
 struct CGImageSource {
+    var local:String?
     let type:String,width:Int,height:Int
     init?(_ data:Data) {
+        if let name=LocalPicture.name(data){
+            type="public.svg-image";width=820;height=616;local=name
+            return
+        }
         let bytes=Array(data.prefix(1048576))
         guard bytes.count>=24 else{return nil}
         func pair(_ offset:Int)->Int{Int(bytes[offset])*256+Int(bytes[offset+1])}
@@ -61,15 +66,17 @@ func CGImageSourceGetType(_ source:CGImageSource)->String? {source.type}
 func CGImageSourceGetCount(_ source:CGImageSource)->Int {1}
 func CGImageSourceCopyPropertiesAtIndex(_ source:CGImageSource,_ index:Int,_ options:CFDictionary?)->Any? {
     guard index==0 else{return nil}
-    return ["width":source.width,"height":source.height]
+    return ["width":Double(source.width),"height":Double(source.height)]
 }
 // A request to decode, reorient, or transcode a photo must fail visibly.
 // Never return the input as a successful resized or re-encoded image.
 private let unavailableImage="⚠ Native photo decoding and JPEG export need an iPhone."
 func CGImageSourceCreateImageAtIndex(_ source:CGImageSource,_ index:Int,_ options:CFDictionary?)->CGImage? {
+    if let name=source.local,index==0{return CGImage(name:name)}
     print(unavailableImage);return nil
 }
 func CGImageSourceCreateThumbnailAtIndex(_ source:CGImageSource,_ index:Int,_ options:CFDictionary?)->CGImage? {
+    if let name=source.local,index==0{return CGImage(name:name)}
     print(unavailableImage);return nil
 }
 extension CGColorSpace {enum Model {case rgb};var model:Model {.rgb}}
@@ -100,5 +107,21 @@ extension CGRect {
         let y1=t.b*minX, y2=t.b*maxX, y3=t.d*minY, y4=t.d*maxY
         return CGRect(x:min(x1,x2)+min(x3,x4)+t.tx,y:min(y1,y2)+min(y3,y4)+t.ty,
                       width:abs(x2-x1)+abs(x4-x3),height:abs(y2-y1)+abs(y4-y3))
+    }
+}
+
+// Only exact copies of these two local drawings can name a browser asset.
+enum LocalPicture {
+    static let files=["lake","dusk"]
+    static func name(_ data:Data)->String? {
+        guard data.count<4096 else{return nil}
+        return files.map{$0+".svg"}.first{PreviewBundle.imageData($0)==data}
+    }
+    static func bytes(_ url:URL)->Data? {
+        for key in files {
+            let root="/api/conversation/conversations/demo/files/"+key
+            if url.path==root || url.path==root+"/chat-preview" {return PreviewBundle.imageData(key+".svg")}
+        }
+        return nil
     }
 }

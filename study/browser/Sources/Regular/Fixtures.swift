@@ -1,44 +1,9 @@
 import SwiftUI
 import Foundation
 
-@Observable
-final class AppStore {
-    @MainActor lazy var serverConnection = ServerConnection(server:URL(string:"https://demo.example.org")!)
-    var reviewSkipStores=[String:ReviewSkipStore]()
-    var restartingWorkers=Set<String>()
-    enum Status { case opening, reopening, current }
-    struct Update {
-        var appSha = ""
-        var settingsDetail: String?
-        var state = "up_to_date"
-        var settingsNeedsAttention = false
-    }
-    @MainActor lazy var memory=StaffMemory(resources:resources,client:{APIClient()})
-    var deletedManager:DeletedManager?
-    let viewState = Status.current
-    @MainActor lazy var connectionCatalog=ConnectionCatalog()
-    @MainActor lazy var updateActions=UpdateActionsState()
-    var updateStatus:RegularStaffUpdateStatus?=nil
-    var baseURL = URL(string: "https://demo.example.org")!
-    enum Change { case kept(Problem), changed }
-    struct Problem { func text(for url: URL) -> String { "Invalid server" } }
-    func changeHome(to home: URL) async -> Change {
-        baseURL = home
-        return .changed
-    }
-    @MainActor lazy var resources = Resources(api:APIClient())
-    nonisolated static var configuredBaseURL:URL? {URL(string:"https://demo.example.org")}
-    @MainActor private lazy var editors = WorkerTypeEditors()
-    @MainActor func workerTypeEditor(_ name: String) -> WorkerTypeEditor {
-        editors.editor(name) { .init(read: { SettingsResources.sampleWorkerType(name) }, save: { record,_ in SettingsResources.saved[name]=record;return record }) }
-    }
-    func backendLabel(_ backend: String) -> String { backend }
-    func modelCatalog(machineID: String?) -> ResourceHandle<TicketBackendCatalog> { .init(value: .init()) }
-}
 enum Haptics { case warning, success, error, tap, snap, selection, press
     static func play(_ value: Self) {}
 }
-enum HomeCheck { static func name(_ url: URL) -> String { url.absoluteString } }
 extension TicketBackendCatalog {
     init() {
         self.init(backends:["Birch","Cedar","Ember"].map {

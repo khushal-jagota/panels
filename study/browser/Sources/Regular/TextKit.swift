@@ -15,17 +15,19 @@ struct UIFontMetrics {
 struct FontDescriptor {
     struct Traits:OptionSet {
         let rawValue:Int
+        static let traitBold=Traits(rawValue:2)
         static let traitItalic=Traits(rawValue:1)
     }
     let weight:UIFont.Weight
-    let symbolicTraits=Traits()
-    func withSymbolicTraits(_ traits:Traits)->Self? {self}
+    var symbolicTraits=Traits()
+    func withSymbolicTraits(_ traits:Traits)->Self? {.init(weight:traits.contains(.traitBold) ? .bold:weight,symbolicTraits:traits)}
 }
 extension UIFont {
     var fontDescriptor:FontDescriptor { .init(weight:weight) }
     init(descriptor:FontDescriptor,size:CGFloat) {self = .systemFont(ofSize:size,weight:descriptor.weight)}
 }
 final class NSMutableParagraphStyle {
+    var alignment=NSTextAlignment.natural
     var lineSpacing=0.0,paragraphSpacing=0.0,headIndent=0.0,firstLineHeadIndent=0.0
 }
 enum NSUnderlineStyle:Int {case single=1}
@@ -36,7 +38,11 @@ extension EdgeInsets {
     var right:CGFloat {trailing}
     init(top:CGFloat,left:CGFloat,bottom:CGFloat,right:CGFloat){self.init(top:top,leading:left,bottom:bottom,trailing:right)}
 }
-struct UIAction {
+final class UIAction:UIMenuElement {
+    var accessibilityIdentifier:String?
+    init(title:String="",image:Icon?=nil,action:@escaping(UIAction)->Void){
+        self.title=title;self.image=image;self.action=action
+    }
     struct Icon {let systemName:String}
     var title:String="",image:Icon?=nil
     let action:(UIAction)->Void
@@ -54,9 +60,11 @@ final class UIBarButtonItem {
     func sizeToFit(){}
 }
 @MainActor final class UILabel:UIView {
-    enum Side {case right}
-    var text:String?,textColor:UIColor?,font:UIFont?,textAlignment:Side?
-    var numberOfLines=1,isAccessibilityElement=false,isHidden=false
+    var attributedText:NSAttributedString?
+    var lineBreakMode=NSLineBreakMode.byWordWrapping
+    func textRect(forBounds r:CGRect,limitedToNumberOfLines count:Int)->CGRect{r}
+    var text:String?,textColor:UIColor?,font:UIFont?,textAlignment=NSTextAlignment.natural
+    var numberOfLines=1
     func sizeThatFits(_ size:CGSize)->CGSize {.init(width:size.width,height:font?.lineHeight ?? 18)}
 }
 @MainActor struct InputDelegate {

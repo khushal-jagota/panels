@@ -4,7 +4,7 @@ import SwiftUIWebBrowser
 
 @main
 struct RegularPreview: BrowserApp {
-    @State private var store = AppStore()
+    @State private var store = AppStore(baseURL:URL(string:"https://demo.example.org")!)
     @State private var notifications = NotificationController()
     @State private var routes = Routes()
     @State private var shelf = ConversationModelShelf()
@@ -20,15 +20,16 @@ struct RegularPreview: BrowserApp {
                     NavigationLink("The Boss",value:AppRoute.chief)
                     NavigationLink("Lake studio",value:AppRoute.orchestrator("lake"))
                     NavigationLink("Self-improving staff",value:AppRoute.settingsPage(.memory))
-                    NavigationLink("Sealed page test", value: AppRoute.sealed)
+                    NavigationLink("Sealed page test") { SealedBrowserPage("<p>Lake poster proof</p>").frame(width: 300, height: 160) }
                 }.navigationTitle("Regular Staff")
+                    .sheet(isPresented:Binding(get:{!WindowPresenter.shared.stack.isEmpty},set:{if !$0 {WindowPresenter.shared.stack.last?.dismiss(animated:true)}})) { WindowOverlay() }
                     .navigationDestination(for: AppRoute.self) { route in
                         // A destination owns the lifecycle of its modifiers. A new
                         // route at the same depth must get a new state scope.
                         Group {
                         switch route {
                         case .conversation(let owner,let id,let linked): ConversationScreen(owner:owner,conversationID:id,linked:linked)
-                        case .file(let file, let owner): ArtifactViewerView(owner:file.owner,path:file.path,title:file.title,dock:.conversation(owner))
+                        case .artifact(let owner,let path,let title,let dock): ArtifactViewerView(owner:owner,path:path,title:title,dock:dock)
                         case .ticket(let id): TicketView(ticketID:id)
                         case .chief: ChiefView(editOwner:.init())
                         case .orchestrator(let id): OrchestratorView(managerID:id,editOwner:.init())
@@ -50,7 +51,6 @@ struct RegularPreview: BrowserApp {
                         case .usage: UsageView()
                         case .settingsPage(.notifications): NotificationSettingsView().environment(notifications)
                         case .review: ReviewStudy()
-                        case .sealed: SealedBrowserPage("<p>Lake poster proof</p>").frame(width: 300, height: 160)
                         case .settingsPage(.appearance): AppearanceSettingsView()
                         case .settingsPage(.schedules): SchedulesView()
                         case .settingsPage(.workerTypes): WorkerTypesView()
@@ -70,7 +70,7 @@ struct RegularPreview: BrowserApp {
                             }
                         }
                     }
-            }.environment(\.conversationModels, shelf).environment(RowActions()).environment(store).environment(\.openRoute, { route in routes.path.append(route) })
+            }.environment(\.conversationModels, shelf).environment(RowActions()).environment(store).environment(\.openRoute, OpenRouteAction { route in routes.path.append(route) })
             .task {
                 // A fixture answers locally. Let the app leave its immediate
                 // reconnect loop before a conversation requests its first tail.
@@ -92,17 +92,5 @@ struct Unsupported: View {
             .font(.footnote).foregroundStyle(Color.red).padding(6)
             .accessibilityIdentifier("preview-missing")
     }
-}
-enum StaffMember:Hashable {case boss, manager, workerSkill}
-enum SettingsPage: Hashable {
-    case appearance, notifications, staff, workerTypes, archived, schedules, machines, backends, connections, memory
-    case memoryChannels(account:String),connection(service:String),connectionAccount(service:String,account:String)
-    case staffMember(StaffMember), workerType(String), workerTypeStage(type: String, stage: String?), skill(String)
-}
-enum AppRoute: Hashable {
-    case file(ArtifactTarget,ConversationOwner), unsupportedFile
-    static func artifact(_ file:ArtifactTarget,dock:ArtifactDock)->Self { if case .conversation(let owner) = dock {return .file(file,owner)}; return .unsupportedFile }
-    case chief, orchestrator(String), ticket(String), conversation(owner: ConversationOwner, id: String?, linked: Bool=false)
-    case review, sealed, usage, vps, settings, updates, devices, settingsPage(SettingsPage)
 }
 @Observable final class Routes { var path: [AppRoute] = [] }

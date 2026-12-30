@@ -10,12 +10,36 @@ extension CharacterSet {
 }
 extension APIClient {
     // No transport. All reads and writes stay inside this WASM instance.
-    init(){self.init(baseURL:URL(string:"https://demo.example.org")!)}
+    init(){
+        self.init(baseURL:URL(string:"https://demo.example.org")!)
+        live=LiveSocket(api:self)
+    }
     static var removed=Set<String>()
     func offlineResponse(for request:URLRequest) async throws->(Data,URLResponse) {
         guard let url=request.url else{throw URLError(.badURL)}
         var payload=Data()
-        if url.path=="/api/meta" {
+        if url.lastPathComponent=="Lake poster.md" {
+            payload=Data("# Lake poster\n\nDraw a **white boat** on the lake.\n\n- Add a red stripe.\n- Keep the sky clear.".utf8)
+        } else if url.path.hasPrefix("/api/worker-types/") {
+            payload=try JSONEncoder().encode(SettingsResources.sampleWorkerType(url.lastPathComponent))
+        } else if url.path=="/api/worker-types",request.httpMethod=="POST",let data=request.httpBody {
+            guard case .object(var fields)=try JSONDecoder().decode(PageJSON.self,from:data) else{throw APIError(status:400)}
+            fields.removeValue(forKey:"edited_from")
+            let record=WorkerTypeRecord(raw:.object(fields))
+            SettingsResources.saved[record.raw["label"].text]=record
+            payload=try JSONEncoder().encode(record)
+        } else if url.path=="/api/agent-access/asks-first" {
+            payload=Data(#"{"asks_first":true,"version":"local"}"#.utf8)
+        } else if url.path=="/api/conversation/conversations/demo/files/page_1_0" {
+            let bytes=Data(SampleDocument.text.utf8)
+            payload=try JSONSerialization.data(withJSONObject:["base64":bytes.base64EncodedString(),"size":bytes.count,"closed":true] as [String:Any])
+        } else if let image=LocalPicture.bytes(url) {
+            return (image,HTTPURLResponse(url:url,statusCode:200,httpVersion:"HTTP/1.1",headerFields:["Content-Type":"image/svg+xml","X-Panels-Chat-Preview":"ready"])!)
+        } else if url.path.hasPrefix("/api/conversation/conversations/"),["demo","lake"].contains(url.lastPathComponent) {
+            payload=Data(#"{"machine_id":"studio","backend_key":"Birch","model":"Birch","supports_steer":true,"latest_sequence":18,"owner_read_through_sequence":18,"held_prompts":[],"pending_messages":[]}"#.utf8)
+        } else if url.path=="/api/managers/chief/conversation" {
+            payload=Data(#"{"conversation_id":"demo"}"#.utf8)
+        } else if url.path=="/api/meta" {
             payload=Data(#"{"ios_home_compatibility_level":2}"#.utf8)
         } else if url.path=="/api/conversation/conversations/demo/unread-messages" {
             payload=try sampleReviewRun()
@@ -111,11 +135,6 @@ final class ISO8601DateFormatter {
         return cal.date(from:DateComponents(year:words[0],month:words[1],day:words[2],hour:words[3],minute:words[4],second:words[5]))
     }
     func string(from date:Date)->String {date.description.replacingOccurrences(of:" +0000",with:"Z").replacingOccurrences(of:" ",with:"T")}
-}
-extension AppStore {
-    var updateConnected:Bool {true}
-    var updateFailure:String? {nil}
-    var updateResource:ResourceHandle<RegularStaffUpdateStatus> {ResourceHandle(value:updateStatus) { self.updateStatus = .init(state:"up_to_date",allowedActions:[],available:nil,attempt:nil,appSha:"",deadlineAt:nil,writesAdmitted:true,writePauseReason:nil,interruption:nil,machines:[],card:nil) }}
 }
 typealias Resources = ResourceOwner
 extension ResourceHandle {

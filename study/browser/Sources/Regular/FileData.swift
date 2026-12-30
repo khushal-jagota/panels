@@ -3,17 +3,6 @@ import SwiftUI
 import UIKit
 import WebKit
 
-struct ArtifactDocument {
-    let remoteURL=URL(string:"https://demo.example.org/files/chief/Lake%20poster.md")!
-    var localURL:URL {remoteURL}
-    let previewOnly=false
-    let text:String?="# Lake poster\n\nDraw a **white boat** on the lake.\n\n- Add a red stripe.\n- Keep the sky clear."
-}
-func loadArtifact(_ target: ArtifactTarget, client: APIClient,shown: ArtifactDocument?,arriving: ()->Void, display:(ArtifactDocument) async throws -> Void) async throws {
-    guard target.path=="Lake poster.md" else {throw APIError(status:404)}
-    arriving()
-    try await display(ArtifactDocument())
-}
 struct ArtifactBrowser {
     let canGoBack=false,canGoForward=false
     func goBack(){}
@@ -24,23 +13,10 @@ struct ArtifactPageSource {
     init?(client:APIClient,target:ArtifactTarget,isClosed:Bool){return nil}
     func remote(_ url:URL)->URL {url}
 }
-struct PageAccess {static let shared=Self();let asksFirst=true;func last(_ server:String)async->Self? {nil}}
-struct ArtifactCopies {
-    static let shared=Self()
-    func open(server:String,id:String)async->URL?{nil}
-    func remove(server:String,id:String)async{}
-}
 extension APIClient {
-    func refreshPageCopy(_ target:ArtifactTarget,files:[URL])async->Bool {false}
-    func savedArtifactDocument(_ target:ArtifactTarget)async->ArtifactDocument? {nil}
 }
 func ArtifactWebView(url:URL,baseURL:URL,browser:ArtifactBrowser,source:ArtifactPageSource?,desktopPreview:Bool,reloadSignal:Int,failed:(String)->Void,arriving:()->Void,textReady:()->Void,ready:()->Void,reload:()->Void,navigated:(URL)->Void,openExternal:(URL)->Void,edgeSwipe:()->Void,pageFailed:(Error)->Void,otherFailed:(Error)->Void,processEnded:()->Void,loaded:(URL,[URL])->Void,heard:(PageAnswers.Message,URL)->[PageAnswers.Field]?,asksToOpen:(URL)->Void)->some View {Unsupported("Remote HTML and offline copies")}
 func ArtifactURLShareSheet(url:URL)->some View {Unsupported("Sharing")}
-func TicketArtifactDecision(ticketID:String,source:TicketProposal)->some View {Unsupported("File decision")}
-struct ReviewArtifactDock:ViewModifier {
-    let itemID:String,isMessage:Bool
-    func body(content:Content)->some View{VStack{content;Unsupported("File decision")}}
-}
 typealias NSURL=URL
 enum QLPreviewController {static func canPreview(_ url:URL)->Bool {false}}
 struct PDFDocument {let url:URL}
@@ -61,4 +37,3 @@ extension URL {
     var password:String? {credentials?.split(separator:":").dropFirst().first.map(String.init)}
 }
 extension UIApplication {func open(_ url:URL){print("Unsupported in preview • external links")}}
-extension AppStore {func conversationID(of owner:ConversationOwner)async throws->String {"demo"}}

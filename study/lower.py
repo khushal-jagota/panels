@@ -161,6 +161,24 @@ if '--workspace' in args:
         result=result.replace('action: #selector(Coordinator.tapped)','action: coordinator.tapped').replace('selector: #selector(stepReturn)','selector: self.stepReturn').replace('@objc func ','func ')
         if 'UIViewRepresentable where' in result:
             result=re.sub(r'(struct [^\n]+: UIViewRepresentable where [^\n]+ \{)(?=[\s\S]*?func makeUIView\(context: Context\) -> (\w+))',r'\1\n    typealias UIViewType = \2',result)
+        # A view modifier with both a state property and a conditional around
+        # its content gives SwiftUIWeb a new subtree when geometry arrives.
+        # Keep the content mounted. Measure the same rectangle behind it.
+        if 'private struct HoldsPagePlace: ViewModifier' in result:
+            i=result.index("private struct HoldsPagePlace: ViewModifier")
+            j=result.index("\n}",i)
+            view=result[i:j].replace("HoldsPagePlace: ViewModifier {","HoldsPagePlace: View {\n    func _installState() { _id._install() }")
+            view=view.replace("func body(content: Content) -> some View","var body: some View")
+            view=view.replace("if let place {\n            content","if let place {\n            Color.clear").replace("} else { content }","}")
+            result=(result[:i]+view+result[j:]).replace("modifier(HoldsPagePlace())","background { HoldsPagePlace() }")
+        # The lowerer misses a nullable observed field with a didSet and no
+        # initializer. Keep both the observer and the native invalidation.
+        if 'class ConversationRowViewport {' in result:
+            result=result.replace("    var visible: CGRect? { didSet","    @Published(memberID: 795) var visible: CGRect? = nil { didSet")
+        # Give the browser task host a scalar key for composite Hashable
+        # requests. The task still gets the original request and layout.
+        if 'FocusReplyLayouts.Request(' in result:
+            result=result.replace(".task(id: request) {",".task(id: request.hashValue) {")
         # Restore weak reference semantics. A generated Published setter here
         # invalidates the enclosing view even when it only asks for a resource.
         result=re.sub(r'@Published\(memberID: \d+\) private var owner: ResourceOwner\? = nil', 'private weak var owner: ResourceOwner?',result)
@@ -173,6 +191,20 @@ if '--workspace' in args:
         result=result.replace('final class UICollectionView:UIScrollView','class UICollectionView:UIScrollView')
         result=result.replace('Task { [self] in if let self {','Task { [weak self] in if let self {')
         result=result.replace('@Environment(AppStore.self) private var store: AppStore?', '@Environment(AppStore.self) private var store')
+        result=result.replace('earlierAskRead = Task { [self] in','earlierAskRead = Task { [weak self] in')
+        # WASI has no ObjC selectors. Bind target actions directly.
+        result=result.replace("#selector(interaction.longPress(_:))","{ [weak interaction] in interaction?.longPress($0) }").replace("#selector(copy(_:))", 'Selector.copy')
+        result=re.sub(r'(?m)^([ ]*)@Entry var (\w+): ([\w.]+\?)$', r'\1private struct _BrowserKey_\2: EnvironmentKey { static var defaultValue: \3 { nil } }\n\1var \2: \3 { get { self[_BrowserKey_\2.self] } set { self[_BrowserKey_\2.self] = newValue } }',result)
+        result=result.replace('onOffset={ [self] in if let self','onOffset={ [weak self] in if let self')
+        result=result.replace('func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch:', '@MainActor func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch:')
+        result=result.replace('connection.replaceSocket = { [self] in','connection.replaceSocket = { [weak self] in').replace('guard let live = self.live else','guard let live = self?.live else')
+        result=result.replace('let task = Task { [self] in\n            let encoded =','let task = Task { [weak self] in\n            let encoded =')
+        result=result.replace('guard let path = self.path else', 'guard let path = Optional(self.path) else')
+        result=result.replace('@Entry var openRoute = OpenRouteAction { _ in }','@Entry var openRoute: OpenRouteAction = OpenRouteAction { _ in }').replace('@Entry var closeArtifacts = CloseArtifactsAction {}','@Entry var closeArtifacts: CloseArtifactsAction = CloseArtifactsAction {}')
+        for action in ['openRoute','closeArtifacts']:
+            result=re.sub(r'@Entry var '+action+r': (\w+) = (.*)',r'private struct _Key_'+action+r': EnvironmentKey { static var defaultValue: \1 { \2 } }\n    var '+action+r': \1 { get { self[_Key_'+action+r'.self] } set { self[_Key_'+action+r'.self]=newValue } }',result)
+        result=result.replace('#selector(clearImages)', '{ [weak self] in self?.clearImages() }')
+        result=result.replace('if let store { ServerConnectionBanner(', 'if let store = Optional(store) { ServerConnectionBanner(')
         # An optional image in a builder only renders when the image exists.
         for name in re.findall(r"static let (\w+) = UIImage\(systemName:[^\n]+\.map \{ Image\(",result):
             result=re.sub(r"(?m)^( +)Self\."+name+r"$",r"\1if let image = Self."+name+" { image }",result)
@@ -228,7 +260,7 @@ if '--workspace' in args:
         # DOMViewRepresentable is the framework's bridge for bitmap drawing.
         result=result.replace('Image(decorative: ', 'BrowserBitmap(decorative: ')
         result=result.replace('import CoreGraphics','import SwiftUI')
-        result=re.sub(r'^import (os|Network|CoreImage)$', '// Browser platform adapters',result,flags=re.M)
+        result=re.sub(r'^import (os|ObjectiveC|Network|CoreImage)$', '// Browser platform adapters',result,flags=re.M)
         if 'NSMutableString(string:' in result:
             for name in re.findall(r'(\w+) = NSMutableString\(string:',result):
                 result=result.replace(name+' as String',name+'.string')

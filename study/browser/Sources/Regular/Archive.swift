@@ -1,7 +1,6 @@
 import SwiftUI
 import Foundation
 
-extension StageHeaderFit {static let sheetFaceSize:CGFloat=24}
 enum ContainerPlacement {case navigation}
 extension View {func containerBackground(_ color:Color,for placement:ContainerPlacement)->some View {background(color)}}
 extension Date.FormatStyle {
@@ -13,15 +12,4 @@ extension Date.FormatStyle {
 }
 extension Resources {
     @MainActor func handle(_ key:ResourceRegistration<ArchivedManagers>)->ResourceHandle<ArchivedManagers> {.init(value:.init(managers:Archive.shared.rows))}
-}
-extension AppStore {
-    @MainActor func managerDeleted(_ id:String,ticketIDs:[String]) {
-        Archive.shared.rows.removeAll{$0.id==id}
-        deletedManager=DeletedManager(id:id,ticketIDs:ticketIDs)
-    }
-    @MainActor func restoreManager(_ id:String)async->String? {
-        let failure=await client.restoreManager(id)
-        if failure==nil {Archive.shared.rows.removeAll{$0.id==id}}
-        return failure
-    }
 }

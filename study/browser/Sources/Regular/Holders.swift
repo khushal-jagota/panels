@@ -5,11 +5,6 @@ import Foundation
 extension ChiefRosterEntry {
     init(){self.init(label:"The Boss",recap:"The poster is ready for review. Lake studio has the next draft.",conversationSignal:nil)}
 }
-extension AppStore.Chief {
-    var label:String {ChiefRosterEntry().label}
-    var recap:String {ChiefRosterEntry().recap}
-    var recapRequestedAt:Double? {nil}
-}
 enum DemoManagers {
     static func detail(_ id:String)->ManagerDetail {
         .init(id:id,title:"Lake studio",project:nil,projectId:nil,
@@ -18,15 +13,6 @@ enum DemoManagers {
               manager:.init(agentKey:"studio",conversationId:"lake",launchConfiguration:.sample("Birch")),
               tickets:[],artifacts:[],conversationHistory:[])
     }
-}
-extension AppStore {
-    var managers:[ManagerSummary]{[]}
-    struct Work {let parentKind:String,parentId:String,group:String}
-    var workingTickets:[Work]? {[]}
-    func withLiveMarks(_ rows:[TicketSummary])->[TicketSummary]{rows}
-    func chiefStamp()->String? {"chief"}
-    func managerStamp(_ id:String)->String? {id}
-    func executorHealth(_ id:String?)->ExecutorHealth? {nil}
 }
 enum DemoTickets {
     static func page(_ holder:PageHolder,filter:TicketFilter,offset:Int)->TicketsResponse {
@@ -41,32 +27,13 @@ extension ActiveTickets {
 }
 extension ReviewSavedWork {
 }
-struct PageSessionRoute {
-    func holder(_ holder:PageHolder,api:APIClient,resources:Resources)->PageSession {.init()}
-}
-final class PageSession {
-    var page:PageJSON?,readError:String?
-    func acquire(){}
-    func release(){}
-    func readAfterFirst()async {}
-    func refresh(afterServerChange:Bool=false)async {}
-}
-enum PageResources {
-    static func holder(_ holder:PageHolder)->ResourceRegistration<HolderPage>{.init(key:"holder")}
-    static func holderReadings(_ holder:PageHolder,part:Int)->ResourceRegistration<PageReadings>{.init(key:"readings")}
-}
-extension PagePresentation {
-    static func drawn(_ blocks:[PageJSON])->[PageJSON]{blocks}
-    static func standsAboveTickets(_ block:PageJSON)->Bool {false}
-}
 func PageBlocks(blocks:[PageJSON],session:PageSession)->some View {Unsupported("Document blocks")}
-func PageSaveFailure(session:PageSession)->some View {Group {if let error=session.readError {Unsupported(error)}}}
+@MainActor func PageSaveFailure(session:PageSession)->some View {Group {if let error=session.readError {Unsupported(error)}}}
 func ButtonsAboveTickets<C:View>(@ViewBuilder _ content:()->C)->C {content()}
 func AfterSidebarClose<C:View>(@ViewBuilder _ content:()->C)->C {content()}
 struct PageActionAnswers:ViewModifier {func body(content:Content)->some View{content}}
 extension View {
 }
-extension PageFrame {var openChat:ConversationOwner? {nil};var chats:[Int:ConversationOwner]{[:]};var turning:Bool{false};var openChatAt:Int? {nil};func closeChat(){}}
 extension APIClient {
 }
 extension AvatarDrafts {
@@ -84,13 +51,11 @@ extension Environment where Value == ReviewSavedWork? {
 }
 func ArtifactShareSheet(document:ArtifactDocument)->some View {Unsupported("Sharing")}
 func ArtifactListView(owner:ArtifactOwner,count:Int)->some View {Unsupported("File list")}
-extension APIClient {func artifactDocument(_ target:ArtifactTarget)async throws->ArtifactDocument{.init()}}
 extension EnvironmentValues {
-    @Entry var selectionMenuAction: UIAction? = nil
 }
 extension UIAction {
     struct Attribute:OptionSet {let rawValue:Int;static let disabled=Self(rawValue:1)}
-    init(title:String,image:UIImage?,attributes:Attribute,handler:@escaping (UIAction)->Void){
+    convenience init(title:String,image:UIImage?,attributes:Attribute,handler:@escaping (UIAction)->Void){
         self.init(title:title,image:image.map{Icon(systemName:$0.name)},action:handler)
     }
 }
@@ -113,16 +78,8 @@ extension View {
     func listRowSeparatorTint(_ color:Color)->Self {self}
 }
 extension APIClient {
-    func artifactURL(_ target:ArtifactTarget)throws->URL {baseURL.appendingPathComponent(target.path)}
     func deleteTicketAfterQuestion(_ id:String,title:String)async->Bool {false}
 }
-extension AppStore {
-    struct Archives {var leaving=Set<String>();var failures:[String:String]=[:]}
-    var archives:Archives {.init()}
-    func archivedAt(_ id:String)->Double? {nil}
-    func archiveManager(_ id:String)async {}
-}
-enum ConnectQuestion {static func tell(_ title:String,_ message:String)async {}}
 func StartingBranchSheet(current:String?,save:@escaping (String?)async throws->Void)->some View {Unsupported("Branch change")}
 extension UIImage {init?(systemName:String) {self.init(local:systemName)}}
 extension ResourceOwner {

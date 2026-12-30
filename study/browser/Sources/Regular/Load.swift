@@ -1,13 +1,8 @@
 import SwiftUI
 import Foundation
 
-extension AppStore {
-    func setNavigationDemand(_ name:String,selected:ViewOwner,windows:[ViewWindowRequest]) {}
-    func setNavigationDemand(_ name:String,_ windows:[ViewWindowRequest]) {}
-    func withdrawNavigationDemand(_ name:String) {}
-}
 struct UITraitUserInterfaceStyle {}
-struct UITraitCollection {}
+struct UITraitCollection {var preferredContentSizeCategory:UIContentSizeCategory?=nil}
 extension UIColor {
     static let clear=UIColor(.clear)
     var cgColor:Color {value}

@@ -8,11 +8,6 @@ enum DemoMachines {
     @MainActor static var machines:MachineCatalog {.init(machines:StudioMachines.shared.rows)}
     static func executorHealth(_ id:String)->ExecutorHealth {.init(mode:id=="studio" ? "home":"remote",identity:nil,connectionState:"ready",lastContactAtMs:nil,presence:id=="studio" ? nil:"asleep")}
 }
-extension AppStore {
-    @MainActor var machines:[MachineCatalog.Machine]{DemoMachines.machines.machines}
-    struct Chief {let machineId="studio"}
-    var chief:Chief? {.init()}
-}
 extension Resources {
     func handle(_ key:ResourceRegistration<ServerMoveAnswer>)->ResourceHandle<ServerMoveAnswer>{.init(value:.init(move:nil))}
     func handle(_ key:ResourceRegistration<WorkMoveTarget>)->ResourceHandle<WorkMoveTarget>{.init(value:.init(moveEverythingMachineId:nil))}

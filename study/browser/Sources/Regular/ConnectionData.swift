@@ -34,7 +34,6 @@ extension UserDefaults {
     func set(_ value:Data?,forKey:String){}
 }
 extension View {func speechSpellsOutCharacters(_ active:Bool=true)->Self {self}}
-extension PageFrame {enum Place {case settings};var place:Place {.settings}}
 enum AccessibilityNotification {
     struct Announcement {init(_ message:String){};func post(){}}
 }

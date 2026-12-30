@@ -2,85 +2,7 @@ import UIKit
 import SwiftUI
 import Foundation
 
-final class ConversationThreadPlace {typealias Row=(id:String,top:CGFloat);var now:(()->Row?)?,left:Row?;weak var reader:AnyObject?}
-extension ConversationModel {
-    var lenses:[ConversationLens] {ConversationLens.allCases}
-    func selectLens(_ lens:ConversationLens){self.lens=lens}
-    func resetWarning(takesMessage:Bool)->String{"Start a new local conversation?"}
-    func didResetConversation(_ id:String){}
-    func selectConversation(_ id:String?) {conversationID=id}
-    func restore(owner:ConversationOwner,api:APIClient){}
-}
-extension AppStore {
-    func archivedManager(of owner:ConversationOwner)->(managerID:String,at:Double)? {nil}
-    var followsChanges:Bool {true}
-}
-extension APIClient {
-}
 func AfterSidebarClose<C:View>(room:CGFloat,@ViewBuilder _ content:()->C)->C {content()}
-struct ConversationTailWaits {let statusUnknown=false;func next(applied:Bool,failed:Bool)->Duration{.seconds(3600)}}
-extension PageFrame {func select(_ item:PageHolder){}}
-extension ConversationModel {
-    var readerGeneration:Int {0}
-    var scopeRevision:Int {0}
-    var retainedRanges:[Int] {[]}
-    var tailAfterSequence:Int? {1}
-    func tailAfterSequence(transcript:Bool)->Int? {tailAfterSequence}
-    func beginTail(resuming:Bool)->Int {0}
-    func endTail(generation:Int){}
-    func reportReadFailure(_ error:Error,transcript:Bool=true){}
-    func applyTail(_ frame:Int,transcript:Bool,generation:Int,using api:APIClient)async->Bool{true}
-    func followConfiguration(_ owner:ConversationOwner,using api:APIClient,firstFrame:Bool,current:()->Bool){}
-    func readConfiguration(_ owner:ConversationOwner,using api:APIClient,current:()->Bool)async{}
-    func readLostParts(using api:APIClient)async{}
-    func forgetLastKnownStatus(){}
-    func saveDisplay(force:Bool){}
-    func syncOutbox(){}
-    func editFailed(_ words:String){composer.draft=words}
-    var hasUnread:Bool {false}
-    struct Last {var undelivered:Undelivered?}
-    var latestMessage:Last? {nil}
-    var heldPrompts:[ConversationConfiguration.HeldPrompt]{[]}
-    var waitingPrompts:[ConversationConfiguration.HeldPrompt]{[]}
-    var machineWaitingReason:String? {nil}
-    var effectiveDeliveryMode:String {"send_now"}
-    var connectionAsk:ConversationBody? {nil}
-    var connectionDecision:ReviewAskDecision? {nil}
-    var askReadRevision:Int {0}
-    func offersQueueChange(_ change:ConversationQueueChange,changing:Bool)->Bool {false}
-    func changeQueue(_ held:ConversationConfiguration.HeldPrompt,_ change:ConversationQueueChange,owner:ConversationOwner,using client:APIClient,done:()->Void)async {}
-    func editQueued(_ held:ConversationConfiguration.HeldPrompt,owner:ConversationOwner,using client:APIClient,done:()->Void)async {}
-}
-extension APIClient {
-    func conversationTail(_ id:String,lens:ConversationLens,transcript:Bool,ranges:[Int],after:Int?)async->AsyncThrowingStream<Int,Error>{
-        AsyncThrowingStream { stream in stream.yield(1);stream.finish() }
-    }
-}
-extension ConversationModel.Status {
-    var activity:ConversationActivity? {.idle}
-    struct Rest {var backgroundWork:ConversationStatus.BackgroundWork?,latestTurn:ConversationStatus.BackgroundWork?}
-    var rest:Rest {.init()}
-    var waitingWords:String {"Idle"}
-    var diagnosticsExpired:Bool {false}
-    var stoppedWithoutEnding:Bool {false}
-}
-extension AnyTransition {static var queueFold:Self{.opacity}}
-func ConversationQueueTray(model:ConversationModel,backend:TicketBackend?,keyboardUp:Bool,card:Bool,changingID:String?,change:(ConversationConfiguration.HeldPrompt,ConversationQueueChange)->Void,edit:(ConversationConfiguration.HeldPrompt)->Void)->some View {Unsupported("Queue")}
-extension AppStore.Chief {var launchDefaults:EmployeeConfiguration {.sample("Birch")}}
-extension VoiceRecorder {var transcribing:Bool {false}}
-final class FocusReplyLayouts {
-    struct Request:Hashable {let sources:Set<String>,baseURL:URL,conversationID:String?,width:CGFloat,scale:CGFloat}
-    var previous:ConversationThreadLayout?
-    var documents:[String:RegularStaffMarkdownMemo.Styled] {[:]}
-    let measuredFor=0
-    func display(_ current:ConversationThreadLayout,for request:Request)->ConversationThreadLayout{current}
-    func prepare(_ request:Request,layout:ConversationThreadLayout)async->FocusReplyLayouts?{nil}
-    func ready(for request:Request)->Bool {true}
-}
-extension ConversationModel {
-    var threadLayout:ConversationThreadLayout {.init(rows:rows,lens:lens)}
-    var projectionBuildCount:Int {rows.count}
-}
 enum UIResponder {case keyboardWillShowNotification,keyboardWillHideNotification}
 extension NotificationCenter {func publisher(for event:UIResponder)->UIResponder{event}}
 extension View {func onReceive(_ event:UIResponder,perform:(UIResponder)->Void)->Self{self}}
@@ -105,63 +27,21 @@ enum SampleChat {
         "Can I see the new version?",
         "The new lake poster is ready in Review."
     ]
-    static var rows:[ConversationRow] {lines.enumerated().map { ConversationRow(id:"lake-\($0.offset)",text:$0.element,own:$0.offset%2==0,note:nil) }}
-}
-extension ConversationModel.Status {
-    var liveToolKey:String? {nil}
-    var liveToolProgress:ConversationBodyReference? {nil}
-    struct Background {let taskId:String}
-    var backgroundTasks:[Background]{[]}
-}
-extension ConversationModel {
-    enum ChatTitle:Equatable {case deleted,title(String)}
-    struct PartFailure {let text:String,lost:Bool}
-    var status:Status?{lastKnownStatus}
-    var hasNewerHistory:Bool{false}
-    var waitingForTrim:Bool{false}
-    var showDeferredLatest:Bool{false}
-    var hiddenWorkTurn:ConversationStatus.BackgroundWork?{nil}
-    var items:[ConversationItem]{rows.compactMap{$0.item}}
-    var openingWindow:Bool{false}
-    var transcriptLoading:Bool{false}
-    var transcriptReadFailed:Bool{false}
-    var older:ConversationCursor?{nil}
-    var loadingOlder:Bool{false}
-    var preparingPhoto:Bool{composer.preparingPhoto}
-    var expandedBodies:[String:ConversationBody]{[:]}
-    var ticketTitles:[String:ChatTitle]{["lake":.title("Lake poster")]}
-    func send(to owner:ConversationOwner)async->Bool {
-        guard !composer.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return false}
-        rows.append(.init(id:"sent-\(ownSends)",text:composer.draft,own:true,note:nil))
-        ownSends+=1
-        composer.draft=""
-        composer.focusedEditor?.displayDraft("")
-        return true
+    static func snapshot(transcript:Bool) throws -> String {
+        let items=(transcript ? lines : []).enumerated().map { n,text -> ConversationItem in
+            let kind=n%2==0 ? "prompt":"agent_message"
+            let piece=ConversationBody.Piece(piece:"text",text:text,fileName:nil)
+            let body=ConversationBody(kind:kind,content:[piece],title:nil,detail:nil,state:nil,ending:nil,errorSummary:nil,refusalDetail:nil,reason:nil,questions:nil)
+            return ConversationItem(kind:kind,key:"lake-\(n)",senderMessageId:nil,turnKey:nil,sourceSequence:n+1,
+                body:.init(kind:"inline",value:body,reference:nil),rowKind:kind)
+        }
+        let rest=ConversationStatus.Rest(latestHappened:nil,latestOwnerMessageSequence:lines.count-1,latestTool:nil,permissionTitleExcerpt:nil,planProgress:.init(currentTextExcerpt:nil))
+        let status=ConversationStatus(authority:"current",turnRunning:false,liveOutput:nil,rest:rest,activity:.idle)
+        let model=ConversationSnapshot(page:.init(items:items,older:nil),status:status,coverage:.init(throughSequence:lines.count))
+        let encoder=JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return String(decoding:try encoder.encode(model),as:UTF8.self)
     }
-    func setVisibleRows(_ ids:Set<String>){visibleRows=ids}
-    func setThreadMoving(_ value:Bool){moving=value}
-    func dragStarted(){moving=true}
-    func openReadBoundary(active:Bool)->ConversationReadBoundary?{nil}
-    func showsWaitingRequest(in rows:[ConversationRow])->Bool{false}
-    func isCurrentRequest(_ body:ConversationBody,rowKey:String)->Bool{false}
-    func commandName(answeredBy item:ConversationItem)->String?{nil}
-    func turnDuration(_ key:String)->Double?{nil}
-    func scopeHasOlder(_ item:ConversationItem)->Bool{false}
-    func loadOpening(using api:APIClient)async{}
-    func returnToLatest(using api:APIClient)async{}
-    func loadOlder(using api:APIClient)async{}
-    func leaveOpenChat()async{}
-    func acknowledgeOpenChat(active:Bool,using api:APIClient)async{}
-    func resumeWindowIfReady(followingLatest:Bool){}
-    func readTicketTitle(_ id:String,using resources:Resources)async{}
-    func loadBody(_ item:ConversationItem,using api:APIClient)async{bodyErrors[item.key] = .init(text:"⚠ Offline preview",lost:false)}
-    func loadScope(_ item:ConversationItem,using api:APIClient)async{await loadBody(item,using:api)}
-    func toggleScope(_ item:ConversationItem,using api:APIClient)async{await loadBody(item,using:api)}
-    func loadEarlierScope(_ item:ConversationItem,using api:APIClient)async{await loadBody(item,using:api)}
-    func retry(_ id:String)async{composer.sendError="⚠ Offline preview"}
-    func removeFailed(_ id:String){rows.removeAll{$0.messageID==id && $0.undelivered != nil}}
-}
-extension APIClient {
 }
 extension ArrivingReply {var hasPage:Bool {MessagePageLink.isIn(words)}}
 extension ConversationTypography {static var metadataFont:UIFont{.preferredFont(forTextStyle:.footnote)}}
@@ -172,7 +52,5 @@ extension ConversationTypography {static var metadataFont:UIFont{.preferredFont(
 }
 func ConversationFiledProposal(filed:FiledProposal)->some View {Unsupported("Filed proposal")}
 func ConversationFileTile(piece:ConversationBody.Piece,conversationID:String?)->some View {Unsupported(piece.fileName ?? "File")}
-func CardHold(excludingLinks:Bool,present:@escaping()->Void)->some Gesture {LongPressGesture().onEnded{_ in present()}}
 extension EnvironmentValues {
-    @Entry var wholeMessageCopy: (() -> Void)? = nil
 }

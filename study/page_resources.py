@@ -34,6 +34,9 @@ def bundle(root,dest):
         data=(b'{}' if f.name=='frameNames.json' else b'') if missing else f.read_bytes()
         parts.append('        case "'+f.name+'": encoded = "'+base64.b64encode(data).decode()+'"')
     pictures=[]
+    for name in ('lake.svg','dusk.svg'):
+        data=Path(__file__).with_name('assets').joinpath(name).read_bytes()
+        pictures.append('        case "'+name+'": return Data(base64Encoded:"'+base64.b64encode(data).decode()+'")')
     for path in sorted(artwork(str(f.relative_to(root)) for f in (root/art_dir).glob('*.felt'))):
         f=root/path
         if not f.is_symlink() and f.stat().st_size<=500_000:

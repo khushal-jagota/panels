@@ -13,6 +13,10 @@ class UIGestureRecognizer {
     weak var view: UIView?
 }
 final class UIPanGestureRecognizer: UIGestureRecognizer {
+    var pressed:((UIPanGestureRecognizer)->Void)?
+    var local=CGPoint.zero
+    func location(in view:UIView?)->CGPoint{local}
+    convenience init(target:AnyObject,action:@escaping(UIPanGestureRecognizer)->Void){self.init();pressed=action}
     var maximumNumberOfTouches = 1
     var speed = CGPoint.zero
     func velocity(in view: UIView?) -> CGPoint { speed }
