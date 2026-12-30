@@ -237,6 +237,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
         let text: String?
         let fileName: String?
         var storedFileId: String? = nil
+        var caption: String? = nil
         var mediaType: String? = nil
         var byteCount: Int? = nil
         var width: Int? = nil

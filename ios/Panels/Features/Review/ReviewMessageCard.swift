@@ -195,7 +195,7 @@ private struct ReviewMessageContent: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         let pieces = message.pieces
-        PicturedMessage(source: .init(pieces: pieces.map { .init(piece: $0.piece, text: $0.text, fileName: $0.fileName, storedFileId: $0.storedFileId, mediaType: $0.mediaType) },
+        PicturedMessage(source: .init(pieces: pieces.map { .init(piece: $0.piece, text: $0.text, fileName: $0.fileName, storedFileId: $0.storedFileId, caption: $0.caption, mediaType: $0.mediaType) },
                                       conversationID: conversationID, baseURL: store.baseURL),
                         textSize: .conversation, spacing: RegularStaffTheme.Space.md, bleed: 16,
                         livePages: .init(pages: pages, conversationID: conversationID, sequence: message.sequence, owner: owner)) { index in
