@@ -619,6 +619,35 @@ note(
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,
 );
+// Check references in the actual package independently of the generated index.
+{
+  const { answer_tools } = await at('memory/agents/tools.ts');
+  const skills_folder = join(m.memory, 'programs', programs()[0]!, 'gbrain/skills');
+  const references = new Set<string>();
+  for (const file of readdirSync(skills_folder, { recursive: true, encoding: 'utf8' })) {
+    if (!file.endsWith('.md') || file.startsWith('migrations/')) continue;
+    const source = readFileSync(join(skills_folder, file), 'utf8');
+    // docs/report.docx is a local attachment in an example.
+    for (const path of source.match(/docs\/[\w./-]+?\.md\b/g) ?? []) references.add(path);
+  }
+  const missing: string[] = [];
+  for (const path of references) {
+    const { result } = await answer_tools(
+      { skills_folder },
+      {
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'read_skill', arguments: { path } },
+      },
+    );
+    if (result.isError || !result.content[0]?.text.trim()) missing.push(path);
+  }
+  note(
+    'Every document named by installed skills opens',
+    references.size > 0 && !missing.length,
+    missing,
+  );
+}
 /** All that the login of the agents can run in GBrain itself, also what our server refuses. */
 const in_gbrain = async (h: Home): Promise<string[]> => {
   const { processes } = JSON.parse(readFileSync(join(h.memory, 'processes.json'), 'utf8'));

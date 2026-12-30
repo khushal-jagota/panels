@@ -295,8 +295,10 @@ test('an agent that works in the memory has only the commands and the skills', a
       isError: true,
       content: [{ text: 'This guide is not shipped with Regular Staff' }],
     });
+    expect(await call('read_skill', { path: 'docs/guides/setup.md' })).toMatchObject({
+      isError: false,
+    });
     for (const path of [
-      'docs/guides/setup.md',
       'docs/guides/../guides/search-modes.md',
       'docs/../secret',
       '../secret',
