@@ -1,15 +1,17 @@
+import { without_known_keys } from '../conversation/backends/known_keys.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { github_files, type SkillGitHub } from './github_import.ts';
 import {
   archive_files,
+  read_manifest,
   read_skill_folder,
   skill_folders,
   type ImportFile,
 } from './import_files.ts';
 import { render_new_skill } from './logic.ts';
-import { check_personal_skill, copy_skill } from './personal.ts';
+import { check_personal_skill, copy_skill, personal_skill_name } from './personal.ts';
 import type { ImportChoice, SkillFile } from './personal_contracts.ts';
 import { skill_revision } from './personal_revision.ts';
 
@@ -48,11 +50,14 @@ export async function preview_import(
   github: SkillGitHub | undefined,
   body: unknown,
 ) {
-  const { folders, outside } = skill_folders(await chosen_files(github, body));
+  const folders = skill_folders(await chosen_files(github, body));
   const result: ImportChoice[] = [];
-  for (const folder of folders.values()) {
+  for (const { manifest, files } of folders.values()) {
+    let label = without_known_keys(manifest.path);
     try {
-      const input = await read_skill_folder(folder, outside);
+      const text = await read_manifest(manifest);
+      label = personal_skill_name(text);
+      const input = await read_skill_folder(files, text);
       // Short read: Check the name against standard skills after reading the files.
       const { name, description, revision } = database.read((sql) =>
         check_personal_skill(sql, '', input.text, input.attachments),
@@ -64,7 +69,7 @@ export async function preview_import(
           ? error.message
           : 'This skill could not be read. Check the files and try again.';
       if (folders.size === 1) throw new PlannerError('validation', reason);
-      result.push({ error: reason });
+      result.push({ label, error: reason });
     }
   }
   return result;

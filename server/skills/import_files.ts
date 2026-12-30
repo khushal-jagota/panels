@@ -1,9 +1,10 @@
 import { buffer } from 'node:stream/consumers';
 import { crc32 } from 'node:zlib';
 import yauzl from 'yauzl';
+import { without_known_keys } from '../conversation/backends/known_keys.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { MAX_ENVELOPE_BYTES } from '../executor/configuration.ts';
-import { private_entry } from './private_entry.ts';
+import { private_path } from './private_entry.ts';
 import type { SkillFile } from './personal_contracts.ts';
 
 export interface ImportFile {
@@ -36,25 +37,16 @@ export async function archive_files(bytes: Buffer): Promise<ImportFile[]> {
   return files;
 }
 
-function omission(file: ImportFile) {
-  if (file.link) return 'links';
-  const parts = file.path.split('/');
-  if (parts.some((name) => name.startsWith('.'))) return 'hidden files';
-  if (parts.some(private_entry)) return 'private settings or synced files';
-}
-
 export function skill_folders(files: ImportFile[]) {
-  const outside = new Set<string>();
-  const folders = new Map<string, ImportFile[]>();
+  const folders = new Map<string, { manifest: ImportFile; files: ImportFile[] }>();
   for (const file of files) {
-    if (omission(file)) continue;
     const { path } = file;
-    if (path === 'SKILL.md' || path.endsWith('/SKILL.md')) {
-      const prefix = path.slice(0, -'SKILL.md'.length);
-      if (folders.has(prefix))
-        throw new PlannerError('validation', 'This folder has two SKILL.md files.');
-      folders.set(prefix, []);
-    }
+    if (path !== 'SKILL.md' && !path.endsWith('/SKILL.md')) continue;
+    if (file.link || private_path(path)) continue;
+    const prefix = path.slice(0, -'SKILL.md'.length);
+    if (folders.has(prefix))
+      throw new PlannerError('validation', 'This folder has two SKILL.md files.');
+    folders.set(prefix, { manifest: file, files: [] });
   }
   if (!folders.size)
     throw new PlannerError(
@@ -69,44 +61,53 @@ export function skill_folders(files: ImportFile[]) {
       const prefix = path.slice(0, index + 1);
       const folder = folders.get(prefix);
       if (folder) {
-        folder.push({ ...file, path: file.path.slice(prefix.length) });
+        if (file !== folder.manifest)
+          folder.files.push({ ...file, path: file.path.slice(prefix.length) });
         break;
       }
-      if (index < 0) {
-        outside.add(omission(file) ?? 'files outside skill folders');
-        break;
-      }
+      if (index < 0) break;
       path = path.slice(0, index);
     }
   }
-  return { folders, outside };
+  return folders;
 }
 
-export async function read_skill_folder(folder: ImportFile[], outside: Set<string>) {
+async function read_file(file: ImportFile, remaining: number) {
+  if (file.size > remaining)
+    throw new PlannerError('validation', 'This skill exceeds the 512 KiB limit.');
+  const bytes = await file.read();
+  if (bytes.length !== file.size) throw new Error('Incomplete file');
+  return bytes;
+}
+
+export async function read_manifest(file: ImportFile) {
+  const bytes = await read_file(file, MAX_ENVELOPE_BYTES / 2);
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  if (!text.trim()) throw new PlannerError('validation', 'This file is empty.');
+  return text;
+}
+
+export async function read_skill_folder(files: ImportFile[], text: string) {
   const attachments: SkillFile[] = [];
-  const skipped = new Set(outside);
-  let text = '';
-  let remaining = MAX_ENVELOPE_BYTES / 2;
-  for (const file of folder) {
-    const reason = omission(file);
-    if (reason) {
-      skipped.add(reason);
+  const skipped: string[] = [];
+  let remaining = MAX_ENVELOPE_BYTES / 2 - Buffer.byteLength(text);
+  for (const file of files) {
+    if (file.link || private_path(file.path)) {
+      const reason = file.link
+        ? 'link'
+        : file.path.split('/').some((part) => part.startsWith('.'))
+          ? 'hidden'
+          : 'synced folder';
+      skipped.push(without_known_keys(file.path) + ' (' + reason + ')');
       continue;
     }
-    if (file.size > remaining)
-      throw new PlannerError('validation', 'This skill is too large to copy.');
-    const bytes = await file.read();
-    if (bytes.length !== file.size) throw new Error('Incomplete file');
+    const bytes = await read_file(file, remaining);
     remaining -= bytes.length;
-    if (file.path === 'SKILL.md')
-      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-    else
-      attachments.push({
-        path: file.path,
-        content: bytes.toString('base64'),
-        executable: file.executable,
-      });
+    attachments.push({
+      path: file.path,
+      content: bytes.toString('base64'),
+      executable: file.executable,
+    });
   }
-  if (!text.trim()) throw new PlannerError('validation', 'This file is empty.');
-  return { text, attachments, skipped: [...skipped] };
+  return { text, attachments, skipped };
 }

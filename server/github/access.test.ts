@@ -18,6 +18,7 @@ import { delete_account } from '../connections/accounts/data.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
 import { branch_heads } from './branches.ts';
+import { stored_zip } from '../tests/stored_zip.ts';
 import { preview_import } from '../skills/import_skill.ts';
 import { GitHubClient } from './client.ts';
 import { HomeGitHub } from './compose.ts';
@@ -76,9 +77,11 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
   /** What GitHub answers to the next request. */
   let status = 200;
   const call = vi.fn<GitHubClient['call']>();
+  const download_archive = vi.fn<GitHubClient['download_archive']>();
   const runtime = {
     client: {
       call,
+      download_archive,
       access: async (login: string, repository: string) =>
         opens.get(`${login} ${repository.toLowerCase()}`) ?? null,
       repository_of_id: async (_login: string, id: string) =>
@@ -153,36 +156,37 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
     if (made.refusal) return made.refusal.message;
     return made.authorization?.replace(/^\w+ /, '') ?? null;
   };
-  return { db, access, asked, sign_ins, opens, decide, login, call };
+  return { db, access, asked, sign_ins, opens, decide, login, call, download_archive };
 }
 
 test('the account follows the repository, then access, then the Project, and a named account wins', async () => {
-  const { db, access, asked, login, opens, call } = start();
+  const { db, access, asked, login, opens, call, download_archive } = start();
   const link = 'https://github.com/acorn-books/shop/blob/main/notes/SKILL.md';
   const text = '---\nname: notes\ndescription: Write notes\n---\nRead the agenda.';
-  const files = [text, 'echo notes'];
-  const tree = ['notes/SKILL.md', 'notes/run.sh', 'notes/link', 'other/SKILL.md'].map(
-    (path, i) => ({
-      path,
-      mode: ['100644', '100755', '120000', '100644'][i],
-      type: 'blob',
-      sha: String(i),
-      size: files[i]?.length,
-    }),
+  const archive = stored_zip(
+    {
+      'shop-main/notes/SKILL.md': text,
+      'shop-main/notes/run.sh': 'echo notes',
+      'shop-main/notes/link': 'outside',
+      'shop-main/other/SKILL.md': text,
+    },
+    { 'shop-main/notes/run.sh': 0o100755, 'shop-main/notes/link': 0o120777 },
   );
-  call.mockImplementation(async (login, { path }) => {
-    if (login !== 'two') return { status: 404, text: '', headers: {} };
-    const payload = path.endsWith('trees/main?recursive=1')
-      ? { tree }
-      : {
-          encoding: 'base64',
-          content: Buffer.from(files[Number(path.at(-1))]!).toString('base64'),
-        };
-    return { status: 200, text: JSON.stringify(payload), headers: {} };
-  });
+  const signed = 'https://codeload.github.com/acorn-books/shop/legacy.zip/main?token=invented';
+  call.mockImplementation(async (login) =>
+    login === 'two'
+      ? { status: 302, text: '', headers: { location: signed } }
+      : { status: 404, text: '', headers: {} },
+  );
+  download_archive.mockImplementation(async (location) =>
+    location === signed
+      ? { status: 200, bytes: archive, headers: {} }
+      : { status: 404, bytes: Buffer.alloc(0), headers: {} },
+  );
   const preview = () => preview_import(db, access, { link });
   await expect(preview()).rejects.toThrow('connect a GitHub account');
-  call.mockClear();
+  expect(call).not.toHaveBeenCalled();
+  download_archive.mockClear();
   account(db, 'one', 'mira', 'active', 1);
   account(db, 'two', 'sam', 'active', 2);
   expect(await login(agent, api('GET', '/user'))).toBe('one');
@@ -263,13 +267,10 @@ test('the account follows the repository, then access, then the Project, and a n
   expect(await heads()).toEqual(new Map([['ticket/one', 'two']]));
   // A private skill must use the same account as the branch reader and stay in the chosen folder.
   expect(await preview()).toMatchObject([
-    { text, skipped: ['links'], attachments: [{ path: 'run.sh', executable: true }] },
+    { text, skipped: ['link (link)'], attachments: [{ path: 'run.sh', executable: true }] },
   ]);
-  expect(call.mock.calls.map(([, request]) => request.path)).toEqual([
-    '/repos/acorn-books/shop/git/trees/main?recursive=1',
-    '/repos/acorn-books/shop/git/blobs/0',
-    '/repos/acorn-books/shop/git/blobs/1',
-  ]);
+  expect(call.mock.calls).toEqual([['two', { path: '/repos/acorn-books/shop/zipball/main' }]]);
+  expect(download_archive.mock.calls).toEqual([[signed]]);
   // The parts that have only the database reach the same reader.
   new HomeGitHub({ child_processes: {} as never, home_machine: () => null }).connect(
     db,

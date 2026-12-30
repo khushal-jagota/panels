@@ -287,12 +287,20 @@ export class HomeGitHubAccess extends GitHubAccess {
       if (!first.has(repository.full_name)) first.set(repository.full_name, repository);
     return { repositories: [...first.values()], not_listed };
   }
-  async read_skill_object(repository: string, object: string) {
+  async read_skill_archive(repository: string, ref: string) {
     const named = { repository, repository_id: null };
     const { account } = await this.choice.choose(null, { account: null, path: '' }, named, null);
-    const call = (login: string | null) =>
-      this.client.call(login, { path: `/repos/${repository}/git/${object}` });
-    return account?.state === 'active' ? this.with_login(account, call) : call(null);
+    const revision = encodeURIComponent(ref);
+    if (account?.state !== 'active')
+      return this.client.download_archive(
+        `https://codeload.github.com/${repository}/zip/${revision}`,
+      );
+    const answer = await this.with_login(account, (login) =>
+      this.client.call(login, { path: `/repos/${repository}/zipball/${revision}` }),
+    );
+    if (answer.status !== 302 || !answer.headers.location)
+      return { status: answer.status, bytes: null };
+    return this.client.download_archive(answer.headers.location);
   }
   /** Null when no connected account can answer. No login of this computer takes its place. */
   async branch_heads(
