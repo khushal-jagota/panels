@@ -21,6 +21,14 @@ const base='http://127.0.0.1:48474/'
    console.log(width,height,frame,dock)
    assert(frame.x>=-0.1&&frame.x+frame.width<=width+0.1&&frame.y>=-0.1&&frame.y+frame.height<=height+0.1)
    assert(dock.y+dock.height<=height+0.1)
+   // An editor that consumes half of the screen still fits the frame.
+   // Check its size and its resting position inside the scaled phone.
+   const editor=await phone.locator('[data-testid="conversation-input-box"]:visible').first().boundingBox()
+   const scale=frame.width/402
+   assert(Math.abs(editor.height/scale-48)<2)
+   assert(editor.y>=dock.y+dock.height-2)
+   assert(editor.y+editor.height<=height+0.1)
+   assert(frame.y+frame.height-editor.y-editor.height<34*scale)
    if(width>790){
     assert(Math.abs(frame.width/frame.height-402/874)<0.001)
     assert.equal(await p.locator('aside>p:visible').count(),2)

@@ -115,3 +115,16 @@ git clone --branch v1.3.2 --depth 1 https://github.com/madler/zlib.git .study-to
 ```
 
 The C target uses [sha-2](https://github.com/amosnier/sha-2/blob/565f65009bdd98267361b17d50cddd7c9beb3e6c/LICENSE.md) under 0BSD for attachment identifiers. Jean-loup Gailly and Mark Adler’s [zlib](https://github.com/madler/zlib/blob/da607da739fa6047df13e66a2af6b8bec7c2a498/LICENSE) uses the zlib license for raw deflate. Both sources stay unchanged with their notices. The optional SwiftUIWebCrypto target is absent in this browser profile. The demo has no system keychain. Requests fail with the unavailable status. The browser has no native movie exporter. The app receives the export failure.
+
+## What the larger target checks
+
+The preview reads the selected revision's target and verifies the Swift inputs before lowering. Count a file once. Code inside an inactive platform condition does not run. A selected file does not establish that a given line ran. Use a matching sample state and check the visible change.
+
+The offline transport supplies invented home responses, including navigation records, conversation snapshots, page readings and portraits. The app decodes the messages and chooses its own controls. SwiftData records last only for this run. The app's launch delegate, server writes, remote accounts, phone notifications, device media and system sharing cannot be tested here. A browser clipboard write requires an explicit tap. The sidebar, app shell and device erase are outside the current target.
+
+Run the discovery regression and the phone checks in sequence. The first check simulates a change within a dependency that lets a previously excluded caller compile. The second needs the loopback preview.
+
+```sh
+bash study/limited.sh python3 -B study/tests/discovery.py
+bash study/limited.sh node study/tests/phone.cjs
+```

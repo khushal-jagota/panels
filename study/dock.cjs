@@ -17,7 +17,9 @@ const base='http://127.0.0.1:48474/'
        await p.waitForTimeout(Math.max(0,ms+start-Date.now()))
        samples[ms]=await p.evaluate(()=>{
          const line=document.querySelector('.navigation-destination:not([data-navigation-inactive],[data-transition-leaving]) [data-testid=conversation-line]')
-         const input=document.querySelector('.navigation-destination:not([data-navigation-inactive],[data-transition-leaving]) [data-testid=conversation-input]')
+         const legacy=document.querySelector('.navigation-destination:not([data-navigation-inactive],[data-transition-leaving]) [data-testid=conversation-input]')
+         const box=document.querySelector('.navigation-destination:not([data-navigation-inactive],[data-transition-leaving]) [data-testid=conversation-input-box]')
+         const input=legacy||Array.from(box?.querySelectorAll('[data-dom-view]')||[],e=>e.shadowRoot?.querySelector('textarea')).find(Boolean)
          const y=input?.getBoundingClientRect().y
          return line&&line.getBoundingClientRect().width>0&&y>750&&y<850?'visible':[!!line,!!input,y]
        })
