@@ -621,7 +621,8 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   });
   const agent = vi
     .spyOn(memory, 'run_agent')
-    .mockImplementation(async ({ use, text, commands }) => {
+    .mockImplementation(async ({ use, text, commands, size }) => {
+      expect(size).toBe('large');
       expect(text).toContain('skills/meeting-ingestion/hardening.md');
       expect(text).toContain('Who sends the sample?');
       const answer = (value: unknown) => ({

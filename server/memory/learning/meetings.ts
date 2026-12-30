@@ -165,7 +165,7 @@ export class MeetingIngestion {
       }
     }
     const answer = await this.#memory.run_agent({
-      size: 'middle',
+      size: 'large',
       uses_memory: true,
       commands: READ,
       text: framed_question(PREPARE, JSON.stringify({ source, slug, content: page.content }), '{"'),
@@ -226,7 +226,7 @@ export class MeetingIngestion {
       `
 Phase 6. File the verified draft and its certain entities automatically. Include each unresolved sentence verbatim on the meeting page. Follow the skill in referential order. Use content_origin tool_output. Read back the meeting before entity changes. Preserve the original transcript and use its source link. Verify both directions, decisions, action items, open questions and timelines. The host journals writes and supplies request_id. Resume missing effects only. Return {"verified":true,"report":"the skill output including V6"} only after verification.`;
     const result = await this.#memory.run_agent({
-      size: 'middle',
+      size: 'large',
       uses_memory: true,
       commands: [...READ, ...WRITE],
       text: framed_question(
