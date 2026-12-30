@@ -43,15 +43,20 @@ const input = (more: Partial<ComposerRunControlsInput> = {}): ComposerRunControl
 describe("one row for each account", () => {
   // A ring replaces only the percentage. A refusal must stay visible and the number must remain accessible.
   it("keeps the lowest active limit in the row description when the ring replaces the text", () => {
-    const { picker } = resolveComposerRunControls(input());
+    const accounts = several.accounts!.map((row, i) => ({
+      ...row, name: i === 1 ? "new@example.org" : row.name,
+      identity: { status: "authenticated" as const, account_label: i ? "NEW@example.org" : "og@example.org", detail: null }
+    }));
+    const { picker } = resolveComposerRunControls(input({ backends: [{ ...several, accounts }] }));
+    expect(picker.backends.map(row => row.email)).toEqual(["og@example.org", undefined, undefined]);
     expect(picker.backends.map(row => [row.name, row.detail, row.program])).toEqual([
-      ["Personal", "81% left", "claude"], ["Work", "12% left", "claude"], ["Studio", "Not signed in", "claude"]]);
+      ["Personal", "81% left", "claude"], ["new@example.org", "12% left", "claude"], ["Studio", "Not signed in", "claude"]]);
     const [personal, work, studio] = picker.backends;
     expect(pickerRowText(personal!, "81% left")).toEqual({ detail: undefined, description: "81% left" });
     expect(pickerRowText(work!, null).detail).toBe("12% left");
     expect(pickerRowText(studio!, null).detail).toBe("Not signed in");
     expect(pickerRowText({ ...work!, detail: "Resets tomorrow" }, "12% left").detail).toBe("Resets tomorrow");
-    expect([picker.backendKey, picker.account, picker.backends[2]!.reason]).toEqual(["acc_work", "Work", "Sign in to Claude first."]);
+    expect([picker.backendKey, picker.account, picker.backends[2]!.reason]).toEqual(["acc_work", "new@example.org", "Sign in to Claude first."]);
     const ring = (windows: BackendUsageWindow[]) => /data-remaining-percent="(\d+)"/.exec(render(UsageRings, { props: { windows, compact: true, lowest: true } }).body)?.[1];
     const left = accountCards([several]).map(row => row.cached_usage?.windows ?? []);
     expect(left.slice(0, 2).map(ring)).toEqual(["81", "12"]);
@@ -62,17 +67,6 @@ describe("one row for each account", () => {
     const unused = [limit("five_hour", 100, null)];
     expect([ring(unused), leftText(usage(...unused))]).toEqual(["100", "100% left"]);
     expect(render(UsageRings, { props: { windows: unused, compact: true, lowest: true } }).body).not.toContain("resets");
-  });
-
-  // Risk: a named row borrows the program login or repeats an email that is already the name.
-  it("uses each account's own address and lets a sign-in warning take its place", () => {
-    const accounts = several.accounts!.map((row, i) => ({
-      ...row, name: i === 1 ? "new@example.org" : row.name,
-      identity: { status: "authenticated" as const, account_label: i ? "NEW@example.org" : "og@example.org", detail: null }
-    }));
-    const { picker } = resolveComposerRunControls(input({ backends: [{ ...several, accounts }] }));
-    expect(picker.backends.map(row => row.email)).toEqual(["og@example.org", undefined, undefined]);
-    expect(picker.backends[2]?.detail).toBe("Not signed in");
   });
 
   // Risk: a person with one account sees a name, or a send names an account that nobody chose.
