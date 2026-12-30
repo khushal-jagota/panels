@@ -33,6 +33,7 @@ function agents(
     memory: {
       small_model_family: 'tiny',
       middle_model_family: 'large',
+      deep_model_family: 'deep',
       works_without_other_tools: !lists[name]!.keeps_its_tools,
       ...(lists[name]!.key !== undefined && { one_question_arguments: ['--once'] }),
     },
@@ -122,7 +123,7 @@ test('the newest model is found by its version, and each of two agents answers f
     second: { models: ['shared-1'], signed_out: true },
     third: { models: ['other-1'] },
     fourth: { models: ['tiny-4'], answers: true, key: 'secret' },
-    fifth: { models: ['tiny-5'], answers: true, key: null },
+    fifth: { models: ['tiny-5', 'deep-4', 'deep-5'], answers: true, key: null },
   });
   try {
     const { models, problem } = await memory.models({
@@ -154,6 +155,15 @@ test('the newest model is found by its version, and each of two agents answers f
     });
     expect(started?.small).toEqual({ name: 'tiny-4' });
     expect(started?.middle).toEqual({ name: 'tiny-5' });
+    expect(started?.deep).toEqual({ name: 'deep-5' });
+    expect((await ask('deep-5')).body.choices[0].message.content).toBe('from fifth');
+    const custom = await memory.models({
+      small: { backend_key: key('fourth'), model_id: 'tiny-4' },
+      middle: { backend_key: key('fifth'), model_id: 'tiny-5' },
+      deep: { backend_key: key('fifth'), model_id: 'deep-4' },
+      subagent: { backend_key: key('fourth'), model_id: 'tiny-4' },
+    });
+    expect(custom.models).toMatchObject({ deep: { name: 'deep-4' }, subagent: { name: 'tiny-4' } });
     expect((await ask('tiny-5')).body.choices[0].message.content).toBe('from fifth');
     expect((await ask('tiny-4')).body.choices[0].message.content).toBe('from fourth');
     const checked = (middle: string, model_id: string) =>

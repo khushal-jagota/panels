@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** One of the two models of the memory, with the usual picker. Only an agent of the home machine can answer. */
+  /** One of the models of the memory, with the usual picker. Only an agent of the home machine can answer. */
   import { createQuery } from "@tanstack/svelte-query";
   import { resolveModelPicker } from "../../lib/conversation/modelPicker";
   import { chosenModel, modelIdOf, pickModel, type ModelChoice, type MemoryView, type ModelUse } from "../../lib/memory/memory";
@@ -8,7 +8,7 @@
   import SettingsRow from "../settings/SettingsRow.svelte";
 
   let { use, view, error = null, onchoose }: { use: ModelUse; view: MemoryView; error?: string | null; onchoose: (chosen: ModelChoice) => void } = $props();
-  const label = $derived(use === "notes" ? "Notes" : "Memory");
+  const label = $derived(({ notes: "Notes", memory: "Memory", deep: "Deep analysis", subagent: "Subagents" })[use]);
   const backends = createQuery(() => queries.backends());
   const drivers = createQuery(() => queries.drivers());
   const cards = $derived((backends.data ?? []).filter(card => view.agents.some(agent => agent.backend_key === card.backend_key)));

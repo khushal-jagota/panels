@@ -23,7 +23,6 @@ import type {
   SearchAccess,
   Talk,
 } from '../contracts.ts';
-import { AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
@@ -68,6 +67,8 @@ export interface BrainSettings {
   /** The private address where GBrain asks a model. */
   readonly answers: { readonly address: string; readonly key: string };
   readonly suggests_claims: boolean;
+  readonly publish_skills: boolean;
+  readonly publish_advisor: boolean;
   /** Ends when the person turns the memory off, so that a download stops at once. */
   readonly getting_programs?: AbortSignal;
 }
@@ -191,16 +192,15 @@ export class Brain {
     await this.#stop_programs(PROGRAMS_STOP_SECONDS);
     this.#set_activity('off');
   }
-  /** The commands for all who are not the memory itself, of those that somebody looked at. */
+  /** GBrain lists the commands of the ordinary agent login with its current settings. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
     const { agents_client, stopping } = this.#ready();
-    const commands = await agents_client.commands(stopping.signal);
-    return commands.filter((command) => AGENT_COMMANDS.includes(command.name));
+    return agents_client.commands(stopping.signal);
   }
   /** GBrain itself refuses a save outside of `AGENT_FOLDERS`, also when the page has another name. */
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { agents_client, stopping } = this.#ready();
-    if (!AGENT_COMMANDS.includes(name))
+    if (!(await this.commands()).some((command) => command.name === name))
       throw new PlannerError('not_found', 'There is no such command');
     return agents_client.use(name, input, stopping.signal);
   }
@@ -491,6 +491,8 @@ export class Brain {
     const wanted: Record<string, string> = {
       'memory.auto_writeback': 'off',
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
+      'mcp.publish_skills': String(settings.publish_skills),
+      'mcp.publish_advisor': String(settings.publish_advisor),
       'cycle.propose_takes.types': JSON.stringify(CLAIM_PAGE_TYPES),
       'agent.use_gateway_loop': 'true',
       'dream.patterns.enabled': 'true',
@@ -503,8 +505,8 @@ export class Brain {
       ...(models && {
         'models.tier.utility': model_name(models.small),
         'models.tier.reasoning': model_name(models.middle),
-        'models.tier.deep': model_name(models.middle),
-        'models.tier.subagent': model_name(models.middle),
+        'models.tier.deep': model_name(models.deep ?? models.middle),
+        'models.tier.subagent': model_name(models.subagent ?? models.middle),
         'facts.extraction_model': model_name(
           models.small_model_takes_facts ? models.small : models.middle,
         ),
@@ -518,7 +520,12 @@ export class Brain {
     if (Object.keys(applied_settings).length === 0)
       await gbrain.must(['transcripts', 'archive', 'off']);
     if (changed.length)
-      this.#update_state({ applied_settings: { ...applied_settings, ...wanted } });
+      this.#update_state({
+        applied_settings: { ...applied_settings, ...wanted },
+        // Existing Voyage users can have saved pictures from before visual search.
+        ...(settings.search?.service === 'voyage' &&
+          !('mcp.publish_advisor' in applied_settings) && { applied_search_key: null }),
+      });
 
     let state = this.#state!;
     const { search } = settings;
@@ -604,6 +611,7 @@ export class Brain {
       try {
         const options = { limit_seconds: null, signal };
         await running.gbrain.move_search_data(search.service, 'send_pages', options);
+        await running.gbrain.index_saved_pictures(signal);
         this.#update_state({ applied_search_key: search.key });
       } catch (error) {
         if (!signal.aborted) console.error('Better search does not have all pages yet', error);

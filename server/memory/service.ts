@@ -77,9 +77,13 @@ export interface MemoryServiceOptions {
 }
 type WantedModel = { readonly backend_key: string; readonly model_id: string | null };
 /** Only what the person changes, with agents that can be unknown here. */
-export type WantedChoices = Partial<Omit<MemoryChoices, 'notes_model' | 'memory_model'>> & {
+export type WantedChoices = Partial<
+  Omit<MemoryChoices, 'notes_model' | 'memory_model' | 'deep_model' | 'subagent_model'>
+> & {
   readonly notes_model?: WantedModel | null;
   readonly memory_model?: WantedModel | null;
+  readonly deep_model?: WantedModel | null;
+  readonly subagent_model?: WantedModel | null;
 };
 const FIRST_CHOICES: MemoryChoices = {
   enabled: false,
@@ -91,11 +95,20 @@ const FIRST_CHOICES: MemoryChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
+  publish_skills: false,
+  publish_advisor: false,
   setup_step: 'memory',
 };
-const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoices => ({
+const model_choices = ({
+  notes_model,
+  memory_model,
+  deep_model,
+  subagent_model,
+}: MemoryChoices): ModelChoices => ({
   small: notes_model,
   middle: memory_model,
+  deep: deep_model ?? null,
+  subagent: subagent_model ?? null,
 });
 
 type StartProblem = Extract<
@@ -193,11 +206,17 @@ export class MemoryService {
   /** What is absent stays as it is saved. A null key is removed, and a refused one changes nothing. */
   async change(wanted: WantedChoices, search_key?: SearchKey | null): Promise<void> {
     const { folder, announce, search } = this.#options;
-    const { notes_model, memory_model, ...others } = wanted;
+    const { notes_model, memory_model, deep_model, subagent_model, ...others } = wanted;
     if (others.time_zone !== undefined && !is_time_zone(others.time_zone))
       throw new PlannerError('validation', `The home does not know the zone ${others.time_zone}`);
     const saved = this.#choices;
     const models = {
+      ...(deep_model !== undefined && {
+        deep_model: await this.#checked_model(deep_model, saved?.deep_model),
+      }),
+      ...(subagent_model !== undefined && {
+        subagent_model: await this.#checked_model(subagent_model, saved?.subagent_model),
+      }),
       ...(notes_model !== undefined && {
         notes_model: await this.#checked_model(notes_model, saved?.notes_model),
       }),
@@ -281,7 +300,7 @@ export class MemoryService {
   }
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const read_only =
-      /^(get_|list_|search$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
+      /^(get_|list_|search$|search_by_image$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
         name,
       );
     if (this.import_read_only && !read_only)
@@ -675,6 +694,8 @@ export class MemoryService {
       search: key === null ? null : await search.start(key),
       answers: await agents.start(),
       suggests_claims: choices.suggests_claims,
+      publish_skills: choices.publish_skills,
+      publish_advisor: choices.publish_advisor,
       asks_models: choices.setup_step !== null,
       getting_programs,
     });

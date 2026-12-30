@@ -275,6 +275,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       brings_at_start: true,
       brings_with_messages: true,
       suggests_claims: false,
+      publish_skills: false,
+      publish_advisor: false,
       setup_step: null,
     };
     const change_memory = async (change: Partial<typeof choices>) => {

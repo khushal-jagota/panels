@@ -27,6 +27,8 @@ const CHOICES: WantedChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
+  publish_skills: false,
+  publish_advisor: false,
 };
 // Risk: the night starts while agents work, never starts, or starts without a model.
 // Risk: claims stay in Review after the switch is off, or a failed answer loses its claim.

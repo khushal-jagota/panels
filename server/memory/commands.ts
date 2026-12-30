@@ -1,5 +1,5 @@
 /**
- * The commands of GBrain that somebody looked at. A new GBrain gives an agent nothing new by itself.
+ * The commands of GBrain that somebody looked at. The package proof checks these names before an upgrade.
  * `package_proof.ts` compares these lists with the real GBrain, and `ops/runbooks/gbrain-update.md`
  * says what to look for.
  */
@@ -17,9 +17,11 @@ export const MEMORY_AGENT_COMMANDS = [
   ...['add_link', 'add_tag', 'add_timeline_entry', 'remember', 'takes_add', 'takes_update'],
   ...['delete_page', 'revert_version'],
 ];
-/** For every agent. */
+/** Snapshot of the ordinary login with skill reading and advice enabled. */
 export const AGENT_COMMANDS: readonly string[] = [
   ...MEMORY_AGENT_COMMANDS,
+  'search_by_image',
+  'advisor',
   ...[
     'get_raw_data',
     'restore_page',
@@ -50,5 +52,3 @@ export const AGENT_COMMANDS: readonly string[] = [
   ...['library_cite', 'open_loops', 'household_due', 'at_risk', 'questions_list'],
   ...['questions_status', 'learned', 'onboarding_status', 'propose_jobs', 'task_context'],
 ];
-/** No agent gets these. This one opens an address that the caller names. */
-export const REFUSED_COMMANDS: readonly string[] = ['search_by_image'];

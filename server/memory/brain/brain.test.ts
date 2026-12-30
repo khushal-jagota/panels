@@ -47,6 +47,7 @@ case "$name $1" in
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
+  "gbrain import") [ "$GBRAIN_EMBEDDING_MULTIMODAL" = true ] || exit 1; echo '{"errors":0,"imported":1}' ;;
   "gbrain sync") if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
   "gbrain providers") [ "$6" != litellm:silent ] ;;
@@ -85,6 +86,8 @@ const SETTINGS = {
   search: null,
   answers: { address: 'http://127.0.0.1:1/v1', key: 'key' },
   suggests_claims: false,
+  publish_skills: false,
+  publish_advisor: false,
 };
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -189,9 +192,15 @@ test('a program that ends starts again, and the memory works without a model', a
     expect(text).toBe('search Bearer gbrain_token');
   };
   await answers();
-  expect((await brain.commands()).map(({ name }) => name)).toEqual(['search']);
-  for (const name of ['search_by_image', 'new_in_gbrain'])
-    await expect(brain.use(name, {})).rejects.toThrow('no such command');
+  expect((await brain.commands()).map(({ name }) => name)).toEqual([
+    'search',
+    'search_by_image',
+    'new_in_gbrain',
+  ]);
+  expect((await brain.use('search_by_image', { image_data: 'YWJj' })).text).toContain(
+    'client_id=gbrain_agents',
+  );
+  await expect(brain.use('sources_add', {})).rejects.toThrow('no such command');
   const recorded = () =>
     JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
       processes: [number, string][];
@@ -294,7 +303,18 @@ test('a reading adds its source once, and a stop ends it', async () => {
     'gbrain config set dream.patterns.source_slug_prefix sources/notes',
   ]);
   expect(nights()).toEqual(['gbrain dream --source default --json']);
-  await brain.run({ ...SETTINGS, suggests_claims: true });
+  for (const name of ['publish_skills', 'publish_advisor'])
+    expect(calls()).toContain('gbrain config set mcp.' + name + ' false');
+  await brain.run({
+    ...SETTINGS,
+    suggests_claims: true,
+    publish_skills: true,
+    publish_advisor: true,
+    models: { ...SETTINGS.models, deep: { name: 'deep' } },
+  });
+  for (const name of ['publish_skills', 'publish_advisor'])
+    expect(calls()).toContain('gbrain config set mcp.' + name + ' true');
+  expect(calls()).toContain('gbrain config set models.tier.deep litellm:deep');
   await brain.night();
   expect(nights().slice(2)).toEqual(
     ['quo-1', 'gmail-1', 'slack-1'].map(
@@ -538,10 +558,20 @@ test('another search service gets all pages once, and one that is away stops not
   const moves = () => calls().filter((call) => /migrate.*--yes|^gbrain serve/.test(call));
   const search = (service: 'voyage' | 'openai', key: string) =>
     brain.run({ ...SETTINGS, search: { service, key, address: 'http://127.0.0.1:1/v1' } });
+  const image = 'a'.repeat(64) + '.png';
+  mkdirSync(join(folder.files, 'projects/weather'), { recursive: true });
+  writeFileSync(join(folder.files, 'projects/weather', image), 'umbrella');
+  writeFileSync(join(folder.files, 'projects/weather', 'draft.png'), 'unshared');
   await search('voyage', 'pass');
   const sent = (key: string) =>
     vi.waitFor(() => expect(folder.read_state()?.applied_search_key).toBe(key));
   await sent('pass');
+  expect(calls().filter((call) => call.startsWith('gbrain import'))).toEqual([
+    'gbrain import ' + join(folder.files, 'projects/weather', image) + ' --source default --json',
+  ]);
+  expect(calls()).toContain(
+    'gbrain link projects/weather ' + image + ' --context Original picture',
+  );
   await search('voyage', 'pass');
   expect(moves()).toEqual([
     expect.stringMatching(/voyage:voyage-4.*--no-embed/),

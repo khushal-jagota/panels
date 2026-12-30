@@ -119,7 +119,13 @@ export class MemoryFolder {
     // What each switch means in choices that were saved before it.
     return (
       saved && {
-        ...{ brings_at_start: true, brings_with_messages: true, suggests_claims: false },
+        ...{
+          brings_at_start: true,
+          brings_with_messages: true,
+          suggests_claims: false,
+          publish_skills: false,
+          publish_advisor: false,
+        },
         ...saved,
       }
     );

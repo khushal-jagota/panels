@@ -139,7 +139,7 @@
         <SettingsSwitchRow label="With each message" description="Up to three pages that fit the message. Each page comes once." rowId="memory:messages" checked={choices.brings_with_messages} save={brings_with_messages => save({ brings_with_messages })} />
       </SettingsSection>
       <SettingsSection>
-        {#each ["notes", "memory"] as const as use (use)}
+        {#each ["notes", "memory", "deep", "subagent"] as const as use (use)}
           <MemoryModelRow {use} {view} error={modelError?.use === use ? modelError.text : null} onchoose={chosen => void chooseModel(use, chosen)} />
         {/each}
         <SettingsRow label="Key for better search" rowId="memory:key" error={view.search_key_refused && savedService ? `${savedService.name} refused the last search. The key can be wrong, or the account has no credit. Until it works again, your staff searches by exact words.` : null}>
@@ -149,6 +149,8 @@
           {#snippet control()}<ChoiceMenu label="How often the night runs" variant="ghost" options={NIGHT_INTERVALS.map(days => ({ value: String(days), label: INTERVALS[days] }))}
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
         </SettingsRow>
+        <SettingsSwitchRow label="GBrain skills" description="Let your staff list and read the skills in the memory." rowId="memory:skills" checked={choices.publish_skills} save={publish_skills => save({ publish_skills })} />
+        <SettingsSwitchRow label="GBrain advice" description="Let your staff ask GBrain how to improve the memory setup." rowId="memory:advisor" checked={choices.publish_advisor} save={publish_advisor => save({ publish_advisor })} />
         <SettingsSwitchRow label="Suggest claims" description="After each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
         {#if choices.enabled}<LessonsNotUsed />{/if}
       </SettingsSection>
@@ -166,6 +168,7 @@
 <SettingsSheet title="Key for better search" bind:this={keySheet} onCancel={() => { if (!saving) void keySheet.close(); }}>
   <SearchServices {service} onchange={next => { service = next; key = ""; keyError = null; }} />
   <p>Finds pages by meaning, not only by words. It sends the text of the memory to {serviceName}, which can charge for it.</p>
+  {#if service === "voyage"}<p>Voyage also receives saved pictures and pictures used for visual search. It can charge for both.</p>{/if}
   {#if savedService && savedService.id !== service}<p>When you change the service, all pages are sent to {serviceName} once. It can charge for that.</p>{/if}
   <form class="settings-form" onsubmit={event => { event.preventDefault(); void saveKey({ service, key: key.trim() }); }}>
     <input class="settings-input" aria-label={`${serviceName} key`} placeholder={`${serviceName} key`} type="password" autocomplete="off" bind:value={key} />
