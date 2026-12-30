@@ -8,7 +8,7 @@ import {
   backendInitials,
   backendLabel,
   backendMark,
-  driverFor
+  driverFor, nonWorkerBackends
 } from "../src/lib/drivers/presentation";
 import { DRIVERS } from "./support/drivers";
 
@@ -23,6 +23,9 @@ describe("a backend key and the driver list", () => {
       driver_kind: "picture", label: "Picture", accent_color: "#a78bfa", checks_for_updates: false,
       icon: { url: "/api/drivers/picture/icon?v=aaaaaaaaaaaa", media_type: "image/png", monochrome: false }
     } as const;
+    const cards = [{ backend_key: "picture" }, { backend_key: "codex" }];
+    expect(nonWorkerBackends(cards, [...DRIVERS, { ...picture, worker_only: true }])).toEqual([cards[1]]);
+    expect(nonWorkerBackends(cards, undefined)).toEqual([]);
     expect(backendMark("picture", [...DRIVERS, picture])).toEqual({
       kind: "icon", url: "/api/drivers/picture/icon?v=aaaaaaaaaaaa", picture: true
     });

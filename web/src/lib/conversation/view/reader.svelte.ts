@@ -297,7 +297,7 @@ export class ConversationViewReader {
         this.changed();
     }
     private url(suffix: string, query: Record<string, string> = {}): string {
-        const search = new URLSearchParams({ lens: this.lens, ...query });
+        const search = new URLSearchParams({ lens: this.lens, manager_links: 'true', ...query });
         return `/api/conversation/conversations/${encodeURIComponent(this.id)}/view${suffix}?${search}`;
     }
     private async get<T>(suffix: string, query: Record<string, string> = {}, signal = this.abort.signal): Promise<T> {
@@ -455,7 +455,7 @@ export class ConversationViewReader {
             const listeners = new Map<string, (data: unknown) => void>();
             let onLost: (loss: LiveLoss) => void = () => { };
             const source = {
-                close: subscribeLive({ kind: 'conversation_view', conversationId: this.id, params: { lens: this.lens, ...query } }, {
+                close: subscribeLive({ kind: 'conversation_view', conversationId: this.id, params: { lens: this.lens, manager_links: 'true', ...query } }, {
                     frame: (event, data) => listeners.get(event)?.(data),
                     lost: loss => onLost(loss),
                 }),

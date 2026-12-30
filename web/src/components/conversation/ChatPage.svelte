@@ -74,7 +74,7 @@
   });
   const answered = $derived(isSaved ? saved : sent);
   /** The answers of a closed page must show before they go, so they stand in the reply box. */
-  const hasSend = $derived(small && owner !== null && source !== undefined && answersKind(source) === "form" && !(closed && wasRead));
+  const hasSend = $derived(small && owner !== null && source !== undefined && answersKind(source) === "form" && !(closed && (wasRead || (key && !address))));
 
   $effect(() => {
     if (key && kind === "form" && !hasSend && !answered) return offerAnswers({ conversationId, ...key, scope, page:id });
