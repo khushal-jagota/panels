@@ -28,7 +28,7 @@ export const mac_tools = message_tools
       fields.chat = { type: 'string', description: destination };
       fields.text = { type: 'string', description: 'Exact text. Omit when sending a file.' };
       description =
-        'An exact address uses iMessage only, even without a prior chat. A chat ID uses its current service (iMessage, SMS or RCS). Files and chat IDs need Read chats. ' +
+        'An exact address uses iMessage only, even without a prior chat. A chat ID uses its current service (iMessage, SMS or RCS). Files and chat IDs need Allow reading. ' +
         'File acceptance does not confirm delivery. Never retry automatically. Check the chat if the result is unknown. ' +
         no_quote;
     }
@@ -94,7 +94,8 @@ export class IMessages implements WaysToSignIn {
   async connect({ fields }: FieldsEntered) {
     const machine = fields.machine_id!;
     const { account, access } = await this.setup(machine, 'status');
-    if (!account && !access?.disk) throw invalid('Allow sending or reading on the Mac first.');
+    if (!account && !access?.disk)
+      throw invalid('On the Mac, choose Allow sending or Allow reading first.');
     return {
       connector_service: IMESSAGE,
       login_id: null,

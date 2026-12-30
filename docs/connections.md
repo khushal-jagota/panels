@@ -260,11 +260,11 @@ The shared tools, history and draft checks live in `server/connections/messages`
 
 ## iMessage
 
-Choose a joined Mac in Connections. Keep it awake with Messages open and signed in. Choose **Allow sending** or **Read chats** first. Return to **Mac permissions** to add access later. Regular Staff Messages Helper checks each permission on that Mac.
+Choose a joined Mac in Connections. Keep it awake with Messages open and signed in. Choose **Allow sending** or **Allow reading** first. Return to **Mac permissions** to add access later. Regular Staff Messages Helper checks each permission on that Mac.
 
 - **Allow sending** asks for Automation to control Messages. This alone lets an agent send text to an exact iMessage address.
-- **Read chats** uses Full Disk Access for history, chat recipients and files. This permission also covers other files. Without Automation the connection reads the Mac’s local history and cannot send.
-- **Show names** asks for Contacts. Without it, you see addresses and group titles.
+- **Allow reading** uses Full Disk Access for history, chat recipients and files. This permission also covers other files. Without Automation the connection reads the Mac’s local history and cannot send.
+- **Allow names** asks for Contacts. Without it, you see addresses and group titles.
 
 [Memory](memory.md#imessage-and-apple-contacts) uses a separate reader with separate access. Disconnecting either leaves the other one alone. The person can remove the app’s permissions in Privacy & Security.
 

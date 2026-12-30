@@ -206,7 +206,7 @@ static NSDictionary *handle(NSDictionary *request, NSData *bytes, NSData **outpu
             return @{@"result":@{}};
         }
         if (!directText && !db)
-            return @{@"error":@"In Connections, open iMessage → Mac permissions → Read chats for history, chat recipients and files."};
+            return @{@"error":@"In Connections, open iMessage → Mac permissions → Allow reading for history, chat recipients and files."};
 
         JSContext *context = [JSContext new];
         JSValue *main = [context evaluateScript:resource(@"messages.js")];

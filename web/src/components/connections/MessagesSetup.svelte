@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
+  import { queries } from "../../lib/queryCatalogue";
   import { onMount } from "svelte";
   import { fetchJson } from "../../lib/api";
   import { connectWithKey, type ConnectRequest } from "../../lib/connections/connect";
@@ -11,14 +13,16 @@
   type Permission = "disk" | "contacts" | "automation";
   type Access = Record<Permission, boolean>;
   const root = "/api/connections/imessage";
-  const choices = [
-    { id: "automation", label: "Allow sending", title: "Sending", reason: "Allow control of Messages to send an iMessage to an exact number or email.", help: "Open Messages and sign in. Check Privacy & Security → Automation → Messages." },
-    { id: "disk", label: "Read chats", title: "Chat history", reason: "Read messages, check recipients in existing chats and send files. Full Disk Access also covers your other files.", help: "Drag the helper from Finder into Full Disk Access and turn it on." },
-    { id: "contacts", label: "Show names", title: "Contact names", reason: "Match numbers and email addresses to names in Contacts. You still see the exact recipients.", help: "Check Privacy & Security → Contacts on the Mac." },
-  ] as const;
   let helper = $state("Regular Staff Messages Helper");
+  const choices = $derived([
+    { id: "automation", label: "Allow sending", title: "Sending", reason: "Allow control of Messages to send an iMessage to an exact number or email.", help: "Open Messages and sign in. Check Privacy & Security → Automation → Messages." },
+    { id: "disk", label: "Allow reading", title: "Chat history", reason: "Read messages, check recipients in existing chats and send files. Full Disk Access also covers your other files.", help: `Drag ${helper} from Finder into Full Disk Access and turn it on.` },
+    { id: "contacts", label: "Allow names", title: "Contact names", reason: "Match numbers and email addresses to names in Contacts. You still see the exact recipients.", help: "Check Privacy & Security → Contacts on the Mac." },
+  ] as const);
   let macs = $state<Mac[]>([]);
   let mac = $state<Mac>();
+  const memory = createQuery(() => queries.memory());
+  const usesMemoryHelper = $derived(Object.values(memory.data?.mac_sources ?? {}).some(source => source?.on && source.machine_id === mac?.machine_id));
   let access = $state<Access>();
   let linked = $state<string>();
   let opened = $state<Permission>();
@@ -77,7 +81,6 @@
     {/if}
   {:else}
     <p class="machine"><strong>{mac.name}</strong>{#if linked}<span>Connected</span>{/if}</p>
-    <p class="note">{helper} asks separately from GBrain Helper, which reads for Memory.</p>
     <div class="choices">
       {#each choices as item}
         <section>
@@ -100,6 +103,9 @@
       <Button class="wide" variant="primary" disabled={busy} onclick={close}>Done</Button>
     {/if}
     {#if !linked && macs.length > 1}<Button class="wide" disabled={busy} onclick={() => list(false)}>Choose another Mac</Button>{/if}
+    {#if usesMemoryHelper}
+      <p class="note">{helper} asks separately from GBrain Helper, which reads for Memory.</p>
+    {/if}
   {/if}
 </div>
 
