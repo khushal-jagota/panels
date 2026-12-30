@@ -38,7 +38,7 @@ const WORK =
   FILING +
   `
 
-Report one outcome per item. Use "write" or "update" for committed saves and list only the pages whose content you saved. Use "skip" with a reason when the gate declines the item or it is already filed. Use "waiting" for unfinished work or errors. Return JSON like {"things":[{"thing":1,"did":"write","pages":["slug"]}]}.`;
+Report one outcome per item. Use "write" or "update" for committed saves and list only the pages whose content you saved. Use "skip" with a reason when the gate declines the item or it is already filed. A request to forget is done when no active copy is left, or when only the User can finish it: use "skip" with the reason. Use "waiting" only for unfinished work and errors. Return JSON like {"things":[{"thing":1,"did":"write","pages":["slug"]}]}.`;
 
 export function filing_instruction(
   note: string,
