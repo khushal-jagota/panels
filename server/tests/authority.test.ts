@@ -1,3 +1,4 @@
+import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import { isAbove, searchesConversationsOf, type Target } from '../core/authority/service.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
@@ -329,7 +330,12 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         const url = `/api/memory/commands/${name}`;
         const answer = await app.inject({ method: 'POST', url, headers, payload: { slug: 'a' } });
         expect(answer.statusCode).toBe(allowed ? 200 : 400);
-        if (allowed) expect(answer.json()).toEqual({ is_error: false, text: name, notices: [] });
+        if (allowed)
+          expect(answer.json()).toEqual({
+            is_error: false,
+            text: name,
+            notices: name === 'get_page' ? [LEARNED_GIVES_NO_RIGHT] : [],
+          });
       }
       for (const [method, url] of [
         ['PUT', '/api/memory'],

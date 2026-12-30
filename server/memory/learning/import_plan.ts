@@ -2,7 +2,7 @@ import { IS_TAKEN_BACK } from './taken_back.ts';
 import { parse } from 'yaml';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { local_time } from '../night.ts';
-import { entries, read_remark } from './page_check.ts';
+import { entries, native_page, read_remark } from './page_check.ts';
 import { TIMELINE } from './page_parts.ts';
 import { type LearnedPages } from './pages.ts';
 import { hash, type CheckedSet, type Item } from './checked_set.ts';
@@ -128,7 +128,7 @@ export async function plan_import(
     signal.throwIfAborted();
     const current = await pages.current(slug);
     live.set(slug, current);
-    if (current && slug.startsWith('sources/')) skipped[slug] = 'known';
+    if (current && slug.startsWith('sources/notes/')) skipped[slug] = 'known';
     if (!current) {
       const deleted = await pages.current(slug, true);
       if (deleted && IS_TAKEN_BACK.test(deleted.content)) withdrawn.add(slug);
@@ -137,7 +137,7 @@ export async function plan_import(
   });
   // A deleted destination blocks only the pieces whose own remarks need it.
   for (const [slug, content] of set.pages) {
-    if (skipped[slug] !== 'deleted' || slug.startsWith('sources/')) continue;
+    if (skipped[slug] !== 'deleted' || slug.startsWith('sources/notes/')) continue;
     for (const line of entries(content)) {
       const r = read_remark(line);
       if (r && (!skipped[r.note] || reusable.has(r.note))) {
@@ -155,7 +155,7 @@ export async function plan_import(
     const old = live.get(slug);
     let next = content;
     const added = new Set<string>();
-    if (!slug.startsWith('sources/')) {
+    if (!slug.startsWith('sources/notes/')) {
       const base = set.bases.get(slug);
       const full = old && base === hash(old.content);
       const previous = entries(old?.content ?? '').filter(read_remark);
@@ -181,7 +181,17 @@ export async function plan_import(
         missing.push(line.trim());
         return true;
       });
-      if (!old && !missing.length) continue;
+      if (native_page(slug) || !content.includes(TIMELINE)) {
+        const sources = set.links.filter(
+          (l) =>
+            l.from_page === slug &&
+            l.to_page.startsWith('sources/notes/') &&
+            content.includes('[[' + l.to_page + ']]'),
+        );
+        if (sources.some((l) => skipped[l.to_page])) continue;
+        for (const link of sources) added.add(link.to_page);
+      }
+      if (!old && !added.size) continue;
       if (old && !full) {
         if ((missing.length || base) && old.content !== content) summaries.push(slug);
         if (!missing.length) continue;

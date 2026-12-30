@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
-import { PERSONAL_WHATSAPP } from '../../shared/message_replies.ts';
+import { IMESSAGE, PERSONAL_WHATSAPP } from '../../shared/message_replies.ts';
 import type { ConnectWay } from '../../shared/connections.ts';
 import { circleback } from '../connector/circleback.ts';
 import { google_contacts } from '../connector/google_contacts.ts';
@@ -32,6 +32,7 @@ export function connector_services(): Array<{
       }))
       // A few public services need no account, so there is nothing to connect.
       .filter(({ ways }) => ways.length > 0)
+      .concat({ service: IMESSAGE, name: 'iMessage', ways: ['sign_in'] })
       .concat({ service: PERSONAL_WHATSAPP, name: 'WhatsApp', ways: ['sign_in'] })
   );
 }
