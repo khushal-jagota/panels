@@ -1294,9 +1294,10 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
   presence.leased = () => runs.stop_revoked_agents();
   presence.incarnation_replaced = (replaced, current) =>
     runs.incarnation_replaced(replaced, current);
-  const lease = (staff_command?: boolean) =>
+  const lease = (staff_command?: boolean, personal_skills?: boolean) =>
     presence.accept_lease({
       ...(staff_command ? { staff_command } : {}),
+      ...(personal_skills ? { personal_skills } : {}),
       identity,
       process_id: 4242,
       mac_wall_clock_ms: Date.now(),
@@ -1512,7 +1513,7 @@ test('after an absence, starts with a turn go first, then his decisions, then au
 // confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
 // The same machine then does not stop the next Worker. Only the real mailbox, presence and runs
 // together show that a delete takes its rights, repeats its stop and still accepts a late proof.
-test('restart-worker completes for a running Mac Ticket through the real admitted_runs path', async () => {
+test('restart-worker completes through admitted_runs when an upgrade adds a conflicting standard skill', async () => {
   const mac = await home_with_a_mac();
   const { f, runs, mailbox, identity, held_stops, prove_stop, lease } = mac;
   const check_restart = async () => {
@@ -1577,16 +1578,54 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
         f.database.read((sql) => sql.get("SELECT text FROM watch_scripts WHERE id='one'")),
       ).toEqual({ text: own });
     };
+    // The first start publishes the personal version. The next release adds a standard one.
+    const source = (name: string, body: string) =>
+      `---\nname: ${name}\ndescription: Example\n---\n${body}\n`;
+    const personal = source('report', 'Personal');
+    f.database.write((tx) =>
+      tx.run(
+        "INSERT INTO personal_skills (name,source_text,files,computer,source_machine) VALUES ('report',?,'[]','Test',?)",
+        [personal, ORIGINAL_MAC_MACHINE_ID],
+      ),
+    );
+    await lease(false, true);
     const initial = await mac.start(ticket.id);
     expect(initial.started).toBe(true);
     check_text('panels');
+    expect(mac.last_start().canonical_skill_snapshot.sources).toContainEqual(
+      expect.objectContaining({ skill_name: 'report', personal: true, source_text: personal }),
+    );
+    const standard = source('Report', 'Standard');
+    f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO managed_skills(skill_name,source_text,updated_at) VALUES ('Report',?,0)",
+        [standard],
+      );
+      // Bad rows and an escaped body too big for the mailbox must not hide a later good skill.
+      for (const [name, text, files] of [
+        ['bad-text', 'missing frontmatter', '[]'],
+        ['bad-files', source('bad-files', 'body'), '{}'],
+        [
+          'bad-path',
+          source('bad-path', 'body'),
+          '[{"path":"../file","content":"","executable":false}]',
+        ],
+        ['bad-mode', source('bad-mode', 'body'), '[{"path":"file","content":"","executable":7}]'],
+        ['large', source('large', '\t'.repeat(MAX_ENVELOPE_BYTES / 2 - 100)), '[]'],
+        ['small', source('small', 'Keep'), '[]'],
+      ] as const)
+        tx.run(
+          "INSERT INTO personal_skills (name,source_text,files,computer,source_machine) VALUES (?,?,?,'Test',?)",
+          [name, text, files, ORIGINAL_MAC_MACHINE_ID],
+        );
+    });
     const first_conversation_id = read(f.database, ticket.id).conversation_id!;
     expect(first_conversation_id).toBeTruthy();
     expect(await f.core.is_running(first_conversation_id)).toBe(true);
     // Without the proof of the stop, a restart waits and starts no second Worker.
     const restarting = restart_worker(f.core, f.database, OWNER, ticket.id, { now: () => 101 });
     await vi.waitFor(() => expect(held_stops).toHaveLength(1));
-    await lease(true);
+    await lease(true, true);
     expect((await mac.start(ticket.id)).started).toBe(false);
     expect(read(f.database, ticket.id).conversation_id).toBe(first_conversation_id);
     await prove_stop(held_stops[0]!);
@@ -1600,6 +1639,16 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     });
     expect((await mac.start(ticket.id)).started).toBe(true);
     check_text('staff');
+    const delivered = mac.last_start().canonical_skill_snapshot.sources;
+    expect(delivered.filter((s) => s.skill_name.toLowerCase() === 'report')).toEqual([
+      { skill_name: 'Report', source_text: standard },
+    ]);
+    expect(delivered.filter((s) => s.personal).map((s) => s.skill_name)).toEqual(['small']);
+    expect(
+      f.database.read((sql) =>
+        sql.get("SELECT source_text FROM personal_skills WHERE name='report'"),
+      ),
+    ).toEqual({ source_text: personal });
     const next_conversation_id = read(f.database, ticket.id).conversation_id;
     expect(next_conversation_id).toBeTruthy();
     expect(next_conversation_id).not.toBe(first_conversation_id);

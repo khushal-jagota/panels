@@ -5,7 +5,7 @@ Regular Staff is free. For the agents, you pay only your AI company, on the acco
 
 You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
-You can also run your agents [[Does my computer have to stay on?|in the cloud]]. You then pay for the server, at the company where you rent it. For a [[Cloud computers|cloud computer for one task]], you pay Fly.io, and you see and watch that cost there.
+You can also run your agents [[Does my computer have to stay on?|in the cloud]]. You then pay for the server, at the company where you rent it. For a cloud computer for one task, you pay Fly.io: a few cents for most tasks. [[Cloud computers]] has the prices.
 
 ## The same work uses about as much as in any other app
 

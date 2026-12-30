@@ -21,16 +21,22 @@ export type MessagePages = {
   /** The pages that have a kept copy. An older message has none, so its links to HTML files stay links. */
   places: readonly number[];
   answered: (place: number) => boolean;
+  preview?: (text: string) => void;
   review?: import("../review/work").ReviewMessageWork;
 };
 export type MessagePagesOf = () => MessagePages | null;
 
-/** "press": one question with buttons, which sends at a press. "form": it needs a Send button. */
-export function answersKind(html: string): "press" | "form" | null {
+/** Named buttons choose an answer. A native submit control asks to review the page in the composer. */
+export function answersKind(html: string): "press" | "form" | "review" | null {
   if (!html.includes("data-answers")) return null;
-  const controls = [...new DOMParser().parseFromString(html, "text/html").querySelectorAll<HTMLFormElement>("form[data-answers]")]
-    .flatMap((form) => [...form.elements]).filter((one) => one.getAttribute("name"));
-  if (!controls.length) return null;
+  const forms = [...new DOMParser().parseFromString(html, "text/html").querySelectorAll<HTMLFormElement>("form[data-answers]")];
+  const elements = forms.flatMap((form) => [...form.elements]);
+  const submits = elements.some(one => (one instanceof HTMLInputElement || (one instanceof HTMLButtonElement && !one.name))
+    && one.type === "submit");
+  if (submits) return "review";
+  const controls = elements.filter((one) => one.getAttribute("name"));
+  // A script can add the named fields after the first step.
+  if (!controls.length) return forms.length ? "form" : null;
   return controls.every((one) => one.tagName === "BUTTON") && new Set(controls.map((one) => one.getAttribute("name"))).size === 1
     ? "press" : "form";
 }

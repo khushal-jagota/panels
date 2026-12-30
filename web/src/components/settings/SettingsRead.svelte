@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadingRegion } from "../../lib/pageMove/pageBody.svelte";
   import type { Snippet } from "svelte";
   import { shownReadError } from "../../lib/connectionSign";
   import SettingsReadFailure from "./SettingsReadFailure.svelte";
@@ -21,21 +22,24 @@
   let retrying = $state(false);
   const shown = $derived(shownReadError(error, hasData));
 
+  const progress = loadingRegion(() => !hasData && (!shown || retrying));
+
   async function retry(): Promise<void> {
     retrying = true;
     try { await onRetry(); } finally { retrying = false; }
   }
 </script>
 
-<div class="settings-read" tabindex="-1" data-settings-focus>
+<div class="settings-read" tabindex="-1" data-settings-focus data-page-body-waiting={(!hasData && (!shown || retrying)) || progress.holding ? "" : undefined}>
   {#if shown && !retrying}
     <div class:settings-read-stale={hasData && first}>
       <SettingsSection {first} title={hasData ? undefined : title}><SettingsReadFailure title={failure} error={shown} onRetry={() => void retry()} /></SettingsSection>
     </div>
   {/if}
-  {#if hasData}
+  {#if hasData && !progress.holding}
     {@render children()}
   {:else if !shown || retrying}
+    {#if progress.visible}
     <span class="skeleton-status" role="status">{loadingText}</span>
     <div class="settings-skeleton" aria-hidden="true">
       {#if skeleton}{@render skeleton()}{:else}<SettingsSection {first} {title}>
@@ -50,13 +54,14 @@
         {/each}
       </SettingsSection>{/if}
     </div>
+    {/if}
   {/if}
 </div>
 
 <style>
   .settings-read:focus { outline:0; }
   .settings-read-stale { margin-bottom:var(--page-block-gap); }
-  .settings-skeleton { animation:settings-skeleton-in var(--skeleton-fade) var(--timing-ease) var(--skeleton-delay) both; }
+  .settings-skeleton { animation:settings-skeleton-in var(--skeleton-fade) var(--timing-ease) both; }
   .settings-skeleton-row { position:relative; display:flex; align-items:center; gap:var(--space-4); min-height:54px; padding:var(--space-3) var(--page-card-pad); }
   .settings-skeleton-row + .settings-skeleton-row::before { content:""; position:absolute; top:0; left:var(--page-card-pad); right:var(--page-card-pad); border-top:var(--border-hairline) solid var(--border-color); }
   .settings-skeleton-label { flex:1; min-width:0; }

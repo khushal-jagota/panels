@@ -7,9 +7,9 @@
   import type { ViewerTarget } from "../lib/filePreview";
   import { offerLeftDrag } from "../lib/phone/leftDrag";
   import { keepLayer } from "../lib/pageMove/travel.svelte";
-  import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
+  import { createArtifactOnThePage } from "../lib/pageMove/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
-  import { viewerFades } from "../lib/artifactViewer.svelte";
+  import { viewerFades } from "../lib/pageMove/artifactViewer.svelte";
   import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts";
   import { prepareNextPictures } from "../lib/review/nextPictures";
   import { forgetPreviews } from "../lib/chatMediaPreview";
@@ -64,7 +64,8 @@
   import { retryLiveSocket } from "../lib/liveSocket";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
-  import { leaveReview, returnToReview, scrollBackTo, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
+  import { placeReview, showReviewPart } from "../lib/pageMove/arrival";
+  import { leaveReview, returnToReview, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
   import { staffOf } from "../lib/reviewPage/facts";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
@@ -81,8 +82,6 @@
     onTicket?: (id: string | null) => void;
   } = $props();
 
-  /** How long the next card's note is awaited after a decision made from the note. */
-  const NOTE_FOLLOW_WAIT_MS = 3000;
   /** How many waiting cards are read before their turn. */
   const READ_AHEAD = 6;
   /** How long a read of the queue can wait before the screen counts as out of date. */
@@ -470,8 +469,6 @@
     landingPage = currentPage;
     try {
       await artifact.close();
-      const hold = getComputedStyle(document.documentElement).getPropertyValue('--motion-fast').trim();
-      await new Promise((resolve) => setTimeout(resolve, (parseFloat(hold) || 0) * (hold.endsWith('ms') ? 1 : 1000)));
     } finally {
       landingPage = null;
       apply();
@@ -566,12 +563,7 @@
     if (!newest) return;
     void afterTheFile(() => {
       for (const { id, proposal, ended } of cardParts) if (proposal && ended) partsActedOn.add(id);
-      void tick().then(() => {
-        const scroller = screenElement?.querySelector<HTMLElement>("[data-deck-item]:not([data-deck-leaving]) [data-deck-scroll], [data-deck-scroll]:has([data-deck-item]:not([data-deck-leaving]))");
-        const part = [...screenElement?.querySelectorAll<HTMLElement>("[data-deck-part]:not([data-deck-leaving])") ?? []].find((each) => each.dataset.deckPart === newest.id);
-        if (scroller && part) scroller.scrollTop = part === part.parentElement?.querySelector("[data-deck-part]:not([data-deck-leaving])") ? 0
-          : scroller.scrollTop + part.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
-      });
+      if (screenElement) void showReviewPart(screenElement, newest.id);
     }, 'drop');
   }
 
@@ -675,28 +667,22 @@
 
   let rootElement = $state<HTMLElement | null>(null);
   let cardScroll = 0;
-  $effect.pre(() => { void viewKey; cardScroll = 0; });
-  // The key can open the task before the browser delivers the last scroll event.
-  $effect(() => {
-    const save = () => {
-      const card = rootElement?.querySelector("[data-deck-place]:not(:has([data-deck-leaving])) [data-deck-scroll]");
-      if (card) cardScroll = card.scrollTop;
-    };
-    window.addEventListener("page-leave", save);
-    return () => window.removeEventListener("page-leave", save);
-  });
-  let stopReturn: (() => void) | null = null;
   let lastView: string | null = null;
   $effect(() => {
     if (viewKey === 'none') return;
-    untrack(() => {
-      stopReturn?.();
-      stopReturn = back?.place.scroll && lastView === null && viewKey === back.place.card?.key ? scrollBackTo(rootElement!, back.place.scroll) : null;
-      lastView = viewKey;
-    });
+    const top = lastView === null && viewKey === back?.place.card?.key ? back.place.scroll : 0;
+    lastView = viewKey;
+    cardScroll = 0;
+    const position = placeReview(rootElement!, top);
+    // The shortcut can leave before the browser delivers the last scroll event.
+    const save = () => { cardScroll = position.read(); };
+    window.addEventListener("page-leave", save);
+    return () => {
+      window.removeEventListener("page-leave", save);
+      position.stop?.();
+    };
   });
   onDestroy(() => {
-    stopReturn?.();
     moveOldNotes(oldVersions);
     leaveReview({ shown: shownNow, card: currentCard, scroll: cardScroll, pass, passKeys, skippedInVisit, page: currentPage, proposalTexts }, keptHere);
   });
@@ -826,16 +812,18 @@
     const view = viewKey;
     if (!noteFollows || view === 'none') return;
     if (view === FINAL_VIEW) { noteFollows = false; return; }
-    const until = performance.now() + NOTE_FOLLOW_WAIT_MS;
-    let frame = 0;
-    const look = (): void => {
-      const card = screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])");
+    const screen = screenElement;
+    if (!screen) return;
+    const watch = new MutationObserver(focusNote);
+    function focusNote() {
+      const card = screen?.querySelector("[data-deck-item]:not([data-deck-leaving])");
       const box = card ? pageBox(card) : null;
-      if (box) { noteFollows = false; box.focus({ preventScroll: true }); return; }
-      if (performance.now() < until) frame = requestAnimationFrame(look);
-    };
-    frame = requestAnimationFrame(look);
-    return () => cancelAnimationFrame(frame);
+      if (box && noteFollows) { noteFollows = false; box.focus({ preventScroll: true }); }
+      if (!noteFollows) watch.disconnect();
+    }
+    watch.observe(screen, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-deck-leaving"] });
+    focusNote();
+    return () => watch.disconnect();
   });
 
   $effect(() => {

@@ -370,6 +370,8 @@ export class MachineHostService {
       journal,
       catalog: this.catalog,
       previews: this.previews,
+      discover_skills: (request) =>
+        this.files.discover_skills(expand_executor_path('~', adapters.environment), request),
       mac_sources: {
         answer: async (request) => {
           if (request.messages) {

@@ -65,13 +65,10 @@ describe("splitSkillFrontmatter", () => {
     vi.unstubAllGlobals();
   });
 
-  it("leaves a body without frontmatter as it is, past its blank opening lines", () => {
+  it("preserves Markdown without frontmatter, including an opening rule", () => {
     const { frontmatter, body } = splitSkillFrontmatter("\n# Worker\n\n---\nname: later\n---\n");
     expect(frontmatter).toBe("\n");
     expect(body).toBe("# Worker\n\n---\nname: later\n---\n");
-  });
-
-  it("keeps an opening Markdown rule that is not frontmatter", () => {
     for (const stored of ["---\nSome prose.\n---\nMore.", "---\nname: unclosed\n# Heading", "---\n---\nText"]) {
       expect(splitSkillFrontmatter(stored)).toEqual({ frontmatter: "", body: stored });
     }

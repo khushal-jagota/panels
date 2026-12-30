@@ -5,7 +5,7 @@ import {
   nextFrameState,
   framePageLabel,
   viewerKeyAction
-} from "../src/lib/artifactViewer.svelte";
+} from "../src/lib/pageMove/artifactViewer.svelte";
 
 const web = { protocol: "https:", host: "panels.test" };
 const app = { protocol: "panels:", host: "screens" };

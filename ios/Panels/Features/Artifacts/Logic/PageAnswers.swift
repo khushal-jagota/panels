@@ -267,7 +267,7 @@ enum AnswersGo: Equatable {
         if !saved(scope).isEmpty { keep([:], in: scope) }
     }
 
-    func sent(_ text: String, in scope: AnswersScope, page: String) {
+    func sent(_ text: String?, in scope: AnswersScope, page: String) {
         var pages = saved(scope)
         pages[page]?.sent = text
         keep(pages, in: scope)

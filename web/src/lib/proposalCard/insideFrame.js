@@ -159,6 +159,23 @@
     }
   });
 
+  // A submit event alone is not a press. requestSubmit() also makes a trusted
+  // submit event. Match it to a real click (including keyboard activation) in
+  // this turn, after native validation. This signal can only reveal a draft.
+  const submitterOf = getter(SubmitEvent, "submitter");
+  const nextTurn = window.setTimeout.bind(window);
+  let submitting = null;
+  addEventListener("click", (event) => {
+    submitting = event.isTrusted ? closestTo(apply(targetOf, event, [])[0], "button:not([name]),button[name=''],input[type=submit]") : null;
+    if (submitting) nextTurn(() => { submitting = null; });
+  }, true);
+  addEventListener("submit", (event) => {
+    if (!event.isTrusted || !submitting || submitterOf(event) !== submitting) return;
+    submitting = null;
+    const form = apply(targetOf, event, [])[0];
+    if (closestTo(form, "form[data-answers]:valid")) sayPressed({ age: now() - timeOf(event), review: true });
+  }, true);
+
   // A press on a button of a question. The page sends the answer only if it is the one on this button.
   const textOf = getter(Node, "textContent");
   const { trim } = String.prototype;

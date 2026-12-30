@@ -84,6 +84,7 @@ export type FramePress = {
   picture?: number;
   /** A pointer went down and up on this button of a question. */
   answer?: AnswerPress;
+  review?: true;
 } & Partial<FrameAct>;
 
 /** A press on a button that names an action, `<button data-panels="name">`. The HTML wrote all but

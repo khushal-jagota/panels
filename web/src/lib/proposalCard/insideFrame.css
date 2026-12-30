@@ -62,11 +62,6 @@ ol,
 table {
   margin: 0 0 12px;
 }
-p,
-ul,
-ol {
-  max-width: 580px;
-}
 img,
 video {
   border-radius: 8px;
@@ -138,21 +133,23 @@ td {
 tr:last-child > td {
   border-bottom: 0;
 }
-* + table {
+* + table:where(:not([class], [style], [class] > *, [style] > *)) {
   margin-top: 20px;
 }
 tr[aria-selected="true"] > td {
   color: var(--strong);
   font-weight: 600;
 }
-table:not(:has(tr > :nth-child(4))) tr > :first-child {
+table:where(:not([class], [style], [class] > *, [style] > *)):not(:has(tr > :nth-child(4))) tr > :first-child {
   width: 50%;
 }
 :is(td, th):last-child {
   padding-right: 0;
 }
-button {
+button:where(:not([style], [class])) {
   min-height: 32px;
+}
+button {
   margin: 0;
   padding: 0 13px;
   border: 0;

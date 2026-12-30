@@ -41,6 +41,15 @@ describe('conversation surface frame ownership', () => {
     const cancelled = motion.move(key, () => undefined);
     motion.cancel(key);
     expect(await cancelled).toBe(false);
+
+    const events: string[] = [];
+    motion.following(() => events.push('scroll'));
+    const opening = motion.move(key, t => events.push(`height:${t}`), undefined, () => events.push('done'));
+    motion.finish(key);
+    expect(events).toEqual(['height:0', 'height:1', 'done', 'scroll']);
+    expect(await opening).toBe(true);
+    frame(CONVERSATION_MOVE_MS);
+    expect(events.filter(event => event.startsWith('height:'))).toHaveLength(2);
   });
   it('places reduced-motion sizes and scroll together without queued frames', async () => {
     const { motion, frames } = rig(true);

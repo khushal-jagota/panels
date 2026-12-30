@@ -7,7 +7,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount, onDestroy, setContext, untrack } from "svelte";
   import { readPage } from "../lib/pageReads";
-  import { createPageBody } from "../lib/pageBody.svelte";
+  import { createPageBody } from "../lib/pageMove/pageBody.svelte";
   import PageBodyPlaceholder from "./PageBodyPlaceholder.svelte";
   import { mutateJson } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
@@ -86,7 +86,6 @@
     error:content.error,isLoading:content.isLoading || !publicItem});
   let headerElement=$state<HTMLElement | null>(null);
   const body = createPageBody(readPage({ openManagerId: untrack(() => itemId), markedTicketId: null, chiefMarked: false }, navigation), () => workspace.data !== undefined);
-  const bodyComesLate = body.comesLate;
   let whole = $derived(body.whole);
 
   const startValues = createQuery(() => queries.managerConversationStartValues(itemId));
@@ -166,7 +165,7 @@
           {:else}
           <div bind:this={headerElement}>
           <HolderPageHeader owner={{kind:"manager",id:head.id}} name={head.title} place={head.project ?? "No project"} stateFact={archivedAt !== null ? "Archived" : head.settled ? "Settled" : null}
-            machineId={whole ? workspace.data?.machine_id : undefined} settled={head.settled ?? false} archived={archivedAt !== null} recapArrives={bodyComesLate}
+            machineId={whole ? workspace.data?.machine_id : undefined} settled={head.settled ?? false} archived={archivedAt !== null}
             recap={whole && workspace.data ? {text:workspace.data.recap, updatedAt:workspace.data.recap_updated_at, requestedAt:workspace.data.recap_requested_at} : undefined}>
             {#snippet title()}{linkLabels(head.title)}{/snippet}
           </HolderPageHeader>
@@ -176,7 +175,7 @@
       {#if body.placeholder && page !== "package"}<PageBodyPlaceholder loadingText="Loading manager…" />{/if}
       {#if whole && workspace.data && page !== "package"}
         {@const item = workspace.data}
-          <div class:page-arrives={bodyComesLate}>
+          <div>
           <CloudProblemLine cloud={item.cloud} owner={{kind:"manager",id:itemId}} machineId={item.machine_id} conversationId={conversationId} agent={startValues.data?.backend_key ?? ""} />
 
           {#snippet tickets()}
@@ -187,7 +186,7 @@
           <ButtonsAboveTickets document={holderPage.data?.page} />
           {@render tickets()}
           {#if holderPage.data?.page?.blocks.some((block) => !standsAboveTickets(block))}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
-          <div class="page-list manager-bands" class:page-waiting={holderPage.isPending}>
+          <div class="page-list manager-bands" data-page-body-waiting={holderPage.isPending ? "" : undefined}>
             <ArtifactsBand owner={{kind:"manager",id:itemId}} />
           </div>
           </div>
@@ -197,7 +196,7 @@
     {#if whole && content.data && (!content.data.id || content.data.id === itemId)}
       {@const persistenceKey = managerConversationKey(messageDraftKey(historyOwner), content.data.previous_manager_id)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="manager-conversation" class:page-arrives={bodyComesLate} onclick={showPageBehind}>
+      <div class="manager-conversation" onclick={showPageBehind}>
       <LiveConversation {historyOwner}
         bind:conversationState
         conversationId={selectedConversationId}
@@ -224,7 +223,7 @@
 </ManagerFrame>
 
 <style>
-  .manager-bands.page-waiting { visibility:hidden; }
+  .manager-bands[data-page-body-waiting] { visibility:hidden; }
   .manager-conversation { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }

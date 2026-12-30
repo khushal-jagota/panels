@@ -74,7 +74,7 @@ struct SealedHTMLView<Instead: View>: View {
                 }
                     .padding(.horizontal, 16)
                     .safeAreaInset(edge: .bottom) {
-                        if frame.answersKind == .form, answersScope != nil { pageReply }
+                        if frame.offersForm, answersScope != nil { pageReply }
                     }
                     .background(RegularStaffTheme.surface)
                     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)

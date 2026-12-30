@@ -365,6 +365,28 @@ export function insert_preview_request(
     machine_id,
   );
 }
+export function insert_discovery_request(
+  tx: TransactionSql,
+  request: import('../wire.generated.ts').DiscoveryRequest,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      discovery_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
 export function insert_ticket_code_request(
   tx: TransactionSql,
   request: WireValue<'TicketCodeRequest'>,
@@ -1268,6 +1290,17 @@ function result_refusal(
   if (row.executor_incarnation !== incarnation) return 'command_of_another_executor_process';
   if (row.state === 'withdrawn' || row.state === 'expired') return `command_${row.state}`;
   const child = row.command.child_command;
+  if (row.command.discovery_request)
+    return value.child_outcome != null ||
+      value.model_list != null ||
+      value.backend_result != null ||
+      value.work_move_result != null ||
+      value.preview_result != null ||
+      value.ticket_code_result != null ||
+      value.mac_sources_result != null
+      ? 'malformed_result'
+      : null;
+  if (value.discovery_result) return 'malformed_result';
   // A command run answers its mailbox command with an empty result.
   if (row.command.command_run_request != null || row.command.command_run_stop_request != null)
     return value.child_outcome != null ||

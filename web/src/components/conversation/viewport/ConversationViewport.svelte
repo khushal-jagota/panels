@@ -440,15 +440,19 @@
   }
 
   function beginNavigation(direction: Navigation, jump = true): void {
+    if (!threadElement) return;
+    // A later height change can cancel a native scroll before its first frame.
+    const layer = threadElement.closest('[data-conversation-dock-state="opened"][data-conversation-dock-transition] > .conversation-layer');
+    if (layer) conversationMotion(threadElement).finish(layer);
     // Let wheel and touch input continue between batches. A jump needs its full range.
     if (jump && initialRows !== Infinity) {
       // Measure the gesture from the end of the filled page, before the
       // browser applies the key. A prepend otherwise masks an upward step.
       initialRows = Infinity;
       flushSync();
-      if (threadElement) place(threadElement);
+      place(threadElement);
     }
-    if (threadElement) controller.startGesture(direction, threadElement.scrollTop);
+    controller.startGesture(direction, threadElement.scrollTop);
     if (direction !== 'down') reader?.readOn('older');
     if (direction !== 'up') reader?.readOn('newer');
   }
