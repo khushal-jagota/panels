@@ -13,6 +13,8 @@
   import { pictureBox } from "../lib/pictureSize";
   import { pictureBoxes, STRIP_GAP } from "../lib/pictureStrip";
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
+  import PictureComparison from "./PictureComparison.svelte";
+  import PictureStrip from "./PictureStrip.svelte";
   import PictureTile from "./PictureTile.svelte";
 
   let { items, backdrops, caption, still = false, wraps = false, onopen }: {
@@ -28,6 +30,21 @@
     /** Opens a picture in place of the view of this strip alone. */
     onopen?: (item: StripItem, from: HTMLElement | null) => void;
   } = $props();
+
+  // Keep the original indices for links and for the full picture viewer.
+  const groups = $derived.by(() => {
+    const result: { from: number; to: number; comparison: boolean }[] = [];
+    let from = 0;
+    for (let i = 0; i + 1 < items.length; i++) {
+      const a = items[i]!, b = items[i + 1]!;
+      if (a.kind !== "image" || b.kind !== "image" || a.caption !== "Compare before" || b.caption !== "Compare after") continue;
+      if (from < i) result.push({ from, to: i, comparison: false });
+      from = i + 2;
+      result.push({ from: i, to: from, comparison: true });
+    }
+    if (from && from < items.length) result.push({ from, to: items.length, comparison: false });
+    return result;
+  });
 
   let track = $state<HTMLElement>();
   let clip = $state(0);
@@ -114,29 +131,47 @@
 </script>
 
 <div class="picture-strip" class:wraps bind:this={host} use:visibility data-picture-strip={items.length}>
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-  <div class="picture-track" bind:this={track} onscroll={() => { follow(); reach(); }} onkeydown={key} style:gap={`${STRIP_GAP}px`}
-    role="group" aria-label={items.length > 1 ? `${items.length} pictures` : undefined} tabindex={scrolls && !still ? 0 : undefined}>
-    {#each items as item, index (index)}
-      <figure style:width={`${boxes[index]!.width}px`}>
-        <PictureTile {item} box={boxes[index]!} {still} backdrop={item.at == null ? undefined : backdrops?.get(item.at)}
-          loads={visible && index <= reached + 1} onScreen={() => host?.dataset.visibleContentState === "active"}
-          onSize={size => { if (!item.size) measured(item.href, size); }} onOpen={from => open(index, from)} />
-        {#if item.caption}<figcaption>{#if caption}{@render caption(item.caption)}{:else}{item.caption}{/if}</figcaption>{/if}
-      </figure>
+  {#if groups.length && !still}
+    <div class="comparisons">
+      {#each groups as group (group.from)}
+        {#if group.comparison}
+          {@const a = items[group.from]!}
+          {@const b = items[group.from + 1]!}
+          {#key a.href + "\n" + b.href}
+            <PictureComparison before={a} after={b} loads={visible} onopen={(side, from) => open(group.from + side, from)} />
+          {/key}
+        {:else}
+          <PictureStrip items={items.slice(group.from, group.to)} {wraps} {caption} {backdrops}
+            onopen={(item, from) => open(items.indexOf(item), from)} />
+        {/if}
+      {/each}
+    </div>
+  {:else}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div class="picture-track" bind:this={track} onscroll={() => { follow(); reach(); }} onkeydown={key} style:gap={`${STRIP_GAP}px`}
+      role="group" aria-label={items.length > 1 ? `${items.length} pictures` : undefined} tabindex={scrolls && !still ? 0 : undefined}>
+      {#each items as item, index (index)}
+        <figure style:width={`${boxes[index]!.width}px`}>
+          <PictureTile {item} box={boxes[index]!} {still} backdrop={item.at == null ? undefined : backdrops?.get(item.at)}
+            loads={visible && index <= reached + 1} onScreen={() => host?.dataset.visibleContentState === "active"}
+            onSize={size => { if (!item.size) measured(item.href, size); }} onOpen={from => open(index, from)} />
+          {#if item.caption}<figcaption>{#if caption}{@render caption(item.caption)}{:else}{item.caption}{/if}</figcaption>{/if}
+        </figure>
+      {/each}
+    </div>
+    {#each [{ by: -1, on: before, label: "Previous picture", path: "M10 3.5 5.5 8l4.5 4.5" }, { by: 1, on: after, label: "Next picture", path: "M6 3.5 10.5 8 6 12.5" }] as const as arrow (arrow.by)}
+      {#if arrow.on && !still}
+        <button type="button" class="picture-arrow" class:is-next={arrow.by === 1} tabindex="-1" aria-label={arrow.label}
+          style:top={`${Math.max(...boxes.map(box => box.height)) / 2}px`} onclick={() => move(arrow.by)}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d={arrow.path} /></svg>
+        </button>
+      {/if}
     {/each}
-  </div>
-  {#each [{ by: -1, on: before, label: "Previous picture", path: "M10 3.5 5.5 8l4.5 4.5" }, { by: 1, on: after, label: "Next picture", path: "M6 3.5 10.5 8 6 12.5" }] as const as arrow (arrow.by)}
-    {#if arrow.on && !still}
-      <button type="button" class="picture-arrow" class:is-next={arrow.by === 1} tabindex="-1" aria-label={arrow.label}
-        style:top={`${Math.max(...boxes.map(box => box.height)) / 2}px`} onclick={() => move(arrow.by)}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d={arrow.path} /></svg>
-      </button>
-    {/if}
-  {/each}
+  {/if}
 </div>
 
 <style>
+  .comparisons { display: flex; flex-direction: column; gap: 14px; }
   .picture-strip { position: relative; width: 100%; min-width: 0; }
   .picture-track {
     display: flex;

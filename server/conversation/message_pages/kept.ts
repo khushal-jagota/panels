@@ -7,7 +7,7 @@ import type { PageFile } from '../../files/page_pictures.ts';
 import { copy_film } from '../../files/film_copies.ts';
 import { file_for_agent, read_file_for_agent } from '../../files/agent_file.ts';
 import { file_address } from '../../files/cli/links.ts';
-import { file_type } from '../../files/mime.ts';
+import { file_type, PART_OF_A_PAGE } from '../../files/mime.ts';
 import { agent_of, keep_writers, named_writers } from '../../files/page_writers.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 import { home_machine_id } from '../../machines/home.ts';
@@ -24,8 +24,6 @@ const FROM_ANOTHER_MACHINE_MS = [4_000, 30_000];
 /** When a file or a picture of the page is not there yet. */
 const MISSING_AGAIN_MS = [5_000, 60_000, 600_000];
 const MOST_BYTES = 64 * 1024 * 1024;
-/** What a page shows or runs. A page can send what it holds, so it gets no other file. */
-const PART_OF_A_PAGE = /^(?:image|font|audio|video)\/|^text\/(?:css|html|javascript|vtt)\b/;
 
 /** One copy: the HTML and the files that it has, and how many files it does not have. */
 interface Copy {

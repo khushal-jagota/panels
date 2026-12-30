@@ -153,6 +153,7 @@ export class AttachmentSendAdmission implements MessageAdmission {
     upload_id: string,
     conversation_id: string,
     media_size: MediaSize | null = null,
+    caption?: string,
   ): MessageImage | MessageFile {
     const checked = this.checked.get(upload_id);
     if (!checked) throw new HttpError(409, 'Attachment admission was not checked.');
@@ -165,6 +166,7 @@ export class AttachmentSendAdmission implements MessageAdmission {
         ? this.inline_budget
         : { remaining: 0 },
       media_size,
+      caption,
     );
   }
 
@@ -214,11 +216,12 @@ export function adopt_upload_piece(
   conversation_id: string,
   budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES },
   media_size: MediaSize | null = null,
+  caption?: string,
 ): MessageImage | MessageFile {
   try {
     const kept = service.adopt(checked, conversation_id);
     const status = service.status(checked.upload_id);
-    return upload_piece(kept, status.filename, budget, media_size);
+    return upload_piece(kept, status.filename, budget, media_size, caption);
   } catch (error) {
     if (error instanceof AttachmentUploadError) throw new UploadHttpError(error);
     throw error;
@@ -230,6 +233,7 @@ export function upload_piece(
   filename: string,
   budget: { remaining: number },
   media_size: MediaSize | null,
+  caption?: string,
 ): MessageImage | MessageFile {
   const image = kept.media_type.startsWith('image/') && kept.byte_count <= budget.remaining;
   if (image) budget.remaining -= kept.byte_count;
@@ -241,6 +245,7 @@ export function upload_piece(
         media_type: kept.media_type,
         file_name: filename,
         media_size: size,
+        caption,
       })
     : new MessageFile({
         stored_file_id: kept.stored_file_id,
@@ -248,5 +253,6 @@ export function upload_piece(
         file_name: filename,
         byte_count: kept.byte_count,
         media_size: size,
+        caption,
       });
 }

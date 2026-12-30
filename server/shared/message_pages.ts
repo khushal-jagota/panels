@@ -84,7 +84,7 @@ export function message_pages(texts: readonly string[]): MessagePage[] {
   return pages;
 }
 
-const written_page = (page: MessagePage) =>
+export const written_page = (page: MessagePage) =>
   'html' in page ? page.html : `![${page.label}](${page.address})`;
 
 /** The message with other text in the place of each page. */

@@ -1,4 +1,4 @@
-import type { RemovedAgentAccount } from "../agentAccounts";
+import { accountEmail, type RemovedAgentAccount } from "../agentAccounts";
 import { accountCards, accountDetail, chosenAccountId, type AccountCard } from "./accountCards";
 import { readWarning } from "./backendCardLine";
 import { effortOptionsFor, modelDisplayName, reasoningDescriptor } from "./composer";
@@ -22,10 +22,17 @@ export type ModelPickerBackend = Readonly<{
   name: string;
   /** Only while its program has several accounts. It then stands for the name of the program. */
   account: string | null;
+  email?: string;
   detail?: string;
   mark: BackendMarkPresentation;
   reason?: string | null;
 }>;
+
+export function pickerRowText(row: ModelPickerBackend, ringText: string | null) {
+  const description = [row.reason, ringText].filter(Boolean).join(" ") || undefined;
+  const detail = !row.reason && row.detail === ringText ? undefined : row.detail;
+  return { detail, description };
+}
 
 export type ModelPickerView = Readonly<{
   /** The key of the chosen row. */
@@ -103,7 +110,10 @@ function pickerBackends(input: ModelPickerInput, switchable: boolean): ModelPick
   for (const key of available) order.add(key);
   return [...order].filter(key => available.has(key)).flatMap(key => cards.filter(card => card.backend_key === key).map(card => ({
     key: card.account_id, program: key, name: card.account_name ?? pickerLabel(key, input), account: card.account_name,
-    ...(card.account_name === null ? {} : { detail: accountDetail(card) }),
+    ...(card.account_name === null ? {} : {
+      detail: accountDetail(card),
+      email: card.readiness.selectable ? accountEmail(card.identity?.account_label, [card.account_name]) : undefined
+    }),
     mark: backendMark(key, input.drivers), reason: unavailableReason(card)
   })));
 }

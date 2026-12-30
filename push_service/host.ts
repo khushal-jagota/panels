@@ -54,14 +54,7 @@ export abstract class ContainerHost {
   private readonly environment: Environment;
   private ready: Promise<void> | undefined;
   private up = false;
-  private readonly health = new HeldHealth((now) =>
-    read_health(
-      this.environment.DB,
-      this.environment.PROOF_KEY,
-      (topics) => this.ask_health(topics),
-      now,
-    ),
-  );
+  private readonly health = new HeldHealth();
   constructor(state: State, environment: Environment) {
     this.state = state;
     this.environment = environment;
@@ -116,7 +109,12 @@ export abstract class ContainerHost {
   }
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (pathname === '/health') return Response.json(await this.health.get(Date.now()));
+    if (pathname === '/health') {
+      const { DB, PROOF_KEY } = this.environment;
+      const now = Date.now();
+      const read = () => read_health(DB, PROOF_KEY, (topics) => this.ask_health(topics), now);
+      return Response.json(await this.health.get(now, read));
+    }
     return this.ask(pathname, await request.text());
   }
   private async ask(path: string, body: string): Promise<Response> {

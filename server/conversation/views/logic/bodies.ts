@@ -39,6 +39,7 @@ export function content_pieces(content: MessageContent): ViewMessagePiece[] {
         stored_file_id: piece.stored_file_id,
         media_type: piece.media_type,
         file_name: piece.file_name,
+        ...(piece.caption && { caption: piece.caption }),
         ...media_size_entries(piece.media_size),
       };
     }
@@ -49,6 +50,7 @@ export function content_pieces(content: MessageContent): ViewMessagePiece[] {
         media_type: piece.media_type,
         file_name: piece.file_name,
         byte_count: piece.byte_count,
+        ...(piece.caption && { caption: piece.caption }),
         ...media_size_entries(piece.media_size),
       };
     }

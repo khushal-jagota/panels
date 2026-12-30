@@ -88,10 +88,14 @@ struct ModelChoiceSections: View {
                 let detail = (refused ?? entry.account?.cachedUsage?.leftText()).map {
                     Text($0).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 }
-                // A long name or reason, or a large text size, puts the detail below the name.
-                ViewThatFits(in: .horizontal) {
-                    HStack { name.lineLimit(1); Spacer(); detail?.lineLimit(1) }
-                    VStack(alignment: .leading, spacing: 2) { name; detail }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { name.lineLimit(1); Spacer(); detail?.lineLimit(1) }
+                        VStack(alignment: .leading, spacing: 2) { name; detail }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if let email = entry.signInEmail {
+                        Text(email).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted).lineLimit(1).help(email)
+                    }
                 }
                 Image(systemName: "checkmark").foregroundStyle(RegularStaffTheme.accent).opacity(entry.id == picks.backend ? 1 : 0).accessibilityHidden(true)
             }.contentShape(Rectangle())

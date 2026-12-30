@@ -1,7 +1,14 @@
 import { spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { mkdirSync, writeFileSync, symlinkSync, unlinkSync, utimesSync } from 'node:fs';
+import {
+  mkdirSync,
+  truncateSync,
+  writeFileSync,
+  symlinkSync,
+  unlinkSync,
+  utimesSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path, create } from './ticket_fixture.ts';
@@ -45,6 +52,26 @@ test('inline managed files retain byte validators and their owner boundary', asy
     expect(Number(boundary.headers['content-length'])).toBe(64 * 1024);
     expect(boundary.rawPayload.equals(bytes.subarray(1, 65537))).toBe(true);
     const url = `/files/tickets/${ticket.id}/site/index.html`;
+    writeFileSync(
+      join(site, 'offline.html'),
+      '<link rel="stylesheet" href="http://localhost:80/files/tickets/' +
+        ticket.id +
+        '/site/page.css"><video src="film.mp4"></video><img src="lost.png">',
+    );
+    writeFileSync(join(site, 'page.css'), 'body{background:url(dot.png)}');
+    writeFileSync(join(site, 'dot.png'), 'dot');
+    writeFileSync(join(site, 'film.mp4'), '');
+    truncateSync(join(site, 'film.mp4'), 60 * 1024 * 1024);
+    const saved = await app.inject({
+      url: url.replace('index.html', 'offline.html'),
+      headers: { 'x-panels-offline': '1' },
+    });
+    expect(saved.body).not.toContain('localhost');
+    expect(saved.body).toContain(btoa('body{background:url(data:image/png;base64,ZG90)}'));
+    expect(decodeURIComponent(String(saved.headers['x-panels-offline']))).toBe(
+      'Unavailable files: lost.png. Too large to include: film.mp4.',
+    );
+    expect(saved.headers['content-disposition']).toBe('attachment');
     const first = await app.inject({ url });
     expect(first.statusCode).toBe(200);
     expect(first.headers['content-disposition']).toBe('inline; filename="index.html"');

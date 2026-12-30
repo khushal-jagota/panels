@@ -78,10 +78,11 @@ export type PromptDeliveryRefusalReason =
  */
 export type MessagePiece =
   | { piece: "text"; text: string }
-  | { piece: "image"; stored_file_id: string; media_type: string; file_name?: string; width?: number; height?: number }
+  | { piece: "image"; stored_file_id: string; caption?: string; media_type: string; file_name?: string; width?: number; height?: number }
   | {
       piece: "file";
       stored_file_id: string;
+      caption?: string;
       media_type: string;
       file_name: string;
       byte_count: number;
