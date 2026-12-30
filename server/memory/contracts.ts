@@ -84,6 +84,8 @@ export interface BrainState {
   readonly applied_search_service: SearchService | null;
   /** The pass, not the key, with which GBrain last sent all pages to the service. */
   readonly applied_search_key: string | null;
+  /** A failed picture import must not restart the text migration. */
+  readonly applied_picture_key?: string | null;
   /** The address that each added source of a Mac reads from. */
   readonly source_ports?: MacPorts;
   /** `doctor --alert` answered "unknown" the last time. The second time in a row counts. */

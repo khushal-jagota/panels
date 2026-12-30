@@ -54,9 +54,9 @@ export function pickModel(agents: readonly MemoryAgentOption[], use: ModelUse, b
   const agent = agentOf(agents, backend_key)!;
   return { backend_key: agent.backend_key, model_id: newest(agent, use) === model_id ? null : model_id };
 }
-/** Each agent of the two models that must sign in first. */
+/** Each selected agent that must sign in first. */
 export function signedOutAgents(view: MemoryView): readonly MemoryAgentOption[] {
-  const keys = [chosenModel(view, "notes")?.backend_key, chosenModel(view, "memory")?.backend_key];
+  const keys = (["notes", "memory", "deep", "subagent"] as const).map(use => chosenModel(view, use)?.backend_key);
   return view.agents.filter(agent => agent.signed_out && keys.includes(agent.backend_key));
 }
 

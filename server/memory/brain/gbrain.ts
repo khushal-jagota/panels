@@ -15,6 +15,7 @@ import {
 } from '../command.ts';
 import { start_program, type RecordedProcesses } from './processes.ts';
 
+const stored_picture = /^[0-9a-f]{64}\.(?:jpe?g|png|gif|webp)$/;
 export interface GBrainAccess {
   readonly program: string;
   readonly folder: MemoryFolder;
@@ -112,27 +113,30 @@ export class GBrain {
   }
   /** GBrain names a single imported picture after its file. Keep its subject one link away. */
   async index_picture(file: string, slug: string, signal: AbortSignal = this.#access.signal) {
-    if (
-      this.#access.search?.service !== 'voyage' ||
-      !/^[0-9a-f]{64}\.(?:jpe?g|png|gif|webp)$/.test(basename(file))
-    )
-      return;
+    if (this.#access.search?.service !== 'voyage' || !stored_picture.test(basename(file))) return;
     const result = await this.must(['import', file, '--source', 'default', '--json'], { signal });
     const report = JSON.parse(result);
     if (report.errors || report.malformed_skipped)
       throw new Error('GBrain could not index the picture');
     await this.must(['link', slug, basename(file), '--context', 'Original picture'], { signal });
   }
-  async index_saved_pictures(signal: AbortSignal) {
+  /** Only send a stored original that still belongs to a filed page. */
+  async index_saved_pictures(signal: AbortSignal, read: (slug: string) => Promise<string>) {
     if (this.#access.search?.service !== 'voyage') return;
     const root = this.#access.folder.files;
+    let last = '',
+      content = '';
     for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
-      if (entry.isFile() && entry.parentPath !== root)
-        await this.index_picture(
-          join(entry.parentPath, entry.name),
-          relative(root, entry.parentPath),
-          signal,
-        );
+      signal.throwIfAborted();
+      if (!entry.isFile() || entry.parentPath === root || !stored_picture.test(entry.name))
+        continue;
+      const slug = relative(root, entry.parentPath);
+      if (last !== slug) {
+        content = await read(slug);
+        last = slug;
+      }
+      if (content.includes('/files/memory/' + slug + '/' + entry.name))
+        await this.index_picture(join(entry.parentPath, entry.name), slug, signal);
     }
   }
   /** GBrain asks the model one short question, on the same way as in its own work. */

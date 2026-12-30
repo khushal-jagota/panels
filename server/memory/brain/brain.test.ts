@@ -70,7 +70,8 @@ case "$name $1" in
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
       const tools = ["search", "search_by_image", "new_in_gbrain"].map((name) => ({ name }));
       if (body && JSON.parse(body).method === "tools/list") return response.end(JSON.stringify({ result: { tools } }));
-      const text = body && JSON.parse(body).params.name + " " + request.headers.authorization;
+      const command=body&&JSON.parse(body).params.name;
+      const text = command==="get_page"? JSON.stringify({slug:"projects/weather",content:"[Original](/files/memory/projects/weather/"+"a".repeat(64)+".png)"}): command + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
   ' "$4" ;;
@@ -192,15 +193,6 @@ test('a program that ends starts again, and the memory works without a model', a
     expect(text).toBe('search Bearer gbrain_token');
   };
   await answers();
-  expect((await brain.commands()).map(({ name }) => name)).toEqual([
-    'search',
-    'search_by_image',
-    'new_in_gbrain',
-  ]);
-  expect((await brain.use('search_by_image', { image_data: 'YWJj' })).text).toContain(
-    'client_id=gbrain_agents',
-  );
-  await expect(brain.use('sources_add', {})).rejects.toThrow('no such command');
   const recorded = () =>
     JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
       processes: [number, string][];
@@ -562,10 +554,24 @@ test('another search service gets all pages once, and one that is away stops not
   mkdirSync(join(folder.files, 'projects/weather'), { recursive: true });
   writeFileSync(join(folder.files, 'projects/weather', image), 'umbrella');
   writeFileSync(join(folder.files, 'projects/weather', 'draft.png'), 'unshared');
+  writeFileSync(
+    join(folder.files, 'projects/weather', 'b'.repeat(64) + '.png'),
+    'no longer linked',
+  );
   await search('voyage', 'pass');
   const sent = (key: string) =>
     vi.waitFor(() => expect(folder.read_state()?.applied_search_key).toBe(key));
   await sent('pass');
+  expect((await brain.commands()).map(({ name }) => name)).toEqual([
+    'search',
+    'search_by_image',
+    'new_in_gbrain',
+  ]);
+  expect((await brain.use('search_by_image', { image_data: 'YWJj' })).text).toContain(
+    'client_id=gbrain_agents',
+  );
+  await expect(brain.use('sources_add', {})).rejects.toThrow('no such command');
+  await vi.waitFor(() => expect(folder.read_state()?.applied_picture_key).toBe('pass'));
   expect(calls().filter((call) => call.startsWith('gbrain import'))).toEqual([
     'gbrain import ' + join(folder.files, 'projects/weather', image) + ' --source default --json',
   ]);
@@ -573,6 +579,12 @@ test('another search service gets all pages once, and one that is away stops not
     'gbrain link projects/weather ' + image + ' --context Original picture',
   );
   await search('voyage', 'pass');
+  expect(calls().filter((call) => call.startsWith('gbrain import'))).toHaveLength(1);
+  // A failed picture leaves the text index current.
+  folder.change_state({ applied_picture_key: null });
+  await search('voyage', 'pass');
+  await vi.waitFor(() => expect(folder.read_state()?.applied_picture_key).toBe('pass'));
+  expect(calls().filter((call) => call.startsWith('gbrain import'))).toHaveLength(2);
   expect(moves()).toEqual([
     expect.stringMatching(/voyage:voyage-4.*--no-embed/),
     expect.stringContaining('serve'),

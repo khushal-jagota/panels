@@ -27,6 +27,7 @@ import type {
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
+import { LearnedPages } from '../learning/pages.ts';
 import { GBrainClient } from './client.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
@@ -224,7 +225,7 @@ export class Brain {
       await this.#until_stop(running, running.gbrain.index_picture(path, slug));
     } catch (error) {
       // The description and original are usable. Retry with other search data.
-      this.#update_state({ applied_search_key: null });
+      this.#update_state({ applied_picture_key: null });
       if (!running.stopping.signal.aborted)
         console.error('Picture search is waiting for the search service', error);
     }
@@ -446,6 +447,7 @@ export class Brain {
         agents_login: null,
         applied_search_service: null,
         applied_search_key: null,
+        applied_picture_key: null,
         source_ports: {},
       });
     } else if (version === null) await postgres.create_database();
@@ -540,12 +542,7 @@ export class Brain {
     if (Object.keys(applied_settings).length === 0)
       await gbrain.must(['transcripts', 'archive', 'off']);
     if (changed.length)
-      this.#update_state({
-        applied_settings: { ...applied_settings, ...wanted },
-        // Existing Voyage users can have saved pictures from before visual search.
-        ...(settings.search?.service === 'voyage' &&
-          !('mcp.publish_advisor' in applied_settings) && { applied_search_key: null }),
-      });
+      this.#update_state({ applied_settings: { ...applied_settings, ...wanted } });
 
     let state = this.#state!;
     const { search } = settings;
@@ -614,7 +611,11 @@ export class Brain {
       const without_key = this.#gbrain(running.postgres, { ...settings, search: null });
       await without_key.allow_search_data(service !== null);
       if (service !== null) await running.gbrain.move_search_data(service, 'prepare');
-      this.#update_state({ applied_search_service: service, applied_search_key: null });
+      this.#update_state({
+        applied_search_service: service,
+        applied_search_key: null,
+        applied_picture_key: null,
+      });
     } catch (error) {
       this.#closing.signal.throwIfAborted();
       console.error('The search service of the memory did not change', error);
@@ -622,17 +623,29 @@ export class Brain {
   }
   /** Searches and saves work meanwhile. A large memory can take long with a new key. */
   #send_pages(running: RunningBrain, search: SearchAccess | null): void {
-    const { applied_search_service, applied_search_key } = this.#state!;
+    const { applied_search_service, applied_search_key, applied_picture_key } = this.#state!;
     if (search === null || search.service !== applied_search_service) return;
-    if (search.key === applied_search_key || running.sending_pages !== null) return;
+    const pictures = search.service === 'voyage' && search.key !== applied_picture_key;
+    if ((!pictures && search.key === applied_search_key) || running.sending_pages !== null) return;
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, running.stopping.signal]);
     const send = async () => {
       try {
         const options = { limit_seconds: null, signal };
-        await running.gbrain.move_search_data(search.service, 'send_pages', options);
-        await running.gbrain.index_saved_pictures(signal);
-        this.#update_state({ applied_search_key: search.key });
+        if (search.key !== applied_search_key) {
+          await running.gbrain.move_search_data(search.service, 'send_pages', options);
+          this.#update_state({ applied_search_key: search.key });
+        }
+        if (pictures) {
+          const pages = new LearnedPages({
+            use_for_learning: (name, input) => running.client.use(name, input, signal),
+          });
+          await running.gbrain.index_saved_pictures(
+            signal,
+            async (slug) => (await pages.current(slug))?.content ?? '',
+          );
+          this.#update_state({ applied_picture_key: search.key });
+        }
       } catch (error) {
         if (!signal.aborted) console.error('Better search does not have all pages yet', error);
       }
