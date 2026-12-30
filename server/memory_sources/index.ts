@@ -14,6 +14,7 @@ import { has_channels, MEMORY_SERVICES } from './contracts.ts';
 import type {
   MemoryAccount,
   MemoryChannel,
+  MemoryCalendar,
   MemoryService,
   MemorySourcesChange,
   MemorySourcesView,
@@ -71,6 +72,10 @@ export class MemorySources {
   private readonly running = new Map<string, Promise<void>>();
   /** How often each place failed since its last good reading. */
   private readonly failures = new Map<string, number>();
+  private readonly calendar_failures = new Map<
+    string,
+    Map<string, { at: number; count: number }>
+  >();
   /** What was read and not saved yet, so that a service does not get, or charge, the same again. */
   private readonly unsaved = new Map<string, ReadPart>();
   /** A service said "slow down" for this account until then. */
@@ -149,6 +154,15 @@ export class MemorySources {
     } while (cursor);
     return found.sort((a, b) => a.name.localeCompare(b.name, 'en'));
   }
+  async calendars(account_id: string) {
+    const { connections, database } = this.runtime;
+    const login = connections.accounts.read(account_id);
+    if (login.service !== 'googlecalendar')
+      throw new PlannerError('validation', 'Choose a Google Calendar account.');
+    const { channels } = database.read((sql) => data.read_source(sql, account_id));
+    const calendars = await list_calendars(this.ask(account_id, login), channels);
+    return { all: channels.length === 0, calendars };
+  }
   /** The caller already refused every agent. */
   async change(change: MemorySourcesChange): Promise<void> {
     const { database, now } = this.runtime;
@@ -160,6 +174,16 @@ export class MemorySources {
       return database.write((tx) => data.remove_link(tx, change.remove_link));
     const account = this.account(change.account_id);
     if ('learns' in change) return await this.learn(account, change.learns);
+    if ('calendars' in change) {
+      const { account_id, calendars } = change;
+      const person = this.person(account_id);
+      const available = await this.calendars(account_id);
+      const ids = new Set(available.calendars.map((c) => c.id));
+      const picked = calendars === 'all' ? [] : calendars;
+      if (this.person(account_id) !== person || picked.some((id) => !ids.has(id)))
+        throw new PlannerError('validation', 'The calendar list changed. Open it again.');
+      return this.choose(account_id, picked);
+    }
     if (!has_channels(account.service))
       throw new PlannerError('validation', `${account.service_name} has no channels.`);
     this.choose(account.account_id, change.channels);
@@ -233,6 +257,70 @@ export class MemorySources {
         );
     const id = source_id(service, person);
     const options = account_options(service, person);
+    if (service === 'googlecalendar' && options) {
+      return [
+        place(id, async (reading) => {
+          const { channels } = database.read((sql) => data.read_source(sql, account_id));
+          const ids = channels.length
+            ? channels
+            : (await list_calendars(this.ask(account_id, login), channels)).map((c) => c.id);
+          const failures =
+            this.calendar_failures.get(id) ?? new Map<string, { at: number; count: number }>();
+          this.calendar_failures.set(id, failures);
+          const current = new Set(ids);
+          for (const previous of failures.keys())
+            if (!current.has(previous)) failures.delete(previous);
+          for (const calendar of ids) {
+            const active = database.read((sql) => {
+              const source = data.read_source(sql, account_id);
+              return (
+                this.learns(sql, account_id) &&
+                source.person === person &&
+                (!source.channels.length || source.channels.includes(calendar))
+              );
+            });
+            if (!active || (this.quiet_until.get(account_id) ?? 0) > this.runtime.now()) break;
+            const last = failures.get(calendar);
+            if (last && !is_due(service, last.at, this.runtime.now(), time_zone, last.count))
+              continue;
+            // GBrain can report a successful sync even when Google refused this calendar.
+            let refused = false;
+            let account_refused = false;
+            const environment = await this.door.settings({
+              login,
+              service,
+              person,
+              on_answer: ({ status, body }) => {
+                refused ||= status === 403 || status === 404;
+                account_refused ||=
+                  status === 401 ||
+                  status === 429 ||
+                  (status === 403 && /rateLimitExceeded|quotaExceeded/i.test(JSON.stringify(body)));
+              },
+            });
+            try {
+              await reading.read({
+                id: calendar === 'primary' ? id : source_id(service, person, calendar),
+                from: {
+                  environment,
+                  options:
+                    calendar === 'primary' ? options : [...options, '--calendar-id', calendar],
+                },
+              });
+            } catch (error) {
+              if (error instanceof ServiceRefused && (error.status === 401 || error.status === 429))
+                throw error;
+              refused = true;
+            }
+            if (account_refused || (this.quiet_until.get(account_id) ?? 0) > this.runtime.now())
+              throw new Error('Google refused this account.');
+            if (refused)
+              failures.set(calendar, { at: this.runtime.now(), count: (last?.count ?? 0) + 1 });
+            else failures.delete(calendar);
+          }
+        }),
+      ];
+    }
     return [
       options
         ? by_gbrain(id, options)
@@ -345,9 +433,12 @@ export class MemorySources {
     return {
       ...{ account_id, service, service_name, name, state, learns },
       needs_sign_in: needs_sign_in(account),
-      unreadable: learns && places.some((id) => this.failures.has(id)),
+      unreadable:
+        learns &&
+        places.some((id) => this.failures.has(id) || this.calendar_failures.get(id)?.size),
       failed_items: learns ? failed_items(last_read) : null,
       channels: has_channels(service) ? channels.length : null,
+      calendars: service === 'googlecalendar' ? channels.length || 'all' : null,
     };
   }
   private async learn(account: ConnectionAccount, learns: boolean): Promise<void> {
@@ -400,6 +491,38 @@ export class MemorySources {
       },
     };
   }
+}
+// GBrain's google calendars command needs its own vault. Connections holds the login here.
+async function list_calendars(
+  ask: AskService,
+  chosen: readonly string[],
+): Promise<MemoryCalendar[]> {
+  const found = new Map<string, MemoryCalendar>();
+  let pageToken = '';
+  do {
+    const page = await ask.direct('/users/me/calendarList', {
+      maxResults: '250',
+      showHidden: 'true',
+      minAccessRole: 'reader',
+      ...(pageToken ? { pageToken } : {}),
+    });
+    if (!is_record(page)) throw new Error('Google did not return a calendar list.');
+    for (const item of list_of(page, 'items')) {
+      const address = text_of(item, 'id');
+      if (!address || !is_record(item) || item.deleted || item.accessRole === 'freeBusyReader')
+        continue;
+      const primary = item.primary === true;
+      const id = primary ? 'primary' : address;
+      found.set(id, {
+        id,
+        primary,
+        name: text_of(item, 'summaryOverride') || text_of(item, 'summary') || address,
+        chosen: !chosen.length || chosen.includes(id),
+      });
+    }
+    pageToken = text_of(page, 'nextPageToken');
+  } while (pageToken);
+  return [...found.values()];
 }
 function result_of(answer: ActionAnswer): unknown {
   if (answer.state === 'done') return answer.result;

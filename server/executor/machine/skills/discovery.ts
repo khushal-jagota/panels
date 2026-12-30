@@ -1,3 +1,4 @@
+import { private_entry } from '../../../skills/private_entry.ts';
 import { createHash } from 'node:crypto';
 import { constants, fstatSync, lstatSync, readSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -38,16 +39,6 @@ const changed = 'This skill changed. Check it again before copying.';
 const too_large = 'This skill is too large to copy.';
 const key_found = 'This skill contains a key. Remove the key before copying.';
 const unreadable = 'This skill could not be read.';
-function private_entry(name: string): boolean {
-  if (name.startsWith('.') || name.toLowerCase() === 'synced') return true;
-  const private_name =
-    /(?:^|[-_.])(?:mcp(?:servers?|settings|credentials)?|settings|config|auth|credentials?|logins?|oauth|tokens?)(?:[-_.]|$)/i;
-  return (
-    private_name.test(name) &&
-    (!name.includes('.') || /\.(?:jsonc?|toml|ya?ml|db|sqlite|txt|ini|conf|env)$/i.test(name))
-  );
-}
-
 class Refused extends Error {}
 
 function check_keys(value: string): void {
@@ -98,11 +89,12 @@ function supporting_files(folder: number): string[] {
   function walk(dir: number, prefix: string, depth: number): void {
     if (depth > 32) throw new Refused(too_large);
     for (const name of read_directory_names(dir)) {
-      if (private_entry(name) || (!prefix && name === 'SKILL.md')) continue;
+      if (!prefix && name === 'SKILL.md') continue;
+      const type = entry_type(dir, name);
+      if (private_entry(name, type === constants.S_IFDIR)) continue;
       if (++entries > 1024) throw new Refused(too_large);
       if (/[\\\p{Cc}\p{Cs}]/u.test(name)) throw new Refused(unreadable);
       const path = prefix + name;
-      const type = entry_type(dir, name);
       if (type === constants.S_IFDIR)
         with_fd(open_relative(dir, name, directory_open_flags), (child) =>
           walk(child, path + '/', depth + 1),

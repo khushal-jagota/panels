@@ -1,6 +1,6 @@
 import { waitingPart } from "./work";
 import type { NavigationReviewProposalItem, ReviewAskItem, ReviewMessageItem, ReviewPart } from "../navigation/contracts";
-import { serverSecondAt } from "../serverClock";
+import { serverTimeAt } from "../serverClock";
 import type { WebReviewCard } from "./queue";
 
 export interface PagePart {
@@ -43,11 +43,16 @@ function pagePart(part: ReviewPart, late: boolean): PagePart {
 /** What the queue waits for on this card, in the order of the queue. */
 function waitingParts({ item }: WebReviewCard, visibleSince: number | null, readStartedAt: number | undefined): PagePart[] {
   if (item.review_item_type === "claims") return [{ id: "claims", origin: "claims", late: false, ended: false, claims: true }];
-  const opened = visibleSince === null ? null : serverSecondAt(visibleSince);
-  // For a tie in whole seconds, use the start of the queue read.
+  const opened = visibleSince === null ? null : serverTimeAt(visibleSince);
+  const second = opened === null ? null : Math.floor(opened / 1000);
   const readWhileOpen = visibleSince !== null && readStartedAt !== undefined && readStartedAt >= visibleSince;
-  return item.parts.map((part) => pagePart(part, opened !== null &&
-    (part.waiting_since > opened || (part.waiting_since === opened && readWhileOpen))));
+  return item.parts.map((part) => {
+    if (second === null || opened === null) return pagePart(part, false);
+    if (part.waiting_since !== second) return pagePart(part, part.waiting_since > second);
+    // A queue read after opening can reveal a message sent before opening in the same second.
+    return pagePart(part, part.review_item_type === "message" && part.sent_at_ms != null
+      ? part.sent_at_ms > opened : readWhileOpen);
+  });
 }
 
 /** The page after news from the queue: the card, null when the queue no longer holds it, or

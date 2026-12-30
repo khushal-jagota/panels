@@ -4,7 +4,7 @@ Regular Staff can remember how the User judges work, so that agents do not make 
 
 It learns from finished work. The next Workers get better guidance from it, and nobody has to do anything.
 
-**It is hidden for now.** `server/memory/shown.ts` is the one switch. While it is hidden, the server makes no memory, so nothing starts, the paths under `/api/memory` are not there, and no part of the memory runs. `/api/meta` tells the web app, which then leaves out the page and its row in Settings, the setup and its card in the sidebar, the card in Review, "Learn from this account", "Use the memory" in the menu of a Ticket, and the versions of a Worker type. `panels memory` is not in the help, but it works in a test home. The homes of agents keep [their request for lists of problems](environments.md#ticket-scratch). To show it to everyone, set `SHOWN_TO_EVERYONE` to `true`. A test home shows it with `PLAN_SHOW_SELF_IMPROVING_STAFF=1` in the environment of its server.
+Every home shows the page in Settings. An update keeps a saved choice. Each agent start carries the saved memory choice to its machine. With memory off or unset, new homes get the problem list instructions. With memory on, the next start removes only the unchanged section. Missing information leaves existing files alone. Logs stay on disk. Turning memory off does not put the section back into an existing file.
 
 ## How it learns
 
@@ -162,7 +162,7 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 - The person chooses each Slack channel. A Slack Bot starts with every channel that it is in. Direct messages are not read.
 - If another person signs in to the account, its switch goes off and its channels are forgotten. A reading goes on only with the sign-in that it began with. If a service does not say who signed in, each sign-in counts as a new person. The renewal of a login does not.
 - A pasted key of Slack or X cannot read, so the page asks for a sign-in.
-- GBrain reads only the main calendar of an account. The list of reads refuses a calendar with `#` in its name, such as Google's calendars of holidays. Change that before the page offers other calendars.
+- Google Calendar starts with all readable calendars, including on accounts already on. The User can choose individual calendars in setup, memory settings or Connections. All refreshes the list on each reading, including hidden and shared calendars. Connections holds the login, so it lists calendars for the User instead of copying the login to GBrain's vault. GBrain keeps its original source for the main calendar and a separate source and sync position for each additional calendar with `--calendar-id`. Removing a choice stops new reads and keeps earlier pages. A failed calendar waits on its own. A refused login or account limit delays the whole account.
 - Public links to videos, podcasts and blogs need no account.
 - X charges for each post that is read, and possibly for the author of each mention. The screens name the charge for posts before a person turns it on. The first reading stops at 500 posts of the person and 500 mentions, and later ones read only what is new. Each one reads at most 500 of both, and the older rest comes at the next readings. Quo, Circleback and Fireflies name no charge for reading in their own documents (25 December 2026).
 - "Off" for agents on the page of the account does not stop the memory. Only "Learn from this account" does.
@@ -224,14 +224,13 @@ Everything is in `data/memory`. The pages are in `pages`, the database is in `da
 
 ## What we change in GBrain's settings
 
-GBrain's list of claims in the night is off until the owner turns on "Suggest claims", and then reads only [some types of pages](#the-claims-of-the-night). Its reports about usage are off. It never updates itself. It keeps no archive of conversations. All other settings are GBrain's own. `server/memory/brain/brain.ts` holds the list.
+GBrain's list of claims in the night is off until the owner turns on "Suggest claims", and then reads only [some types of pages](#the-claims-of-the-night). Its reports about usage are off. It never updates itself. It keeps no archive of conversations. `server/memory/brain/brain.ts` holds the list.
 
-**The learning process controls what becomes a lesson.** GBrain does not produce either of these from notes.
+**Facts and themes help agents find evidence.**
 
-- **Facts.** By day, the small model can take short facts from a page, and an agent gets the newest ones at its start. Each note has the field `facts_backstop: "off"`, which stops this. Facts from other pages, for example mail, stay.
-- **Theme pages.** At night, the middle model can join several notes into a page with rules, `wiki/personal/patterns`. `dream.patterns.enabled` is `false`. To turn it on later, first put a check in front of it that compares each theme page with the words that it names. Then set `dream.patterns.source_slug_prefix` to `sources/notes`.
-
-An agent still finds the notes and the lessons with a search, and gets the lessons at its start. `synthesize` and `think` write an answer from them at that moment, and nothing of it is saved as a rule.
+- When an eligible source note changes, GBrain queues fact extraction. An agent uses `recall` for facts. The result names the write in `provenance` and the note in `context`. After the past work importer verifies the file checksums, it removes the old `facts_backstop: "off"` line only from the note header it sends to GBrain. Existing notes keep the opt-out until rewritten.
+- Regular Staff sets `dream.patterns.enabled` to `true`. Each night, `dream.patterns.source_slug_prefix` selects `sources/notes` in place of reflections. GBrain considers up to 100 recently updated notes from the last 30 days. It needs new evidence and at least three distinct origins. Without `raw_source`, GBrain uses a trailing six-digit hexadecimal hash when present and otherwise the address of the note.
+- Search shows `provenance: generated` and `origin: derive:patterns` for themes under `wiki/personal/patterns/`. Open the page for `dream_generated`, the date and links to the notes. GBrain checks quotations by default. It sets aside quotes it cannot verify. An unquoted conclusion can still be wrong. Open the sources before relying on it.
 
 ## How a home gets the programs
 

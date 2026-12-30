@@ -7,7 +7,6 @@ import {
   missing_programs_of_update,
 } from './brain/programs.ts';
 import { MemoryFolder } from './folder.ts';
-import { self_improving_staff_is_shown } from './shown.ts';
 
 /** The one door for a backup, a restore and a move of the home. They are other processes. */
 export function memory_backup(database_path: string): {
@@ -29,7 +28,7 @@ export function memory_backup(database_path: string): {
   restored(): Promise<void>;
 } {
   const folder = new MemoryFolder(database_path);
-  const is_on = () => self_improving_staff_is_shown() && folder.read_choices()?.enabled === true;
+  const is_on = () => folder.read_choices()?.enabled === true;
   return {
     folder: folder.copy,
     refresh: () => copy_running_brain(folder),

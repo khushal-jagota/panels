@@ -50,6 +50,20 @@ export class GitHubClient {
     this.outgoing = outgoing;
   }
   async call(token: string | null, call: GitHubCall): Promise<GitHubAnswer> {
+    const { status, bytes, headers } = await this.request(token, call);
+    return { status, text: bytes.toString('utf8'), headers };
+  }
+  async download_archive(location: string) {
+    const url = new URL(location);
+    if (url.origin !== 'https://codeload.github.com' || url.username || url.password)
+      throw new Error('Invalid GitHub archive address.');
+    // A private archive URL already carries its own temporary permission.
+    return this.request(null, { host: url.hostname, path: url.pathname + url.search });
+  }
+  private async request(
+    token: string | null,
+    call: GitHubCall,
+  ): Promise<{ status: number; bytes: Buffer; headers: IncomingHttpHeaders }> {
     const host = call.host ?? 'api.github.com';
     const address = await this.outgoing();
     return await new Promise((resolve, reject) => {
@@ -87,7 +101,7 @@ export class GitHubClient {
         answer.once('end', () =>
           resolve({
             status: answer.statusCode!,
-            text: Buffer.concat(chunks).toString('utf8'),
+            bytes: Buffer.concat(chunks),
             headers: answer.headers,
           }),
         );

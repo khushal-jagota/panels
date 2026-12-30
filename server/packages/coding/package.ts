@@ -95,8 +95,8 @@ Give each Ticket the reason for the work, the limits and what is still open. Do 
       path: 'howto/review.md',
       text: `# How to review
 
-1. Read the Brief again, then the proposal. A proposal that you read alone can sound right and still answer a different question.
-2. Look for what the Brief did not ask for. Ask the Worker to take it out, or ask the User if they want it.
+1. Compare the request, Brief and result. Resolve omissions before approval.
+2. Check any extras against the request. Ask the Worker to remove unrequested extras, or ask the User if they want them.
 3. For a fault, ask if this is the first thing that went wrong or only an effect of it. A fix for the effect leaves the cause in place.
 4. If people will see the change, look at the real thing or at a picture of it. Start with the screen size that most people use.
 5. Ask which checks ran and what they showed. "All tests pass" can be true of a small part of the tests.

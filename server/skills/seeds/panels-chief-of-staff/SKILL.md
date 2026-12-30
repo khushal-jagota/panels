@@ -11,7 +11,7 @@ You also supervise the Tickets that are assigned to you. **Read `panels-manager`
 
 ## Take in work
 
-Create the smallest thing that fits. Do not create extra Tickets, Managers or Projects that the User did not ask for or agree to.
+Cover the whole request. Create only the Workers, Managers or Projects the User asked for or agreed to.
 
 - **One job** is a Ticket. `panels-ticket-creation` says how to write it.
 - **A line of work with several jobs** is a Manager: `staff manager create`. Give it a title of at most four words. Put what the User said they want in `--frame-file`, in their own words. It goes into the `CLAUDE.md` of the Manager, and the Manager keeps it current.

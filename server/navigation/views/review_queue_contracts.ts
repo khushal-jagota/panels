@@ -54,6 +54,7 @@ export type ReviewQueueCard = ReviewQueueCardState &
   (
     | {
         kind: 'message';
+        sent_at_ms?: number | null;
         conversation_id: string;
         address_id: string;
         sequence: number;

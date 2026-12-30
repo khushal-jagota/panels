@@ -10,7 +10,11 @@ export function invented(size = 2, worker?: { id: string; end: number }, lesson 
       slug = (lesson ? 'lessons/coding/what-changes/fruit-' : 'taste/fruit-') + n;
     const text = 'Pick orchard ' + n + '.';
     data['pages/' + note + '.md'] =
-      '---\ntype: source\ntitle: Orchard visit ' + n + '\n---\n\n' + text + '\n';
+      '---\ntype: source\nfacts_backstop: "off"\ntitle: Orchard visit ' +
+      n +
+      '\n---\n\n' +
+      text +
+      '\nfacts_backstop: "off"\n';
     data['pages/' + slug + '.md'] =
       '---\ntype: ' +
       (lesson ? 'lesson' : 'taste') +

@@ -6,6 +6,7 @@
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import RowSkeletons from "../connections/RowSkeletons.svelte";
+  import AddSkill from "./AddSkill.svelte";
   import FoundSkillRow from "./FoundSkillRow.svelte";
   import SavedSkillRow from "./SavedSkillRow.svelte";
 
@@ -43,6 +44,10 @@
     copying = false;
   }
 
+  function added(items: SavedSkill[]) {
+    for (const item of items.reverse()) change(item.name, item);
+  }
+
   function change(name: string, saved: SavedSkill | null) {
     if (!skills) return;
     const rest = skills.mine.filter(item => item.name !== name);
@@ -61,6 +66,7 @@
       <SavedSkillRow {item} onchange={saved => change(item.name, saved)} />
     {:else}<p>None yet. We recommend as few as possible.</p>{/each}
     {#if skills.mine.length > mine.value}<button type="button" class="disclosure-row more" onclick={() => { mine.value += 12; }}>Show more</button>{/if}
+    <AddSkill saved={skills.mine} onadded={added} />
   {/if}
   {#if problem}<p role="alert">{problem} <Button onclick={() => void look()}>Try again</Button></p>{/if}
 </section>

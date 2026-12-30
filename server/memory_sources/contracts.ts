@@ -34,6 +34,7 @@ export interface MemoryAccount {
   readonly failed_items: { readonly count: number; readonly tries_again: boolean } | null;
   /** How many channels the person chose. Null for a service without channels. */
   readonly channels: number | null;
+  readonly calendars: 'all' | number | null;
 }
 export interface MemoryLink {
   readonly link_id: string;
@@ -52,7 +53,14 @@ export interface MemoryChannel {
   readonly private: boolean;
   readonly chosen: boolean;
 }
+export interface MemoryCalendar {
+  readonly id: string;
+  readonly name: string;
+  readonly primary: boolean;
+  readonly chosen: boolean;
+}
 export type MemorySourcesChange =
+  | { readonly account_id: string; readonly calendars: 'all' | readonly string[] }
   | { readonly account_id: string; readonly learns: boolean }
   | { readonly account_id: string; readonly channels: readonly string[] }
   | { readonly add_link: string }

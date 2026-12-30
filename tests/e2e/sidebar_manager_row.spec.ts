@@ -338,7 +338,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(other).toBeFocused();
       await row.click({ button: 'right' });
       await expect(rowMenu.locator('[data-page-action="backlog"]')).toBeVisible();
-      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'starting-branch', 'cleanup', 'delete']);
+      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'memory', 'starting-branch', 'cleanup', 'delete']);
       await shoot('row-menu-ticket');
       await rowMenu.locator('[data-page-action="backlog"]').click();
       await expect.poll(async () => (await api.get(server, `/api/tickets?detail=full&id=${ticket.id}`)).is_backlogged).toBe(true);
