@@ -947,13 +947,21 @@ new MutationObserver(typeNotice).observe(document.body,{subtree:true,attributes:
 // Keep an unsupported part visible in captures. Avoid changing the size
 // Swift measures. A scrollable list can deliberately hide lower rows.
 function checkPresentation(){
-  const panel=document.querySelector('.sheet-panel')
-  if(panel){
+  for(const panel of document.querySelectorAll('.sheet-panel')){
     const value=panel.dataset.presentationDetentSelection
     const box=panel.getBoundingClientRect()
+    // A sliding presentation crosses the viewport edge. Recheck the
+    // final position even when the animation ends without another patch.
+    const moving=[]
+    for(let node=panel;node;node=node.parentElement){
+      for(const effect of node.getAnimations()){
+        if(effect.playState==='running'&&Number.isFinite(effect.effect?.getComputedTiming().endTime))moving.push(effect.finished)
+      }
+    }
+    if(moving.length)Promise.allSettled(moving).then(checkAfterLayout)
     const issue=value&&!/^(large|medium|height\(\d+(?:\.\d+)?\))$/.test(value)
         ?'⚠ Sheet size unavailable'
-        :box.height>0&&(box.y<0||box.bottom>innerHeight+1||box.bottom<innerHeight-12)
+        :!moving.length&&box.height>0&&(box.y<0||box.bottom>innerHeight+1||box.bottom<innerHeight-12)
          ?'⚠ Sheet bounds · Check on iPhone':''
     if(issue)panel.dataset.sheetWarning=issue
     else delete panel.dataset.sheetWarning

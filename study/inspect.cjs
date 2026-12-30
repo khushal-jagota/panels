@@ -8,7 +8,7 @@ const fs=require('node:fs');
  p.on('console',m=>{if(['warning','error'].includes(m.type()))console.log(m.text().slice(0,170))})
  p.setDefaultTimeout(2800)
  await p.goto('http://127.0.0.1:48474/')
- await p.waitForTimeout(1000)
+ await p.locator('#embedded-app-root>main').waitFor({state:'visible',timeout:15000})
  const capture=async (name)=>{
  await require('./layout.cjs')(p,name)
  await require('./measure.cjs')(p,name)

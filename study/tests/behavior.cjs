@@ -41,7 +41,25 @@ const url='http://127.0.0.1:48474/runs/'+key+'/'
   })
   assert.equal(marks.length,2)
   assert(marks.every(s=>s.includes('⚠')))
+  const settled=await phone.locator('body').evaluate(async body=>{
+    const mock=document.createElement('div')
+    mock.className='sheet-panel'
+    mock.style.cssText='position:fixed;inset:auto 0 0;height:100px'
+    body.append(mock)
+    const move=async end=>{
+      await mock.animate([{transform:'translateY(50px)'},{transform:'translateY('+end+'px)'}],{duration:480,fill:'forwards'}).finished
+      await new Promise(resolve=>setTimeout(resolve,400))
+      return mock.dataset.sheetWarning||''
+    }
+    const landing=await move(0)
+    mock.dataset.presentationDetentSelection='medium'
+    const misplaced=await move(30)
+    mock.remove()
+    return [landing,misplaced]
+  })
+  assert.equal(settled[0],'')
+  assert.match(settled[1],/Sheet bounds/)
   assert.deepEqual(errors,[])
-  console.log('Manager title 28 → 34 → 28. The type, sheet and first-row markers appeared.')
+  console.log('Manager title 28 → 34 → 28. The type, sheet and first-row markers appeared. Only the misplaced sheet kept a warning.')
  }finally{await b.close()}
 })().catch(e=>{console.error(e.message.slice(0,320));process.exitCode=1})
