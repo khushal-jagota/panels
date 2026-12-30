@@ -5,7 +5,17 @@
 
   let { answers }: { answers: ReplyAnswers } = $props();
   function reveal(hint: HTMLElement): void {
-    requestAnimationFrame(() => hint.closest(".review-reply, [data-composer]")?.scrollIntoView({ block: "nearest" }));
+    // The composer grows when it adds the tile. Scrolling to its starting
+    // height leaves the send button below the edge of a long Review card.
+    requestAnimationFrame(function showReply() {
+      if (!hint.isConnected) return;
+      if (hint.closest(".chat-box[data-moving]")) {
+        requestAnimationFrame(showReply);
+        return;
+      }
+      const reply = hint.closest(".review-reply") ?? hint.closest("[data-composer]");
+      reply?.scrollIntoView({ block: "nearest" });
+    });
   }
 </script>
 
