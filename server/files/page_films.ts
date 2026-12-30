@@ -56,7 +56,9 @@ export function film_links(
   for (const [marker, file] of films) {
     if (named && !named.has(marker)) continue;
     const path = (is_picture(marker) ? pictures : prefix) + id + '/' + randomUUID();
-    const version = file_version(statSync(file, { bigint: true }));
+    const info = statSync(file, { bigint: true, throwIfNoEntry: false });
+    if (!info?.isFile()) continue;
+    const version = file_version(info);
     page.files.set(path, { file, version, mime: file_type(marker).mime });
     page.urls[marker] = origin(request) + path;
   }

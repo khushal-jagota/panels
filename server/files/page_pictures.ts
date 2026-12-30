@@ -12,7 +12,7 @@ export interface PageFile {
 }
 
 export function is_picture(name: string) {
-  return /^image\/(?:jpeg|png|gif|webp|avif|bmp|heic|heif|tiff)$/.test(file_type(name).mime);
+  return file_type(name).mime.startsWith('image/');
 }
 export function inline_picture(name: string, size: number) {
   return size <= 512 && is_picture(name);

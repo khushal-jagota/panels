@@ -1,4 +1,4 @@
-/** Put the files that a page names into the page, because a sealed page cannot load them. */
+/** Pack the page and keep references to the media that its reader can load separately. */
 import { picture_attributes, is_picture, type PageFile } from '../files/page_pictures.ts';
 import { readFile } from 'node:fs/promises';
 import { address_names, replace_references } from '../files/cli/links.ts';
