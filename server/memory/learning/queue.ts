@@ -237,6 +237,9 @@ export class LearningQueue {
       );
     });
   }
+  remove_note(note: string): void {
+    this.#database.write((tx) => tx.run('DELETE FROM learning_notes WHERE note=?', [note]));
+  }
   /** What the User wrote in each message of a note. */
   own_words(note: string): OwnWords[] {
     return this.pending(note).words;

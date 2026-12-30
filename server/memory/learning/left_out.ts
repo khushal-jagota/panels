@@ -96,6 +96,8 @@ export async function find_left_out(
     const asked_in = [...own.keys()].filter((index) => exact_words([own[index]!], asked) !== null);
     if (!asked_in.length && exact_words(all, asked) !== null) continue;
     if (scope === 'chat') {
+      // It can be a real request in other words, so the reading tries again.
+      if (!asked_in.length) throw new Error('The User did not write this request');
       if (work.subject === 'ticket') return [{ since: 0, until: ALWAYS }];
       const { from, until } = day_bounds(work.date, time_zone);
       return [{ since: from, until }];

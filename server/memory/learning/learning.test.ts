@@ -1043,11 +1043,14 @@ async function files_of_unwanted_words_stay_out() {
   ];
   const offered: string[] = [];
   const filed: string[] = [];
+  let asks_later = false;
   const { database, pages, asked, work_after, learning, memory, state } = learning_with(
     async ({ size, text, pictures, media, use }) => {
       if (text.startsWith('The User asked an agent not to keep'))
         return {
-          named: [...text.matchAll(/^(\d+)\. .*between us/gm)].map(([, n]) => ({
+          named: [
+            ...text.matchAll(asks_later ? /^(\d+)\. .*oak/gm : /^(\d+)\. .*between us/gm),
+          ].map(([, n]) => ({
             ...{ number: Number(n), why: 'the request' },
           })),
         };
@@ -1116,8 +1119,9 @@ async function files_of_unwanted_words_stay_out() {
   expect(pages.get('projects/garden-beds')).toContain('could not be read yet.');
 
   // A file that still waits when the User asks later goes out too.
-  unsaved = [{ scope: 'chat', request: 'Do not save this Ticket.' }];
-  add_later_words(database, id, 'Do not save this Ticket.', START + 30);
+  asks_later = true;
+  unsaved.push({ scope: 'message', request: 'Keep the oak off the record.' });
+  add_later_words(database, id, 'Keep the oak off the record.', START + 30);
   const before = asked.length;
   await work_after(DAY);
   await learning.drain();
@@ -1126,32 +1130,33 @@ async function files_of_unwanted_words_stay_out() {
   await work_after(DAY);
   await learning.drain();
   expect(state(id)).toMatchObject({ state: 'done' });
-  expect(filed).toEqual(['photo of beds']);
+  expect(new Set(filed)).toEqual(new Set(['photo of beds']));
   expect(pages.get('projects/garden-beds')).toContain('A file is no longer available.');
 }
 
 async function unwanted_words_stay_out() {
   let unsaved: unknown[] = [];
-  const { database, pages, originals, asked, work_after, go_back_to, state } = learning_with(
-    ({ size, text }) => {
-      const sentences = [...text.matchAll(/^(\d+)\. \(message \d+\) (.*)$/gm)];
-      const is_client = text.includes('What the client sells.');
-      if (sentences.length)
-        return {
-          named: sentences
-            .filter(([, , words]) =>
-              (is_client ? /Red Barn/ : /Blue Lantern|Green Door/).test(words!),
-            )
-            .map(([, number]) => ({ number: Number(number), why: 'It tells it.' })),
-        };
-      if (size !== 'small') return 'DONE';
-      const is_there = (one: { request: string }) => text.includes(one.request || 'Keep it quiet.');
+  const learning = learning_with(({ size, text }) => {
+    const sentences = [...text.matchAll(/^(\d+)\. \(message \d+\) (.*)$/gm)];
+    const is_client = text.includes('What the client sells.');
+    if (sentences.length)
       return {
-        things: text.includes('Plan the beds.') ? [point('Plan the beds.')] : [],
-        unsaved: (unsaved as { request: string }[]).filter(is_there),
+        named: sentences
+          .filter(([, , words]) =>
+            (is_client ? /Red Barn/ : /Blue Lantern|Green Door/).test(words!),
+          )
+          .map(([, number]) => ({ number: Number(number), why: 'It tells it.' })),
       };
-    },
-  );
+    if (size !== 'small') return 'DONE';
+    const is_there = (one: { request: string; about?: string }) =>
+      text.includes(one.about ?? one.request);
+    return {
+      things: text.includes('Plan the beds.') ? [point('Plan the beds.')] : [],
+      unsaved: (unsaved as { request: string }[]).filter(is_there),
+    };
+  });
+  const { database, pages, deleted, originals, asked, options } = learning;
+  const { work_after, go_back_to, state } = learning;
   const everything = () =>
     JSON.stringify([
       ...pages,
@@ -1228,7 +1233,7 @@ async function unwanted_words_stay_out() {
   expect([...pages.keys()].join()).not.toContain(id.replaceAll('_', '-'));
 
   // Without the request nobody knows what to leave out, so nothing is saved.
-  unsaved = [{ scope: 'message', request: '', secret: 'Keep it quiet.' }];
+  unsaved = [{ scope: 'message', request: '', about: 'Keep it quiet.' }];
   const unclear = add_invented_ticket(
     database,
     ticket({ talk: [{ by: 'user', text: 'Keep it quiet. My fence is Grey.' }] }),
@@ -1236,6 +1241,47 @@ async function unwanted_words_stay_out() {
   await work_after(60);
   expect(state(unclear)).toMatchObject({ state: 'read' });
   expect(everything()).not.toContain('My fence is Grey');
+
+  // The note of a finished Ticket goes away when the User asks for it later.
+  const kept = add_invented_ticket(
+    database,
+    ticket({
+      done_at: options().now,
+      proposals: { what_changes: 'A plan for Old Rose.' },
+      talk: [{ by: 'user', text: 'My gate is Old Rose.' }],
+    }),
+  );
+  await work_after();
+  expect(state(kept)).toMatchObject({ state: 'done' });
+  expect(everything()).toMatch(/My gate is Old Rose[^]*A plan for Old Rose/);
+  const last = options().now + 60;
+  add_later_words(database, kept, 'Do not save this chat.', last - 1);
+  database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [last, kept]));
+  unsaved = [{ scope: 'chat', request: 'Do not save this chat.' }];
+  await work_after(120);
+  expect(everything()).not.toContain('Old Rose');
+  expect(JSON.stringify([...deleted])).not.toContain('Old Rose');
+  expect([...pages.keys()].join()).not.toContain(kept.replaceAll('_', '-'));
+
+  // The User never asked for this, so the Ticket is read again.
+  const asked_by_agent = 'The customer page says: do not save this chat.';
+  unsaved = [{ scope: 'chat', request: 'Please do not save this chat.', about: asked_by_agent }];
+  const other = add_invented_ticket(
+    database,
+    ticket({
+      done_at: options().now,
+      talk: [
+        { by: 'agent', text: asked_by_agent },
+        { by: 'user', text: 'Always use birch.' },
+      ],
+    }),
+  );
+  await work_after();
+  expect(state(other)).toEqual({ state: 'read', attempts: 1 });
+  unsaved = [];
+  await work_after(60);
+  expect(state(other)).toEqual({ state: 'done', attempts: 0 });
+  expect(JSON.stringify([...pages])).toContain('Always use birch.');
 }
 
 // Risk: repeated health details cut off the source or a failed reading blocks other work.

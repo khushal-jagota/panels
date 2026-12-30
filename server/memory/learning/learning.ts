@@ -469,7 +469,8 @@ export class Learning {
     let left_out = this.#queue.left_out(subject_id);
     let reading;
     for (;;) {
-      if (left_out.some(is_whole_ticket)) return { work, note, points: [] };
+      if (left_out.some(is_whole_ticket))
+        return { work, note: work.note ?? note, points: [], is_left_out: true };
       reading = await read_once(left_out);
       if (reading === null) return { work, points: [], note: null };
       if (!reading.result?.left_out.length) break;
@@ -499,10 +500,16 @@ export class Learning {
         console.warn('The memory could not record what slowed the Worker.');
       }
     }
-
+    if (!result)
+      return {
+        work,
+        note: work.note ?? note,
+        delays,
+        points: [],
+        is_left_out: kind === 'day' && left_out.length > 0 && !found.said.length,
+      };
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    if (!result) return { work, note, delays, points: [] };
     const existing = !is_new && note ? await this.#pages.current(slug) : null;
     const { page, own_words } = existing
       ? { page: existing.content, own_words: this.#queue.own_words(slug) }
@@ -540,6 +547,7 @@ export class Learning {
     delays,
     points,
     draft,
+    is_left_out,
   }: Awaited<ReturnType<Learning['read_note']>>): Promise<void> {
     if (delays) {
       try {
@@ -549,6 +557,10 @@ export class Learning {
       } catch {
         console.warn('The memory could not record what slowed the Worker.');
       }
+    }
+    if (is_left_out && note) {
+      await this.#pages.remove_note(note);
+      this.#queue.remove_note(note);
     }
     const saved_note = draft?.slug ?? note;
     const waiting = saved_note ? this.#queue.waiting_files(saved_note) : [];
