@@ -31,17 +31,26 @@ describe("Usage card limit rows", () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it("marks the saved bar with its age after a failed refresh and keeps the reset and spoken percent", () => {
-    const body = draw(current, {
-      ...current, account_key: "b", backend_key: "claude", observed_at: "2026-12-11T09:00:00Z",
+    const accounts: UsageAccount[] = [{ ...current, account_names: ["OG", "Work"], account_label: "og@example.org" }, {
+      ...current, account_names: ["new@example.org"], account_label: "new@example.org",
+      account_key: "b", backend_key: "claude", observed_at: "2026-12-11T09:00:00Z",
       windows: [window("w", 60, "2026-12-11T12:44:00Z")],
       failure: { outcome: "failed", reason: "the provider did not answer", detail: "timeout", failed_at: "2026-12-11T12:00:00Z" }
-    });
+    }];
+    const body = draw(...accounts);
     const [fresh, saved] = body.split("</section>");
     expect(fresh).not.toContain("Couldn’t refresh");
     expect(saved).toContain("Couldn’t refresh, figures from 3 h ago");
     expect(body).toMatch(/data-usage-card-reset[^>]*>44m<\/b>/);
     expect(body).toContain('aria-valuetext="60% left, resets in 44m"');
     expect(body).not.toContain("% left</b>");
+    // A shared login belongs below all its names, once in each view.
+    for (const html of [body, render(UsageLedger, { props: { drivers: undefined, now: NOW, accounts } }).body]) {
+      const text = html.replace(/<[^>]*>/g, " ");
+      expect(text).toMatch(/OG and Work\s+og@example[.]org/);
+      expect(text.match(/new@example[.]org/g)).toHaveLength(1);
+      expect(html).toContain('title="og@example.org"');
+    }
   });
 
   // Risk: a limit past its reset time shows its old percent, in red, as if it were current.

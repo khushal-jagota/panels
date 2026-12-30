@@ -95,6 +95,11 @@ export function startPageReturns(parts: {
     node.style.removeProperty("opacity");
   }
 
+  // Adding or removing the transform changes the origin of fixed HTML without resizing its slot.
+  function originChanged(): void {
+    window.dispatchEvent(new Event("page-swipe-origin"));
+  }
+
   /** Back to the page alone, or to the page with the copy that stands over it. */
   function rest(): void {
     settle = null;
@@ -103,8 +108,7 @@ export function startPageReturns(parts: {
     else frame.removeAttribute("data-page-swipe");
     frame.removeAttribute("data-page-swipe-plain");
     still(page);
-    // Removing the transform changes the origin of fixed HTML without resizing its slot.
-    window.dispatchEvent(new Event("page-swipe-rest"));
+    originChanged();
   }
 
   function setCover(copy: PageCopy | null): void {
@@ -127,11 +131,21 @@ export function startPageReturns(parts: {
   const goTo = (to: HistoryPlace) => () => history!.traverseTo(to.key).committed;
 
   /** Changes the page. From the lift until this ends, `turning` keeps a new swipe away. */
-  async function change(turn: () => unknown, mine: number): Promise<void> {
-    try { await turn(); } catch { /* The place is gone: the page stays. */ }
-    // The address has changed, and the page follows it in the next task.
-    await nextFrame();
-    if (mine === trip) turning = false;
+  async function change(turn: () => unknown, mine: number): Promise<boolean> {
+    try {
+      await turn();
+    } catch {
+      // The history entry disappeared. Never apply its saved position to the current page.
+      if (mine === trip) {
+        arrival.cancel();
+        setCover(null);
+        settle?.();
+      }
+      return false;
+    } finally {
+      if (mine === trip) turning = false;
+    }
+    return mine === trip;
   }
 
   function depthSwipe(direction: SwipeDirection, to: HistoryPlace, target: PageCopy): Swipe {
@@ -198,8 +212,7 @@ export function startPageReturns(parts: {
           if (mine !== trip) return;
           setCover(target);
           setReturningPlace(pages.get(hashOf(to))?.place ?? null);
-          await change(goTo(to), mine);
-          if (mine !== trip) return;
+          if (!await change(goTo(to), mine)) return;
           arrival.start(pages.get(hashOf(to))?.place ?? null);
           await moves;
           done();
@@ -238,8 +251,7 @@ export function startPageReturns(parts: {
             await move(moved, { x: away(0.5), opacity: 0 }, "state", { from, hold: true }).finished;
             if (mine !== trip) return;
             if (to) { keep(history!.currentEntry!); setReturningPlace(pages.get(hashOf(to))?.place ?? null); }
-            await change(turn, mine);
-            if (mine !== trip) return;
+            if (!await change(turn, mine)) return;
             if (to) arrival.start(pages.get(hashOf(to))?.place ?? null);
             if (settle !== done) return;
             await move(moved, { x: 0, opacity: 1 }, "move", { from: { x: -away(0.5), opacity: 0 }, hold: true }).finished;
@@ -288,7 +300,12 @@ export function startPageReturns(parts: {
       const room = sidewaysRoom(swipeTarget);
       return { back: !room.back, forward: !room.forward };
     },
-    begin(direction) { swipe = start(direction); part = 0; swipe.draw(0); },
+    begin(direction) {
+      swipe = start(direction);
+      part = 0;
+      swipe.draw(0);
+      originChanged();
+    },
     travel(px) {
       if (!swipe) return;
       part = Math.min(1, px / swipe.reach);

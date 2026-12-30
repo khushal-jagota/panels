@@ -3,6 +3,7 @@ import { render } from "svelte/server";
 import UsageRings from "../src/components/conversation/UsageRings.svelte";
 import { removalLines, type AccountUse } from "../src/lib/agentAccounts";
 import { sendBodyFor } from "../src/lib/conversation/composer";
+import { pickerRowText } from "../src/lib/conversation/modelPicker";
 import { accountCards, leftText } from "../src/lib/conversation/accountCards";
 import { applyComposerRunSelectionIntent, resolveComposerRunControls } from "../src/lib/conversation/runControls/logic/runSelection";
 import type { ComposerRunControlsInput } from "../src/lib/conversation/runControls/contracts";
@@ -40,16 +41,28 @@ const input = (more: Partial<ComposerRunControlsInput> = {}): ComposerRunControl
 });
 
 describe("one row for each account", () => {
-  // Risk: the ring and the text of an account come from two places and show different numbers.
-  it("shows the same lowest limit in the ring and in the text, and never a limit that has reset", () => {
-    const { picker } = resolveComposerRunControls(input());
+  // A ring replaces only the percentage. A refusal must stay visible and the number must remain accessible.
+  it("keeps the lowest active limit in the row description when the ring replaces the text", () => {
+    const accounts = several.accounts!.map((row, i) => ({
+      ...row, name: i === 1 ? "new@example.org" : row.name,
+      identity: { status: "authenticated" as const, account_label: i ? "NEW@example.org" : "og@example.org", detail: null }
+    }));
+    const { picker } = resolveComposerRunControls(input({ backends: [{ ...several, accounts }] }));
+    expect(picker.backends.map(row => row.email)).toEqual(["og@example.org", undefined, undefined]);
     expect(picker.backends.map(row => [row.name, row.detail, row.program])).toEqual([
-      ["Personal", "81% left", "claude"], ["Work", "12% left", "claude"], ["Studio", "Not signed in", "claude"]]);
-    expect([picker.backendKey, picker.account, picker.backends[2]!.reason]).toEqual(["acc_work", "Work", "Sign in to Claude first."]);
+      ["Personal", "81% left", "claude"], ["new@example.org", "12% left", "claude"], ["Studio", "Not signed in", "claude"]]);
+    const [personal, work, studio] = picker.backends;
+    expect(pickerRowText(personal!, "81% left")).toEqual({ detail: undefined, description: "81% left" });
+    expect(pickerRowText(work!, null).detail).toBe("12% left");
+    expect(pickerRowText(studio!, null).detail).toBe("Not signed in");
+    expect(pickerRowText({ ...work!, detail: "Resets tomorrow" }, "12% left").detail).toBe("Resets tomorrow");
+    expect([picker.backendKey, picker.account, picker.backends[2]!.reason]).toEqual(["acc_work", "new@example.org", "Sign in to Claude first."]);
     const ring = (windows: BackendUsageWindow[]) => /data-remaining-percent="(\d+)"/.exec(render(UsageRings, { props: { windows, compact: true, lowest: true } }).body)?.[1];
     const left = accountCards([several]).map(row => row.cached_usage?.windows ?? []);
     expect(left.slice(0, 2).map(ring)).toEqual(["81", "12"]);
     expect(ring([limit("five_hour", 3, "2000-01-01T00:00:00Z"), limit("seven_day", 40)])).toBe("40");
+    const empty = render(UsageRings, { props: { windows: [limit("five_hour", 0)], compact: true, lowest: true } }).body;
+    expect(empty).toContain(">0</span>");
     // A new account has a limit without a reset time.
     const unused = [limit("five_hour", 100, null)];
     expect([ring(unused), leftText(usage(...unused))]).toEqual(["100", "100% left"]);

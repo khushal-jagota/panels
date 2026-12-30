@@ -244,6 +244,11 @@ async function proveLivePageSwipes(server: ServerHandle, ticketId: string, conte
           time += 50;
         }
         if (!document.querySelector('[data-page-swipe-plain]')) throw new Error('Swipe did not start');
+        const file = document.querySelector('[data-in-viewer]')?.getBoundingClientRect();
+        const slot = document.querySelector('.live-page-slot')?.getBoundingClientRect();
+        if (file && slot && (Math.abs(file.x - slot.x) > 1 || Math.abs(file.y - slot.y) > 1)) {
+          throw new Error('The live file left its slot before the fingers lifted');
+        }
         window.dispatchEvent(new Event('lift'));
       }
     }, gestures);
@@ -260,6 +265,8 @@ async function proveLivePageSwipes(server: ServerHandle, ticketId: string, conte
   await swipe(back);
   await aligned();
   await swipe(cancel);
+  await aligned();
+  await swipe([23, 20]);
   await aligned();
   await swipe(cancel, back); // The next swipe starts during the spring back.
   await expect(viewer).toHaveCount(0);
