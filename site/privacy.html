@@ -83,9 +83,9 @@
       iPhone, and daily counts of what it sent. We delete the tokens when the app removes them,
       or after 90 days without use, and the counts after a day. The restore history of our
       database at Cloudflare can still hold them for up to 30 days after that.</p>
-    <p>When your iPhone asks the service to confirm it and Apple refuses, we keep a hash of
-      your network address in memory for at most one hour, only to limit such requests.
-      We never write it to a log or a database.</p>
+    <p>When your iPhone asks the service to confirm it and Apple refuses, we use a hash of
+      your network address for at most one hour, only to limit such requests. It is only
+      in memory. We never write it to a log or a database.</p>
 
     <h2>Website and support</h2>
     <p>Cloudflare hosts this site, the list of packages and the push service. Cloudflare
