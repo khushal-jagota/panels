@@ -16,6 +16,7 @@ import {
   AgentMessageDeltaFrame,
   AgentMessageEventPayload,
   CommandReplyEventPayload,
+  ManagerCreatedEventPayload,
   PromptEventPayload,
   TurnEndedEventPayload,
 } from '../conversation/events.ts';
@@ -174,14 +175,30 @@ test('replay joins live publication without a hole and bounded views and page co
     expect(repeated.value).toContain('"upserts":[]');
     expect(repeated.value).toContain('"status_delta":{}');
     for (const row of store.append_events(id, [
-      new CommandReplyEventPayload({ reply_text: 'After replay' }),
+      new ManagerCreatedEventPayload({ manager_id: 'm_notes', title: 'Field notes' }),
     ])) {
       tail.publish_event(row);
     }
     const live = await frames.next();
     expect(live.value).toContain('"from_sequence":2');
     expect(live.value).toContain('"through_sequence":3');
-    expect(live.value).toContain('After replay');
+    // The released web reader cannot draw a Manager row, even when it arrives after opening.
+    const history = await conversation_view_snapshot(runtime, id, 'focus', true);
+    expect(live.value).toContain('Manager created: Field notes');
+    expect(history.page.items.at(-1)).toMatchObject({
+      row_kind: 'agent_message',
+      body: { value: { content: [{ piece: 'text', text: 'Manager created: Field notes' }] } },
+    });
+    for (const screen of [
+      { manager_links: true },
+      { client: { kind: 'ios', device_id: 'phone', version: '1' } },
+    ] as const) {
+      const linked = await conversation_view_snapshot({ ...runtime, ...screen }, id, 'focus', true);
+      expect(linked.page.items.at(-1)).toMatchObject({
+        row_kind: 'manager_created',
+        body: { value: { manager_id: 'm_notes', title: 'Field notes' } },
+      });
+    }
     tail.publish_frame(id, new AgentMessageDeltaFrame({ text_delta: 'Live 雪😀' }));
     const output = tail.output(id)!;
     expect(tail.read_chunk(id, output.reference, 0).text).toBe('Live 雪😀');

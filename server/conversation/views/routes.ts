@@ -28,6 +28,7 @@ import {
 } from './contracts.ts';
 import type {
   ConversationViewItem,
+  ConversationViewRow,
   ConversationViewLens,
   ConversationViewPage,
   ConversationViewSnapshot,
@@ -71,6 +72,7 @@ export interface ConversationViewRuntime {
   runtime_facts(conversation_id: string): Promise<{ running: boolean | null }>;
   /** Who reads this view. */
   readonly client?: ClientIdentity | null;
+  readonly manager_links?: boolean;
 }
 class HttpFailure extends Error {
   readonly status: number;
@@ -244,16 +246,17 @@ async function finish_items(
   conversation_id: string,
   items: ConversationViewItem[],
 ): Promise<void> {
+  const body = (item: ConversationViewRow) =>
+    item.body.kind === 'inline'
+      ? item.body.value
+      : runtime.database.read((sql) =>
+          _body(sql, conversation_id, _row_record(sql, conversation_id, item.source_sequence)),
+        );
   if (runtime.database.read((sql) => gets_page_links(sql, runtime.client)))
     for (const item of items) {
       if (item.kind !== 'row' || item.row_kind !== 'agent_message') continue;
       const { sequence } = item.order;
-      const value =
-        item.body.kind === 'inline'
-          ? item.body.value
-          : runtime.database.read((sql) =>
-              _body(sql, conversation_id, _row_record(sql, conversation_id, sequence)),
-            );
+      const value = body(item);
       if (value.kind !== 'agent_message') continue;
       const message = { conversation_id, sequence, pages: item.pages ?? [] };
       const content = pages_as_file_links(message, value.content);
@@ -261,6 +264,25 @@ async function finish_items(
       item.body = { kind: 'inline', value: { ...value, content } };
       item.linked_media = linked_files(item.body.value);
     }
+  // Released web and Mac screens need a visible line. They hide system notices under “Model”.
+  if (!runtime.manager_links && runtime.client?.kind !== 'ios') {
+    for (const item of items) {
+      if (item.kind !== 'row' || item.row_kind !== 'manager_created') continue;
+      const value = body(item);
+      if (value.kind !== 'manager_created') continue;
+      // The message renderer reads Markdown. Keep the title literal.
+      const title = value.title.replace(/\s+/g, ' ').replace(/[!-/:-@\[-`{-~]/g, '\\$&');
+      item.row_kind = 'agent_message';
+      item.body = {
+        kind: 'inline',
+        value: {
+          kind: 'agent_message',
+          to_owner: true,
+          content: [{ piece: 'text', text: `Manager created: ${title}` }],
+        },
+      };
+    }
+  }
   await resolve_linked_media(runtime, items);
 }
 
@@ -645,8 +667,9 @@ export function createConversationViewRoutes(
   record: () => ConversationViewRuntime,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
-    const getRuntime = (client: ClientIdentity | null = null) => ({
+    const getRuntime = (client: ClientIdentity | null = null, params?: Record<string, string>) => ({
       ...record(),
+      manager_links: params?.manager_links === 'true',
       readers: services.readers,
       client,
     });
@@ -654,7 +677,7 @@ export function createConversationViewRoutes(
       declared_client(request.headers['x-panels-client']);
     const path = '/conversations/:conversation_id/view';
     services.live_subscriptions?.register('conversation_view', async (request, sink) => {
-      const runtime = getRuntime(request.client);
+      const runtime = getRuntime(request.client, request.params);
       const conversation_id = request.conversation_id;
       if (conversation_id === null) throw new HttpError(422, 'conversation_id is required');
       try {
@@ -688,7 +711,7 @@ export function createConversationViewRoutes(
       wrap(async (request, reply) => {
         const q = queries(request);
         return conversation_view_snapshot(
-          getRuntime(client_of(request)),
+          getRuntime(client_of(request), q),
           id(request),
           lens(q),
           transcript(q),
@@ -699,9 +722,9 @@ export function createConversationViewRoutes(
     app.get(
       path + '/pages',
       wrap(async (request, reply) => {
-        const runtime = getRuntime(client_of(request)),
+        const q = queries(request),
+          runtime = getRuntime(client_of(request), q),
           conversation_id = id(request),
-          q = queries(request),
           selected_lens = lens(q);
         const facts = await runtime_facts(runtime, conversation_id);
         const selected_scope = decode(bounded(q.scope, 2048), scope),
