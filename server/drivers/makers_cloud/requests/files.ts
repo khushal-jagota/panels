@@ -1,6 +1,6 @@
 /** The files of the Ticket that a cloud Worker reads and writes. Text only. */
-import { constants, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { open, readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { closeSync, openSync, constants, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import type { Outcome } from './read.ts';
 
@@ -60,6 +60,7 @@ export async function put_file(
   name: string,
   number: number,
   text: string,
+  before_change: () => Promise<void>,
 ): Promise<Outcome> {
   if (!NAME.test(name)) return 'Refused: a name has only letters, digits, ".", "_" and "-".';
   if (!Number.isSafeInteger(number) || number < 1) return 'Refused: a part has a number from 1.';
@@ -69,28 +70,27 @@ export async function put_file(
     try {
       content += await readFile(join(folder, String(at)), 'utf8');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return `Refused: part ${at} is missing.`;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+        return `Refused: part ${at} is missing.`;
       throw error;
     }
   }
   content += text;
   const problem = await check_paths(content, artifacts);
   if (problem && /\.(?:html?|css|svg|md)$/i.test(name)) return `Refused: ${problem}`;
+  const path = join(await realpath(artifacts), name);
+  await before_change();
   if (number === 1) {
     rmSync(folder, { recursive: true, force: true });
     mkdirSync(folder, { recursive: true });
   }
   writeFileSync(join(folder, String(number)), text);
   const { O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = constants;
-  const file = await open(
-    join(await realpath(artifacts), name),
-    O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW,
-    0o644,
-  );
+  const file = openSync(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o644);
   try {
-    await file.writeFile(content);
+    writeFileSync(file, content);
   } finally {
-    await file.close();
+    closeSync(file);
   }
   return { did: `Saved artifacts/${name}, ${Buffer.byteLength(content)} bytes.` };
 }

@@ -91,9 +91,12 @@ function read_new_ticket(text: string): { input: string; texts: string } | strin
     return 'Refused: a new Ticket from here cannot bring the design of a card.';
   return { input: JSON.stringify(value), texts: texts_in(value) };
 }
+class Skipped extends Error {}
 /** Without the message of the error, which can name a folder of the home. */
 const failed = (error: unknown): string =>
-  `Refused: the home could not do this (${(error as NodeJS.ErrnoException).code ?? (error as Error).name}).`;
+  error instanceof Skipped
+    ? error.message
+    : `Refused: the home could not do this (${(error as NodeJS.ErrnoException).code ?? (error as Error).name}).`;
 
 export function create_requests(options: RequestsOptions) {
   const { record, run, artifacts } = options;
@@ -104,6 +107,7 @@ export function create_requests(options: RequestsOptions) {
     name: string,
     { words, options: given }: Checked,
     text: string,
+    before_change: () => Promise<void>,
   ): Promise<Outcome> {
     switch (name) {
       case 'file get': {
@@ -122,18 +126,23 @@ export function create_requests(options: RequestsOptions) {
           words[0]!,
           number,
           text,
+          before_change,
         );
       }
       case 'code take':
-        return code.take(words[0]!);
+        return code.take(words[0]!, before_change);
       case 'code pull-request open':
-        return code.open_pull_request(words[0]!, {
-          base: given.get('--base'),
-          title: given.get('--title'),
-          body: text,
-        });
+        return code.open_pull_request(
+          words[0]!,
+          {
+            base: given.get('--base'),
+            title: given.get('--title'),
+            body: text,
+          },
+          before_change,
+        );
       default:
-        return code.merge_pull_request(words[0]!, given.get('--head'));
+        return code.merge_pull_request(words[0]!, given.get('--head'), before_change);
     }
   }
   /** The write, or what is wrong. Nothing goes out here. */
@@ -185,6 +194,7 @@ export function create_requests(options: RequestsOptions) {
       if (typeof ready === 'string') return ready;
       const { args, input } = ready;
       const environment = { PANELS_WRITE_ID: write_id };
+      if (signal.aborted) return DID_NOT_RUN;
       ran = await run('panels', args, { input, environment, signal });
       if (ran.code === 0) return { did: words_of(ran) };
       signal.throwIfAborted();
@@ -236,7 +246,9 @@ export function create_requests(options: RequestsOptions) {
       await forget(write_id);
       return result;
     } else if (Object.hasOwn(OWN_COMMANDS, checked.name))
-      outcome = await own(checked.name, checked, text).catch(failed);
+      outcome = await own(checked.name, checked, text, async () => {
+        if (signal.aborted) throw new Skipped(DID_NOT_RUN);
+      }).catch(failed);
     else {
       const ran = await run('panels', [...checked.name.split(' '), ...checked.given], { signal });
       if (ran.code !== 0) signal.throwIfAborted();

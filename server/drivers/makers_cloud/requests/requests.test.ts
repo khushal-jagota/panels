@@ -189,6 +189,7 @@ test('a write has a result only after it ended', async () => {
 // Risk: a cloud Worker merges into the default branch without the User's yes.
 test('a merge into the default branch is refused, and another one goes on', async () => {
   const [first, second] = ['a'.repeat(40), 'b'.repeat(40)];
+  let stop: AbortController | undefined;
   let base = 'main';
   let main = 'main';
   let state = 'OPEN';
@@ -200,15 +201,40 @@ test('a merge into the default branch is refused, and another one goes on', asyn
     if (args.includes('get-url'))
       return { code: 0, stdout: 'https://github.com/acorn-books/shop.git\n' };
     if (args[0] === 'repo') return { code: 0, stdout: `${main}\n` };
+    if (args[1] === 'view') stop?.abort();
     if (args[1] === 'view')
       return { code: 0, stdout: `${state} ${base} ${head}\n`, stderr: 'A note.\n' };
     on_merge();
     return { code: state === 'MERGED' ? 0 : 1, stdout: '', stderr: 'GitHub is busy.' };
   });
+  for (const [command, read, write] of [
+    ['code take lamps', 'fetch', 'merge'],
+    ['code pull-request open lamps --base staging --title Lamps', 'list', 'create'],
+  ] as const) {
+    const cut = new AbortController();
+    const local = setup((args) => {
+      if (args.includes(read)) cut.abort();
+      return {
+        code: 0,
+        stdout: args.includes('get-url') ? 'https://github.com/acorn-books/shop.git' : '',
+      };
+    });
+    expect(await local.ask(command, read === 'list' ? 'Lamps.' : null, 1, cut.signal)).toContain(
+      'did not run',
+    );
+    expect(local.ran.some(({ args }) => args.includes(write))).toBe(false);
+  }
   const merges = () => ran.filter(({ args }) => args[1] === 'merge').map(({ args }) => args.at(-1));
   let place = 0;
   const merge = (option = '') => ask(`code pull-request merge 7${option}`, null, (place += 1));
   expect(await merge()).toContain('Ask your Manager to merge this.');
+  base = 'staging';
+  stop = new AbortController();
+  expect(await ask('code pull-request merge 7', null, ++place, stop.signal)).toContain(
+    'did not run',
+  );
+  expect(merges()).toEqual([]);
+  stop = undefined;
   base = '';
   expect(await merge()).toMatch(/^Refused/);
   base = 'feature/lamps';
@@ -236,8 +262,12 @@ test('a merge into the default branch is refused, and another one goes on', asyn
   on_merge = () => {};
   expect(await merge()).toBe('Nothing was merged. GitHub said: GitHub is busy.');
   expect(changed()).toBe(false);
-  on_merge = merge_now;
-  expect(await merge(` --head ${second}`)).toBe(
+  const sent = new AbortController();
+  on_merge = () => {
+    sent.abort();
+    merge_now();
+  };
+  expect(await ask(`code pull-request merge 7 --head ${second}`, null, ++place, sent.signal)).toBe(
     `It is merged into feature/lamps, with the commit ${second}.`,
   );
   expect(changed()).toBe(true);
