@@ -1,3 +1,4 @@
+import { checkReport, recordDiscovery } from './server-count.mjs';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -81,9 +82,13 @@ function checkSuite(name, discovered, inventory) {
 }
 
 function checkVitest(name, path, limit) {
-  const { numTotalTests, success } = JSON.parse(readFileSync(path, 'utf8'));
+  const report = JSON.parse(readFileSync(path, 'utf8'));
+  const { numTotalTests, success } = report;
   if (success !== true || !Number.isSafeInteger(numTotalTests) || numTotalTests < 1) {
     throw new Error(`${name}: expected a successful Vitest report with at least one runtime case.`);
+  }
+  if (name === 'server' && process.env.SERVER_COUNT_SCOPE) {
+    checkReport(report, process.env.SERVER_COUNT_SCOPE, process.env.SERVER_CASES);
   }
   reportSuite(name, numTotalTests, limit, ceilingErrors(numTotalTests, limit));
 }
@@ -97,6 +102,7 @@ async function countVitestCases(suite) {
   try {
     const { testModules, unhandledErrors } = await context.collect();
     if (unhandledErrors.length) throw unhandledErrors[0];
+    if (suite === 'server' && process.env.SERVER_COUNT_SCOPE) recordDiscovery(context, testModules);
     let count = 0;
     for (const file of testModules) {
       for (const group of [file, ...file.children.allSuites()]) {

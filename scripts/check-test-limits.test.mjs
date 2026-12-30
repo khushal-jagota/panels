@@ -48,6 +48,7 @@ test('limits use the tested base and only unchanged staging releases inherit app
   assert.equal(check(commit(raised, topic, base), raised, 'main'), 1);
   assert.equal(check(release, raised, 'staging', topic), 1);
   assert.equal(check(release, raised, 'staging', release), 0);
+  assert.equal(check(commit(raised, release), raised, 'staging', release), 1);
   assert.equal(check(pin, raised, 'main'), 0);
   git('update-ref', 'refs/remotes/origin/main', base);
   assert.equal(check(release, raised, 'main', '', base, start), 0);

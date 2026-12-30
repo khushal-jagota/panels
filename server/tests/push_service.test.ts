@@ -75,8 +75,8 @@ let apple_server: Http2Server;
 let sender: Server;
 let sender_url = '';
 let sqlite: Sqlite.Database;
-let permitted = true;
-let asked_networks: Networks[] = [];
+let refused_requests: 'all' | 'passes' | null = null;
+let asked_networks: ['all' | 'passes', Networks][] = [];
 /** Runs once, just before the next transaction. It stands for a request at the same moment. */
 let meanwhile: (() => Promise<unknown>) | null = null;
 let services: Services;
@@ -120,7 +120,7 @@ async function stop(server: Server) {
 }
 beforeEach(async () => {
   now = START;
-  permitted = true;
+  refused_requests = null;
   asked_networks = [];
   meanwhile = null;
   apple.answer = { status: 200 };
@@ -170,9 +170,9 @@ beforeEach(async () => {
     // A later test proves how long the state holds.
     health: () =>
       read_health(database, services.proof_key, (topics) => ask('/health', topics), now),
-    permits: async (networks) => {
-      asked_networks.push(networks);
-      return permitted;
+    permits: async (requests, networks) => {
+      asked_networks.push([requests, networks]);
+      return requests !== refused_requests;
     },
   };
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -310,14 +310,15 @@ test('an unknown field or a wrong form never reaches Apple', async () => {
     alert({ sealed: 'A'.repeat(9000) }),
   ])
     expect(await own.send('alert', body as object)).toEqual({ status: 400, code: 'bad_request' });
-  // The body is correct, but the spaces make it larger than 8 KiB.
+  // The body is correct, but the spaces make it larger than 4 KiB.
   const { address } = own.addresses.alert!;
-  const large = new Request('https://push.example/v1/send', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${address}` },
-    body: JSON.stringify(alert()) + ' '.repeat(8 * 1024),
-  });
-  expect((await respond(large, services, now)).status, 'a large body').toBe(400);
+  const filled = (bytes: number) =>
+    new Request('https://push.example/v1/send', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${address}` },
+      body: JSON.stringify(alert({ sealed: sealed(2800) })).padEnd(bytes),
+    });
+  expect((await respond(filled(4097), services, now)).status, 'a large body').toBe(400);
   for (const change of [
     { arrivedTitle: 'Open words' },
     { count: 'Open words' },
@@ -346,6 +347,14 @@ test('an unknown field or a wrong form never reaches Apple', async () => {
     expect(await own.put(9, change)).toEqual({ status: 400, code: 'bad_request' });
   expect(await call('GET', '/v1/send')).toMatchObject({ status: 404 });
   expect(await own.put(2)).toMatchObject({ code: 'saved' });
+  // The largest correct requests.
+  expect((await respond(filled(4096), services, now)).status).toBe(200);
+  const long = () => ({ address: secret(), token: randomBytes(256).toString('hex') });
+  const addresses = { alert: long(), card_start: long(), card_update: long() };
+  const proof = proof_of(addresses.alert.token);
+  expect(await own.put(Number.MAX_SAFE_INTEGER, { addresses, proof })).toMatchObject({
+    code: 'saved',
+  });
 });
 
 test('only the phone key and a higher revision change a pass, also at the same moment, and a deleted pass stays deleted', async () => {
@@ -357,8 +366,12 @@ test('only the phone key and a higher revision change a pass, also at the same m
   await own.put(5);
   expect(await own.put(6, {}, secret())).toEqual({ status: 403, code: 'wrong_key' });
   expect(await own.remove(secret())).toEqual({ status: 403, code: 'wrong_key' });
-  expect(await own.put(5)).toEqual({ status: 200, code: 'saved' });
   const old = { status: 409, code: 'old_revision', revision: 5 };
+  const addresses = () => rows('SELECT * FROM addresses ORDER BY kind');
+  const original = addresses();
+  expect(await own.put(5, { addresses: { alert: first } })).toEqual(old);
+  expect(await own.put(5)).toEqual({ status: 200, code: 'saved' });
+  expect(addresses()).toEqual(original);
   expect(await own.put(4)).toEqual(old);
   own.addresses.alert = own.pair();
   delete own.addresses.card_start;
@@ -410,7 +423,7 @@ test('only the phone key and a higher revision change a pass, also at the same m
   expect(await fresh.put(1)).toEqual(again);
   expect(await fresh.put(1)).toMatchObject({ code: 'saved' });
 
-  permitted = false;
+  refused_requests = 'passes';
   expect(await phone().put(1)).toEqual({ status: 429, code: 'limit', retry_after: 60 });
   expect(await own.remove()).toMatchObject({ status: 429 });
   expect(await ask_proof(secret())).toMatchObject({ status: 429 });
@@ -435,14 +448,50 @@ test('only a dead token deletes the address, and a refused one pauses it for a d
   expect(await call('GET', '/health')).toMatchObject({ status: 200 });
 
   const refused = phone();
-  await refused.put(1);
+  await refused.put(1, { addresses: { alert: refused.addresses.alert } });
   apple.pushes = [];
   apple.answer = BAD_TOKEN;
   const paused = { status: 503, code: 'unavailable', retry_after: 86400 };
   expect(await refused.send('alert', alert())).toEqual(paused);
   // A renewal does not end the pause, and nothing goes to Apple.
+  const pause = now + DAY;
   now += 3600 * 1000;
-  await refused.put(2);
+  const loser = phone();
+  const saved = { status: 200, code: 'saved' };
+  // Leave rows that cleanup for the losing phone would remove.
+  expect(await loser.put(1)).toEqual(saved);
+  sqlite.prepare('UPDATE passes SET deleted = 1 WHERE id = ?').run(loser.id);
+  const other = sqlite.prepare('SELECT * FROM addresses WHERE pass_id = ? ORDER BY kind');
+  const untouched = other.all(loser.id);
+  const competing = { ...refused.pair(), token: loser.addresses.alert!.token };
+  let won: unknown;
+  meanwhile = async () => {
+    // Keep the clock fixed. The winner adds two addresses without removing any.
+    won = await refused.put(2);
+  };
+  expect(
+    await refused.put(2, { addresses: { alert: competing }, proof: proof_of(competing.token) }),
+  ).toEqual({
+    status: 503,
+    code: 'unavailable',
+    retry_after: 1,
+  });
+  expect(won).toEqual(saved);
+  expect.soft(other.all(loser.id)).toEqual(untouched);
+  expect(
+    sqlite
+      .prepare(
+        'SELECT kind, hash, token, paused_until FROM addresses WHERE pass_id = ? ORDER BY kind',
+      )
+      .all(refused.id),
+  ).toEqual(
+    Object.entries(refused.addresses).map(([kind, pair]) => ({
+      kind,
+      hash: createHash('sha256').update(pair.address).digest('hex'),
+      token: pair.token,
+      paused_until: kind === 'alert' ? pause : null,
+    })),
+  );
   expect(await refused.send('alert', alert())).toEqual({ ...paused, retry_after: 23 * 3600 });
   expect(apple.pushes).toHaveLength(1);
   now += DAY;
@@ -498,7 +547,7 @@ test('the alarm hears refused alerts, and nothing that one phone can cause', asy
   expect(await call('GET', '/health')).toMatchObject({ code: 'bad', sends: true, pauses: false });
 });
 
-test('the daily limits hold for the phone, and a card can still end', async () => {
+test('the daily limits hold for the phone and for the whole service, and a card can still end', async () => {
   const own = phone();
   await own.put(1);
   const fill = (sends: number) =>
@@ -532,6 +581,72 @@ test('the daily limits hold for the phone, and a card can still end', async () =
   expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
   now += DAY / 2;
   expect(await own.send('card_update', card('update'))).toMatchObject({ code: 'sent' });
+
+  now += DAY;
+  await clean_up(services.database, now);
+  const fresh = phone();
+  await fresh.put(1);
+  await fresh.send('alert', alert());
+  await ask_proof(secret());
+  const totals = () =>
+    rows("SELECT subject, total FROM counts WHERE subject LIKE 'all %' ORDER BY subject");
+  const one_each = [
+    { subject: 'all pass changes', total: 1 },
+    { subject: 'all proofs', total: 1 },
+    { subject: 'all sends', total: 1 },
+  ];
+  expect(totals()).toEqual(one_each);
+  // What changes nothing, or is above the limit of its phone, is not in a total.
+  await fresh.put(1);
+  await phone().remove();
+  await fresh.remove(secret());
+  await phone().send('alert', alert());
+  const full = 'UPDATE counts SET total = ? WHERE subject LIKE ?';
+  sqlite.prepare(full).run(500, '%:alert');
+  expect(await fresh.send('alert', alert())).toMatchObject({ code: 'limit' });
+  expect(totals()).toEqual(one_each);
+  sqlite.prepare(full).run(1, '%:alert');
+
+  // The last request of each total goes through. The next one writes nothing and reaches nobody.
+  const calls = vi.spyOn(services, 'send');
+  let revision = 2;
+  const leaving = phone();
+  await leaving.put(1);
+  const kinds: [string, number, (() => Promise<object>)[]][] = [
+    ['all sends', 30_000, [() => fresh.send('alert', alert())]],
+    ['all proofs', 10_000, [() => ask_proof(secret())]],
+    ['all pass changes', 10_000, [() => fresh.put(revision++), () => phone().put(1)]],
+  ];
+  for (const [subject, most, requests] of kinds) {
+    sqlite.prepare(full).run(most - 1, subject);
+    expect(await requests[0](), subject).toMatchObject({ status: 200 });
+    const before = [rows('SELECT total_changes()'), apple.pushes.length, calls.mock.calls.length];
+    for (const request of requests)
+      expect(await request(), subject).toEqual({
+        status: 503,
+        code: 'unavailable',
+        retry_after: DAY / 1000,
+      });
+    expect([rows('SELECT total_changes()'), apple.pushes.length, calls.mock.calls.length]).toEqual(
+      before,
+    );
+    // Who turns notifications off must be sure, so a delete never waits for a total.
+    if (subject === 'all pass changes') {
+      expect(await leaving.remove()).toEqual({ status: 200, code: 'deleted' });
+      expect(rows(`SELECT * FROM addresses WHERE pass_id = '${leaving.id}'`)).toEqual([]);
+      expect(await leaving.send('alert', alert())).toMatchObject({ code: 'gone' });
+      const deleted = rows('SELECT total_changes()');
+      expect(await leaving.remove()).toEqual({ status: 200, code: 'deleted' });
+      expect(await leaving.remove(secret())).toMatchObject({ code: 'wrong_key' });
+      expect(rows('SELECT total_changes()')).toEqual(deleted);
+    }
+    // The other totals still have room.
+    sqlite.prepare(full).run(1, subject);
+  }
+  for (const [subject, most] of kinds) sqlite.prepare(full).run(most, subject);
+  now += DAY;
+  for (const [subject, , requests] of kinds)
+    expect(await requests[0](), subject).toMatchObject({ status: 200 });
 });
 
 test('an eleventh pass of one phone closes the one with the oldest renewal', async () => {
@@ -760,7 +875,15 @@ test('health tells apart the database, the sender, the key and Apple', async () 
   expect(await call('GET', '/health')).toMatchObject({ code: 'bad', proofs: false });
   sqlite.exec('DROP TABLE addresses');
   expect(await call('GET', '/health')).toMatchObject({ code: 'bad', database: false });
-  expect(await own.send('alert', alert())).toEqual({ status: 503, code: 'unavailable' });
+  // Many requests in one minute write one line.
+  now += DAY;
+  vi.mocked(console.warn).mockClear();
+  for (const minute of [1, 2]) {
+    for (let i = 0; i < 5; i++)
+      expect(await own.send('alert', alert())).toEqual({ status: 503, code: 'unavailable' });
+    expect(vi.mocked(console.warn).mock.calls).toHaveLength(minute);
+    now += 60_000;
+  }
 });
 
 test('the front starts the sender from its text, and again for a new version or after a stop', async () => {
@@ -898,7 +1021,7 @@ test('the front replaces a sender that runs and does not answer', async () => {
       get: () => ({ fetch: (url, init) => host.fetch(new Request(url, init)) }),
     }).send;
     expect(await finished(ask_proof(secret()))).toEqual({ status: 503, code: 'unavailable' });
-    expect(count('counts')).toBe(0);
+    expect(rows("SELECT * FROM counts WHERE subject LIKE 'proof:%'")).toEqual([]);
     expect(did).toEqual(['start']);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(await ask()).toBe('NotStarted');
@@ -943,9 +1066,33 @@ test('the pass requests of a network count together, and only a proven phone has
     headers: { 'cf-connecting-ip': '2001:db8:1:2::3' },
   });
   await respond(request, services, now);
-  expect(asked_networks).toEqual([{ near: '2001:db8:1:2', wide: '2001:db8:1' }]);
+  const asked = { near: '2001:db8:1:2', wide: '2001:db8:1' };
+  expect(asked_networks).toEqual([
+    ['all', asked],
+    ['passes', asked],
+  ]);
+  // Neither the database nor the sender hears of a refused request.
+  const real = services;
+  const limit = { status: 429, code: 'limit', retry_after: 60 };
+  const silent = async () => Promise.reject(new Error('It must not be asked.'));
+  services = { ...real, database: null!, send: silent, health: silent };
+  refused_requests = 'all';
+  for (const [method, path] of [
+    ['GET', '/health'],
+    ['GET', '/other'],
+    ['POST', '/v1/send'],
+    ['POST', '/v1/proofs'],
+  ])
+    expect(await call(method, path), path).toEqual(limit);
+  refused_requests = 'passes';
+  expect(await phone().put(1)).toEqual(limit);
+  expect(await phone().remove()).toEqual(limit);
+  expect(await ask_proof(secret())).toEqual(limit);
+  expect(await call('GET', '/other')).toMatchObject({ status: 404 });
+  services = real;
+  refused_requests = null;
 
-  // Requests of strangers store no pass, and they never stop a new phone.
+  // Requests of strangers store no pass, and they use up no limit of new passes.
   sqlite.prepare('INSERT INTO counts VALUES(?, ?, ?)').run('2027-01-10', 'new passes', 20_000);
   for (let i = 0; i < 60; i++) {
     expect(await phone().remove()).toEqual({ status: 200, code: 'deleted' });
@@ -962,6 +1109,9 @@ test('the pass requests of a network count together, and only a proven phone has
   for (let i = 0; i < 49; i++) await again().put(1);
   now += 1000;
   expect(await again().put(1)).toEqual({ status: 429, code: 'limit', retry_after: 43199 });
+  // Renewals have a limit of their own.
+  for (let i = 2; i <= 201; i++) expect(await own.put(i)).toMatchObject({ code: 'saved' });
+  expect(await own.put(202)).toEqual({ status: 429, code: 'limit', retry_after: 43199 });
   expect(await phone().put(1)).toMatchObject({ code: 'saved' });
   now += DAY;
   expect(await again().put(1)).toMatchObject({ code: 'saved' });

@@ -13,7 +13,6 @@ import {
   hex_of,
   json_body,
   log_fault,
-  next_day_seconds,
   SECRET,
   uncount_today,
   unavailable,
@@ -21,6 +20,8 @@ import {
 import { APP_TOPIC } from './topics.ts';
 import type { AppleAnswer, Services } from './contracts.ts';
 
+/** For all phones together. A question that Apple does not take counts here too. */
+const ALL_PROOFS_PER_DAY = 10_000;
 const PROOFS_PER_DAY = 5;
 /** A phone that is offline gets it later. It never becomes too old. */
 const LIFETIME_SECONDS = 24 * 3600;
@@ -56,8 +57,9 @@ export async function send_proof(
     words(token),
   );
   const subject = `proof:${await hash_of(token)}`;
-  if (!(await count_today(services.database, subject, PROOFS_PER_DAY, now)))
-    return answer(429, 'limit', { retry_after: next_day_seconds(now) });
+  const all = { subject: 'all proofs', most: ALL_PROOFS_PER_DAY };
+  const refused = await count_today(services.database, now, all, { subject, most: PROOFS_PER_DAY });
+  if (refused) return refused;
   let result: AppleAnswer;
   try {
     result = await services.send({
