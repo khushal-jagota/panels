@@ -1,0 +1,97 @@
+import { base64ToBytes } from "../encoding";
+
+export type Point = { x: number; y: number };
+export type Box = Point & { w: number; h: number };
+
+export function between(a: Point, b: Point, width: number, height: number): Box {
+  const x = Math.max(0, Math.min(width - 1, Math.floor(Math.min(a.x, b.x))));
+  const y = Math.max(0, Math.min(height - 1, Math.floor(Math.min(a.y, b.y))));
+  return { x, y, w: Math.max(1, Math.min(width, Math.ceil(Math.max(a.x, b.x))) - x),
+    h: Math.max(1, Math.min(height, Math.ceil(Math.max(a.y, b.y))) - y) };
+}
+
+/** Find small connected contours, including spaces between adjacent letters. Use the
+ * same pixels for an iframe, a photograph and a native window. No DOM access or OCR. */
+export function contours({ width, height, data }: ImageData): Box[] {
+  const mask = new Uint8Array(width * height);
+  const queue = new Int32Array(mask.length);
+  const differs = (a: number, b: number) => Math.max(Math.abs(data[a] - data[b]),
+    Math.abs(data[a+1] - data[b+1]), Math.abs(data[a+2] - data[b+2])) > 43;
+  for (let i = width + 1; i < mask.length; i++) {
+    if (i % width && (differs(i*4, i*4-4) || differs(i*4, (i-width)*4))) mask[i] = 1;
+  }
+  const found: Box[] = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue;
+    let left = width, right = 0, top = height, bottom = 0, count = 1;
+    queue[0] = i;
+    mask[i] = 0;
+    for (let j = 0; j < count; j++) {
+      const index = queue[j], x = index % width, y = Math.floor(index / width);
+      left = Math.min(x, left); right = Math.max(x, right);
+      top = Math.min(y, top); bottom = Math.max(y, bottom);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const n = index + dy * width + dx;
+          if (mask[n] && x+dx >= 0 && x+dx < width) {
+            queue[count++] = n;
+            mask[n] = 0;
+          }
+        }
+      }
+    }
+    const w = right-left, h = bottom-top;
+    if (count < 9 || h < 4 || w > Math.min(width*.75, 560) || h > height*.7) continue;
+    // Search only recent runs in reading order. Busy photographs must stay inexpensive.
+    const run = h <= 41 && found.slice(-80).reverse().find(b => b.h <= 41 &&
+      Math.max(h, b.h) <= 2 * Math.min(h, b.h) &&
+      Math.abs(top+h/2-b.y-b.h/2) < Math.min(h, b.h)*.45 &&
+      Math.max(left, b.x) - Math.min(right, b.x+b.w) <= Math.min(11, h*.72));
+    if (run) Object.assign(run, between({ x: Math.min(left, run.x), y: Math.min(top, run.y) },
+      { x: Math.max(right, run.x+run.w), y: Math.max(bottom, run.y+run.h) }, width, height));
+    else found.push({ x: left, y: top, w, h });
+  }
+  return found.filter(b => b.w > 3).sort((a,b) => a.w*a.h - b.w*b.h);
+}
+
+export function detector(image: HTMLImageElement) {
+  const scan = document.createElement("canvas");
+  const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight),
+    image.clientWidth / image.naturalWidth);
+  scan.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  scan.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const ctx = scan.getContext("2d")!;
+  ctx.drawImage(image, 0, 0, scan.width, scan.height);
+  const targets = contours(ctx.getImageData(0, 0, scan.width, scan.height));
+  return (p: Point) => {
+    const x = p.x * scale, y = p.y * scale;
+    const r = targets.find(b => x >= b.x-4 && y >= b.y-4 && x <= b.x+b.w+4 && y <= b.y+b.h+4)
+      ?? { x: x-43, y: y-19, w: 86, h: 38 };
+    return between({ x: (r.x-6)/scale, y: (r.y-6)/scale },
+      { x: (r.x+r.w+6)/scale, y: (r.y+r.h+6)/scale }, image.naturalWidth, image.naturalHeight);
+  };
+}
+
+/** The review thumbnail and the outgoing file share this one encoding. */
+export function renderPicture(image: HTMLImageElement, box: Box, crop: boolean): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = crop ? box.w : image.naturalWidth;
+  canvas.height = crop ? box.h : image.naturalHeight;
+  const ctx = canvas.getContext("2d")!;
+  if (crop) ctx.drawImage(image, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+  else {
+    ctx.drawImage(image, 0, 0);
+    const scale = Math.max(1, canvas.width / image.clientWidth);
+    ctx.beginPath();
+    ctx.roundRect(box.x, box.y, box.w, box.h, 5*scale);
+    ctx.strokeStyle = "white"; ctx.lineWidth = 5*scale; ctx.stroke();
+    ctx.strokeStyle = "#2059e9"; ctx.lineWidth = 2.5*scale; ctx.stroke();
+  }
+  return canvas.toDataURL("image/png");
+}
+
+export function pictureFile(png: string) {
+  const prefix = "data:image/png;base64,";
+  if (!png.startsWith(prefix)) throw new Error("Cannot read this picture.");
+  return new File([base64ToBytes(png.slice(prefix.length))], "Screen.png", { type: "image/png" });
+}

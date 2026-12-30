@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { PERSONAL_WHATSAPP } from "../../../../server/shared/message_replies";
+  import { renderSVG } from "uqr";
   import { onDestroy, tick } from "svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField, SetupStep } from "../../../../server/shared/connections";
@@ -16,6 +18,7 @@
   /* The one sheet that connects a service, or signs one account in again. It opens on CONNECT_EVENT. */
   const POLL_MS = 1500;
   const DOES: Record<string, string> = {
+    whatsapp_personal: "Link your own account to read chats and send messages.",
     gmail: "Read, write and send email", googlecontacts: "Read and change contacts", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
     slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
   };
@@ -54,6 +57,7 @@
   const title = $derived(other ? "A different account is connected" : phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
     : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
   const line = $derived(other ? `${accounts.data?.accounts.find(item => item.account_id === other)?.name ?? "Another account"} is connected now. ${request?.account?.name ?? "The first one"} still needs a sign-in.`
+    : phase === "done" && request?.service === PERSONAL_WHATSAPP ? "Ask an agent to read a chat or write a reply. Your permissions in Connections control when agents ask before sending."
     : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
   const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
@@ -104,7 +108,7 @@
       if (account?.auth_type === "oauth2" || (found.saved_setups.length && listed.includes("service_setup"))) listed.unshift("sign_in");
       const byKey = account && !request?.withoutKey && !["oauth2", "short_code"].includes(account.auth_type);
       const first = byKey ? "key" : listed[0] ?? "key";
-      if (first === "github") { setup = found; ways = [...new Set(listed)]; way = first; void showCode(); return; }
+      if (first === "github" || service === PERSONAL_WHATSAPP) { setup = found; ways = [...new Set(listed)]; way = first; void showCode(); return; }
       void change(() => {
         setup = found;
         ways = [...new Set(listed)];
@@ -260,6 +264,10 @@
         <RowSkeletons rows={1} label="Loading…" />
       {:else if unread}
         <Button class="wide" onclick={() => void read()}>Try again</Button>
+      {:else if phase === "waiting" && userCode && request.service === PERSONAL_WHATSAPP}
+        <img class="qr" alt="Scan this code in WhatsApp" src={"data:image/svg+xml," + encodeURIComponent(renderSVG(userCode, { border: 4 }))} />
+        <p class="code-line">On your phone, open WhatsApp → Linked devices → Link a device. Scan this code.</p>
+        <p class="privacy">This links the whole account. Agents with access can read chat history and groups. WhatsApp can restrict accounts that use unofficial apps.</p>
       {:else if phase === "waiting" && userCode}
         <p class="code-line">Type this code on GitHub</p>
         <CopyLine text={userCode} label="Code" large />
@@ -285,7 +293,7 @@
             {:else}<Button variant="primary" disabled={phase === "busy" || !ready(setup?.client_fields ?? [])} onclick={() => void signIn({ client: filled(setup?.client_fields ?? []) })}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Sign in with Google"}</Button>{/if}
           </div>
         {/if}
-      {:else if way === "github"}
+      {:else if way === "github" || request.service === PERSONAL_WHATSAPP}
         <Button variant="primary" class="wide" onclick={() => void showCode()}>{error ? "Try again" : "Get a code"}</Button>
       {:else if way === "service_setup"}
         <div class="form">
@@ -318,6 +326,8 @@
 </dialog>
 
 <style>
+  .qr { display:block; width:min(100%, 248px); aspect-ratio:1; margin:0 auto var(--space-3); border-radius:var(--radius-lg); background:white; }
+  .privacy { text-align:center; font-size:var(--type-small); line-height:1.45; color:var(--tone-secondary); margin:0; }
   .connect-sheet { width:420px; max-width:calc(100% - 2 * var(--space-4)); max-height:calc(100% - 2 * var(--space-4)); margin:auto; padding:0; overflow-x:clip; overflow-y:auto; border:0; border-radius:16px; background:var(--surface-rail); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   .connect-sheet:focus { outline:0; }
   .connect-sheet::backdrop { background:var(--scrim); }

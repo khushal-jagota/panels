@@ -410,6 +410,7 @@ export class ServerServices {
             {
               ...{ database, core, config, child_processes },
               saved_keys: context.saved_keys,
+              availabilityChanged: () => context.changes.emit(),
               writes: conversationWrites,
               now: () => clock.nowUnix(),
             },

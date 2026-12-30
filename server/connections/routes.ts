@@ -1,3 +1,4 @@
+import { message_service } from '../shared/message_replies.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -204,12 +205,14 @@ export function createConnectionRoutes(
     app.post('/connections/sign-ins', async (request) => {
       const body = body_of(request);
       const own = active().only_for_the_home(optional_text(body, 'service'));
-      if (own) require_owner(request, 'Only the User can connect this service.');
+      const target = own
+        ? { service: own, mcp_address: null, account_id: optional_text(body, 'account_id') }
+        : wanted(body);
+      if (own || message_service(target.service))
+        require_owner(request, 'Only the User can connect this service.');
       return await active().accounts.start_sign_in(
         {
-          ...(own
-            ? { service: own, mcp_address: null, account_id: optional_text(body, 'account_id') }
-            : wanted(body)),
+          ...target,
           client: body.client == null ? null : fields(body.client),
           setup_of: optional_text(body, 'setup_of'),
           from_iphone: body.return_to === 'iphone_app',

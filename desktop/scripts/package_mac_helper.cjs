@@ -12,6 +12,11 @@ exports.afterPack = ({ appOutDir, electronPlatformName, packager }) => {
   mkdirSync(helpers, { recursive: true });
   execFileSync('xcrun', [
     'clang', '-arch', 'arm64', '-mmacosx-version-min=12.0', '-fobjc-arc', '-Wno-deprecated-declarations',
+    '-framework', 'AppKit', '-framework', 'CoreGraphics', join(__dirname, '../mac/front_window.m'),
+    '-o', join(helpers, 'front-window'),
+  ], { stdio: 'inherit' });
+  execFileSync('xcrun', [
+    'clang', '-arch', 'arm64', '-mmacosx-version-min=12.0', '-fobjc-arc', '-Wno-deprecated-declarations',
     '-framework', 'AppKit', '-framework', 'CoreServices', join(__dirname, '../mac/rename.m'),
     '-o', join(helpers, 'rename-app'),
   ], { stdio: 'inherit' });
