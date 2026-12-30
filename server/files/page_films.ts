@@ -9,6 +9,7 @@ import type { Database } from '../core/database/contracts.ts';
 import { requestOrigin } from '../core/http/origin.ts';
 import { file_version, sendFile } from '../core/http/static.ts';
 import { FILE_PART_BYTES, type FilePart, type FilmLinks } from './contracts.ts';
+import { is_picture } from './page_pictures.ts';
 import { file_type } from './mime.ts';
 import type { Films } from './film_copies.ts';
 
@@ -22,6 +23,7 @@ interface Page {
 }
 const pages = new WeakMap<Database, Map<string, Page>>();
 const prefix = '/files/page-films/';
+const pictures = '/files/page-pictures/';
 const lifetime = 6 * 60 * 60 * 1000;
 const origin = (request: FastifyRequest) =>
   declared_client(request.headers['x-panels-client'])?.kind === 'desktop'
@@ -56,8 +58,10 @@ export function film_links(
     html === undefined ? null : new Set(html.match(/panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g));
   for (const [marker, file] of films) {
     if (named && !named.has(marker)) continue;
-    const path = prefix + id + '/' + randomUUID();
-    const version = file_version(statSync(file, { bigint: true }));
+    const path = (is_picture(marker) ? pictures : prefix) + id + '/' + randomUUID();
+    const info = statSync(file, { bigint: true, throwIfNoEntry: false });
+    if (!info?.isFile()) continue;
+    const version = file_version(info);
     page.files.set(path, { file, version, mime: file_type(marker).mime });
     page.urls[marker] = home + path;
   }
@@ -79,43 +83,44 @@ export function frame_films(services: AreaServices, request: FastifyRequest) {
 }
 
 export function film_route(app: FastifyInstance, services: AreaServices) {
-  app.get<{ Params: { page: string; film: string } }>(
-    prefix + ':page/:film',
-    { exposeHeadRoute: false },
-    async (request, reply) => {
-      const page = page_for(services, request, request.params.page);
-      const found = page?.files.get(request.raw.url!);
-      // Electron checks the resource type before its relay changes the destination to empty.
-      const destination = request.headers['sec-fetch-dest'];
-      const relay =
-        page?.desktop &&
-        destination === 'empty' &&
-        declared_client(request.headers['x-panels-client'])?.kind === 'desktop';
-      if (
-        !found ||
-        request.headers.range?.includes(',') ||
-        (destination && !relay && destination !== 'video')
-      )
-        return reply.code(404).send();
-      const opened = await open(found.file, 'r').catch(() => null);
-      if (!opened) return reply.code(404).send();
-      try {
-        const info = await opened.stat({ bigint: true });
-        if (file_version(info) !== found.version) return reply.code(404).send();
-        reply
-          .header('x-content-type-options', 'nosniff')
-          .header('content-security-policy', "sandbox; default-src 'none'");
-        await sendFile(request, reply, found.file, {
-          mime: found.mime,
-          cache: 'private, no-store',
-          precompressed: true,
-          opened,
-        });
-      } finally {
-        await opened.close();
-      }
-    },
-  );
+  for (const route of [prefix, pictures])
+    app.get<{ Params: { page: string; film: string } }>(
+      route + ':page/:film',
+      { exposeHeadRoute: false },
+      async (request, reply) => {
+        const page = page_for(services, request, request.params.page);
+        const found = page?.files.get(request.raw.url!);
+        // Electron checks the resource type before its relay changes the destination to empty.
+        const destination = request.headers['sec-fetch-dest'];
+        const relay =
+          page?.desktop &&
+          destination === 'empty' &&
+          declared_client(request.headers['x-panels-client'])?.kind === 'desktop';
+        if (
+          !found ||
+          request.headers.range?.includes(',') ||
+          (destination && !relay && destination !== (route === pictures ? 'image' : 'video'))
+        )
+          return reply.code(404).send();
+        const opened = await open(found.file, 'r').catch(() => null);
+        if (!opened) return reply.code(404).send();
+        try {
+          const info = await opened.stat({ bigint: true });
+          if (file_version(info) !== found.version) return reply.code(404).send();
+          reply
+            .header('x-content-type-options', 'nosniff')
+            .header('content-security-policy', "sandbox; default-src 'none'");
+          await sendFile(request, reply, found.file, {
+            mime: found.mime,
+            cache: 'private, no-store',
+            precompressed: true,
+            opened,
+          });
+        } finally {
+          await opened.close();
+        }
+      },
+    );
 }
 
 export function show_films(html: string, links?: FilmLinks) {
@@ -155,7 +160,11 @@ export async function film_part(
     const named = new Set(html.match(/panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g));
     html = [...named]
       .filter((marker) => films.has(marker))
-      .map((marker) => '<video controls style="max-width:100%" src="' + marker + '"></video>')
+      .map((marker) =>
+        is_picture(marker)
+          ? '<img style="max-width:100%" src="' + marker + '">'
+          : '<video controls style="max-width:100%" src="' + marker + '"></video>',
+      )
       .join('');
     if (!html) return part;
   }

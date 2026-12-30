@@ -102,6 +102,15 @@ test('the night waits for a quiet moment until five, and for the models', async 
     expect(save_waiting_claims).toHaveBeenLastCalledWith(
       found.map((claim) => ({ ...claim, problem: null })),
     );
+    const source = memory.reading()!;
+    memory.importing = true;
+    memory.import_read_only = true;
+    expect(memory.reading()).toBeNull();
+    await expect(source.read({ id: 'mail', from: { pages: [] } })).rejects.toThrow('past work');
+    expect(() => memory.judge([7], true)).toThrow('past work');
+    expect(memory.claims().map((claim) => claim.id)).toEqual([7, 8]);
+    memory.import_read_only = false;
+    memory.importing = false;
     let end_read = () => {};
     claims_read = new Promise((resolve) => (end_read = () => resolve(found)));
     run.mockClear();

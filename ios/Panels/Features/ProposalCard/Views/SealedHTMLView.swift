@@ -8,7 +8,6 @@ struct SealedHTMLView<Instead: View>: View {
     /// Names its answers, when the page has no title.
     var answersName: String? = nil
     let holds: SealedPage.Holds
-    var files: Set<String> = []
     var size = 0
     @Binding var isFull: Bool
     /// False in a row that another row has replaced. Only one place can hold the web view.
@@ -49,7 +48,7 @@ struct SealedHTMLView<Instead: View>: View {
         .task(id: "\(frame.attempt)|\(wait.read)|\(frame.wakes)") {
             if frame.isAsleep { return }
             if frame.webView == nil { wait.start() }
-            do { try await frame.run(title: title, holds: holds, theme: .init(scheme), files: files, size: size) { try await read(.init(scheme)) } }
+            do { try await frame.run(title: title, holds: holds, theme: .init(scheme), size: size) { try await read(.init(scheme)) } }
             catch is CardDesignSource.StandardLook { frame.showStandard() }
             catch { if !Task.isCancelled { wait.fail(error) } }
         }
@@ -65,12 +64,12 @@ struct SealedHTMLView<Instead: View>: View {
         .onChange(of: scheme) { _, scheme in frame.show(.init(scheme)) }
         .onChange(of: isFull) { _, full in if full { inFull = true } }
         .onChange(of: stopped) { _, stopped in if stopped != nil { isFull = false } }
-        .missingPage(missesPage(inFull: false))
         .fullScreenCover(isPresented: $isFull, onDismiss: { inFull = false }) {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 8) {
                     if let leftOut = frame.leftOut { LeftOutLine(leftOut: leftOut) }
-                    if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan) }
+                    if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan)
+                        .onAppear { frame.showPictures(at: 0) } }
                 }
                     .padding(.horizontal, 16)
                     .safeAreaInset(edge: .bottom) {
@@ -79,15 +78,9 @@ struct SealedHTMLView<Instead: View>: View {
                     .background(RegularStaffTheme.surface)
                     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { isFull = false } } }
-                    .missingPage(missesPage(inFull: true))
             }
             .asksToOpen($frame.asksToOpen) { isFull = false; openURL($0) }
         }
-    }
-
-    /// The full screen covers the page, so each of them says it itself.
-    private func missesPage(inFull: Bool) -> Binding<Bool> {
-        Binding { frame.missesPage && isFull == inFull } set: { if !$0 { frame.missesPage = false } }
     }
 
     /// In the place of the page, so nothing moves.
@@ -119,6 +112,12 @@ struct SealedHTMLView<Instead: View>: View {
         Group {
             if let web = frame.webView { SealedWebHost(web: web, holds: !inFull && !frame.isAsleep && isHere, wakes: frame.wakes, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touchBegan) }
             else { Color.clear }
+        }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            let place = proxy.frame(in: .global)
+            return CGRect(x: 0, y: (place.minY / 64).rounded() * 64, width: 0, height: place.height)
+        } action: { place in
+            if !inFull { frame.showPictures(at: place.minY) }
         }
         .opacity(frame.isShown ? 1 : 0)
         .overlay { if !frame.isShown { LiveHTMLSkeleton().accessibilityElement().accessibilityLabel("Loading \(title)") } }
@@ -176,12 +175,6 @@ struct LiveHTMLSkeleton: View {
             }.padding(20)
         }
         .clipped().background(RegularStaffTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-extension View {
-    func missingPage(_ shows: Binding<Bool>) -> some View {
-        alert("This link opens only on the web and on the Mac.", isPresented: shows) { Button("OK", role: .cancel) {} }
     }
 }
 

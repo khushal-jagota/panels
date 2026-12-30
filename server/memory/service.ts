@@ -142,6 +142,7 @@ export class MemoryService {
   readonly #source_states = new Map<MacSource, MacSourceState>();
   /** When a source was last read, or only looked at while the memory is off. */
   readonly #looked_at = new Map<MacSource, number>();
+  readonly #writes = new Set<Promise<unknown>>();
   readonly #looks = new Map<MacSource, Promise<void>>();
   /** The last wish for each source. An older one stops. */
   readonly #watches = new Map<MacSource, object>();
@@ -185,6 +186,7 @@ export class MemoryService {
   }
   importing = false;
   import_read_only = false;
+  pause_import?: () => void;
   get import_limit() {
     return this.#state?.first_on ?? this.#state?.on_since;
   }
@@ -204,14 +206,17 @@ export class MemoryService {
       }),
     };
     if (search_key) await search.check(search_key);
-    if (this.importing)
-      throw new PlannerError('validation', 'Wait for the memory to finish adding past work.');
     const before = this.#choices;
+    if (this.importing && !this.import_read_only && others.enabled !== false && before?.enabled)
+      throw new PlannerError('validation', 'Wait for the memory to finish adding past work.');
     const choices: MemoryChoices = { ...(before ?? FIRST_CHOICES), ...others, ...models };
     this.#setup_problem = null;
     folder.write_choices(choices);
     this.#failed_downloads = 0;
-    if (!choices.enabled) this.#getting_programs.abort(new Error('The memory was turned off'));
+    if (!choices.enabled) {
+      this.pause_import?.();
+      this.#getting_programs.abort(new Error('The memory was turned off'));
+    }
     const plan_again =
       choices.enabled &&
       (!before?.enabled ||
@@ -238,6 +243,7 @@ export class MemoryService {
   }
   /** A claim that GBrain does not take comes back into the list with the reason. */
   judge(claims: readonly number[], accepted: boolean): void {
+    this.#require_writable();
     this.#claims.judge(claims, accepted);
   }
   /** A source comes from one Mac. Null turns it off, and what the memory has stays. */
@@ -274,12 +280,11 @@ export class MemoryService {
     return this.#options.brain.commands();
   }
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
-    if (
-      this.import_read_only &&
-      !/^(get_|list_|search$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
+    const read_only =
+      /^(get_|list_|search$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
         name,
-      )
-    )
+      );
+    if (this.import_read_only && !read_only)
       return { text: 'The memory is open for reading only.', is_error: true, notices: [] };
     if (this.importing && !this.import_read_only)
       return {
@@ -289,7 +294,8 @@ export class MemoryService {
       };
     this.#admit(caller);
     if (name === 'get_raw_data') this.#admit_original(caller, input);
-    const answer = await this.#options.brain.use(name, input);
+    const command = this.#options.brain.use(name, input);
+    const answer = await (read_only ? command : this.#track_write(command));
     if (
       !answer.is_error &&
       name === 'get_page' &&
@@ -360,12 +366,31 @@ export class MemoryService {
       quarter: asked.quarter + worked.quarter,
     };
   }
-  /** The one way in for a source outside. Null while the memory is off, starts or stops. */
+  // The client can still be waiting for a token when an import starts.
+  async #track_write<T>(work: Promise<T>): Promise<T> {
+    this.#writes.add(work);
+    try {
+      return await work;
+    } finally {
+      this.#writes.delete(work);
+    }
+  }
+  #require_writable(): void {
+    if (this.importing)
+      throw new PlannerError('validation', 'Wait for the memory to finish updating past work.');
+  }
+  /** An outside source writes to memory when it finishes reading. */
   reading(): MemoryReading | null {
     const { brain } = this.#options;
     const choices = this.#choices;
-    if (this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
-    return { time_zone: choices.time_zone, read: (source) => brain.read(source) };
+    if (this.importing || this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
+    return {
+      time_zone: choices.time_zone,
+      read: async (source) => {
+        this.#require_writable();
+        await this.#track_write(brain.read(source));
+      },
+    };
   }
 
   // For the learning, the only part of Regular Staff that works in the memory by itself.
@@ -430,6 +455,7 @@ export class MemoryService {
   }
   async settled(): Promise<void> {
     await this.#work;
+    await Promise.allSettled(this.#writes);
     await this.#night;
     await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
   }
@@ -567,10 +593,17 @@ export class MemoryService {
       this.#options.announce();
     }
     const choices = this.#choices;
-    if (this.importing || this.#closed || !choices?.enabled || this.#night !== null) return;
+    if (
+      (this.importing && !this.import_read_only) ||
+      this.#closed ||
+      !choices?.enabled ||
+      this.#night !== null
+    )
+      return;
     const { activity } = this.#options.brain;
     if (activity === 'off' && !this.#may_download()) return;
     if (activity === 'off' || this.#models_are_missing) return this.#apply();
+    if (this.importing) return;
     const next = this.#state?.next_night;
     if (activity !== 'on' || !next) return;
     if (night_is_due(next, this.#local_time(choices), !this.#options.agents_work()))
@@ -769,11 +802,14 @@ export class MemoryService {
     if (!is_on()) return;
     this.#set_source_state(source, state);
     const choices = this.#choices;
-    if (state.kind === 'away' || (choices?.enabled && brain.activity !== 'on')) return;
+    if (this.importing || state.kind === 'away' || (choices?.enabled && brain.activity !== 'on'))
+      return;
     this.#looked_at.set(source, now().getTime());
     if (state.kind !== 'ready' || !choices?.enabled) return;
     try {
-      await brain.read_mac(source, await mac.address(source), choices.time_zone);
+      const address = await mac.address(source);
+      if (this.importing) return;
+      await brain.read_mac(source, address, choices.time_zone);
     } catch (error) {
       // The Mac can go away, or lose its access, during a long read.
       if (!is_on()) return;

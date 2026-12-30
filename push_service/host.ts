@@ -147,7 +147,7 @@ export abstract class ContainerHost {
   }
 }
 
-export function sender_of(namespace: SenderNamespace): Pick<Services, 'send' | 'health'> {
+export function sender_of(namespace: SenderNamespace): Pick<Services, 'send' | 'proof_wait' | 'health'> {
   const ask = async (path: string, body?: unknown) => {
     const response = await namespace
       .get(namespace.idFromName('sender'))
@@ -161,6 +161,7 @@ export function sender_of(namespace: SenderNamespace): Pick<Services, 'send' | '
   };
   return {
     send: (request: AppleRequest): Promise<AppleAnswer> => ask('/send', request),
+    proof_wait: async (networks) => (await ask('/proof-wait', networks)).wait,
     health: (): Promise<HealthState> => ask('/health'),
   };
 }

@@ -6,7 +6,7 @@ import foldCss from "./fold.css?raw";
 import names from "./frameNames.json";
 import script from "./insideFrame.js?raw";
 import type { AnswerPress } from "../htmlAnswers";
-import { parseShellDestination } from "../shellDestination";
+import { appPageHash } from "../appPreview";
 import answersScript from "../../../../assets/htmlAnswers.js?raw";
 import staysStillScript from "../../../../assets/htmlStaysStill.js?raw";
 
@@ -45,7 +45,10 @@ export const frameStart = (themeCss: string, holds: "part" | "design" | "page"):
 });
 
 export function frameDocument(html: string, themeCss: string, holds: "part" | "design" | "page", films: string[] = []): string {
-  const media=films.length?"; media-src https: blob: data: "+films.join(" "):"";
+  const pictures = films.filter(url => url.includes("/page-pictures/"));
+  const videos = films.filter(url => url.includes("/page-films/"));
+  const media = (videos.length ? "; media-src https: blob: data: " + videos.join(" ") : "") +
+    (pictures.length ? "; img-src https: blob: data: " + pictures.join(" ") : "");
   const { attributes, styles } = frameStart(themeCss, holds);
   return `<!doctype html><html${attributes}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}${media}"><meta name="viewport" content="width=device-width">` +
     `${styles}<script>${script}\n${staysStillScript}\n${answersScript}</script>${html}`;
@@ -75,8 +78,6 @@ export type FramePress = {
   href?: string;
   /** In a design: the picture of the card under the press. */
   picture?: number;
-  /** In a design: the press was in HTML of an agent, inside a part. */
-  inPart?: boolean;
   /** A pointer went down and up on this button of a question. */
   answer?: AnswerPress;
 } & Partial<FrameAct>;
@@ -106,28 +107,18 @@ export function pressedAction<Action extends { name: string; label: string }>(sa
   return action && plainWords(press.words).includes(plainWords(action.label)) ? action : null;
 }
 
-/** What a press on a link in a frame opens. HTML of an agent leads to other sites and to pages of
- *  Regular Staff. Only a direct press may open a page. An author's design stands in place of the whole card,
- *  so it also opens the files that the card names. */
-export function frameLink(href: string, own: { origins: readonly string[]; files: ReadonlySet<string> }):
-  { kind: "outside" | "file" | "page"; href: string } | null {
+/** Resolve against the home, including when the app window has its own Mac address. */
+export function frameLink(href: string, home: string, page: Pick<Location, "protocol" | "host"> = location) {
   let url: URL;
-  try { url = new URL(href, own.origins[0]); } catch { return null; }
-  // The same name on another port or scheme is still the home.
-  const host = ({ hostname }: URL) => hostname.replace(/\.$/, "");
-  const homes = own.origins.map((origin) => new URL(origin));
-  // The address of the Mac app's own window has no path.
-  if (["", "/"].includes(url.pathname) && homes.some((home) => home.protocol === url.protocol && home.host === url.host)) return pageLink(url.hash);
-  if (homes.some((home) => host(home) === host(url)))
-    return url.pathname.startsWith("/files/") && own.files.has(href) ? { kind: "file", href: url.pathname + url.search + url.hash } : null;
-  return ["http:", "https:"].includes(url.protocol) ? { kind: "outside", href: url.href } : null;
-}
-
-/** A page that only shows itself. The setup changes the home, and a file has its own rule. */
-function pageLink(hash: string): { kind: "page"; href: string } | null {
-  if (!hash.startsWith("#/") || /^#\/+setup(?![^/?])/.test(hash)) return null;
-  const { name, workspace, hash: href } = parseShellDestination(hash);
-  return ["workspace", "review", "settings"].includes(name) && !workspace?.openFile ? { kind: "page", href } : null;
+  try { url = new URL(href, home); } catch { return null; }
+  if (url.protocol === "panels:" && url.protocol === page.protocol && url.host === page.host)
+    url = new URL(home + url.pathname + url.search + url.hash);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  const hash = appPageHash(url, page, home);
+  if (hash !== null) return { kind: "page", href: hash || "#/" } as const;
+  if (url.origin === home && url.pathname.startsWith("/files/"))
+    return { kind: "file", href: url.pathname + url.search + url.hash } as const;
+  return { kind: "outside", href: url.href } as const;
 }
 
 let interFont: Promise<ArrayBuffer | null> | null = null;
