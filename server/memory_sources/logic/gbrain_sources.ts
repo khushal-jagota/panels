@@ -26,7 +26,15 @@ export function account_options(service: MemoryService, person: string): readonl
     case 'github':
       return ['--kind', 'github', '--scope', 'auto', ...WITH_PASS];
     case 'fireflies':
-      return ['--kind', 'meetings', '--provider', 'fireflies', ...WITH_PASS];
+      return [
+        '--kind',
+        'meetings',
+        '--provider',
+        'fireflies',
+        '--transcript',
+        'full',
+        ...WITH_PASS,
+      ];
     default:
       return null;
   }
