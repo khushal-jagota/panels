@@ -395,7 +395,7 @@ async function a_pdf_page_keeps_its_picture() {
   const body = objects.map((object, index) => `${index + 1} 0 obj\n${object}\nendobj\n`).join('');
   writeFileSync(path, `%PDF-1.4\n${body}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\n%%EOF`);
   const pictures: Buffer[] = [];
-  const text = await read_media(
+  const { text } = await read_media(
     {
       ...{ children: new ChildProcesses(), folder, program: 'gbrain' },
       ...{ signal: new AbortController().signal, home_environment: { PATH: process.env.PATH! } },

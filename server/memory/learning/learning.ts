@@ -788,26 +788,28 @@ export class Learning {
         for (const ref of [...files.later, ...files.checks]) {
           const target = ref.target ?? ref.things.map((n) => subjects.get(n)).find(Boolean);
           if (!target) continue;
-          const retry =
-            '### Thing ' +
-            ++next +
-            '\nContext files: ' +
-            ref.key +
-            '\nFile names: ' +
-            JSON.stringify([clean_text(ref.name)]) +
-            '\nFile only: ' +
-            target;
-          if (files.later.includes(ref)) points.push(retry);
-          else checks.push({ ref, target, retry });
+          const point = (from: number) =>
+            [
+              `### Thing ${++next}`,
+              `Context files: ${ref.key}`,
+              `File names: ${JSON.stringify([clean_text(ref.name)])}`,
+              `File only: ${target}`,
+              ...(from ? [`From picture: ${from}`] : []),
+            ].join('\n');
+          if (files.later.includes(ref)) points.push(point(ref.from));
+          else checks.push({ ref, target, point, retry: point(ref.from) });
         }
       }
       checkpoint(
         start,
         checks.map((c) => c.retry),
       );
-      for (const { ref, target, retry } of checks) {
+      for (const { ref, target, point, retry } of checks) {
         try {
-          if (await files!.finish(ref, response.files, saved, target)) continue;
+          if (await files!.finish(ref, response.files, saved, target)) {
+            if (ref.next) points.push(point(ref.next));
+            continue;
+          }
         } catch {
           // A missing marker, backlink or upload affects only this original.
         }

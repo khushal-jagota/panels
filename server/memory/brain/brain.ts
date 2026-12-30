@@ -213,9 +213,9 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
-  read_media(path: string, read_picture: ReadPicture) {
+  read_media(path: string, read_picture: ReadPicture, from: number) {
     const running = this.#ready();
-    return this.#until_stop(running, running.gbrain.read_media(path, read_picture));
+    return this.#until_stop(running, running.gbrain.read_media(path, read_picture, from));
   }
   store_media(path: string, slug: string) {
     const running = this.#ready();

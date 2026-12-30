@@ -1,4 +1,5 @@
 import { file_inside } from '../files/logic/paths.ts';
+import { LearnedPages } from './learning/pages.ts';
 import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -431,8 +432,8 @@ export class MemoryService {
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
   }
-  read_media(path: string, read_picture: ReadPicture) {
-    return this.#options.brain.read_media(path, read_picture);
+  read_media(path: string, read_picture: ReadPicture, from: number) {
+    return this.#options.brain.read_media(path, read_picture, from);
   }
   store_media(path: string, slug: string) {
     return this.#options.brain.store_media(path, slug);
@@ -449,8 +450,10 @@ export class MemoryService {
       const slug = id;
       const page = await this.use(caller, 'get_page', { source_id: 'default', slug });
       if (!page.is_error && JSON.parse(page.text).slug === slug) {
+        // The caller can get a part of a long page. A withheld original has no link.
+        const whole = await new LearnedPages(this).current(slug);
         const path = file_inside(this.#options.folder.files, name);
-        if (path) return path;
+        if (path && whole?.content.includes('(/files/memory/' + name + ')')) return path;
       }
     }
     throw new PlannerError('not_found', 'This original is not available.');

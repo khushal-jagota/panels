@@ -32,6 +32,7 @@ import type { Ticket } from '../../tickets/contracts.ts';
 import { read_known_stages } from '../../tickets/data/index.ts';
 import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
 import { stage_change_note } from '../../runtime/logic/stage_change_note.ts';
+import { stageReviewer } from '../../shared/agentReviewer.ts';
 import {
   change_guidance_lock,
   go_back_to_version,
@@ -103,10 +104,22 @@ function learning_with(
   const missing_links: string[] = [];
   let only_my_taste = false;
   const memory = {
-    read_media: async (path: string, read: import('../brain/media.ts').ReadPicture) => {
-      if (!path.endsWith('.png')) return readFileSync(path, 'utf8');
-      await read({ mimeType: 'image/png', data: readFileSync(path, 'base64') });
-      return '';
+    read_media: async (
+      path: string,
+      read: import('../brain/media.ts').ReadPicture,
+      from: number,
+    ) => {
+      const picture = (data: Buffer) =>
+        read({ mimeType: 'image/png', data: data.toString('base64') });
+      const text = readFileSync(path);
+      if (path.endsWith('.pdf')) {
+        const pictures = [...text.toString().matchAll(/sheet \d+/g)].map(([words]) => words);
+        for (const words of pictures.slice(from, from + 16)) await picture(Buffer.from(words));
+        return { text: text.toString(), pictures: pictures.length };
+      }
+      if (!path.endsWith('.png')) return { text: text.toString(), pictures: 0 };
+      await picture(text);
+      return { text: '', pictures: 1 };
     },
     index_picture: async (path: string) => {
       if (!readFileSync(path).length) throw new Error('Missing picture');
@@ -793,7 +806,60 @@ test('a note says what each remark is about, and who gave each answer', async ()
   expect(asked.find(({ text }) => text.includes('gray cloud'))!.text).toContain(
     '### The Worker (message to the User)\nA gray cloud',
   );
+  await no_other_sender_is_the_user();
 });
+
+/** Risk: an agent Reviewer or an unknown sender stops the reading, or its words become a remark. */
+async function no_other_sender_is_the_user() {
+  const said = ['Use blue.', 'Name the port.', 'Clear and short.', 'Use red.'];
+  const { database, work_after, state } = learning_with(({ size }) =>
+    size === 'small' ? { things: said.map(point) } : 'DONE',
+  );
+  const agent = { kind: 'agent', id: 'claude/claude-opus-5-6/medium' } as const;
+  const by = stageReviewer('t_demo', 'needs_what_changes', agent);
+  const reviews = [
+    { field: 'brief', decision: 'send_back', message: 'Name the port.', by },
+    { field: 'what_changes', decision: 'approve', message: 'Clear and short.', by },
+  ] as const;
+  const id = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: 'Use blue.' }], reviews }),
+  );
+  // The next step of the Worker opens with the decisions.
+  const step_decisions = reviews.map(({ decision, message }, index) => ({
+    ...{ decision, field_label: 'Plan', proposal_id: index, decided_by: by },
+    ...{ decided_by_label: 'Opus 5.6', note: message, attachment_count: 0, worker_text: message },
+  }));
+  const words = (text: string) => ({ content: [{ piece: 'text', text }], mode: 'queue' });
+  const prompts = [
+    {
+      ...words('Name the port.\n\nClear and short.\n\nGo on.'),
+      ...{ sender_label: 'loop', system_generated: true, step_decisions },
+    },
+    // A kind of sender that this version does not know, with the label of the User.
+    { ...words('Use red.'), sender_label: 'owner', sender: { kind: 'auditor', id: 'one' } },
+  ];
+  database.write((tx) => {
+    const { conversation_id } = tx.get<{ conversation_id: string }>(
+      'SELECT conversation_id FROM tickets WHERE id=?',
+      [id],
+    )!;
+    prompts.forEach((prompt, index) =>
+      tx.run(
+        `INSERT INTO conversation_events SELECT conversation_id,latest_sequence+?,'prompt',?,?
+         FROM conversations WHERE conversation_id=?`,
+        [index + 1, JSON.stringify(prompt), START - 3700, conversation_id],
+      ),
+    );
+  });
+  await work_after();
+  expect(state(id)).toMatchObject({ state: 'done' });
+  const notes = database.read((sql) =>
+    sql.all<{ note: string }>('SELECT note FROM learning_notes'),
+  );
+  const kept = notes.flatMap(({ note }) => new LearningQueue(database).own_words(note));
+  expect(kept.map(({ text }) => text)).toEqual(['Use blue.']);
+}
 
 const NOTE_LINK = /sources\/notes\/[\w-]+/;
 const lesson = (point: string, ...remarks: string[]) =>
@@ -980,6 +1046,7 @@ test('private readings finish before authorship and hold only the unfinished ite
     '<script type="text/plain">[packed data]</script>',
   );
   await media_after_cleanup();
+  await a_long_file_and_a_withheld_one();
   const image = 'data:image/png;base64,' + 'AbC1'.repeat(8000);
   expect(proposal_text('<img src="' + image + '">')).toBe(
     '<img src="data:image/png;base64,[a picture or a font]">',
@@ -1924,6 +1991,115 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stage()).not.toHaveProperty('learned');
 });
 
+/** Risk: a remark waits for a long file, a page of it is lost, or a withheld original stays on the disk. */
+async function a_long_file_and_a_withheld_one() {
+  const batches: number[] = [];
+  let tries = 0;
+  const slug_of = (n: number) => (n === 1 ? 'projects/deck' : 'projects/shop');
+  const { database, work_after, pages, learning, memory, state } = learning_with(
+    async ({ text, pictures, media, use }) => {
+      if (text.startsWith('You pull out') && text.includes('## Possible context files')) {
+        const files = (name: string) => [
+          ...text.matchAll(new RegExp(`"id":"(\\w+)","name":"[^"]*${name}`, 'g')),
+        ];
+        const ids = (name: string) => files(name).map(([, id]) => id);
+        return {
+          things: [
+            { words: ['Show the deck.'], files: ids('deck'), reason: 'Deck' },
+            { words: ['Keep the shop.'], files: ids('shop'), reason: 'Shop' },
+          ],
+        };
+      }
+      if (!media) return READING;
+      const { items } = JSON.parse(
+        text.split('\n').find((line) => line.startsWith('{"note":'))!,
+      ) as {
+        items: {
+          file: number;
+          marker?: string;
+          pictures: number[];
+          things: number[];
+          target?: string;
+        }[];
+      };
+      batches.push(pictures!.length);
+      const note = /sources\/notes\/[\w-]+/.exec(text)![0];
+      for (const [remark, slug] of [
+        ['Show the deck.', 'projects/deck'],
+        ['Keep the shop.', 'projects/shop'],
+      ] as const)
+        if (text.includes(remark))
+          await use!('put_page', { slug, content: `[[${note}]]\n${remark}` });
+      const answers = [];
+      for (const { file, marker, pictures: numbers, things, target } of items) {
+        const words = numbers
+          .map((n) => Buffer.from(pictures![n - 1]!.data, 'base64').toString())
+          .join('\n');
+        const slug = target ?? slug_of(things[0]!);
+        const old = pages.get(slug)!;
+        const secret = words === 'shop' && ++tries > 1;
+        const marks = marker && !old.includes(marker) ? `\n${marker}` : '';
+        await use!('put_page', { slug, content: `${old}\n${secret ? '' : words}${marks}` });
+        answers.push({
+          file,
+          slug,
+          description: 'Seen',
+          words: secret ? '' : words,
+          entities: [],
+          secret,
+        });
+      }
+      return {
+        things: [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
+          ...{ thing: Number(n), did: 'write', pages: [slug_of(Number(n))] },
+        })),
+        files: answers,
+      };
+    },
+  );
+  const db = fixture_path(database);
+  const folder = new MemoryFolder(db);
+  folder.make();
+  const id = add_invented_ticket(
+    database,
+    ticket({
+      talk: [{ by: 'user', text: 'Show the deck. Keep the shop.' }],
+      reviews: [{ field: 'what_changes', decision: 'approve', message: '' }],
+      proposals: { what_changes: '[deck](artifacts/deck.pdf) [shop](artifacts/shop.png)' },
+    }),
+  );
+  const artifacts = join(dirname(db), 'files', 'tickets', id, 'artifacts');
+  mkdirSync(artifacts, { recursive: true });
+  const sheets = Array.from({ length: 80 }, (_, index) => `sheet ${index + 1}`);
+  writeFileSync(join(artifacts, 'deck.pdf'), sheets.join('\n'));
+  writeFileSync(join(artifacts, 'shop.png'), 'shop');
+  // The first edit of the shop page fails after its original is stored.
+  const use = memory.use_for_learning;
+  let fails = true;
+  memory.use_for_learning = async (name: string, input: Record<string, string>) => {
+    if (name !== 'edit_page' || input.slug !== 'projects/shop' || !fails) return use(name, input);
+    fails = false;
+    return { is_error: true, text: '{}', notices: [] };
+  };
+  const stored = (slug: string) => readdirSync(join(folder.files, slug));
+  await work_after();
+  await learning.drain();
+  expect(stored('projects/shop')).toHaveLength(1);
+  expect(pages.get('projects/shop')).toContain('Original pending');
+  const deck = pages.get('projects/deck')!;
+  expect(deck.match(/Show the deck\./g)).toHaveLength(1);
+  expect(deck.match(/sheet \d+/g)).toEqual(sheets);
+  expect(deck.match(/\(\/files\/memory\//g)).toHaveLength(1);
+  expect(Math.max(...batches)).toBeLessThanOrEqual(17);
+
+  await work_after(60);
+  await learning.drain();
+  expect(state(id)).toMatchObject({ state: 'done' });
+  expect(pages.get('projects/shop')).toContain('The original was withheld');
+  expect(pages.get('projects/shop')).not.toMatch(/Original pending|\/files\/memory/);
+  expect(stored('projects/shop')).toEqual([]);
+}
+
 // Risk: a message photo disappears with the work or an Office password survives in the original.
 async function media_after_cleanup() {
   const batches: number[] = [];
@@ -2056,10 +2232,12 @@ async function media_after_cleanup() {
   writeFileSync(join(artifacts, 'forecast.pdf'), 'The weather on Tuesday');
   writeFileSync(join(artifacts, 'manager-only.png'), 'internal');
   const read = memory.read_media.bind(memory);
-  const missing = vi.spyOn(memory, 'read_media').mockImplementation(async (path, callback) => {
-    if (path.endsWith('.pdf')) throw new Error('pdftotext did not start');
-    return read(path, callback);
-  });
+  const missing = vi
+    .spyOn(memory, 'read_media')
+    .mockImplementation(async (path, callback, from) => {
+      if (path.endsWith('.pdf')) throw new Error('pdftotext did not start');
+      return read(path, callback, from);
+    });
   for (const wait of [0, 60, 600, 3600, 14400]) {
     await work_after(wait);
     await learning.drain();
