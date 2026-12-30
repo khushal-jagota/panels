@@ -305,6 +305,7 @@
       waitingFor: askWaitingFor(reader?.status),
       waitingOnPage,
       workerSetup: workerSetup !== null && cloudLine === null,
+      waitingForSkills: workerSetup?.step === "waiting_for_skills",
       firstCopy: workerSetup?.first_copy === true,
       runningCommand,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
@@ -344,6 +345,7 @@
   const sendActions: TranscriptSendActions = {
     running: () => running,
     models: () => models,
+    accountName: id => backends.find(card => card.backend_key === backendKey)?.accounts?.find(account => account.account_id === id)?.name,
     canSteer: () => supportsSteer && ask === null && userInput === null,
     discard: heldPromptId => onDiscardHeldPrompt?.(heldPromptId),
     promote: (heldPromptId, mode) => onPromoteHeldPrompt?.(heldPromptId, mode),

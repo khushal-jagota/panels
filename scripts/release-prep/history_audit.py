@@ -4,6 +4,8 @@ Run before and after the upgrade, with the first output as the optional baseline
 The output contains private IDs and hashes. Keep it with the copy.
 """
 from collections import Counter
+import base64
+import subprocess
 import hashlib
 import itertools
 import json
@@ -24,6 +26,31 @@ previous = baseline.get('events', {})
 events = {}
 appended = Counter()
 largest = {'bytes': 0}
+# Keep the audit on this read snapshot. Feed compressed values to the server decoder.
+decoder = None
+def original(cid, seq, body):
+    global decoder
+    if not body.startswith(b'{"detail":{"zstd":'):
+        return body
+    if decoder is None:
+        decoder = subprocess.Popen(
+            ['node', '--input-type=module', '-e', """
+              import { expand_result } from './server/conversation/record/data/tool_results.ts';
+              import { createInterface } from 'node:readline';
+              for await (const line of createInterface({input:process.stdin})) {
+                const [size, encoded] = line.split(' ');
+                process.stdout.write(expand_result(Buffer.from(encoded,'base64'),Number(size)));
+              }"""], cwd=root.parent, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    size = json.loads(body)['detail']['zstd']
+    packed, = query('select compressed from conversation_tool_results where conversation_id=? and sequence=?',
+                    (cid, seq)).fetchone()
+    decoder.stdin.write(str(size).encode() + b' ' + base64.b64encode(packed) + b'\n')
+    decoder.stdin.flush()
+    data = decoder.stdout.read(size)
+    if len(data) != size:
+        raise ValueError('Incomplete tool result')
+    return data
+
 history = query('select conversation_id,sequence,kind,cast(payload as blob),created_at '
                 'from conversation_events order by conversation_id,sequence')
 for cid, group in itertools.groupby(history, key=lambda event: event[0]):
@@ -34,6 +61,8 @@ for cid, group in itertools.groupby(history, key=lambda event: event[0]):
         if limit is not None and seq > limit:
             appended[kind] += 1
             continue
+        if kind == 'tool_call_finished':
+            body = original(cid, seq, body)
         digest.update(json.dumps([seq, kind, stamp, len(body)]).encode())
         digest.update(body)
         count += 1
@@ -46,6 +75,10 @@ for cid, group in itertools.groupby(history, key=lambda event: event[0]):
         last = seq
     if count:
         events[cid] = {'count': count, 'last': last, 'digest': digest.hexdigest()}
+if decoder:
+    decoder.stdin.close()
+    if decoder.wait():
+        raise ValueError('Tool result decoder failed')
 result['appended'] = appended
 result['events'] = events
 result['largest'] = largest

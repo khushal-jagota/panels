@@ -30,7 +30,11 @@ import { buildClock } from '../core/clock.ts';
 import type { CurrentViewSnapshot } from '../shared/navigation.ts';
 import { finish_owner_messages } from '../conversation/record/data/read_mark.ts';
 import { USER_MESSAGE } from '../shared/conversation.ts';
-import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
+import {
+  read_review_queue,
+  review_body,
+  review_message_positions,
+} from '../navigation/views/review_cards.ts';
 import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_contracts.ts';
 import {
   initialize_notifications,
@@ -959,11 +963,19 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     });
     skip([proposal(placed)]);
     expect(Object.values(state())).toEqual([true, true, true]);
+    // A skipped message is already waiting at opening, even if a later question hides it.
+    const positions = () =>
+      f.database.read((sql) => review_message_positions(sql, 'chief', 'chief'));
+    expect(positions()).toEqual({ actual: 1 });
+    expect(f.database.read((sql) => review_message_positions(sql, 'ticket', ticket.id))).toEqual(
+      {},
+    );
     f.database.write((tx) =>
       tx.run(
         "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',9,'message_to_owner','{}',0)",
       ),
     );
+    expect(positions()).toEqual({ actual: 9 });
     expect(state()).toEqual({
       [proposalKey]: true,
       'chief:chief:message:': false,
@@ -1461,7 +1473,6 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
       skipped_cards: 64,
     });
     expect(after.entries.find((entry) => entry.id === lastId)?.skipped).toBe(false);
-    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
     const claims_after = (waiting: number[]) => {
       f.database.write((tx) =>
         write_claims_card(
@@ -1488,11 +1499,7 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
       skipped: false,
     });
     expect(claims_after([])).toBe(null);
-    // Hidden, a claim that waits makes no card.
-    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '');
-    expect(claims_after([7, 11])).toBe(null);
   } finally {
-    vi.unstubAllEnvs();
     await f.app.close();
     f.navigation.close();
   }

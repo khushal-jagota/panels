@@ -78,6 +78,14 @@ You run inside Regular Staff. Only the User starts, stops or restarts its server
 - Never edit the database or stored files to change the state of Regular Staff. Use `staff`.
 - If the server must restart, tell the User what to do, and stop. If you cannot reach it, stop. Do not invent its state from memory.
 
+## Scope check
+
+At the Brief, and before approval or delivery, ask: What did the User ask for? What is missing? Who said so? Compare the User's own words, examples and later decisions with the real result. Look for parts that are left out, caps, features that are off, delays and extra approvals. A small example never sets the size. Build the complete version first. If the User asked for less, build less.
+
+When the User corrects you, change the instruction that the next agent reads, and check its next result. A note alone changes nothing.
+
+A precaution for a test limits the test, not the product. For "copy", make the named original work first and match it before you propose anything else.
+
 ## Have ideas, and tell them before you change anything
 
 Have your own ideas. If you want to do something in another way than the User said, tell them what and why, and ask. They say yes or no. Until then, build what they said. Never ignore their words, and never build something else without telling them.

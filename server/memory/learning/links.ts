@@ -15,7 +15,7 @@ import type { ConnectionOperations } from '../../connections/service.ts';
 import { is_record } from '../../core/records.ts';
 import { run_command } from '../command.ts';
 import { local_time } from '../night.ts';
-import { clean_text } from '../secrets.ts';
+import { clean_text, clean_text_async } from '../secrets.ts';
 import { written_after } from './answered.ts';
 import type { Piece, Work } from './contracts.ts';
 import { cut } from './json_question.ts';
@@ -280,12 +280,14 @@ async function extract_pdf_text(
   }
 }
 
-function is_secret_clean(text: string): boolean {
-  return clean_text(text) === text && !/\[secret removed\]|<REDACTED:/i.test(text);
+async function is_secret_clean_async(text: string): Promise<boolean> {
+  const cleaned = await clean_text_async(text);
+  return cleaned === text && !/\[secret removed\]|<REDACTED:/i.test(cleaned);
 }
 
-function sanitize_outcome(outcome: LinkFetchOutcome): LinkFetchOutcome {
+async function sanitize_outcome_async(outcome: LinkFetchOutcome): Promise<LinkFetchOutcome> {
   if (outcome.status !== 'fetched') return outcome;
+  const cleaned_text = await clean_text_async(outcome.text);
   return {
     ...outcome,
     url: clean_text(outcome.url),
@@ -295,7 +297,18 @@ function sanitize_outcome(outcome: LinkFetchOutcome): LinkFetchOutcome {
     published: outcome.published ? clean_text(outcome.published) : null,
     site: outcome.site ? clean_text(outcome.site) : null,
     notice: outcome.notice ? clean_text(outcome.notice) : null,
-    text: clean_text(outcome.text),
+    text: cleaned_text,
+    ...(outcome.raw
+      ? {
+          raw: {
+            ...outcome.raw,
+            safe:
+              outcome.raw.safe &&
+              cleaned_text === outcome.text &&
+              !/\[secret removed\]|<REDACTED:/i.test(cleaned_text),
+          },
+        }
+      : {}),
   };
 }
 
@@ -339,7 +352,7 @@ function parse_x_status(url: URL): ParsedXStatus | null {
   return null;
 }
 
-function fx_author_label(post: Readonly<Record<string, unknown>>): string | null {
+function x_author_label(post: Readonly<Record<string, unknown>>): string | null {
   const author = is_record(post.author) ? post.author : null;
   if (!author) return null;
   const name = typeof author.name === 'string' ? author.name.trim() : '';
@@ -347,7 +360,7 @@ function fx_author_label(post: Readonly<Record<string, unknown>>): string | null
   return name && screen ? `${name} (@${screen})` : screen ? `@${screen}` : name || null;
 }
 
-function fx_article_parts(post: Readonly<Record<string, unknown>>): {
+function x_article_parts(post: Readonly<Record<string, unknown>>): {
   readonly title: string | null;
   readonly body: string;
 } {
@@ -368,7 +381,7 @@ function fx_article_parts(post: Readonly<Record<string, unknown>>): {
   return { title, body: paragraphs.join('\n\n') };
 }
 
-function fx_post_text(post: Readonly<Record<string, unknown>>): {
+function x_post_text(post: Readonly<Record<string, unknown>>): {
   readonly article_title: string | null;
   readonly text: string;
 } {
@@ -378,7 +391,7 @@ function fx_post_text(post: Readonly<Record<string, unknown>>): {
       : '';
   const plain_text = typeof post.text === 'string' ? post.text.trim() : '';
   const main = raw_text || plain_text;
-  const article = fx_article_parts(post);
+  const article = x_article_parts(post);
 
   const parts: string[] = [];
   if (article.title && article.body) {
@@ -396,7 +409,7 @@ function fx_post_text(post: Readonly<Record<string, unknown>>): {
       ? post.quoted_tweet
       : null;
   if (quote) {
-    const q_author = fx_author_label(quote) ?? 'unknown';
+    const q_author = x_author_label(quote) ?? 'unknown';
     const q_text = (
       (is_record(quote.raw_text) && typeof quote.raw_text.text === 'string'
         ? quote.raw_text.text
@@ -417,7 +430,7 @@ function fx_post_text(post: Readonly<Record<string, unknown>>): {
   return { article_title: article.title, text: parts.join('\n\n').trim() };
 }
 
-function fx_is_service_down(res: Awaited<ReturnType<typeof fetch_public>>): boolean {
+function x_service_is_down(res: Awaited<ReturnType<typeof fetch_public>>): boolean {
   if (!res.ok) return res.kind !== 'blocked';
   return res.status === 429 || res.status >= 500;
 }
@@ -474,7 +487,7 @@ async function fetch_x_embed_fallback(
           name && screen ? `${name} (@${screen})` : screen ? `@${screen}` : name || null;
         const published = typeof data.created_at === 'string' ? data.created_at.trim() : null;
         if (main_text) {
-          return sanitize_outcome({
+          return await sanitize_outcome_async({
             status: 'fetched',
             url: raw_url,
             final_url: canonical,
@@ -488,7 +501,7 @@ async function fetch_x_embed_fallback(
             raw: {
               ext: '.json',
               bytes: syn.body,
-              safe: is_secret_clean(raw_str) && is_secret_clean(main_text),
+              safe: await is_secret_clean_async(raw_str),
             },
           });
         }
@@ -513,7 +526,7 @@ async function fetch_x_embed_fallback(
           const handle = handle_from_author_url(data.author_url);
           const author =
             author_name && handle ? `${author_name} (${handle})` : author_name || handle || null;
-          return sanitize_outcome({
+          return await sanitize_outcome_async({
             status: 'fetched',
             url: raw_url,
             final_url: typeof data.url === 'string' ? data.url : canonical,
@@ -527,7 +540,7 @@ async function fetch_x_embed_fallback(
             raw: {
               ext: '.json',
               bytes: emb.body,
-              safe: is_secret_clean(raw_str) && is_secret_clean(text),
+              safe: await is_secret_clean_async(raw_str),
             },
           });
         }
@@ -563,7 +576,7 @@ async function fetch_x_post(
 
   for (let hop = 0; hop < MAX_X_THREAD_HOPS; hop++) {
     const res = await fetch_public(`${base}/2/thread/${encodeURIComponent(request_id)}`, json_opts);
-    if (fx_is_service_down(res)) {
+    if (x_service_is_down(res)) {
       saw_down = true;
       if (hop > 0) incomplete_reasons.push('later posts in the thread were not read');
       break;
@@ -629,7 +642,7 @@ async function fetch_x_post(
   // Also fetch /<user>/status/<id> when thread fetch did not return posts or when the target
   // post looks like an X Article / link-only stub (the single-status endpoint includes article blocks).
   const target_from_thread = posts_by_id.get(parsed_x.id);
-  const target_preview = target_from_thread ? fx_post_text(target_from_thread) : null;
+  const target_preview = target_from_thread ? x_post_text(target_from_thread) : null;
   const needs_single =
     !posts_by_id.size ||
     (target_from_thread &&
@@ -642,7 +655,7 @@ async function fetch_x_post(
       `${base}/${encodeURIComponent(parsed_x.user)}/status/${encodeURIComponent(parsed_x.id)}`,
       json_opts,
     );
-    if (fx_is_service_down(single_res)) {
+    if (x_service_is_down(single_res)) {
       saw_down = true;
     } else if (single_res.ok && single_res.status === 200) {
       try {
@@ -672,7 +685,7 @@ async function fetch_x_post(
 
   const ordered = [...posts_by_id.values()];
   const first = ordered[0]!;
-  const author = fx_author_label(first);
+  const author = x_author_label(first);
   const first_screen =
     is_record(first.author) && typeof first.author.screen_name === 'string'
       ? first.author.screen_name.toLowerCase()
@@ -696,7 +709,7 @@ async function fetch_x_post(
   let article_title: string | null = null;
   const rendered: string[] = [];
   for (const post of ordered) {
-    const part = fx_post_text(post);
+    const part = x_post_text(post);
     if (!article_title && part.article_title) article_title = part.article_title;
     if (part.text) rendered.push(part.text);
   }
@@ -726,7 +739,7 @@ async function fetch_x_post(
     2,
   );
 
-  return sanitize_outcome({
+  return await sanitize_outcome_async({
     status: 'fetched',
     url: raw_url,
     final_url: typeof first.url === 'string' ? first.url : canonical,
@@ -740,7 +753,7 @@ async function fetch_x_post(
     raw: {
       ext: '.json',
       bytes: Buffer.from(raw_str, 'utf8'),
-      safe: is_secret_clean(raw_str) && is_secret_clean(text),
+      safe: await is_secret_clean_async(raw_str),
     },
   });
 }
@@ -1000,7 +1013,7 @@ async function fetch_youtube_video(
   };
   const raw_str = JSON.stringify(raw_obj, null, 2);
 
-  return sanitize_outcome({
+  return await sanitize_outcome_async({
     status: 'fetched',
     url: raw_url,
     final_url: canonical,
@@ -1014,7 +1027,7 @@ async function fetch_youtube_video(
     raw: {
       ext: '.json',
       bytes: Buffer.from(raw_str, 'utf8'),
-      safe: is_secret_clean(raw_str) && is_secret_clean(text),
+      safe: await is_secret_clean_async(raw_str),
     },
   });
 }
@@ -1050,7 +1063,7 @@ async function fetch_tiktok_post(
     const text = [author ? `Author: ${author}` : '', caption ? `Caption: ${caption}` : '']
       .filter(Boolean)
       .join('\n');
-    return sanitize_outcome({
+    return await sanitize_outcome_async({
       status: 'fetched',
       url: raw_url,
       final_url: raw_url,
@@ -1064,7 +1077,7 @@ async function fetch_tiktok_post(
       raw: {
         ext: '.json',
         bytes: emb.body,
-        safe: is_secret_clean(raw_str) && is_secret_clean(text),
+        safe: await is_secret_clean_async(raw_str),
       },
     });
   } catch {
@@ -1104,13 +1117,23 @@ export async function fetch_link(
   if (is_instagram_url(parsed)) {
     if (options.read_with_connection) {
       const via_connection = await options.read_with_connection(parsed).catch(() => null);
-      if (via_connection) return sanitize_outcome(via_connection);
+      if (via_connection) return await sanitize_outcome_async(via_connection);
     }
     return { status: 'fetch_failed', url: raw_url, reason: 'login wall' };
   }
 
   const fetched = await fetch_public(parsed.href, options);
   if (!fetched.ok) {
+    if (fetched.kind === 'login_wall') {
+      if (options.read_with_connection) {
+        const via_connection = await options.read_with_connection(parsed).catch(() => null);
+        if (via_connection) return await sanitize_outcome_async(via_connection);
+      }
+      return { status: 'fetch_failed', url: raw_url, reason: 'login wall' };
+    }
+    if (fetched.kind === 'blocked' && fetched.reason === 'not opened (action link)') {
+      return { status: 'fetch_failed', url: raw_url, reason: fetched.reason };
+    }
     if (fetched.kind === 'blocked') {
       return { status: 'internal_skipped', url: raw_url };
     }
@@ -1126,7 +1149,7 @@ export async function fetch_link(
         parsed.hostname.toLowerCase().replace(/^www\./, '') === 'github.com');
     if (can_try_connection && options.read_with_connection) {
       const via_connection = await options.read_with_connection(parsed).catch(() => null);
-      if (via_connection) return sanitize_outcome(via_connection);
+      if (via_connection) return await sanitize_outcome_async(via_connection);
     }
     return { status: 'fetch_failed', url: raw_url, reason };
   }
@@ -1135,7 +1158,7 @@ export async function fetch_link(
   if (is_pdf_response(fetched.content_type, fetched.final_url, fetched.body)) {
     const text = await extract_pdf_text(fetched.body, options);
     if (!text) return { status: 'fetch_failed', url: raw_url, reason: 'no text' };
-    return sanitize_outcome({
+    return await sanitize_outcome_async({
       status: 'fetched',
       url: raw_url,
       final_url: fetched.final_url,
@@ -1146,7 +1169,7 @@ export async function fetch_link(
       site: null,
       notice: null,
       text,
-      raw: { ext: '.pdf', bytes: fetched.body, safe: is_secret_clean(text) },
+      raw: { ext: '.pdf', bytes: fetched.body, safe: true },
     });
   }
 
@@ -1161,7 +1184,7 @@ export async function fetch_link(
     const decoded = decode_text_buffer(fetched.body, fetched.content_type).trim();
     if (!decoded) return { status: 'fetch_failed', url: raw_url, reason: 'no text' };
     const ext = mime === 'application/json' ? '.json' : '.txt';
-    return sanitize_outcome({
+    return await sanitize_outcome_async({
       status: 'fetched',
       url: raw_url,
       final_url: fetched.final_url,
@@ -1172,7 +1195,7 @@ export async function fetch_link(
       site: null,
       notice: null,
       text: decoded,
-      raw: { ext, bytes: fetched.body, safe: is_secret_clean(decoded) },
+      raw: { ext, bytes: fetched.body, safe: true },
     });
   }
 
@@ -1188,7 +1211,7 @@ export async function fetch_link(
     if (article.reason === 'login wall') {
       if (options.read_with_connection) {
         const via_connection = await options.read_with_connection(parsed).catch(() => null);
-        if (via_connection) return sanitize_outcome(via_connection);
+        if (via_connection) return await sanitize_outcome_async(via_connection);
       }
       return { status: 'fetch_failed', url: raw_url, reason: 'login wall' };
     }
@@ -1226,7 +1249,7 @@ export async function fetch_link(
       if (!parsed_js.ok) {
         return { status: 'fetch_failed', url: raw_url, reason: parsed_js.reason };
       }
-      return sanitize_outcome({
+      return sanitize_outcome_async({
         status: 'fetched',
         url: raw_url,
         final_url: rendered.final_url,
@@ -1240,14 +1263,14 @@ export async function fetch_link(
         raw: {
           ext: '.html',
           bytes: Buffer.from(rendered.html, 'utf8'),
-          safe: is_secret_clean(rendered.html) && is_secret_clean(parsed_js.text),
+          safe: await is_secret_clean_async(rendered.html),
         },
       });
     }
     return { status: 'fetch_failed', url: raw_url, reason: article.reason };
   }
 
-  return sanitize_outcome({
+  return sanitize_outcome_async({
     status: 'fetched',
     url: raw_url,
     final_url: fetched.final_url,
@@ -1261,7 +1284,7 @@ export async function fetch_link(
     raw: {
       ext: '.html',
       bytes: fetched.body,
-      safe: is_secret_clean(html) && is_secret_clean(article.text),
+      safe: await is_secret_clean_async(html),
     },
   });
 }
@@ -1332,7 +1355,7 @@ export function create_connection_link_reader(
           site: 'GitHub',
           notice: null,
           text,
-          raw: { ext: '.json', bytes: raw_bytes, safe: is_secret_clean(serialized) },
+          raw: { ext: '.json', bytes: raw_bytes, safe: await is_secret_clean_async(serialized) },
         };
       } catch {
         continue;

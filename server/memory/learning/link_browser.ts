@@ -164,18 +164,28 @@ export function read_process_cmdline(pid: number | null): readonly string[] {
   }
 }
 
-async function stop_server_by_pid(server: BrowserServer | null): Promise<void> {
-  if (!server) return;
-  const proc = server.process();
+function kill_server_pid(server: BrowserServer | null, signal: 'SIGTERM' | 'SIGKILL'): void {
+  const proc = server?.process();
   const pid = proc?.pid;
-  await Promise.race([server.close().catch(() => {}), sleep(3000)]);
   if (proc && proc.exitCode === null && pid) {
     try {
-      process.kill(pid, 'SIGKILL');
+      process.kill(pid, signal);
     } catch {
       // Already exited.
     }
   }
+}
+
+async function stop_server_by_pid(server: BrowserServer | null, fast = false): Promise<void> {
+  if (!server) return;
+  if (fast) {
+    kill_server_pid(server, 'SIGTERM');
+    await Promise.race([server.close().catch(() => {}), sleep(300)]);
+    kill_server_pid(server, 'SIGKILL');
+    return;
+  }
+  await Promise.race([server.close().catch(() => {}), sleep(1500)]);
+  kill_server_pid(server, 'SIGKILL');
 }
 
 /**
@@ -241,6 +251,26 @@ async function render_js_page_once(
 
   let server: BrowserServer | null = null;
   let browser: Browser | null = null;
+  const limit_signal = options.signal
+    ? AbortSignal.any([options.signal, AbortSignal.timeout(timeout_ms)])
+    : AbortSignal.timeout(timeout_ms);
+  const deadline_hit = new Promise<'deadline'>((resolve) => {
+    if (limit_signal.aborted) {
+      resolve('deadline');
+      return;
+    }
+    limit_signal.addEventListener(
+      'abort',
+      () => {
+        kill_server_pid(server, 'SIGKILL');
+        resolve('deadline');
+      },
+      { once: true },
+    );
+  });
+
+  const until_abort = <T>(work: Promise<T>): Promise<T | 'deadline'> =>
+    limit_signal.aborted ? Promise.resolve('deadline') : Promise.race([work, deadline_hit]);
 
   try {
     const { chromium } = await import('playwright-core');
@@ -254,18 +284,23 @@ async function render_js_page_once(
     };
 
     try {
-      server = await chromium.launchServer({
-        headless: true,
-        chromiumSandbox: true,
-        host: '127.0.0.1',
-        ...(resolved.use_shell
-          ? { channel: 'chromium-headless-shell' }
-          : { executablePath: resolved.executable_path }),
-        env: clean_env,
-        args: ISOLATED_BROWSER_ARGS,
-        timeout: Math.min(timeout_ms, 10_000),
-      });
+      const launched = await until_abort(
+        chromium.launchServer({
+          headless: true,
+          chromiumSandbox: true,
+          host: '127.0.0.1',
+          ...(resolved.use_shell
+            ? { channel: 'chromium-headless-shell' }
+            : { executablePath: resolved.executable_path }),
+          env: clean_env,
+          args: ISOLATED_BROWSER_ARGS,
+          timeout: Math.min(timeout_ms, 10_000),
+        }),
+      );
+      if (launched === 'deadline') return { ok: false, reason: 'timeout' };
+      server = launched;
     } catch (error) {
+      if (limit_signal.aborted) return { ok: false, reason: 'timeout' };
       return { ok: false, reason: classify_browser_launch_error(error) };
     }
 
@@ -279,14 +314,22 @@ async function render_js_page_once(
     }
 
     const remaining = () => Math.max(1, deadline_ms - Date.now());
-    browser = await chromium.connect(server.wsEndpoint(), { timeout: remaining() });
-    const context = await browser.newContext({
-      serviceWorkers: 'block',
-      acceptDownloads: false,
-      javaScriptEnabled: true,
-      userAgent: GENERAL_USER_AGENT,
-      bypassCSP: false,
-    });
+    const connected = await until_abort(
+      chromium.connect(server.wsEndpoint(), { timeout: remaining() }),
+    );
+    if (connected === 'deadline') return { ok: false, reason: 'timeout' };
+    browser = connected;
+
+    const context = await until_abort(
+      browser.newContext({
+        serviceWorkers: 'block',
+        acceptDownloads: false,
+        javaScriptEnabled: true,
+        userAgent: GENERAL_USER_AGENT,
+        bypassCSP: false,
+      }),
+    );
+    if (context === 'deadline') return { ok: false, reason: 'timeout' };
 
     let requests_made = 0;
     let total_bytes = 0;
@@ -294,13 +337,21 @@ async function render_js_page_once(
     let final_status = 200;
     let main_failure_reason: string | null = null;
 
-    await context.routeWebSocket('**/*', (ws) => {
-      void ws.close({ code: 1008, reason: 'blocked' }).catch(() => {});
-    });
+    const ws_routed = await until_abort(
+      context.routeWebSocket('**/*', (ws) => {
+        void ws.close({ code: 1008, reason: 'blocked' }).catch(() => {});
+      }),
+    );
+    if (ws_routed === 'deadline') return { ok: false, reason: 'timeout' };
 
-    const page = await context.newPage();
+    const page = await until_abort(context.newPage());
+    if (page === 'deadline') return { ok: false, reason: 'timeout' };
 
     const handle_route = async (route: Route): Promise<void> => {
+      if (limit_signal.aborted) {
+        await route.abort('blockedbyclient');
+        return;
+      }
       const request = route.request();
       const is_main = request.isNavigationRequest() && request.frame() === page.mainFrame();
       if (request.method() !== 'GET') {
@@ -341,7 +392,7 @@ async function render_js_page_once(
         timeout_ms: remaining(),
         max_bytes: left_bytes,
         max_redirects: options.max_redirects,
-        signal: options.signal,
+        signal: limit_signal,
         lookup: options.lookup,
         connect_override: options.connect_override,
         accept: is_main ? 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1' : '*/*',
@@ -369,21 +420,27 @@ async function render_js_page_once(
       await route.fulfill({ status: res.status, headers, body: res.body });
     };
 
-    await context.route('**/*', (route) => {
-      void handle_route(route).catch(() => route.abort('blockedbyclient').catch(() => {}));
-    });
+    const routed = await until_abort(
+      context.route('**/*', (route) => {
+        void handle_route(route).catch(() => route.abort('blockedbyclient').catch(() => {}));
+      }),
+    );
+    if (routed === 'deadline') return { ok: false, reason: 'timeout' };
 
     try {
-      await page.goto(raw_url, { waitUntil: 'networkidle', timeout: remaining() });
+      const goto_res = await until_abort(
+        page.goto(raw_url, { waitUntil: 'networkidle', timeout: remaining() }),
+      );
+      if (goto_res === 'deadline') return { ok: false, reason: 'timeout' };
     } catch (error) {
+      if (limit_signal.aborted) return { ok: false, reason: 'timeout' };
       if (main_failure_reason) return { ok: false, reason: main_failure_reason };
       const msg = error instanceof Error ? error.message : String(error);
-      // If DOM loaded and only background XHR kept network busy, still read what rendered.
       if (!/timeout/i.test(msg)) {
         return { ok: false, reason: 'no text' };
       }
-      const partial = await page.content().catch(() => '');
-      if (!partial) return { ok: false, reason: 'timeout' };
+      const partial = await until_abort(page.content().catch(() => ''));
+      if (partial === 'deadline' || !partial) return { ok: false, reason: 'timeout' };
       return {
         ok: true,
         html: partial,
@@ -394,7 +451,8 @@ async function render_js_page_once(
       };
     }
 
-    const html = await page.content();
+    const html = await until_abort(page.content().catch(() => ''));
+    if (html === 'deadline') return { ok: false, reason: 'timeout' };
     return {
       ok: true,
       html,
@@ -403,9 +461,13 @@ async function render_js_page_once(
       requests_made,
       total_bytes,
     };
+  } catch {
+    return { ok: false, reason: limit_signal.aborted ? 'timeout' : 'no text' };
   } finally {
-    await browser?.close().catch(() => {});
-    await stop_server_by_pid(server);
+    if (!limit_signal.aborted && browser) {
+      await Promise.race([browser.close().catch(() => {}), sleep(500)]);
+    }
+    await stop_server_by_pid(server, limit_signal.aborted);
     await rm(empty_home, { recursive: true, force: true });
   }
 }

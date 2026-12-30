@@ -2,11 +2,12 @@
   import { onMount } from "svelte";
   import { changeSources } from "../../lib/memory/sources";
   import { errorMessage } from "../../lib/ui";
+  import CalendarList from "./CalendarList.svelte";
   import ChannelList from "./ChannelList.svelte";
 
   /* The end of the connect sheet when a page of the memory opened it. The person connected the account for the
      memory, so its switch goes on here. */
-  let { accountId, slack, setup }: { accountId: string; slack: boolean; /** The memory is not on yet. */ setup: boolean } = $props();
+  let { accountId, slack, calendar = false, setup }: { accountId: string; slack: boolean; calendar?: boolean; /** The memory is not on yet. */ setup: boolean } = $props();
   let now = $state<"saving" | "on" | "failed">("saving");
   let error = $state("");
   onMount(() => {
@@ -17,7 +18,8 @@
 {#if now === "failed"}
   <p class="line error" role="alert">Self-improving staff does not learn from it yet. {error}</p>
 {:else}
-  <p class="line">{slack ? "Choose the channels that your staff learns from." : setup ? "Self-improving staff will learn from it after you turn it on." : "Self-improving staff now learns from it."}</p>
+  <p class="line">{calendar ? "Choose the calendars that your staff learns from." : slack ? "Choose the channels that your staff learns from." : setup ? "Self-improving staff will learn from it after you turn it on." : "Self-improving staff now learns from it."}</p>
+  {#if calendar && now === "on"}<CalendarList {accountId} />{/if}
   {#if slack && now === "on"}<ChannelList {accountId} />{/if}
 {/if}
 

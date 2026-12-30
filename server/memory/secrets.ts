@@ -23,13 +23,44 @@ function provider_keys(text: string): string {
   return result + text.slice(end);
 }
 
+const PEM_BEGIN_RE = /-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----/gi;
+const PEM_END_RE = /-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----/gi;
+
+/** Removes PEM private key blocks in linear O(n) time even when BEGIN markers have no matching END. */
+function remove_private_key_blocks(text: string): string {
+  if (!text.includes('-----BEGIN') && !text.includes('-----begin') && !/-----begin/i.test(text)) {
+    return text;
+  }
+  const ends: Array<{ start: number; end: number }> = [];
+  PEM_END_RE.lastIndex = 0;
+  for (let m = PEM_END_RE.exec(text); m !== null; m = PEM_END_RE.exec(text)) {
+    ends.push({ start: m.index, end: m.index + m[0].length });
+  }
+  if (!ends.length) return text;
+
+  let out = '';
+  let cursor = 0;
+  let end_idx = 0;
+  PEM_BEGIN_RE.lastIndex = 0;
+  for (let m = PEM_BEGIN_RE.exec(text); m !== null; m = PEM_BEGIN_RE.exec(text)) {
+    const begin_end = m.index + m[0].length;
+    while (end_idx < ends.length && ends[end_idx]!.start < begin_end) end_idx++;
+    if (end_idx >= ends.length) break;
+    const match_end = ends[end_idx]!.end;
+    out += text.slice(cursor, m.index) + REMOVED;
+    cursor = match_end;
+    PEM_BEGIN_RE.lastIndex = match_end;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+
 const label =
   /\b(?:[\w-]{1,80}[_-]key|(?:[\w-]{1,80}[_-])?(?:api[ _-]?key|access[ _-]?key|secret[ _-]?key|private[ _-]?key|(?:access|refresh|auth|session|api)[ _-]?token|token|password|passwd|passphrase|pwd|pw|pass|(?:client[ _-]?)?secret))\b/i;
 const field_name = new RegExp('^' + label.source + '$', 'i');
 const assignment = new RegExp(
   '(' +
     label.source +
-    String.raw`["']?\s*(?::|=(?!=|>)|\bis\b|['’]s\b)\s*)(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"'<>;,]+))`,
+    String.raw`["']?\s{0,16}(?::|=(?!=|>)|\bis\b|['’]s\b)\s{0,16})(?:"([^"\n]{1,512})"|'([^'\n]{1,512})'|([^\s"'<>;,]{1,512}))`,
   'gi',
 );
 function literal(value: string): boolean {
@@ -91,26 +122,25 @@ function clean_url(url: string): string {
     return REMOVED + (url.match(/[.,;!?)\]]+$/)?.[0] ?? '');
   return url.replace(/\/\/[^/?#@\s:]+:[^/?#@\s]+@/, '//' + REMOVED + '@');
 }
-export function clean_text(text: string): string {
-  let result = text.replace(
-    /-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----/gi,
-    REMOVED,
-  );
-  result = result
-    .replace(/\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s<>"'\x60]+/gi, clean_url)
-    .replace(/([?&#](?:code|state|key)=)[^&#\s"'<>]{12,}/gi, '$1' + REMOVED)
-    .replace(/\b(Bearer|Authorization:[ \t]*Basic)([ \t]+)[\w+./~=-]{8,}/gi, '$1$2' + REMOVED)
+function clean_text_body(text: string): string {
+  const result = text
+    .replace(/\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s<>"'\x60]{1,2048}/gi, clean_url)
+    .replace(/([?&#](?:code|state|key)=)[^&#\s"'<>]{12,512}/gi, '$1' + REMOVED)
     .replace(
-      /\b(ak_[\w-]{8,}|(?:sk|pk|rk|whsec|sess)[_-][\w-]{16,}|tskey-[\w-]{12,}|\d{5,16}:A[\w-]{34})/g,
+      /\b(Bearer|Authorization:[ \t]{0,8}Basic)([ \t]{1,16})[\w+./~=-]{8,2048}/gi,
+      '$1$2' + REMOVED,
+    )
+    .replace(
+      /\b(ak_[\w-]{8,256}|(?:sk|pk|rk|whsec|sess)[_-][\w-]{16,256}|tskey-[\w-]{12,256}|\d{5,16}:A[\w-]{34})/g,
       REMOVED,
     )
     .replace(
-      /(\buser[ \t]+\S+[ \t]+pass[ \t]+|(?<![\w.+/@-])[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,}(?:[ \t]*[:|,;/–—-][ \t]*|[ \t]+))([^\s,;]+)/gi,
+      /(\buser[ \t]{1,16}\S{1,128}[ \t]{1,16}pass[ \t]{1,16}|(?<![\w.+/@-])[\w.+-]{1,64}@(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}(?:[ \t]{0,8}[:|,;/–—-][ \t]{0,8}|[ \t]{1,16}))([^\s,;]{1,256})/gi,
       (all, prefix, value) => (password(value) ? prefix + REMOVED : all),
     )
     .replace(assignment, assignment_text)
     .replace(
-      /((?<!\[)\b(?:(?:password|pw)\s+for\s+(?:[\w.-]+[ \t]+){1,4}is|api[ _-]?key|key|password|pw|passwd|passphrase|token|secret)["'\x60*]*\s+(?:(?:is|was)\s+|for\s+(?:[\w.-]+[ \t]+){0,3}[\w.-]+:\s*)?["'\x60*]*)([^\s"'\x60,;<>]+)/gi,
+      /((?<!\[)\b(?:(?:password|pw)\s{1,8}for\s{1,8}(?:[\w.-]{1,64}[ \t]{1,8}){1,4}is|api[ _-]?key|key|password|pw|passwd|passphrase|token|secret)["'\x60*]{0,6}\s{1,16}(?:(?:is|was)\s{1,16}|for\s{1,8}(?:[\w.-]{1,64}[ \t]{1,8}){0,3}[\w.-]{1,64}:\s{0,16})?["'\x60*]{0,6})([^\s"'\x60,;<>]{1,256})/gi,
       (all, prefix, value) => {
         if (/^[a-z]+[.:,?)]$/i.test(value)) return all;
         return literal(value) && (password(value) || /^\d{6,}$|^[\w-]{16,}$/.test(value))
@@ -119,11 +149,11 @@ export function clean_text(text: string): string {
       },
     )
     .replace(
-      /(\buse\s+["'\x60]?)([^\s"'\x60,;<>]+)(?=["'\x60]?\s+as\s+(?:the\s+)?password\b)/gi,
+      /(\buse\s{1,16}["'\x60]?)([^\s"'\x60,;<>]{1,256})(?=["'\x60]?\s{1,16}as\s{1,16}(?:the\s{1,16})?password\b)/gi,
       (all, prefix, value) =>
         literal(value) && (password(value) || /^\d{6,}$/.test(value)) ? prefix + REMOVED : all,
     )
-    .replace(/\b[A-Za-z0-9_-]{18,}\b/g, (value) =>
+    .replace(/\b[A-Za-z0-9_-]{18,512}\b/g, (value) =>
       /[a-z]/.test(value) &&
       /[A-Z]/.test(value) &&
       /\d/.test(value) &&
@@ -132,6 +162,47 @@ export function clean_text(text: string): string {
         : value,
     );
   return provider_keys(result);
+}
+
+export function clean_text(text: string): string {
+  return clean_text_body(remove_private_key_blocks(text));
+}
+
+const ASYNC_CLEAN_CHUNK = 64 * 1024;
+
+/**
+ * Yields to the event loop between 64 KB chunks so large fetched web pages never freeze the server
+ * while preserving the same redactions as `clean_text`.
+ */
+export async function clean_text_async(text: string): Promise<string> {
+  if (text.length <= ASYNC_CLEAN_CHUNK) return clean_text(text);
+  const without_pems = remove_private_key_blocks(text);
+  if (without_pems.length <= ASYNC_CLEAN_CHUNK) return clean_text_body(without_pems);
+  const parts: string[] = [];
+  let pos = 0;
+  while (pos < without_pems.length) {
+    let end = Math.min(pos + ASYNC_CLEAN_CHUNK, without_pems.length);
+    if (end < without_pems.length) {
+      // Split at whitespace/newline outside an `=` or `:` assignment continuation.
+      let cut = without_pems.lastIndexOf('\n', end);
+      while (cut > pos + 4096 && /[=:]\s*$/.test(without_pems.slice(Math.max(pos, cut - 4), cut))) {
+        cut = without_pems.lastIndexOf('\n', cut - 1);
+      }
+      if (cut <= pos + 4096) {
+        const sp = without_pems.lastIndexOf(' ', end);
+        if (sp > pos + 4096) cut = sp + 1;
+      } else {
+        cut += 1;
+      }
+      if (cut > pos) end = cut;
+    }
+    parts.push(clean_text_body(without_pems.slice(pos, end)));
+    pos = end;
+    if (pos < without_pems.length) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+  return parts.join('');
 }
 
 /** Work records and command arguments are JSON. Keep their shape for the next reader. */

@@ -322,6 +322,9 @@ test('blocks redirects to metadata, loopback, private IPv4/IPv6, dual-homed DNS 
 });
 
 test('enforces timeout, size limit, and reports true failure reasons', async () => {
+  let login_target_hits = 0;
+  let endless_closed = false;
+  let endless_chunks_written = 0;
   const { port, options } = await stand_in_server((req, res) => {
     if (req.url === '/slow') {
       setTimeout(() => {
@@ -346,10 +349,37 @@ test('enforces timeout, size limit, and reports true failure reasons', async () 
       return;
     }
     if (req.url === '/accounts/login') {
+      login_target_hits++;
       res.writeHead(200, { 'Content-Type': 'text/html' });
       res.end(
         '<html><body><p>Please sign in with your account to continue reading this page.</p></body></html>',
       );
+      return;
+    }
+    if (req.url === '/bad-gzip') {
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Encoding': 'gzip' });
+      res.end(Buffer.from('definitely not valid gzip bytes'));
+      return;
+    }
+    if (req.url === '/endless-redirect') {
+      res.writeHead(302, { Location: `http://site.example.test:${port}/after-endless` });
+      const pump = setInterval(() => {
+        if (res.destroyed || res.writableEnded) {
+          clearInterval(pump);
+          return;
+        }
+        endless_chunks_written++;
+        res.write('x'.repeat(16_384));
+      }, 15);
+      res.on('close', () => {
+        clearInterval(pump);
+        endless_closed = true;
+      });
+      return;
+    }
+    if (req.url === '/after-endless') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Arrived safely after closing redirect socket.');
       return;
     }
     res.writeHead(404);
@@ -383,6 +413,43 @@ test('enforces timeout, size limit, and reports true failure reasons', async () 
     url: `http://site.example.test:${port}/to-login`,
     reason: 'login wall',
   });
+  expect(login_target_hits).toBe(0);
+
+  const via_conn = await fetch_link(`http://site.example.test:${port}/to-login`, {
+    ...options,
+    read_with_connection: async (url) => ({
+      status: 'fetched',
+      url: url.href,
+      final_url: url.href,
+      kind: 'article',
+      title: 'Private via Connection',
+      author: null,
+      published: null,
+      site: null,
+      notice: null,
+      text: 'Private content read through connected account.',
+    }),
+  });
+  expect(via_conn).toMatchObject({ status: 'fetched', title: 'Private via Connection' });
+  expect(login_target_hits).toBe(0);
+
+  expect(await fetch_link(`http://site.example.test:${port}/bad-gzip`, options)).toEqual({
+    status: 'fetch_failed',
+    url: `http://site.example.test:${port}/bad-gzip`,
+    reason: 'invalid compressed response',
+  });
+
+  const after_endless = await fetch_link(
+    `http://site.example.test:${port}/endless-redirect`,
+    options,
+  );
+  expect(after_endless).toMatchObject({
+    status: 'fetched',
+    text: 'Arrived safely after closing redirect socket.',
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  expect(endless_closed).toBe(true);
+  expect(endless_chunks_written).toBeLessThan(15);
 
   expect(await fetch_link(`http://site.example.test:${port}/missing`, options)).toEqual({
     status: 'fetch_failed',
@@ -816,12 +883,26 @@ test('parses a 10 MB page with unclosed tags quickly', () => {
   expect(turkish.article_text).toBe('Text after script stays intact for İstanbul readers.');
   expect(turkish.body_text).toContain('Text after script stays intact');
   expect(turkish.body_text).not.toContain('ignore me');
+
+  // clean_text must stay linear on multi-MB hostile inputs while still redacting real PEM keys.
+  const real_pem =
+    'before -----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEF\n-----END PRIVATE KEY----- after';
+  expect(clean_text(real_pem)).toBe('before [secret removed] after');
+  const repeated_begin = '-----BEGIN PRIVATE KEY-----\n'.repeat(80_000);
+  const t_clean = performance.now();
+  expect(clean_text(repeated_begin)).toBe(repeated_begin);
+  expect(performance.now() - t_clean).toBeLessThan(2000);
 });
 
 test('blocks action links via clean_text and is_action_url without opening them', async () => {
   const hits: string[] = [];
   const { port, options } = await stand_in_server((req, res) => {
     hits.push(req.url ?? '');
+    if (req.url === '/go') {
+      res.writeHead(302, { Location: `http://site.example.test:${port}/unsubscribe?u=1` });
+      res.end();
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(
       '<article><p>Ordinary public article about how to confirm ad hooks cleanly.</p></article>',
@@ -861,13 +942,21 @@ test('blocks action links via clean_text and is_action_url without opening them'
   }
   expect(hits).toEqual([]);
 
-  // 3. Ordinary article whose slug merely contains words like "confirm" is still fetched:
+  // 3. HTTP redirect to an action URL (/go -> /unsubscribe?u=1) is blocked BEFORE opening target:
+  expect(await fetch_link(`http://site.example.test:${port}/go`, options)).toEqual({
+    status: 'fetch_failed',
+    url: `http://site.example.test:${port}/go`,
+    reason: 'not opened (action link)',
+  });
+  expect(hits).toEqual(['/go']);
+
+  // 4. Ordinary article whose slug merely contains words like "confirm" is still fetched:
   const normal = await fetch_link(
     `http://site.example.test:${port}/posts/how-to-confirm-ad-hooks`,
     options,
   );
   expect(normal.status).toBe('fetched');
-  expect(hits).toEqual(['/posts/how-to-confirm-ad-hooks']);
+  expect(hits).toEqual(['/go', '/posts/how-to-confirm-ad-hooks']);
 });
 
 test('keeps full text of long links without cutting so filing receives all parts', async () => {
@@ -1040,6 +1129,13 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
         );
         return;
       }
+      if (req.url === '/busy-loop') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(
+          '<!doctype html><html><body><script>setTimeout(()=>{for(;;){}},50)</script></body></html>',
+        );
+        return;
+      }
       if (req.url === '/login-wall') {
         res.writeHead(401);
         res.end('sign in');
@@ -1084,6 +1180,26 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
       expect(direct_tcp_connections).toBe(0);
       expect(direct_udp_packets).toBe(0);
       expect(post_requests_seen).toBe(0);
+
+      // Busy infinite-loop page hits hard deadline promptly, stops browser by PID, and frees queue for next render.
+      const t_busy = Date.now();
+      const busy = await fetch_link(`http://spa.example.test:${port}/busy-loop`, {
+        ...options,
+        chromium_executable: chromium_exe,
+        timeout_ms: 2500,
+      });
+      expect(busy).toEqual({
+        status: 'fetch_failed',
+        url: `http://spa.example.test:${port}/busy-loop`,
+        reason: 'timeout',
+      });
+      expect(Date.now() - t_busy).toBeLessThan(8000);
+
+      const after_busy = await fetch_link(`http://spa.example.test:${port}/spa`, {
+        ...options,
+        chromium_executable: chromium_exe,
+      });
+      expect(after_busy).toMatchObject({ status: 'fetched', title: 'JS Slideshow App' });
     }
 
     // Launch failure (e.g. missing user namespaces / sandbox error) reports true reason, never "not installed"

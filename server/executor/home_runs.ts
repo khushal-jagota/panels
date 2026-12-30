@@ -1,3 +1,4 @@
+import { skill_set } from './skill_transfers.ts';
 import { canonical_principal } from '../agent_identity/data.ts';
 import { same_reference } from './child_reference.ts';
 import { randomUUID } from 'node:crypto';
@@ -81,6 +82,8 @@ export class MachineRuns {
   revoked_agent_gone: (() => void) | null = null;
   readonly children = new Map<string, MachineRemoteChild>();
   private readonly database: Database;
+  private readonly memory_enabled: () => boolean;
+  private warned_about_memory = false;
   private readonly drains = new Map<string, Drain>();
   private readonly tasks = new Set<Promise<unknown>>();
   private readonly failures = new Set<unknown>();
@@ -90,7 +93,13 @@ export class MachineRuns {
   private readonly actual_settlement: Promise<void>;
   private resolve_settlement!: () => void;
   private reject_settlement!: (error: unknown) => void;
-  constructor(database: Database, presence: MachinePresenceService, mailbox: SqliteCommandMailbox) {
+  constructor(
+    database: Database,
+    presence: MachinePresenceService,
+    mailbox: SqliteCommandMailbox,
+    memory_enabled: () => boolean = () => false,
+  ) {
+    this.memory_enabled = memory_enabled;
     this.database = database;
     this.presence = presence;
     this.mailbox = mailbox;
@@ -144,7 +153,7 @@ export class MachineRuns {
       owner.kind === 'manager'
         ? this.database.read((sql) => previous_manager_id(sql, owner.id))
         : null;
-    const reference = this.assign_child(owner, options.resolved_start.conversation_id);
+    const reference = this.assign_child(owner, options.resolved_start);
     const child = this.make_child(reference, {
       event_sink: options.event_sink,
       initial_history_complete: true,
@@ -180,17 +189,27 @@ export class MachineRuns {
   }
   private read_skill_snapshot = (
     start: ResolvedConversationStart,
+    too_large: string[],
   ): WireValue<'CanonicalSkillSnapshot'> => {
     this.admit();
     const owner = this.require_current_owner(start);
-    return this.database.read((sql) =>
+    const lease = this.presence.record()?.lease;
+    const separate = lease?.installed_skills !== undefined;
+    const snapshot = this.database.read((sql) =>
       read_canonical_skill_snapshot(
         sql,
         owner,
-        this.presence.record()?.lease?.personal_skills ? this.machine_id : null,
+        !separate && lease?.personal_skills ? this.machine_id : null,
+        too_large,
       ),
     );
+    if (separate) snapshot.personal_version = skill_set(this.database, this.machine_id).version;
+    return snapshot;
   };
+  missing_skills: readonly string[] = [];
+  record_missing_skills(names: string[]) {
+    this.missing_skills = names;
+  }
   private read_workspace_repository = (
     start: ResolvedConversationStart,
   ): WireValue<'WorkspaceRepository'> | null => {
@@ -224,7 +243,8 @@ export class MachineRuns {
       );
     return request;
   };
-  private assign_child(owner: ChildOwner, conversation_id: string): ChildReference {
+  private assign_child(owner: ChildOwner, start: ResolvedConversationStart): ChildReference {
+    const { conversation_id } = start;
     this.admit();
     const record = this.presence.record(),
       identity = this.presence.current_identity();
@@ -246,7 +266,13 @@ export class MachineRuns {
       child_id: randomUUID(),
       conversation_id,
     };
-    this.store.register_child(child, owner.kind, owner.id, now_ms());
+    this.store.register_child(
+      child,
+      owner.kind,
+      owner.id,
+      now_ms(),
+      start.account_id ?? start.backend_key,
+    );
     return child;
   }
   private require_current_owner(start: ResolvedConversationStart): ChildOwner {
@@ -290,6 +316,20 @@ export class MachineRuns {
       return { kind: 'conversation', id: start.conversation_id };
     throw new BackendSpawnFailed('The conversation identity does not match its owner');
   }
+  memory_choice(): { memory_enabled?: boolean } {
+    try {
+      const memory_enabled = this.memory_enabled();
+      this.warned_about_memory = false;
+      return { memory_enabled };
+    } catch {
+      if (!this.warned_about_memory)
+        console.warn(
+          'Cannot read the saved memory choice. Existing problem lists will stay unchanged.',
+        );
+      this.warned_about_memory = true;
+      return {};
+    }
+  }
   private make_child(
     reference: ChildReference,
     options: ConstructorParameters<typeof MachineRemoteChild>[3] = {},
@@ -297,7 +337,10 @@ export class MachineRuns {
     return new MachineRemoteChild(reference, this, this.read_skill_snapshot, {
       initial_history_complete: false,
       workspace_repository_supplier: this.read_workspace_repository,
-      ticket_files_supplier: this.awaited_files,
+      ticket_files_supplier: (start) => ({
+        ...this.awaited_files(start),
+        ...this.memory_choice(),
+      }),
       ...options,
     });
   }

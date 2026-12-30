@@ -4,13 +4,23 @@ A skill is the standing instruction for a kind of agent: the shared Worker skill
 
 ## Personal skills
 
-Setup and Settings → Skills and connections ask the machines for names, descriptions and file lists. The machine looks only under `~/.claude/skills`, `~/.codex/skills` and `~/.agents/skills`. It counts a linked folder only once and stays inside the home. It skips hidden entries, settings, logins, MCP files, synced folders, internal links and copies that Regular Staff installed.
+Setup and Settings → Skills and connections ask the machines for names, descriptions and file lists. The machine looks only under `~/.claude/skills`, `~/.codex/skills` and `~/.agents/skills`. It counts a linked folder only once and stays inside the home. It skips hidden entries, `synced` folders, internal links and copies that Regular Staff installed. Visible files such as `config.json` and `tokens.json` go through the same key check as every other file.
 
-A preview shows the instructions and file list. Copy or Bring checks that they still match, reads the supporting files and refuses known key formats. A skill can contain up to 512 KiB. The home keeps the copy in `personal_skills`. Edits and removal affect this copy only. The original does not track it.
+A preview shows the instructions and file list. Copy or Bring checks that they still match, reads the supporting files and refuses known key formats. The home keeps one copy in `personal_skills`. A separate index holds file names and a digest that covers instructions, file bytes and executable permissions. Listing saved skills reads the index. Opening a row reads its instructions. Edits and removal affect this copy only. The original does not track it.
 
-At each start the home checks the standard skills first. If a standard skill has the same name, even with different capitalization, agents get the standard skill. Settings marks the personal copy and keeps it available for reading, editing and removal. A damaged copy stays removable. The home skips it and continues with the other skills. If a copy does not fit in the 1 MiB start message, the home skips it for that start and tries the next copy in name order.
+In Settings, **Add a skill** also accepts a chosen or dropped SKILL.md, .zip or .skill, a GitHub repository, folder or SKILL.md link, or instructions written here. The home streams a GitHub collection to a temporary archive and removes the archive after preview. It keeps the reviewed files in memory while the preview is open. The browser receives the instructions and file names. If the home restarts, open the preview again. Public repositories work without an account. For a private repository, the GitHub connection requests a temporary download link. The preview names each refused skill and gives the reason. It shows the text, included files and skipped paths of each chosen skill. Scripts travel with their executable bits and do not run during import. Add saves the reviewed copies together. A replacement needs the saved version that the person saw.
 
-Machines that support personal skills receive their files and executable bits with the next start. A matching local folder stays in place. On the source machine, Codex disables the original shared path for the run while the start includes the copy. A second computer with its own shared copy can still show both.
+At each start the home checks the standard skills first. If a standard skill has the same name, even with different capitalization, agents get the standard skill. Settings marks the personal copy and keeps it available for reading, editing and removal. A damaged copy stays removable. The home skips it and continues with the other skills.
+
+Each updated machine checks the version on connection and at each start. The start message holds one version ID. A machine downloads only missing versions in parts, checks their contents and publishes complete skills. A broken connection leaves the previous copies in place. The machine resumes the transfer on reconnection. Even a queued start checks for a newer version. While the machine retries a transfer, the Worker shows **Waiting for skills**. If the computer cannot install one skill, Settings names it and gives the reason. If the home still has the same version but sends an error or files that fail verification three times, the machine also skips that skill and gives the reason. A lost connection does not count as a failed file. Agents start with the other skills. Each account updates independently. Removal and replacement clear obsolete downloads, links and copies when the machine synchronizes.
+
+The home prepares imports and setup copies on a background thread. A separate reader serves the current download for each machine, so two machines can fetch different skills without reloading each file for each part. A repeat start reads only the index.
+
+Older machines still receive the copies that fit in their start message. Settings names any skills left out of the last start and asks for a machine update.
+
+The runtime must fit one skill in a text value. With base64 encoding this allows about 384 MiB of files, less the instructions and file names. A skill that cannot fit shows the reason in its row.
+
+A matching local folder stays in place. On the source machine, Codex disables the original shared path for the run while the machine uses the copy. A second computer with its own shared copy can still show both.
 
 ## Regular Staff skills
 

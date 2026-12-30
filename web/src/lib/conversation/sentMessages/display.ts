@@ -7,6 +7,7 @@ export type TranscriptSendActions = {
   running(): boolean;
   canSteer(): boolean;
   models(): readonly BackendModel[];
+  accountName?(id: string): string | undefined;
   discard(heldPromptId: string): Promise<unknown> | void;
   promote(heldPromptId: string, mode: "send_now" | "steer"): Promise<unknown> | void;
   editHeld(message: SentMessage): Promise<unknown> | void;

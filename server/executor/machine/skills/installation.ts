@@ -1,9 +1,11 @@
+import { skill_issue } from './issue.ts';
 import { remove_server_account_skill_links } from './legacy_server_links.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   constants,
   fstatSync,
   lstatSync,
+  mkdirSync,
   readFileSync,
   rmSync,
   realpathSync,
@@ -41,9 +43,9 @@ import {
 } from '../platform.ts';
 import type { CanonicalSkillSnapshot } from '../../wire.generated.ts';
 import { SKILL_LOCK_RETRY_MS } from './contracts.ts';
-import { validate_skill_snapshot, type SkillFolder } from '../../skills.ts';
+import { validate_skill_source, validate_skill_snapshot, type SkillFolder } from '../../skills.ts';
 export { validate_skill_snapshot } from '../../skills.ts';
-import type { SkillInstallation } from './contracts.ts';
+import type { PersonalUpdate, SkillInstallation } from './contracts.ts';
 import { failure_detail } from '../failure_detail.ts';
 
 if (isMainThread) throw new Error('Canonical skill publication requires its owned worker.');
@@ -261,8 +263,20 @@ function create_generation(
 export async function install_native_skill_snapshot(
   input: SkillInstallation,
   signal: AbortSignal,
+  refresh?: Map<string, LocalSkill>,
 ): Promise<string> {
-  const sources = validate_skill_snapshot(input.snapshot, input.owner_kind);
+  const sources = refresh
+    ? new Map<string, SkillFolder>()
+    : validate_skill_snapshot(input.snapshot, input.owner_kind);
+  const local =
+    refresh ?? (input.snapshot.personal_version ? personal : new Map<string, LocalSkill>());
+  const entries = new Map(sources);
+  const paths = new Map<string, string>();
+  for (const [name, skill] of local) {
+    if (sources.has(name)) continue;
+    entries.set(name, skill.files);
+    paths.set(name, skill.path);
+  }
   if (input.legacy_server_skill_parent !== undefined) {
     const warning = remove_server_account_skill_links(input.legacy_server_skill_parent, [
       {
@@ -319,6 +333,18 @@ export async function install_native_skill_snapshot(
       skills = join(root, 'skills'),
       generation = join(skills, digest);
     const folder = join(home, native_skills_directory);
+    const stamp = () => {
+      const info = fstatSync(held_target, { bigint: true });
+      return [
+        info.dev,
+        info.ino,
+        info.ctimeNs,
+        digest,
+        snapshot.personal_version,
+        input.skill_form,
+      ].join('/');
+    };
+    const reused = !refresh && snapshot.personal_version && published.get(folder) === stamp();
     const read = (name: string) =>
       readlink_relative(held_target, name) ?? copied_skill_source(folder, name);
     const remove = (name: string) => {
@@ -328,61 +354,87 @@ export async function install_native_skill_snapshot(
     };
     const create_copy = (name: string, source: string) => {
       mkdir_relative(held_target, name, 0o777);
-      const copy = open_directory_at(held_target, name);
       try {
-        // First, so a copy that a crash cuts short is still ours to remove.
-        create_file(copy, COPY_MARKER, source);
-        create_files(copy, sources.get(basename(source))!);
-      } finally {
-        close_handle(copy);
+        const copy = open_directory_at(held_target, name);
+        try {
+          // First, so a copy that a crash cuts short is still ours to remove.
+          create_file(copy, COPY_MARKER, source);
+          create_files(copy, entries.get(basename(source))!);
+        } finally {
+          close_handle(copy);
+        }
+      } catch (error) {
+        remove(name);
+        throw error;
       }
     };
     // Plan and inspect every account entry before even a derived state directory is created.
-    const publication = prepare_native_skill_publication(home, join(generation, 'skills'), {
-      required_skill_names: snapshot.required_skill_names,
-      policy: {
-        kind: 'mac-owned',
-        state_root: root,
-        skills_directory: native_skills_directory,
-        source_names: snapshot.sources.map((value) => value.skill_name),
-        personal_names: new Set(
-          snapshot.sources.filter((value) => value.personal).map((value) => value.skill_name),
-        ),
-        directory: {
-          assert_current,
-          is_directory: (name) => stat(join(folder, name))?.isDirectory() === true,
-          list: () =>
-            read_directory_names(held_target).flatMap((name) => {
-              const target = read(name);
-              // The agent program writes its own files here too, through temporary ones.
-              return target === undefined ? [] : [{ name, target }];
-            }),
-          read,
-          is_current: (name) =>
-            input.skill_form === 'links'
-              ? typeof readlink_relative(held_target, name) === 'string'
-              : readlink_relative(held_target, name) === null &&
-                is_current(held_target, name, sources.get(name)!, true),
-          remove,
-          create: (name, target) =>
-            input.skill_form === 'links'
-              ? symlink_relative(held_target, name, target)
-              : create_copy(name, target),
-          // These rechecks do not coordinate same-user programs writing this folder, because
-          // rename is not an atomic ownership comparison.
-          replace: (source, target) => {
-            const current = readlink_relative(held_target, target);
-            if (current === undefined || (current !== null && input.skill_form === 'links'))
-              return rename_relative(held_target, source, held_target, target);
-            // A folder cannot replace a link or a full folder in one rename.
-            const previous = temporary_skill_name();
-            rename_relative(held_target, target, held_target, previous);
-            rename_relative(held_target, source, held_target, target);
-            remove(previous);
+    if (
+      refresh &&
+      !read_directory_names(held_target).some((name) =>
+        read(name)?.startsWith(join(root, 'skills', 'personal') + '/'),
+      )
+    )
+      return generation;
+    const publication = reused
+      ? undefined
+      : prepare_native_skill_publication(home, join(generation, 'skills'), {
+          required_skill_names: snapshot.required_skill_names,
+          policy: {
+            kind: 'mac-owned',
+            state_root: root,
+            skills_directory: native_skills_directory,
+            source_names: [...entries.keys()],
+            personal_sources: paths,
+            personal_failure: (name, error) => personal_issues.set(name, skill_issue(name, error)),
+            personal_names: new Set([
+              ...paths.keys(),
+              ...snapshot.sources
+                .filter((value) => value.personal)
+                .map((value) => value.skill_name),
+            ]),
+            directory: {
+              assert_current,
+              is_directory: (name) => stat(join(folder, name))?.isDirectory() === true,
+              list: () =>
+                read_directory_names(held_target).flatMap((name) => {
+                  const target = read(name);
+                  // The agent program writes its own files here too, through temporary ones.
+                  if (
+                    refresh &&
+                    target &&
+                    !target.startsWith(join(root, 'skills', 'personal') + '/') &&
+                    target.startsWith(join(root, 'skills') + '/')
+                  )
+                    return [];
+                  return target === undefined ? [] : [{ name, target }];
+                }),
+              read,
+              is_current: (name) =>
+                input.skill_form === 'links'
+                  ? typeof readlink_relative(held_target, name) === 'string'
+                  : readlink_relative(held_target, name) === null &&
+                    (paths.has(name) || is_current(held_target, name, entries.get(name)!, true)),
+              remove,
+              create: (name, target) =>
+                input.skill_form === 'links'
+                  ? symlink_relative(held_target, name, target)
+                  : create_copy(name, target),
+              // These rechecks do not coordinate same-user programs writing this folder, because
+              // rename is not an atomic ownership comparison.
+              replace: (source, target) => {
+                const current = readlink_relative(held_target, target);
+                if (current === undefined || (current !== null && input.skill_form === 'links'))
+                  return rename_relative(held_target, source, held_target, target);
+                // A folder cannot replace a link or a full folder in one rename.
+                const previous = temporary_skill_name();
+                rename_relative(held_target, target, held_target, previous);
+                rename_relative(held_target, source, held_target, target);
+                remove(previous);
+              },
+            },
           },
-        },
-      },
-    });
+        });
     root_fd = retain(open_directory_descriptor(root, { create: true }));
     try {
       mkdir_relative(root_fd, 'skills', 0o777);
@@ -405,10 +457,14 @@ export async function install_native_skill_snapshot(
       await pause(SKILL_LOCK_RETRY_MS, undefined, { signal });
     signal.throwIfAborted();
     const files: SkillFolder = new Map([['skills', sources]]);
-    if (!is_current(parent, digest, files))
+    if (!refresh && !is_current(parent, digest, files))
       create_generation(parent, digest, files, readlink_relative(parent, digest) !== undefined);
-    publication.publish();
-    sync_directory_descriptor(held_target);
+    if (publication) {
+      publication.publish();
+      sync_directory_descriptor(held_target);
+      if (!refresh && snapshot.personal_version) published.set(folder, stamp());
+      else published.delete(folder);
+    }
     return generation;
   } catch (error) {
     if (
@@ -425,5 +481,94 @@ export async function install_native_skill_snapshot(
     if (root_fd !== undefined) close_handle(root_fd);
     if (target_fd !== undefined) close_handle(target_fd);
     if (home_fd !== undefined) close_handle(home_fd);
+  }
+}
+
+type LocalSkill = { path: string; files: SkillFolder };
+export const personal_issues = new Map<string, string>();
+let personal = new Map<string, LocalSkill>();
+const published = new Map<string, string>();
+
+// Serialize updates with publication. No incomplete download can enter an account.
+export async function update_personal(
+  { root, homes, copies }: PersonalUpdate,
+  signal: AbortSignal,
+) {
+  no_linked_state_ancestors(root);
+  const base = join(root, 'skills', 'personal');
+  no_linked_state_ancestors(base);
+  const next = new Map<string, LocalSkill>();
+  personal_issues.clear();
+  let parent: number;
+  try {
+    mkdirSync(base, { recursive: true, mode: 0o700 });
+    parent = retain(open_directory_descriptor(base));
+  } catch (error) {
+    for (const { name } of copies) personal_issues.set(name, skill_issue(name, error));
+    personal = next;
+    published.clear();
+    return base;
+  }
+  try {
+    for (const { digest, source, name } of copies) {
+      signal.throwIfAborted();
+      const before = retained_descriptors.size;
+      try {
+        if (!source) {
+          const previous = personal.get(name);
+          if (previous?.path !== join(base, digest, 'skills', name))
+            invalid('Missing personal skill');
+          next.set(name, previous);
+          continue;
+        }
+        const files = validate_skill_source(source);
+        const content: SkillFolder = new Map([['skills', new Map([[name, files]])]]);
+        if (!is_current(parent, digest, content))
+          create_generation(
+            parent,
+            digest,
+            content,
+            readlink_relative(parent, digest) !== undefined,
+          );
+        next.set(name, { files, path: join(base, digest, 'skills', name) });
+      } catch (error) {
+        if (retained_descriptors.size !== before || owns_directory_readers()) throw error;
+        personal_issues.set(name, skill_issue(name, error));
+      }
+    }
+    for (const home of homes) {
+      const folder = join(home.path, home.skills_directory);
+      const before = retained_descriptors.size;
+      try {
+        if (!stat(folder)?.isDirectory() || realpathSync(folder) !== folder) continue;
+        await install_native_skill_snapshot(
+          {
+            root,
+            native_home: home.path,
+            native_skills_directory: home.skills_directory,
+            skill_form: home.skill_form,
+            owner_kind: 'conversation',
+            snapshot: { sources: [], required_skill_names: [] },
+          },
+          signal,
+          next,
+        );
+      } catch (error) {
+        signal.throwIfAborted();
+        if (retained_descriptors.size !== before || owns_directory_readers()) throw error;
+        // A start in this account will try its own installation again.
+        console.warn(`Could not update skills in ${folder}: ${failure_detail(error)}`);
+      }
+    }
+    published.clear();
+    personal = next;
+    const keep = new Set(copies.filter((copy) => next.has(copy.name)).map((copy) => copy.digest));
+    for (const entry of read_directory_names(parent)) {
+      if (!keep.has(entry) && /^(?:[a-f0-9]{64}|\.(?:stage|invalid)-[a-f0-9-]+)$/.test(entry))
+        rmSync(join(base, entry), { recursive: true, force: true });
+    }
+    return base;
+  } finally {
+    close_handle(parent);
   }
 }

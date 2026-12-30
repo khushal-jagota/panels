@@ -35,7 +35,8 @@
   import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots, swipeCard } from "../lib/review/deckMotion";
   import { waitingPart, revealWork } from "../lib/review/work";
-  import { earlierWaits, finishParts, partsOnPage, withNews, type PagePart, type ReviewPage } from "../lib/review/arrivals";
+  import { fetchJson } from "../lib/api";
+  import { withPositions, earlierWaits, finishParts, partsOnPage, withNews, type PagePart, type ReviewPage } from "../lib/review/arrivals";
   import { gatherLateDrafts } from "../lib/review/lateDrafts";
   import type { SendOwner } from "../lib/conversation/ownerSend";
   import { reviewItemHref } from "../lib/review/itemHref";
@@ -249,6 +250,26 @@
   const currentPage = $derived(now.page);
   const currentCard = $derived(currentPage?.card ?? null);
   const currentItem = $derived<ReviewItem | null>(currentCard?.item ?? null);
+  const visitKey = $derived(currentPage?.card.key);
+  const visitStart = $derived(currentPage?.visibleSince);
+  $effect.pre(() => {
+    const key = visitKey, start = visitStart;
+    if (!key || start == null) return;
+    const owner = untrack(() => currentItem);
+    if (!owner || owner.review_item_type === "claims") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Start before paint. A late answer belongs only to this visible visit.
+    const path = `/api/review/message-positions/${owner.owner_kind}/${encodeURIComponent(owner.owner_id)}`;
+    void fetchJson<Record<string, number>>(path, { signal, cache: "no-store" })
+      .catch(() => ({}))
+      .then(positions => {
+        if (!signal.aborted && heldPage?.card.key === key && heldPage.visibleSince === start) {
+          heldPage = withPositions(heldPage, positions);
+        }
+      });
+    return () => controller.abort();
+  });
   const showFinal = $derived(queueLoaded && !landing && shownNow.kind === 'end');
   $effect.pre(() => {
     const { shown: next, page } = now;
