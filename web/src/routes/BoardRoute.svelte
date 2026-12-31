@@ -54,10 +54,12 @@
   import type { CardAnchor } from "../lib/linkPreview/place";
   import { shownRailFocus } from "../lib/railFocus.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
+  import { stagePackageColour, stageSidebar, stageSidebarPull, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/pageMove/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
+  import { sidebarFeel } from "../lib/stage/sidebarFeel.svelte";
+  import SidebarFeelSwitch from "../components/stage/SidebarFeelSwitch.svelte";
   import { userGroupsSinceLeft } from "../lib/groupsLeft";
   import { startPageReturns } from "../lib/pageMove/pageSwipe";
   import { takeFromReview } from "../lib/review/ownActs";
@@ -290,6 +292,10 @@
     if (phoneSidebarOpen) chooseInSidebar(hash);
     else visit(hash);
   }
+  onMount(() => {
+    stageSidebarPull.run = (on) => sidebarMotion.pull(on, stageSidebar.hidden);
+    return () => { stageSidebarPull.run = null; };
+  });
   let railHiddenBefore: boolean | null = null;
   $effect.pre(() => {
     const hidden = railHidden;
@@ -298,7 +304,7 @@
   $effect(() => {
     const hidden = railHidden;
     untrack(() => {
-      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(!matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && !layoutChangesJump());
+      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(!matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && !layoutChangesJump(), hidden);
       railHiddenBefore = hidden;
     });
   });
@@ -560,9 +566,10 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onpointerout={readPageAhead} onfocusin={readPageAhead} oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>
     <div class="board-workspace-wrap">
-      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing={drag !== null} class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
+      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing={drag !== null} class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} data-sidebar-feel={sidebarFeel.current} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
         <StageTopCard {reviewCount} {unreachable} />
+        {#if wideLayout.current}<SidebarFeelSwitch />{/if}
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
         <div class="phone-scrim" bind:this={scrimElement} data-phone-scrim onclick={closeSidebar}></div>
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events, a11y_no_noninteractive_tabindex -->
@@ -762,10 +769,12 @@
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   @media(min-width:721px) {
     .workspace-rail { width:var(--rail-width); }
-    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:visibility 0s linear var(--timing-move-duration); }
+    .board-workspace-shell--rail-hidden:global([data-sidebar-feel="now"]) .workspace-rail { visibility:hidden; pointer-events:none; transition:visibility 0s linear var(--timing-move-duration); }
+    /* Visibility is inherited, so it styles every row again. This skips the rows in one step. */
+    .workspace-rail:global([data-sidebar-away]) { content-visibility:hidden; }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
-    .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
-    .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
+    .board-workspace-shell:global([data-sidebar-feel="now"]) .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
+    .board-workspace-shell--rail-hidden:global([data-sidebar-feel="now"]) .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
   }
   :global(:root[data-artifact-viewer-swap]) .workspace-rail,
   :global(:root[data-artifact-viewer-swap]) .workspace-rail :global(:is(*, *::before, *::after)) { transition:none !important; }

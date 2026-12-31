@@ -1,0 +1,35 @@
+name: Sidebar button try-out (temporary)
+on:
+  push:
+    branches: [ticket/t_anqp8rpt-workspace-4e1d075b4bb5]
+permissions:
+  contents: read
+concurrency:
+  group: sidebar-tryout
+  cancel-in-progress: true
+jobs:
+  frames:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+          architecture: arm64
+      - run: npm ci --prefix server & npm ci --prefix web & npm ci --prefix tests/e2e & wait
+      - run: |
+          (cd tests/e2e && node_modules/.bin/playwright install chromium) & (cd web && node node_modules/vite/bin/vite.js build) & wait
+          test -f web/dist/index.html
+      - run: node tryout/measure.ts
+        env:
+          TRYOUT_OUT: ${{ github.workspace }}/tryout-result
+      - run: cat tryout-result/frames.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sidebar-tryout
+          path: tryout-result
+          retention-days: 7

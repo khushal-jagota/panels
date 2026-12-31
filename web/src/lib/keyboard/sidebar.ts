@@ -17,7 +17,7 @@ const MARK = "data-sidebar-keys";
 function rows(): HTMLElement[] {
   const all = document.querySelectorAll<HTMLElement>(
     ".workspace-rail a.item-head, .workspace-rail a[data-ticket-id], [data-stage-drawer-box] :is(a[href], button), [data-stage-bottom-row] :is(a, button)");
-  return [...all].filter((row) => row.getClientRects().length > 0 && !row.closest("[inert]") && getComputedStyle(row).visibility !== "hidden");
+  return [...all].filter((row) => !row.closest("[inert]") && row.checkVisibility({ visibilityProperty: true }));
 }
 const inSidebar = (element: Element | null): boolean => element?.closest(".workspace-rail, [data-stage-bottom-card]") != null;
 export const sidebarHasKeys = (): boolean => on && inSidebar(document.activeElement);
