@@ -7,6 +7,7 @@ import { queryClient } from "./queryClient";
 import { holderPageQuery } from "./pageKit/holderEditing";
 import { cachedImport, importSettled } from "./lazyViews";
 import { navigationWindow } from "./navigation/presentation";
+import { PAGE_AHEAD_DEMAND } from "./navigation/views/owner";
 import type { NavigationApplication } from "./navigation/application.svelte";
 import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
 import { groupsLeft } from "./groupsLeft";
@@ -37,7 +38,7 @@ export type PageReads = {
 };
 
 type Read = { queryKey: QueryKey; queryFn?: unknown; staleTime?: unknown };
-const AHEAD_DEMAND = "page-ahead";
+const AHEAD_DEMAND = PAGE_AHEAD_DEMAND;
 
 function has(options: Read): boolean {
   return queryClient.getQueryData(options.queryKey) !== undefined;
@@ -109,6 +110,7 @@ function ticketsCardRead(navigation: NavigationApplication | undefined, owner: V
 }
 
 export function releasePageAhead(navigation: NavigationApplication | undefined): void {
+  stopAhead();
   navigation?.owner.setDemand(AHEAD_DEMAND, undefined);
 }
 

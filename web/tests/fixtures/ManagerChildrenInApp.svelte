@@ -7,10 +7,12 @@
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
   const navigation = provideNavigationApplication();
   setPageWorkerPreview(() => {});
+  export const app = () => navigation;
   export const owner = () => navigation.owner;
+  let { id = "m" }: { id?: string } = $props();
   let onPage = $state(true);
   /** The person leaves the page, or comes back to it. */
   export const show = (on: boolean) => { onPage = on; };
 </script>
 
-<QueryClientProvider {client}>{#if onPage}<ManagerChildren principal={{ kind: "manager", id: "m" }} />{/if}</QueryClientProvider>
+<QueryClientProvider {client}>{#if onPage}<ManagerChildren principal={{ kind: "manager", id }} />{/if}</QueryClientProvider>
