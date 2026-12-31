@@ -234,8 +234,8 @@ export interface LearningView {
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
 }
-/** Earlier homes can also hold the first three reasons. */
-export type WhyNotUsed = 'meaning' | 'permission' | 'one_case' | 'not_filed';
+/** Only earlier homes hold the first two reasons. */
+export type WhyNotUsed = 'meaning' | 'one_case' | 'not_filed';
 /** Words of the User that did not go into the memory. */
 export interface LessonNotUsed {
   readonly title: string;
