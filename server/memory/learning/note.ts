@@ -34,6 +34,7 @@ export function reading_questions(
   instruction: string,
   starts: string,
   part_characters = PART_CHARACTERS,
+  context = '',
 ): string[] {
   const messages = said_pieces.values();
   const lines = work.lines.map((line) => {
@@ -71,6 +72,7 @@ export function reading_questions(
       instruction,
       [
         ...about,
+        context,
         `## What was said${parts.length > 1 ? `, part ${index + 1} of ${parts.length}` : ''}`,
         ...part,
         index === parts.length - 1 ? troubles : '',
