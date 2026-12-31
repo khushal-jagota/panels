@@ -74,10 +74,10 @@ extension XCUIElement {
 
 /// The names match `ConnectionTestHooks`.
 enum ConnectionHook: String {
-    case networkOff = "app.panels.test.network.off"
-    case networkOn = "app.panels.test.network.on"
-    case tailscaleOff = "app.panels.test.tailscale.off"
-    case tailscaleOn = "app.panels.test.tailscale.on"
+    case networkOff = "com.regularstaff.ios.test.network.off"
+    case networkOn = "com.regularstaff.ios.test.network.on"
+    case tailscaleOff = "com.regularstaff.ios.test.tailscale.off"
+    case tailscaleOn = "com.regularstaff.ios.test.tailscale.on"
 
     func post() {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),

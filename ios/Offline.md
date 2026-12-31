@@ -38,10 +38,10 @@ The phone says why it cannot reach the home, from three facts it can see:
   quiet Continue offline. After Continue offline, a banner says "Tailscale is off.
   Messages will send when it’s back on." Tapping it opens Tailscale. When the home
   answers again, "Back online." shows briefly.
-- **The home does not answer.** Anything else. A banner says "Can’t reach panels-vps.
+- **The home does not answer.** Anything else. A banner says "Can’t reach studio-vps.
   It may be asleep, or its internet is down. Work waits until it’s back." The name is
   the first part of the server address. "Tell me when it’s back" changes to "We’ll tell
-  you when it’s back." Only then, when the home answers, "panels-vps is back." shows
+  you when it’s back." Only then, when the home answers, "studio-vps is back." shows
   briefly.
 
 When decisions alone wait to be sent, each banner says what they do in place of its

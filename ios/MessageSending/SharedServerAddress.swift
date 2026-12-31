@@ -7,7 +7,7 @@ enum SharedServerAddress {
     private static let account = "baseURL"
 
     private static var accessGroup: String? {
-        Bundle.main.object(forInfoDictionaryKey: "PanelsKeychainGroup") as? String
+        Bundle.main.object(forInfoDictionaryKey: "RegularStaffKeychainGroup") as? String
     }
     private static func query(_ key: String) -> [CFString: Any] {
         var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: key]

@@ -78,7 +78,7 @@ final class ReviewQueueTests: XCTestCase {
 
     /// A second form can disappear or reuse another message's draft, even at the same file path.
     @MainActor func testReviewFormsBelongOnlyToTheirWaitingMessage() throws {
-        let store = AppStore(baseURL: URL(string: "https://panels.test")!)
+        let store = AppStore(baseURL: URL(string: "https://home.test")!)
         let session = ReviewSession()
         let messages = (1...3).map { sequence in
             var item = ticketMessage

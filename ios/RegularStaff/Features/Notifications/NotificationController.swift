@@ -52,8 +52,8 @@ import UserNotifications
     private var posting = Set<String>()
     var visibleConversationID: String?
 
-    init(registrationEnabled: Bool = (Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsRegistrationEnabled") as? String) == "YES",
-         environment: String = Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsEnvironment") as? String ?? "development",
+    init(registrationEnabled: Bool = (Bundle.main.object(forInfoDictionaryKey: "RegularStaffAPNsRegistrationEnabled") as? String) == "YES",
+         environment: String = Bundle.main.object(forInfoDictionaryKey: "RegularStaffAPNsEnvironment") as? String ?? "development",
          replyOutbox: Outbox? = nil,
          defaults: UserDefaults = .standard,
          notificationAuthorization: @escaping () async -> UNAuthorizationStatus = {

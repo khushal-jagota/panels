@@ -2678,7 +2678,7 @@ import os
 
 @MainActor final class ConversationPreviewTests: XCTestCase {
     func testLinkActionSurvivesRemovalOfItsChatRow() throws {
-        let url = try XCTUnwrap(URL(string: "https://panels.example/files/chief/artifacts/shot.png"))
+        let url = try XCTUnwrap(URL(string: "https://home.example/files/chief/artifacts/shot.png"))
         var opened: [URL] = []
         let button = UIButton()
         do {
@@ -2700,7 +2700,7 @@ import os
     }
 
     func testTapKeepsItsDestinationWhenTheSameRowGetsNewText() throws {
-        let home = try XCTUnwrap(URL(string: "https://panels.example"))
+        let home = try XCTUnwrap(URL(string: "https://home.example"))
         var opened: [String] = []
         func row(_ name: String) -> some View {
             let text = InlineMarkdown.render("[Read](/files/chief/artifacts/\(name).png)", baseURL: home)
@@ -2737,7 +2737,7 @@ import os
     }
 
     func testMessageTextTakesATouchOnAndBesideItsLinkOnly() throws {
-        let home = try XCTUnwrap(URL(string: "https://panels.example"))
+        let home = try XCTUnwrap(URL(string: "https://home.example"))
         let row = RegularStaffSelectableText(InlineMarkdown.render("[Map](/files/chief/artifacts/map.png) and the other words", baseURL: home) + AttributedString("\nThe next line"))
             .environment(\.wholeMessageCopy, {})
         let host = UIHostingController(rootView: row)

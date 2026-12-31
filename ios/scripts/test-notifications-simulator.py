@@ -20,8 +20,8 @@ import navigation_stub
 INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = os.environ.get("REGULAR_STAFF_PUSH_BUNDLE", "app.panels.ios.pios-notify")
-LANE = os.environ.get("REGULAR_STAFF_PUSH_LANE", "PanelsLaneB")
+BUNDLE = os.environ.get("REGULAR_STAFF_PUSH_BUNDLE", "com.regularstaff.ios.pios-notify")
+LANE = os.environ.get("REGULAR_STAFF_PUSH_LANE", "RegularStaffLaneB")
 PORT = 18763
 
 
@@ -48,7 +48,7 @@ def main():
         return subprocess.call(
             [
                 "lockf",
-                f"/tmp/panels-{LANE}.lock",
+                f"/tmp/regular-staff-{LANE}.lock",
                 sys.executable,
                 __file__,
                 *sys.argv[1:],
@@ -390,7 +390,7 @@ def main():
                 "1",
                 "-collect-test-diagnostics",
                 "never",
-                "PANELS_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
+                "REGULAR_STAFF_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
                 "CODE_SIGNING_ALLOWED=NO",
                 "-only-testing:RegularStaffReviewUITests/NotificationDeliveryTests/testDeliveryRepliesAndPreferences",
                 "test",

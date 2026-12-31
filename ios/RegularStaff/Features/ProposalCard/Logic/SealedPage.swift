@@ -217,8 +217,8 @@ struct SealedPage: Sendable {
         }
       };
       addEventListener("message", ({source, data}) => {
-        if (source !== parent || !Array.isArray(data?.panelsWindow)) return;
-        [topEdge, bottomEdge] = data.panelsWindow;
+        if (source !== parent || !Array.isArray(data?.regularStaffWindow)) return;
+        [topEdge, bottomEdge] = data.regularStaffWindow;
         show();
       });
       addEventListener("scroll", show, true);
@@ -283,14 +283,14 @@ struct SealedPage: Sendable {
               try { say({ kind: "link", whole: new URL(press.href, \(base)).href, direct: press.direct === true }); } catch {}
             };
           });
-          globalThis.panelsTheme = (css, scheme) => {
+          globalThis.regularStaffTheme = (css, scheme) => {
             document.documentElement.style.colorScheme = scheme;
             frame()?.contentWindow.postMessage({ panels: "theme", css }, "*");
           };
-          globalThis.panelsFill = (fields, part) => frame()?.contentWindow.postMessage({ panels: "fill", fields, part: part ?? undefined }, "*");
-          globalThis.panelsLock = (fields, lock) => frame()?.contentWindow.postMessage({ panels: "fill", fields: fields ?? undefined, lock }, "*");
+          globalThis.regularStaffFill = (fields, part) => frame()?.contentWindow.postMessage({ panels: "fill", fields, part: part ?? undefined }, "*");
+          globalThis.regularStaffLock = (fields, lock) => frame()?.contentWindow.postMessage({ panels: "fill", fields: fields ?? undefined, lock }, "*");
           // The rule of `answersKind` on the web.
-          globalThis.panelsAnswersKind = () => {
+          globalThis.regularStaffAnswersKind = () => {
             const forms = [...new DOMParser().parseFromString(frame()?.srcdoc ?? "", "text/html").querySelectorAll("form[data-answers]")];
             if (!forms.length) return null;
             const elements = forms.flatMap((form) => [...form.elements]);
@@ -300,12 +300,12 @@ struct SealedPage: Sendable {
             if (!controls.length) return "form";
             return controls.every((one) => one.tagName === "BUTTON") && new Set(controls.map((one) => one.getAttribute("name"))).size === 1 ? "press" : "form";
           };
-          globalThis.panelsHold = (isHeld) => frame()?.contentWindow.postMessage({ panelsHold: isHeld }, "*");
+          globalThis.regularStaffHold = (isHeld) => frame()?.contentWindow.postMessage({ regularStaffHold: isHeld }, "*");
         })();
         """
     }
 
-    static let linkDoor = "panelsLink"
+    static let linkDoor = "regularStaffLink"
     /// Hears a press on a link in an HTML file of a message, which the home seals in a frame
     /// of its own page. It runs in the app's own script world, so the HTML cannot see it or speak for it.
     static func fileLinks(home: URL) -> String {
@@ -409,19 +409,19 @@ struct SealedPage: Sendable {
       let passedOn = -Infinity;
       const answer = (takes) => {
         if (parent.parent === parent) webkit.messageHandlers.sealedTouch.postMessage(takes);
-        else parent.postMessage({ panelsTouch: takes }, "*");
+        else parent.postMessage({ regularStaffTouch: takes }, "*");
       };
       addEventListener("touchstart", ({ target, isTrusted }) => { if (isTrusted) answer(takesDrag(target)); }, { capture: true, passive: true });
       addEventListener("message", ({ source, data }) => {
-        if (source === parent && typeof data?.panelsHold === "boolean") {
-          document.documentElement.style.overflow = data.panelsHold ? "hidden" : "";
+        if (source === parent && typeof data?.regularStaffHold === "boolean") {
+          document.documentElement.style.overflow = data.regularStaffHold ? "hidden" : "";
           return;
         }
         // Any frame inside can send this, so it counts ten times a second at most.
-        if (typeof data?.panelsTouch !== "boolean" || performance.now() - passedOn < 100) return;
+        if (typeof data?.regularStaffTouch !== "boolean" || performance.now() - passedOn < 100) return;
         passedOn = performance.now();
         const frame = [...document.querySelectorAll("iframe")].find((one) => one.contentWindow === source);
-        if (frame) answer(data.panelsTouch || takesDrag(frame));
+        if (frame) answer(data.regularStaffTouch || takesDrag(frame));
       });
     })();
     """

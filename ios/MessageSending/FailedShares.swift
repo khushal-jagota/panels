@@ -24,7 +24,7 @@ enum FailedShares {
     /// Nil when this build cannot open the folder. The sheet then keeps nothing.
     static var directory: URL? {
 #if os(iOS)
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "PanelsShareGroup") as? String else { return nil }
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "RegularStaffShareGroup") as? String else { return nil }
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("FailedShares", isDirectory: true)
 #else
         return nil

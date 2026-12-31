@@ -5,7 +5,7 @@ enum DeviceRemoval {
     static let code = "device_removed"
     static let liveCloseCode = 4004
     static let message = "This iPhone was removed from your Regular Staff."
-    static let notification = Notification.Name("PanelsDeviceRemoved")
+    static let notification = Notification.Name("RegularStaffDeviceRemoved")
     private static let lock = NSLock()
     nonisolated(unsafe) private static var removedFrom = Set<String>()
     nonisolated(unsafe) private static var announcer: @Sendable (URL) -> Void = { home in

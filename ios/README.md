@@ -1135,7 +1135,7 @@ appearance. It records screenshots of the pushed page, cancelled swipe and
 restored parent. This native navigation boundary is absent from host model tests. It uses no additional server
 or browser host.
 
-It locks PanelsLaneA, uses the
+It locks RegularStaffLaneA, uses the
 separate task bundle, and does not boot, shut down or erase a simulator. Set
 `REGULAR_STAFF_CONVERSATION_OUTPUT` to an external evidence directory. The optional
 `REGULAR_STAFF_CONVERSATION_LANE`, `REGULAR_STAFF_CONVERSATION_DEVICE`, and
@@ -1540,7 +1540,7 @@ Use keyboard dictation to speak a note.
 The extension has no settings of its own. The app writes its current home address to a
 keychain item each time it opens or changes address, and the extension reads it. Both
 targets list the access group `$(AppIdentifierPrefix)com.khushaljagota.panels` and name
-it in `PanelsKeychainGroup` in their Info.plist. Open the updated app once before the
+it in `RegularStaffKeychainGroup` in their Info.plist. Open the updated app once before the
 first share.
 
 Code in `ios/MessageSending/` builds into both targets: the message and upload contracts,
@@ -1565,7 +1565,7 @@ identity and finished uploads, so the server cannot record it twice. New text, a
 destination or a refusal makes a new message. If the home is not sure that it has the message, the sheet stays open and says so.
 
 The sheet saves a failure at once with its words, files, uploads and message ID in the App Group folder `FailedShares`
-(`PanelsShareGroup` in both `Info.plist` files). The app takes it into the outbox when it opens. It then shows in its chat
+(`RegularStaffShareGroup` in both `Info.plist` files). The app takes it into the outbox when it opens. It then shows in its chat
 as any refused or unconfirmed message, and only a tap sends it. Without the folder, for example in an unsigned Simulator
 build, the sheet keeps nothing and does not speak of the chat. Remove erases the folder.
 

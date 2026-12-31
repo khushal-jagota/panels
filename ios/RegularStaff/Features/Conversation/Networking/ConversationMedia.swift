@@ -64,7 +64,7 @@ extension APIClient {
             try Task.checkCancellation()
             let ext = fileName.map { ($0 as NSString).pathExtension }.flatMap { $0.isEmpty ? nil : $0 }
                 ?? response.mimeType.flatMap { UTType(mimeType: $0)?.preferredFilenameExtension } ?? "data"
-            let destination = FileManager.default.temporaryDirectory.appendingPathComponent("panels-conversation-\(UUID().uuidString)").appendingPathExtension(ext)
+            let destination = FileManager.default.temporaryDirectory.appendingPathComponent("regular-staff-conversation-\(UUID().uuidString)").appendingPathExtension(ext)
             try FileManager.default.moveItem(at: download, to: destination)
             return ConversationMediaFile(url: destination)
         } catch {

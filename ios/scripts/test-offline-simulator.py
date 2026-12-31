@@ -31,11 +31,11 @@ DEVICE = os.environ.get("REGULAR_STAFF_OFFLINE_DEVICE")
 if not DEVICE:
     sys.exit("Set REGULAR_STAFF_OFFLINE_DEVICE to your simulator UDID (xcrun simctl list devices available).")
 LANE_LOCK = (
-    "/tmp/panels-"
-    + os.environ.get("REGULAR_STAFF_OFFLINE_LANE", "PanelsLaneA")
+    "/tmp/regular-staff-"
+    + os.environ.get("REGULAR_STAFF_OFFLINE_LANE", "RegularStaffLaneA")
     + ".lock"
 )
-BUNDLE = os.environ.get("REGULAR_STAFF_OFFLINE_BUNDLE", "app.panels.ios.pios-offline")
+BUNDLE = os.environ.get("REGULAR_STAFF_OFFLINE_BUNDLE", "com.regularstaff.ios.pios-offline")
 INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 REPLACEMENT_SMOKE = os.environ.get("REGULAR_STAFF_REPLACEMENT_SMOKE") == "1"
 REVIEW_QUEUE = os.environ.get("REGULAR_STAFF_REVIEW_QUEUE") == "1"
@@ -55,7 +55,7 @@ DOCK_MARKDOWN = (
     "| Check | Result |\n| --- | --- |\n| Host tests | Passed |\n| Simulator walk | Passed |\n\n"
     "```swift\nlet dock = ArtifactDock.reviewProposal(itemID: id)\n```\n\n"
     "```panels-chart\n"
-    '{"kind":"bar","title":"Merged PRs per week","series":[{"name":"Panels","points":'
+    '{"kind":"bar","title":"Merged PRs per week","series":[{"name":"Regular Staff","points":'
     '[{"label":"Week 1","value":4},{"label":"Week 2","value":7}]},{"name":"Website","points":'
     '[{"label":"Week 1","value":2},{"label":"Week 2","value":3}]}]}\n'
     "```\n"
@@ -364,7 +364,7 @@ def main() -> int:
                 pending_user_input=None,
                 pending_permission_ask=dict(
                     ask_id="ask-1", title="Run the tests on the Mac simulator?",
-                    detail='xcodebuild test -scheme Wren -destination "platform=iOS Simulator,name=PanelsLaneB"',
+                    detail='xcodebuild test -scheme Wren -destination "platform=iOS Simulator,name=RegularStaffLaneB"',
                     options=[
                         dict(option_id="allow", label="Allow once", option_kind="allow_once"),
                         dict(option_id="always", label="Always allow", option_kind="allow_always"),
@@ -453,8 +453,8 @@ def main() -> int:
         if not server_only:
             return True
         try:
-            return os.environ.get("PANELS_OWNED_UDID") == DEVICE and time.time() < float(
-                os.environ["PANELS_WORK_END"]
+            return os.environ.get("REGULAR_STAFF_OWNED_UDID") == DEVICE and time.time() < float(
+                os.environ["REGULAR_STAFF_WORK_END"]
             )
         except (KeyError, ValueError):
             return False
@@ -755,7 +755,7 @@ def main() -> int:
         }
         if DESIGN_REVIEW:
             for key, project, title in [
-                ("design-panels", "Panels", "Get Panels ready for the phone"),
+                ("design-staff", "Regular Staff", "Get Regular Staff ready for the phone"),
                 ("design-wren", "Wren", "Ship Wren to the App Store"),
                 ("design-write", "Write", "Write 1,000 words a day"),
             ]:
@@ -999,7 +999,7 @@ def main() -> int:
             members = [("ticket", key) for key in tickets][:window["limit"]]
         if DESIGN_REVIEW and window["section"] == "rail_parents":
             members = [
-                ("manager", key) for key in ["design-panels", "design-wren", "design-write"]
+                ("manager", key) for key in ["design-staff", "design-wren", "design-write"]
             ]
         previous_anchor = next_anchor = None
         total = len(members) if DESIGN_REVIEW else 0
@@ -1591,7 +1591,7 @@ def main() -> int:
             )
             if DESIGN_REVIEW and not state.get("workspace_fixture") and path == "/api/headlines":
                 design = []
-                for key, status in [("design-panels", "good"), ("design-wren", "bad")]:
+                for key, status in [("design-staff", "good"), ("design-wren", "bad")]:
                     design.append(dict(
                         holder_kind="manager", holder_id=key, block=copy.deepcopy(checklist),
                         deadline=None, status=status, completed=False, page_revision=1,
@@ -1927,7 +1927,7 @@ def main() -> int:
                 value = {
                     "skills": [
                         {"name": "panels-manager", "description": "Supervise one Manager.", "markdown_body": ""},
-                        {"name": "panels-worker", "description": "Working a Panels ticket.", "markdown_body": ""},
+                        {"name": "panels-worker", "description": "Working a ticket.", "markdown_body": ""},
                     ]
                 }
             elif path == "/api/managers/review-manager/workspace-content":
@@ -2352,7 +2352,7 @@ def main() -> int:
                 "NO",
                 "-collect-test-diagnostics",
                 "never",
-                "PANELS_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
+                "REGULAR_STAFF_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
                 "CODE_SIGNING_ALLOWED=NO",
                 (
                     "-only-testing:RegularStaffReviewUITests/"

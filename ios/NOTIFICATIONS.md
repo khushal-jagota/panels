@@ -184,7 +184,7 @@ Payload (custom fields are siblings of `aps`):
     "sound": "default",
     "thread-id": "panels-ticket-t_42"
   },
-  "server_url": "https://panels.example.com",
+  "server_url": "https://home.example.com",
   "route": "/#/workspace/t_42"
 }
 ```
@@ -305,14 +305,14 @@ and build number to the iPhone's installed version. A repository setting does no
 prove the settings of an installed binary. For an archive, use:
 
 ```sh
-PANELS_ARCHIVE=/absolute/path/to/RegularStaff.xcarchive
-PANELS_APP="$PANELS_ARCHIVE/Products/Applications/RegularStaff.app"
-/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PANELS_APP/Info.plist"
-/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PANELS_APP/Info.plist"
-/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PANELS_APP/Info.plist"
-/usr/libexec/PlistBuddy -c 'Print :PanelsAPNsRegistrationEnabled' "$PANELS_APP/Info.plist"
-/usr/libexec/PlistBuddy -c 'Print :PanelsAPNsEnvironment' "$PANELS_APP/Info.plist"
-codesign -d --entitlements :- "$PANELS_APP"
+REGULAR_STAFF_ARCHIVE=/absolute/path/to/RegularStaff.xcarchive
+REGULAR_STAFF_APP="$REGULAR_STAFF_ARCHIVE/Products/Applications/RegularStaff.app"
+/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$REGULAR_STAFF_APP/Info.plist"
+/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$REGULAR_STAFF_APP/Info.plist"
+/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$REGULAR_STAFF_APP/Info.plist"
+/usr/libexec/PlistBuddy -c 'Print :RegularStaffAPNsRegistrationEnabled' "$REGULAR_STAFF_APP/Info.plist"
+/usr/libexec/PlistBuddy -c 'Print :RegularStaffAPNsEnvironment' "$REGULAR_STAFF_APP/Info.plist"
+codesign -d --entitlements :- "$REGULAR_STAFF_APP"
 ```
 
 For TestFlight, check `YES`, `production`, the exact bundle ID, team, and signed
@@ -325,10 +325,10 @@ Run the build on the Mac, from the ticket checkout. Choose an unused archive pat
 
 ```sh
 sh ios/scripts/generate-project.sh
-PANELS_ARCHIVE="$HOME/projects/panels/task-tmp/t_421nxrms/RegularStaff.xcarchive"
+REGULAR_STAFF_ARCHIVE="$HOME/projects/panels/task-tmp/t_421nxrms/RegularStaff.xcarchive"
 xcodebuild -project ios/RegularStaff.xcodeproj -scheme RegularStaff \
   -configuration Release -destination 'generic/platform=iOS' \
-  -archivePath "$PANELS_ARCHIVE" -allowProvisioningUpdates archive
+  -archivePath "$REGULAR_STAFF_ARCHIVE" -allowProvisioningUpdates archive
 ```
 
 The Release device settings select signing, production APNs, and server registration.
@@ -392,11 +392,11 @@ the selected server. Release notification parsing requires HTTPS. The Regular St
 scheme also selects an unreachable loopback address to prevent live host reads.
 
 ```sh
-REGULAR_STAFF_PUSH_TEST_OUTPUT=/tmp/panels-notification-proof \
+REGULAR_STAFF_PUSH_TEST_OUTPUT=/tmp/regular-staff-notification-proof \
   python3 ios/scripts/test-notifications-simulator.py --review
 ```
 
-The helper requires the owned PanelsLaneB already booted. Another task sets
+The helper requires the owned RegularStaffLaneB already booted. Another task sets
 `REGULAR_STAFF_PUSH_LANE` to its own booted lane and `REGULAR_STAFF_PUSH_BUNDLE` to its own
 task bundle. It holds the lane lock
 and does not boot, erase, or shut down a Simulator. It surveys its loopback port

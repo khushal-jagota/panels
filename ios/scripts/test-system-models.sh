@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ios/scripts/check-test-files.sh
-build=$(mktemp -d "${TMPDIR:-/tmp}/panels-system-tests.XXXXXX")
+build=$(mktemp -d "${TMPDIR:-/tmp}/regular-staff-system-tests.XXXXXX")
 trap 'rm -rf "$build"' EXIT
 touch "$build/.metadata_never_index"
 mkdir -p "$build/Sources/RegularStaff" "$build/Tests/RegularStaffTests"
@@ -25,4 +25,4 @@ let package = Package(
     targets: [.target(name: "RegularStaff"), .testTarget(name: "RegularStaffTests", dependencies: ["RegularStaff"])]
 )
 SWIFT
-PANELS_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"
+REGULAR_STAFF_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"

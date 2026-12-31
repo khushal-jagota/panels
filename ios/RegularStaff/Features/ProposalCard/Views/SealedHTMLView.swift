@@ -338,17 +338,17 @@ extension SealedPage {
 extension PageAnswers {
     /// The web runs the same script.
     static let script = SealedPage.resource("htmlAnswers", "js")
-    static let door = "panelsAnswers"
+    static let door = "regularStaffAnswers"
     /// The page tells itself, because nothing stands around it. This runs in the app's own script world.
     static let relay = """
     addEventListener("message", ({ source, data }) => {
       if (source !== window || data?.panels !== "answers") return;
       const { first, title, fields, initial, form, hidden } = data;
-      try { webkit.messageHandlers.panelsAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
+      try { webkit.messageHandlers.regularStaffAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
     });
     // The home puts a closed page in a frame, and that page takes its answers only from around it.
     const inside = () => document.documentElement.hasAttribute("data-left-out") ? document.querySelector("iframe")?.contentWindow : null;
-    globalThis.panelsFill = (fields) => (inside() ?? window).postMessage({ panels: "fill", fields }, "*");
+    globalThis.regularStaffFill = (fields) => (inside() ?? window).postMessage({ panels: "fill", fields }, "*");
     """
 }
 

@@ -37,7 +37,7 @@ import SwiftData
     private var container: ModelContainer?
     private var cacheWriter: ResponseCacheWriter?
     private let durableWrites = NSLock()
-    private let outgoingWriter = DispatchQueue(label: "app.panels.outgoing", qos: .userInitiated)
+    private let outgoingWriter = DispatchQueue(label: "com.regularstaff.ios.outgoing", qos: .userInitiated)
     private var startupError: Error?
     @ObservationIgnored private var videoStartupSweep: Task<Void, Never>?
     private let beforeSave: (() throws -> Void)?
@@ -120,13 +120,13 @@ import SwiftData
         }
     }
     nonisolated static var directory: URL {
-        if let path = ProcessInfo.processInfo.environment["PANELS_STORE_DIRECTORY"] { return URL(fileURLWithPath: path) }
+        if let path = ProcessInfo.processInfo.environment["REGULAR_STAFF_STORE_DIRECTORY"] { return URL(fileURLWithPath: path) }
         return URL.applicationSupportDirectory.appendingPathComponent("PanelsPhoneStore", isDirectory: true)
     }
     nonisolated static var file: URL { directory.appendingPathComponent("phone.store") }
     nonisolated static let retiredDirectory = URL.applicationSupportDirectory.appendingPathComponent("PanelsPhone", isDirectory: true)
     private static func removeRetiredStore() {
-        guard ProcessInfo.processInfo.environment["PANELS_STORE_DIRECTORY"] == nil,
+        guard ProcessInfo.processInfo.environment["REGULAR_STAFF_STORE_DIRECTORY"] == nil,
               FileManager.default.fileExists(atPath: retiredDirectory.path) else { return }
         try? FileManager.default.removeItem(at: retiredDirectory)
     }
