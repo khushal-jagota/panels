@@ -244,7 +244,7 @@ on_server mount --bind "$old" "$old"
 window_refuses "$not_in_place" /home/person/small names copy restore
 on_server umount --lazy "$old"
 units_are active
-on_server curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --output /dev/null "$projects"
+on_server curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --output /dev/null "$projects?detail=summary"
 test "$(on_server stat -c '%d:%i' "$old")" = "$folder_before"
 test -z "$(folders_beside)"
 
