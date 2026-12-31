@@ -57,20 +57,20 @@ async function private_fixture() {
     HOME: join(root, 'home'),
     CODEX_HOME: join(root, 'home/codex'),
     CLAUDE_CONFIG_DIR: join(root, 'home/claude'),
-    PLAN_TEST_MODE: '1',
-    PLAN_SERVER_URL: 'http://127.0.0.1:0',
-    PLAN_CONFIG_PATH: join(root, 'config.yaml'),
-    PLAN_DB_PATH: join(root, 'db.sqlite'),
-    PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
-    PLAN_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'lease.lock'),
-    PLAN_LOGS_DIR: join(root, 'logs'),
-    PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_CREDENTIAL_KEY_PATH: join(root, 'credential.key'),
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_PORT: '0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:0',
+    REGULAR_STAFF_CONFIG_PATH: join(root, 'config.yaml'),
+    REGULAR_STAFF_DB_PATH: join(root, 'db.sqlite'),
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
+    REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'lease.lock'),
+    REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: join(root, 'credential.key'),
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_PORT: '0',
   };
   await mkdir(environment.HOME!, { mode: 0o700 });
-  await writeFile(environment.PLAN_CONFIG_PATH!, '{}\n');
+  await writeFile(environment.REGULAR_STAFF_CONFIG_PATH!, '{}\n');
   const execution = {
     child_processes: owner,
     signal: new AbortController().signal,
@@ -145,8 +145,8 @@ const result=await operator_commands.serve.handler({}, {run_supervisor:()=>run_s
           launch_root: f.root,
           environment: f.environment,
         },
-        control_socket_path: f.environment.PLAN_SERVER_CONTROL_SOCKET,
-        lease_path: f.environment.PLAN_SERVER_LIFECYCLE_LEASE_PATH,
+        control_socket_path: f.environment.REGULAR_STAFF_SERVER_CONTROL_SOCKET,
+        lease_path: f.environment.REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH,
         port: 0,
       },
     )})});process.exitCode=result.exit_code;`,
@@ -238,8 +238,8 @@ test('run replaces its process with the prepared repository and retains its rese
       join(source, 'server/cli/main.ts'),
       `import{createServer}from'node:net';import{writeFileSync}from'node:fs';
 const marker=${JSON.stringify(join(f.root, 'run-marker.json'))};writeFileSync(marker,'entered');
-const server=createServer();server.listen({fd:Number(process.env.PLAN_SERVER_LISTENER_FD)},()=>{
-const result=JSON.stringify({pid:process.pid,cwd:process.cwd(),db:process.env.PLAN_DB_PATH,test_mode:process.env.PLAN_TEST_MODE,port:server.address().port,argv:process.argv.slice(2)});writeFileSync(marker,result);console.log(result);server.close();});`,
+const server=createServer();server.listen({fd:Number(process.env.REGULAR_STAFF_SERVER_LISTENER_FD)},()=>{
+const result=JSON.stringify({pid:process.pid,cwd:process.cwd(),db:process.env.REGULAR_STAFF_DB_PATH,test_mode:process.env.REGULAR_STAFF_TEST_MODE,port:server.address().port,argv:process.argv.slice(2)});writeFileSync(marker,result);console.log(result);server.close();});`,
     );
     const args = {
       kind: 'staging' as const,
@@ -313,6 +313,8 @@ test('installed launcher runs nightly backup and applied maintenance on private 
       `#!/usr/bin/env node\nimport { main } from ${JSON.stringify(module_url('../cli/main.ts'))}; await main();`,
       0o755,
     );
+    for (const name of ['setting_names.ts', 'take_settings.ts'])
+      await copyFile(fileURLToPath(module_url('../core/' + name)), join(app, 'server/core', name));
     await copyFile(
       fileURLToPath(module_url('./release/launcher_main.ts')),
       join(app, 'server/environments/release/launcher_main.ts'),
@@ -336,7 +338,7 @@ test('installed launcher runs nightly backup and applied maintenance on private 
     const seed = JSON.parse(
       await readFile(new URL('../core/database/application_schema.json', import.meta.url), 'utf8'),
     ) as ApplicationSchemaSeed;
-    const db = createDatabaseFromSeed(f.environment.PLAN_DB_PATH!, seed, () => {});
+    const db = createDatabaseFromSeed(f.environment.REGULAR_STAFF_DB_PATH!, seed, () => {});
     db.close();
     await mkdir(join(f.root, 'skills'));
     await writeFile(join(f.root, 'skills/proof.txt'), 'managed skill');
@@ -346,9 +348,9 @@ test('installed launcher runs nightly backup and applied maintenance on private 
       'environment',
       'backup-current',
       '--source-db',
-      f.environment.PLAN_DB_PATH!,
+      f.environment.REGULAR_STAFF_DB_PATH!,
       '--backup-dir',
-      f.environment.PLAN_BACKUP_DIR!,
+      f.environment.REGULAR_STAFF_BACKUP_DIR!,
       '--current-app',
       app,
     ]);
@@ -369,7 +371,7 @@ test('installed launcher runs nightly backup and applied maintenance on private 
     }
     const data = join(f.root, 'data');
     await mkdir(data);
-    await copyFile(f.environment.PLAN_DB_PATH!, join(data, 'planner.db'));
+    await copyFile(f.environment.REGULAR_STAFF_DB_PATH!, join(data, 'planner.db'));
     const manual = await f.command(
       [launcher, 'environment', 'backup-current', '--current-app', '.'],
       app,
@@ -388,15 +390,15 @@ test('installed launcher runs nightly backup and applied maintenance on private 
       'environment',
       'backup-current',
       '--source-db',
-      f.environment.PLAN_DB_PATH!,
+      f.environment.REGULAR_STAFF_DB_PATH!,
       '--backup-dir',
-      f.environment.PLAN_BACKUP_DIR!,
+      f.environment.REGULAR_STAFF_BACKUP_DIR!,
       '--current-app',
       app,
     ]);
     expect(changed.code).toBe(0);
     expect(changed.stderr).toContain('Warning: app artifact digest does not match its manifest');
-    const expired = join(f.environment.PLAN_BACKUP_DIR!, '.backup-expired');
+    const expired = join(f.environment.REGULAR_STAFF_BACKUP_DIR!, '.backup-expired');
     await mkdir(expired);
     await writeFile(join(expired, 'partial'), 'expired backup');
     await utimes(expired, 0, 0);

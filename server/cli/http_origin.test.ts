@@ -6,6 +6,7 @@ import { run } from './main.ts';
 import { CliFailure } from './errors.ts';
 import { create_commands } from './commands.ts';
 import { parse } from './parser.ts';
+import { UNKNOWN_HOME_ADDRESS } from '../script_runner/contracts.ts';
 
 vi.mock('node:http', async (original) => ({
   ...(await original<typeof import('node:http')>()),
@@ -22,8 +23,8 @@ vi.mock('node:https', async (original) => ({
 
 test('api refuses relative paths and shared transport refuses an origin escape before credentials leave', async () => {
   const environment = {
-    PLAN_SERVER_URL: 'http://configured.invalid:8767',
-    PLAN_LAUNCH_TOKEN: 'synthetic-private-token',
+    REGULAR_STAFF_SERVER_URL: 'http://configured.invalid:8767',
+    REGULAR_STAFF_LAUNCH_TOKEN: 'synthetic-private-token',
   };
   const reply = await run(['api', 'GET', '@attacker.invalid/x', '--json'], environment);
   expect(reply.exit_code).toBe(1);
@@ -34,6 +35,9 @@ test('api refuses relative paths and shared transport refuses an origin escape b
     stdin: async () => Buffer.alloc(0),
   };
   await expect(send(invocation, 'GET', '@attacker.invalid/x')).rejects.toBeInstanceOf(CliFailure);
+  // A script that does not know its home must not take the standard address.
+  const lost = await run(['manager', 'list'], { REGULAR_STAFF_SERVER_URL: UNKNOWN_HOME_ADDRESS });
+  expect(lost.stderr).toContain('does not have the address of its home');
   expect(request).not.toHaveBeenCalled();
   expect(secure_request).not.toHaveBeenCalled();
 });

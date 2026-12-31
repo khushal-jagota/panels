@@ -28,7 +28,7 @@ export function default_executor_root(home: string, xdg_data_home?: string): str
     throw new ExecutorValidationError(
       'Machine folders exist in ' +
         installed.join(' and ') +
-        '. Set PLAN_EXECUTOR_ROOT to the folder you want.',
+        '. Set REGULAR_STAFF_EXECUTOR_ROOT to the folder you want.',
     );
   return installed[0] ?? usual;
 }

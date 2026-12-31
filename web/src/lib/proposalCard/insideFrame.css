@@ -90,7 +90,7 @@ canvas,
 video {
   max-width: 100%;
 }
-img[data-panels-picture][role="button"] {
+img[data-regular-staff-picture][role="button"] {
   cursor: zoom-in;
 }
 /* The fallbacks serve the iPhone app, which gives no link colours. */
@@ -274,7 +274,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   transform: none;
 }
 /* A part with HTML of its own, inside an author's design. */
-iframe[data-panels-frame] {
+iframe[data-regular-staff-frame] {
   display: block;
   width: 100%;
   max-width: 580px;

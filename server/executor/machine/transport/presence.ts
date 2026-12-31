@@ -181,7 +181,6 @@ export interface MachineLeaseOptions {
   readonly replaced: () => void;
   readonly staff_command?: boolean;
   readonly holds_old_server?: boolean;
-  readonly mac_sources?: boolean;
   readonly messages?: boolean;
   /** The server that this machine knew before the request. */
   readonly known_server?: () => string | null;
@@ -292,7 +291,6 @@ export class MachineLeaseLoop {
       removes_itself: true,
       ...(this.options.holds_old_server ? { holds_old_server: true } : {}),
       ...(this.options.messages ? { messages: true } : {}),
-      ...(this.options.mac_sources ? { mac_sources: true } : {}),
       ...(this.options.simulators
         ? { simulator_public_key: this.options.simulators.public_key }
         : {}),

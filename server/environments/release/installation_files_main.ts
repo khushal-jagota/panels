@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { publish_installation_files } from './installation_files.ts';
 import { publication_text } from './publication_identity.ts';
 

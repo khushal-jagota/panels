@@ -1,6 +1,6 @@
 <script lang="ts">
   /** What The Boss says after the setup, before an agent can speak. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { FirstTask } from "../../../../server/home_setup/contracts";
   import { backendLabel } from "../../lib/drivers/presentation";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";

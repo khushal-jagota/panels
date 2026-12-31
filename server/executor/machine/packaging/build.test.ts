@@ -51,10 +51,10 @@ test('Mac package carries every file that it is given and the shared launcher, n
       await put(join(modules, name, 'package.json'), JSON.stringify({ name, version }));
     await put(join(modules, 'better-sqlite3/prebuilds/darwin-arm64.node'), native);
     await put(join(modules, '@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node'), native);
-    const launcher_app = join(root, 'launcher/Panels TypeScript.app');
+    const launcher_app = join(root, 'launcher/Regular Staff Computer.app');
     await put(join(launcher_app, 'Contents/Info.plist'), mac_launcher_bundle().info_plist);
-    await put(join(launcher_app, 'Contents/MacOS/Panels'), native);
-    await chmod(join(launcher_app, 'Contents/MacOS/Panels'), 0o755);
+    await put(join(launcher_app, 'Contents/MacOS/Regular Staff Computer'), native);
+    await chmod(join(launcher_app, 'Contents/MacOS/Regular Staff Computer'), 0o755);
     const options = { node_distribution: node, revision: '1'.repeat(40), launcher_app };
     const build = async (name: string) => {
       const output = join(root, name),
@@ -96,8 +96,8 @@ test('Mac package carries every file that it is given and the shared launcher, n
       expect.arrayContaining([
         'bin/panels',
         'bin/staff',
-        'launcher/Panels TypeScript.app/Contents/Info.plist',
-        'launcher/Panels TypeScript.app/Contents/MacOS/Panels',
+        'launcher/Regular Staff Computer.app/Contents/Info.plist',
+        'launcher/Regular Staff Computer.app/Contents/MacOS/Regular Staff Computer',
         'node/bin/node',
         'server/node_modules/better-sqlite3/prebuilds/darwin-arm64.node',
         'server/executor/mac/entrypoint.ts',
@@ -138,7 +138,7 @@ test('Mac package carries every file that it is given and the shared launcher, n
     expect(mac_launcher_bundle().launcher_source).toContain('--panels-worker-spawn-v2');
     const changed_launcher = Buffer.from(native);
     changed_launcher[16] = 1;
-    await put(join(launcher_app, 'Contents/MacOS/Panels'), changed_launcher);
+    await put(join(launcher_app, 'Contents/MacOS/Regular Staff Computer'), changed_launcher);
     const changed = await build('changed-launcher');
     expect(changed.launcher_sha256).not.toBe(built.launcher_sha256);
     expect(changed.build_id).not.toBe(built.build_id);

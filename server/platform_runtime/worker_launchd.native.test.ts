@@ -42,14 +42,14 @@ const command = 'setTimeout(() => process.exit(0), 600000)';
 const ordinary = children.spawn(process.execPath, ['-e', command], {stdio:'ignore', detached:false});
 const detached = children.spawn(process.execPath, ['-e', command], {stdio:['ignore','inherit','inherit'], detached:true});
 const cleared_environment = {...process.env};
-delete cleared_environment.PANELS_WORKER_JOB;
-const unmarked = process.env.PLAN_NATIVE_UNMARKED === '1'
+delete cleared_environment.REGULAR_STAFF_WORKER_JOB;
+const unmarked = process.env.REGULAR_STAFF_NATIVE_UNMARKED === '1'
   ? children.spawn(process.execPath, ['-e', command], {env:cleared_environment,stdio:['ignore','inherit','inherit'],detached:true})
   : null;
 await Promise.all([ordinary,detached,...(unmarked ? [unmarked] : [])].map(child => new Promise((resolve,reject) => {
   child.once('spawn',resolve); child.once('error',reject);
 })));
-process.stdout.write(JSON.stringify({ordinary:ordinary.pid, detached:detached.pid, ...(unmarked ? {unmarked:unmarked.pid} : {}), marker:process.env.PANELS_WORKER_JOB})+'\\n');
+process.stdout.write(JSON.stringify({ordinary:ordinary.pid, detached:detached.pid, ...(unmarked ? {unmarked:unmarked.pid} : {}), marker:process.env.REGULAR_STAFF_WORKER_JOB})+'\\n');
 process.stderr.write('separate-stderr\\n');
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', value => {
@@ -103,16 +103,24 @@ test.skipIf(!admitted)(
     const environment = {
       PATH: process.env.PATH ?? '/usr/bin:/bin',
       HOME: root,
-      PLAN_SERVER_URL: 'http://127.0.0.1:1',
-      PLAN_TICKET_ID: 'native-launchd-worker',
-      PLAN_CONVERSATION_ID: 'native-launchd-conversation',
+      REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:1',
+      REGULAR_STAFF_TICKET_ID: 'native-launchd-worker',
+      REGULAR_STAFF_CONVERSATION_ID: 'native-launchd-conversation',
       [RECORD_ROOT_ENV]: records_root,
     };
-    const start = async (ticket_id = environment.PLAN_TICKET_ID, unmarked = false) => {
+    const start = async (ticket_id = environment.REGULAR_STAFF_TICKET_ID, unmarked = false) => {
       const supervisor = await WorkerSupervisor.create(
-        { ...environment, PLAN_TICKET_ID: ticket_id, PLAN_NATIVE_UNMARKED: unmarked ? '1' : '0' },
+        {
+          ...environment,
+          REGULAR_STAFF_TICKET_ID: ticket_id,
+          REGULAR_STAFF_NATIVE_UNMARKED: unmarked ? '1' : '0',
+        },
         root,
-        { runtime, conversation_id: environment.PLAN_CONVERSATION_ID, worker_ticket_id: ticket_id },
+        {
+          runtime,
+          conversation_id: environment.REGULAR_STAFF_CONVERSATION_ID,
+          worker_ticket_id: ticket_id,
+        },
       );
       supervisors.push(supervisor);
       const argv = supervisor.argv([process.execPath, provider]);
@@ -154,7 +162,7 @@ test.skipIf(!admitted)(
       return { supervisor, proxy, output, descendants, identity };
     };
     try {
-      const first = await start(environment.PLAN_TICKET_ID, true);
+      const first = await start(environment.REGULAR_STAFF_TICKET_ID, true);
       first.proxy.stdin.write('ping\n');
       await expect.poll(() => first.output.stdout, { timeout: 5_000 }).toContain('echo:ping\n');
       await expect
@@ -232,7 +240,7 @@ import {WorkerSupervisor} from ${JSON.stringify(supervision_module)};
 const children=new ChildProcesses(), probes=new OneShotChildren(children);
 const runtime=create_worker_supervision_runtime({one_shot_children:probes});
 const environment=JSON.parse(process.argv[2]);
-const supervisor=await WorkerSupervisor.create(environment,process.argv[3],{runtime,conversation_id:environment.PLAN_CONVERSATION_ID,worker_ticket_id:environment.PLAN_TICKET_ID});
+const supervisor=await WorkerSupervisor.create(environment,process.argv[3],{runtime,conversation_id:environment.REGULAR_STAFF_CONVERSATION_ID,worker_ticket_id:environment.REGULAR_STAFF_TICKET_ID});
 const argv=supervisor.argv([process.execPath,process.argv[4]]);
 const child=children.spawn(argv[0],argv.slice(1),{env:supervisor.environment,cwd:process.argv[3],stdio:['pipe','pipe','pipe'],detached:true});
 let output='';
@@ -254,7 +262,7 @@ setInterval(()=>{},1000);
         process.execPath,
         [
           executor_file,
-          JSON.stringify({ ...environment, PLAN_TICKET_ID: 'native-recovery-worker' }),
+          JSON.stringify({ ...environment, REGULAR_STAFF_TICKET_ID: 'native-recovery-worker' }),
           root,
           provider,
         ],

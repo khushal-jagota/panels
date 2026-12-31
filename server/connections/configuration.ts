@@ -1,3 +1,5 @@
+import type { AppScheme } from '../shared/appAddress.ts';
+
 /** The connector keeps its database and passing files here. */
 export const CONNECTIONS_DIRECTORY = 'connections';
 /** The database that the connector makes in it. It holds each login, encrypted. */
@@ -6,7 +8,8 @@ export const CONNECTIONS_DATABASE_FILE = CONNECTIONS_DIRECTORY + '/connect.sqlit
 export const CONNECTOR_MOUNT_PATH = '/connections';
 export const SIGN_IN_RETURN_PATH = '/connections/oauth/callback';
 /** Says only that the sign-in page is done. The app then asks the home for the result. */
-export const IPHONE_RETURN_ADDRESS = 'panels://connections/sign-in-returned';
+export const iphone_return_address = (scheme: AppScheme): string =>
+  `${scheme}://connections/sign-in-returned`;
 export const CONNECT_ATTEMPT_SECONDS = 10 * 60;
 export const CONNECTOR_CALL_MILLISECONDS = 120_000;
 /** The card shows the whole request, so a larger one cannot be asked about. */

@@ -1,3 +1,4 @@
+import { databasesBack } from "../savedEntries";
 import type { PendingAttachment } from "../conversation/attachmentUploads/contracts";
 
 /** Only the writers of non-secret fields register them for a Mac restart. */
@@ -64,6 +65,7 @@ export async function restoreAfterRestart(session: Storage, store: RestartCopySt
 }
 
 async function database(): Promise<IDBDatabase> {
+  await databasesBack();
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("panels-update-restart", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("copies", { keyPath: "scope" });

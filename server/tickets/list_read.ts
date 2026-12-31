@@ -133,7 +133,7 @@ export function read_ticket_list(sql: ReadSql, request: TicketListRequest): Json
   const requested_terminal = stage?.includes('done') ? ['done'] : [];
   if (!by_need) {
     // Two callers cannot change with this server: the installed iPhone app and older
-    // `panels` CLIs, such as the one a Mac machine runs from its own release. They send the
+    // `staff` CLIs, such as the one a Mac machine runs from its own release. They send the
     // flag parameters, never scope or needs, so this read keeps its old behaviour exactly.
     if (requested_terminal.length && !include_terminal)
       throw new PlannerError('validation', 'terminal stages require include_terminal', {

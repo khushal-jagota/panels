@@ -74,7 +74,7 @@
   .message-actions {
     position: absolute;
     inset-block-start: calc(100% + var(--cv-hover-row-offset));
-    inset-inline-start: 0;
+    inset-inline-start: var(--sent-room, 0);
     /* Above the message's reach (its ::after), so the pointer lands on the row's buttons. */
     z-index: 1;
     box-sizing: border-box;

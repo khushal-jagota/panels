@@ -8,7 +8,8 @@
 <script lang="ts">
   /* The menu stays mounted after it closes, so a machine move it started keeps its dialog and the
    * action's outcome stays shown. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { isAppProtocol } from "../../../server/shared/appAddress";
+  import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
   import { copyToClipboard } from "../lib/clipboard";
   import { regularStaffOrigin } from "../lib/appPreview";
@@ -39,7 +40,7 @@
     }
   }
   const lead = $derived<PageMenuEntry[]>([
-    ...(location.protocol === "panels:" ? [] : [{ id: "open-new-tab", label: "Open in new tab", run: () => void window.open(target.href, "_blank", "noopener") }]),
+    ...(isAppProtocol(location.protocol) ? [] : [{ id: "open-new-tab", label: "Open in new tab", run: () => void window.open(target.href, "_blank", "noopener") }]),
     { id: "copy-link", label: "Copy link", run: () => void copyLink(target.href) }
   ]);
 </script>

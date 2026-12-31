@@ -4,7 +4,7 @@ import { tick } from "svelte";
 import type { Moved } from "../phone/drag";
 import { move, release, valueNow } from "../motion/engine";
 import { untilMoved } from "../motion/presence";
-import { MAKE_ROOM_MS, TIMINGS } from "../motion/timings";
+import { HIDDEN_EXIT_MS, MAKE_ROOM_MS, TIMINGS } from "../motion/timings";
 import { depth } from "../pageSwipe/logic/depth";
 
 export const DECK_CONTEXT = Symbol("review-deck");
@@ -167,8 +167,14 @@ export function partSlots(): <T extends { id: string }>(parts: T[]) => (T & { sl
   };
 }
 
-export function deckPartOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
+export function deckPartOut(node: HTMLElement, { deck, joins }: DeckParams & { joins?: () => boolean }): TransitionConfig {
   if (deck.covering) return { duration: 0 };
+  // The messages of this box stand in another box now, so nothing leaves.
+  if (joins?.()) {
+    pin(node);
+    node.style.display = "none";
+    return { duration: HIDDEN_EXIT_MS };
+  }
   const tokens = readDeckTokens(node);
   if (reducedMotion()) {
     pin(node);

@@ -173,9 +173,9 @@ test.each(Object.entries(refused))('anonymous owner cannot use %s', async (_labe
 });
 
 test('the demo has no Apple keys or machine credentials and serves offline machine status', async () => {
-  vi.stubEnv('PLAN_APNS_KEY_PATH', join(dir, 'synthetic-key.p8'));
-  vi.stubEnv('PLAN_APNS_KEY_ID', 'EXAMPLEKEY');
-  vi.stubEnv('PLAN_APNS_TEAM_ID', 'EXAMPLETEAM');
+  vi.stubEnv('REGULAR_STAFF_APNS_KEY_PATH', join(dir, 'synthetic-key.p8'));
+  vi.stubEnv('REGULAR_STAFF_APNS_KEY_ID', 'EXAMPLEKEY');
+  vi.stubEnv('REGULAR_STAFF_APNS_TEAM_ID', 'EXAMPLETEAM');
   try {
     expect(demoConfig(dir, 0, 'a'.repeat(40)).apns).toBeNull();
     expect(existsSync(connection_paths(config.db_path).key)).toBe(false);

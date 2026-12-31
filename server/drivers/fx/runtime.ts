@@ -50,7 +50,7 @@ async function check_agent(host: Host, signal?: AbortSignal) {
     await child_lifetime(child).closed;
     if (child.exitCode !== 0 || !check.pattern.test(help))
       throw new Error(
-        'Set PLAN_FX_EXECUTABLE to the fx.sh coding agent with ACP support. The fx JSON tool cannot run conversations.',
+        'Set REGULAR_STAFF_FX_EXECUTABLE to the fx.sh coding agent with ACP support. The fx JSON tool cannot run conversations.',
       );
   } finally {
     await rm(cwd, { recursive: true, force: true });
@@ -88,7 +88,7 @@ function child_factory(host: Host, root?: string) {
         const overrides = [
           ...(await command.environment(host.environment, start.workspace_folder)),
         ];
-        overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
+        overrides.push(['REGULAR_STAFF_SERVER_URL', host.panels_server_url]);
         if (root) overrides.push(worker_process_root_environment(root));
         return {
           argv: acp_command(command, host),

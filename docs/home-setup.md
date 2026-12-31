@@ -1,6 +1,6 @@
 # The setup of a new home
 
-A new home opens in its setup, on the web and in the Mac app. The iPhone app, the `panels` command and the API work as usual meanwhile. The steps stand in [the setup office](setup-office.md).
+A new home opens in its setup, on the web and in the Mac app. The iPhone app, the `staff` command and the API work as usual meanwhile. The steps stand in [the setup office](setup-office.md).
 
 ## New and finished
 

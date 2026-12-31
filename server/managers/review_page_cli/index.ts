@@ -31,8 +31,7 @@ export async function run_review_page_command(invocation: Invocation): Promise<C
       await mkdir(folder, { recursive: true });
       const start = join(folder, 'review-page.html');
       await copyFile(file('standard_page.html'), start);
-      const text = await readFile(file('guide.md'), 'utf8');
-      const guide = CLI_COMMAND === 'panels' ? text : text.replace(/`panels /g, '`staff ');
+      const guide = await readFile(file('guide.md'), 'utf8');
       return emit({ guide, start }, as_json, `${guide}\nThe standard page to start from: ${start}`);
     }
     case 'show':

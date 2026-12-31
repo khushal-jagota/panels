@@ -3,7 +3,7 @@ description: Download the app, press Set up, and say what you want done.
 ---
 Download the app, press **Set up**, and say what you want done. Your agents start working.
 
-[Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg)
+[Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Regular-Staff.dmg)
 
 **On Linux?** Choose the one for your computer:
 
@@ -15,7 +15,7 @@ On Linux, open the file, press **Install**, and open Regular Staff from the menu
 
 The app downloads about 170 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give [[The Boss]] the first job. [[Your first piece of work]] has ideas. Regular Staff is free.
 
-It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer, where the file is called Panels. On Linux, it runs on computers with an Intel or AMD processor (64 bit).
+It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. On Linux, it runs on computers with an Intel or AMD processor (64 bit).
 
 ## On your computer, in the cloud, or both
 
@@ -37,7 +37,7 @@ Choose a new server with a current Linux, for example Ubuntu 24.04 or Debian 13,
 From Windows, another kind of Linux, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_server_setup.sh | sudo sh
 ```
 
 It prints a sign-in address. Open it and sign in to Tailscale, or make a free account. At the end, the command prints the address of your Regular Staff. Open that address on a device that uses the same Tailscale account. See [[Your other devices]].

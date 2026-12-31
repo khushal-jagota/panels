@@ -158,7 +158,7 @@ jobs:
             CODEX_HOME="$native_root/home/codex" CLAUDE_CONFIG_DIR="$native_root/home/claude" \
             XDG_RUNTIME_DIR="/run/user/$(id -u)" \
             DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus" \
-            PLAN_SERVER_URL=http://127.0.0.1:1 PLAN_TEST_MODE=1 \
+            REGULAR_STAFF_SERVER_URL=http://127.0.0.1:1 REGULAR_STAFF_TEST_MODE=1 \
             REGULAR_STAFF_NATIVE_HOME_TEST=1 NATIVE_EVIDENCE="$native_root/evidence" \
             scripts/dev npm --prefix server run test -- installation/home.native.test.ts \
               --reporter=junit --outputFile "$native_root/evidence/first-home.xml"

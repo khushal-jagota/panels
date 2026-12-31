@@ -85,7 +85,7 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
     ),
   ).toBe(true);
   expect(await world.decision_line(ticket)).toBe(
-    `Manager Fixture Manager sent back the What Changes proposal #${first}, with a note. Read it: panels ticket show --decision`,
+    `Manager Fixture Manager sent back the What Changes proposal #${first}, with a note. Read it: staff ticket show --decision`,
   );
   const old = (await world.ticket(ticket)).conversation_id;
   expect((await world.owner.restart_worker(ticket)).status).toBe(200);

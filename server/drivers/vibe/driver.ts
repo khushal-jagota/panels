@@ -16,7 +16,7 @@ export const vibe_driver: AgentDriver<null> = {
     accent_color: '#ef6415',
   },
   manifest: {
-    executable: { name: 'vibe-acp', override_environment_name: 'PLAN_VIBE_EXECUTABLE' },
+    executable: { name: 'vibe-acp', override_environment_name: 'REGULAR_STAFF_VIBE_EXECUTABLE' },
     home: {
       environment_name: 'VIBE_HOME',
       default_path: '~/.vibe',
@@ -43,7 +43,7 @@ export const vibe_driver: AgentDriver<null> = {
     },
     // Vibe can keep its login in one keychain entry.
     accounts: 'one',
-    launcher_environment_names: ['PLAN_VIBE_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_VIBE_EXECUTABLE'],
     reserved_environment_prefixes: ['VIBE_'],
     // No account_install: its installer, uv, takes a package whose checksum is wrong.
     status_recipe: {

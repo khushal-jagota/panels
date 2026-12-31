@@ -260,7 +260,7 @@ final class ReviewSkipsTests: XCTestCase {
         shown.cardIdentity = "message:a-c:3"
         session.update(review: review([shown]), store: app, savedWork: ReviewSavedWork(), connected: true)
         session.startPass(.new)
-        session.messageDecisions.decision(for: shown, savedWork: ReviewSavedWork()).present(through: 3)
+        session.messageDecisions.decision(for: ReviewBox(items: [shown], arrived: true), savedWork: ReviewSavedWork()).present(through: 3)
         var arrived = message("a-c", latest: 4)
         arrived.cardIdentity = "message:a-c:4"
         session.update(review: review([shown, arrived]), store: app, savedWork: ReviewSavedWork(), connected: true)

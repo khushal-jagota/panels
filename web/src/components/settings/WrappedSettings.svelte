@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { WrappedMonth } from "../../../../server/wrapped/contracts";
   import { queries } from "../../lib/queryCatalogue";
   import { loadPictures } from "../../lib/wrapped/draw";
@@ -15,10 +15,11 @@
   const cloth = loadPictures(PICTURES.wall, PICTURES.you);
   let failure = $state.raw<unknown>(null);
 
-  function words({ month, type, tokens }: WrappedMonth): string {
+  function words({ month, type, tokens, counting }: WrappedMonth): string {
     if (type !== null) return type;
     const { running, failed } = shelf.data!;
     if (running?.month === month) return STEPS[running.step];
+    if (counting) return "Still counting…";
     const next = offerWords(shelf.data!, tokens);
     return `${failed?.month === month ? problemWords(failed) : "Not wrapped yet."} ${next}${next.endsWith("…") ? "" : "."}`;
   }
@@ -39,7 +40,7 @@
         {#each shelf.data.months as one (one.month)}
           {@const runs = shelf.data.running?.month === one.month}
           <li>
-            <button type="button" disabled={one.type === null && (shelf.data.running !== null || shelf.data.missing?.looking === true)} aria-busy={runs} data-made={one.type !== null} data-wrapped-month={one.month} onclick={() => void press(one)}>
+            <button type="button" disabled={one.type === null && (one.counting || shelf.data.running !== null || shelf.data.missing?.looking === true)} aria-busy={runs || one.counting} data-made={one.type !== null} data-wrapped-month={one.month} onclick={() => void press(one)}>
               <span class="parcel" {@attach draw(one.month)}></span>
               <b>{one.name}</b>
               <small role={runs ? "status" : undefined}>{words(one)}</small>

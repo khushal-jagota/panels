@@ -282,7 +282,7 @@ struct StubUploads {
         XCTAssertEqual(older.lens, .focus)
 
         // A home that served Team and was then rolled back refuses it: read Focus, forget Team.
-        let served = "panels.conversation.lenses.\(LocalStore.server(api.baseURL))"
+        let served = "regularstaff.conversation.lenses.\(LocalStore.server(api.baseURL))"
         UserDefaults.standard.set(["focus", "team", "full"], forKey: served)
         let rolledBack = ConversationModel()
         rolledBack.selectConversation("first")
@@ -446,6 +446,37 @@ struct StubUploads {
         policy.endGesture(distance: -20)
         XCTAssertTrue(policy.shouldFollowContent)
         XCTAssertFalse(policy.hasNewOutput)
+    }
+
+    // Risk: new output moves a page while the person fills it in at the newest line.
+    func testAPageInUseHoldsTheThreadUntilThePersonLeavesItAtTheEnd() {
+        var policy = ConversationScrollPolicy()
+        policy.measure(distance: 0)
+        policy.enterPage()
+        policy.receiveOutput()
+        XCTAssertFalse(policy.shouldFollowContent)
+        XCTAssertTrue(policy.holdsBottomEdgeOnResize, "The keyboard does not cover the field")
+        policy.leavePage(distance: 0)
+        XCTAssertTrue(policy.shouldFollowContent)
+
+        policy.enterPage()
+        policy.measure(distance: 300)
+        XCTAssertTrue(policy.showLatest)
+        policy.leavePage(distance: 300)
+        XCTAssertFalse(policy.shouldFollowContent, "It was not at the end")
+
+        policy.enterPage()
+        policy.beginGesture()
+        policy.endGesture(distance: 0, typesInPage: true)
+        XCTAssertFalse(policy.shouldFollowContent, "The keyboard is still in the page")
+        policy.beginGesture()
+        policy.endGesture(distance: 0)
+        XCTAssertTrue(policy.shouldFollowContent)
+
+        policy.enterPage()
+        policy.returnToLatest()
+        policy.finishReturn()
+        XCTAssertTrue(policy.shouldFollowContent)
     }
 
     // The thread gaps follow the server's turn, as on the web.
@@ -2678,7 +2709,7 @@ import os
 
 @MainActor final class ConversationPreviewTests: XCTestCase {
     func testLinkActionSurvivesRemovalOfItsChatRow() throws {
-        let url = try XCTUnwrap(URL(string: "https://panels.example/files/chief/artifacts/shot.png"))
+        let url = try XCTUnwrap(URL(string: "https://home.example/files/chief/artifacts/shot.png"))
         var opened: [URL] = []
         let button = UIButton()
         do {
@@ -2700,7 +2731,7 @@ import os
     }
 
     func testTapKeepsItsDestinationWhenTheSameRowGetsNewText() throws {
-        let home = try XCTUnwrap(URL(string: "https://panels.example"))
+        let home = try XCTUnwrap(URL(string: "https://home.example"))
         var opened: [String] = []
         func row(_ name: String) -> some View {
             let text = InlineMarkdown.render("[Read](/files/chief/artifacts/\(name).png)", baseURL: home)
@@ -2737,7 +2768,7 @@ import os
     }
 
     func testMessageTextTakesATouchOnAndBesideItsLinkOnly() throws {
-        let home = try XCTUnwrap(URL(string: "https://panels.example"))
+        let home = try XCTUnwrap(URL(string: "https://home.example"))
         let row = RegularStaffSelectableText(InlineMarkdown.render("[Map](/files/chief/artifacts/map.png) and the other words", baseURL: home) + AttributedString("\nThe next line"))
             .environment(\.wholeMessageCopy, {})
         let host = UIHostingController(rootView: row)
@@ -2889,7 +2920,7 @@ private final class PreviewProtocol: URLProtocol, @unchecked Sendable {
     }
     func answer(_ data: Data?) {
         let response = HTTPURLResponse(url: request.url!, statusCode: data == nil ? 404 : 200,
-            httpVersion: nil, headerFields: ["X-Panels-Chat-Preview": "ready"])!
+            httpVersion: nil, headerFields: ["X-Regular-Staff-Chat-Preview": "ready"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if let data { client?.urlProtocol(self, didLoad: data) }
         client?.urlProtocolDidFinishLoading(self)

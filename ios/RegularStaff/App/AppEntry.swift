@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import os
 
-private let startLog = Logger(subsystem: "com.khushaljagota.panels", category: "Start")
+private let startLog = Logger(subsystem: "com.regularstaff.ios", category: "Start")
 
 /// Before the first unlock, iOS does not let the app read its settings or its store, and they
 /// look empty. So nothing that reads saved data is made until iOS allows the read.

@@ -50,8 +50,8 @@ test('counts normal, preflushed, and hijacked responses and releases on finish o
   installMiddleware(
     app,
     loadConfig(undefined, {
-      PLAN_DB_PATH: join(tmpdir(), 'unused-live-streams.sqlite'),
-      PLAN_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: join(tmpdir(), 'unused-live-streams.sqlite'),
+      REGULAR_STAFF_TEST_MODE: '1',
     }),
   );
   const original = ClientLiveStreams.prototype.open;
@@ -81,7 +81,7 @@ test('counts normal, preflushed, and hijacked responses and releases on finish o
     return reply.send(new Readable({ read() {} }));
   });
   const headers = {
-    'X-Panels-Client': JSON.stringify({ device_id: 'one', kind: 'browser', version: '1' }),
+    'X-Regular-Staff-Client': JSON.stringify({ device_id: 'one', kind: 'browser', version: '1' }),
   };
   const responses: Promise<unknown>[] = [];
   try {

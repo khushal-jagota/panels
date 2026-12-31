@@ -11,7 +11,7 @@ export const fx_driver: AgentDriver<null> = {
     accent_color: '#356bc4',
   },
   manifest: {
-    executable: { name: 'fx', override_environment_name: 'PLAN_FX_EXECUTABLE' },
+    executable: { name: 'fx', override_environment_name: 'REGULAR_STAFF_FX_EXECUTABLE' },
     home: {
       environment_name: 'FX_HOME',
       default_path: '~/.fx',
@@ -31,7 +31,7 @@ export const fx_driver: AgentDriver<null> = {
     },
     // On a Mac, fx keeps its login in one keychain entry.
     accounts: 'one',
-    launcher_environment_names: ['PLAN_FX_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_FX_EXECUTABLE'],
     reserved_environment_prefixes: ['FX_'],
     // Another tool, a JSON viewer, has this name too.
     program_check: { arguments: ['--help'], pattern: /^\s*acp\s+.*ACP/m },
@@ -46,7 +46,7 @@ export const fx_driver: AgentDriver<null> = {
     status_recipe: {
       executable_name: 'fx',
       missing_binary_diagnosis:
-        'Install the fx.sh coding agent and put `fx` on PATH or set PLAN_FX_EXECUTABLE.',
+        'Install the fx.sh coding agent and put `fx` on PATH or set REGULAR_STAFF_FX_EXECUTABLE.',
       identity_arguments: null,
       login_command: 'fx login',
       registry_package_name: null,

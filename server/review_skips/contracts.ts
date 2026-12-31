@@ -50,4 +50,12 @@ export interface WaitingClaimsCard {
   skipped: boolean;
 }
 
+/** The first text on how the User wants The Boss and all Managers to work with them. */
+export interface WorkingTextCard {
+  text: string;
+  /** Unix seconds. */
+  waiting_since: number;
+  skipped: boolean;
+}
+
 export { REVIEW_SKIP_LIMIT } from '../shared/limits.ts';

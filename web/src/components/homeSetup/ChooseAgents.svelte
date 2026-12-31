@@ -2,7 +2,7 @@
   import { computer } from "../../desktop/computer";
   /** The agents of one machine: install them, sign in, and go on when one can answer. */
   import { onDestroy, onMount, untrack } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import type { BackendSnapshot } from "../../lib/conversation/wire";
   import type { DriverPresentation } from "../../lib/drivers/contracts";

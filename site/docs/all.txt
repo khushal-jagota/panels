@@ -25,7 +25,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Reviewers (https://regularstaff.com/docs/reviewers): Choose which results come to you, and who takes care of the rest.
 - Review (https://regularstaff.com/docs/review): What matters comes to you here, when you are needed. All else goes on without you.
 - See the change running (https://regularstaff.com/docs/see-the-change-running): Open the changed app from a link and use it yourself, before the change goes into your code.
-- Show a Worker your screen (https://regularstaff.com/docs/show-a-worker-your-screen): Click on what you mean, write one line, and the Worker gets the picture.
+- Show a Worker your screen (https://regularstaff.com/docs/show-a-worker-your-screen): Click on what you mean, write one line, and your staff get the picture.
 - Talk to an agent (https://regularstaff.com/docs/talk-to-an-agent): Write to any agent at any time, also while it works.
 - Speak your messages (https://regularstaff.com/docs/speak-your-messages): Talk, and your words stand in the message box as text, ready to send.
 - Answer with a press (https://regularstaff.com/docs/answer-with-a-press): You see the choices and press the one you want, and the agent goes on with it.
@@ -943,7 +943,7 @@ Address: https://regularstaff.com/docs/install-it
 
 Download the app, press **Set up**, and say what you want done. Your agents start working.
 
-[Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg)
+[Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Regular-Staff.dmg)
 
 **On Linux?** Choose the one for your computer:
 
@@ -955,7 +955,7 @@ On Linux, open the file, press **Install**, and open Regular Staff from the menu
 
 The app downloads about 170 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
 
-It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer, where the file is called Panels. On Linux, it runs on computers with an Intel or AMD processor (64 bit).
+It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. On Linux, it runs on computers with an Intel or AMD processor (64 bit).
 
 ## On your computer, in the cloud, or both
 
@@ -977,7 +977,7 @@ Choose a new server with a current Linux, for example Ubuntu 24.04 or Debian 13,
 From Windows, another kind of Linux, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_server_setup.sh | sudo sh
 ```
 
 It prints a sign-in address. Open it and sign in to Tailscale, or make a free account. At the end, the command prints the address of your Regular Staff. Open that address on a device that uses the same Tailscale account. See Your other devices.
@@ -1491,28 +1491,36 @@ The Boss writes it down and tells each new Worker. For the faults that a compute
 
 Address: https://regularstaff.com/docs/show-a-worker-your-screen
 
-Click on what you mean, write one line, and send it. The Worker gets a picture with your mark on it, so you do not have to describe where the problem is.
+Click on what you mean, write one line, and send it. A Worker, a Manager or The Boss gets a picture with your mark on it, so you do not have to describe where the problem is.
 
 Say a Worker built a new checkout, and the **Pay** button is too close to the price. In words, that takes a paragraph. With a picture, you mark the button and write: "More room here."
 
-## In a preview
+## In Regular Staff
 
-1. Open the preview that the Worker gave you. See the change running shows how to get one.
-2. Press **+** in the message box, and choose **Point at preview**. You can also press **⌥⇧S** (Option, Shift and S).
-3. Click a detail, or drag around an area.
+1. Press **⌥⇧S** (Option, Shift and S) on any page. The window stands still.
+2. Click a detail, or drag around an area.
+3. Look at **To**. The page that you had open is chosen. To send it to someone else, press **Tab** and type a name.
 4. Write what you want, and send it.
 
-The Worker sees the whole view with your mark. To send only the part that you marked, choose **Selection only**.
+You can also press **+** in a message box and choose **Point at something**. Then the picture goes into that message box when you press **Attach**.
 
-In the browser, you first choose the tab to share, and the sharing ends after one picture. Not every browser can do this. The Mac app always can.
+Your staff see the whole window with your mark. To send only the part that you marked, choose **Selection only**. If a preview is open and your mark is on it, only the preview goes out. See the change running shows how to open one.
+
+In Chrome and Edge, you first choose the tab to share, and the sharing ends after one picture. Other browsers cannot do this. There, take a screenshot and paste it into the message box. The Mac app always can.
 
 ## In any other app on your Mac
 
-With the Mac app, press **⌥⇧S** in any other app, for example in a design program or on a website. Mark what you mean, choose the Worker, write your line and send it.
+With the Mac app, press **⌥⇧S** in any other app, for example in a design program or on a website. Mark what you mean, choose who gets it, write your line and send it.
 
-The first time, macOS asks if Regular Staff can record the screen. It takes one picture of the window in front, only when you press the keys, and nothing goes out before you send it.
+The first time, macOS must allow it. Press **Continue**, and a small guide stands beside each window of macOS and says what to press. macOS asks for the password of your Mac, and then opens Regular Staff again. After that, your window comes back to the front and its picture is ready.
 
-If another app needs these keys, open the Regular Staff menu at the top of the screen and turn off **Use ⌥⇧S in Other Apps**.
+Regular Staff takes one picture of the window in front, only when you press the keys. Nothing goes out before you send it.
+
+If you said no, or turned it off later, press the keys again. Regular Staff opens the right page of System Settings.
+
+## Other keys
+
+If another app needs **⌥⇧S**, open the Regular Staff menu at the top of the screen. **Change Keys…** sets the keys that you want. To use the keys in Regular Staff only, turn off **Use ⌥⇧S in Other Apps**.
 
 ---
 
@@ -3151,7 +3159,7 @@ If you wrote a note, **⌘ Return** first shows **Approve**, and approves when y
 | **Esc** | Close what is open, or go back |
 | **Return** | Open the conversation, or send your message |
 | **⇧ Return** | Start a new line in your message |
-| **⌥⇧S** | Show a Worker your screen |
+| **⌥⇧S** | Point at something. See Show a Worker your screen. |
 | **?** or **⌘/** | Show all keys |
 
 ## Good to know
@@ -3236,7 +3244,7 @@ Self-improving staff keeps what you said, and passes it on.
 1. **You work as usual.** You tell a Worker to put the result first.
 2. **It takes a note.** When the Ticket is Done, a small AI model reads it once and writes down what you want, with your exact words. It does the same once a day for your talks with The Boss and your Managers. It learns from your words, and not from what agents say.
 3. **It writes guidance.** From the notes, a second model writes short guidance for each kind of work, such as "Start with the result. Keep it short."
-4. **You read the first one.** The first guidance for each kind of work goes to the Workers after your yes. Open Settings, **Task types**, to see it below the text of today. Compare the two texts before you press **Use it**. The new text takes the place of the old one, and later changes then come by themselves. You can also change a text, lock it, or go back to an older version. After you go back, the next new text waits for your yes.
+4. **The guidance changes by itself.** The new text takes the place of the old one, and later changes come by themselves too. Open Settings, **Task types**, to read it. You can change a text, lock it, or go back to an older version. A new text waits for you, with the button **Use it**, only if it goes against your own edit or if you went back to an older version. Your staff also writes one short text on how The Boss and your Managers work with you. The first one waits for your yes in Review.
 5. **The next Worker starts with it.** It knows from the first moment that you want the result first.
 
 You can also turn on some of your accounts, so that your staff learns your people, promises and plans. It only reads them.
@@ -5131,7 +5139,7 @@ Find your word here. The words are in groups, and the first group has the things
 - **Proposal** and result. A proposal is the result that a Worker hands in at the end of a stage. See Stages.
 - **Backend** and agent. A backend is the AI agent that does the thinking, such as Claude Code or Codex. See AI accounts.
 - **Chief** and The Boss. The commands that agents run call The Boss "chief". See The Boss.
-- **panels** and Regular Staff. Those commands start with `panels`, which means Regular Staff. See What Regular Staff is.
+- **staff** and `panels`. The commands that agents run start with `staff`. In an older text you can see `panels`, the earlier name of the same command.
 
 ## Who does the work
 

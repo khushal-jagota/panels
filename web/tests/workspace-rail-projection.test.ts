@@ -3,6 +3,7 @@ import { tick } from "svelte";
 import type { BoardCard, BoardManager, ManagerWorkspaceTicket } from "../src/lib/types";
 import { buildLifecycle, type WorkerTypeManifest } from "../src/lib/lifecycle";
 import { buildWorkspaceRail, firstRailRows, previewWorkLabel, refreshWorkspaceRailSignals, stabilizeWorkspaceRail, workspaceWorkerStage, workspaceListRecap } from "../src/lib/workspaceRail";
+import { capturePeople, type CaptureStaff } from "../src/lib/capture/people";
 import { railDomMatches } from "./support/workspaceRailDom";
 import { createRailMotionController, type WorkspaceRailPresentation } from "../src/lib/workspaceRailMotion";
 import { TIMINGS } from "../src/lib/motion/timings";
@@ -33,7 +34,7 @@ describe("manager rail projection", () => {
     expect(rail.settledItems[0].groups[0].key).toBe("dot");
   });
 
-  it("keeps Chief ownership distinct and retains complete child facts", () => {
+  it("keeps Chief ownership distinct and retains complete child facts, and a picture lists the same staff", () => {
     const rail = buildWorkspaceRail([
       card("legacy-chief", { assigned: true, group: "assigned" }),
       card("explicit-chief", { manager: { kind: "chief", id: "chief" }, awaiting_reply: true }),
@@ -50,6 +51,26 @@ describe("manager rail projection", () => {
     expect(drawn(3)).toEqual([["legacy-chief", "explicit-chief"], ["complete-child"]]);
     expect(drawn(1)).toEqual([["legacy-chief"], []]);
     expect(rail.items[0].conversationSignal).toBeUndefined();
+
+    // The To list of a picture: The Boss, each Manager and their Workers, as the sidebar holds them.
+    const ticket = (id: string, manager_id: string | null, values: Partial<BoardCard> = {}) => card(id, { manager_id, conversation_id: `c-${id}`,
+      manager: manager_id ? { kind: "manager", id: manager_id } : { kind: "chief", id: "chief" }, ...values } as Partial<BoardCard>);
+    const older = ticket("older", "shop", { activity_at: 1 }), newer = ticket("newer", "shop", { activity_at: 2 }), done = { ...ticket("done", "shop"), terminal: true };
+    const mail = ticket("mail", null), added = ticket("added", "news");
+    const managers = [item("shop", { conversation_id: "c-shop", tickets: [older, newer, done] }), item("news", { tickets: [added] }), item("gone", { archived_at: 5 })];
+    const staff = { chief: { label: "The Boss", conversation_id: "c-boss", awaiting_reply: null }, managers, settledManagers: [], tickets: [older, newer, done, mail, added] } as unknown as CaptureStaff;
+    // The sidebar still holds the older Worker first, and does not know the newest one.
+    const shown = buildWorkspaceRail([mail], managers.map(row => ({ ...row, tickets: row.tickets.filter(one => one !== newer && one !== added) })));
+    const people = capturePeople(staff, { kind: "ticket", id: "newer" }, undefined, shown);
+    expect(people.map(one => [one.kind, one.id, one.conversation, one.manager])).toEqual([
+      ["chief", "chief", "c-boss", ""], ["ticket", "mail", "c-mail", "The Boss"],
+      ["manager", "shop", "c-shop", ""], ["ticket", "older", "c-older", "shop"], ["ticket", "newer", "c-newer", "shop"],
+      ["manager", "news", null, ""], ["ticket", "added", "c-added", "news"],
+    ]);
+    const chosen = (open: Parameters<typeof capturePeople>[1]) => capturePeople(staff, open, undefined, shown).filter(one => one.current).map(one => one.id);
+    expect(chosen({ kind: "ticket", id: "newer" })).toEqual(["newer"]);
+    expect(chosen({ kind: "manager", id: "news" })).toEqual(["news"]);
+    expect(chosen({ kind: "none" })).toEqual(["chief"]);
   });
 
   // The server decides membership (its rail window leaves out backlogged and done Tickets) and

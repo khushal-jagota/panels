@@ -6,7 +6,8 @@
   import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
   import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
-  import { createQuery, createQueries } from "@tanstack/svelte-query";
+  import { createQueries } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson } from "../../lib/mutate";
   import { fetchJson } from "../../lib/api";
@@ -301,7 +302,7 @@
     </div>
     <div class="machine-step">
       <p>3. After the command finishes, remove its temporary script:</p>
-      <pre class="settings-code">rm -- "$panels_join_script"<Button variant="ghost" onclick={() => copy("cleanup", 'rm -- "$panels_join_script"')} aria-label="Copy cleanup command">{copied === "cleanup" ? "Copied" : "Copy"}</Button></pre>
+      <pre class="settings-code">rm -- "$regular_staff_join_script"<Button variant="ghost" onclick={() => copy("cleanup", 'rm -- "$regular_staff_join_script"')} aria-label="Copy cleanup command">{copied === "cleanup" ? "Copied" : "Copy"}</Button></pre>
     </div>
     <div class="settings-actions"><Button variant="primary" onclick={() => void finishAdding()}>Done</Button></div>
   {/if}

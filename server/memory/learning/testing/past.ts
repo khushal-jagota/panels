@@ -8,7 +8,7 @@ import { MemoryFolder } from '../../folder.ts';
 import { MemoryService, type MemoryServiceOptions } from '../../service.ts';
 import { PastWork } from '../past_work.ts';
 import { LearningQueue } from '../queue.ts';
-import { invented } from './invented.ts';
+import { invented, with_file } from './invented.ts';
 import { hash } from '../checked_set.ts';
 
 const manager = { kind: 'manager', id: 'm_orchard' } as const;
@@ -121,6 +121,24 @@ function home() {
 
 export async function file_past_work() {
   const topics = home();
+  const other_words = (from: string, to: string) => {
+    const set = invented();
+    const path = `pages/${slug}.md`;
+    const page = Buffer.from(set.files[path]!, 'base64').toString();
+    expect(page).toContain(from);
+    return with_file(set, path, page.replace(from, to));
+  };
+  // The words of a remark are not compared with the messages, and they need no quotation marks.
+  for (const to of ['“Take all of orchard 0.”', 'They want orchard 0.']) {
+    const misquoted = home();
+    // A page that changed since gets the remark too.
+    misquoted.pages.set(slug, 'Newer words.\n\n<!-- timeline -->\n\n- Newer line.\n');
+    await misquoted.past.preview(other_words('“Pick orchard 0.”', to));
+    await misquoted.run();
+    expect(misquoted.past.view()[0]?.state).toBe('added');
+    expect(misquoted.pages.get(slug)).toContain(to);
+  }
+  await expect(topics.past.preview(other_words(`[[${note}]]`, 'A visit'))).rejects.toThrow();
   await topics.past.preview(invented(2, undefined, false, true));
   await topics.run();
   expect(topics.pages.get('wiki/concepts/fruit-0')).toContain('Fresh apples.');
@@ -330,6 +348,8 @@ async function stop_during_load(undo: boolean) {
     days_between_nights: 1,
     only_my_taste: false,
     suggests_claims: false,
+    publish_skills: true,
+    publish_advisor: true,
     saves_during_chat: true,
     brings_at_start: true,
     brings_with_messages: true,

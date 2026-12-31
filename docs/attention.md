@@ -20,7 +20,7 @@ Approval events and gate intervals are written when they happen. Messages come f
 
 The calculator keeps the earliest occurrence of each message across the full history before applying the scope and dates. It groups events and overlapping gate intervals once for both periods, so each row reads only its own records.
 
-Read it with `panels attention summary` or `GET /api/attention/summary`. No screen reads it directly. `panels attention setup-collection` also retains the daily figures as [measures](measures.md), so a page chart can show them.
+Read it with `staff attention summary` or `GET /api/attention/summary`. No screen reads it directly. `staff attention setup-collection` also retains the daily figures as [measures](measures.md), so a page chart can show them.
 
 ## Code
 

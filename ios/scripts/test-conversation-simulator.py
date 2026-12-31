@@ -32,8 +32,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DEVICE = os.environ.get("REGULAR_STAFF_CONVERSATION_DEVICE")
 if not DEVICE:
     sys.exit("Set REGULAR_STAFF_CONVERSATION_DEVICE to your simulator UDID (xcrun simctl list devices available).")
-LANE = os.environ.get("REGULAR_STAFF_CONVERSATION_LANE", "PanelsLaneA")
-BUNDLE = os.environ.get("REGULAR_STAFF_CONVERSATION_BUNDLE", "app.panels.ios.pios-convo-build")
+LANE = os.environ.get("REGULAR_STAFF_CONVERSATION_LANE", "RegularStaffLaneA")
+BUNDLE = os.environ.get("REGULAR_STAFF_CONVERSATION_BUNDLE", "com.regularstaff.ios.pios-convo-build")
 
 
 def review_png() -> bytes:
@@ -286,7 +286,7 @@ def main() -> int:
         return subprocess.call(
             [
                 "lockf",
-                f"/tmp/panels-{LANE}.lock",
+                f"/tmp/regular-staff-{LANE}.lock",
                 sys.executable,
                 __file__,
                 *sys.argv[1:],
@@ -294,11 +294,11 @@ def main() -> int:
             ]
         )
     # A task may bring its own simulator: name the device as the lane and pass its UDID.
-    assigned_lane = LANE in {"PanelsLaneA", "PanelsLaneB", "PanelsLaneC"}
+    assigned_lane = LANE in {"RegularStaffLaneA", "RegularStaffLaneB", "RegularStaffLaneC"}
     assert assigned_lane or "REGULAR_STAFF_CONVERSATION_DEVICE" in os.environ, (
-        "Use an assigned Panels lane or your own named simulator"
+        "Use an assigned Regular Staff lane or your own named simulator"
     )
-    assert BUNDLE.startswith("app.panels.ios.pios-"), "Use a separate task bundle"
+    assert BUNDLE.startswith("com.regularstaff.ios.pios-"), "Use a separate task bundle"
     output = Path(os.environ["REGULAR_STAFF_CONVERSATION_OUTPUT"]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     if not server_only:
@@ -309,7 +309,11 @@ def main() -> int:
             d["udid"] == DEVICE and d["name"] == LANE and d["state"] == "Booted"
             for group in devices["devices"].values()
             for d in group
-        ), f"{LANE} must already be booted"
+        ), (
+            f'No booted simulator {DEVICE} has the name {LANE}. The simulators on the Mac got new names: '
+            'PanelsLaneA is RegularStaffLaneA now, also B and C. Rename it with "xcrun simctl rename", '
+            'or set REGULAR_STAFF_CONVERSATION_LANE to its name.'
+        )
         original_appearance = subprocess.check_output(
             ["xcrun", "simctl", "ui", DEVICE, "appearance"], text=True
         ).strip()
@@ -318,8 +322,8 @@ def main() -> int:
         if not server_only:
             return True
         try:
-            return os.environ.get("PANELS_OWNED_UDID") == DEVICE and time.time() < float(
-                os.environ["PANELS_WORK_END"]
+            return os.environ.get("REGULAR_STAFF_OWNED_UDID") == DEVICE and time.time() < float(
+                os.environ["REGULAR_STAFF_WORK_END"]
             )
         except (KeyError, ValueError):
             return False
@@ -1070,7 +1074,7 @@ def main() -> int:
                 "never",
                 "-maximum-concurrent-test-simulator-destinations",
                 "1",
-                "PANELS_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
+                "REGULAR_STAFF_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
                 "CODE_SIGNING_ALLOWED=NO",
                 (
                     "-only-testing:RegularStaffReviewUITests/"

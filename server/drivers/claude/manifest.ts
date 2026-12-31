@@ -6,7 +6,7 @@ const SDK = 'server/node_modules/@anthropic-ai/claude-agent-sdk';
 export const claude_manifest: DriverManifest = {
   executable: {
     name: 'claude',
-    override_environment_name: 'PLAN_CLAUDE_EXECUTABLE',
+    override_environment_name: 'REGULAR_STAFF_CLAUDE_EXECUTABLE',
     ignored_override_path: 'agent_backends/node_modules/@anthropic-ai/claude-code/bin/claude.exe',
   },
   home: {
@@ -72,7 +72,7 @@ export const claude_manifest: DriverManifest = {
     ],
     starts_with: 'bypassPermissions',
   },
-  launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
+  launcher_environment_names: ['REGULAR_STAFF_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
   shared_service_arguments: ['daemon', 'run', '--origin'],
   install: {
     release_check: true,

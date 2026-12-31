@@ -1,8 +1,10 @@
 import type { UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
 import { UpdateConnectionError, type AttemptProgress, type ConfirmedUpdate, type DesktopRelease, type DesktopServerStatus, type UpdateLifecycle } from './contracts';
 
-export function desktopRelease(tag: string, draft: boolean, prerelease: boolean): DesktopRelease | null {
-  const match = /^desktop-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag);
+export function desktopRelease(tag: string, draft: boolean, prerelease: boolean, platform: 'desktop' | 'linux' = 'desktop'): DesktopRelease | null {
+  const prefix = platform + '-v';
+  if (!tag.startsWith(prefix)) return null;
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag.slice(prefix.length));
   if (!match || draft || prerelease) return null;
   const version = [Number(match[1]), Number(match[2]), Number(match[3])] as const;
   if (!version.every(Number.isSafeInteger)) return null;

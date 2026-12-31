@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../server/shared/appAddress";
   import { visit } from "./lib/pageMove/visit";
   import { leavingManagers } from "./lib/managers/archive.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "./lib/createQuery";
   import { queries } from "./lib/queryCatalogue";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "./lib/compactLayout";
   import LazyRegion from "./components/LazyRegion.svelte";
@@ -85,11 +86,16 @@
   import { computer, linuxDesktop } from "./desktop/computer";
   import { desktopBridge } from "./desktop/bridge";
   import { answerCapture } from "./lib/capture/send";
+  import { capturePeople } from "./lib/capture/people";
+  import { offerPointing, warnAboutKeys } from "./lib/capture/offer";
+  import { followCaptureKeys } from "./lib/capture/keys.svelte";
+  import { blockPointing } from "./lib/capture/pointing.svelte";
+  import PointWindow from "./components/capture/PointWindow.svelte";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
   import { joinedMachine } from "./lib/homeSetup/address";
   import DeviceRemovedCover from "./components/DeviceRemovedCover.svelte";
-  import { claimsCards } from "./lib/review/claimsCards";
+  import { memoryCards } from "./lib/review/memoryCards";
   import { browserRemoved } from "./lib/deviceRemoval";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
@@ -132,7 +138,7 @@
       return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
     });
     const archiving = presented?.messages.filter(message => message.kind === "manager" && leavingManagers.has(message.id)).length ?? 0;
-    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving) + $claimsCards;
+    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving) + $memoryCards;
   });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
@@ -256,11 +262,11 @@
     if (route === "web") return false;
     // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
     // the picture. An older shell expects them saved before the page leaves.
-    if (!shellKeepsPicture() && await window.__panelsPrepareScreenReplacement?.() === false) {
+    if (!shellKeepsPicture() && await window.__regularStaffPrepareScreenReplacement?.() === false) {
       showUpdateError(place, "Regular Staff could not save the current screen for the update. Try again.");
       return true;
     }
-    location.assign("panels://update/");
+    location.assign(`${location.protocol}//update/`);
     return true;
   }
   async function openUpdate(): Promise<void> {
@@ -330,14 +336,28 @@
   $effect(() => offerMemory(memory.data, memorySetupOpen));
   const wrapped = createQuery(() => ({ ...queries.wrapped(), enabled: iPhoneOffered && !!presented }));
   $effect(() => offerWrapped(wrapped.data));
+  // The last of the offers: it takes the place only after every other card had its turn.
+  const answered = (query: { isSuccess: boolean; failureCount: number }) => query.isSuccess || query.failureCount > 0;
+  let othersAnswered = $state(false);
+  $effect(() => {
+    // The query library reports only the fields that were read before they changed, so read both from the start.
+    const wrap = answered(wrapped), staff = answered(memory);
+    // A failed question that runs again counts as open, and must not take the card away.
+    if (iPhoneOffered && presented && wrap && ($selfImprovingStaffIsShown === false || staff)) othersAnswered = true;
+  });
+  $effect(() => offerPointing(othersAnswered && wideLayout.current));
+  blockPointing(() => shellBlocked || officeOpen);
   onDestroy(startPhoneTravel());
   let route = $state(currentPage());
   let reviewTicket = $state<string | null>(null);
   /** The setup of the memory has the whole pane. */
   const memorySetupOpen = $derived(route.hash === SETUP_HREF);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
+  const avatars = createQuery(() => queries.avatars());
+  const staffToShow = () => capturePeople(presented, route.workspace?.selection ?? null, avatars.data);
+  onMount(() => followCaptureKeys(warnAboutKeys));
   onMount(() => desktopBridge()?.onCapture?.(request =>
-    answerCapture(request, sidebarRead ? presented?.ticketsById.values() ?? [] : [], ticketPage)));
+    answerCapture(request, () => sidebarRead ? staffToShow() : [])));
   let connectionCard: SidebarCard | null = null;
   /** Review shows this Ticket's card. `at` makes each press a new request. */
   let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);
@@ -456,7 +476,7 @@
     const bridge = desktopBridge();
     if (linuxDesktop) void bridge?.supportsDesktopUpdate?.().then(value => { canUpdateApp = value; }).catch(() => {});
     let macOfferTimer: number | undefined;
-    if (location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
+    if (isAppProtocol(location.protocol) && location.host === "app" && bridge?.macUpdateAvailable) {
       const readMacOffer = () => { void bridge.macUpdateAvailable().then(value => { macAvailable = value; }).catch(() => {}); };
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
@@ -524,6 +544,7 @@
 <CloudSetupSheet />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
+<PointWindow people={staffToShow} />
 <HeldKeys />
 <Tooltip />
 

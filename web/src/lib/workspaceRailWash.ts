@@ -17,6 +17,10 @@ export function workspaceRailWash(root: HTMLElement) {
   let frame = 0;
   let followUntil = 0;
   let disposed = false;
+  // A search of the whole rail is slow, so a frame that only follows a move uses the rows it knows.
+  let rowsChanged = true;
+  let selected: HTMLElement | null = null;
+  let focused: HTMLElement | null = null;
   const observed = new Set<Element>();
   const tokens = new Map<string, string>();
   const css = (name: string) => {
@@ -99,6 +103,8 @@ export function workspaceRailWash(root: HTMLElement) {
     part.box=key;
   }
   function hide(part: Layer) {
+    // A write of the same value still makes the browser style the layer again.
+    if (part.node.hidden && !part.animation && !part.fade) return;
     part.animation?.cancel();part.fade?.cancel();part.animation=null;part.fade=null;part.arrival=0;part.node.hidden=true;
   }
   function fadeIn(part: Layer, box: Box, duration: number) {
@@ -141,8 +147,15 @@ export function workspaceRailWash(root: HTMLElement) {
     }
     current=next;
   }
+  function findRows() {
+    if (!rowsChanged) return;
+    rowsChanged = false;
+    discover();
+    selected=rowOf(root.querySelector<HTMLElement>(marks.split(', ').map(s=>`${s}[aria-current="page"]`).join(', ')));
+    focused=rowOf(root.querySelector<HTMLElement>(marks.split(', ').map(s=>`${s}:focus-visible`).join(', ')));
+  }
   function decorate() {
-    const selected=rowOf(root.querySelector<HTMLElement>(marks.split(', ').map(s=>`${s}[aria-current="page"]`).join(', ')));
+    findRows();
     select(selected?geometry(selected):null);
     if (current) {
       draw(current.host.item,current.itemBox);current.host.item.node.hidden=false;
@@ -151,15 +164,15 @@ export function workspaceRailWash(root: HTMLElement) {
       const target=geometry(ghost.target);
       if (target) Object.assign(node.style,style(target.itemBox));
     }
-    const focusNode=rowOf(root.querySelector<HTMLElement>(marks.split(', ').map(s=>`${s}:focus-visible`).join(', ')));
-    const focus=focusNode?geometry(focusNode):null;
+    const focus=focused?geometry(focused):null;
     for (const host of hosts.values()) {
       if (focus?.host===host) {draw(host.focus,focus.itemBox);host.focus.node.hidden=false;} else hide(host.focus);
     }
   }
   function follow() {
     frame=0;if(disposed)return;
-    discover();decorate();
+    decorate();
+    if (!current && !focused && !ghosts.size) return;
     if (performance.now()<followUntil || root.hasAttribute('data-rail-motion-busy') || ghosts.size) frame=requestAnimationFrame(follow);
   }
   function update() {
@@ -173,18 +186,29 @@ export function workspaceRailWash(root: HTMLElement) {
     }
     update();
   }
+  function updateRows() {
+    rowsChanged = true;
+    update();
+  }
+  const ownLayer=(node: Node)=>node instanceof Element && node.closest('.rail-wash, .rail-wash-origin')!==null;
   const observer=new MutationObserver(records=>{
-    if(records.some(record=>!(record.target instanceof Element && record.target.closest('.rail-wash'))))update();
+    let changed=false;
+    for (const {target,type,attributeName,addedNodes,removedNodes} of records) {
+      if (ownLayer(target) || type==='childList' && [...addedNodes,...removedNodes].every(ownLayer)) continue;
+      changed=true;
+      if (type==='childList' || attributeName==='aria-current') rowsChanged=true;
+    }
+    if(changed)update();
   });
   observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-current','class','style','data-rail-motion-busy']});
   // Waiting for the next frame left a sliding group's fill one frame behind its row.
-  const resize=new ResizeObserver(()=>{if(disposed)return;discover();decorate();update();});resize.observe(root);
-  root.addEventListener('focusin',update);root.addEventListener('focusout',update);
+  const resize=new ResizeObserver(()=>{if(disposed)return;decorate();update();});resize.observe(root);
+  root.addEventListener('focusin',updateRows);root.addEventListener('focusout',updateRows);
   root.addEventListener('scroll',update,true);window.addEventListener('resize',update);media.addEventListener('change',preferenceChanged);
-  discover();for(const host of hosts.values())resize.observe(host.node);update();
+  findRows();update();
   return {destroy(){
     disposed=true;cancelAnimationFrame(frame);observer.disconnect();resize.disconnect();
-    root.removeEventListener('focusin',update);root.removeEventListener('focusout',update);root.removeEventListener('scroll',update,true);
+    root.removeEventListener('focusin',updateRows);root.removeEventListener('focusout',updateRows);root.removeEventListener('scroll',update,true);
     window.removeEventListener('resize',update);media.removeEventListener('change',preferenceChanged);
     for(const host of hosts.values()){host.origin.remove();for(const part of [host.item,host.focus]){part.animation?.cancel();part.fade?.cancel();part.node.remove();}}
     for(const [node,ghost]of ghosts){ghost.animation.cancel();node.remove();}

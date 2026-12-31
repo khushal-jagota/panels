@@ -9,7 +9,7 @@ import type { Principal } from '../shared/identity.ts';
 export const SUBAGENT_KEY_PREFIX = 'subagent_';
 /** The sub-agent itself. It names the folder for its temporary files and its tmux. */
 export const SUBAGENT_ID_ENV = 'PLAN_SUBAGENT_ID';
-/** Not PLAN_MANAGER_ID, which would put the conversation in the history of the Manager. */
+/** Not REGULAR_STAFF_MANAGER_ID, which would put the conversation in the history of the Manager. */
 export const ASKING_MANAGER_ENV = 'PLAN_SUBAGENT_OF_MANAGER';
 
 export interface Subagent {

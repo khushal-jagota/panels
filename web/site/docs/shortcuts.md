@@ -34,7 +34,7 @@ If you wrote a note, **⌘ Return** first shows **Approve**, and approves when y
 | **Esc** | Close what is open, or go back |
 | **Return** | Open the conversation, or send your message |
 | **⇧ Return** | Start a new line in your message |
-| **⌥⇧S** | [[Show a Worker your screen]] |
+| **⌥⇧S** | Point at something. See [[Show a Worker your screen]]. |
 | **?** or **⌘/** | Show all keys |
 
 ## Good to know

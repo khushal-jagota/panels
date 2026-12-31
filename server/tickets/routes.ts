@@ -537,7 +537,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.patch<{ Params: { ticket_id: string } }>('/tickets/:ticket_id', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    const client = declared_client(request.headers['x-panels-client']);
+    const client = declared_client(request.headers['x-regular-staff-client']);
     const raw = { ...request.body };
     for (const key of [
       'field_values',
@@ -651,7 +651,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           ? read_unanswered_messages(
               sql,
               { conversation_id, from_sequence },
-              declared_client(request.headers['x-panels-client']),
+              declared_client(request.headers['x-regular-staff-client']),
             )
           : [],
       }));

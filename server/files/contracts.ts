@@ -24,7 +24,15 @@ export interface FolderListing {
  */
 export const FILE_PART_BYTES = 704 * 1024;
 /** The query that asks for one part. Its name must not match a query that a page uses. */
-export const FILE_PART_QUERY = 'panels_file_part';
+export const FILE_PART_QUERY = 'regular_staff_file_part';
+/** A home of an earlier version knows only this name. */
+const EARLIER_FILE_PART_QUERY = 'panels_file_part';
+export const file_part_query = (start: number) => ({
+  [FILE_PART_QUERY]: String(start),
+  [EARLIER_FILE_PART_QUERY]: String(start),
+});
+export const file_part_start = (query: Readonly<Record<string, string | undefined>>) =>
+  query[FILE_PART_QUERY] ?? query[EARLIER_FILE_PART_QUERY];
 export interface FilePart {
   base64: string;
   size: number;

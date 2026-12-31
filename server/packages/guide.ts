@@ -62,5 +62,5 @@ File names use lowercase letters, digits and hyphens. A file name, and the name 
 9. Read the package again as a stranger. If you can tell who wrote it, what they sell or what happened to them, repair it.
 10. In your home, run \`${CLI_COMMAND} package draft package\`. It saves the draft in this Regular Staff installation, and nobody else sees it. If it refuses, it names the part to repair.
 11. Tell the User that the draft is ready. List what you left out and what you were not sure about, one line each.
-12. When the User asks for a change, edit the files and do step 10 again. Only the User can publish.
+12. When the User asks for a change, edit the files and do step 10 again. Only the User or The Boss can publish.
 `;

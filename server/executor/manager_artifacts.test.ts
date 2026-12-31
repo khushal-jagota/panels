@@ -156,11 +156,11 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
       if (typeof address === 'string') throw new Error('Expected a loopback TLS listener');
       const origin = `https://127.0.0.1:${address.port}`;
       const config = loadConfig(undefined, {
-        PLAN_DB_PATH: path,
-        PLAN_TEST_MODE: '1',
-        PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-        PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: owner_login,
-        PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
+        REGULAR_STAFF_DB_PATH: path,
+        REGULAR_STAFF_TEST_MODE: '1',
+        REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+        REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: owner_login,
+        REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
       });
       const app = await createApp(config, {
         database,
@@ -307,7 +307,9 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
           headers: {
             'Content-Type': 'application/octet-stream',
             'Content-Length': String(corrupt.byte_count),
-            'X-Panels-File-Upload': Buffer.from(JSON.stringify(corrupt)).toString('base64url'),
+            'X-Regular-Staff-File-Upload': Buffer.from(JSON.stringify(corrupt)).toString(
+              'base64url',
+            ),
           },
           body: Buffer.from('corrupted'),
           timeout: 5,

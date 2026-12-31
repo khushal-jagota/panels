@@ -105,7 +105,7 @@ function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): B
           selected ||= present.local_model ?? '';
           const overrides = [...configuration(host.environment), ...present.overrides];
           if (selected) overrides.push(['CLINE_MODEL', selected]);
-          overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
+          overrides.push(['REGULAR_STAFF_SERVER_URL', host.panels_server_url]);
           if (root) overrides.push(worker_process_root_environment(root));
           return {
             argv: [host.executable, '--acp'],

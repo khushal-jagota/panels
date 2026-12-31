@@ -298,7 +298,9 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
     reply,
   )!.content;
   // A pair can straddle the inline limit. Both captions must reach chat after a reload.
-  const inv = { environment: { PLAN_TICKET_ARTIFACTS_DIR: service.root } } as unknown as Invocation;
+  const inv = {
+    environment: { REGULAR_STAFF_TICKET_ARTIFACTS_DIR: service.root },
+  } as unknown as Invocation;
   const example = '![Compare before](artifacts/example.png)';
   const code = [
     '<div><script type="text/plain">',

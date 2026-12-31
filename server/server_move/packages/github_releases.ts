@@ -13,7 +13,7 @@ import {
   UntrustedRelease,
 } from '../../environments/release/source.ts';
 import {
-  APP_ARCHIVE_NAME,
+  APP_ARCHIVE_NAMES,
   ARCHIVE_MAX_COMPRESSED_BYTES,
 } from '../../environments/release/configuration.ts';
 import { find_trusted_publication } from '../../environments/release/published_releases.ts';
@@ -21,7 +21,7 @@ import type {
   ReleasePackage,
   TrustedPublication,
 } from '../../environments/release/published_releases.ts';
-import { LINUX_RUNTIME_ARCHIVE_NAME } from '../../environments/updates/machine/configuration.ts';
+import { RUNTIME_ARCHIVE_NAMES } from '../../environments/updates/machine/configuration.ts';
 import { with_zip_member } from '../../environments/updates/zip.ts';
 import type { AppManifest } from '../../environments/updates/contracts.ts';
 import type { ServerMovePlatform } from '../contracts.ts';
@@ -97,7 +97,7 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
   ): Promise<{ manifest: AppManifest; archive_sha256: string }> {
     const published = await this.save(
       { system: platform, role: 'home' },
-      APP_ARCHIVE_NAME,
+      APP_ARCHIVE_NAMES,
       revision,
       archive,
       signal,
@@ -114,11 +114,11 @@ export class GitHubReleaseServerPackages implements ServerPackageSource {
     signal: AbortSignal,
   ): Promise<{ archive_sha256: string }> {
     const linux = { system: 'linux', role: 'executor' } as const;
-    return await this.save(linux, LINUX_RUNTIME_ARCHIVE_NAME, revision, archive, signal);
+    return await this.save(linux, RUNTIME_ARCHIVE_NAMES.linux, revision, archive, signal);
   }
   private async save(
     wanted: ReleasePackage,
-    member: string,
+    member: readonly string[],
     revision: string,
     archive: string,
     signal: AbortSignal,

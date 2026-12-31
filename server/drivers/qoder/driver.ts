@@ -12,7 +12,7 @@ export const qoder_driver: AgentDriver<null> = {
     accent_color: '#18a878',
   },
   manifest: {
-    executable: { name: 'qoder', override_environment_name: 'PLAN_QODER_EXECUTABLE' },
+    executable: { name: 'qoder', override_environment_name: 'REGULAR_STAFF_QODER_EXECUTABLE' },
     home: {
       environment_name: 'QODER_CONFIG_DIR',
       default_path: '~/.qoder',
@@ -35,7 +35,7 @@ export const qoder_driver: AgentDriver<null> = {
     },
     // The login is in `.auth/user`.
     accounts: 'several',
-    launcher_environment_names: ['PLAN_QODER_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_QODER_EXECUTABLE'],
     reserved_environment_prefixes: ['QODER_'],
     account_install: {
       kind: 'npm',

@@ -22,12 +22,12 @@ const identity_names = new Set([
   'PLAN_TICKET_WORKSPACE_MANAGED',
   'PLAN_TICKET_PROJECT_ID',
   'PLAN_TICKET_ARTIFACTS_DIR',
-  'PLAN_EXECUTOR_ROOT',
-  'PLAN_EXECUTOR_CHILD_ID',
-  'PLAN_EXECUTOR_CAPABILITY',
+  'REGULAR_STAFF_EXECUTOR_ROOT',
+  'REGULAR_STAFF_EXECUTOR_CHILD_ID',
+  'REGULAR_STAFF_EXECUTOR_CAPABILITY',
   'PLAN_EXECUTOR_SOURCE_INCARNATION',
-  'PLAN_WORKER_PROCESS_ROOT',
-  'PLAN_NATIVE_SKILLS_DIR',
+  'REGULAR_STAFF_WORKER_PROCESS_ROOT',
+  'REGULAR_STAFF_NATIVE_SKILLS_DIR',
   'XCODE_XCCONFIG_FILE',
 ]);
 
@@ -104,7 +104,7 @@ export function configured_agent(machine_id: string, value: unknown): ExecutorDr
             return {
               argv,
               inherited_environment: host.environment,
-              environment_overrides: [['PLAN_SERVER_URL', host.panels_server_url]],
+              environment_overrides: [['REGULAR_STAFF_SERVER_URL', host.panels_server_url]],
             };
           },
         },

@@ -48,7 +48,16 @@
     : permissionAnswerRows(ask));
   let detail = $derived(readableConversationDetail(ask.detail));
   let commandNote = $derived(shape === "question" ? null : command_note(ask.detail));
-  let detailPieces = $derived(detail === null ? [] : detail.split(/([ \n]+)/).filter(piece => piece !== ""));
+  /** Only a word that a line could break inside needs a span that holds it together. */
+  let detailPieces = $derived.by(() => {
+    const pieces: { text: string; held: boolean }[] = [];
+    for (const text of detail?.split(/([ \n]+)/) ?? []) {
+      const held = !/^(?:[ \n]*|\w{1,24})$/.test(text), last = pieces.at(-1);
+      if (last && !held && !last.held) last.text += text;
+      else if (text) pieces.push({ text, held });
+    }
+    return pieces;
+  });
   let tiles = $derived(rows);
   let eyebrow = $derived(shape === "question" ? USER_ANSWER : USER_PERMISSION);
   let rawOpen = $state(false);
@@ -91,7 +100,7 @@
     <p class="c2-ask-from-app" data-conversation-ask-from-app><strong>Regular Staff:</strong> {commandNote}</p>
   {/if}
   {#if shape !== "question" && detail}
-    <pre class="c2-ask-detail" data-conversation-ask-detail>{#each detailPieces as piece, index (index)}{#if /^[ \n]+$/.test(piece)}{piece}{:else}<span class="c2-ask-word">{piece}</span>{/if}{/each}</pre>
+    <pre class="c2-ask-detail" data-conversation-ask-detail>{#each detailPieces as piece, index (index)}{#if piece.held}<span class="c2-ask-word">{piece.text}</span>{:else}{piece.text}{/if}{/each}</pre>
   {/if}
   {#if shape !== "question" && ask.reason}
     <p class="c2-ask-note" data-conversation-ask-reason><LinkedText text={ask.reason} /></p>

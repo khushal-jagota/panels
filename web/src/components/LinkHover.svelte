@@ -9,7 +9,7 @@
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { isDesktopWindow } from "../lib/stage/frame.svelte";
   import LinkHolderPreview from "./linkPreview/LinkHolderPreview.svelte";
-  import { claimsCards } from "../lib/review/claimsCards";
+  import { memoryCards } from "../lib/review/memoryCards";
   import LinkPreviewRow from "./linkPreview/LinkPreviewRow.svelte";
 
   const navigation = navigationApplication();
@@ -24,7 +24,7 @@
       words: wordsOf(link),
       openPage: { path: new URL(link.anchor.ownerDocument.URL).pathname, title: link.anchor.ownerDocument.title },
       ticketTitle: (id) => workspace?.rawTicketsById.get(id)?.value.title ?? null,
-      reviewCount: workspace?.globalCounts ? workspace.globalCounts.review + $claimsCards : null
+      reviewCount: workspace?.globalCounts ? workspace.globalCounts.review + $memoryCards : null
     });
   }
   function wordsOf(link: HoveredLink): string {
@@ -129,6 +129,8 @@
   }
 </script>
 
+<!-- In a box of its own: a new child of the app's root makes the browser style the whole app again. -->
+<div class="link-hover-place">
 {#if row && shown}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="link-hover popover-panel" class:enters popover="manual" out:popoverOut role={enters ? undefined : "tooltip"} bind:this={panel} data-link-hover
@@ -140,8 +142,10 @@
 {#if holder}
   <LinkHolderPreview {...holder} line={holderLine} instant={shown?.switched ?? false} onenter={enter} {ongone} {press} />
 {/if}
+</div>
 
 <style>
+  .link-hover-place { display: contents; }
   .link-hover {
     position: fixed;
     inset: auto;

@@ -66,7 +66,7 @@ const environment = (): Record<string, string> => {
   for (const [name, value] of Object.entries(process.env))
     if (value !== undefined) copy[name] = value;
   // A secret that machine code holds must not reach the command.
-  copy.PLAN_DB_PATH = join(root, 'secret.sqlite3');
+  copy.REGULAR_STAFF_DB_PATH = join(root, 'secret.sqlite3');
   return copy;
 };
 const bring = vi.fn(async (_ticket_id: string, _move: TicketMove, _signal: AbortSignal) => {});
@@ -206,7 +206,7 @@ test(
     const script = [
       'echo "# Done"',
       'printf "\\033[31ma warning\\033[0m\\n" >&2',
-      'printf "%s\\n" "$PANELS_COMMAND_CONTEXT" > "$TMPDIR_PROOF/context-path"',
+      'printf "%s\\n" "$REGULAR_STAFF_COMMAND_CONTEXT" > "$TMPDIR_PROOF/context-path"',
       'env > "$TMPDIR_PROOF/env"',
       'git -c user.email=a@b.test -c user.name=Proof commit -q --allow-empty -m moved',
       'exit 3',
@@ -297,8 +297,8 @@ test(
       run_record: record_folder,
     });
     const command_env = readFileSync(join(root, 'proof', 'env'), 'utf8');
-    expect(command_env).toContain('PLAN_EXECUTOR_CHILD_ID=command-run-a_one\n');
-    expect(command_env).not.toContain('PLAN_DB_PATH');
+    expect(command_env).toContain('REGULAR_STAFF_EXECUTOR_CHILD_ID=command-run-a_one\n');
+    expect(command_env).not.toContain('REGULAR_STAFF_DB_PATH');
     expect(command_env).toContain(`TMPDIR=${join(root, 'home', '.pw', `${ticket}_run-`)}`);
     expect(command_env).not.toContain('PLAN_TICKET_ID');
 
@@ -587,7 +587,7 @@ test(
         `[ "$KEY" = "$(cat '${expected}')" ] && echo "the key arrived"`,
         'echo "body: $KEY"',
         'echo "log: $KEY" >&2',
-        `echo "pass: $PLAN_EXECUTOR_CAPABILITY" >&2`,
+        `echo "pass: $REGULAR_STAFF_EXECUTOR_CAPABILITY" >&2`,
         `echo '{}' | ${cli} service run notes list_notes`,
         `${cli} ticket list`,
         below('codex app-server --managed-daemon', `${cli} credential read below_codex`),
@@ -595,7 +595,7 @@ test(
         below(
           'codex app-server --managed-daemon',
           // Without a second command, bash runs the CLI in its own place, with the number `$$`.
-          `PLAN_EXECUTOR_PROCESS=$$ ${cli} credential read agent_below; true`,
+          `REGULAR_STAFF_EXECUTOR_PROCESS=$$ ${cli} credential read agent_below; true`,
         ),
         `sh -c '${cli} credential read only_text; true' app-server --managed-daemon`,
         'exit 0',

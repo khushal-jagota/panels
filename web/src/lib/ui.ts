@@ -13,7 +13,7 @@ export function stageLabel(value: string): string {
   return String(value).replace(/_/g, " ");
 }
 
-/** Agents read the saved name "New Worker type" in the `panels` command. */
+/** Agents read the saved name "New Worker type" in the `staff` command. */
 export function workerTypeName(label: string): string {
   return label === "New Worker type" ? "New task type" : label;
 }

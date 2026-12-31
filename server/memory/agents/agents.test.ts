@@ -22,7 +22,7 @@ function agents(
       keeps_its_tools?: boolean;
       /** A one-question driver. Null when the server has no key for it. */
       key?: string | null;
-      asked_with?: (tools: AgentQuestion['tools']) => void;
+      asked_with?: (tools: AgentQuestion['tools'], web?: boolean) => void;
     }
   >,
   limit?: 4 | 12,
@@ -62,20 +62,20 @@ function agents(
             environment: {
               PROGRAM: name,
               KEY: lists[name]!.key,
-              PLAN_ACTOR: 'owner',
-              PANELS_TOKEN: 'example',
+              REGULAR_STAFF_ACTOR: 'owner',
+              REGULAR_STAFF_TOKEN: 'example',
             },
           },
           executor: {
-            answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
+            answer_question: async (_host: unknown, { model, tools, web }: AgentQuestion) => {
               expect(_host).toMatchObject({
                 panels_server_url: '',
                 environment: { PROGRAM: name },
               });
-              expect(_host).not.toHaveProperty('environment.PLAN_ACTOR');
-              expect(_host).not.toHaveProperty('environment.PANELS_TOKEN');
+              expect(_host).not.toHaveProperty('environment.REGULAR_STAFF_ACTOR');
+              expect(_host).not.toHaveProperty('environment.REGULAR_STAFF_TOKEN');
               asked.push([name, model]);
-              await lists[name]!.asked_with?.(tools);
+              await lists[name]!.asked_with?.(tools, web);
               const { answers } = lists[name]!;
               if (!answers || (answers !== true && !answers.includes(model)))
                 throw new AgentAnswerRefused('usage_limit', 'limit');
@@ -117,15 +117,33 @@ test('the newest model is found by its version, and each of two agents answers f
   ]);
 
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
-  for (const available of [true, false]) {
+  // Writing starts with the middle family. A saved choice of the newest deep model stays.
+  for (const chosen of [false, true]) {
+    const seen_web: Array<boolean | undefined> = [];
     const route = agents(folder, {
-      first: { models: ['large-1', ...(available ? ['deep-1', 'deep-2'] : [])], answers: true },
+      first: {
+        models: ['large-1', 'large-2', 'deep-1', 'deep-2'],
+        answers: true,
+        asked_with: (_tools, web) => void seen_web.push(web),
+      },
     });
+    const first = key('first');
     await route.memory.run(
-      { small: null, middle: { backend_key: key('first'), model_id: 'large-1' } },
-      { size: 'large', uses_memory: false, text: 'Synthesize.', signal: AbortSignal.timeout(5000) },
+      {
+        small: null,
+        middle: { backend_key: first, model_id: 'large-1' },
+        ...(chosen && { deep: { backend_key: first, model_id: null } }),
+      },
+      {
+        size: 'large',
+        uses_memory: false,
+        ...(chosen ? { web: true } : {}),
+        text: 'Synthesize.',
+        signal: AbortSignal.timeout(5000),
+      },
     );
-    expect(route.asked).toEqual([['first', available ? 'deep-2' : 'large-1']]);
+    expect(route.asked).toEqual([['first', chosen ? 'deep-2' : 'large-2']]);
+    expect(seen_web).toEqual([chosen ? true : undefined]);
     await route.memory.stop();
   }
   const { memory, asked } = agents(folder, {
@@ -133,7 +151,7 @@ test('the newest model is found by its version, and each of two agents answers f
     second: { models: ['shared-1'], signed_out: true },
     third: { models: ['other-1'] },
     fourth: { models: ['tiny-4'], answers: true, key: 'secret' },
-    fifth: { models: ['tiny-5'], answers: true, key: null },
+    fifth: { models: ['tiny-5', 'deep-4', 'deep-5'], answers: true, key: null },
   });
   try {
     const { models, problem } = await memory.models({
@@ -165,6 +183,29 @@ test('the newest model is found by its version, and each of two agents answers f
     });
     expect(started?.small).toEqual({ name: 'tiny-4' });
     expect(started?.middle).toEqual({ name: 'tiny-5' });
+    // Without a model of the middle family, writing uses the memory model.
+    expect(started?.deep).toEqual({ name: 'tiny-5' });
+    const custom = await memory.models({
+      small: { backend_key: key('fourth'), model_id: 'tiny-4' },
+      middle: { backend_key: key('fifth'), model_id: 'tiny-5' },
+      deep: { backend_key: key('fifth'), model_id: 'deep-4' },
+      subagent: { backend_key: key('fourth'), model_id: 'tiny-4' },
+    });
+    await memory.run(
+      {
+        small: null,
+        middle: { backend_key: key('fourth'), model_id: 'tiny-4' },
+        deep: { backend_key: key('fifth'), model_id: 'deep-4' },
+      },
+      {
+        size: 'large',
+        uses_memory: false,
+        text: 'Write the page.',
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    expect(asked.at(-1)).toEqual(['fifth', 'deep-4']);
+    expect(custom.models).toMatchObject({ deep: { name: 'deep-4' }, subagent: { name: 'tiny-4' } });
     expect((await ask('tiny-5')).body.choices[0].message.content).toBe('from fifth');
     expect((await ask('tiny-4')).body.choices[0].message.content).toBe('from fourth');
     const checked = (middle: string, model_id: string) =>
@@ -191,8 +232,8 @@ test('the newest model is found by its version, and each of two agents answers f
 // Risk: the agents share one address, and one request changes the answer to the next one.
 test('an agent that works in the memory has only the commands and the skills', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
-  mkdirSync(join(folder, 'skills'));
-  writeFileSync(join(folder, 'skills/ingest.md'), 'How to file.');
+  mkdirSync(join(folder, 'skills/ingest'), { recursive: true });
+  writeFileSync(join(folder, 'skills/ingest/SKILL.md'), 'How to file.');
   writeFileSync(join(folder, 'secret'), 'A secret.');
   const turns: object[] = [];
   let given: AgentQuestion['tools'];
@@ -234,7 +275,6 @@ test('an agent that works in the memory has only the commands and the skills', a
         size: 'middle',
         text: 'File it.',
         uses_memory: true,
-        commands: ['search'],
         pictures: [{ mimeType: 'image/png', data: 'YWJj' }],
         signal: AbortSignal.timeout(5000),
       },
@@ -280,7 +320,9 @@ test('an agent that works in the memory has only the commands and the skills', a
         },
       }),
     ).toEqual(ok('@fern fern@example.org https://example.org/@fern'));
-    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(
+      ok('How to file.'),
+    );
     expect(await call('read_skill', { path: 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' })).toMatchObject(
       ok(expect.stringContaining('Compiled Truth + Timeline')),
     );
@@ -314,9 +356,10 @@ test('an agent that works in the memory has only the commands and the skills', a
       join(folder, 'secret'),
     ])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });
-    expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
-    for (const name of ['new_command', 'submit_job', 'put_page'])
-      expect(await call('use_command', { name })).toMatchObject({ isError: true });
+    expect(await call('list_commands', {})).toEqual(
+      ok('search: Finds\nnew_command: Finds\nput_page: Finds'),
+    );
+    expect(await call('use_command', { name: 'submit_job' })).toMatchObject({ isError: true });
     expect(await call('list_commands', {}, 'false')).toBe(403);
 
     const { hostname, port, pathname } = new URL(given!.address);
@@ -333,7 +376,9 @@ test('an agent that works in the memory has only the commands and the skills', a
     cut.destroy();
     const [answer] = (await once(await send('words', 5), 'data')) as [Buffer];
     expect(answer.toString()).toContain(' 500 ');
-    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(
+      ok('How to file.'),
+    );
     finish.resolve();
     await Promise.all([running, ...batch]);
     expect(peak).toBe(4);

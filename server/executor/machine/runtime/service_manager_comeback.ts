@@ -15,7 +15,7 @@ const COMMAND_TIMEOUT_MS = 10_000;
 const MARK = INSTALLED_NAMES.linux_comeback_line_mark;
 
 /**
- * scripts/panels_keep_running.sh leaves the same work to root, which also helps while the user is
+ * scripts/regular_staff_keep_running.sh leaves the same work to root, which also helps while the user is
  * logged in: logind then ignores the change of lingering.
  *
  * Only a manager that ended while lingering is on needs help: without lingering it ends at each

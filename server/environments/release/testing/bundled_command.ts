@@ -61,7 +61,7 @@ export async function a_released_command_answers_as_its_source() {
     const environment = {
       PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
       HOME: root,
-      PLAN_SERVER_URL: 'http://127.0.0.1:1',
+      REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:1',
     };
     const refused = (file: string, args: readonly string[], env: NodeJS.ProcessEnv) =>
       run(file, args, { env }).then(
@@ -71,7 +71,7 @@ export async function a_released_command_answers_as_its_source() {
     const released = join(root, 'bin/panels'),
       source = join(server, 'cli/main.ts'),
       read = ['ticket', 'show', 't_sample', 'recap'];
-    const machine = { ...environment, PLAN_EXECUTOR_ROOT: join(root, 'machine') };
+    const machine = { ...environment, REGULAR_STAFF_EXECUTOR_ROOT: join(root, 'machine') };
     const expected = [
       await run(process.execPath, [source, '--help'], { env: environment }),
       await refused(process.execPath, [source, ...read], environment),

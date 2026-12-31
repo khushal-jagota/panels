@@ -101,6 +101,7 @@ export function compose_background_services(
     areaLoops?: AreaLoopOptions;
     notificationDelivery?: BackgroundServiceFactory;
     stallChecker?: BackgroundServiceFactory;
+    boss_chat?: () => ComposedBackgroundService;
   },
 ): ComposedBackgroundService {
   const services: ComposedBackgroundService[] = [];
@@ -180,6 +181,8 @@ export function compose_background_services(
   if (notifications) {
     if (options.notificationDelivery) own(() => options.notificationDelivery!(factoryContext));
   }
+  // A test home starts no loops, and its end-to-end test still talks with The Boss from outside.
+  if (options.boss_chat && (dispatch || context.config.test_mode)) own(options.boss_chat);
   if (options.stallChecker) own(() => options.stallChecker!(factoryContext));
   if (dispatch) {
     own(() => {

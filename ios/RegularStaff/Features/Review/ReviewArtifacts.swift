@@ -24,6 +24,7 @@ struct ReviewArtifactDock: ViewModifier {
     @State private var held: ReviewItem?
     @State private var left = false
     private var item: ReviewItem? { session?.page.first { $0.id == itemID } }
+    private var box: ReviewBox? { session?.box(with: itemID) }
 
     func body(content: Content) -> some View {
         content
@@ -31,9 +32,9 @@ struct ReviewArtifactDock: ViewModifier {
             .modifier(DecisionScrollViewport(enabled: visible && item != nil))
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // The inset draws two views on top of each other, which hides the notes behind the buttons.
-                if visible, let session, let savedWork, let item {
-                    VStack(spacing: 0) { dock(item, session: session, savedWork: savedWork) }
-                        .environment(\.reviewEnded, session.ended(item) { skip(item, session: session, opensNewVersion: $0) })
+                if visible, let session, let savedWork, let item, let box {
+                    VStack(spacing: 0) { dock(item, in: box, session: session, savedWork: savedWork) }
+                        .environment(\.reviewEnded, session.ended(box) { skip(item, session: session, opensNewVersion: $0) })
                 }
             }
             // The covered card stops asking for its Ticket, so the artifact on top asks for it.
@@ -53,10 +54,11 @@ struct ReviewArtifactDock: ViewModifier {
             // reads the run itself, so Reply works. Mark read waits for Back, where the card
             // shows the run.
             .task(id: "\(visible)|\(store.connectionSession)") {
-                guard visible, isMessage, let session, let savedWork, let item else { return }
-                let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
+                guard visible, isMessage, let session, let savedWork, let box else { return }
+                let decision = session.messageDecisions.decision(for: box, savedWork: savedWork)
                 if !decision.loaded {
-                    await decision.load(item: store.reviewMessageFacts(item), api: store.client)
+                    let members = box.items.map { store.reviewMessageFacts($0) }
+                    await decision.load(item: members[0], members: members, api: store.client)
                 }
             }
     }
@@ -68,15 +70,20 @@ struct ReviewArtifactDock: ViewModifier {
         await session.decisions.decision(for: item).load(item: item, api: store.client, resources: store.resources, reading: .now)
     }
 
-    @ViewBuilder private func dock(_ item: ReviewItem, session: ReviewSession, savedWork: ReviewSavedWork) -> some View {
+    @ViewBuilder private func dock(_ item: ReviewItem, in box: ReviewBox, session: ReviewSession, savedWork: ReviewSavedWork) -> some View {
         if isMessage {
-            let refusal = session.refusalNotes[item.id]
-            let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
+            let refusal = box.items.compactMap { session.refusalNotes[$0.id] }.first
+            let decision = session.messageDecisions.decision(for: box, savedWork: savedWork)
             if let refusal { notes { ReviewInlineNote(tone: .refused, title: "Refused", text: refusal) } }
-            ReviewMessageDock(item: item, isActive: scenePhase == .active && !store.contentCovered, decision: decision, actions: messageActions,
+            ReviewMessageDock(item: session.lead(of: box), isActive: scenePhase == .active && !store.contentCovered, decision: decision, actions: messageActions,
                               markReadAllowed: decision.presentedThrough != nil,
                               onSkip: { skip(item, session: session) },
-                              onResolve: { coverage, afterExit in resolve(item, session: session, afterExit: afterExit, coverage: coverage) })
+                              onResolve: { coverage, afterExit in
+                                  let finished = session.finished(in: box)
+                                  resolve(finished[0], session: session, afterExit: afterExit) {
+                                      if box.together { session.resolve(together: finished) } else { session.resolve(finished[0], coverage: coverage) }
+                                  }
+                              })
         } else {
             let decision = session.decisions.decision(for: item)
             let refusal = session.returnedDecision(item.id), returned = refusal?.shown(on: decision.ticket)
@@ -111,16 +118,16 @@ struct ReviewArtifactDock: ViewModifier {
         left = true
         closeArtifacts()
         withoutAnimation {
-            if session.queue.notices[item.id] != nil { session.close(item) } else { session.skip(item, store: store) }
+            if let box = session.box(with: item.id), session.hasEnded(box) { session.close(box) } else { session.skip(item, store: store) }
         }
     }
 
     /// Handled here, in the card's order within one turn: the queue holds the card, the
     /// viewers close, then its exit finishes, so the card below never acts on it as well.
-    private func resolve(_ item: ReviewItem, session: ReviewSession, afterExit: (() -> Void)?, coverage: ReviewQueue.Coverage = .card) {
+    private func resolve(_ item: ReviewItem, session: ReviewSession, afterExit: (() -> Void)?, mark: (() -> Void)? = nil) {
         guard !left, session.presents(item, at: presentation ?? -1) else { afterExit?(); return }
         left = true
-        session.resolve(item, coverage: coverage)
+        if let mark { mark() } else { session.resolve(item) }
         closeArtifacts()
         afterExit?()
         withoutAnimation { session.finishExit(item) }

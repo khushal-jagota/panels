@@ -113,8 +113,8 @@ export async function prepare_environment_run(
       ? (listener as net.Server & { _handle: { fd: number } })._handle.fd
       : undefined;
     if (fd !== undefined) {
-      run_environment.PLAN_SERVER_LISTENER_FD = String(fd);
-      run_environment.PLAN_SERVER_LIFECYCLE_LEASE_PATH = paths.admit_path(
+      run_environment.REGULAR_STAFF_SERVER_LISTENER_FD = String(fd);
+      run_environment.REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH = paths.admit_path(
         join(manifest.instance_root, 'run/server-lifecycle.lock'),
       );
     }

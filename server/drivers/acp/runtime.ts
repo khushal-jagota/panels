@@ -64,7 +64,7 @@ export function acp_runtime(
         home_key: acp_home_key(source.driver, host.home_sign_in),
         launch: async (start, session_id = null) => {
           let overrides = [...configuration(host.environment), ...home_environment(source, host)];
-          overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
+          overrides.push(['REGULAR_STAFF_SERVER_URL', host.panels_server_url]);
           if (root) overrides.push(worker_process_root_environment(root));
           if (for_conversation)
             overrides = await for_conversation(overrides, { host, start, session_id });

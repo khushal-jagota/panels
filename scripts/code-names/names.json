@@ -70,14 +70,10 @@
     "Panels",
     "panels_server_url",
     "panels_file_part",
-    "panels_join_script",
     "panelsReady",
     "__panelsPrepareScreenReplacement",
     "__panelsCancelScreenReplacement",
-    "panelsCardPicture",
     "panelsAnswers",
-    "panelsFill",
-    "panelsHold",
     "panelsBridgeVersion",
     "panelsUpdateFeed",
     "PanelsResumesMachineUpdates",
@@ -88,8 +84,6 @@
     "PANELS_THIS_MAC_TEST_ROOT",
     "PANELS_THIS_MAC_TEST_SERVICE",
     "PANELS_TEST_CEILING_APPROVED_HEAD",
-    "testOnlyAClosedPanelsChartFenceWithAValidSpecBecomesAChart",
-    "panelsPicture",
     "panels_command"
   ],
   "folders_that_stay": [

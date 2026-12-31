@@ -65,7 +65,7 @@
       </Testables>
       <CommandLineArguments>
          <CommandLineArgument
-            argument = "-panels.baseURL"
+            argument = "-regularstaff.baseURL"
             isEnabled = "YES">
          </CommandLineArgument>
          <CommandLineArgument

@@ -25,8 +25,8 @@ Keep the stop times in this order:
 
 ## Trial on a copied database
 
-- `PLAN_DISPATCH_ENABLED=false` disables automatic work.
-- `PLAN_NOTIFICATIONS_ENABLED` controls notification delivery separately. Without it, notifications follow dispatch.
-- `PLAN_AUTOMATIC_TICKETS_CREATED_AFTER` limits automatic work to Tickets created at or after that Unix time. It also turns off all scheduled measure sources. Direct owner messages still work.
+- `REGULAR_STAFF_DISPATCH_ENABLED=false` disables automatic work.
+- `REGULAR_STAFF_NOTIFICATIONS_ENABLED` controls notification delivery separately. Without it, notifications follow dispatch.
+- `REGULAR_STAFF_AUTOMATIC_TICKETS_CREATED_AFTER` limits automatic work to Tickets created at or after that Unix time. It also turns off all scheduled measure sources. Direct owner messages still work.
 
 **Warning:** these settings do not quiet copied recovery records or queued notices. Clear both in the copied database before the first trial start.

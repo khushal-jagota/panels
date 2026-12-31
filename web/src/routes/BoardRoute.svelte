@@ -23,11 +23,12 @@
   import { untrack, tick, onDestroy } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationWindow, type NavigationPresentation } from "../lib/navigation/presentation";
+  import { followRail } from "../lib/capture/people";
   import { stabilizeWorkspaceRail } from "../lib/workspaceRail";
   import type { NavigationPublication } from "../lib/navigation/publication";
   import { createRailMotionController, type WorkspaceRailPresentation } from "../lib/workspaceRailMotion";
   import { onMount } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
   import { mutateJson } from "../lib/mutate";
   import { buildWorkspaceRail, firstRailRows, type WorkspaceRailItem } from "../lib/workspaceRail";
@@ -173,6 +174,7 @@
   const renderedRailWindow=(section:'rail_parents'|'settled')=>
     presentation.scrollPublication?.windows.find(window=>window.request.section===section);
   let rail = $derived(presentation.rail);
+  $effect(() => followRail(rail));
   let settledOpen = $derived(presentation.settledOpen);
   let drawer = $state<StageDrawer | null>(null);
   let requestedSettledOpen = $derived(drawer === "settled");
@@ -766,8 +768,6 @@
     .workspace-rail:global([data-covered]) { content-visibility:hidden; }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
   }
-  :global(:root[data-artifact-viewer-swap]) .workspace-rail,
-  :global(:root[data-artifact-viewer-swap]) .workspace-rail :global(:is(*, *::before, *::after)) { transition:none !important; }
   @media(prefers-reduced-motion:reduce) {
     .rail-grip::after { transition:none; }
     /* The ends' fades follow the scroll, not time, so they stay under reduced motion, where the

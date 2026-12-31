@@ -37,7 +37,7 @@ test('inline managed files retain byte validators and their owner boundary', asy
   const foreign = join(dirname(db), 'foreign.html');
   writeFileSync(foreign, '<h1>Foreign</h1>');
   symlinkSync(foreign, join(site, 'foreign.html'));
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' });
   const app = await createApp(config, { database, areas: [{ prefix: '', routes }] });
   try {
     const bytes = Buffer.from('0123456789abcdef'.repeat(4097));
@@ -64,11 +64,11 @@ test('inline managed files retain byte validators and their owner boundary', asy
     truncateSync(join(site, 'film.mp4'), 60 * 1024 * 1024);
     const saved = await app.inject({
       url: url.replace('index.html', 'offline.html'),
-      headers: { 'x-panels-offline': '1' },
+      headers: { 'x-regular-staff-offline': '1' },
     });
     expect(saved.body).not.toContain('localhost');
     expect(saved.body).toContain(btoa('body{background:url(data:image/png;base64,ZG90)}'));
-    expect(decodeURIComponent(String(saved.headers['x-panels-offline']))).toBe(
+    expect(decodeURIComponent(String(saved.headers['x-regular-staff-offline']))).toBe(
       'Unavailable files: lost.png. Too large to include: film.mp4.',
     );
     expect(saved.headers['content-disposition']).toBe('attachment');
@@ -116,13 +116,13 @@ test('inline managed files retain byte validators and their owner boundary', asy
       const fresh = await ask(headers);
       expect(fresh.statusCode).toBe(200);
       expect(fresh.rawPayload.equals(page('b'))).toBe(true);
-      expect(fresh.headers['x-panels-file-bytes']).toBe(String(page('b').length));
+      expect(fresh.headers['x-regular-staff-file-bytes']).toBe(String(page('b').length));
     }
     unlinkSync(large);
     expect((await ask(kept)).statusCode).toBe(404);
     const escaped = await app.inject({
       url: `/files/tickets/${ticket.id}/site/escape.html`,
-      headers: { 'x-panels-artifact-root': url },
+      headers: { 'x-regular-staff-artifact-root': url },
     });
     expect(escaped.statusCode).toBe(200);
     expect(escaped.body).toBe('<h1>Outside</h1>');
@@ -134,7 +134,9 @@ test('inline managed files retain byte validators and their owner boundary', asy
     expect(unsafe.statusCode).toBe(404);
     // A proposal takes files only from its artifacts folder. A link inside the folder is fine.
     symlinkSync('index.html', join(site, 'inside.html'));
-    const caller = { environment: { PLAN_TICKET_ARTIFACTS_DIR: site } } as unknown as Invocation;
+    const caller = {
+      environment: { REGULAR_STAFF_TICKET_ARTIFACTS_DIR: site },
+    } as unknown as Invocation;
     const find = (name: string) => find_artifact(caller, ticket.id, `artifacts/${name}`);
     expect(find('index.html')).toBe(document);
     expect(find('inside.html')).toBe(join(site, 'inside.html'));
@@ -155,7 +157,7 @@ test('managed and static files revalidate the negotiated representation', async 
   const archive = gzipSync(JSON.stringify({ data: randomBytes(4096).toString('base64') }));
   writeFileSync(join(root, 'report.json'), json);
   writeFileSync(join(root, 'report.json.gz'), archive);
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' });
   const app = await createApp(config, {
     database,
     areas: [
@@ -235,11 +237,14 @@ test('a chat preview stops its job when nobody waits for it', async () => {
     },
   } as unknown as OwnedOneShotChildren;
   const previews = new ChatPreviews(slow);
-  const app = await createApp(loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' }), {
-    database,
-    areas: [{ prefix: '', routes }],
-    chatPreviews: previews,
-  });
+  const app = await createApp(
+    loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' }),
+    {
+      database,
+      areas: [{ prefix: '', routes }],
+      chatPreviews: previews,
+    },
+  );
   try {
     const base = await app.listen({ port: 0, host: '127.0.0.1' });
     const ask = (name: string) => {
@@ -304,11 +309,14 @@ test('a chat preview follows the published file version and remains private', as
   mkdirSync(chief, { recursive: true });
   const image = join(chief, 'photo.png');
   const children = new OneShotChildren();
-  const app = await createApp(loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' }), {
-    database,
-    areas: [{ prefix: '', routes }],
-    chatPreviews: new ChatPreviews(children),
-  });
+  const app = await createApp(
+    loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' }),
+    {
+      database,
+      areas: [{ prefix: '', routes }],
+      chatPreviews: new ChatPreviews(children),
+    },
+  );
   const original = '/files/chief/photo.png';
   const preview = '/files/chat-previews/chief/photo.png';
   const photo = (color: string) => {
@@ -339,14 +347,14 @@ test('a chat preview follows the published file version and remains private', as
   try {
     const missing = await app.inject(preview);
     expect(missing.statusCode).toBe(404);
-    expect(missing.headers['x-panels-chat-preview']).toBe('missing');
+    expect(missing.headers['x-regular-staff-chat-preview']).toBe('missing');
 
     const before = photo('red');
     writeFileSync(image, before);
     utimesSync(image, 1000, 1000);
     const first = await app.inject(preview);
     expect(first.statusCode).toBe(200);
-    expect(first.headers['x-panels-chat-preview']).toBe('ready');
+    expect(first.headers['x-regular-staff-chat-preview']).toBe('ready');
     expect(first.rawPayload.readUInt32BE(16)).toBe(640);
     expect(first.rawPayload.readUInt32BE(20)).toBe(320);
     // A card cannot use a poster from the chat cache in place of an animation.
@@ -365,7 +373,7 @@ test('a chat preview follows the published file version and remains private', as
     expect(deniedOriginal.statusCode).toBeGreaterThanOrEqual(400);
     expect(deniedPreview.statusCode).toBe(deniedOriginal.statusCode);
     expect(deniedPreview.json()).toEqual(deniedOriginal.json());
-    expect(deniedPreview.headers['x-panels-chat-preview']).toBeUndefined();
+    expect(deniedPreview.headers['x-regular-staff-chat-preview']).toBeUndefined();
 
     writeFileSync(image, photo('blue'));
     utimesSync(image, 1000, 1000);

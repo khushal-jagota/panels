@@ -48,6 +48,8 @@
   .figure:not(.present) { visibility:hidden; transition:visibility 0s var(--timing-move-duration); }
   .body { display:block; position:relative; width:100%; height:100%; opacity:0; translate:0 70%; transition:opacity var(--timing-state-duration) var(--timing-ease),translate var(--timing-move-duration) var(--timing-ease); }
   .present .body { opacity:1; translate:0 0; }
+  /* A picture that is ready at once would otherwise leave nothing to rise from. */
+  @starting-style { .present .body { opacity:0; translate:0 70%; } }
   .ink { position:absolute; inset:0; background:center/100% 100% no-repeat; transition:opacity var(--timing-move-duration) var(--timing-ease); }
   .color, .lit .gray { opacity:0; }
   .lit .color { opacity:1; }

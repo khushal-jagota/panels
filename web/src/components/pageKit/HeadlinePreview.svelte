@@ -1,6 +1,6 @@
 <script lang="ts">
  import {setContext,untrack} from 'svelte';
- import {createQuery} from '@tanstack/svelte-query';
+ import { createQuery } from '../../lib/createQuery';
  import type {HolderHeadline,PageReadingsResponse} from '../../lib/pageKit/contracts';
  import type {ManagerPrincipal} from '../../lib/types';
  import {versionedJsonQuery} from '../../lib/queryCatalogue';

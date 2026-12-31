@@ -17,6 +17,9 @@ import { routes as managers } from '../managers/routes.ts';
 import { create, fixture, fixture_path, manager } from './ticket_fixture.ts';
 import { TicketListResources } from '../tickets/list_resources.ts';
 import { routes as versions } from '../resource_versions/routes.ts';
+import { month_edges } from '../wrapped/logic/months.ts';
+import { first_message_at } from '../wrapped/pages.ts';
+import { read_runs, read_sent_back } from '../wrapped/record.ts';
 import type { FastifyRequest } from 'fastify';
 import type { ReadSql, SqlValue } from '../core/database/contracts.ts';
 import { list_ticket_summaries } from '../tickets/views.ts';
@@ -97,8 +100,8 @@ async function setup(on_readers = false) {
   const app = Fastify();
   installCompatibility(app);
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   const hiddenList = '/api/tickets?detail=summary&limit=1';
   for (const routes of [tickets, managers, versions])
@@ -191,6 +194,7 @@ const holders = (held: string): [string, (row: Placed) => boolean][] => {
   ];
 };
 
+// Reader threads start here, and that takes seconds on a busy computer.
 test('the live list orders by need, pages after need filtering, and counts what it hides', async () => {
   const f = await setup(true);
   try {
@@ -349,6 +353,21 @@ test('the live list orders by need, pages after need filtering, and counts what 
           );
       }
 
+    // Risk: the reader of the months ends its thread after each read. The next month, or one that waits
+    // for the pause of the database log, then never gets its count.
+    const count = async (month: string) =>
+      JSON.parse(`${await f.readers!.run('wrapped_month', { month, zone: 'UTC' }, 'month')}`);
+    const counts = Promise.all(['2026-02', '2026-01'].map(count));
+    await f.readers!.leave_log_gap(0);
+    expect((await counts).map(({ facts }) => facts.month)).toEqual(['2026-02', '2026-01']);
+
+    // The same risk: without the date index, a month of Wrapped reads the prompts of all time.
+    const edges = month_edges('2026-01', 'UTC');
+    for (const read of [read_runs, read_sent_back, first_message_at])
+      expect(f.database.read((sql) => plans(sql, (seen) => read(seen, edges))).join()).toContain(
+        'INDEX work_turn_dates',
+      );
+
     add_awkward_tickets(f);
     const read = (scope: string) => f.get(`/tickets?detail=summary&limit=100&scope=${scope}`);
     const every: Placed[] = (await read('all')).tickets;
@@ -465,7 +484,7 @@ test('the live list orders by need, pages after need filtering, and counts what 
   } finally {
     await f.app.close();
   }
-});
+}, 30_000);
 
 // Distinct risk: the installed iPhone app cannot change with the server. Its three exact list
 // requests must keep their filters and use completion order only for Done. The phone reads the same lists as

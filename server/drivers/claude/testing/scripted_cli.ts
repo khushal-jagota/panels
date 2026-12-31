@@ -29,7 +29,7 @@ log({
   args: arguments_,
   ...JSON.parse(readFileSync(launchMetadata, 'utf8')),
 });
-if (process.env.PLAN_TICKET_ID) {
+if (process.env.REGULAR_STAFF_TICKET_ID) {
   const path = process.env.UNIT18_WRAPPED_FILE;
   if (!path) throw new Error('Worker fixture requires wrapped argv evidence');
   log({ kind: 'contained-launch', ...JSON.parse(readFileSync(path, 'utf8')) });

@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';

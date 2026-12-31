@@ -1,4 +1,4 @@
-/** Agents read these server sentences through the `panels` command, so a screen says them in its own words. */
+/** Agents read these server sentences through the `staff` command, so a screen says them in its own words. */
 const SCREEN_SENTENCES: readonly (readonly [RegExp, string])[] = [
   [/^This Worker conversation was restarted$/, "This task’s conversation was restarted"],
   [/^Choose The Boss or another Manager for the Workers\.$/, "Choose The Boss or another Manager for the tasks."],

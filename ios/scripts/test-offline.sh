@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 ios/scripts/check-test-files.sh
 [ -d web/node_modules ] || (cd web && npm ci)
-build=$(mktemp -d "${TMPDIR:-/tmp}/panels-offline-tests.XXXXXX")
+build=$(mktemp -d "${TMPDIR:-/tmp}/regular-staff-offline-tests.XXXXXX")
 trap 'status=$?; rm -rf "$build" || true; exit $status' EXIT
 touch "$build/.metadata_never_index"
 mkdir -p "$build/Sources/RegularStaff" "$build/Tests/RegularStaffTests"
@@ -34,4 +34,4 @@ import PackageDescription
 let package = Package(name: "RegularStaffOfflineTests", platforms: [.macOS(.v15)], products: [.library(name: "RegularStaff", targets: ["RegularStaff"])], targets: [.target(name: "RegularStaff"), .testTarget(name: "RegularStaffTests", dependencies: ["RegularStaff"], resources: [.copy("Fixtures")])])
 SWIFT
 node ios/scripts/page-parity.cjs "$build/page-parity.json"
-REGULAR_STAFF_PAGE_PARITY_PATH="$build/page-parity.json" PANELS_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"
+REGULAR_STAFF_PAGE_PARITY_PATH="$build/page-parity.json" REGULAR_STAFF_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"
