@@ -38,6 +38,7 @@ import {
   change_notes,
   change_text_file,
   json_files,
+  remove_newest_settings,
   with_exact_paths,
   type NameChange,
 } from './saved_paths.ts';
@@ -457,7 +458,7 @@ function change_saved(
     for (const from of plan.by_hand?.settings_files ?? []) {
       const path = with_exact_paths(from, plan.folders);
       change_text_file(path, changes);
-      if (forward) add_newest_settings(path);
+      (forward ? add_newest_settings : remove_newest_settings)(path);
     }
   });
   step('the links', () => {

@@ -100,7 +100,7 @@ export function change_text_file(path: string, changes: readonly NameChange[]): 
   return changed !== text;
 }
 
-/** A file of `NAME=value` lines. The earlier names stay, so a home that moves back still works. */
+/** A file of `NAME=value` lines. The earlier names stay, because an earlier version reads them. */
 export function add_newest_settings(path: string): void {
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return;
   const text = readFileSync(path, 'utf8');
@@ -115,6 +115,21 @@ export function add_newest_settings(path: string): void {
       text.replace(/\n?$/, '\n') + added.join(''),
       statSync(path).mode & 0o777,
     );
+}
+
+/** The way back: a setting goes when its earlier name has the same value. */
+export function remove_newest_settings(path: string): void {
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return;
+  const text = readFileSync(path, 'utf8');
+  const added = new Set(
+    [...text.matchAll(/^((?:export )?)(\w+)=(.*)$/gm)]
+      .filter(([, , name]) => newest_setting(name!) !== name)
+      .map(([, before, name, value]) => `${before}${newest_setting(name!)}=${value}`),
+  );
+  const lines = text.split('\n');
+  const kept = lines.filter((line) => !added.has(line));
+  if (kept.length !== lines.length)
+    replace_existing_text(path, kept.join('\n'), statSync(path).mode & 0o777);
 }
 
 /** The links in `folder`, and in the folders below it down to `depth`, that lead to a moved folder. */
