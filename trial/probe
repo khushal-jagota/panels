@@ -1,0 +1,69 @@
+
+import { screen as trialScreen } from 'electron';
+import * as trialFs from 'node:fs';
+const trialVersion = app.getVersion();
+const trialLog = (text:string) => trialFs.appendFileSync('/home/tester/log','RESULT '+trialVersion+' '+text+'\n');
+const trialRollback = trialFs.existsSync('/home/tester/failed');
+trialFs.writeFileSync('/home/tester/mainpid',String(process.pid));
+trialLog('entered '+process.pid);
+if(trialVersion==='0.0.3'){
+ trialFs.appendFileSync('/home/tester/failed',process.pid+'\n');
+ process.exit(1);
+}
+if(trialVersion==='0.0.2' && !trialRollback){
+ for(let i=0;i<100 && !trialFs.existsSync('/opt/next');i++)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);
+}
+void started.then(async()=>{
+ const win=mainWindow!;
+ const first=trialVersion==='0.0.1';
+ await delay(2500);
+ if(first){win.unmaximize();await delay(1200);win.setBounds({x:110,y:90,width:1000,height:620});}
+ await delay(2500);
+ const bounds=win.getNormalBounds();
+ const place=JSON.stringify({bounds,maximized:win.isMaximized()});
+ trialLog('bounds '+place);
+ if(first)trialFs.writeFileSync('/home/tester/place',place);
+ else {
+   const saved=savedWindowBounds();
+   trialLog('saved '+JSON.stringify(saved));
+   if(JSON.stringify(saved)!==trialFs.readFileSync('/home/tester/place','utf8'))throw Error('saved window changed');
+   const sessionType=process.env.XDG_SESSION_TYPE;
+   const display=trialScreen.getDisplayMatching(win.getBounds()).bounds;
+   trialLog('session '+sessionType+' display '+JSON.stringify(display)+' visible '+JSON.stringify(win.getBounds()));
+   const visible=win.getBounds();
+   if(visible.x<display.x || visible.y<display.y || visible.x+visible.width>display.x+display.width || visible.y+visible.height>display.y+display.height) throw Error('outside screen');
+   if(bounds.width!==saved.bounds.width || bounds.height!==saved.bounds.height || win.isMaximized()!==saved.maximized)throw Error('window size changed');
+   if(sessionType!=='wayland' && (bounds.x!==saved.bounds.x || bounds.y!==saved.bounds.y))throw Error('position changed');
+ }
+ if(trialRollback){
+   const screen=await win.webContents.executeJavaScript('document.body.innerText');
+   trialLog('screen '+JSON.stringify(screen).slice(0,350));
+   if(!screen.includes('Version 0.0.3 did not start.')||!screen.includes('Continue')||/Try again/i.test(screen))throw Error('wrong recovery');
+   trialLog('recovery visible');
+   for(let i=0;i<100 && !trialFs.existsSync('/opt/picture');i++)await delay(500);
+   await win.webContents.executeJavaScript("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Continue').click()");
+ }
+ for(let i=0;i<80;i++){
+  await delay(500);
+  if(!await win.webContents.executeJavaScript("typeof window.trialDraft==='function'").catch(()=>false))continue;
+  const text=await win.webContents.executeJavaScript('window.trialDraft('+first+')');
+  if(text!=='send tomorrow')throw Error('draft lost');
+  trialLog((first?'wrote ':trialRollback?'recovered ':'read ')+text+' pid '+process.pid+' visible '+win.isVisible());
+  if(!first)return;
+  for(let j=0;j<120&&!shellUpdates?.available();j++)await delay(500);
+  trialLog('offer '+shellUpdates?.available());
+  await openUpdatePage();
+  for(let j=0;j<60;j++){
+   await delay(500);
+   const contents=modal?.contents??win.webContents;
+   if(await contents.executeJavaScript("!!document.querySelector('[data-update-confirm][open] button[type=submit]')").catch(()=>false)){
+    trialLog('button');
+    await delay(2500);
+    await contents.executeJavaScript("document.querySelector('[data-update-confirm][open] button[type=submit]').click()");
+    return;
+   }
+  }
+  throw Error('missing update button');
+ }
+ throw Error('no draft page '+win.webContents.getURL().split('?')[0]);
+}).catch(e=>trialLog('test error '+String(e).slice(0,200)));

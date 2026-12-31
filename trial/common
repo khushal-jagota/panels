@@ -1,0 +1,10 @@
+sudo install -m755 "$here/observe" root/opt/observe
+sudo tee root/etc/systemd/system/observe.service >/dev/null <<'END'
+[Unit]
+After=multi-user.target
+[Service]
+ExecStart=/opt/observe
+[Install]
+WantedBy=graphical.target
+END
+sudo chroot root systemctl enable observe.service

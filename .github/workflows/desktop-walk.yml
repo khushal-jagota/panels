@@ -1,0 +1,56 @@
+name: Check Linux desktop packages
+on:
+  push:
+    branches: [proof/r86skzkq-linux-update]
+permissions: { contents: read }
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [fedora45, ubuntu24.04, ubuntu26.04, ubuntu24.04-x11]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { fetch-depth: 2, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: '26' }
+      - name: Build both packages without publishing
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          sudo sed -i '/^XDG_CONFIG_HOME=/d; /^XDG_RUNTIME_DIR=/d' /etc/environment
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends imagemagick rpm desktop-file-utils libgtk-3-0t64 libasound2t64 libnss3 libgbm1
+          grep -q 'REPOSITORY_API}/releases?' desktop/src/updates/feed.ts
+          sed -i 's|\${REPOSITORY_API}/releases?|${REPOSITORY_API.slice(0, 0)}http://127.0.0.1:19901/releases?|;s|https://github.com/\${repository}/releases/download/|http://127.0.0.1:19901/download/|' desktop/src/updates/feed.ts
+          test "$(grep -c 'http://127.0.0.1:19901/' desktop/src/updates/feed.ts)" = 2
+          sed -i "s/return thisMac.startEarlyDownload();/return;/" desktop/src/main.ts
+          cat trial/draft >> web/src/main.ts
+          cat trial/probe >> desktop/src/main.ts
+          npm ci --prefix web
+          npm ci --prefix desktop
+          nice -n 15 npm --prefix web run build
+          nice -n 15 node trial/make.mjs
+      - name: Compare the installed files
+        run: |
+          cd "$RUNNER_TEMP/packages"
+          dpkg-deb -x ./*.deb deb
+          mkdir rpm
+          (cd rpm && rpm2cpio ../*.rpm | cpio -id)
+          diff -qr deb/opt rpm/opt
+          diff -qr deb/usr rpm/usr
+          desktop-file-validate deb/usr/share/applications/*.desktop
+          dpkg-deb -f ./*.deb Depends | grep -w git
+          rpm -qpR ./*.rpm | grep -x git
+          rpm -qp --provides ./*.rpm | awk '/^lib.*[.]so/ { print; exit 1 }'
+      - name: Check desktop starts
+        run: |
+          if [ "${{ matrix.system }}" = ubuntu24.04-x11 ]; then
+            sed -i '/^printf .*AutomaticLoginEnable/a echo WaylandEnable=false >>"$config"' trial/start
+          fi
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          mkdir pictures
+          systemd-run --user --unit=linux-proof --wait --pipe --working-directory="$PWD" --setenv=RUNNER_TEMP --setenv=GITHUB_WORKSPACE nice -n 15 bash trial/run.sh ${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "menu-${{ matrix.system }}", path: pictures, retention-days: 2}
