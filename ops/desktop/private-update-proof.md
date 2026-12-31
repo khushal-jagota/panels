@@ -2,7 +2,7 @@
 
 Dispatch **Desktop app** (`.github/workflows/desktop.yml`) for the Ticket branch with `private_feed_url` set to `http://127.0.0.1:18769/`, its default. The workflow creates signed, notarized builds A, B, and C, and publishes no release. It then runs [the update proof](../../tests/e2e/desktop/signed_update_proof.ts) for each case on a disposable hosted Mac.
 
-The case `move` updates the last app with the old ID against a real test home. It leaves unsent words, an unsent picture and a half-filled form in the old app through its screens, and finds them in the new app.
+The case `move` updates the last app with the old ID against a real test home. It leaves unsent words, an unsent picture and a half-filled form in the old app through its screens, and finds them at the end. The home then asks for the bridge number of build C, which build A does not have. So the old app must take the package under its ID, show “One more update” in A, and reach C with one press.
 
 If GitHub refuses to dispatch the workflow from the branch, give the Chief the commit and request a hosted signing and proof run. Use a private feed and an isolated Mac.
 

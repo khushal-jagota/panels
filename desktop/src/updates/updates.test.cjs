@@ -76,7 +76,7 @@ function testRun(options) {
 
 const settle = async () => { for (let index = 0; index < 5; index++) await new Promise(setImmediate); };
 
-function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVersion: 1 }, packages) {
+function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVersion: 1 }, packages, screensAsk) {
   const Module = require('node:module');
   const indexPath = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/index.js');
   const originalLoad = Module._load;
@@ -134,7 +134,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   try {
     delete require.cache[indexPath];
     const { startShellUpdates } = require(indexPath);
-    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming, () => settingUp, packages);
+    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming, () => settingUp, packages, screensAsk);
   } finally {
     Module._load = originalLoad;
   }
@@ -376,7 +376,68 @@ test('setup or sharing on this Mac holds every restart until it ends', async () 
   }
 });
 
-test('a compatibility prompt cannot install a candidate below the current bridge floor', async () => {
+test('neither a compatibility prompt nor the page of the screens installs a candidate below the current bridge floor', async t => {
+  await t.test('the question waits for the first page, comes after the limit, and stays away from the page of the screens', async t => {
+    const { screensAskForNewerApp } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'screens/observer.js'));
+    const { FIRST_PAGE_LIMIT_MS } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'screens/configuration.js'));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const start = async () => {
+      const first = { starting: true, loading: true, url: '', asks: 'true' };
+      const contents = { isLoadingMainFrame: () => first.loading, getURL: () => first.url, executeJavaScript: async () => first.asks };
+      const harness = nativeHarness(undefined, undefined, undefined, () => screensAskForNewerApp(() => contents, () => first.starting));
+      t.after(() => harness.updater.stop());
+      await settle();
+      await harness.floor(2);
+      await settle();
+      return { ...harness, first };
+    };
+    const pass = async ms => { t.mock.timers.tick(ms); await settle(); };
+
+    const never = await start();
+    await pass(FIRST_PAGE_LIMIT_MS - 1);
+    assert.equal(never.prompts.length, 0, 'the window still loads');
+    await pass(1);
+    assert.equal(never.prompts.length, 1, 'the window never loads');
+
+    // Setup, the address page and a recovery page cannot ask, and neither can the screens of an older home.
+    for (const [url, asks, questions] of [['regularstaff://app/#/review', 'true', 0], ['regularstaff://app/#/review', undefined, 1],
+      ['regularstaff://setup/', undefined, 1], ['regularstaff://recovery/', undefined, 1]]) {
+      const opened = await start();
+      Object.assign(opened.first, { starting: false, url, asks });
+      await pass(100);
+      assert.equal(opened.prompts.length, 0, 'the page still loads');
+      opened.first.loading = false;
+      await pass(100);
+      assert.equal(opened.prompts.length, questions, url);
+    }
+
+    const accepted = await start();
+    await accepted.floor(1);
+    await pass(FIRST_PAGE_LIMIT_MS);
+    assert.equal(accepted.prompts.length, 0, 'the home accepts this app again');
+  });
+
+  const page = nativeHarness(undefined, undefined, undefined, async () => true);
+  try {
+    await settle();
+    assert.equal(await page.floor(2), false);
+    await settle();
+    assert.equal(page.prompts.length, 0, 'the page of the screens asks alone');
+    assert.equal(await page.updater.installForHome(), 'No newer app is ready yet.');
+    page.releases('0.0.3', 2, true);
+    assert.match(await page.updater.installForHome(), /could not download or verify/);
+    page.setUp(true);
+    assert.match(await page.updater.installForHome(), /Setup is still running/);
+    page.setUp(false);
+    page.withdraw();
+    assert.equal(await page.updater.installForHome(), 'No newer app is ready yet.');
+    assert.equal(page.restarts(), 0);
+    page.releases('0.0.3', 2);
+    assert.equal(await page.updater.installForHome(), null);
+    assert.deepEqual(page.requests.map(candidate => candidate.version), ['0.0.3']);
+    assert.equal(page.restarts(), 1);
+  } finally { page.updater.stop(); }
+
   const harness = nativeHarness();
   try {
     await settle();

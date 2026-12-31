@@ -98,6 +98,8 @@ export interface ShellUpdates {
   available(): boolean;
   checkForOffer(signal?: AbortSignal): Promise<boolean>;
   installForUpdate(requiredBridge: number | undefined, beforeInstall: (version: string) => void, requireMachineResume?: boolean): Promise<boolean>;
+  /** Installs what the home asks for, and restarts. Otherwise one sentence says why not. */
+  installForHome(): Promise<string | null>;
   interceptQuit(): boolean;
   stop(): void;
 }

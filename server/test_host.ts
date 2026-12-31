@@ -11,6 +11,7 @@ import { notificationTestArea } from './notifications/testing.ts';
 import { moverTestArea } from './needs/testing.ts';
 import type { Area } from './core/authority/register.ts';
 import { startServer } from './core/start.ts';
+import { CLIENT_COMPATIBILITY } from './client_versions/policy.ts';
 import { remember_ticket_choice, replace_saved_model } from './runtime/conversation_start.ts';
 import { SqliteProcessConversationSystem } from './conversation/system.ts';
 import { WAITS } from './stalls/registry.ts';
@@ -31,6 +32,10 @@ import {
 
 if (!(await import('./core/config.ts')).testModeFromEnvironment())
   throw new Error('The comparison host requires test mode');
+
+// A later home asks for a newer desktop app.
+const asked_bridge = Number(process.env.REGULAR_STAFF_TEST_DESKTOP_BRIDGE);
+if (asked_bridge) CLIENT_COMPATIBILITY.desktop_shell.minimum_bridge_version = asked_bridge;
 
 const registry = new ScriptedBackendRegistry();
 const ticket_choice_fault = new ScriptedTicketChoiceFault();
