@@ -10,7 +10,7 @@ import {
   overlap_with_script,
   split_manager_day,
 } from './testing/past.ts';
-import { hidden, visible } from './testing/remembered_text.ts';
+import { hidden, hidden_forms, visible, visible_forms } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
 import { cpSync, readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { basename, join, dirname } from 'node:path';
@@ -589,7 +589,14 @@ test('a note has only the words of the User, and work that failed is done later'
     expect(clean).toMatch(/^Before .*\[secret removed\].* after$/s);
     expect(clean_text(clean)).toBe(clean);
   }
-  expect(visible.filter((text) => clean_text(text) !== text)).toEqual([]);
+  const in_lines = (text: string) => `Before\n${text}\nafter`;
+  expect(
+    hidden_forms.filter((text) => {
+      const clean = clean_text(in_lines(text));
+      return /Meadow89|ab39dk20dkf93kd/.test(clean) || clean_text(clean) !== clean;
+    }),
+  ).toEqual([]);
+  expect([...visible, ...visible_forms].filter((text) => clean_text(text) !== text)).toEqual([]);
   const key = hidden[0]!;
   const with_keys = { facts: [{ fact: 'password = "Meadow89"' }], reason: key };
   const writers = AGENT_COMMANDS.filter((name) => !READING_COMMANDS.includes(name));
