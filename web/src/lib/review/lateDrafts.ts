@@ -17,7 +17,7 @@ export async function recoverChatDraft(key: string, kept: readonly string[] = []
   for (const late of await lateDraftKeys(key)) {
     if (kept.includes(late)) continue;
     await Promise.all([openDraft(late), openDraft(key)]);
-    // A reply can open in this tab while the chat reads its drafts.
+    // A reply can open in this tab while the chat reads its drafts, or its words can be on their way out.
     if (isReviewReplyOpen(late)) continue;
     const from = textDraft(late), to = textDraft(key);
     const files = openAttachmentDraft(late);
