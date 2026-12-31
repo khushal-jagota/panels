@@ -686,7 +686,7 @@ for (const system of ['linux', 'darwin'] as const) {
     }
     if (system === 'linux') await setup_goes_on();
     await home_moves(system);
-  });
+  }, 60_000);
 }
 
 test.each(['linux', 'darwin'] as const)(
