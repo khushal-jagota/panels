@@ -73,9 +73,6 @@ test('a queued review that returns to the same holder names the latest mover', (
     'Review this.',
   );
   const review_note = 'Do the totals add up?\n\nIs the date format right?';
-  expect(() => edit(db, ticket, { ceiling_holder: chief, review_note }, chief, now)).toThrow(
-    'Only the User',
-  );
   expect(() => edit(db, ticket, { review_note }, OWNER, now)).toThrow('goes with a move');
   edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
   const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;

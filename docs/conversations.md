@@ -120,7 +120,7 @@ If Antigravity ends a turn with another error, the conversation keeps the reason
 
 ### Install an agent
 
-Sign in also works for an agent that is not on the machine. Regular Staff installs it first, for the account that it runs in, and then goes on with the sign-in. Only the User can start an install. The request names an agent and a machine. It also carries a number that the page makes for this install, so a page that loses its connection can ask for the same install again.
+Sign in also works for an agent that is not on the machine. Regular Staff installs it first, for the account that it runs in, and then goes on with the sign-in. Only the User or The Boss can start an install. The request names an agent and a machine. It also carries a number that the page makes for this install, so a page that loses its connection can ask for the same install again.
 
 An agent's manifest says where it comes from: its npm package, an archive that its vendor publishes, or the vendor's install script. Everything comes over HTTPS. npm checks its packages, and Regular Staff checks an archive against the vendor's checksum. A script runs with a new, empty folder as its home, so it cannot change the person's shell files or settings. Hermes Agent, Mistral Vibe, Letta Code and your own ACP agent have no install here. Their rows say what to do.
 
@@ -139,8 +139,8 @@ A person can use several of their own accounts of one agent. `server/agent_accou
 - **A choice** can name an account or none: the settings of a Ticket, a Manager, The Boss, or an agent that reviews. None means the default account at the moment when a conversation starts.
 - **Within one program**, a chat keeps its account until the User chooses another signed-in account in the model menu. Only Codex and Claude support this. Changing the default affects later conversations only. A limit never changes accounts. "Restart and retry" can name another account, because it starts a new conversation.
 - **An app that does not know accounts** sends none, and then the saved account stays while the agent stays the same. An explicit `null` goes back to the default.
-- **Names** show only while an agent has two or more accounts. Only the User can add or change an account.
-- **A name** cannot be the ID of another account, so no added account gets the name "Claude" or "codex". The `staff` command looks for a name first and for an ID second.
+- **Names** show only while an agent has two or more accounts. Only the User or The Boss can add or change an account.
+- **A name** cannot be the ID of another account, so no added account gets the name "Claude" or "codex". The `panels` command looks for a name first and for an ID second.
 - **A refresh** asks for every account that `accounts_on_machine` lists. This is the refresh in Settings, the refresh of a machine, and the read after a change of the program. The first accounts are read first. An added account that is slow or fails keeps its last card in the answer, and the answer waits at most 20 seconds for it.
 - **A cloud computer** has no accounts. It uses only the [sign-in of the home](agent-sign-ins.md#the-accounts-of-a-person).
 - **Older machine code** ignores the name of an account and uses the machine's own login. So the home refuses each request that names an added account there, in `server/executor/backend_control_relay.ts`.
@@ -161,7 +161,7 @@ The home uses its background reader for long reads to build the handover from th
 
 #### Removal of an account
 
-Only the User can remove an account, and only an added one. The first account belongs to the machine, so the server refuses its removal.
+Only the User or The Boss can remove an account, and only an added one. The first account belongs to the machine, so the server refuses its removal.
 
 1. `GET /api/agent-accounts/<id>/use` tells what uses the account: running agents, Managers, open Tickets, schedules and agents that review. It also gives the accounts that can become the default, and `can_sign_out`. That is true only for Claude and Codex, where the sign-out ends every login in the folder. For each other agent, the question before the removal and the Sign out sheet say "The provider can still list the login." `GET /api/drivers` sends `provider_can_list_login` for the sheet. A manifest can also hold one more sentence for the sheet (`sign_out_warning`) and one for the question before the removal (`removal_sign_out.warning`). The server sends each one as `sign_out_warning`, and the apps show it before the person confirms. Codex has both, and Hermes Agent has only the one for the sheet, because the question already names the agents that stop.
 2. `POST /api/agent-accounts/<id>/remove` writes the removal date and the new default in one write (`server/agent_accounts/removal.ts`). A removal of the default must name a new default if more than one account is left. The same call can come twice.

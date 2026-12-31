@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
+import { has_user_rights } from '../../core/authority/user_rights.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -193,7 +194,7 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
         ctx.principal.kind === 'subagent'
           ? row.requester_id === ctx.principal.id
           : row.conversation_id === ctx.conversationId;
-      if (ctx.principal.kind !== 'owner' && !asked)
+      if (!has_user_rights(ctx.principal) && !asked)
         throw new PlannerError(
           'agent_forbidden',
           'Only the agent that asked can read this result.',

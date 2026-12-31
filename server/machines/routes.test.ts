@@ -259,13 +259,17 @@ test('a home takes its address from the Mac app, and gives a join command only a
     expect(count()).toBe(before);
     expect(ensure).not.toHaveBeenCalled();
     config.app_sha = revision;
-    principal = CHIEF;
-    // The Boss can add a machine. Only a person removes one.
-    for (const way of ['remove', 'gone']) {
-      const url = `/machines/${ORIGINAL_MAC_MACHINE_ID}/${way}`;
-      const refusal = await app.inject({ method: 'POST', url, payload: {} });
-      expect(refusal.json().error.code).toBe('agent_forbidden');
-    }
+    // This home has no executor for removals, so The Boss passes the right and stops there.
+    for (const [who, code] of [
+      [{ kind: 'manager', id: 'm' }, 'agent_forbidden'],
+      [CHIEF, 'validation'],
+    ] as const)
+      for (const way of ['remove', 'gone']) {
+        principal = who;
+        const url = `/machines/${ORIGINAL_MAC_MACHINE_ID}/${way}`;
+        const refusal = await app.inject({ method: 'POST', url, payload: {} });
+        expect(refusal.json().error.code).toBe(code);
+      }
     const response = await request();
     expect(response.statusCode).toBe(200);
     const result = response.json();

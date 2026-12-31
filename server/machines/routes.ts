@@ -1,6 +1,7 @@
 /** Machine settings and one-time credential grants use the ordinary owner boundary. */
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { require_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
@@ -137,23 +138,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       now: () => services.clock.nowUnix(),
     }));
   };
-  /** No agent removes a machine, also not The Boss's. */
-  const require_person = (request: FastifyRequest) => {
-    if (services.identity(request).principal.kind !== 'owner')
-      throw new PlannerError('agent_forbidden', 'Only a person can remove a machine.');
-  };
+  const require_remover = (request: FastifyRequest) =>
+    require_user_rights(services, request, 'Only the User or The Boss can remove a machine.');
   type MachineParams = { Params: { machine_id: string } };
   app.get<MachineParams>('/machines/:machine_id/removal', (request) => ({
     machine: machine_removals().view(request.params.machine_id),
   }));
   /* The machine can need minutes to look for work that only it has. The page reads the result. */
   app.post<MachineParams>('/machines/:machine_id/remove', async (request, reply) => {
-    require_person(request);
+    require_remover(request);
     await machine_removals().remove(request.params.machine_id);
     return reply.code(202).send({ accepted: true });
   });
   app.post<MachineParams>('/machines/:machine_id/gone', async (request) => {
-    require_person(request);
+    require_remover(request);
     const body = request.body;
     if (
       !is_record(body) ||
@@ -182,7 +180,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return { operation };
   });
   app.post<MachineParams>('/machines/:machine_id/logins-ended', (request) => {
-    require_person(request);
+    require_remover(request);
     services.database.write((tx) => logins_ended(tx, request.params.machine_id));
     return { ended: true };
   });

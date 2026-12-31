@@ -168,7 +168,9 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
       // No person gave these.
       if (payload.answered_by_dangerous_mode === true || payload.answered_by_time_limit === true)
         continue;
-      kind = 'owner_answer';
+      // A row from before the sender was saved has none, and only the User answered then.
+      const by = payload.answered_by;
+      kind = object(by) && by.kind !== 'owner' ? 'activity' : 'owner_answer';
     } else if (row.kind === 'prompt') {
       if (
         object(sender) &&

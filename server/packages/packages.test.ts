@@ -257,9 +257,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
     await call('PUT', own, { ...text, line: 'Plans a whole trip.' }, manager);
     const publish = (draft_revision: number, as = {}) =>
       call('POST', `${own}/publish`, { draft_revision }, as);
-    expect((await publish(2, agent('manager_chief', 'c_chief'))).body.error.code).toBe(
-      'agent_forbidden',
-    );
+    expect((await publish(1, agent('manager_chief', 'c_chief'))).status).toBe(409);
     expect((await publish(2, manager)).body.error.code).toBe('agent_forbidden');
     expect((await publish(1)).status).toBe(409);
     const others = async () => {

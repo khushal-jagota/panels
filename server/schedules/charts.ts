@@ -1,3 +1,4 @@
+import { has_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { set_schedule } from '../measure_sources/actions.ts';
@@ -20,7 +21,7 @@ export function control_chart(
   );
   if (
     !row ||
-    (actor.kind !== 'owner' &&
+    (!has_user_rights(actor) &&
       (row.responsible_kind !== actor.kind || row.responsible_id !== actor.id))
   )
     throw new PlannerError('not_found', 'Chart schedule not found.');

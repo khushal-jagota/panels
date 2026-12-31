@@ -1,3 +1,4 @@
+import { require_user_rights } from '../../core/authority/user_rights.ts';
 import { ACCOUNT_NOT_SIGNED_IN } from '../../ticket_workspaces/start_failures.ts';
 import { resource_epoch } from '../../resource_versions/epoch.ts';
 import { BackendPickerResources, backend_resource_key, picker_cards } from './resource_versions.ts';
@@ -487,16 +488,12 @@ async function in_force(operation: () => Promise<SignInSession>): Promise<SignIn
     throw error;
   }
 }
-/** The page's own number for an install, which only the User can ask for. */
+/** The caller's own number for an install, which only the User or The Boss can ask for. */
 export function install_number(
   services: Pick<AreaServices, 'identity'>,
   request: FastifyRequest,
 ): string {
-  const caller = services.identity(request).principal;
-  if (caller.kind !== 'owner')
-    throw new PlannerError('agent_forbidden', 'Only the User can install an agent', {
-      principal_kind: caller.kind,
-    });
+  require_user_rights(services, request, 'Only the User or The Boss can install an agent');
   const { install_id, ...more } = object(request.body) ? request.body : {};
   const query = scalarQueries(object(request.query) ? request.query : {});
   if (

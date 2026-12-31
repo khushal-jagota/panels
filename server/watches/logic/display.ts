@@ -39,7 +39,7 @@ export function describe(row: WatchSummary, now: number, zone: string): string {
     if (row.off_by === null) parts.push('Not on yet.');
     else
       parts.push(
-        `Off since ${moment(row.off_at!, now, zone)}, by ${row.off_by === 'owner' ? 'you' : AGENT[row.owner]}.`,
+        `Off since ${moment(row.off_at!, now, zone)}, by ${row.off_by === 'owner' ? 'you' : AGENT[row.off_by === 'chief' ? 'chief' : row.owner]}.`,
       );
   }
   if (row.on && row.waits_until !== null && row.waits_until > now)
