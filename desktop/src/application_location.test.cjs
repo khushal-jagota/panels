@@ -58,7 +58,7 @@ test('ordinary installed apps, development launches, and other platforms never p
   });
 });
 
-test('a new product name moves the previous install and its data once and respects an existing destination', async t => {
+test('a new name moves the previous install and its data once, respects an existing destination and asks for permissions again', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'personnel-install-'));
   const original = join(folder, 'Personnel.app');
   const executable = process.execPath;
@@ -119,6 +119,40 @@ test('a new product name moves the previous install and its data once and respec
     assert.equal(used, join(support, runs ? 'Panels' : 'Regular Staff'), name);
     assert.equal(locked, 0, name);
   }
+
+  // The new app ID has no permissions. The app asks once for what the person allowed before.
+  await withMac(async () => {
+    let record = { notifications: 'changed', microphone: true };
+    let access = 'not-determined', asked = 0;
+    const lines = [];
+    const load = () => loadBuilt('earlier_app.js', {
+      dialog: { showMessageBox: async (_window, { detail }) => { lines.push(detail); return { response: 0 }; } },
+      Notification: { isSupported: () => { asked++; return true; } },
+      systemPreferences: {
+        getUserDefault: () => record, setUserDefault: (_key, _type, value) => { record = value; },
+        getMediaAccessStatus: () => access,
+      },
+    });
+    const permissions = load();
+    await permissions.askForNotificationsAgain();
+    await permissions.askForNotificationsAgain();
+    assert.equal(asked, 1);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /new ID.*You had changed how they look or sound/s);
+    assert.equal(permissions.screenRecordingReason(), undefined);
+    await permissions.explainMicrophone();
+    await permissions.explainMicrophone();
+    assert.equal(lines.length, 2);
+    // The empty record stays, so the old package does not write a new one.
+    assert.deepEqual(record, {});
+    record = { notifications: 'on', microphone: true, screen: true };
+    access = 'granted';
+    await permissions.askForNotificationsAgain();
+    await permissions.explainMicrophone();
+    assert.doesNotMatch(lines[2], /changed how/);
+    assert.equal(lines.length, 3);
+    assert.match(permissions.screenRecordingReason(), /new ID/);
+  });
 });
 
 test('declining the offer continues without moving the app', async () => {

@@ -19,7 +19,7 @@ The build also writes `latest-linux.yml` with the version, the archive name and 
 
 Each push to main that runs the Desktop app workflow also builds and publishes Linux with that same package job. Linux uses the Mac version number for that run. `scripts/linux-release.mjs` uploads the DEB, the RPM, the archive and the list to a draft `linux-v` release, reads each file back, compares it and then makes the release public in one edit. It is never the latest release. The Mac and home releases have no dependency on Linux, and Linux waits only for the app checks and its own build. A Linux failure does not fail the Mac run, so check the individual publication jobs for their results.
 
-Linux checks every page of our public releases over HTTPS for the highest numeric public `linux-v` version, excluding prereleases. The version in the list must match the tag and be newer than the installed version. A missing Linux release gives no app offer. Mac apps still read only `desktop-v` tags. The home and its installers use `server-` tags.
+Linux checks every page of our public releases over HTTPS for the highest numeric public `linux-v` version, excluding prereleases. The version in the list must match the tag and be newer than the installed version. A missing Linux release gives no app offer. Mac apps read only `mac-v` tags. Apps from before the new app ID read only `desktop-v` tags. The home and its installers use `server-` tags.
 
 To withdraw a bad Linux version, return that release to draft in one edit. Leave the tag and the Mac release alone, and ship a higher fixed version. A new check then sees the previous public version. A check that already reads the withdrawn files can fail and need a retry. An installed version stays until a higher one replaces it, except that the launcher goes back after two failed starts of a new version. If the app cannot start, install the higher package.
 
@@ -198,7 +198,7 @@ The packaged helper reads the front process and the first visible layer-zero win
 
 The app uses the same Regular Staff app icon as the iPhone and the web. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. For the Mac it compiles the square picture as an Icon Composer file with Apple's actool, so macOS 26 and later cut the rounded shape themselves at every size. An icon that came only as a pre-shaped icns got a grey plate at 16 and 32 px. The compiled catalog also holds flat images for earlier macOS, and actool writes a fallback icns. The signed bundle supplies the icon and the Regular Staff name to macOS.
 
-The release publishes identical copies as `Regular-Staff.dmg` and `Panels-mac-arm64.dmg`. The signed, notarized DMG offers `Regular Staff.app` for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
+The release publishes identical copies as `Regular-Staff.dmg` and, for earlier links, `Panels-mac-arm64.dmg`. The signed, notarized DMG offers `Regular Staff.app` for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
 
 The signed app and its Electron helpers include the Audio Input entitlement. With permission from macOS, the composer records speech for the server to transcribe into the draft. If the microphone cannot start, the composer shows the error below the editable draft.
 
@@ -272,7 +272,17 @@ A window clears the pending fields. After two starts without a window, the launc
 
 ### Mac packages
 
-Older versions look for `Panels.app` inside the update ZIP, so the ZIP keeps that name. The updater restarts the app at the old path. The app then renames itself to `Regular Staff.app` and reopens before it shows a window. The product name in `desktop/package.json` sets the new folder name, the Mac display name and the helper names. The app keeps its identifier.
+The product name in `desktop/package.json` sets the names of the bundle, the program and its helpers. A copy that is still installed as `Panels.app` renames itself to `Regular Staff.app` and reopens before it shows a window.
+
+The app ID is `com.regularstaff.desktop`. It was `com.khushaljagota.panels.desktop`. The updater of an app accepts only a package with the same ID, so the last `desktop-v` release brings older apps over. `desktop/scripts/package_old_app.sh` makes it. Its outer bundle has the old ID and holds the complete new app. When the updater opens it, `desktop/mac/old_app.m` does this:
+
+1. It reads what the person allowed for the old ID: notifications, microphone and Screen Recording. It copies the preferences to the new ID.
+2. It copies the new app beside itself, and swaps the two in one step. An app stands at the installed path at every moment.
+3. It moves the Login Item and the Dock pin to the new app, opens it and deletes the old bundle.
+
+If the account cannot write to the folder, macOS asks for an administrator password, as it does for an update. If the person cancels, the new app opens from inside the package. It takes no update there, and the next start asks again. After a power cut, the app deletes the hidden copy that the swap can leave.
+
+macOS gives permissions to an app ID and has no way to move them. `desktop/src/earlier_app.ts` therefore says why macOS asks again: for notifications at the first start, and for the microphone and Screen Recording at the next use. It says so only to a person who had allowed them. That release must stay on GitHub for good. See [the release steps](../ops/desktop/signing.md#never-delete-the-last-desktop-v-release).
 
 The data folder is `~/Library/Application Support/Regular Staff`. Older versions used `Panels` there. The first start moves the files one by one before anything opens them (`desktop/src/data_folder.ts`). It takes the lock of the old folder first, so an older copy that runs comes to the front instead. If the power fails, the next start moves the rest. `Panels/executor-typescript` stays there, because a move of that machine code loses saved chats. The app deletes the old folder only if it is empty.
 

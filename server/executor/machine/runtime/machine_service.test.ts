@@ -18,9 +18,12 @@ test.skipIf(process.platform !== 'darwin')(
   'the Mac update helper starts through the signed Panels app and names it',
   async () => {
     const app = '/Applications/Panels.app/Contents/MacOS/Panels';
-    for (const [names_app, identifier] of [
-      [undefined, 'com.panels.executor.typescript.app'],
-      [true, 'com.khushaljagota.panels.desktop'],
+    for (const [names_app, identifiers] of [
+      [undefined, '<string>com.panels.executor.typescript.app</string>'],
+      [
+        true,
+        '<string>com.regularstaff.desktop</string><string>com.khushaljagota.panels.desktop</string>',
+      ],
     ] as const) {
       await start_machine_coordinator(
         { path: join(home, 'x.plist'), names_app } as never,
@@ -31,9 +34,7 @@ test.skipIf(process.platform !== 'darwin')(
         join(home, 'Library/LaunchAgents/panels-machine-update-a.plist'),
         'utf8',
       );
-      expect(text).toContain(
-        `<key>AssociatedBundleIdentifiers</key><array><string>${identifier}</string></array>`,
-      );
+      expect(text).toContain(`<key>AssociatedBundleIdentifiers</key><array>${identifiers}</array>`);
       expect(text).toContain(
         `<array><string>${app}</string><string>--panels-worker-spawn-v2</string>`,
       );

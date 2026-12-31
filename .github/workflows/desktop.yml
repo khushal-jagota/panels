@@ -2,7 +2,7 @@ name: Desktop app
 # Builds the desktop app from desktop/ with the web/ screens packed inside, and
 # drives it with Playwright under a virtual display against a test server. On a
 # push or a manual run, a Mac also signs, notarizes and staples it. A push to main
-# publishes it as a GitHub Release. A manual run makes three private proof builds, or
+# publishes it as a GitHub Release. A manual run makes four private proof builds, or
 # only the signed GBrain Helper (ops/runbooks/gbrain-update.md). For staging,
 # desktop-staging.yml calls this file each night.
 on:
@@ -37,6 +37,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
+env:
+  # The last release whose app has the old ID. The proof installs its code first.
+  LAST_OLD_RELEASE: desktop-v0.0.11433
 jobs:
   app-checks:
     if: ${{ !inputs.gbrain_helper && github.event.action != 'closed' }}
@@ -60,11 +63,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["proof-a", "proof-b", "proof-c"]' || '["release"]') }}
+        build: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["proof-old", "proof-a", "proof-b", "proof-c"]' || '["release"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ matrix.build == 'proof-old' && env.LAST_OLD_RELEASE || inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -83,6 +86,7 @@ jobs:
           set -euo pipefail
           echo "PRODUCT_NAME=$(node -p "require('./desktop/package.json').productName")" >> "$GITHUB_ENV"
           offset=0
+          if [ "$BUILD_KIND" = proof-old ]; then offset=-1; fi
           if [ "$BUILD_KIND" = proof-b ]; then offset=1; fi
           # Proof C is the newest build and declares the next bridge version.
           if [ "$BUILD_KIND" = proof-c ]; then offset=2; echo "REGULAR_STAFF_PROOF_RAISE_BRIDGE=1" >> "$GITHUB_ENV"; fi
@@ -109,18 +113,19 @@ jobs:
           xcrun stapler staple "$dmg"
           rm -f "$APPLE_API_KEY"
       - name: Check the signature, notarization and Gatekeeper
+        if: matrix.build != 'proof-old'
         run: |
           set -euo pipefail
           zip=$(ls "$RUNNER_TEMP"/desktop/dist/*.zip)
           check="$RUNNER_TEMP/check"
           mkdir "$check"
           ditto -x -k "$zip" "$check"
-          app="$check/Panels.app"
+          app="$check/${PRODUCT_NAME}.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv --verbose=2 "$app" 2>&1 | tee "$RUNNER_TEMP/codesign.txt"
           grep -q '^Authority=Developer ID Application: ' "$RUNNER_TEMP/codesign.txt"
           grep -q 'flags=.*runtime' "$RUNNER_TEMP/codesign.txt"
-          grep -q '^Identifier=com.khushaljagota.panels.desktop$' "$RUNNER_TEMP/codesign.txt"
+          grep -q '^Identifier=com.regularstaff.desktop$' "$RUNNER_TEMP/codesign.txt"
           for bundle in "$app" "$app/Contents/Frameworks/${PRODUCT_NAME} Helper.app"; do
             echo "Checking microphone access in $bundle"
             codesign -d --entitlements - --xml "$bundle" > "$RUNNER_TEMP/entitlements.plist"
@@ -135,6 +140,7 @@ jobs:
           test -s "$RUNNER_TEMP/desktop/dist/latest-mac.yml"
           node desktop/scripts/check_update_artifacts.mjs "$RUNNER_TEMP/desktop/dist" "$DESKTOP_VERSION"
       - name: Check the DMG and its installation contents
+        if: matrix.build != 'proof-old'
         run: |
           set -euo pipefail
           dmg=$(ls "$RUNNER_TEMP"/desktop/dist/*.dmg)
@@ -151,31 +157,93 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app"
-          test "$(defaults read "$app/Contents/Info.plist" CFBundleIdentifier)" = com.khushaljagota.panels.desktop
+          test "$(defaults read "$app/Contents/Info.plist" CFBundleIdentifier)" = com.regularstaff.desktop
           test "$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)" = "$DESKTOP_VERSION"
           ditto "$app" "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app"
           codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app"
           shasum -a 256 "$dmg"
       - name: Check the signed icon and process name
+        if: matrix.build != 'proof-old'
         run: |
           spctl --assess --type execute -vv "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app"
           python3 desktop/scripts/check_mac_icon.py "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app" desktop/resources/icon.icns "$RUNNER_TEMP/icon-proof"
       - name: Upload the signed icon proof
+        if: matrix.build != 'proof-old'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: panels-desktop-icon-${{ matrix.build }}
+          name: regular-staff-mac-icon-${{ matrix.build }}
           path: ${{ runner.temp }}/icon-proof
           if-no-files-found: error
           retention-days: 30
+      - name: Decide if this release needs the last package under the old app ID
+        id: old-app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_KIND: ${{ matrix.build }}
+        run: |
+          set -euo pipefail
+          # Proof A brings the old app to the new ID. The first release with the new ID does the same.
+          needed=false
+          if [ "$BUILD_KIND" = proof-a ]; then needed=true
+          elif [ "$BUILD_KIND" = release ]; then
+            tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
+            grep -q '^mac-v' <<< "$tags" || needed=true
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      - name: Build, sign and notarize the last package under the old app ID
+        if: steps.old-app.outputs.needed == 'true'
+        env:
+          MAC_DEVELOPER_ID_P12_BASE64: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
+          MAC_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_NOTARY_API_KEY_P8: ${{ secrets.APPLE_NOTARY_API_KEY_P8 }}
+          APPLE_NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
+          APPLE_NOTARY_API_ISSUER_ID: ${{ secrets.APPLE_NOTARY_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          certificate="$RUNNER_TEMP/developer-id.p12"
+          notary_key="$RUNNER_TEMP/notary-key.p8"
+          keychain="$RUNNER_TEMP/old-app-signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -f "$certificate" "$notary_key"' EXIT
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MAC_DEVELOPER_ID_P12_BASE64" | base64 --decode > "$certificate"
+          security import "$certificate" -k "$keychain" -P "$MAC_DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          printf '%s\n' "$APPLE_NOTARY_API_KEY_P8" > "$notary_key"
+          unset MAC_DEVELOPER_ID_P12_BASE64 MAC_DEVELOPER_ID_P12_PASSWORD APPLE_NOTARY_API_KEY_P8
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / { print $2; exit }')
+          test -n "$identity"
+          umask 022
+
+          dist="$RUNNER_TEMP/desktop/dist"
+          check="$RUNNER_TEMP/check/${PRODUCT_NAME}.app"
+          desktop/scripts/package_old_app.sh "$check" "$identity" "$dist/old-app"
+          app="$dist/old-app/Panels.app"
+          # An installed app accepts only this ID from our team.
+          codesign --verify -R '=identifier "com.khushaljagota.panels.desktop" and anchor apple generic and certificate leaf[subject.OU] = FB99BBDJBA' "$app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/old-app.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/old-app.zip" --key "$notary_key" --key-id "$APPLE_NOTARY_API_KEY_ID" \
+            --issuer "$APPLE_NOTARY_API_ISSUER_ID" --wait --output-format json > "$RUNNER_TEMP/old-app-notarization.json"
+          jq -e '.status == "Accepted"' "$RUNNER_TEMP/old-app-notarization.json"
+          xcrun stapler staple "$app"
+          spctl --assess --type execute --verbose=4 "$app"
+          node desktop/scripts/write_old_app_manifest.mjs "$dist/old-app" "$dist/latest-mac.yml"
+          node desktop/scripts/check_update_artifacts.mjs "$dist/old-app" "$DESKTOP_VERSION"
       - name: Upload the signed app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: panels-desktop-mac-${{ matrix.build }}
+          name: regular-staff-mac-${{ matrix.build }}
           path: |
             ${{ runner.temp }}/desktop/dist/*.dmg
             ${{ runner.temp }}/desktop/dist/*.zip
             ${{ runner.temp }}/desktop/dist/*.blockmap
             ${{ runner.temp }}/desktop/dist/latest-mac.yml
+            ${{ runner.temp }}/desktop/dist/old-app/*.zip
+            ${{ runner.temp }}/desktop/dist/old-app/latest-mac.yml
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
@@ -188,7 +256,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [combined, mac-only, failed-signature, quit, late, quit-late, disconnect, iphone]
+        scenario: [move, combined, mac-only, failed-signature, quit, late, quit-late, disconnect, iphone]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -198,7 +266,7 @@ jobs:
           node-version-file: .node-version
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          pattern: panels-desktop-mac-proof-*
+          pattern: regular-staff-mac-proof-*
           path: ${{ runner.temp }}/proof-builds
       - name: Exercise the signed install and relaunch
         env:
@@ -294,21 +362,30 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: panels-desktop-mac-release
+          name: regular-staff-mac-release
           path: ${{ runner.temp }}/desktop-release
-      - name: Include both download names for the same verified disk image
+      - name: Keep the earlier download name for the same verified disk image
         run: |
           cd "$RUNNER_TEMP/desktop-release"
-          cp Panels-mac-arm64.dmg Regular-Staff.dmg
-          cmp Panels-mac-arm64.dmg Regular-Staff.dmg
+          cp Regular-Staff.dmg Panels-mac-arm64.dmg
       - name: Create the Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           DESKTOP_VERSION="0.0.$((GITHUB_RUN_NUMBER * 3))"
-          gh release create "desktop-v$DESKTOP_VERSION" "$RUNNER_TEMP"/desktop-release/* \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          # NEVER DELETE THIS RELEASE, and never make another one with this tag form. An installed app
+          # with the old ID sees only the newest desktop-v release, also after years. This package
+          # brings it to the new ID. See ops/desktop/signing.md.
+          old="$RUNNER_TEMP/desktop-release/old-app"
+          if [ -d "$old" ] && ! gh release view "desktop-v$DESKTOP_VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "desktop-v$DESKTOP_VERSION" "$old"/* \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "Regular Staff for Mac $DESKTOP_VERSION, for apps from before the new app ID" \
+              --notes "Do not delete this release. Older installed Mac apps update to it first, and it brings them to the new app ID. Built from $GITHUB_SHA."
+          fi
+          gh release create "mac-v$DESKTOP_VERSION" $(find "$RUNNER_TEMP/desktop-release" -maxdepth 1 -type f) \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Regular Staff for Mac $DESKTOP_VERSION" \
             --notes "The Regular Staff desktop app for Apple silicon Macs, signed and notarized. Built from $GITHUB_SHA."
 

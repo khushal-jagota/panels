@@ -12,6 +12,7 @@ export const INSTALLED_NAMES = {
   linux_joined_machine_folder: { newest: 'regular-staff-machine', earlier: ['panels/executor-typescript'] },
   linux_joined_machine_service: { newest: 'regular-staff-machine.service', earlier: ['panels-executor-typescript.service'] },
   linux_app_launcher: { newest: 'start', earlier: [] },
+  mac_app_identifier: { newest: 'com.regularstaff.desktop', earlier: ['com.khushaljagota.panels.desktop'] },
   mac_app_data: { newest: 'Library/Application Support/Regular Staff', earlier: ['Library/Application Support/Panels'] },
   linux_app_data: { newest: '.local/share/regular-staff', earlier: [] },
   linux_app_versions: { newest: 'versions', earlier: [] },

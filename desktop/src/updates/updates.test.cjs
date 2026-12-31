@@ -9,11 +9,11 @@ const { windowlessInstall } = require(join(process.env.REGULAR_STAFF_DESKTOP_TES
 
 test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order and checks Linux releases', async () => {
   const candidates = [
-    ['desktop-v0.0.9', false, false], ['release-99999', false, false],
-    ['desktop-v0.0.12', true, false], ['desktop-v0.0.11', false, true],
-    ['desktop-v0.0.10', false, false], ['desktop-v0.0.8', false, false],
+    ['mac-v0.0.9', false, false], ['release-99999', false, false],
+    ['mac-v0.0.12', true, false], ['mac-v0.0.11', false, true],
+    ['mac-v0.0.10', false, false], ['mac-v0.0.8', false, false],
   ].map(args => desktopRelease(...args)).filter(Boolean);
-  assert.equal(newestDesktopRelease(candidates).tag, 'desktop-v0.0.10');
+  assert.equal(newestDesktopRelease(candidates).tag, 'mac-v0.0.10');
   assert.equal(newestDesktopRelease([]), null);
   const { checkLinuxUpdates } = await import('../../../scripts/linux-release-checks.mjs');
   await checkLinuxUpdates(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates'));
@@ -1787,15 +1787,17 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
   const feedPath = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/feed.js');
   const originalLoad = Module._load;
   let repository = 'regularstaff/regular-staff';
-  const linux = [];
+  const linux = [], years = [];
   Module._load = function(request, parent, ...rest) {
     if (parent?.filename === feedPath) {
       if (request === 'electron') return {
         app: { getAppPath: () => '/fictional' },
         net: { fetch: async (url) => {
-          assert.equal(url, 'https://api.github.com/repositories/1308911820/releases?per_page=100&page=1');
-          return Response.json([...linux, { tag_name: 'desktop-v1.2.3', draft: false, prerelease: false,
-            html_url: `https://github.com/${repository}/releases/tag/desktop-v1.2.3` }]);
+          const page = Number(/^https:\/\/api\.github\.com\/repositories\/1308911820\/releases\?per_page=100&page=(\d+)$/.exec(url)[1]);
+          if (years.length) return Response.json(years.slice((page - 1) * 100, page * 100));
+          assert.equal(page, 1);
+          return Response.json([...linux, { tag_name: 'mac-v1.2.3', draft: false, prerelease: false,
+            html_url: `https://github.com/${repository}/releases/tag/mac-v1.2.3` }]);
         } },
       };
       if (request === 'node:fs/promises') return { readFile: async () => '{}' };
@@ -1814,11 +1816,26 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
     });
     linux[0].draft = true;
     assert.equal((await releaseFeed('linux')).version, '2.0.9');
-    assert.equal(await updateFeed(), 'https://github.com/regularstaff/regular-staff/releases/download/desktop-v1.2.3/');
+    assert.equal(await updateFeed(), 'https://github.com/regularstaff/regular-staff/releases/download/mac-v1.2.3/');
     repository = 'example-owner/example-app';
-    assert.equal(await updateFeed(), 'https://github.com/example-owner/example-app/releases/download/desktop-v1.2.3/');
+    assert.equal(await updateFeed(), 'https://github.com/example-owner/example-app/releases/download/mac-v1.2.3/');
     for (repository of ['other/path/extra', 'someone/panels?tag=', 'someone/..'])
       await assert.rejects(updateFeed(), /differs from the official repository/);
+
+    // Years later: an app with the old ID still finds the package under its ID, and no newer one.
+    repository = 'regularstaff/regular-staff';
+    const entry = tag => ({ tag_name: tag, draft: false, prerelease: false,
+      html_url: `https://github.com/${repository}/releases/tag/${tag}` });
+    for (let version = 12500; version > 12000; version--) years.push(entry(`mac-v0.0.${version}`));
+    years.push(entry('desktop-v0.0.12000'), entry('desktop-v0.0.11433'));
+    assert.match(await updateFeed(), /\/mac-v0\.0\.12500\/$/);
+    // The rule in version 0.0.11433, the last one with the old ID.
+    const old = years.map(({ tag_name }) => /^desktop-v0\.0\.(\d+)$/.exec(tag_name)?.[1]).filter(Boolean);
+    assert.equal(Math.max(...old), 12000);
+    const { readFileSync } = require('node:fs');
+    const publish = readFileSync(join(__dirname, '../../../.github/workflows/desktop.yml'), 'utf8');
+    assert.match(publish, /grep -q '\^mac-v' <<< "\$tags" \|\| needed=true/, 'only the first release with the new ID makes that package');
+    assert.match(publish, /if \[ -d "\$old" \].*\n\s+gh release create "desktop-v/);
   } finally {
     Module._load = originalLoad;
   }

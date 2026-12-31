@@ -30,7 +30,7 @@ function valid(record: ConfirmedUpdate): boolean {
   if (!Number.isSafeInteger(record.savedAt) || !['server', 'machines', 'mac'].includes(step)) return false;
   if (record.awaitMachines !== undefined && (record.awaitMachines !== true || !server?.receipt || !macTarget)) return false;
   if (macTarget !== null && ((!record.awaitMachines && step !== 'mac') || !text(macTarget) ||
-    !desktopRelease(`desktop-v${macTarget}`, false, false))) return false;
+    !desktopRelease(`mac-v${macTarget}`, false, false))) return false;
   if (retryStep !== null && !['server', 'machines', 'mac', 'status'].includes(retryStep)) return false;
   if (failure !== null && (failure?.phase !== 'failed' || !text(failure.detail) ||
     typeof failure.restored !== 'boolean' || failure.mac !== (step === 'mac') || failure.retry !== (retryStep !== null))) return false;

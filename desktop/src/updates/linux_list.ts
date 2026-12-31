@@ -12,7 +12,7 @@ export function readLinuxUpdate(currentVersion: string, list: Buffer, releaseVer
   const fields = /^version: ([0-9.]+)\npath: ([a-zA-Z0-9._-]+)\nsha512: ([A-Za-z0-9+/]{86}==)\n(?:minimumPackage: ([0-9.]+)\n)?$/.exec(list.toString('utf8'));
   const version = fields?.[1];
   const minimumPackage = fields?.[4];
-  const valid = (value: string) => desktopRelease('desktop-v' + value, false, false);
+  const valid = (value: string) => desktopRelease('mac-v' + value, false, false);
   if (!version || (releaseVersion !== undefined && version !== releaseVersion) || !valid(version) || !valid(currentVersion) || (minimumPackage && !valid(minimumPackage)) ||
       fields?.[2] !== INSTALLED_NAMES.linux_app_archive.newest || !fields[3])
     throw new UpdateFault('metadata', 'Invalid Linux update list.');

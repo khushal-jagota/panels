@@ -7,6 +7,7 @@ import { previewBounds } from './capture_bounds';
 import { isScreensDocument } from './screens/observer';
 import { readJson, writeJson } from './stored_json';
 import { serverScope } from './server_address';
+import { screenRecordingReason } from './earlier_app';
 
 const panelUrl = 'panels://capture/';
 const shortcut = 'Alt+Shift+S';
@@ -154,7 +155,8 @@ export function installCapture(current: () => BrowserWindow | null) {
       session?.panel.destroy();
       const allowed = systemPreferences.getMediaAccessStatus('screen') === 'granted';
       void dialog.showMessageBox({ message: allowed ? 'Cannot capture the front window. Keep it in front and try again.'
-        : 'Allow Screen Recording for Regular Staff in System Settings, then reopen Regular Staff.' });
+        : 'Allow Screen Recording for Regular Staff in System Settings, then reopen Regular Staff.',
+        detail: allowed ? undefined : screenRecordingReason() });
     } finally { busy = false; }
   }
   register = () => globalShortcut.register(shortcut, () => { void open(); });
