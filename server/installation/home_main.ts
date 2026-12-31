@@ -48,7 +48,7 @@ export async function home_main(): Promise<number> {
     const address = await install_home(request, deps);
     console.log(`Installed Regular Staff at ${request.root}. Open ${address} on this machine.`);
     if (request.skip_command_link) {
-      console.log(`Use this home's command: ${join(request.root, 'app/bin/panels')}`);
+      console.log(`Use this home's command: ${join(request.root, 'app/bin/staff')}`);
     } else {
       // Either spelling of the account home counts: the resolved one and the shell's HOME.
       const directories = [deps.account_home, deps.environment.HOME ?? deps.account_home].map(
@@ -60,7 +60,7 @@ export async function home_main(): Promise<number> {
           .some((entry) => entry && directories.includes(resolve(entry)))
       )
         console.log(
-          `To run panels, add ${directories[0]} to your PATH: export PATH="${directories[0]}:$PATH"`,
+          `To run staff, add ${directories[0]} to your PATH: export PATH="${directories[0]}:$PATH"`,
         );
     }
     console.log('Next steps: see ops/mac-home/installation.md, After the install.');
