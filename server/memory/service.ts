@@ -3,7 +3,6 @@ import { file_voice, type VoiceNote } from './voice.ts';
 import { file_inside } from '../files/logic/paths.ts';
 import { LearnedPages } from './learning/pages.ts';
 import type { ReadPicture } from './brain/media.ts';
-import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -281,10 +280,7 @@ export class MemoryService {
     this.#admit(caller);
     if (name === 'get_raw_data') this.#admit_original(caller, input);
     const command = this.#options.brain.use(name, input);
-    const answer = await (read_only ? command : this.#track_write(command));
-    if (!answer.is_error && name === 'get_page')
-      return { ...answer, notices: [...answer.notices, LEARNED_GIVES_NO_RIGHT] };
-    return answer;
+    return read_only ? command : this.#track_write(command);
   }
   /**
    * What an agent gets without a search. Null when there is nothing, and a problem is nothing.

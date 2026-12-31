@@ -218,8 +218,8 @@ export interface LearningView {
   /** Work that failed five times. */
   readonly set_aside: number;
 }
-/** Earlier homes can also hold the first three reasons. */
-export type WhyNotUsed = 'meaning' | 'permission' | 'one_case' | 'not_filed';
+/** Only earlier homes hold the first two reasons. */
+export type WhyNotUsed = 'meaning' | 'one_case' | 'not_filed';
 /** Words of the User that did not go into the memory. */
 export interface LessonNotUsed {
   readonly title: string;
@@ -382,8 +382,12 @@ export interface WorkingText {
   /** In use now. Empty when there is none. */
   readonly text: string;
   readonly locked: boolean;
-  /** Not in use before the User says yes. */
+  /** A text that a lock keeps out, or that waits for the yes of the User. */
   readonly waiting: WaitingWorkingText | null;
+  /** Unix seconds. */
+  readonly waiting_since?: number;
+  /** The waiting words that the User skipped in Review. */
+  readonly skipped?: string;
   /** The newest first. */
   readonly versions: readonly WorkingTextVersion[];
 }
