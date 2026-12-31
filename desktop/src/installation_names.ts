@@ -20,7 +20,6 @@ export const INSTALLED_NAMES = {
   linux_app_staging: { newest: '.installing', earlier: [] },
   linux_app_archive: { newest: 'regular-staff.tar.gz', earlier: [] },
   linux_app_list: { newest: 'latest-linux.yml', earlier: [] },
-  linux_app_list_signature: { newest: 'latest-linux.yml.sig', earlier: [] },
   linux_app: { newest: 'regular-staff', earlier: [] },
   linux_home_folder: { newest: '.local/share/regular-staff-home', earlier: ['.local/share/panels-home'] },
   home_service: { newest: 'com.regularstaff.home', earlier: ['com.panels.home'] },
