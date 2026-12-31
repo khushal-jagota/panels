@@ -9,6 +9,18 @@
 
   const desktopWindow = isDesktopWindow();
   const sidebarLabel = $derived((stageSidebar.hidden ? "Show sidebar" : "Hide sidebar") + (stageSidebar.hidden && unreachable ? " — cannot reach Regular Staff" : ""));
+
+  let pressed = false;
+  function press(event: PointerEvent): void {
+    if (event.button !== 0 || event.ctrlKey) return;
+    pressed = true;
+    toggleStageSidebar();
+  }
+  /** The keyboard clicks without a press, and that click has the detail 0. */
+  function click(event: MouseEvent): void {
+    if (!pressed || event.detail === 0) toggleStageSidebar();
+    pressed = false;
+  }
 </script>
 
 {#if desktopWindow}
@@ -17,7 +29,7 @@
 {/if}
 <div class="stage-top-card" class:stage-top-card--away={stageSidebar.hidden} class:stage-top-card--covered={stageSidebar.hidden && mediaViewer.drawn} data-stage-top-card>
   <button type="button" class="stage-sidebar-button" aria-label={sidebarLabel} aria-expanded={!stageSidebar.hidden}
-    {...shortcutAttributes("sidebar", sidebarLabel)} data-stage-sidebar-button onclick={toggleStageSidebar}>
+    {...shortcutAttributes("sidebar", sidebarLabel)} data-stage-sidebar-button onpointerdown={press} onclick={click}>
     <svg viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><rect x="0.65" y="0.65" width="16.7" height="12.7" rx="3" /><path d="M6.5 0.9v12.2" /><path d="M2.6 3.6h1.9M2.6 5.8h1.9M2.6 8h1.9" /></svg>
     <span class="stage-offline-dot" class:stage-offline-dot--shown={stageSidebar.hidden && unreachable} aria-hidden="true" data-stage-offline-dot></span>
     {#if reviewCount > 0 && !unreachable}<span class="stage-review-pip" class:stage-review-pip--shown={stageSidebar.hidden} aria-hidden={!stageSidebar.hidden} data-stage-review-pip>{reviewCount}</span>{/if}
@@ -28,9 +40,9 @@
 
 <style>
   .window-drag-region { position:absolute; z-index:0; top:0; left:0; right:0; height:var(--window-top-row); -webkit-app-region:drag; }
-  .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail); overflow:clip;
-    transition:background-color var(--motion-slow) var(--motion-ease); }
-  .stage-top-card--away { width:var(--stage-chip-width); background-color:transparent; }
+  .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); min-width:var(--stage-chip-width); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail); overflow:clip; }
+  /* The card stays whole until only the button is left of it. */
+  .stage-top-card--away { width:var(--stage-chip-width); background-color:transparent; transition:background-color var(--motion-fast) var(--motion-ease) var(--motion-base); }
   /* Over the whole window, the open picture also covers the button that brings the sidebar back.
    * A :has() on the shell for this makes every small change restyle the whole app after the sidebar was hidden once. */
   .stage-top-card--covered { visibility:hidden; }
@@ -48,6 +60,6 @@
   .stage-top-card-focus { position:absolute; top:calc((var(--stage-card-height) - 32px) / 2); left:calc(var(--rail-width) - 2 * var(--stage-gap) - 6px); transform:translateX(-100%); -webkit-app-region:no-drag; transition:opacity var(--motion-base) var(--motion-ease), visibility 0s; }
   .stage-top-card--away .stage-top-card-focus { opacity:0; visibility:hidden; transition:opacity var(--motion-base) var(--motion-ease), visibility 0s linear var(--motion-base); }
   .stage-top-card-focus :global(.focus-switch) { margin:0; }
-  @media (prefers-reduced-motion: reduce) { .stage-top-card, .stage-review-pip, .stage-sidebar-button, .stage-offline-dot, .stage-top-card-focus { transition:none; } }
+  @media (prefers-reduced-motion: reduce) { .stage-top-card--away, .stage-review-pip, .stage-sidebar-button, .stage-offline-dot, .stage-top-card-focus { transition:none; } }
   @media (max-width: 720px) { .stage-top-card { display:none; } }
 </style>

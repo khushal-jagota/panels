@@ -2,7 +2,7 @@
 
 The Regular Staff app runs on the Mac. It uses Electron to show the screens from one Regular Staff server. It can also set up that server on the same Mac, with no terminal. launchd then runs the server, not the app.
 
-## Linux packages for desktop testing
+## Linux desktop packages
 
 Build on x86_64 Ubuntu 24.04 with the repository build tools, ImageMagick, rpm and dpkg. From the repository root, use a fresh output folder.
 
@@ -15,7 +15,13 @@ node desktop/scripts/build_linux.mjs 0.0.1 desktop/dist/linux
 
 The command takes the app version, output directory and an optional minimum package version. It builds one Electron app with the web screens. It checks Node mode and `process.execve` in the packaged executable. It puts the same files in an unsigned DEB, RPM and `regular-staff.tar.gz`. The manual **Check Linux desktop packages** job compares all three and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
 
-The build also writes `latest-linux.yml`. See [Linux update signatures](../ops/runbooks/linux-update-signing.md) for signing and verification. Both package formats use the same archive. The archive contains only ordinary files and directories under `./`. The reader verifies the download as it arrives, then reads it back and verifies the bytes that it lists and unpacks into a new directory. The empty public key list keeps Linux app updates off.
+The build also writes `latest-linux.yml` with the version, the archive name and the SHA-512 of the archive. An optional `minimumPackage` line asks an older package for a manual download. Both package formats use the same archive. The archive contains only ordinary files and directories under `./`. The reader compares the download with the SHA-512 as it arrives, then reads it back and compares the bytes that it lists and unpacks into a new directory.
+
+Each push to main that runs the Desktop app workflow also builds and publishes Linux with that same package job. Linux uses the Mac version number for that run. `scripts/linux-release.mjs` uploads the DEB, the RPM, the archive and the list to a draft `linux-v` release, reads each file back, compares it and then makes the release public in one edit. It is never the latest release. The Mac and home releases have no dependency on Linux, and Linux waits only for the app checks and its own build. A Linux failure does not fail the Mac run, so check the individual publication jobs for their results.
+
+Linux checks every page of our public releases over HTTPS for the highest numeric public `linux-v` version, excluding prereleases. The version in the list must match the tag and be newer than the installed version. A missing Linux release gives no app offer. Mac apps still read only `desktop-v` tags. The home and its installers use `server-` tags.
+
+To withdraw a bad Linux version, return that release to draft in one edit. Leave the tag and the Mac release alone, and ship a higher fixed version. A new check then sees the previous public version. A check that already reads the withdrawn files can fail and need a retry. An installed version stays until a higher one replaces it, except that the launcher goes back after two failed starts of a new version. If the app cannot start, install the higher package.
 
 The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, unzip, tar, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app updates the home independently.
 

@@ -209,7 +209,8 @@ export class MacHelper {
       {
         host: '127.0.0.1',
         port: this.#port,
-        path: url.pathname + url.search,
+        // GBrain writes a space as "+", and the helper then looks for a chat with a plus in its id.
+        path: url.pathname + url.search.replaceAll('+', '%20'),
         agent: false,
         headers: authorization === undefined ? {} : { authorization },
       },

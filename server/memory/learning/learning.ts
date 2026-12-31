@@ -1,7 +1,7 @@
 import { Media } from './media.ts';
 import { question_group } from '../agents/agents.ts';
 import { createHash } from 'node:crypto';
-import { dirname } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_whole_ticket, type LeftOut } from './left_out.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
@@ -171,7 +171,6 @@ export class Learning {
       pages: this.#pages,
       database_parent: dirname(options.db_path),
       now: () => this.#now,
-      own_words: (note) => this.#queue.own_words(note),
       own_text: this.#queue,
     });
   }
@@ -637,6 +636,7 @@ export class Learning {
   async #remove_original(path: string): Promise<void> {
     this.#queue.set_removal(path, 'waiting');
     await this.#pages.remove_file(path, new MemoryFolder(this.#options.db_path).files);
+    await this.#options.memory.remove_picture(basename(path));
     this.#queue.set_removal(path, 'gone');
   }
   /** All originals of the work go with its note. */
@@ -993,7 +993,6 @@ export class Learning {
       database: this.#options.database,
       store: this.#options.working_text,
       pages: this.#pages,
-      own_words: (note) => this.#queue.own_words(note),
       ask: (text) => this.#ask('middle', text),
     });
   }

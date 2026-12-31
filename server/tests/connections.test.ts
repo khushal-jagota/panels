@@ -553,6 +553,7 @@ test('a program signs in with a short code, and acts only through one allowed us
         tool('read', 'read'),
         tool('push', 'change'),
         tool('merge_branch', 'change'),
+        tool('merge_pull_request', 'change'),
         ...GIT_TOOLS,
       ],
       use_instead: '',

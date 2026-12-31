@@ -108,7 +108,7 @@ function ticket_fate(query: {
     ? null
     : { kind: 'move', to: ticket_holder(query.tickets_to) };
 }
-const FIRST_MESSAGE = `You are new here. What the User wants is in your ${instruction_files()}, under "What this Manager is for". Start now.`;
+const FIRST_MESSAGE = `You are new here. What the User wants is in your ${instruction_files()}, under "The frame". Start now.`;
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   app.addHook('preSerialization', async (request, _reply, payload) =>
     readable_managers(declared_client(request.headers['x-regular-staff-client']), payload),
