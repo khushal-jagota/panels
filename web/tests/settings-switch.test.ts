@@ -21,7 +21,7 @@ describe("a switch that saves at once", () => {
     const failWith = (error: Error) => toggleOptimistically(state, false, () => Promise.reject(error), failure, () => true);
     await failWith(new PlannerFetchError("Not allowed.", "validation", { status: 422 }));
     expect(state).toMatchObject({ shown: true, error: `${failure} Not allowed.` });
-    for (const lost of [new PlannerFetchError("network error", "network"), new PlannerFetchError("HTTP 502", "http_error", { status: 502 })]) {
+    for (const lost of [new PlannerFetchError("The server did not answer.", "network"), new PlannerFetchError("HTTP 502", "http_error", { status: 502 })]) {
       await failWith(lost);
       expect(state).toMatchObject({ shown: true, error: "The server did not answer. The change can still be saved." });
     }

@@ -1,3 +1,4 @@
+import { isProxyAnswer } from "../repeatedReads";
 import { AVATAR_COLOURS, AVATAR_CHARACTERS, AVATAR_EYES, type Avatar, type AvatarCharacter } from "../../../../server/managers/logic/avatar";
 import { toner, tonePixels, type FeltTone } from "./oklab";
 
@@ -31,7 +32,7 @@ let moon: Uint32Array | null = null;
 function slab(n: number): HTMLCanvasElement { const c = document.createElement("canvas"); c.width = c.height = n; return c; }
 async function fetchArtwork(name: string): Promise<Uint32Array> {
   const response = await fetch(sources[`./felt/${name}.felt`]);
-  if (!response.ok || !response.body) throw new Error(`Avatar artwork ${name} did not load`);
+  if (!response.ok || !response.body) throw Object.assign(new Error(`Avatar artwork ${name} did not load`), isProxyAnswer(response.status) && { code: "network" });
   const data = new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
   if (data.length !== 4 * AREA) throw new Error(`Avatar artwork ${name} is incomplete`);
   const pixels = new Uint32Array(AREA);
