@@ -4,7 +4,7 @@ import Observation
 /// One change of the person. The home gets only what changed, so an old screen brings no old choice back.
 enum MemoryChange: Sendable {
     case choices(MemoryPatch)
-    case tryAgain, readNotesAgain, allowRemoval
+    case tryAgain, readNotesAgain
     case learn(account: String, Bool)
     /// Apple Contacts of the Mac of an iMessage account.
     case learnContacts(account: String, Bool)
@@ -187,7 +187,6 @@ private extension MemoryChange {
             return ("/api/memory", "PUT", ChangeBody(patch))
         case .tryAgain: return ("/api/memory/try-again", "POST", nil)
         case .readNotesAgain: return ("/api/memory/learning/try-again", "POST", nil)
-        case .allowRemoval: return ("/api/memory/allow-removal", "POST", nil)
         case .learn(let account, let learns): return (sources, "PATCH", ChangeBody(Learn(account_id: account, learns: learns)))
         case .learnContacts(let account, let learns): return (sources, "PATCH", ChangeBody(LearnContacts(account_id: account, learns_contacts: learns)))
         case .channels(let account, let channels): return (sources, "PATCH", ChangeBody(Channels(account_id: account, channels: channels)))

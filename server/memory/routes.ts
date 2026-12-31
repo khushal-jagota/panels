@@ -217,11 +217,6 @@ export function create_memory_routes({
       working_text.change(request.body as WorkingTextChange);
       return working_text.read();
     });
-    app.post('/memory/allow-removal', async (request) => {
-      only_the_user(request);
-      learning.allow_removal();
-      return view();
-    });
     app.get('/memory/claims', async () => ({ claims: memory.claims() }));
     app.post('/memory/claims/judge', { schema: { body: JUDGE_SCHEMA } }, async (request) => {
       only_the_user(request);

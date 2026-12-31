@@ -23,7 +23,7 @@ test('a person connects iMessage once, and both pages show the same Mac', async 
     choices: { enabled: true, only_my_taste: false, suggests_claims: true, saves_during_chat, publish_skills: true, publish_advisor: true, notes_model: null, memory_model: null, days_between_nights: 1, brings_at_start: true, brings_with_messages: true, time_zone: 'UTC', setup_step: null },
     search_service: null, search_key_refused: false, activity: 'on', programs_download: null, night_runs: false, next_night: null, last_night: null, problem: null, agents: [],
     macs: [], mac_sources: null,
-    learning: { waiting: 0, set_aside: 0, first_removal: null },
+    learning: { waiting: 0, set_aside: 0 },
   });
   const context = await newContext();
   await context.route(/\/api\/memory(\?.*)?$/, async (route) => {

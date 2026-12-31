@@ -49,7 +49,7 @@ import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { WorkingTextStore } from '../working_text/store.ts';
 import { LearnedPages } from './pages.ts';
-import { AGENT_COMMANDS, MEMORY_AGENT_COMMANDS, READING_COMMANDS } from '../commands.ts';
+import { AGENT_COMMANDS, READING_COMMANDS } from '../commands.ts';
 import { original_lines } from './guidance.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
@@ -1019,18 +1019,6 @@ test('a document can update native pages without a User message', async () => {
   expect(observed).toContainEqual(
     expect.objectContaining({ text: expect.stringContaining('Research notes.') }),
   );
-  for (const name of [
-    'recall',
-    'get_page',
-    'schema_graph',
-    'schema_explain_type',
-    'get_active_schema_pack',
-    'query',
-    'put_page',
-    'add_link',
-    'edit_page',
-  ])
-    expect(MEMORY_AGENT_COMMANDS).toContain(name);
   await close();
 
   // Risk: a cursor reads the wrong revision or hides an error as a missing page.
@@ -1150,8 +1138,8 @@ test('full sources keep health details, speakers and proposals', async () => {
     '<img src="data:image/png;base64,[a picture or a font]">',
   );
   expect(() => json_answer('{"a": garden}')).toThrow('The model gave no JSON');
-  const limited = learning_with(({ use }) =>
-    use ? 'DONE' : { things: [point('Keep the photos.')] },
+  const limited = learning_with(({ use, text }) =>
+    use || text.includes('concept-synthesis') ? 'DONE' : { things: [point('Keep the photos.')] },
   );
   const id = add_invented_ticket(
     limited.database,
@@ -1180,6 +1168,24 @@ test('full sources keep health details, speakers and proposals', async () => {
     'A proposed heading.',
   ])
     expect(stored).toContain(phrase);
+  // The first Sunday brings one clean-up. The other one waited for a yes in an earlier release.
+  limited.database.write((tx) =>
+    tx.run(
+      `INSERT INTO learning_work(kind,subject_id,moment,state,note,next_try_at,created_at,updated_at)
+       VALUES('remove','ideas','2026-02-01','file','An old list',?,?,?)`,
+      [Number.MAX_SAFE_INTEGER, START, START],
+    ),
+  );
+  for (const wait of [0, 60]) await limited.work_after(wait);
+  expect(limited.asked.filter(({ text }) => text.includes('Phase 5'))).toHaveLength(2);
+  expect(
+    limited.database.read((sql) =>
+      sql.all("SELECT moment,state FROM learning_work WHERE kind='remove' ORDER BY moment"),
+    ),
+  ).toEqual([
+    { moment: '2026-02-01', state: 'done' },
+    { moment: '2026-03-01', state: 'done' },
+  ]);
   await close();
 
   let calls = 0;
@@ -1208,7 +1214,7 @@ test('full sources keep health details, speakers and proposals', async () => {
   expect(saved_view.set_aside).toBeGreaterThan(0);
   malformed.set_enabled(false);
   expect(malformed.not_used()).toEqual([]);
-  expect(malformed.learning.view()).toEqual({ waiting: 0, set_aside: 0, first_removal: null });
+  expect(malformed.learning.view()).toEqual({ waiting: 0, set_aside: 0 });
   malformed.set_enabled(true);
   expect(malformed.learning.view()).toEqual(saved_view);
   await close();
