@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inPlainWords } from "../../lib/api";
   import type { CloudView } from "../../../../server/shared/cloud";
   import { cloudLineReader, healthIsBehind } from "../../lib/cloud/words";
   import { unreadMessage } from "../../../../server/shared/conversation";
@@ -837,7 +838,8 @@
 
   function sentenceFor(error: unknown): string {
     if (error instanceof ConversationWireError) return error.message;
-    return error instanceof Error ? error.message : String(error);
+    const problem = inPlainWords(error);
+    return problem instanceof Error ? problem.message : String(problem);
   }
 
   async function send(

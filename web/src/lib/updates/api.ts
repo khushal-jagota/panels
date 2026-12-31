@@ -46,6 +46,8 @@ export function updateActionRoute(status: UpdateStatus, request: UpdateActionReq
 
 let pressInFlight = false;
 
+const noAnswer = () => new PlannerFetchError("The server did not answer.", "network");
+
 /**
  * Update controls name the running SHA they were shown, not the page's boot SHA, so a page left
  * behind by an earlier update can still act.
@@ -53,15 +55,21 @@ let pressInFlight = false;
 async function postUpdate(status: UpdateStatus, request: UpdateActionRequest): Promise<Response> {
   const { path, body } = updateActionRoute(status, request);
   let response: Response;
+  let refusal = "";
   try {
     response = await clientFetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Panels-App-SHA": status.app_sha },
       body: body === undefined ? undefined : JSON.stringify(body)
     });
-  } catch { throw new PlannerFetchError("network error", "network"); }
+    if (!response.ok) refusal = await response.text();
+  } catch { throw noAnswer(); }
   if (!response.ok) {
-    throw new Error(serverError(await response.text()).message ?? `HTTP ${response.status}`);
+    const { message, plain } = serverError(refusal);
+    const words = plain ? null : message;
+    // A proxy answers for a home that restarts.
+    if (words === null && [502, 503, 504].includes(response.status)) throw noAnswer();
+    throw new Error(words ?? "Regular Staff could not start the update. Try again.");
   }
   return response;
 }
@@ -84,8 +92,8 @@ export async function performUpdateAction(
         (machine.state === "failed" || machine.state === "unavailable"));
       const results = await Promise.allSettled(failed.map(machine =>
         postUpdate(status, { action: "retry_machine", machine_id: machine.machine_id })));
-      const refused = results.find(result => result.status === "rejected");
-      if (refused) throw refused.reason;
+      const problems = results.flatMap(result => result.status === "rejected" ? [result.reason] : []);
+      if (problems.length) throw problems.find(problem => !(problem instanceof PlannerFetchError)) ?? problems[0];
       return;
     }
     const response = await postUpdate(status, request);
