@@ -2077,7 +2077,10 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(last_question()).toContain('in no list');
 
   // Lessons that came without the filing agent go to it. No Worker must act differently.
-  pages.set(overall, 'A correction by hand. [[lessons/coding/what-changes/flow]]');
+  pages.set(
+    overall,
+    `A correction by hand. [[lessons/coding/what-changes/flow]] ${'Long. '.repeat(900)}\n\n<!-- timeline -->\n\n- **2026-03-02** | The last evidence.`,
+  );
   await learning.learning.imported(options().now);
   await works();
   expect(filings()).toHaveLength(3);
@@ -2095,6 +2098,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stops).toBe(false);
   expect(to_writer()).toHaveLength(4);
   expect(last_question()).toContain('A correction by hand.');
+  expect(last_question()).toContain('The last evidence.');
   const rewritten = to_writer().length;
   for (const wait of [60, 600, DAY]) await works(wait);
   await learning.start_again();
