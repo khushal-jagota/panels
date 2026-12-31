@@ -6,6 +6,8 @@ export interface FolderMoveOperations {
   unfinished(): boolean;
   /** Stops this home and moves it. Null if this home keeps its folder. */
   readonly start: (() => Promise<void>) | null;
+  /** The last move went back, so this home still has its old folder. */
+  readonly kept?: { readonly id: string; readonly again: boolean } | null;
 }
 export interface FolderMoveContext {
   readonly operations: FolderMoveOperations;

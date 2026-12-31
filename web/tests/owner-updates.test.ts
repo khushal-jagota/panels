@@ -3,6 +3,7 @@ import { showStoppedCard } from "../src/lib/connections/stopped";
 import { blinks, due } from "../src/lib/wrapped/draw";
 import { wrappedCard } from "../src/lib/wrapped/month.svelte";
 import { agentProgramCard } from "../src/lib/updates/agentPrograms.svelte";
+import { homeMove, keptFolderCard, lostSignInCard, movingHomeCard } from "../src/lib/updates/movedFolder.svelte";
 import { releasePageCard, RELEASE_PAGE_HREF } from "../src/lib/updates/releasePage.svelte";
 import { sidebarQueue, sidebarRequests, type SidebarCard } from "../src/lib/sidebarCards";
 import { offerTimeLeft } from "../src/lib/stickers/offer";
@@ -80,6 +81,27 @@ describe("the update cover and sidebar", () => {
     programs("failed")!.close!();
     expect(programs("failed")).toBeNull();
     expect(programs("failed", "failed2", "failed3")).toMatchObject({ title: "3 agents did not update", line: "failed on Desk, and 2 more" });
+    // Risk: a closed card hides the next failed move or the next lost sign-in.
+    const kept = (id: string, again: boolean) => keptFolderCard({ kept_folder: { id, again } } as UpdateStatus);
+    expect(keptFolderCard(status)).toBeNull();
+    expect(kept("one", true)).toMatchObject({ title: "Your home kept its old folder", line: expect.stringContaining("The next update tries again.") });
+    kept("one", true)!.close!();
+    expect(kept("one", true)).toBeNull();
+    expect(kept("two", false)!.line).toContain("You need to do nothing.");
+    const lost = (...names: string[]) => lostSignInCard({ attempt: { attempt_id: "a1" }, lost_sign_ins: names.map(name =>
+      ({ name, machine: "Desk", machine_id: "desk", backend_key: "claude", account_id: name })) } as UpdateStatus);
+    expect(lost()).toBeNull();
+    expect(lost("Work")).toMatchObject({ title: "An account is signed out", line: "Work on Desk", action: "Sign in again" });
+    lost("Work")!.close!();
+    expect(lost("Work")).toBeNull();
+    expect(lost("Work", "Home", "Third")).toMatchObject({ title: "3 accounts are signed out", line: "Work on Desk, and 2 more" });
+    const away = updateCard("unreachable", undefined);
+    expect(movingHomeCard(away)).toBe(away);
+    homeMove.now = { state: "moves" };
+    expect(movingHomeCard(away).title).toBe("Regular Staff moves to its new folder");
+    homeMove.now = { state: "stopped", report: "/report.txt" };
+    expect(movingHomeCard(away).title).toBe("Regular Staff is off on this computer");
+    homeMove.now = null;
     const press = vi.fn();
     const { iphone, notifications, computer, old } = setupRequests(press);
     const storage = new Map<string, string>();

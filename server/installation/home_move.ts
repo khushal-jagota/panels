@@ -149,13 +149,26 @@ export function home_move_is_unfinished(root: string): boolean {
 }
 
 const MOST_TRIES = 2;
-/** For the log of the home, at each start. Null if the last move worked, or if there was none. */
-export function home_move_problem(root: string): string | null {
+const ASKED = 'A person asked for it.';
+export interface KeptFolder {
+  /** A later try has another one. */
+  readonly id: string;
+  /** Another Update tries it again. */
+  readonly again: boolean;
+  /** For the log of the home. */
+  readonly words: string;
+}
+/** Null if the last move worked, if there was none, or if a person wanted the old folder. */
+export function kept_folder(root: string): KeptFolder | null {
   const folder = home_move_folder(root);
   const last = read_home_move(folder);
-  if (last?.result === 'went back' && last.plan.root.from === root)
-    return `This home keeps its old folder ${root}. ${last.reason} See ${join(folder, HOME_MOVE_REPORT)}.`;
-  return null;
+  if (last?.result !== 'went back' || last.plan.root.from !== root || last.reason === ASKED)
+    return null;
+  return {
+    id: `${last.revision}-${last.tries}`,
+    again: last.tries < MOST_TRIES,
+    words: `This home keeps its old folder ${root}. ${last.reason} See ${join(folder, HOME_MOVE_REPORT)}.`,
+  };
 }
 /** Null for a home with the newest names, in a folder that a person chose, or that went back too often. */
 export function planned_home_move(
@@ -237,7 +250,7 @@ export async function ask_way_back(
     result: null,
     // The next release does not move it again.
     tries: MOST_TRIES,
-    reason: 'A person asked for it.',
+    reason: ASKED,
     copied_logins: copied_logins.filter(
       ({ to }, index) => copied_logins.findIndex((entry) => entry.to === to) === index,
     ),

@@ -122,6 +122,8 @@ export async function createEnvironmentRuntime(
           write_admission.installer_active(attempt.attempt_id)
         )
           return 'wait';
+        // The next start of the home does not know any more who was signed in.
+        updates.sign_ins.save();
         return machine_updates.service.home_may_stop();
       },
       emit_change: () => changes.emit(),
@@ -227,7 +229,11 @@ export async function createEnvironmentRuntime(
     areas: [
       {
         prefix: '/api',
-        routes: create_update_routes(updates, read_release_page(operations.app_root)),
+        routes: create_update_routes(
+          updates,
+          read_release_page(operations.app_root),
+          folder_operations?.kept,
+        ),
       },
       { prefix: '', routes: create_release_page_files(operations.app_root) },
       { prefix: '/api', routes: move.owner_routes },

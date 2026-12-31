@@ -16,6 +16,9 @@ import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts
  * `panels://recovery` alone.
  */
 
+/** `report` is the file that says why the move did not end. */
+export type HomeMoveState = { readonly state: 'moves' } | { readonly state: 'stopped'; readonly report: string };
+
 /** The home at `home` on this Mac still has the address `from`, but Tailscale gives this Mac `to`. */
 export interface HomeRename {
   home: string;
@@ -203,6 +206,8 @@ export interface RegularStaffBridge {
   localServerAddress(): Promise<string>;
   /** Setup only: cancel a change and return to the current server. */
   returnToServer(): Promise<void>;
+  /** A home on this computer that is off because of its move to a new folder. Null when there is none. */
+  homeMove(): Promise<HomeMoveState | null>;
   /** The server address the app holds, or null before the first one. Read-only in the app and setup. */
   storedServerAddress(): Promise<string | null>;
   /**

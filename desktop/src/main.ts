@@ -47,6 +47,7 @@ import { readMacTailscale } from './mac_tailscale';
 import { readSetupScript } from './server_setup';
 import { ServerSetupRun } from './server_setup_run';
 import { NewServerWatch, SETUP_SCRIPT_URL, terminalCommand } from './server_setup_terminal';
+import { homeMoveHere } from './this_computer/home_move';
 import { ThisMacQuestion, type KeptQuestion, type OpenQuestion } from './this_computer/question';
 import { canJoinHome, removeSetupLeftovers, SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_computer/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
@@ -868,6 +869,10 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('storedServerAddress'), (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can read the server address.');
     return serverAddress();
+  });
+  ipcMain.handle(bridgeChannel('homeMove'), (event) => {
+    if (!fromAppOrAddressPage(event)) throw new Error('Only the app can read the state of the home.');
+    return homeMoveHere();
   });
   ipcMain.handle(bridgeChannel('swipeBetweenPages'), (event) =>
     fromAppOrAddressPage(event) && process.platform === 'darwin' && systemPreferences.isSwipeTrackingFromScrollEventsEnabled());

@@ -44,7 +44,7 @@ import type { HomeControlDependencies, HomeControlRequest } from './home_control
 import { home_move_folder } from './names.ts';
 import {
   ask_way_back,
-  home_move_problem,
+  kept_folder,
   planned_home_move,
   read_home_move,
   run_home_move,
@@ -744,7 +744,8 @@ async function home_moves(system: System): Promise<void> {
         assert.deepEqual(now, clean, `${at}`);
         assert.equal(planned_home_move(t.f.usual, 'com.panels.home', 'r1', t.f.deps.host), null);
         const again = planned_home_move(t.f.usual, 'com.panels.home', 'r2', t.f.deps.host)!;
-        assert.match(home_move_problem(t.f.usual)!, /The home does not answer/);
+        assert.match(kept_folder(t.f.usual)!.words, /The home does not answer/);
+        assert.equal(kept_folder(t.f.usual)!.again, true);
         // The second try is the last one.
         if (at % 5 === 0) {
           write_home_move(again, 'r2');

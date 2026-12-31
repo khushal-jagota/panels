@@ -1,3 +1,4 @@
+import { LostSignIns } from './lost_sign_ins.ts';
 import { AgentProgramUpdates, program_targets } from './agent_programs.ts';
 import type { BackendHttpRuntime } from '../../conversation/snapshot/contracts.ts';
 import { is_cloud_computer } from '../../cloud/data.ts';
@@ -166,6 +167,7 @@ function signature(path: string): string | null {
 }
 export class UpdateService {
   readonly programs?: AgentProgramUpdates;
+  readonly sign_ins: LostSignIns;
   readonly attempts: FileUpdateAttemptStore;
   readonly current_app_sha: string | null;
   private readonly options: UpdateServiceOptions;
@@ -202,6 +204,7 @@ export class UpdateService {
     if (options.backends?.machine_backends)
       this.programs = new AgentProgramUpdates(options.attempts, options.backends);
     this.attempts = options.attempts;
+    this.sign_ins = new LostSignIns(options.attempts, options.runtime.database);
     this.current_app_sha = options.current_app_sha;
     this.now = options.now ?? (() => Date.now() / 1000);
     this.record_now = options.record_now ?? utc_now;
@@ -704,6 +707,7 @@ export class UpdateService {
       if (current !== previous) {
         previous = current;
         next_program_check = 0;
+        this.sign_ins.save();
         this.report_failure();
         this.options.changes.emit();
       }

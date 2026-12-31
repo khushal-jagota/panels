@@ -104,7 +104,7 @@ export const create_production_environment_operations: ProductionEnvironmentFact
       );
     },
     async folder_move(root, unit, revision) {
-      const { home_move_is_unfinished, home_move_problem, planned_home_move } =
+      const { home_move_is_unfinished, kept_folder, planned_home_move } =
         await import('../installation/home_move.ts');
       const { start_home_move } = await import('../installation/home_move_service.ts');
       const { production_home_dependencies } = await import('../installation/production.ts');
@@ -112,9 +112,10 @@ export const create_production_environment_operations: ProductionEnvironmentFact
       const host = await production_home_dependencies(execution, environment);
       const service = unit.replace(/^gui\/\d+\//, '').replace(/\.service$/, '');
       const plan = planned_home_move(root, service, revision, host);
-      const problem = plan === null ? home_move_problem(root) : null;
-      if (problem) console.warn(problem);
+      const kept = kept_folder(root);
+      if (kept) console.warn(kept.words);
       return {
+        kept,
         unfinished: () => home_move_is_unfinished(root),
         start: plan && (() => start_home_move(plan, revision, host, execution)),
       };

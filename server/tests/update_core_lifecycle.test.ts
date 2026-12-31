@@ -32,7 +32,10 @@ import { FileUpdateAttemptStore } from '../environments/updates/attempts.ts';
 import { saved_attempt } from '../environments/updates/testing/attempt.ts';
 import { startServer } from '../core/start.ts';
 import type { TestCompositionContext } from '../core/start.ts';
-import type { Database } from '../core/database/contracts.ts';
+import type { Database, TransactionSql } from '../core/database/contracts.ts';
+import { add_account } from '../agent_accounts/index.ts';
+import { keep_card } from '../conversation/account_readings/index.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { createReadAccess } from '../core/database/index.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { flock } from '../core/locks/flock.ts';
@@ -166,6 +169,7 @@ async function owned_server(
     worker_readiness?: boolean;
     reader_threads?: boolean;
     folder_move?: FolderMoveOperations;
+    records?(tx: TransactionSql): void;
   },
 ) {
   const published = release();
@@ -181,6 +185,7 @@ async function owned_server(
   source.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'update-core',11,'proof-epoch',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
+    startup?.records?.(tx);
   });
   source.close();
   mkdirSync(join(root, 'data'));
@@ -900,8 +905,37 @@ test('a retained installer keeps startup health-only and orphan recovery retries
       attempt: join(root, 'data/update-attempt.json'),
       barrier: join(root, 'data/update-barrier.json'),
     });
+    // On a Mac a program can lose the sign-in of an added account when its folder moves.
+    const program = parse_backend_instance_id('claude');
+    let account_id = '';
+    const sign_in = (tx: TransactionSql, status: 'authenticated' | 'unauthenticated') =>
+      keep_card(
+        tx,
+        { machine_id: HOME_MACHINE_ID, backend_key: program, account_id },
+        {
+          snapshot: {
+            backend_key: program,
+            installed: true,
+            executable_path: '/machine/claude',
+            version: '1',
+            identity: { status, account_label: null, detail: null, login_command: null },
+            available_models: [],
+            reasoning_effort_options: [],
+            default_model_id: null,
+            default_reasoning_effort: null,
+            update_advisory: null,
+            diagnoses: [],
+            models_complete: true,
+          },
+        },
+      );
+    const kept = interrupted ? { id: 'went-back', again: true } : null;
     const moving = await owned_server(undefined, {
-      folder_move: { unfinished: () => unfinished, start: interrupted ? null : start },
+      folder_move: { unfinished: () => unfinished, start: interrupted ? null : start, kept },
+      records(tx) {
+        ({ account_id } = add_account(tx, { program, name: 'Work', now: 1 }));
+        sign_in(tx, 'authenticated');
+      },
       before_start(root) {
         writeFileSync(files(root).attempt, JSON.stringify(attempt));
         if (interrupted) return;
@@ -943,7 +977,16 @@ test('a retained installer keeps startup health-only and orphan recovery retries
       // The move ended, here or at the new place, or it went back.
       unfinished = false;
       await vi.waitFor(() => expect(held()).toBe(false), { timeout: 3500 });
-      expect(await moving.status()).toMatchObject({ attempt: { state: 'done' } });
+      expect(await moving.status()).toMatchObject({
+        attempt: { state: 'done' },
+        lost_sign_ins: [],
+        kept_folder: kept,
+      });
+      moving.context.database.write((tx) => sign_in(tx, 'unauthenticated'));
+      // Only an account that this Update found signed in is a loss of this Update.
+      expect((await moving.status()).lost_sign_ins).toMatchObject(
+        interrupted ? [] : [{ machine_id: HOME_MACHINE_ID, account_id, name: 'Work' }],
+      );
       expect(start).toHaveBeenCalledTimes(interrupted ? 0 : 1);
     } finally {
       if (installer_lock !== undefined) closeSync(installer_lock);

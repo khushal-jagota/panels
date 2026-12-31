@@ -12,6 +12,7 @@
   import { isMoving, move, release } from "../lib/motion/engine";
   import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
   import { TIMINGS, timingProgress } from "../lib/motion/timings";
+  import { homeMove } from "../lib/updates/movedFolder.svelte";
   import type { UpdateActionError } from "../lib/updates/logic/actionError";
 
   let { connectionState, request, attempt, actionError, ondismiss, oninstall, onretry }: {
@@ -30,6 +31,7 @@
   /** A home on Tailscale. The name of its Mac is part of the address. */
   const onTailscale = typeof location !== "undefined" && location.hostname.endsWith(".ts.net");
   const reachTitle = $props.id();
+  const moving = $derived(homeMove.now);
 
   async function openReachDialog(): Promise<void> {
     reachFailed = false;
@@ -197,7 +199,7 @@
           <span class="card-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
         {:else if !done && phase !== "sending" && action}
           <span class="card-action">{card.action}<svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d={card.statusAction === "reconnect"
+            <path d={card.statusAction === "reconnect" && !moving
               ? "M19.25 12A7.25 7.25 0 0 1 6.6 16.85M4.75 12A7.25 7.25 0 0 1 17.4 7.15M17.75 3.75v3.6h-3.6M6.25 20.25v-3.6h3.6"
               : "M5 12h13M13 6.5l5.5 5.5-5.5 5.5"}/>
           </svg></span>
@@ -243,10 +245,19 @@
     oncancel={(event) => { event.preventDefault(); closeReachDialog(); }}
     onclick={(event) => { if (event.target === reachDialog) closeReachDialog(); }}>
     <div class="reach-dialog">
-      <h2 id={reachTitle}>Can't reach the server</h2>
-      <p>{serverAddress}</p>
+      {#if moving?.state === "moves"}
+        <h2 id={reachTitle}>Regular Staff moves to its new folder</h2>
+        <p>Your home on this computer is off for about a minute. Your work goes on after that. You need to do nothing.</p>
+      {:else if moving}
+        <h2 id={reachTitle}>Regular Staff is off on this computer</h2>
+        <p>Its move to the new folder did not end. All your work is still here. Restart this computer. The move then goes on by itself.</p>
+        <p>If it is still off after that, this file says why: {moving.report}</p>
+      {:else}
+        <h2 id={reachTitle}>Can't reach the server</h2>
+        <p>{serverAddress}</p>
+      {/if}
       {#if reachFailed}<p class="reach-problem" role="alert">Still no answer.</p>{/if}
-      {#if serverAddress.endsWith(".ts.net") && connectionState !== "offline"}<p>The computer that runs Regular Staff can be off, or it can have a new name in Tailscale. Open the app on that computer first. Then choose Change server here.</p>{/if}
+      {#if !moving && serverAddress.endsWith(".ts.net") && connectionState !== "offline"}<p>The computer that runs Regular Staff can be off, or it can have a new name in Tailscale. Open the app on that computer first. Then choose Change server here.</p>{/if}
       <footer>
         <a class="button button--ghost" href={`${location.protocol}//setup/`}>Change server…</a>
         <button type="button" class="button button--primary" onclick={retryServer} disabled={checking}>
