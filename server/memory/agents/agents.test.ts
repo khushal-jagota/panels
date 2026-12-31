@@ -22,7 +22,7 @@ function agents(
       keeps_its_tools?: boolean;
       /** A one-question driver. Null when the server has no key for it. */
       key?: string | null;
-      asked_with?: (tools: AgentQuestion['tools']) => void;
+      asked_with?: (tools: AgentQuestion['tools'], web?: boolean) => void;
     }
   >,
   limit?: 4 | 12,
@@ -67,7 +67,7 @@ function agents(
             },
           },
           executor: {
-            answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
+            answer_question: async (_host: unknown, { model, tools, web }: AgentQuestion) => {
               expect(_host).toMatchObject({
                 panels_server_url: '',
                 environment: { PROGRAM: name },
@@ -75,7 +75,7 @@ function agents(
               expect(_host).not.toHaveProperty('environment.PLAN_ACTOR');
               expect(_host).not.toHaveProperty('environment.PANELS_TOKEN');
               asked.push([name, model]);
-              await lists[name]!.asked_with?.(tools);
+              await lists[name]!.asked_with?.(tools, web);
               const { answers } = lists[name]!;
               if (!answers || (answers !== true && !answers.includes(model)))
                 throw new AgentAnswerRefused('usage_limit', 'limit');
@@ -119,8 +119,13 @@ test('the newest model is found by its version, and each of two agents answers f
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
   // Writing starts with the middle family. A saved choice of the newest deep model stays.
   for (const chosen of [false, true]) {
+    const seen_web: Array<boolean | undefined> = [];
     const route = agents(folder, {
-      first: { models: ['large-1', 'large-2', 'deep-1', 'deep-2'], answers: true },
+      first: {
+        models: ['large-1', 'large-2', 'deep-1', 'deep-2'],
+        answers: true,
+        asked_with: (_tools, web) => void seen_web.push(web),
+      },
     });
     const first = key('first');
     await route.memory.run(
@@ -129,9 +134,16 @@ test('the newest model is found by its version, and each of two agents answers f
         middle: { backend_key: first, model_id: 'large-1' },
         ...(chosen && { deep: { backend_key: first, model_id: null } }),
       },
-      { size: 'large', uses_memory: false, text: 'Synthesize.', signal: AbortSignal.timeout(5000) },
+      {
+        size: 'large',
+        uses_memory: false,
+        ...(chosen ? { web: true } : {}),
+        text: 'Synthesize.',
+        signal: AbortSignal.timeout(5000),
+      },
     );
     expect(route.asked).toEqual([['first', chosen ? 'deep-2' : 'large-2']]);
+    expect(seen_web).toEqual([chosen ? true : undefined]);
     await route.memory.stop();
   }
   const { memory, asked } = agents(folder, {

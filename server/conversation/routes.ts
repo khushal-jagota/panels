@@ -157,7 +157,7 @@ function integer_queries(raw: unknown, names: readonly string[]) {
   return parsed;
 }
 export function mutable_conversation(
-  runtime: ConversationHttpRuntime,
+  runtime: { readonly record: Pick<ConversationHttpRuntime['record'], 'database'> },
   conversation_id: string,
 ): void {
   const associated = runtime.record.database.read((sql) =>

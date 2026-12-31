@@ -19,6 +19,7 @@ export async function file_voice(memory: MemoryService, note: VoiceNote, tempora
   const answer = await memory.run_agent({
     size: 'middle',
     uses_memory: true,
+    web: true,
     text: `File one submitted Regular Staff voice note. Read skills/voice-note-ingest/SKILL.md
 and skills/voice-note-ingest/hardening.md with read_skill and follow them, including whoami,
 deduplication, routing, cross-links, extraction receipts and read-back. Use list_commands and
