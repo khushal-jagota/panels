@@ -10,7 +10,7 @@ export interface LinuxUpdate {
 }
 
 export function verifyLinuxUpdate(
-  keys: readonly string[], currentVersion: string, list: Buffer, signature: Buffer | undefined,
+  keys: readonly string[], currentVersion: string, list: Buffer, signature: Buffer | undefined, expectedVersion?: string,
 ): LinuxUpdate | null {
   const invalid = new UpdateFault('verify', 'The Linux update signature is missing or invalid.');
   if (keys.length !== 2 || keys[0] === keys[1] || signature?.length !== 64) throw invalid;
@@ -30,7 +30,7 @@ export function verifyLinuxUpdate(
   const version = fields?.[1];
   const minimumPackage = fields?.[4];
   const valid = (value: string) => desktopRelease('desktop-v' + value, false, false);
-  if (!version || !valid(version) || !valid(currentVersion) || (minimumPackage && !valid(minimumPackage)) ||
+  if (!version || (expectedVersion !== undefined && version !== expectedVersion) || !valid(version) || !valid(currentVersion) || (minimumPackage && !valid(minimumPackage)) ||
       fields?.[2] !== INSTALLED_NAMES.linux_app_archive.newest || !fields[3])
     throw new UpdateFault('metadata', 'Invalid Linux update list.');
   if (installedAtLeast(currentVersion, version)) return null;
@@ -38,7 +38,7 @@ export function verifyLinuxUpdate(
 }
 
 export async function linuxOffer(
-  feed: string, currentVersion: string, packageVersion: string, request: typeof fetch, signal: AbortSignal,
+  feed: string, currentVersion: string, packageVersion: string, request: typeof fetch, signal: AbortSignal, expectedVersion?: string,
 ) {
   const keys: readonly string[] = require('./linux_public_keys.json');
   if (keys.length === 0) return null;
@@ -62,7 +62,7 @@ export async function linuxOffer(
   const [list, signature] = await Promise.all([
     read(INSTALLED_NAMES.linux_app_list.newest, 4096), read(INSTALLED_NAMES.linux_app_list_signature.newest, 64),
   ]);
-  const update = verifyLinuxUpdate(keys, currentVersion, list, signature);
+  const update = verifyLinuxUpdate(keys, currentVersion, list, signature, expectedVersion);
   if (!update) return null;
   if (update.minimumPackage && !installedAtLeast(packageVersion, update.minimumPackage))
     return { kind: 'package' as const, version: update.version };
