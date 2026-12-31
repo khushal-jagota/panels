@@ -12,7 +12,7 @@ Connections holds the logins and keys that people and agents use for outside ser
 - **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. Each way to sign in has the same shape (`ways/contracts.ts`): start, connect with a key, check, end. `ways/connector.ts` holds the ways of the connector. `ways/program.ts` holds the ways of a service with its own program, such as the short code of GitHub. The rest of Accounts does not know which one it uses.
 - **The logins.** `accounts/logins.ts` gives a login only for a permit, so no action or read of an account can reach a service without the question. In the same step it compares the login of the account with the login of the decision (`logic/made_for.ts`). The same login is good, and so is another login of the same known person. Any other login is refused before the permit is used, so the action surely did not happen. It is also the one place that decides if a refused login is dead. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools.
 - **The two ways in.** Both are in `server/connections/service.ts`. Agents and scripts call `run`, and the connector acts. A program of ours, such as `git`, calls `use` and acts itself: `use` asks, gives the login to one function and judges the answer. No permit is visible outside. `native_style.ts` refuses code that goes around this. Other areas read the accounts of a service with `connected_accounts` in `connected.ts`.
-- **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
+- **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `set` saves, replaces or removes a key of the home by its name. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
 - **Private texts.** `server/connections/private_texts.ts` seals a secret that the home itself needs, such as its sign-in or key for an agent: `save`, `open`, `remove`. The names have two fixed forms in the code. No list shows one. Only `server/agent_sign_ins/` reads them, and it gives a sign-in only to a machine that the home marked. `open` says that nothing is there if the key was lost.
 - **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Only a backup, a restore and a move of the server get the key or its place, through `home_files.ts`.
 - **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `server/tools/native_style.ts` has a list of the files that other code can use, and refuses each other import and each use of these tables. It reads the text of the code, so it stops a mistake and not a trick.
@@ -168,7 +168,7 @@ The command of a [command stage](worker-steps.md#command-stages) can use `staff 
 
 ## Saved keys
 
-A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.
+A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. The keys in `HOME_KEY_NAMES` (`server/connections/keys/configuration.ts`) are only for the home. No script gets them, and they keep their name. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.
 
 An agent asks with `staff credential request`, and a card appears in its chat. The User or The Boss can save the value. Anyone above the requesting work can decline. The request does not stop the agent, and it learns the result through an ordinary prompt. A saved value does not prove that the service accepts it. The User can also replace one value of a key and keep the others.
 
@@ -177,6 +177,16 @@ Regular Staff does not know the token rules of a service. A script that needs a 
 ### The voice key
 
 Voice input sends a recording to Groq. The home uses the saved key with the name `Voice transcription`. If that key is missing, the voice button says so. Before this release the key was the variable `REGULAR_STAFF_GROQ_API_KEY`, or a file after a server move. The first start saves it as a key one time, so a key that the User removes later stays removed. The file goes together with the old key file. A transcription service on the home itself (`voice_transcription_base_url` at a loopback address) is not an outside service, and it still uses the variable. The code is `server/conversation/voice_transcription/key.ts`.
+
+### The Slack key of The Boss
+
+[Talking with The Boss from Slack](boss-chat.md) uses the saved key with the name `The Boss in Slack`. It holds the two tokens of the private Slack app of the User. Only the home reads it. The home posts straight to Slack with it, without `run`, without `use` and without a card, and only in the direct chat with the User. It also loads the files that the User sends there. If the User changes or removes the key, the home closes the connection. This key is not the account "Slack", which agents use through permissions. "Disconnect" on the card "The Boss in Slack" removes it.
+
+### The Telegram key of The Boss
+
+[Talking with The Boss from Telegram](boss-chat.md) uses the saved key with the name `The Boss in Telegram`, the key of the User's own bot, in the same way. The key is a part of each address that the home calls, so no log and no error shows that address. This key is not the account "Telegram Bot".
+
+The User can answer a card of Connections and a request for a key from both places. The answer goes through the operations that the app uses, and the key goes to this store and to no other place. See [Cards](boss-chat.md#cards).
 
 ### Keys for command runs
 

@@ -49,6 +49,7 @@ export interface AgentWork {
   readonly pictures?: readonly Picture[];
   readonly on_viewed?: (numbers: ReadonlySet<number>) => void;
   readonly media?: true;
+  readonly web?: boolean;
   readonly signal: AbortSignal;
 }
 interface FoundModel {
@@ -207,7 +208,13 @@ export class MemoryAgents {
       work.media && skills
         ? (await readFile(join(skills, 'media-ingest/SKILL.md'), 'utf8')) + '\n\n' + work.text
         : work.text;
-    const question = { model, text, folder, signal: work.signal };
+    const question = {
+      model,
+      text,
+      folder,
+      ...(work.web ? { web: true } : {}),
+      signal: work.signal,
+    };
     if (!work.uses_memory) return ask_agent(host, found.option.backend_key, question);
     const answers = await this.#open();
     const session = answers.session(

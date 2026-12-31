@@ -3,7 +3,8 @@ import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts
 
 /**
  * One question to a model, with no conversation and no record of it. The text can come from anybody,
- * so the agent gets no tool of its own, no setting of the person and no network.
+ * so the agent gets no shell or file tool of its own and no setting of the person. When `web` is
+ * true, the agent keeps its own web tools.
  */
 export interface AgentQuestion {
   readonly model: string;
@@ -12,6 +13,8 @@ export interface AgentQuestion {
   readonly folder: string;
   /** The only tools that the agent has, at an MCP address with a pass. Without them it has none. */
   readonly tools?: { readonly address: string; readonly pass: string };
+  /** Keeps the agent's own web tools enabled when true. */
+  readonly web?: boolean;
   readonly signal: AbortSignal;
 }
 export interface AgentAnswer {
