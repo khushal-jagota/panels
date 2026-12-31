@@ -160,13 +160,13 @@ struct ReviewView: View {
         }
     }
     @ViewBuilder private func markAllRead(_ entry: ScreenTextEntryContext) -> some View {
-        let messages = session.shownMessages
-        if messages.count >= 2 {
+        let boxes = session.shownMessages
+        if boxes.count >= 2 {
             Button("Mark all read") {
                 entry.endEditing()
-                session.markAllRead(messages, api: store.client)
+                session.markAllRead(boxes, api: store.client)
             }
-            .disabled(!messages.allSatisfy { session.canMarkRead($0) })
+            .disabled(!boxes.allSatisfy { session.canMarkRead($0) })
         }
     }
 
@@ -236,7 +236,7 @@ struct ReviewView: View {
         let open = Set(session.page.map(\.id))
         let messages = upcoming.filter { $0.isMessage && !open.contains($0.id) }
         if !messages.isEmpty {
-            loads.append { await session.messageDecisions.load(messages, savedWork: savedWork, api: api) }
+            loads.append { await session.messageDecisions.load(session.boxesAhead(messages), savedWork: savedWork, api: api) }
         }
         for item in upcoming where !item.isMessage {
             switch item.reviewItemType {
@@ -280,7 +280,6 @@ private struct ReviewPageScreen<Bar: View>: View {
     @State private var busyAction: String?
     @Environment(AppStore.self) private var store
     @State private var motion = ReviewCardMotion()
-    @State private var visit = ReviewVisit()
     @State private var visible = Set<String>()
 
     private var locked: Bool {
@@ -295,19 +294,19 @@ private struct ReviewPageScreen<Bar: View>: View {
         ScrollViewReader { reader in
             ReviewPageFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget,
                             motion: motion, locked: locked, onSkip: skip) {
-                ForEach(session.page) { part in
-                    card(part, reader: reader)
-                        .environment(\.reviewEnded, session.ended(part) { _ in session.close(part) })
-                        .id(part.id)
+                ForEach(session.boxes) { box in
+                    card(box, reader: reader)
+                        .environment(\.reviewEnded, session.ended(box) { _ in session.close(box) })
+                        .id(box.id)
                         .onScrollVisibilityChange(threshold: 0.01) { shown in
-                            if shown { visible.insert(part.id) } else { visible.remove(part.id) }
+                            if shown { visible.insert(box.id) } else { visible.remove(box.id) }
                         }
                 }
             }
             .onChange(of: session.page.map(\.id)) { before, after in
                 guard before.contains(where: { !after.contains($0) }),
-                      let next = session.queue.revealAfterRemoval(visible: visible) else { return }
-                reader.scrollTo(next)
+                      let next = session.queue.revealAfterRemoval(visible: shownParts), let box = session.box(with: next) else { return }
+                reader.scrollTo(box.id)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -317,8 +316,9 @@ private struct ReviewPageScreen<Bar: View>: View {
                     .id(item.id)
             }
         }
+        // A file on top leaves the boxes under it as they are. The return joins them.
+        .onChange(of: isActive, initial: true) { _, active in if active { session.beginVisit() } }
         .task(id: isActive) {
-            visit = ReviewVisit()
             guard isActive else { return }
             await store.reviewQueueResource.revalidate()
             if !Task.isCancelled { confirmVisit() }
@@ -327,9 +327,9 @@ private struct ReviewPageScreen<Bar: View>: View {
         .onChange(of: store.reviewQueueResource.isStale) { _, stale in if !stale { confirmVisit() } }
         .task(id: "\(isActive):\(store.connectionSession):\(session.page.filter(\.isMessage).map(\.id))") {
             guard isActive else { return }
-            let messages = session.page.filter {
-                $0.isMessage && (session.queue.notices[$0.id] == nil || session.messageDecisions.loaded($0.id)?.loaded != true)
-            }.map { store.reviewMessageFacts($0) }
+            let messages = session.boxes.filter { box in
+                box.items[0].isMessage && (!session.hasEnded(box) || session.messageDecisions.loaded(box.items[0].id)?.loaded != true)
+            }.map { box in ReviewBox(items: box.items.map { store.reviewMessageFacts($0) }, arrived: box.arrived) }
             await session.messageDecisions.load(messages, savedWork: savedWork, api: store.client, shownAt: .now)
         }
         .onChange(of: isActive ? session.page.map(\.id) : [], initial: true) { _, ids in
@@ -338,20 +338,25 @@ private struct ReviewPageScreen<Bar: View>: View {
     }
 
     private func confirmVisit() {
-        guard isActive, store.reviewQueueResource.confirmed(since: visit.started),
+        guard isActive, store.reviewQueueResource.confirmed(since: session.visit.started),
               let review = store.review else { return }
-        visit.confirm(review, on: session.page)
+        session.confirmVisit(review)
+    }
+
+    private var shownParts: Set<String> {
+        Set(session.boxes.filter { visible.contains($0.id) }.flatMap { $0.items.map(\.id) })
     }
 
     private func skipFromBar() { skip(nil) }
 
-    @ViewBuilder private func card(_ item: ReviewItem, reader: ScrollViewProxy) -> some View {
+    @ViewBuilder private func card(_ box: ReviewBox, reader: ScrollViewProxy) -> some View {
+        let item = session.lead(of: box)
         switch item.reviewItemType {
         case "message":
-            let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
-            ReviewMessageCard(item: item, isActive: isActive, decision: decision,
-                              refusal: session.refusalNotes[item.id], arrived: isActive && visit.arrived(item),
-                              onResolve: { coverage, afterExit in resolve(item, afterExit, coverage: coverage) })
+            let decision = session.messageDecisions.decision(for: box, savedWork: savedWork)
+            ReviewMessageCard(box: box, item: item, isActive: isActive, decision: decision,
+                              refusal: box.items.compactMap { session.refusalNotes[$0.id] }.first,
+                              onResolve: { coverage, afterExit in resolve(box, afterExit, coverage: coverage) })
                 // A refused reply can return in the same update that completed its send.
                 .id(ObjectIdentifier(decision))
                 .onChange(of: decision.pages.replyRequest) { _, _ in
@@ -390,11 +395,25 @@ private struct ReviewPageScreen<Bar: View>: View {
     }
 
     /// Handled here: the card leaves at once, and the next one follows its exit.
-    private func resolve(_ item: ReviewItem, _ afterExit: (() -> Void)?, coverage: ReviewQueue.Coverage = .card) {
+    private func resolve(_ item: ReviewItem, _ afterExit: (() -> Void)?) {
+        resolve([item], afterExit) { session.resolve(item) }
+    }
+
+    private func resolve(_ box: ReviewBox, _ afterExit: (() -> Void)?, coverage: ReviewQueue.Coverage) {
+        // The rows can change behind an open menu, so the box is read again.
+        let box = session.box(with: box.items[0].id) ?? box
+        let finished = session.finished(in: box)
+        resolve(finished, afterExit) {
+            if box.together { session.resolve(together: finished) } else { session.resolve(finished[0], coverage: coverage) }
+        }
+    }
+
+    private func resolve(_ items: [ReviewItem], _ afterExit: (() -> Void)?, mark: () -> Void) {
+        let item = items[0], leaving = Set(items.map(\.id))
         // A card already leaving by Skip finishes that exit instead.
         guard session.presents(item, at: presentation), !motion.leaving else { afterExit?(); return }
-        session.resolve(item, coverage: coverage)
-        if session.page.count > 1 {
+        mark()
+        if session.page.contains(where: { !leaving.contains($0.id) }) {
             afterExit?()
             session.finishExit(item)
             Task { await store.refresh() }

@@ -197,8 +197,8 @@ async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: 
 }
 
 test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ serverFactory, newContext }) => {
-  // Each message is a card of its own, and one that arrives meanwhile goes below. The bar under a file
-  // and each card act only on their own message. Only a real browser on a real server runs the cards, the file bar
+  // The messages that waited share one card, and one that arrives in view goes below in its own. The bar under a file
+  // and each card act only on what they show. Only a real browser on a real server runs the cards, the file bar
   // and the live queue read together.
   // Live arrivals need a clock that advances with the browser.
   const server = await serverFactory({ host: 'test_host', fakeNow: '' });
@@ -212,7 +212,20 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   page.setDefaultTimeout(WAIT_MS);
   const final = reviewFront(page).locator('[data-review-final-status]');
 
-  // Mark read under the file finishes the message of the file. The older one and the unseen one stay.
+  const cards = page.locator(`${FRONT} [data-deck-part]:not([data-deck-leaving]) [data-review-card]`);
+  const messages = cards.locator('[data-review-message-sequence]');
+  const heading = cards.locator('[data-review-new-message]');
+  // Risk: each waiting message gets a card of its own, on opening or on a way back.
+  const inOneCard = async (...texts: string[]) => {
+    await expect(messages).toContainText(texts);
+    await expect(cards).toHaveCount(1);
+    await expect(cards.locator('[data-review-reply]')).toHaveCount(1);
+    await expect(cards.locator('[data-review-mark-read]')).toHaveCount(1);
+    await expect(heading).toHaveCount(0);
+  };
+  await inOneCard('Question 1?', 'Read the file');
+
+  // Mark read under the file finishes the card of the file. The unseen one stays.
   await page.locator('a[href*="unseen.md"]').first().click();
   const file = page.locator('[data-review-artifact]');
   await expect(file).toBeVisible();
@@ -221,11 +234,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await expect(reviewFront(page).locator('[data-review-ticket-card]')).toHaveAttribute('data-ticket-id', ticket);
   await page.locator('[data-artifact-bar] [data-review-mark-read]').click();
   await expect(file).toHaveCount(0);
-  const cards = page.locator(`${FRONT} [data-deck-part]:not([data-deck-leaving]) [data-review-card]`);
-  await expect(cards).toHaveCount(2);
-  await cards.first().locator('[data-review-mark-read]').click();
-  await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText('Unseen question one?');
+  await inOneCard('Unseen question one?');
 
   // A newer message stands below in a card of its own, and nothing above it moves.
   const readThrough = async () => (await api.get(server, `/api/conversation/conversations/${conversation}`)).owner_read_through_sequence;
@@ -247,8 +256,20 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await newer.locator('[data-review-send]').click();
   await expect(cards).toHaveCount(1);
   await expect(older.locator('[data-review-reply]')).toHaveValue('Half a reply');
+  // Risk: the words in the box of a new message are lost when it joins the others.
+  await arrivesWhileOpen(page, server, conversation, ticket, 'Seen in view?');
+  await cards.filter({ hasText: 'Seen in view?' }).locator('[data-review-reply]').fill('And more');
+  await expect(heading).toHaveCount(1);
+  await page.evaluate(() => {
+    for (const hidden of [true, false]) {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  });
+  await inOneCard('Unseen question one?', 'Seen in view?');
+  await expect(older.locator('[data-review-reply]')).toHaveValue('Half a reply\n\nAnd more');
   await older.locator('[data-review-reply]').fill('');
-  expect(await readThrough()).toBeLessThan(Number(await older.locator('[data-review-message-sequence]').getAttribute('data-review-message-sequence')));
+  expect(await readThrough()).toBeLessThan(Number(await messages.first().getAttribute('data-review-message-sequence')));
   await page.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(final).toHaveText('1 skipped. Nothing new.');
 
@@ -266,17 +287,14 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await arrivesWhileOpen(page, server, conversation, ticket, `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) again.`);
   await page.reload();
   await startReviewNew(page);
-  await expect(page.locator(FRONT).getByText('Unseen question one?')).toBeVisible();
-  await expect(page.locator(FRONT).getByText('Unseen question two?')).toHaveCount(0);
-  // A new message brings a skipped one back. Reading the new one must leave the old one in reach.
-  await cards.filter({ hasText: 'again.' }).locator('[data-review-mark-read]').click();
-  await expect(older).toBeVisible();
+  // A new message brings the skipped ones back, and the finished one stays away.
+  await inOneCard('Unseen question one?', 'Seen in view?', 'again.');
   await arrivesWhileOpen(page, server, conversation, ticket, `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) once more.`);
   await skipUnderFile();
   await expect(final).toHaveText('1 skipped. Nothing new.');
   // And a message that came in behind the file stays new.
   await reviewFront(page).locator('[data-review-return="skipped"]').click();
-  await expect(page.locator(FRONT).getByText('Unseen question one?')).toBeVisible();
+  await inOneCard('Unseen question one?', 'Seen in view?', 'again.', 'once more.');
   await skipUnderFile('Unseen question three?');
   await expect(final).toHaveText('1 new. Ready to review.');
 
@@ -291,13 +309,16 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await readOnItsPage('Unseen question three?');
   await page.goBack();
   await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
-  // A message that comes while another page is open shows beside it.
+  // A message that comes while another page is open joins it.
   await page.goto(`${server.base}/#/backlog`);
   await connectedMessage(server, conversation, ticketPrincipal(ticket), 'Unseen question four?');
   await page.locator('a[href="#/review"]').first().click();
-  await expect(page.locator(FRONT).getByText('Unseen question four?')).toBeVisible();
+  await expect(messages.last()).toContainText('Unseen question four?');
   await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
-  await expect(cards.locator('[data-review-new-message]')).toHaveCount(0);
+  await expect(cards).toHaveCount(1);
+  await expect(heading).toHaveCount(0);
+  await arrivesWhileOpen(page, server, conversation, ticket, 'One more in view?');
+  await expect(cards).toHaveCount(2);
   await page.locator(`${TOP_LINE} [data-page-actions]`).click();
   await page.locator('[data-page-action="mark-all-read"]').click();
   await expect(final).toHaveText('All clear. Nothing to review.');
@@ -308,31 +329,29 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Ferns'));
   await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses', 400));
   await startReviewNew(page);
-  await expect(cards).toHaveCount(2);
-  const mosses = cards.filter({ hasText: 'Mosses?' }), ferns = cards.filter({ hasText: 'Ferns?' });
+  await inOneCard('Ferns?', 'Mosses?');
+  const mosses = messages.filter({ hasText: 'Mosses?' }), ferns = messages.filter({ hasText: 'Ferns?' });
   await mosses.frameLocator('iframe').getByLabel('Yes').check();
-  await expect(mosses.locator('[data-composer] [data-answers-tile]')).toContainText('Mosses');
-  await expect(ferns.locator('[data-answers-tile]')).toHaveCount(0);
-  await mosses.getByRole('button', { name: 'Remove answers' }).click();
-  await expect(mosses.locator('[data-review-send]')).toBeDisabled();
+  await expect(cards.locator('[data-composer] [data-answers-tile]')).toContainText('Mosses');
+  await cards.getByRole('button', { name: 'Remove answers' }).click();
+  await expect(cards.locator('[data-review-send]')).toBeDisabled();
   // Send disables before the reply box finishes shrinking. The iframe still moves with the scroll position.
   await settleAnimations(page);
   await mosses.frameLocator('iframe').getByLabel('Later').check();
-  await expect(mosses.locator('[data-answers-tile]')).toContainText('Mosses later');
-  await mosses.locator('[data-review-send]').click();
-  await expect(mosses).toHaveCount(0);
+  await expect(cards.locator('[data-answers-tile]')).toContainText('Mosses later');
+  await cards.locator('[data-review-send]').click();
+  await expect(mosses.getByText('Sent', { exact: true })).toBeVisible();
   await captureSuccess(page, 'review-answered-message.png');
-  await expect(ferns.locator('[data-review-ended]')).toHaveCount(0);
-  await expect(ferns.locator('[data-review-reply]')).toBeVisible();
+  await expect(cards.locator('[data-review-ended]')).toHaveCount(0);
+  await expect(cards.locator('[data-review-reply]')).toBeVisible();
   await page.reload();
   await startReviewNew(page);
-  await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText('Ferns?');
+  await inOneCard('Ferns?');
   await ferns.frameLocator('iframe').getByLabel('Yes').check();
-  await expect(ferns.locator('[data-answers-tile]')).toHaveCount(0);
+  await expect(cards.locator('[data-answers-tile]')).toHaveCount(0);
   await ferns.locator('[data-chat-page]').getByRole('button', { name: 'Send' }).click();
-  await expect(ferns.locator('[data-review-ended]')).toContainText('You answered this.');
-  await ferns.locator('[data-review-leave-ended]').click();
+  await expect(cards.locator('[data-review-ended]')).toContainText('You answered this.');
+  await cards.locator('[data-review-leave-ended]').click();
   await expect(final).toHaveText('All clear. Nothing to review.');
 
   // One answer must survive a reload without clearing a second form of the same message.

@@ -43,13 +43,20 @@ import Observation
     }
 
     func reply(in scope: AnswersScope, conversationID: String?, only sequence: Int? = nil) -> ReplyAnswers {
+        reply(in: [scope], conversationID: conversationID, only: sequence.map { [$0] })
+    }
+    /// The answers for the messages of one box.
+    func reply(in scopes: [AnswersScope], conversationID: String?, only sequences: Set<Int>?) -> ReplyAnswers {
         var reply = ReplyAnswers()
+        guard let server = scopes.first?.server else { return reply }
         for link in forms.values.sorted(by: { ($0.sequence, $0.place) < ($1.sequence, $1.place) })
-        where link.file.conversation == conversationID && (sequence == nil || link.sequence == sequence)
+        where link.file.conversation == conversationID && (sequences == nil || sequences?.contains(link.sequence) == true)
             && !answered.contains(link.key) && sent[link.key] == nil {
-            reply.add(AnswersScope(server: scope.server, page: link), page: link.address, link: link)
+            reply.add(AnswersScope(server: server, page: link), page: link.address, link: link)
         }
-        for page in KeptAnswers.shared.files(scope) { reply.add(scope, page: page) }
+        for scope in scopes {
+            for page in KeptAnswers.shared.files(scope) { reply.add(scope, page: page) }
+        }
         return reply
     }
 

@@ -560,7 +560,7 @@ final class ReviewQueueTests: XCTestCase {
             session.update(review: ReviewResponse(items: items), store: store, savedWork: savedWork, connected: true)
         }
         update([message, chiefMessage]); session.startPass(.new)
-        let composer = session.messageDecisions.decision(for: message, savedWork: savedWork).composer
+        let composer = session.messageDecisions.decision(for: ReviewBox(items: [message], arrived: true), savedWork: savedWork).composer
         composer.restore(owner: owner, api: store.client, draftID: "review-message:" + id)
         composer.draft = "Half a reply"
         update([chiefMessage])
@@ -583,7 +583,7 @@ final class ReviewQueueTests: XCTestCase {
             session.update(review: ReviewResponse(items: items), store: store, savedWork: savedWork, connected: true)
         }
         func openReply() -> ComposerDraft {
-            let composer = session.messageDecisions.decision(for: message, savedWork: savedWork).composer
+            let composer = session.messageDecisions.decision(for: ReviewBox(items: [message], arrived: true), savedWork: savedWork).composer
             composer.restore(owner: owner, api: store.client, draftID: "review-message:" + id)
             return composer
         }

@@ -167,8 +167,15 @@ export function partSlots(): <T extends { id: string }>(parts: T[]) => (T & { sl
   };
 }
 
-export function deckPartOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
+export function deckPartOut(node: HTMLElement, { deck, joins }: DeckParams & { joins?: () => boolean }): TransitionConfig {
   if (deck.covering) return { duration: 0 };
+  // The messages of this box stand in another box now, so nothing leaves. Svelte keeps every box that
+  // goes in the same step when one of them ends at once, so this one takes a moment too.
+  if (joins?.()) {
+    pin(node);
+    node.style.display = "none";
+    return { duration: 1 };
+  }
   const tokens = readDeckTokens(node);
   if (reducedMotion()) {
     pin(node);

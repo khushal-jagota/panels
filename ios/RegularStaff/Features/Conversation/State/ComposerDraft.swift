@@ -34,12 +34,19 @@ import UniformTypeIdentifiers
     private(set) var customDraftID: String?
     var draftKey: String { customDraftID ?? Self.messageBox(of: persistenceOwner) }
     private static func messageBox(of owner: ConversationOwner?) -> String { "conversation:" + (owner?.savedName ?? "") }
-    /// Its words and files go below what the message box of `owner` holds. A voice note that is not
-    /// written out yet still needs this draft.
-    func moveToMessageBox(of owner: ConversationOwner) {
+    func moveToMessageBox(of owner: ConversationOwner) { move(to: Self.messageBox(of: owner)) }
+    /// The words and files of another saved draft come into this one.
+    func take(_ draftID: String) {
+        guard let api = persistenceAPI, let owner = persistenceOwner, draftID != draftKey else { return }
+        let other = ComposerDraft(store: store)
+        other.restore(owner: owner, api: api, draftID: draftID)
+        other.move(to: draftKey)
+    }
+    /// Its words and files go below what the draft `box` holds. A voice note that is not written out
+    /// yet still needs this draft.
+    private func move(to box: String) {
         refreshPendingVoice()
         guard let server = filesDraft.server, !hasPendingVoice else { return }
-        let box = Self.messageBox(of: owner)
         if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let text = [store.draft(server: server, id: box) ?? "", draft].filter { !$0.isEmpty }.joined(separator: "\n\n")
             store.saveDraft(text, server: server, id: box)

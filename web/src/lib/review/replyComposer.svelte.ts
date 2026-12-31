@@ -3,6 +3,7 @@ import type { ReplyAnswers } from "../replyAnswers.svelte";
 import { noteWithAnswers } from "../htmlAnswers";
 import { onDestroy, tick, untrack } from 'svelte';
 import { flushDrafts } from "../outbox/drafts";
+import { recoverChatDraft } from "./lateDrafts";
 import { canPost } from "../outbox/messageSender";
 import { get } from 'svelte/store';
 import { connectionStatus, onConnected } from '../liveSocket';
@@ -321,7 +322,7 @@ export class ReviewReplyComposer {
     const uploads = this.uploads;
     const originalText = this.text;
     const text = noteWithAnswers(originalText.trim(), answers?.text ?? "");
-    const submitted = answers?.tiles.flatMap(tile => tile.place ?? []) ?? [];
+    const submitted = answers?.tiles.flatMap(({ sequence, place }) => sequence === undefined || place === undefined ? [] : [{ sequence, place }]) ?? [];
     const partial = finished && this.work.waitsAfter(submitted, Boolean(originalText.trim() || uploads.length));
     const content: SentMessagePiece[] = text ? [{piece:"text", text}] : [];
     if (!uploads.length && !content.length) return;
@@ -334,8 +335,11 @@ export class ReviewReplyComposer {
       sentAtUnixMilliseconds, queueWhilePending: false, ...(uploads.length ? { uploads } : {}),
       request: { conversation_id: conversationId, sender_label: 'owner', mode: 'steer', sender_message_id: messageId,
         sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }),
-        ...(finished === undefined ? {} : { owner_finished_sequences: finished }), ...answers?.request,
-        ...(partial && { owner_read_through_sequence: 0, owner_finished_sequences: [] }) },
+        ...answers?.request,
+        // Answers alone finish only their own messages while another form in the box waits.
+        ...(finished && { owner_finished_sequences: partial
+          ? finished.filter(sequence => submitted.some(page => page.sequence === sequence) && !this.work.waitsAfter(submitted, false, sequence)) : finished }),
+        ...(partial && { owner_read_through_sequence: 0 }) },
       fate: { kind: 'waiting' }
     };
     this.#saving += 1;
@@ -389,6 +393,9 @@ export class ReviewReplyComposer {
       return false;
     } finally {
       this.#editing = false;
+      // The box of a late message can be gone when its reply comes back. The words then go to the one box.
+      if (this.#options.textKey !== undefined && !isReviewReplyOpen(this.textKey))
+        void recoverChatDraft(messageDraftKey(this.#options.owner)).catch(() => undefined);
       this.#disposeIfIdle();
     }
   }
