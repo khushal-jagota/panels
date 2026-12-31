@@ -77,11 +77,11 @@ final class ProposalCardTests: XCTestCase {
         let files = CardFiles(html: { _ in FiledHTML(text: #"{{#shots}}<img src="{{file}}"><i style="background:url({{file}})"></i>{{/shots}}<part name="shots"></part>"#, isClosed: false) },
                               picture: { $0 == "/files/a.png" ? wide : upright })
         let html = try await CardDesignSource(card: card, page: SealedPage(baseCSS: "", script: ""), cardCSS: "").read("/files/d.html", theme: .init(isDark: false, colors: [:]), files: files).text
-        let numbers = html.matches(of: /<img data-panels-picture="(\d)" src="data:image\/png;base64,([^"]+)"/).map { ($0.output.1, String($0.output.2)) }
+        let numbers = html.matches(of: /<img data-regular-staff-picture="(\d)" data-panels-picture="\d" src="data:image\/png;base64,([^"]+)"/).map { ($0.output.1, String($0.output.2)) }
         XCTAssertEqual(numbers.map(\.0), ["0", "1", "0", "0", "1", "0"])
         XCTAssertEqual(numbers.map(\.1), numbers.map { ($0.0 == "0" ? wide : upright).base64EncodedString() })
         XCTAssertEqual(html.matches(of: /max-height: (\d+)px/).map(\.output.1), ["160", "240", "160"])
-        XCTAssertFalse(html.contains("panels-picture-"))
+        XCTAssertFalse(html.contains("staff-picture-"))
         XCTAssertEqual(SealedPage.Message(["kind": "picture", "at": 1]), .picture(1))
     }
 
@@ -233,7 +233,7 @@ final class ProposalCardTests: XCTestCase {
         <form data-answers><button>Review answers</button></form>
         <script>
         addEventListener("message", event => {
-          if (event.source !== parent || event.data?.panels !== "fill") return;
+          if (event.source !== parent || event.data?.regularStaff !== "fill") return;
           const form = document.querySelector("form");
           for (let i = 1; i <= 5; i++) {
             const field = document.createElement("input");
@@ -343,7 +343,7 @@ final class ProposalCardTests: XCTestCase {
         async let early = files.html(address)
         let both = try await [shown, early], again = try await files.html(address)
         XCTAssertEqual(both + [again], Array(repeating: FiledHTML(text: "<p>é</p>", access: "1"), count: 3))
-        XCTAssertEqual(CardFileStub.asked.withLock { $0 }, ["0", "4", "8"].map { "\(address)?page_films=1&panels_file_part=\($0)" })
+        XCTAssertEqual(CardFileStub.asked.withLock { $0 }, ["0", "4", "8"].map { "\(address)?page_films=1&regular_staff_file_part=\($0)&panels_file_part=\($0)" })
         do { _ = try await files.html("//example.com/files/a.html"); XCTFail("A card names only files of its home") } catch {}
         // The program of its agent asks first now. The kept HTML is closed, also before the home can say so.
         func modes(_ version: String, asks: Bool) async { await PageAccess.shared.hear(.init(asksFirst: asks, version: version), server: server) }
@@ -377,7 +377,7 @@ private final class CardFileStub: URLProtocol, @unchecked Sendable {
         var answer = url.path == AgentsAskFirst.resource.key ? #"{"asks_first":false,"version":"1"}"# : "{}"
         if url.path.hasPrefix("/files/") {
             Self.asked.withLock { $0.append(url.absoluteString.components(separatedBy: ".invalid")[1]) }
-            let all = Data("<p>é</p>".utf8), from = Int(URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "panels_file_part" }!.value!)!
+            let all = Data("<p>é</p>".utf8), from = Int(URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "regular_staff_file_part" }!.value!)!
             // The first piece ends inside the letter.
             answer = #"{"base64":"\#(all[from..<min(from + 4, all.count)].base64EncodedString())","size":\#(all.count),"version":"1"\#(home == .closes ? #","closed":true"# : "")}"#
         }

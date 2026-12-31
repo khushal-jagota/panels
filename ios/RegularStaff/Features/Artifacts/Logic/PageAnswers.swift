@@ -311,7 +311,7 @@ enum ClosedFileLinks {
     /// It runs in the app's own script world, and before the scripts of the frame.
     static let script = """
     if (parent !== window && parent === top) addEventListener("click", (event) => {
-      if (!event.isTrusted || !document.documentElement.hasAttribute("data-panels-closed")) return;
+      if (!event.isTrusted || !document.documentElement.matches("[data-regular-staff-closed], [data-panels-closed]")) return;
       const link = event.composedPath().find((one) => one instanceof Element && one.matches("a[href], area[href]"));
       if (!link || link.getAttribute("href").startsWith("#") || !/^https?:$/.test(new URL(link.href, document.baseURI).protocol)) return;
       event.preventDefault();

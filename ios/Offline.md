@@ -193,7 +193,8 @@ file whose Content-Length is over the limit is not read, and a read with no such
 stops once it passes the limit. The copy opens only when the load
 of the artifact's own page cannot reach the server, or at once while the app is
 reconnecting. A failed link inside the page never switches to the copy. The copy loads
-through the app's `panels-artifact` scheme, with one host for each server. That scheme
+through the app's `regular-staff-artifact` scheme, with one host for each server. The first time, it copies what the page kept in
+`localStorage` under the earlier `panels-artifact` scheme. That scheme
 serves only saved files and forwards nothing, so any other request fails quietly. When the
 app follows the server again, the same viewer loads the server's page, changed or not. A
 file that the server no longer has leaves the copy. When the server no longer has the

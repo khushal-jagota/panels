@@ -342,13 +342,13 @@ extension PageAnswers {
     /// The page tells itself, because nothing stands around it. This runs in the app's own script world.
     static let relay = """
     addEventListener("message", ({ source, data }) => {
-      if (source !== window || data?.panels !== "answers") return;
+      if (source !== window || (data?.regularStaff ?? data?.panels) !== "answers") return;
       const { first, title, fields, initial, form, hidden } = data;
       try { webkit.messageHandlers.regularStaffAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
     });
     // The home puts a closed page in a frame, and that page takes its answers only from around it.
     const inside = () => document.documentElement.hasAttribute("data-left-out") ? document.querySelector("iframe")?.contentWindow : null;
-    globalThis.regularStaffFill = (fields) => (inside() ?? window).postMessage({ panels: "fill", fields }, "*");
+    globalThis.regularStaffFill = (fields) => (inside() ?? window).postMessage({ regularStaff: "fill", panels: "fill", fields }, "*");
     """
 }
 

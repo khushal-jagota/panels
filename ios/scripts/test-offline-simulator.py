@@ -54,7 +54,7 @@ DOCK_MARKDOWN = (
     "## Evidence table\n\n"
     "| Check | Result |\n| --- | --- |\n| Host tests | Passed |\n| Simulator walk | Passed |\n\n"
     "```swift\nlet dock = ArtifactDock.reviewProposal(itemID: id)\n```\n\n"
-    "```panels-chart\n"
+    "```regular-staff-chart\n"
     '{"kind":"bar","title":"Merged PRs per week","series":[{"name":"Regular Staff","points":'
     '[{"label":"Week 1","value":4},{"label":"Week 2","value":7}]},{"name":"Website","points":'
     '[{"label":"Week 1","value":2},{"label":"Week 2","value":3}]}]}\n'

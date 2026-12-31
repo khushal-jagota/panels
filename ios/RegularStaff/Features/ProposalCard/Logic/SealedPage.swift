@@ -56,7 +56,7 @@ struct SealedPage: Sendable {
         func css(wholePage: Bool = false) -> String {
             let given = wholePage ? colors : colors.merging(parts) { color, _ in color }
             let names = given.sorted { $0.key < $1.key }.map { "--\($0.key):\($0.value);" }.joined()
-            return "@layer panels{:root{\(wholePage ? "" : "color-scheme:\(scheme)!important;")--regular-staff-knob:\(isDark ? "var(--strong)" : "#fff");\(names)}}"
+            return "@layer regular-staff{:root{\(wholePage ? "" : "color-scheme:\(scheme)!important;")--regular-staff-knob:\(isDark ? "var(--strong)" : "#fff");\(names)}}"
         }
     }
 
@@ -73,9 +73,11 @@ struct SealedPage: Sendable {
         let media = (videos.isEmpty ? "" : "; media-src " + sources + videos.joined(separator: " "))
             + (pictures.isEmpty ? "" : "; img-src " + sources + pictures.joined(separator: " "))
         let nonce = UUID().uuidString
-        let mark = switch holds { case .part: " data-panels-parts"; case .design: " data-panels-design data-panels-parts"; case .page: " data-panels-page" }
+        // Until the shared styles and scripts of `web/` have only the new names, each mark also has its earlier name.
+        let names = switch holds { case .part: ["parts"]; case .design: ["design", "parts"]; case .page: ["page"] }
+        let mark = names.map { " data-regular-staff-\($0) data-panels-\($0)" }.joined()
         return "<!doctype html><html\(mark)><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(isClosed ? Self.closedPolicy(nonce) : Self.policy)\(media)\"><meta name=\"viewport\" content=\"width=device-width\">"
-            + "<style id=\"panels-theme\">\(theme.css(wholePage: holds == .page))</style><style>@layer panels{\(holds == .page ? Self.wholePageCSS : baseCSS)}</style>"
+            + "<style>@layer panels,regular-staff;</style><style id=\"regular-staff-theme\">\(theme.css(wholePage: holds == .page))</style><style id=\"panels-theme\"></style><style>@layer regular-staff{\(holds == .page ? Self.wholePageCSS : baseCSS)}</style>"
             + (isClosed ? "<script nonce=\"\(nonce)\">\(saysLeftOut)\n\(script)</script><body data-page=\"\(escapedHTML(html))\"><script nonce=\"\(nonce)\">\(withoutScripts)</script>"
                 : "<script>\(script)</script>\(html)")
     }
@@ -152,7 +154,7 @@ struct SealedPage: Sendable {
         }
     }
 
-    /// A press on `<button data-panels="name">`. The HTML wrote all but `isDirect`.
+    /// A press on `<button data-regular-staff="name">`. The HTML wrote all but `isDirect`.
     struct Act: Equatable {
         let name: String
         let words: String
@@ -247,20 +249,21 @@ struct SealedPage: Sendable {
           };
           addEventListener("message", ({ source, data, ports }) => {
             if (!data || !frame() || source !== frame().contentWindow) return;
-            if (data.panels === "ready" && !isReady) { isReady = true; say({ kind: "ready" }); }
-            if (data.panels === "height" && typeof data.height === "number") {
+            const about = data.regularStaff ?? data.panels;
+            if (about === "ready" && !isReady) { isReady = true; say({ kind: "ready" }); }
+            if (about === "height" && typeof data.height === "number") {
               height = data.height;
               const wait = next - performance.now();
               if (wait <= 0) sayHeight();
               else timer ||= setTimeout(sayHeight, wait);
             }
-            if (data.panels === "left-out" || data.panels === "has-scripts") say({ kind: data.panels });
-            if (data.panels === "answers") {
+            if (about === "left-out" || about === "has-scripts") say({ kind: about });
+            if (about === "answers") {
               const { first, title, fields, initial, form, hidden, part } = data;
               try { say({ kind: "answers", first: first === true, title, fields, initial, form, hidden, part: part ?? null }); } catch {}
             }
             // The first port is from our own script in the frame, which runs before the writer's.
-            if (data.panels !== "start" || presses || !ports[0]) return;
+            if (about !== "start" || presses || !ports[0]) return;
             presses = ports[0];
             presses.onmessage = ({ data: press }) => {
               if (press.edited || typeof press.age === "number") {
@@ -285,10 +288,10 @@ struct SealedPage: Sendable {
           });
           globalThis.regularStaffTheme = (css, scheme) => {
             document.documentElement.style.colorScheme = scheme;
-            frame()?.contentWindow.postMessage({ panels: "theme", css }, "*");
+            frame()?.contentWindow.postMessage({ regularStaff: "theme", panels: "theme", css }, "*");
           };
-          globalThis.regularStaffFill = (fields, part) => frame()?.contentWindow.postMessage({ panels: "fill", fields, part: part ?? undefined }, "*");
-          globalThis.regularStaffLock = (fields, lock) => frame()?.contentWindow.postMessage({ panels: "fill", fields: fields ?? undefined, lock }, "*");
+          globalThis.regularStaffFill = (fields, part) => frame()?.contentWindow.postMessage({ regularStaff: "fill", panels: "fill", fields, part: part ?? undefined }, "*");
+          globalThis.regularStaffLock = (fields, lock) => frame()?.contentWindow.postMessage({ regularStaff: "fill", panels: "fill", fields: fields ?? undefined, lock }, "*");
           // The rule of `answersKind` on the web.
           globalThis.regularStaffAnswersKind = () => {
             const forms = [...new DOMParser().parseFromString(frame()?.srcdoc ?? "", "text/html").querySelectorAll("form[data-answers]")];
@@ -333,7 +336,7 @@ struct SealedPage: Sendable {
             return true;
           };
           // The home's own script in a closed page takes each press, so this one goes before it.
-          const isClosed = () => document.documentElement.hasAttribute("data-panels-closed");
+          const isClosed = () => document.documentElement.matches("[data-regular-staff-closed], [data-panels-closed]");
           addEventListener("click", (event) => { if (isClosed() && pressed(event)) event.stopImmediatePropagation(); }, true);
           addEventListener("click", (event) => { if (!isClosed()) pressed(event); });
         })();

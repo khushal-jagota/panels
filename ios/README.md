@@ -900,7 +900,7 @@ sideways inside the page, and text hugs its width, so a short own message keeps 
 bubble. The artifact page uses a lazy stack. Focus prepares blocks for long replies
 off the main thread. It groups adjacent paragraphs and reserves space for native text
 and pictures before they enter view. It reuses the layout at the same width and text
-size while the reply stays in the thread. A closed `panels-chart` fence that passes the
+size while the reply stays in the thread. A closed `regular-staff-chart` fence that passes the
 web's checks draws a Swift Charts bar or line chart with the page chart number formats. Any
 other fence stays code. A fence inside a quote is not read, so a quoted chart, which the
 web draws, shows as quote text.

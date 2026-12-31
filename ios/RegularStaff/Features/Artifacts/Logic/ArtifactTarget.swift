@@ -74,7 +74,7 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
 }
 
 enum ArtifactLink {
-    private static let pageSchemes: Set<String> = ["about", "data", "blob", "javascript", "panels-artifact"]
+    private static let pageSchemes: Set<String> = ["about", "data", "blob", "javascript", "regular-staff-artifact"]
 
     static func leavesViewer(_ url: URL, baseURL: URL) -> Bool {
         let scheme = url.scheme?.lowercased() ?? ""

@@ -153,7 +153,7 @@ final class ArtifactLogicTests: XCTestCase {
         for (link, leaves) in [("https://home.example/files/tickets/t_a/artifacts/shot.png", false),
                                ("https://home.example/#/workspace", false),
                                ("https://home.example:443/files/tickets/t_a/artifacts/a.html", false),
-                               ("panels-artifact://copy/files/tickets/t_a/page.html", false),
+                               ("regular-staff-artifact://copy/files/tickets/t_a/page.html", false),
                                ("about:blank", false), ("data:text/plain,a", false),
                                ("https://github.com/o/r/pull/1", true), ("https://home.example:8443/x", true),
                                ("mailto:a@b.example", true), ("tel:123", true), ("slack://open", true), ("vscode://file/a", true)] {
@@ -319,16 +319,18 @@ final class ArtifactLogicTests: XCTestCase {
     // Risk: a chart the web would leave as code (or the reverse) draws differently on the phone.
     private let chartSpec = #"{"kind":"bar","title":"Merged PRs","stacked":true,"format":{"prefix":"$","decimals":2},"series":[{"name":"Regular Staff","points":[{"label":"Week 1","value":-2.5},{"label":"Week 2","value":null}]},{"name":"Regular Staff","points":[{"label":"Week 3","value":4},{"label":"Week 1","value":1500}]}]}"#
 
-    func testOnlyAClosedPanelsChartFenceWithAValidSpecBecomesAChart() throws {
-        let fence = "```panels-chart\n" + chartSpec + "\n```"
+    func testOnlyAClosedChartFenceWithAValidSpecBecomesAChart() throws {
+        let fence = "```regular-staff-chart\n" + chartSpec + "\n```"
         let chart = try XCTUnwrap(ArtifactMarkdownBlock.parse("Before\n\n" + fence).last?.chart)
         XCTAssertEqual(chart.series.map(\.key), ["actual", "inline-1"])
         XCTAssertTrue(chart.stacked)
-        for source in [fence.replacingOccurrences(of: "panels-chart", with: "panels-chart extra"),
-                       fence.replacingOccurrences(of: "panels-chart", with: " panels-chart"),
-                       fence.replacingOccurrences(of: "panels-chart", with: "json"),
+        // Saved messages keep the earlier name.
+        XCTAssertNotNil(ArtifactMarkdownBlock.parse(fence.replacingOccurrences(of: "regular-staff-chart", with: "panels-chart")).last?.chart)
+        for source in [fence.replacingOccurrences(of: "regular-staff-chart", with: "regular-staff-chart extra"),
+                       fence.replacingOccurrences(of: "regular-staff-chart", with: " regular-staff-chart"),
+                       fence.replacingOccurrences(of: "regular-staff-chart", with: "json"),
                        String(fence.dropLast()), fence.replacingOccurrences(of: "\n```", with: "\n~~~"),
-                       "~~~~panels-chart\n" + chartSpec + "\n~~~~"] {
+                       "~~~~regular-staff-chart\n" + chartSpec + "\n~~~~"] {
             let blocks = ArtifactMarkdownBlock.parse(source)
             XCTAssertEqual(blocks.map(\.kind), [.code], source)
             XCTAssertEqual(blocks.first?.chart == nil, !source.hasPrefix("~~~~"), source)
@@ -353,7 +355,7 @@ final class ArtifactLogicTests: XCTestCase {
                        line.replacingOccurrences(of: #"{"label":"a","value":1}"#, with: ""),
                        #"{"kind":"line","series":[]}"#]
         for source in invalid { XCTAssertNil(ArtifactChart(source: source), source) }
-        let rejected = ArtifactMarkdownBlock.parse("```panels-chart\n" + invalid[5] + "\n```")
+        let rejected = ArtifactMarkdownBlock.parse("```regular-staff-chart\n" + invalid[5] + "\n```")
         XCTAssertEqual(rejected.map(\.kind), [.code])
         XCTAssertEqual(rejected.first?.text, invalid[5])
     }
