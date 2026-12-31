@@ -422,7 +422,7 @@ function put_into_use(
           ? written.reason
           : guidance_locked
             ? 'Only the questions changed, because the text is locked.'
-            : `${written.reason.replace(/[.\s]+$/, '')}. You took this back, so it went away: ${quoted(written.left_out ?? [])}`,
+            : `${written.reason.replace(/[.\s]+$/, '')}. These lines no longer hold, so they went away: ${quoted(written.left_out ?? [])}`,
         problem: written.problem,
       },
     },

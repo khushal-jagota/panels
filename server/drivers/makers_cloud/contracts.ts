@@ -51,15 +51,6 @@ export interface Maker {
   /** Asks the maker to stop the turn. Some makers have no such way. */
   stop(task: string): Promise<void>;
 }
-/** A yes or a no that only a person can give. */
-export interface PersonQuestion {
-  readonly title: string;
-  readonly question: string;
-  readonly yes: string;
-  /** What a yes allows, under its button. */
-  readonly yes_means: string;
-  readonly no: string;
-}
 /** The identity of the Ticket is only for `panels`, and not for the program of a maker. */
 export const maker_environment = () =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PLAN_')));
@@ -69,8 +60,6 @@ export interface MakerOptions {
   /** The private folder of the conversation. */
   readonly folder: string;
   readonly run: RunProgram;
-  /** Waits for the person in the chat. Without an answer, for example after a Stop, it is a no. */
-  readonly ask_person: (question: PersonQuestion) => Promise<boolean>;
   /** The project of the Ticket on GitHub as `owner/name`. */
   readonly repository: () => Promise<string | null>;
   readonly model: string;

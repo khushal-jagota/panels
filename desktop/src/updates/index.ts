@@ -75,7 +75,7 @@ export function startShellUpdates(
         const release = await source.latest();
         if (stopped) return;
         offered = release !== null;
-        if (release && (release.version !== verified?.version || (release.signedSha512 && release.signedSha512 !== verified.sha512))) {
+        if (release && (release.version !== verified?.version || (release.listedSha512 && release.listedSha512 !== verified.sha512))) {
           const next = await source.prepare();
           const previous = verified;
           if (!stopped) {
