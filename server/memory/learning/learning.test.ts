@@ -2790,7 +2790,7 @@ async function filer_has_web_tools_and_keeps_left_out_links_out() {
   for (const filing of filings) {
     expect(filing.web).toBe(true);
     expect(filing.text).toContain('Use your web tools for links and enrich.');
-    expect(filing.text).toContain('Skip paid services that need a key.');
+    expect(filing.text).not.toMatch(/paid lookup|paid service/i);
     expect(filing.text).toContain(
       'Follow idea-ingest, media-ingest and enrich as written with your web tools, and save read source text with put_page and put_raw_data.',
     );

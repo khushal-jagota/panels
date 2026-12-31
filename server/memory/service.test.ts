@@ -720,9 +720,8 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       expect(size).toBe('large');
       expect(web).toBe(true);
       expect(text).toContain('skills/meeting-ingestion/hardening.md');
-      expect(text).toContain(
-        'Use your web tools for links and enrich, and skip paid services that need a key.',
-      );
+      expect(text).toContain('Use your web tools for links and enrich.');
+      expect(text).not.toMatch(/paid lookup|paid service/i);
       expect(text).toContain('Who sends the sample?');
       const answer = (value: unknown) => ({
         text: JSON.stringify(value),
