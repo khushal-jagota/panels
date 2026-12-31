@@ -39,6 +39,12 @@ const answer = (choice: Promise<{ artifact_id: number } | null>) =>
     },
   );
 
+/** GitHub refuses the pages after the first 1,000 releases. */
+const list_page = (item: (typeof release_cases)[number], page: number) => {
+  const releases = item.read_page(page);
+  return releases === null ? new Response(null, { status: 422 }) : Response.json(releases);
+};
+
 async function server_answers(item: (typeof release_cases)[number]) {
   const found: Record<string, unknown> = {};
   for (const [name, target] of Object.entries(TARGETS))
@@ -47,7 +53,11 @@ async function server_answers(item: (typeof release_cases)[number]) {
         repository: RELEASE_REPOSITORY,
         package: target,
         revision: item.revision,
-        read_page: async (page) => item.read_page(page),
+        read_page: async (page) => {
+          const releases = item.read_page(page);
+          if (releases === null) throw new Error('GitHub refuses page ' + page);
+          return releases;
+        },
         read_proof: async (id) => item.read_proof(id),
       }),
     );
@@ -58,11 +68,9 @@ async function updater_answers(item: (typeof release_cases)[number]) {
   const fetcher: typeof fetch = async (input) => {
     const url = new URL(String(input));
     expect(url.href.startsWith(api)).toBe(true);
-    return Response.json(
-      url.pathname.endsWith('/releases')
-        ? item.read_page(Number(url.searchParams.get('page')))
-        : item.read_proof(Number(url.pathname.split('/').at(-1))),
-    );
+    return url.pathname.endsWith('/releases')
+      ? list_page(item, Number(url.searchParams.get('page')))
+      : Response.json(item.read_proof(Number(url.pathname.split('/').at(-1))));
   };
   const found: Record<string, unknown> = {};
   for (const target of [LINUX_HOME, MAC_HOME]) {
@@ -82,7 +90,7 @@ async function move_answers(item: (typeof release_cases)[number], revision: stri
       const move = new GitHubReleaseServerPackages(RELEASE_REPOSITORY, null, async (input) => {
         const url = new URL(String(input));
         if (url.pathname.endsWith('/releases'))
-          return Response.json(item.read_page(Number(url.searchParams.get('page'))));
+          return list_page(item, Number(url.searchParams.get('page')));
         const id = Number(url.pathname.split('/').at(-1));
         if (id % 10 === 0) return Response.json(item.read_proof(id));
         chosen = id;

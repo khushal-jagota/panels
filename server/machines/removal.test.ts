@@ -406,7 +406,10 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
 
   // The machine comes back, with one commit that it never pushed.
   const { path } = s;
-  const config = loadConfig(undefined, { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+  });
   const app = await createApp(config, { database, executor: s.registry });
   cleanups.push(() => app.close());
   await app.ready();

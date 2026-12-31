@@ -2,7 +2,7 @@
  * The files from which the operating system starts the home. An update writes them again from the
  * new release's description, and a return to the previous release puts the old files back.
  */
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { is_record } from '../../../core/records.ts';
@@ -12,7 +12,8 @@ import {
   home_job_file,
   home_jobs,
   home_units,
-  installed_environment_lines,
+  addition_with_newest_names,
+  environment_lines_with_both_names,
   names_mac_app,
   unit_directory,
   unit_works_in,
@@ -59,6 +60,17 @@ function installed_text(path: string): string | null {
     throw error;
   }
 }
+/** The files that a person put beside a unit. */
+function additions(unit: string): string[] {
+  try {
+    return readdirSync(unit + '.d')
+      .filter((name) => name.endsWith('.conf'))
+      .map((name) => join(unit + '.d', name));
+  } catch (error) {
+    if (missing(error)) return [];
+    throw error;
+  }
+}
 /** The installed files that differ from the description. A home without a file keeps none. */
 async function corrections(
   home: InstalledHome,
@@ -83,10 +95,16 @@ async function corrections(
       const corrected = home_units(
         root,
         service,
-        installed_environment_lines(content),
+        environment_lines_with_both_names(content, account_home),
         has_private_tmp(content),
       )[name]!;
       if (corrected !== content) found.push({ previous: { path, content }, corrected });
+      for (const addition of additions(path)) {
+        const written = installed_text(addition);
+        const renamed = written && addition_with_newest_names(written);
+        if (renamed && renamed !== written)
+          found.push({ previous: { path: addition, content: written }, corrected: renamed });
+      }
     }
     return found;
   }

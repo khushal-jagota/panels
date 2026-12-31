@@ -56,14 +56,14 @@
   [data-message-actions-reach]::after { display: none; }
   /* They fill the gap to the next message. */
   .message-actions {
-    inset: 100% auto auto 4px;
+    inset: 100% auto auto var(--sent-room, 4px);
     height: var(--msg-gap);
     gap: 8px;
     font-size: 11px;
     line-height: var(--msg-gap);
     color: var(--cv-system-ink);
   }
-  .chat-a:has(.small-html .sent) > .message-actions { inset-inline-start: 48px; }
+  .chat-a:has(.small-html .sent) { --sent-room: 48px; }
   .chat-u > .message-actions { inset-inline: auto 4px; }
   .message-action { position: relative; width: 14px; height: 14px; color: inherit; }
   .message-actions.is-tapped .message-action::before { content: ""; position: absolute; inset: -9px; }

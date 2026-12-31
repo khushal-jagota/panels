@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../../server/shared/appAddress";
   import { onDestroy } from "svelte";
   import { finishAgentSignIn, startAgentSignIn } from "../../lib/cloud/requests";
   import { lastPage, type SetupStep } from "../../lib/cloud/setupSteps";
@@ -19,7 +20,7 @@
     if (busy) return;
     busy = true;
     // A browser opens a page only on the press itself. The Mac app opens it outside, and needs its address first.
-    const inApp = location.protocol === "panels:";
+    const inApp = isAppProtocol(location.protocol);
     const tab = inApp ? null : window.open("", "_blank");
     if (tab) tab.opener = null;
     try {

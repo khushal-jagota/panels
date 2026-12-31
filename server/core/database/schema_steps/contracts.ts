@@ -1,4 +1,5 @@
 import { skill_index_step } from './ts_20270304_skill_index.ts';
+import { chief_changes_step } from './ts_20270306_chief_changes.ts';
 import { old_copies_step } from './ts_20270305_old_copies.ts';
 import { tool_results_step } from './ts_20270303_tool_results.ts';
 import { personal_skills_step } from './ts_20270302_personal_skills.ts';
@@ -119,6 +120,7 @@ import { phone_message_keys_step } from './ts_20270219_phone_message_keys.ts';
 import { message_pages_step } from './ts_20270220_message_pages.ts';
 import { lessons_not_used_step } from './ts_20270220_lessons_not_used.ts';
 import { manager_frames_step } from './ts_20270221_manager_frames.ts';
+import { boss_chat_places_step } from './ts_20270307_boss_chat_places.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -309,6 +311,8 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   tool_results_step,
   skill_index_step,
   old_copies_step,
+  chief_changes_step,
+  boss_chat_places_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

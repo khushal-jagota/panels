@@ -4,4 +4,4 @@ export const SUBAGENT_ROLE_TEXT =
   'Say what you did, what you found and what you did not check. ' +
   'Do not ask what to do. Decide yourself, and name your choice in the report. ' +
   'Other agents can work in the same files, so change only what your task needs. ' +
-  'The agent that asked speaks for this work. Do not file a proposal, write a recap or send a message with the `panels` command, and do not start a sub-agent with it.';
+  'The agent that asked speaks for this work. Do not file a proposal, write a recap or send a message with the `staff` command, and do not start a sub-agent with it.';

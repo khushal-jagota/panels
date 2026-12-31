@@ -157,14 +157,18 @@ async function check_tree(root: string): Promise<void> {
   }
 }
 async function validate_runtime_tree(root: string): Promise<void> {
-  for (const name of NODE_RUNTIME_EXECUTABLES) {
-    const path = join(root, name);
-    if (!(await file(path))) throw new AppValidationError(`runtime file is missing: ${name}`);
-    try {
-      await access(path, constants.X_OK);
-    } catch (error) {
-      throw new AppValidationError(`runtime file is not executable: ${name}`, { cause: error });
-    }
+  for (const names of NODE_RUNTIME_EXECUTABLES) {
+    const found = [];
+    for (const name of names) if (await file(join(root, name))) found.push(name);
+    if (!found.length) throw new AppValidationError(`runtime file is missing: ${names[0]}`);
+    for (const name of found) await assert_executable(root, name);
+  }
+}
+async function assert_executable(root: string, name: string): Promise<void> {
+  try {
+    await access(join(root, name), constants.X_OK);
+  } catch (error) {
+    throw new AppValidationError(`runtime file is not executable: ${name}`, { cause: error });
   }
 }
 function decode(bytes: Uint8Array): unknown {

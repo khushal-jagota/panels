@@ -33,22 +33,20 @@ export async function long_work_keeps_files_and_words_in_their_part() {
   media.add('shed.png', 'shed', 'To the User in message c/9 at 500', 'Here is the new shed.');
   const names = new Map(media.list().map(({ id, name }) => [id, name]));
   let questions = 0;
-  // This reader ties each file that it gets to each remark, and takes the words beside a file as one.
+  // This reader ties each file that it gets to each remark.
   const { points } = await extract(
     work,
-    own.map(({ text }) => [{ text, by: 'person' }]),
     'Europe/London',
     async (_, text) => {
       questions++;
       const files = [...text.matchAll(/^\{"id".*$/gm)].map(([file]) => JSON.parse(file));
-      const heard = [...text.matchAll(/^### The User\n(.+)$/gm)].map(([, words]) => words!);
-      const beside = files.map(({ words }) => words).filter((words) => !heard.includes(words));
+      const heard = [...text.matchAll(/^### \d+\. The User\n(.+)$/gm)].map(([, words]) => words!);
       const ids = files.map(({ id }) => id);
-      const things = [...heard, ...beside].map((words) => ({
+      const things = heard.map((words) => ({
         ...{ words: [words], files: ids, reason: 'Seen' },
       }));
       if (ids.length) things.push({ words: [], files: ids, reason: 'Reviewed' });
-      return JSON.stringify({ unsaved: [], things });
+      return JSON.stringify({ things });
     },
     media.list(),
   );

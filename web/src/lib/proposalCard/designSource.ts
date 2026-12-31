@@ -68,7 +68,7 @@ export async function designSource(card: ProposalCard, design: string, previews:
     const data = picture(address);
     const { preview } = image(address);
     const at = pictures.indexOf(address);
-    const mark = `data-panels-picture="${at}"` + (preview ? " data-panels-preview" : "");
+    const mark = `data-regular-staff-picture="${at}"` + (preview ? " data-regular-staff-preview" : "");
     for (const quote of ['"', "'"]) filled = filled.replaceAll(`src=${quote}${data}${quote}`, (source) => {
       if (preview) previews.set(at, address);
       return `${mark} ${source}`;

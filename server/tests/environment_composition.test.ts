@@ -48,20 +48,20 @@ function setup() {
     vi.stubEnv(key, home);
   }
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: path,
-    PLAN_CONFIG_PATH: path + '.absent-config',
-    PLAN_APP_ROOT: root,
-    PLAN_WORKSPACE_ROOT: root,
-    PLAN_LOGS_DIR: path + '.logs',
-    PLAN_BACKUP_DIR: path + '.backups',
-    PLAN_DISPATCHER_LOCK_PATH: path + '.dispatcher',
-    PLAN_SERVER_CONTROL_SOCKET: path + '.control',
-    PLAN_CREDENTIAL_KEY_PATH: path + '.key',
-    PLAN_TICKET_SCRATCH_ROOT: path + '.scratch',
-    PLAN_TICKET_SCRATCH_DATABASE: path,
-    PLAN_PORT: '0',
-    PLAN_TEST_MODE: '0',
-    PLAN_DISPATCH_ENABLED: 'true',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_CONFIG_PATH: path + '.absent-config',
+    REGULAR_STAFF_APP_ROOT: root,
+    REGULAR_STAFF_WORKSPACE_ROOT: root,
+    REGULAR_STAFF_LOGS_DIR: path + '.logs',
+    REGULAR_STAFF_BACKUP_DIR: path + '.backups',
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: path + '.dispatcher',
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: path + '.control',
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: path + '.key',
+    REGULAR_STAFF_TICKET_SCRATCH_ROOT: path + '.scratch',
+    REGULAR_STAFF_TICKET_SCRATCH_DATABASE: path,
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_TEST_MODE: '0',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'true',
   }))
     vi.stubEnv(key, value);
   return path;
@@ -160,13 +160,13 @@ test('environment providers and poll hooks share the server, and both producer g
       build: CLIENT_COMPATIBILITY.ios.minimum_build,
     };
     const declaration = await fetch(server.address + '/api/meta', {
-      headers: { 'X-Panels-Client': JSON.stringify(client_identity) },
+      headers: { 'X-Regular-Staff-Client': JSON.stringify(client_identity) },
     });
     expect(declaration.status).toBe(200);
     await declaration.text();
     const stale_declaration = await fetch(server.address + '/api/meta', {
       headers: {
-        'X-Panels-Client': JSON.stringify({
+        'X-Regular-Staff-Client': JSON.stringify({
           ...client_identity,
           device_id: 'old-iphone',
           build: CLIENT_COMPATIBILITY.ios.minimum_build - 1,
@@ -185,11 +185,11 @@ test('environment providers and poll hooks share the server, and both producer g
     expect(metrics.status).toBe(200);
     expect(await metrics.json()).toMatchObject({ sequence: null, sample: null });
     const supported_settings = await fetch(server.address + '/api/updates', {
-      headers: { 'X-Panels-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build) },
+      headers: { 'X-Regular-Staff-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build) },
     });
     expect(supported_settings.status).toBe(200);
     const obsolete_settings = await fetch(server.address + '/api/updates', {
-      headers: { 'X-Panels-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build - 1) },
+      headers: { 'X-Regular-Staff-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build - 1) },
     });
     expect(obsolete_settings.status).toBe(426);
     expect(await obsolete_settings.json()).toMatchObject({

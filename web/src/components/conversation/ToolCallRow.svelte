@@ -38,15 +38,20 @@
   let presentation = $derived(presentToolCall(row));
   let shownDetail = $derived(selectedDetail ?? wholeDetails.get(row.toolCallId) ?? presentation.detail);
   let outputLines = $derived((shownDetail ?? "").replace(/\n$/, "").split("\n"));
-  let markedLines = $derived(outputLines.length <= MARKED_LINES_MAXIMUM ? outputLines.map(markProblem) : null);
+  let markedLines = $derived(outputLines.length <= MARKED_LINES_MAXIMUM ? markProblems(outputLines) : null);
   let hasOutput = $derived(Boolean(shownDetail) || row.cappedDetailSequence !== null);
   let icon = $derived(presentation.subagent ? { icon: "agent" as const, glyph: null } : toolIcon(presentation.glyphKind, presentation.iconPaths));
 
-  function markProblem(line: string): { before: string; word: string; after: string } {
-    const found = PROBLEM_WORD.exec(line);
-    return found === null
-      ? { before: line, word: "", after: "" }
-      : { before: line.slice(0, found.index), word: found[0], after: line.slice(found.index + found[0].length) };
+  /** The first problem word of each line, and all the text between two of them in one piece. */
+  function markProblems(lines: string[]): { before: string; word: string }[] {
+    const pieces: { before: string; word: string }[] = [];
+    let before = "";
+    lines.forEach((line, index) => {
+      const found = PROBLEM_WORD.exec(line);
+      if (found) { pieces.push({ before: before + line.slice(0, found.index), word: found[0] }); before = ""; }
+      before += (found ? line.slice(found.index + found[0].length) : line) + (index < lines.length - 1 ? "\n" : "");
+    });
+    return [...pieces, { before, word: "" }];
   }
 
   function toggle(): void {
@@ -78,7 +83,7 @@
 {#snippet output()}
   {#if presentation.summaryInFull}<pre data-conversation-tool-call-in-full>{presentation.summaryInFull}</pre>{/if}
   {#if hasOutput}
-    <pre data-conversation-tool-output>{#if markedLines !== null}{#each markedLines as line, index (index)}{line.before}{#if line.word}<span class="c2-tool-problem">{line.word}</span>{/if}{line.after}{index < markedLines.length - 1 ? "\n" : ""}{/each}{:else}{shownDetail ?? ""}{/if}</pre>
+    <pre data-conversation-tool-output>{#if markedLines !== null}{#each markedLines as piece, index (index)}{piece.before}{#if piece.word}<span class="c2-tool-problem">{piece.word}</span>{/if}{/each}{:else}{shownDetail ?? ""}{/if}</pre>
   {:else}
     <pre data-conversation-tool-no-output>{presentation.outcome === "running" ? "No output yet." : "No output."}</pre>
   {/if}

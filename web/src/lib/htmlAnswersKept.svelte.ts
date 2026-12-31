@@ -1,3 +1,4 @@
+import { frameSays, frameWord } from "./proposalCard/frameWords";
 import { SvelteMap } from "svelte/reactivity";
 import script from "../../../assets/htmlAnswers.js?raw";
 import type { PendingTicketProposal } from "./types";
@@ -83,7 +84,7 @@ export function hearAnswers(scope: string, page: string, name: string, data: unk
   const sent = first || JSON.stringify(before?.fields) === JSON.stringify(fields) ? before?.sent : undefined;
   keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, form, hidden, sent } });
   if (closed && answersText(Object.values(pages)) !== answersIn(scope).text) waitToRead(scope);
-  if (first) reply({ panels: "fill", fields: kept, part });
+  if (first) reply(frameSays("fill", { fields: kept, part }));
   return true;
 }
 
@@ -110,7 +111,7 @@ export function watchFileAnswers(frame: HTMLIFrameElement, scope: () => string, 
   });
   function hear({ source, data }: MessageEvent): void {
     if (source !== frame.contentWindow) return;
-    if (data?.panels === "closed") closed = true;
+    if (frameWord(data) === "closed") closed = true;
     if (!page) return;
     if (!scope()) early = data;
     else take(data);

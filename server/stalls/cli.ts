@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';

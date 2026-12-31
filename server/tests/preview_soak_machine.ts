@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -44,11 +45,11 @@ const executorEnvironment = {
   HOME: join(root, 'home'),
   PATH: bins + ':' + dirname(node) + ':/usr/bin:/bin',
   NODE_EXTRA_CA_CERTS: id === HOME_MACHINE_ID ? undefined : join(workspace, 'preview-ca.pem'),
-  PLAN_APP_ROOT: workspace,
-  PLAN_APP_SHA: revision,
-  PLAN_EXECUTOR_ROOT: root,
-  PLAN_EXECUTOR_RUNTIME_CHILD: '1',
-  PLAN_EXECUTOR_WORKER_LAUNCHER: node,
+  REGULAR_STAFF_APP_ROOT: workspace,
+  REGULAR_STAFF_APP_SHA: revision,
+  REGULAR_STAFF_EXECUTOR_ROOT: root,
+  REGULAR_STAFF_EXECUTOR_RUNTIME_CHILD: '1',
+  REGULAR_STAFF_EXECUTOR_WORKER_LAUNCHER: node,
   PREVIEW_TRACE: '1',
   PREVIEW_SOAK_CONTROL: process.env.PREVIEW_SOAK_CONTROL,
 };

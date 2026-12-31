@@ -51,14 +51,13 @@ def digest(path):
 
 def public_predecessor(tag=None):
     releases = []
-    page = 1
-    while True:
+    # GitHub refuses each page after the first 1,000 releases.
+    for page in range(1, 11):
         batch = github(f"releases?per_page=100&page={page}")
         releases.extend(item for item in batch if not item["draft"] and not item["prerelease"]
                         and re.fullmatch(r"server-[a-f0-9]{40}-\d+-\d+", item["tag_name"]))
         if len(batch) < 100:
             break
-        page += 1
     if tag is not None:
         releases = [item for item in releases if item["tag_name"] == tag]
     predecessor = max(releases, key=lambda item: item["published_at"])
@@ -187,7 +186,10 @@ def main():
         raise ValueError("Candidate build differs from workflow commit")
     if sha == old_sha:
         raise ValueError("Distinct installed revisions are required")
-    script = github(f"contents/scripts/panels_install.py?ref={old_sha}")
+    scripts = {file["name"] for file in github(f"contents/scripts?ref={old_sha}")}
+    # A release from before the new names has only the old script.
+    name = next(name for name in ("regular_staff_install.py", "panels_install.py") if name in scripts)
+    script = github(f"contents/scripts/{name}?ref={old_sha}")
     (ROOT / "predecessor-install.py").write_bytes(base64.b64decode(script["content"]))
     machine_asset = "mac.zip" if MAC else "linux-executor.zip"
     app = {"manifest": manifest, "archive_sha256": home_digest, "artifact_id": 2,

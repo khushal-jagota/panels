@@ -12,16 +12,25 @@ export function between(a: Point, b: Point, width: number, height: number): Box 
 
 /** Find small connected contours, including spaces between adjacent letters. Use the
  * same pixels for an iframe, a photograph and a native window. No DOM access or OCR. */
-export function contours({ width, height, data }: ImageData): Box[] {
+export async function contours({ width, height, data }: ImageData): Promise<Box[]> {
+  // A large picture takes a tenth of a second or more. The page answers between two parts of it.
+  let turn = performance.now();
+  const others = async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    turn = performance.now();
+  };
+  const due = () => performance.now() - turn > 8;
   const mask = new Uint8Array(width * height);
   const queue = new Int32Array(mask.length);
   const differs = (a: number, b: number) => Math.max(Math.abs(data[a] - data[b]),
     Math.abs(data[a+1] - data[b+1]), Math.abs(data[a+2] - data[b+2])) > 43;
   for (let i = width + 1; i < mask.length; i++) {
+    if (i % width === 0 && due()) await others();
     if (i % width && (differs(i*4, i*4-4) || differs(i*4, (i-width)*4))) mask[i] = 1;
   }
   const found: Box[] = [];
   for (let i = 0; i < mask.length; i++) {
+    if (i % width === 0 && due()) await others();
     if (!mask[i]) continue;
     let left = width, right = 0, top = height, bottom = 0, count = 1;
     queue[0] = i;
@@ -54,7 +63,7 @@ export function contours({ width, height, data }: ImageData): Box[] {
   return found.filter(b => b.w > 3).sort((a,b) => a.w*a.h - b.w*b.h);
 }
 
-export function detector(image: HTMLImageElement) {
+export async function detector(image: HTMLImageElement) {
   const scan = document.createElement("canvas");
   const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight),
     image.clientWidth / image.naturalWidth);
@@ -62,7 +71,7 @@ export function detector(image: HTMLImageElement) {
   scan.height = Math.max(1, Math.round(image.naturalHeight * scale));
   const ctx = scan.getContext("2d")!;
   ctx.drawImage(image, 0, 0, scan.width, scan.height);
-  const targets = contours(ctx.getImageData(0, 0, scan.width, scan.height));
+  const targets = await contours(ctx.getImageData(0, 0, scan.width, scan.height));
   return (p: Point) => {
     const x = p.x * scale, y = p.y * scale;
     const r = targets.find(b => x >= b.x-4 && y >= b.y-4 && x <= b.x+b.w+4 && y <= b.y+b.h+4)
@@ -72,16 +81,23 @@ export function detector(image: HTMLImageElement) {
   };
 }
 
+/** A mark can stand a little over the edge of the preview that it is on. */
+export function holds(region: Box, box: Box, slack: number): boolean {
+  return box.x >= region.x - slack && box.y >= region.y - slack &&
+    box.x + box.w <= region.x + region.w + slack && box.y + box.h <= region.y + region.h + slack;
+}
+
 /** The review thumbnail and the outgoing file share this one encoding. */
-export function renderPicture(image: HTMLImageElement, box: Box, crop: boolean): string {
+export function renderPicture(image: HTMLImageElement, box: Box, crop: boolean, region?: Box): string {
   const canvas = document.createElement("canvas");
-  canvas.width = crop ? box.w : image.naturalWidth;
-  canvas.height = crop ? box.h : image.naturalHeight;
+  const out = crop ? box : region ?? { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight };
+  canvas.width = out.w;
+  canvas.height = out.h;
   const ctx = canvas.getContext("2d")!;
-  if (crop) ctx.drawImage(image, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
-  else {
-    ctx.drawImage(image, 0, 0);
-    const scale = Math.max(1, canvas.width / image.clientWidth);
+  ctx.drawImage(image, out.x, out.y, out.w, out.h, 0, 0, out.w, out.h);
+  if (!crop) {
+    const scale = Math.max(1, image.naturalWidth / image.clientWidth);
+    ctx.translate(-out.x, -out.y);
     ctx.beginPath();
     ctx.roundRect(box.x, box.y, box.w, box.h, 5*scale);
     ctx.strokeStyle = "white"; ctx.lineWidth = 5*scale; ctx.stroke();

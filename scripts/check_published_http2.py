@@ -30,13 +30,13 @@ def published_meta_url(origin: str) -> str:
     except ValueError:
         valid = False
     if not valid:
-        raise ValueError("PANELS_PUBLISHED_ORIGIN must contain an explicit HTTPS origin")
+        raise ValueError("REGULAR_STAFF_PUBLISHED_ORIGIN must contain an explicit HTTPS origin")
     return origin.rstrip("/") + "/api/meta"
 
 
 def main() -> int:
     try:
-        target = published_meta_url(os.environ.get("PANELS_PUBLISHED_ORIGIN", ""))
+        target = published_meta_url(os.environ.get("REGULAR_STAFF_PUBLISHED_ORIGIN", ""))
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 1

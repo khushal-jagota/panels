@@ -59,7 +59,7 @@ export function indexHtml(root: string, sha: string | null): Promise<string> {
         .replaceAll("'", '&#x27;');
       return document.replace(
         '</head>',
-        `<meta name="panels-app-sha" content="${escaped}"></head>`,
+        `<meta name="regular-staff-app-sha" content="${escaped}"><meta name="panels-app-sha" content="${escaped}"></head>`,
       );
     });
 }

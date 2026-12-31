@@ -76,10 +76,10 @@ export function reviewCopyStands(): boolean {
 
 /** The queue's cards, with the kept messages on their page. */
 export function withKeptMessages(cards: WebReviewCard[], kept: KeptMessages | null): WebReviewCard[] {
-  if (!kept || kept.card.item.review_item_type === "claims") return cards;
+  if (!kept || kept.card.item.review_item_type !== "page") return cards;
   const { card: { item, ...card }, messages } = kept;
   const held = cards.find(({ key }) => key === card.key);
-  if (!held || held.item.review_item_type === "claims") return [{ ...card, item: { ...item, parts: [...messages] } }, ...cards];
+  if (!held || held.item.review_item_type !== "page") return [{ ...card, item: { ...item, parts: [...messages] } }, ...cards];
   const page = held.item;
   const missing = messages.filter(({ id }) => !page.parts.some((part) => part.id === id));
   if (!missing.length) return cards;

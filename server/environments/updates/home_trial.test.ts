@@ -55,9 +55,9 @@ it.each([
   );
   const app = await createApp(
     loadConfig(undefined, {
-      PLAN_DB_PATH: path,
-      PLAN_TEST_MODE: '1',
-      PLAN_APP_SHA: running,
+      REGULAR_STAFF_DB_PATH: path,
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_APP_SHA: running,
     }),
     { database, writeAdmission: new WriteAdmission(barrier) },
   );

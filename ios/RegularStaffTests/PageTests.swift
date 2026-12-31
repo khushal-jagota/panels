@@ -344,8 +344,8 @@ import UIKit
     }
     func testUnfinishedPageEditSavesAtTheVerifiedNewAddress() async throws {
         PageProtocol.state.reset(try page())
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
-        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL") }
         let old = client()
         let moved = APIClient(baseURL: URL(string: "https://renamed-page.invalid")!, session: old.session)
         let resources = ResourceOwner(api: old)
@@ -525,7 +525,7 @@ private final class PageProtocol: URLProtocol, @unchecked Sendable {
             let deliver: @Sendable () -> Void = { [self] in
                 var headers = ["Content-Type": "application/json"]
                 if request.url?.host == "renamed-page.invalid" {
-                    headers["x-panels-server-location"] = Data(PageProtocolState.identity.utf8).base64EncodedString()
+                    headers["x-regular-staff-server-location"] = Data(PageProtocolState.identity.utf8).base64EncodedString()
                 }
                 client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)

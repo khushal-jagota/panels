@@ -1,6 +1,7 @@
 <script lang="ts">
   /** The page of The Boss opens a step of the setup again: his agent, or the code. */
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { onDestroy } from "svelte";
   import { bossLooksDifferent } from "../../lib/avatars/avatars.svelte";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";

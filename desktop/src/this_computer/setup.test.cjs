@@ -19,7 +19,10 @@ const MARK = 'installation-unfinished.json';
 const INSTALLER = `
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const request = JSON.parse(readFileSync(0, 'utf8'));
-const folder = process.env.REGULAR_STAFF_TEST_SETUP_FOLDER;
+const folder = process.env.TEST_SETUP_FOLDER;
+// A setting from the shell of the person would reach the new home.
+const settings = Object.keys(process.env).filter((name) => /^(PLAN|PANELS|REGULAR_STAFF)_/.test(name));
+if (settings.length) throw new Error('Settings from outside: ' + settings);
 writeFileSync(folder + '/folder-names-installer', String(existsSync('installer-' + process.pid)));
 writeFileSync(folder + '/request.json', JSON.stringify(request));
 console.log('Starting Regular Staff.');
@@ -51,7 +54,8 @@ function fixture(t, system = 'darwin') {
   const root = join(folder, 'PanelsHome');
   const changed = {
     REGULAR_STAFF_THIS_MAC_TEST_ROOT: root, REGULAR_STAFF_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
-    REGULAR_STAFF_TEST_SETUP_FOLDER: folder, SHELL: '',
+    TEST_SETUP_FOLDER: folder, SHELL: '',
+    PLAN_PORT: '1', PANELS_SERVER_URL: 'http://wrong.example', REGULAR_STAFF_DB_PATH: join(folder, 'wrong/planner.db'),
   };
   const before = Object.fromEntries(Object.keys(changed).map((name) => [name, process.env[name]]));
   Object.assign(process.env, changed);

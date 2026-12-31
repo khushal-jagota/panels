@@ -22,7 +22,7 @@ export const claude_cloud_driver: AgentDriver<null> = {
   manifest: {
     executable: {
       name: 'claude',
-      override_environment_name: 'PLAN_CLAUDE_EXECUTABLE',
+      override_environment_name: 'REGULAR_STAFF_CLAUDE_EXECUTABLE',
       ignored_override_path: 'agent_backends/node_modules/@anthropic-ai/claude-code/bin/claude.exe',
     },
     home: {
@@ -33,7 +33,7 @@ export const claude_cloud_driver: AgentDriver<null> = {
       leave_default_unset: true,
     },
     accounts: 'one',
-    launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_CLAUDE_EXECUTABLE'],
     cli_floor: {
       minimum_version: '2.1.354',
       feature: 'messages to a cloud session from a program',

@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { writeSync } from 'node:fs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
@@ -173,11 +174,11 @@ try {
       const environment = {
         ...probe_environment(state),
         PATH: dirname(process.execPath) + ':/usr/local/bin:/usr/bin:/bin',
-        PLAN_CONFIG_PATH: config_path,
-        PLAN_PORT: String(port),
-        PLAN_APP_ROOT: app,
-        PLAN_SERVER_CONTROL_SOCKET: join(state, 'control/server.sock'),
-        PLAN_TEST_MODE: '0',
+        REGULAR_STAFF_CONFIG_PATH: config_path,
+        REGULAR_STAFF_PORT: String(port),
+        REGULAR_STAFF_APP_ROOT: app,
+        REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(state, 'control/server.sock'),
+        REGULAR_STAFF_TEST_MODE: '0',
       };
       phase('initialize');
       await initialize_candidate_home_database(
@@ -230,7 +231,9 @@ try {
       const response = await fetch(`${url}?expected_sha=${sha}`, {
         signal,
         redirect: 'error',
-        ...(identity === undefined ? {} : { headers: { 'x-plan-actor': identity } }),
+        ...(identity === undefined
+          ? {}
+          : { headers: { 'x-regular-staff-actor': identity, 'x-plan-actor': identity } }),
       });
       const health: unknown = await response.json();
       if (

@@ -1,4 +1,4 @@
-import { STAFF_LAUNCHER } from '../../installation/commands.ts';
+import { OLD_NAME_HINT, STAFF_LAUNCHER } from '../../installation/commands.ts';
 import { access, chmod, mkdir, realpath, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -75,23 +75,24 @@ export async function write_app_entrypoints(
   await writeFile(
     join(root, 'bin/panels'),
     prefix +
-      'export PLAN_APP_ROOT="$root"\n' +
+      'export REGULAR_STAFF_APP_ROOT="$root"\n' +
       'export PATH="$root/node/bin:$PATH"\n' +
+      OLD_NAME_HINT +
       start_bundled +
-      `PLAN_APP_SHA=$(${node} -e 'const m=require(process.argv[1]);if(!/^[0-9a-f]{40}$/.test(m.app_sha))throw Error("Invalid application revision");process.stdout.write(m.app_sha)' "$root/manifest.json")\n` +
-      'export PLAN_APP_SHA\n' +
+      `REGULAR_STAFF_APP_SHA=$(${node} -e 'const m=require(process.argv[1]);if(!/^[0-9a-f]{40}$/.test(m.app_sha))throw Error("Invalid application revision");process.stdout.write(m.app_sha)' "$root/manifest.json")\n` +
+      'export REGULAR_STAFF_APP_SHA\n' +
       `exec "$root"/${shell_quote(input)} "$@"\n`,
   );
   assert_release_execution(execution);
-  await writeFile(
-    join(root, 'bin/panels-launcher'),
-    prefix + `exec ${node} "$root/server/environments/release/launcher_main.ts" "$@"\n`,
-  );
+  for (const name of ['bin/regular-staff-launcher', 'bin/panels-launcher'])
+    await writeFile(
+      join(root, name),
+      prefix + `exec ${node} "$root/server/environments/release/launcher_main.ts" "$@"\n`,
+      { mode: 0o755 },
+    );
   assert_release_execution(execution);
   await writeFile(join(root, 'bin/staff'), STAFF_LAUNCHER, { mode: 0o755 });
   await chmod(join(root, 'bin/panels'), 0o755);
-  assert_release_execution(execution);
-  await chmod(join(root, 'bin/panels-launcher'), 0o755);
   assert_release_execution(execution);
 }
 export async function build_app_launch_env(
@@ -116,8 +117,8 @@ export async function build_app_launch_env(
           key === 'REQUEST_METHOD',
       ),
     ),
-    PLAN_APP_ROOT: root,
-    PLAN_APP_SHA: manifest.app_sha,
+    REGULAR_STAFF_APP_ROOT: root,
+    REGULAR_STAFF_APP_SHA: manifest.app_sha,
   };
 }
 export async function launch_app(
@@ -127,7 +128,7 @@ export async function launch_app(
 ): Promise<never> {
   const root = await resolved_path(app_root);
   if (args.operation === 'environment')
-    return execve(join(root, 'bin/panels'), [join(root, 'bin/panels'), ...args.argv], ambient);
+    return execve(join(root, 'bin/staff'), [join(root, 'bin/staff'), ...args.argv], ambient);
   if (process.platform === 'darwin' && process.arch !== 'arm64')
     throw new AppValidationError('Mac home launch requires an arm64 Node runtime');
   if (process.platform === 'darwin' && args.mode === 'managed-linux')

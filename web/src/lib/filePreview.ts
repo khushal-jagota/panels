@@ -308,7 +308,7 @@ function appAddress(): string {
 
 function isSameOriginHref(href: string): boolean {
   try {
-    // Custom schemes such as panels:// can share the opaque origin 'null'.
+    // The schemes of the Mac app can share the opaque origin 'null'.
     const local = new URL(appAddress());
     const url = new URL(href, local);
     return url.protocol === local.protocol && url.host === local.host;

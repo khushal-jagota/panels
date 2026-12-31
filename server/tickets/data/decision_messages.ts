@@ -45,7 +45,7 @@ function applied_decision(
   sql: ReadSql,
   ticket: Ticket,
   condition: string,
-  value: string,
+  value: string | number,
 ): Decision | null {
   const row = sql.get<{
     operation_id: string;
@@ -82,6 +82,14 @@ function applied_decision(
 
 export function read_decision(sql: ReadSql, ticket: Ticket, operation_id: string): Decision | null {
   return applied_decision(sql, ticket, 'operation_id', operation_id);
+}
+
+export function decision_on_proposal(
+  sql: ReadSql,
+  ticket: Ticket,
+  proposal_id: number,
+): Decision | null {
+  return applied_decision(sql, ticket, "json_extract(command_json,'$.proposal_id')", proposal_id);
 }
 
 /** The newest decision that left the Ticket at its present Stage. */
@@ -133,7 +141,7 @@ export function not_filed_text(options: {
   if (missing.some((decision) => !decision.comes_after_turn))
     return (
       `${notes}\n${files > 0 ? `The note has ${files_text(files)}. ` : ''}Its message did not arrive. ` +
-      `Ask your supervisor for panels ticket restart-worker ${ticket_id}. It brings the note again.`
+      `Ask your supervisor for staff ticket restart-worker ${ticket_id}. It brings the note again.`
     );
   return files > 0
     ? `${notes}\nThe note has ${files_text(files)}, which ${files === 1 ? 'comes' : 'come'} in a message from Regular Staff. ` +

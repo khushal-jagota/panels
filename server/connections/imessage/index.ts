@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { FILE_ACCEPTED, IMESSAGE, WRITE_ANSWER } from '../../shared/message_replies.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, type ActionResult } from '../contracts.ts';
 import type { AccountRow } from '../accounts/data.ts';
-import type { FieldsEntered, WaysToSignIn } from '../accounts/ways/contracts.ts';
+import type { FieldsEntered, NewLogin, WaysToSignIn } from '../accounts/ways/contracts.ts';
+import type { ConnectedMac } from '../../shared/connections.ts';
 import type { ServiceFiles } from '../files/index.ts';
 import { attachment, invalid, message_tools, type Input, type Owner } from '../messages/tools.ts';
 import { AWAY, SEND_MS, type Macs, type Request } from '../../executor/imessage/channel.ts';
@@ -44,19 +45,34 @@ export const mac_tools = message_tools
     };
   });
 
+/** How old the state of a Mac can be while a page shows it. */
+const PAGE_LOOK_SECONDS = 60;
+interface IMessagesRuntime {
+  readonly macs?: Macs;
+  readonly files: ServiceFiles;
+  unseal(text: string): string | null;
+  /** The iMessage accounts. */
+  rows(): readonly AccountRow[];
+  now(): number;
+  changed(): void;
+}
+interface MacLogin {
+  machine: string;
+  /** The sending address. Empty until the person pressed "Allow sending". */
+  account?: string;
+}
 export class IMessages implements WaysToSignIn {
+  private readonly runtime: IMessagesRuntime;
   private readonly macs?: Macs;
   private readonly files: ServiceFiles;
-  private readonly unseal: (text: string) => string | null;
   private readonly drafts = new Map<string, { id: string; body: Input; login: string | null }>();
-  constructor(
-    macs: Macs | undefined,
-    files: ServiceFiles,
-    unseal: (text: string) => string | null,
-  ) {
-    this.macs = macs;
-    this.files = files;
-    this.unseal = unseal;
+  /** What macOS allowed on each Mac at the last look. */
+  private readonly seen = new Map<string, { access: ConnectedMac['access']; at: number }>();
+  private readonly looks = new Map<string, Promise<void>>();
+  constructor(runtime: IMessagesRuntime) {
+    this.runtime = runtime;
+    this.macs = runtime.macs;
+    this.files = runtime.files;
   }
   offered() {
     return [];
@@ -89,13 +105,57 @@ export class IMessages implements WaysToSignIn {
     const { body } = await this.macs.ask(id, { action });
     if (body.error) throw invalid(body.error);
     if (!body.access) throw invalid('Update Regular Staff on the Mac and try again.');
+    const { disk, contacts } = body.access;
+    const before = this.seen.get(id)?.access;
+    this.seen.set(id, { access: { disk, contacts }, at: this.runtime.now() });
+    if (before?.disk !== disk || before.contacts !== contacts) this.runtime.changed();
     return body;
+  }
+  /** One state for every page. */
+  mac(row: AccountRow): ConnectedMac | undefined {
+    const login = this.saved_login(row);
+    if (!login) return undefined;
+    const mac = this.list().find(({ machine_id }) => machine_id === login.machine);
+    return {
+      machine_id: login.machine,
+      name: mac?.name ?? null,
+      is_away: mac?.is_away ?? true,
+      access: this.seen.get(login.machine)?.access ?? null,
+      sending: !!login.account,
+    };
+  }
+  /** Asks each connected Mac again what macOS allows, if the last look is older than this. */
+  async look(seconds = PAGE_LOOK_SECONDS): Promise<void> {
+    const looks = this.runtime.rows().map((row) => {
+      const mac = this.mac(row);
+      if (!mac || mac.is_away) return;
+      const { machine_id } = mac;
+      const running = this.looks.get(machine_id);
+      if (running) return running;
+      if (this.runtime.now() - (this.seen.get(machine_id)?.at ?? -Infinity) < seconds) return;
+      const look = this.setup(machine_id, 'status').then(
+        () => {},
+        // The Mac can go to sleep now. The next look asks again.
+        () => {},
+      );
+      this.looks.set(machine_id, look);
+      return look.finally(() => this.looks.delete(machine_id));
+    });
+    await Promise.all(looks);
   }
   async connect({ fields }: FieldsEntered) {
     const machine = fields.machine_id!;
+    const sending = fields.sending === 'true';
     const { account, access } = await this.setup(machine, 'status');
-    if (!account && !access?.disk)
-      throw invalid('On the Mac, choose Allow sending or Allow reading first.');
+    if (sending && !account) throw invalid('On the Mac, choose Allow sending first.');
+    if (!sending && !access?.disk && !access?.contacts)
+      throw invalid('On the Mac, choose Allow reading first.');
+    return this.login_of(machine, sending ? account : undefined);
+  }
+  /** One Mac is one account, so what the person chose for it stays. */
+  login_of(machine: string, sends_as?: string): NewLogin {
+    const known = this.runtime.rows().find((row) => this.saved_login(row)?.machine === machine);
+    const account = sends_as ?? (known && this.saved_login(known)?.account) ?? '';
     return {
       connector_service: IMESSAGE,
       login_id: null,
@@ -104,17 +164,36 @@ export class IMessages implements WaysToSignIn {
       auth_type: 'custom_credential',
       person: account || undefined,
       own_login: JSON.stringify({ machine, account }),
+      account_id: known?.account_id,
     };
   }
-  private login(row: AccountRow) {
-    const login = row.sealed_login && this.unseal(row.sealed_login);
+  private saved_login(row: AccountRow): MacLogin | null {
+    const login = row.sealed_login && this.runtime.unseal(row.sealed_login);
+    return login ? (JSON.parse(login) as MacLogin) : null;
+  }
+  private login(row: AccountRow): MacLogin {
+    const login = this.saved_login(row);
     if (!login || !this.macs || row.state !== 'active') throw invalid('Connect iMessage again.');
-    return JSON.parse(login) as { machine: string; account?: string };
+    return login;
   }
   private async ask(row: AccountRow, request: Request, bytes?: Buffer) {
     const { machine, account } = this.login(row);
     if (!this.macs) throw invalid(AWAY);
     return this.macs.ask(machine, { ...request, account }, bytes);
+  }
+  /** GBrain's own question to its helper. Only a script of Regular Staff itself comes here. */
+  private async read_for_memory(row: AccountRow, input: Input): Promise<ActionResult> {
+    const { endpoint, query } = input as { endpoint: string; query: Record<string, string> };
+    // The helper reads "+" as a plus, so a space must be "%20".
+    const asked = Object.entries(query).map((field) => field.map(encodeURIComponent).join('='));
+    const { body, bytes } = await this.ask(row, {
+      action: 'memory',
+      path: `${endpoint}?${asked.join('&')}`,
+    });
+    const status = body.result?.status;
+    if (typeof status !== 'number' || !bytes)
+      return failed('unavailable', body.error ?? 'Update Regular Staff on the Mac.');
+    return { state: 'done', result: { status, data: JSON.parse(bytes.toString('utf8')) } };
   }
   async draft(row: AccountRow, input: Input, owner?: Owner) {
     if (input.message !== undefined) throw invalid(no_quote);
@@ -192,6 +271,7 @@ export class IMessages implements WaysToSignIn {
       }
       return failed(NO_ANSWER, NO_ANSWER_MESSAGE);
     }
+    if (name === null) return await this.read_for_memory(row, input);
     const { chat, message, query, part = 1, offset = 0 } = input;
     if (
       !Number.isSafeInteger(offset) ||

@@ -5,6 +5,7 @@ import type { WatchConnections } from '../../watches/look.ts';
 import type { AskSmallAgent } from '../../small_agent/index.ts';
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { withWriteAdmission, type Database } from '../database/index.ts';
+import { is_chief_change, record_chief_change } from '../../chief_changes/data.ts';
 import type { Config } from '../config.ts';
 import type { Clock } from '../clock.ts';
 import type { DatabaseReaders } from '../../database_readers/index.ts';
@@ -40,6 +41,8 @@ export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
   readonly small_agent?: AskSmallAgent;
   readonly check_waits?: SlotParticipant;
   changes: ChangeSignal;
+  /** The address at which this home listens, for the programs that it starts. */
+  readonly home_address?: Promise<string | null>;
   assert_database_owned(): void;
 }
 export interface Area {
@@ -72,6 +75,21 @@ export function registerArea(
       });
       scope.addHook('preHandler', async (request: FastifyRequest) => {
         services.database.read((sql) => requestAdmission(sql, request, area.admission));
+      });
+      scope.addHook('onSend', async (request, reply) => {
+        if (reply.statusCode >= 400) return;
+        const path = request.url.split('?')[0]!;
+        if (!is_chief_change(request.method, path)) return;
+        try {
+          services.database.write((tx) => {
+            if (requestContext(request, tx).principal.kind !== 'chief') return;
+            const changed_at = services.clock.nowUnix();
+            record_chief_change(tx, { changed_at, method: request.method, path });
+          });
+        } catch (error) {
+          // The change itself is done, so its answer still goes out.
+          console.error('a change of The Boss was not recorded', path, error);
+        }
       });
       scope.addHook('onRoute', (route) => {
         if (route.method === 'GET' || route.method === 'HEAD' || route.method === 'OPTIONS') return;

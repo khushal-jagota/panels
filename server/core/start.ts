@@ -86,7 +86,6 @@ export interface TestCompositionContext extends ConversationCompositionContext {
 export interface MemoryCompositionContext extends ConversationCompositionContext {
   readonly core: SqliteProcessConversationSystem | undefined;
   readonly backends: BackendHttpRuntime;
-  readonly connections?: ConnectionOperations;
 }
 export interface ServerOptions {
   config?: Config;
@@ -127,6 +126,10 @@ export interface ServerOptions {
     signal: AbortSignal,
   ) => Promise<void>;
   notificationDelivery?: BackgroundServiceFactory;
+  /** Only a test gives an address, that of its stand-in for Slack. */
+  slack_address?: string;
+  /** The same for Telegram. */
+  telegram_address?: string;
   stallChecker?: BackgroundServiceFactory;
   conversationSystem?: ConversationSystem;
   beforePublication?: (database: Database) => void;

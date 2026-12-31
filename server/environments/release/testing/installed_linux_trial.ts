@@ -97,7 +97,8 @@ export async function overlap_installed_linux_trial(options: Options) {
     };
   } finally {
     await writeFile(release, '');
-    await rm(drop_in);
+    // The update moves it to the new name of the service.
+    await rm(drop_in, { force: true });
     await control('daemon-reload');
   }
 }

@@ -18,14 +18,14 @@ export type ReviewPlaceContext = { facts: () => string[]; owner: () => StaffOwne
  *  or Chief whose conversation it is. That card's title is already the owner's name. Without a
  *  card, or before the Ticket's Manager is known, the place is "Review". */
 export function reviewPlaceOwner(item: NavigationReviewItem | null, mastheads: ReadonlyMap<string, { managerOwner: StaffOwner }> | undefined): StaffOwner | null {
-  if (!item || item.review_item_type === 'claims') return null;
+  if (!item || item.review_item_type !== 'page') return null;
   if (item.owner_kind === 'chief') return { kind: 'chief' };
   if (item.owner_kind === 'manager') return { kind: 'manager', id: item.owner_id };
   return mastheads?.get(item.owner_id)?.managerOwner ?? null;
 }
 export function reviewPlaceFacts(item: NavigationReviewItem | null, mastheads: ReadonlyMap<string, { manager: string }> | undefined): string[] {
   if (!item) return ['Review'];
-  if (item.review_item_type === 'claims') return [MEMORY_NAME];
+  if (item.review_item_type !== 'page') return [MEMORY_NAME];
   if (item.owner_kind !== 'ticket') return [item.title];
   const manager = mastheads?.get(item.owner_id)?.manager;
   return manager ? [manager] : ['Review'];

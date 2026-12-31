@@ -152,7 +152,7 @@ export async function prune_ticket_scratch(
 /**
  * Put Regular Staff' `npm` wrapper first on the Worker's PATH, so `npm ci` uses the machine's shared npm
  * dependency cache. The wrapper takes its own folder off PATH, so the real npm and everything it
- * starts never see it. Machine code names its root in PLAN_EXECUTOR_ROOT, and the cache sits there.
+ * starts never see it. Machine code names its root in REGULAR_STAFF_EXECUTOR_ROOT, and the cache sits there.
  * One wrapper serves every Worker, so it is not in the scratch of one.
  */
 async function install_npm_wrapper(environment: Record<string, string>): Promise<void> {
@@ -203,11 +203,11 @@ export class WorkerScratch {
     },
   ): Promise<WorkerScratch> {
     options.signal?.throwIfAborted();
-    const owner = options.owner ?? environment.PLAN_TICKET_ID ?? '';
+    const owner = options.owner ?? environment.REGULAR_STAFF_TICKET_ID ?? '';
     const pattern = ticket_name(owner);
     const root = await prepare_root(options.home ?? homedir());
     // The Chief and an agent that reviews keep the temporary folder of the machine.
-    const only_terminals = ['chief', 'reviewer'].includes(environment.PLAN_ACTOR ?? '');
+    const only_terminals = ['chief', 'reviewer'].includes(environment.REGULAR_STAFF_ACTOR ?? '');
     if (!only_terminals) await disk_directory(root, options.processes);
     let directory: string;
     while (true) {

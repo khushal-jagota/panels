@@ -109,7 +109,7 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
 
 /** It presses its own button all the time. */
 const MADE_PAGE = `<h1><b data-panels-text="new"></b> new</h1><p id="cards"></p>
-<button data-panels="review-new">Review new</button><button data-panels="review-skipped">Review skipped</button>
+<button data-regular-staff="review-new">Review new</button><button data-panels="review-skipped">Review skipped</button>
 <div data-panels="message" style="min-height:84px;background:orange;color:purple;font:24px serif"></div>
 <script>
   addEventListener('review', ({ detail }) => {
@@ -207,7 +207,7 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   const visits = String(measure.id ?? measure.measure?.id);
   const add = (delta: number) => api.post(server, `/api/measures/${visits}/manual-writes`, { request_id: `visits-${delta}`, date: '2026-07-04', expected_definition_revision: 1, basis: 'date', operation: 'increment', delta });
   await add(12);
-  await save(MADE_PAGE + '<p>We had <b data-panels="figure" data-chart="visits"></b> visits.</p>', [{ type: 'chart', id: 'visits', kind: 'number', measure_id: visits }]);
+  await save(MADE_PAGE + '<p>We had <b data-regular-staff="figure" data-chart="visits"></b> visits.</p>', [{ type: 'chart', id: 'visits', kind: 'number', measure_id: visits }]);
   const figure = page.locator('[data-review-page-charts] [data-chart-id="visits"]');
   const place = made.locator('[data-chart="visits"]');
   const right = async () => {

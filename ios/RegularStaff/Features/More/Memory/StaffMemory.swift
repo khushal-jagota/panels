@@ -4,12 +4,10 @@ import Observation
 /// One change of the person. The home gets only what changed, so an old screen brings no old choice back.
 enum MemoryChange: Sendable {
     case choices(MemoryPatch)
-    case tryAgain, readNotesAgain, allowRemoval
-    /// Nil turns the source off. What the memory has stays.
-    case mac(MemoryMacSource, machineID: String?)
-    /// Opens the place on the Mac where the person allows it.
-    case allowOnMac(MemoryMacSource)
+    case tryAgain, readNotesAgain
     case learn(account: String, Bool)
+    /// Apple Contacts of the Mac of an iMessage account.
+    case learnContacts(account: String, Bool)
     case channels(account: String, [String])
     case addLink(String)
     case removeLink(String)
@@ -106,7 +104,6 @@ struct MemoryPatch: Sendable, Encodable {
         for edit in edits {
             switch edit.change {
             case .choices(let patch): view.choices = view.choices.map(patch.shown)
-            case .mac(let source, let machine): if machine == nil || view.macSources?[source]?.machineId == machine { view.macSources?[source]?.on = machine != nil }
             default: break
             }
         }
@@ -114,8 +111,14 @@ struct MemoryPatch: Sendable, Encodable {
     }
     var sources: MemorySources? {
         guard var sources = list.value else { return nil }
-        for case .learn(let account, let learns) in edits.map(\.change) {
-            if let index = sources.accounts.firstIndex(where: { $0.accountId == account }) { sources.accounts[index].learns = learns }
+        for edit in edits {
+            switch edit.change {
+            case .learn(let account, let learns):
+                if let index = sources.accounts.firstIndex(where: { $0.accountId == account }) { sources.accounts[index].learns = learns }
+            case .learnContacts(let account, let learns):
+                if let index = sources.accounts.firstIndex(where: { $0.accountId == account }) { sources.accounts[index].mac?.learnsContacts = learns }
+            default: break
+            }
         }
         return sources
     }
@@ -125,7 +128,7 @@ struct MemoryPatch: Sendable, Encodable {
     var lessonsNotUsed: ResourceHandle<MemoryLessonsNotUsed> { resources.handle(.init(key: "/api/memory/learning/not-used", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)) }
 
     var meta: ResourceHandle<Meta> { resources.handle(.init(key: "/api/meta", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)) }
-    /// A person waits for a start and for a Mac, so these follow the home closely.
+    /// A person waits for a start, so these follow the home closely.
     var page: ResourceHandle<MemoryView> { resources.handle(.init(key: "/api/memory", versioned: false, signalRefreshInterval: 3)) }
     var list: ResourceHandle<MemorySources> { resources.handle(.init(key: "/api/memory/sources", versioned: false, signalRefreshInterval: 10)) }
 
@@ -169,12 +172,13 @@ private extension MemoryChange {
     /// The accounts and the links have their own list, and their own line of saves.
     var isAboutSources: Bool {
         switch self {
-        case .learn, .channels, .addLink, .removeLink: true
+        case .learn, .learnContacts, .channels, .addLink, .removeLink: true
         default: false
         }
     }
     func request(isFirst: Bool) -> (path: String, method: String, body: ChangeBody?) {
         struct Learn: Encodable { let account_id: String, learns: Bool }
+        struct LearnContacts: Encodable { let account_id: String, learns_contacts: Bool }
         struct Channels: Encodable { let account_id: String, channels: [String] }
         let sources = "/api/memory/sources"
         switch self {
@@ -183,10 +187,8 @@ private extension MemoryChange {
             return ("/api/memory", "PUT", ChangeBody(patch))
         case .tryAgain: return ("/api/memory/try-again", "POST", nil)
         case .readNotesAgain: return ("/api/memory/learning/try-again", "POST", nil)
-        case .allowRemoval: return ("/api/memory/allow-removal", "POST", nil)
-        case .mac(let source, let machine): return ("/api/memory/mac-sources/" + source.rawValue, "PUT", ChangeBody(["machine_id": machine]))
-        case .allowOnMac(let source): return ("/api/memory/mac-sources/\(source.rawValue)/allow", "POST", nil)
         case .learn(let account, let learns): return (sources, "PATCH", ChangeBody(Learn(account_id: account, learns: learns)))
+        case .learnContacts(let account, let learns): return (sources, "PATCH", ChangeBody(LearnContacts(account_id: account, learns_contacts: learns)))
         case .channels(let account, let channels): return (sources, "PATCH", ChangeBody(Channels(account_id: account, channels: channels)))
         case .addLink(let link): return (sources, "PATCH", ChangeBody(["add_link": link]))
         case .removeLink(let link): return (sources, "PATCH", ChangeBody(["remove_link": link]))

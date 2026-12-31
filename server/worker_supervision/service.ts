@@ -1,3 +1,4 @@
+import { with_both_setting_names } from '../core/setting_names.ts';
 import { agent_key } from './logic/process_identity.ts';
 import { start_blockers, type Problem } from './start_safety.ts';
 import { accessSync, constants, statSync } from 'node:fs';
@@ -64,7 +65,7 @@ export class WorkerSupervisor {
     path: string,
     runtime: WorkerSupervisionRuntime,
   ) {
-    this.environment = { ...environment, [RECORD_ROOT_ENV]: root };
+    this.environment = with_both_setting_names({ ...environment, [RECORD_ROOT_ENV]: root });
     delete this.environment.TMUX;
     delete this.environment.STY;
     this.working_directory = working_directory;
@@ -82,6 +83,7 @@ export class WorkerSupervisor {
     },
   ): Promise<WorkerSupervisor> {
     const { runtime, conversation_id, worker_ticket_id } = options;
+    environment = with_both_setting_names(environment);
     // A Worker's record is its Ticket's: a new Worker stops the previous one. Every other
     // record writes no Ticket, so it is keyed by its own conversation alone.
     const ticket_id = worker_ticket_id ?? '';
@@ -107,7 +109,7 @@ export class WorkerSupervisor {
     return runtime.operation(async () => {
       if (runtime.closed) throw new Error(`${words.supervision} is closed`);
       const configured = environment[RECORD_ROOT_ENV] || process.env[RECORD_ROOT_ENV];
-      const db = environment.PLAN_DB_PATH;
+      const db = environment.REGULAR_STAFF_DB_PATH;
       if (!configured && !db) throw new Error(`${words.subject} process record root is missing`);
       const root = configured
         ? resolve(expand_home(configured))
@@ -157,7 +159,11 @@ export class WorkerSupervisor {
         const stopped = await stop_record(prior, { runtime, context });
         if (!stopped.complete) throw new Error(stopped.reason);
       }
-      const agent = agent_key(environment.PLAN_ACTOR, environment.PLAN_MANAGER_ID, conversation_id);
+      const agent = agent_key(
+        environment.REGULAR_STAFF_ACTOR,
+        environment.REGULAR_STAFF_MANAGER_ID,
+        conversation_id,
+      );
       if ((worker_ticket_id !== null || agent) && problems.length) {
         const blockers = await start_blockers(runtime, root, problems);
         const blocker = blockers.find((item) =>
@@ -190,8 +196,8 @@ export class WorkerSupervisor {
         state: 'pending',
         launch_phase: 'pending',
         conversation_id,
-        source_child_id: environment.PLAN_EXECUTOR_CHILD_ID ?? null,
-        source_incarnation: environment.PLAN_EXECUTOR_SOURCE_INCARNATION ?? null,
+        source_child_id: environment.REGULAR_STAFF_EXECUTOR_CHILD_ID ?? null,
+        source_incarnation: environment.REGULAR_STAFF_EXECUTOR_SOURCE_INCARNATION ?? null,
         ...(environment[ADDED_ACCOUNT_ENV]
           ? { added_account: environment[ADDED_ACCOUNT_ENV] }
           : {}),
@@ -201,12 +207,12 @@ export class WorkerSupervisor {
       });
       runtime.record_tickets.set(path, {
         ticket_id,
-        child_id: environment.PLAN_EXECUTOR_CHILD_ID,
-        incarnation: environment.PLAN_EXECUTOR_SOURCE_INCARNATION,
+        child_id: environment.REGULAR_STAFF_EXECUTOR_CHILD_ID,
+        incarnation: environment.REGULAR_STAFF_EXECUTOR_SOURCE_INCARNATION,
       });
       if (runtime.jobs) runtime.active_jobs.add(path);
       // A retried start keeps its child ID. The kill of the last try says nothing about this one.
-      runtime.killed_children.delete(environment.PLAN_EXECUTOR_CHILD_ID ?? '');
+      runtime.killed_children.delete(environment.REGULAR_STAFF_EXECUTOR_CHILD_ID ?? '');
       return new WorkerSupervisor(environment, working_directory, root, path, runtime);
     });
   }

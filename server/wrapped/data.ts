@@ -14,6 +14,8 @@ import { answers_to_no, fact_of_character, facts_of_talk, habit_of } from './fac
 import { at_once } from './facts/work.ts';
 import { can_show_title } from './logic/private.ts';
 import { count, one_line, spread } from './logic/wording.ts';
+import { held_question, judge_question } from './logic/judge.ts';
+import { recipe } from './recipe.ts';
 import { read_record, read_runs, read_talk, type OwnMessage } from './record.ts';
 
 /** The writer reads this much of the words of a month, so a very large home costs the same. */
@@ -24,6 +26,26 @@ const seed_of = (month: string, first: OwnMessage | undefined) =>
   1 +
   (createHash('sha256').update(`${month}/${first?.at}/${first?.text}`).digest().readUInt32BE() %
     9999);
+
+export interface MonthCount {
+  facts: MonthFacts;
+  /** The length of each question that an agent gets. The estimate of the tokens comes from these. */
+  question_lengths: number[];
+}
+export function count_month(sql: ReadSql, input: Parameters<typeof month_facts>[1]): MonthCount {
+  const facts = month_facts(sql, input);
+  const question = recipe(facts).length;
+  const nos = facts.answers_to_no;
+  return {
+    facts,
+    // The judge, the reader of the answers, the draft and the editor.
+    question_lengths: [
+      judge_question(facts.to_judge).length,
+      ...(nos.length ? [held_question(nos).length] : []),
+      ...[question, question],
+    ],
+  };
+}
 
 export function month_facts(
   sql: ReadSql,

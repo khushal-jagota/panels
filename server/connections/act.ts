@@ -56,7 +56,7 @@ export function action_result(
   if (code === DIRECT_NEEDS_OTHER_WAY)
     return failed(
       code,
-      `${account.service_name} does not take direct requests from an account that connects this way. Use its tools: \`panels service tools ${account.service}\`.`,
+      `${account.service_name} does not take direct requests from an account that connects this way. Use its tools: \`staff service tools ${account.service}\`.`,
     );
   return failed(code, message, status, {
     ...(retry_after === null ? {} : { 'retry-after': retry_after }),

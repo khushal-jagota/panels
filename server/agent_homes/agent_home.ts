@@ -30,8 +30,8 @@ export function agent_home_text(
   return agent_commands(template, staff);
 }
 
-const FIND_COMMANDS = `Run \`panels --help\` for the commands of your role, and \`--help\` on a command for its inputs.`;
-const MACHINES = `\`panels agent list\` shows the machine of each active agent, also yours. \`panels machine list\` shows all machines. Each machine has its own disk.`;
+const FIND_COMMANDS = `Run \`staff --help\` for the commands of your role, and \`--help\` on a command for its inputs.`;
+const MACHINES = `\`staff agent list\` shows the machine of each active agent, also yours. \`staff machine list\` shows all machines. Each machine has its own disk.`;
 
 interface SupervisorParts {
   who: string;
@@ -42,7 +42,7 @@ interface SupervisorParts {
 const SUPERVISOR_PARTS: Record<'manager' | 'chief', SupervisorParts> = {
   manager: {
     who: `You are a Manager in Regular Staff. Your job is in the \`panels-manager\` skill.`,
-    present_work: `\`panels manager show "$PLAN_MANAGER_ID"\``,
+    present_work: `\`staff manager show "$REGULAR_STAFF_MANAGER_ID"\``,
     folders: `- \`rules/\`: how you work. Keep the words of the User as they said them, and add only lessons that hold beyond one case.
 - \`artifacts/\`: files that the User or another agent must open. Regular Staff sends all of it to the home server, so put build output under \`TMPDIR\`.
 - Each other file here is a note for yourself.`,
@@ -50,7 +50,7 @@ const SUPERVISOR_PARTS: Record<'manager' | 'chief', SupervisorParts> = {
   },
   chief: {
     who: `You are The Boss in Regular Staff. Your job is in the \`panels-chief-of-staff\` skill.`,
-    present_work: `\`panels ticket list --chief\` and \`panels manager list\``,
+    present_work: `\`staff ticket list --chief\` and \`staff manager list\``,
     folders: `- \`rules/\`: how you work, and what you know about the User.
 - \`tmp/\`: files that you can lose. They have no link.
 - The User and each agent can open every other file here by its \`/files/chief/...\` link. Do not keep a password or a key here. The User sees a file only if you send them its link.`,
@@ -69,7 +69,7 @@ If \`what-matters-now.md\` has no points yet, this is your first talk. If the Us
 
 ## The last page of Review
 
-You can make the page that the User sees when nothing waits for them: \`panels review-page guide\`.
+You can make the page that the User sees when nothing waits for them: \`staff review-page guide\`.
 `,
   },
 };
@@ -111,9 +111,9 @@ The shell on this Mac is zsh. Quote globs and patterns, for example \`--include=
 
 You are the Worker for one Ticket in Regular Staff. This folder is not a Git checkout. Run git and the commands of the repository inside \`worktree/\`. Put files for the User or another agent in \`artifacts/\`. The rest of this folder, your chat text and your commands reach nobody.
 
-After a summary of your conversation, read again: the skills \`panels\` and \`panels-worker\`, \`panels ticket show workflow\`, \`panels ticket show brief\` and \`panels ticket show --decision\`.
+After a summary of your conversation, read again: the skills \`panels\` and \`panels-worker\`, \`staff ticket show workflow\`, \`staff ticket show brief\` and \`staff ticket show --decision\`.
 
-\`panels ticket show\` names your machine, and \`panels machine list\` shows all machines. ${FIND_COMMANDS}
+\`staff ticket show\` names your machine, and \`staff machine list\` shows all machines. ${FIND_COMMANDS}
 
 ## Pull requests
 

@@ -1,3 +1,4 @@
+import { eitherName } from "../../../../server/shared/renamedHeaders";
 import { get, writable } from "svelte/store";
 import type { UpdateStatus } from "./contracts";
 
@@ -60,7 +61,7 @@ export const noteUpdateRefusal = sharedPause.refuse;
 
 /** Only these two pre-handler responses prove that no write ran. */
 export async function updateRefusal(response: Response): Promise<UpdateRefusal | null> {
-  if (response.headers.get("X-Panels-Write-Admitted") !== "false" || response.status !== 409 && response.status !== 503) return null;
+  if (eitherName(name => response.headers.get(name), "x-regular-staff-write-admitted") !== "false" || response.status !== 409 && response.status !== 503) return null;
   const payload = await response.clone().json().catch(() => null);
   const code = payload?.error?.code;
   return response.status === 503 && code === "update_in_progress" || response.status === 409 && code === "screens_outdated" ? code : null;

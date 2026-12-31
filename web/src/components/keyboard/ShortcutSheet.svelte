@@ -2,6 +2,8 @@
   import { tick } from "svelte";
   import KeyCaps from "./KeyCaps.svelte";
   import { keyboardOverlay } from "../../lib/keyboard/layer.svelte";
+  import { captureKeys, keysText } from "../../lib/capture/keys.svelte";
+  import { canPoint } from "../../lib/capture/window";
   import { keyCap, type ShortcutId } from "../../lib/keyboard/shortcuts";
   import { closeDialog, openDialog } from "../../lib/motion/presence";
 
@@ -30,10 +32,11 @@
   });
 
   type Row = { name: string; id?: ShortcutId; caps?: string[] };
-  const HANDS: Row[] = [
+  const HANDS: Row[] = $derived([
     { name: "Write", caps: ["just type"] }, { name: "Decide, send, open", caps: ["↩"] }, { name: "The next card, the one before", caps: ["→", "←"] },
     { name: "Into the sidebar, into the page", caps: ["←", "→"] }, { name: "Move on the side where you are", caps: ["↑", "↓"] }, { name: "Read on", caps: ["space"] }, { name: "Back, and then the sidebar", caps: ["esc"] },
-  ];
+    ...(canPoint() ? [{ name: "Point at something", caps: [keysText(captureKeys.keys)] }] : []),
+  ]);
   const JUMPS: Row[] = [
     { name: "Find anything", id: "commands" }, { name: "Approve, send or mark read", id: "approve" }, { name: "Send back", id: "sendBack" }, { name: "Open the task of a card", id: "openTicket" },
     { name: "Review, and back", id: "review" }, { name: "Usage", id: "usage" }, { name: "Settings, and back", id: "settings" }, { name: "Hide the sidebar", id: "sidebar" },

@@ -16,14 +16,8 @@ export function joined_macs(
     async ask(id, request, bytes) {
       const result = await executor()?.ask_mac_sources(
         id,
-        {
-          messages: true,
-          show: null,
-          imessage: false,
-          contacts: false,
-          key_sha256: '',
-        },
-        true,
+        // The other fields are from the time of GBrain Helper.
+        { messages: true, show: null, imessage: false, contacts: false, key_sha256: '' },
       );
       if (!result?.relay || result.error) {
         result?.relay?.close();

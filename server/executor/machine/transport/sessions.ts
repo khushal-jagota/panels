@@ -1,3 +1,5 @@
+import { bothNames } from '../../../shared/renamedHeaders.ts';
+import { read_earlier_headers } from '../../../core/http/renamed_headers.ts';
 import http from 'node:http';
 import WebSocket from 'ws';
 import {
@@ -129,7 +131,7 @@ export class HttpSessions {
       perMessageDeflate: false,
       maxPayload: 65540,
       handshakeTimeout: HTTP_CONNECT_TIMEOUT_SECONDS * 1000,
-      headers: {
+      headers: bothNames({
         ...headers,
         ...(current
           ? {
@@ -137,7 +139,7 @@ export class HttpSessions {
               [MOVE_NUMBER_HEADER]: String(current.highest_move_number),
             }
           : {}),
-      },
+      }),
     });
     session.websockets.add(socket);
     const actual = new Promise<void>((resolve) =>
@@ -150,6 +152,7 @@ export class HttpSessions {
     void actual.finally(() => session.actual.delete(actual));
     socket.on('error', () => {});
     socket.once('upgrade', (response) => {
+      read_earlier_headers(response);
       try {
         this.options.server_link?.verify(response.headers[SERVER_LOCATION_HEADER], address);
       } catch {
@@ -333,7 +336,7 @@ export class HttpSessions {
     const request = transport.request(target, {
       method: input.method,
       agent: session.agent,
-      headers: {
+      headers: bothNames({
         ...headers,
         ...input.headers,
         ...(accepted
@@ -343,7 +346,7 @@ export class HttpSessions {
             }
           : {}),
         ...(session.force_close ? { Connection: 'close' } : {}),
-      },
+      }),
     });
     session.requests.add(request);
     let response: IncomingMessage | undefined, consumer: Promise<T> | undefined;
@@ -416,6 +419,7 @@ export class HttpSessions {
       request.once('error', reject);
       request.once('response', (incoming) => {
         response = incoming;
+        read_earlier_headers(incoming);
         if (says_not_taken(incoming.headers)) sent.can_have_effect = false;
         if ((incoming.statusCode ?? 0) >= 400) note_failure();
         consumer = (async () => {

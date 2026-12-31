@@ -30,7 +30,7 @@ import {
 import { ServerMoveFailure } from './contracts.ts';
 
 const ROUTE = '/api/executor/server-move';
-export const SERVER_FILE_SHA256_HEADER = 'x-panels-file-sha256';
+export const SERVER_FILE_SHA256_HEADER = 'x-regular-staff-file-sha256';
 
 function decode(bytes: Uint8Array): unknown {
   try {

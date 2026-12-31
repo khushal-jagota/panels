@@ -25,7 +25,7 @@ export async function run_executor_command(inv: Invocation): Promise<CommandResu
         // Without a saved identity, any server at the address would be accepted.
         if (link.current().server_id === null)
           throw new ExecutorValidationError(
-            `No joined machine is in ${root}, so nothing was saved. Run this command in the account that runs Regular Staff on this machine. If its data is in another folder, set PLAN_EXECUTOR_ROOT to that folder first.`,
+            `No joined machine is in ${root}, so nothing was saved. Run this command in the account that runs Regular Staff on this machine. If its data is in another folder, set REGULAR_STAFF_EXECUTOR_ROOT to that folder first.`,
           );
         await link.prepare(async (origin) => {
           const probe = new HttpSessions(origin, CONNECTORS);

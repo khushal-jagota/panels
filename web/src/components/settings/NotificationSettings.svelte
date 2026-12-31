@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../../server/shared/appAddress";
   import { notifications } from "../../desktop/computer";
   import { onMount } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import Button from "../Button.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
@@ -41,7 +42,7 @@
 
   async function reconcileDevice(): Promise<void> {
     // The desktop app serves the screens from its own scheme. Its native side shows the notifications.
-    if (location.protocol === "panels:") {
+    if (isAppProtocol(location.protocol)) {
       deviceState = "desktop";
       return;
     }

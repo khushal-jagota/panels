@@ -49,6 +49,7 @@
 		1161874A9259DB67EBF0DEE7 /* ConversationItemPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB18D535E281CAE2ED673F94 /* ConversationItemPresentation.swift */; };
 		118A0A18CB5AD00819DB19B8 /* WorkerGroups.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47C8A8EA8F631322D3FED081 /* WorkerGroups.swift */; };
 		123922CE267CBC91ABC39556 /* SidebarOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04DDD67C6C2E4C5AA1B3ED9C /* SidebarOverlay.swift */; };
+		127664BB29954D4C5BE46230 /* MemoryMacSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63253084B0D97025B0E9A8AA /* MemoryMacSetup.swift */; };
 		12A703B02BC17B2E141A5241 /* MemoryRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48B29BCBA112D34B824C3B8D /* MemoryRows.swift */; };
 		12ABAC7E52C9D19A6BD9E5BD /* FormattedTextDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 889778E87BBF96E903AE6EC7 /* FormattedTextDocument.swift */; };
 		12EA682FB854BA4025012710 /* managers.json in Resources */ = {isa = PBXBuildFile; fileRef = 848CDCF5DB390E70B487BB47 /* managers.json */; };
@@ -281,6 +282,7 @@
 		A326E4070DC85E3E63CB3F7F /* OfflineOperationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C32C5C63B849AC41D843F3F /* OfflineOperationTests.swift */; };
 		A364D46FF7E422F985059A26 /* PageContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9756366C6AE34DE0C42553E9 /* PageContracts.swift */; };
 		A3DB665888EFCFBA8CE80149 /* ReviewSavedWorkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F804B13C480C9F9F1D4429B1 /* ReviewSavedWorkTests.swift */; };
+		A3E14CFF5D6F55D8FCDF2710 /* EarlierNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABF4B507DC17BA8475A2C7AF /* EarlierNames.swift */; };
 		A49A43373B11E788008E4DE5 /* FailedShares.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08130F00DAA96D97F29E089B /* FailedShares.swift */; };
 		A5F036EC6F292337920CA061 /* ReviewMessageDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24E60169F78488CC076A7B7C /* ReviewMessageDecision.swift */; };
 		A68165CFB7E7D0BA422BA1AC /* ManagerCrewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B17E1E1136218735E444A1 /* ManagerCrewView.swift */; };
@@ -354,7 +356,6 @@
 		C40A24A79CAEBF26FEB4E4C4 /* PictureViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9026A0AC650911A6467022BD /* PictureViewer.swift */; };
 		C42C04406ED49090E8F3DD67 /* SealedHTMLView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CEBD1116394DAD5901F585E /* SealedHTMLView.swift */; };
 		C459CC533061978E7F8C7A8A /* CrewClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 090E75474571D6ED4B4B2F4E /* CrewClock.swift */; };
-		C5C83EEC7BA711A52ADE3002 /* MemoryMacSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB108089FA609DC3361E4F39 /* MemoryMacSheet.swift */; };
 		C6545BD296A818AF4ABCDB53 /* SidebarCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21D563CC1D6B18933688C613 /* SidebarCardView.swift */; };
 		C695865C18DD00029DDEF055 /* PictureText.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABF6A19AA7F1C8A73B123F6 /* PictureText.swift */; };
 		C6EDD0D43BD47FEDD09785B6 /* NavigationScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812D83400FF8F424AEF54BE2 /* NavigationScope.swift */; };
@@ -366,6 +367,7 @@
 		D0748E5B5D7E1F1DD8C7E48D /* PageLineChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1534D42E9B15A94A94D5CB1F /* PageLineChart.swift */; };
 		D0AD6492F0E3BFE66BD99633 /* FeltAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B442516B3103D7D4D2D89708 /* FeltAvatarView.swift */; };
 		D19B6529A6BEBA6B597AD5CB /* SettingsPagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA8DDE7580663B76E64D9899 /* SettingsPagesTests.swift */; };
+		D221DFB9808559D153ED5115 /* EarlierNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABF4B507DC17BA8475A2C7AF /* EarlierNames.swift */; };
 		D2EC1989B7D6C4C59BD8696C /* FormattedTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 374A6DE37C9F5035F59E7A93 /* FormattedTextTests.swift */; };
 		D3372025B70C080D76BB5787 /* SaveErrorLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EBF18245807670DC1A33949 /* SaveErrorLine.swift */; };
 		D381E3789F3AEC391A1E7A49 /* SharePortraits.swift in Sources */ = {isa = PBXBuildFile; fileRef = F65452B54442D9C8FD791395 /* SharePortraits.swift */; };
@@ -661,6 +663,7 @@
 		61773FC49401B34AECCAE652 /* PageLineGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageLineGeometry.swift; sourceTree = "<group>"; };
 		61F18B058918D9D286066F30 /* NotificationSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettingsView.swift; sourceTree = "<group>"; };
 		62C61FBF1C7FCE0C8AE5DA65 /* PageChecklist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageChecklist.swift; sourceTree = "<group>"; };
+		63253084B0D97025B0E9A8AA /* MemoryMacSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMacSetup.swift; sourceTree = "<group>"; };
 		6343D77392B813C5A04A8FDA /* NotificationContracts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationContracts.swift; sourceTree = "<group>"; };
 		63540A91CC369E812716CFD0 /* TestHome.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TestHome.m; sourceTree = "<group>"; };
 		63833AFB9C0C26E84B06C760 /* PictureSize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureSize.swift; sourceTree = "<group>"; };
@@ -779,6 +782,7 @@
 		AA9EA50F9712BE37AE5AA038 /* RegularStaff.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RegularStaff.entitlements; sourceTree = "<group>"; };
 		AAE9372847B43D3BA63D1F7C /* SidebarMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarMotionTests.swift; sourceTree = "<group>"; };
 		AB8D4E1D8EC3F2652623FA38 /* ShareSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheetView.swift; sourceTree = "<group>"; };
+		ABF4B507DC17BA8475A2C7AF /* EarlierNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarlierNames.swift; sourceTree = "<group>"; };
 		AC9541E80DF3338255E75C8C /* ReviewChiefMessageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewChiefMessageModel.swift; sourceTree = "<group>"; };
 		ACD1EE15B2CE92D7FFBEB4D1 /* ServerReachabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerReachabilityTests.swift; sourceTree = "<group>"; };
 		ACD28AF910CD350309733C75 /* ReviewerFace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewerFace.swift; sourceTree = "<group>"; };
@@ -834,7 +838,6 @@
 		C7D764A6EDDA634CF1B1D683 /* VideoAttachments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoAttachments.swift; sourceTree = "<group>"; };
 		C9D45E067E8568C85761BDAF /* says_left_out.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = says_left_out.js; path = ../server/files/closed_page/says_left_out.js; sourceTree = "<group>"; };
 		CA97146B265F2F1F9CDBD089 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		CB108089FA609DC3361E4F39 /* MemoryMacSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMacSheet.swift; sourceTree = "<group>"; };
 		CB247BF6CF70FB8C676272BF /* StaffMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaffMemory.swift; sourceTree = "<group>"; };
 		CB6F16650C525CAFF428FC74 /* SavedDecisions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedDecisions.swift; sourceTree = "<group>"; };
 		CC18ADDD9B6E6059EB9E5131 /* OrchestratorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrchestratorView.swift; sourceTree = "<group>"; };
@@ -1315,6 +1318,7 @@
 				341DE7C173B1AE31D294B29A /* ConversationImagePreparation.swift */,
 				DCBA5139D12E2B922E2E181F /* ConversationSend.swift */,
 				236B566DDC53A197EA196BF3 /* DeviceRemoval.swift */,
+				ABF4B507DC17BA8475A2C7AF /* EarlierNames.swift */,
 				08130F00DAA96D97F29E089B /* FailedShares.swift */,
 				9C67FF7B8313740B23B63335 /* FileAttachments.swift */,
 				76202EA8FB01D9E9019DFF9C /* InlineMarkdown.swift */,
@@ -1604,7 +1608,7 @@
 		9D839D6BC2493EBF93886D93 /* Memory */ = {
 			isa = PBXGroup;
 			children = (
-				CB108089FA609DC3361E4F39 /* MemoryMacSheet.swift */,
+				63253084B0D97025B0E9A8AA /* MemoryMacSetup.swift */,
 				B247DF8C367E9440989AAC17 /* MemoryModels.swift */,
 				13BB36E108AEC7080457ED64 /* MemoryPage.swift */,
 				48B29BCBA112D34B824C3B8D /* MemoryRows.swift */,
@@ -2377,6 +2381,7 @@
 				737CFCD376A110E3F4210F89 /* DevicesModels.swift in Sources */,
 				DC37C8478C09CB12BBE410D0 /* DevicesView.swift in Sources */,
 				9C3CB45E47E34A97F44ECA91 /* DisplayCacheConfiguration.swift in Sources */,
+				A3E14CFF5D6F55D8FCDF2710 /* EarlierNames.swift in Sources */,
 				C17509BD90AC45B2D98096AE /* FailedShares.swift in Sources */,
 				D0AD6492F0E3BFE66BD99633 /* FeltAvatarView.swift in Sources */,
 				41F943BFC481D17CB7E3C6F9 /* FeltPainter.swift in Sources */,
@@ -2409,7 +2414,7 @@
 				2A47B779E400C1E207D8DAA6 /* ManagerModels.swift in Sources */,
 				0B5639DA9CB655BCADDF277A /* ManagerRetirement.swift in Sources */,
 				8C119803B169FB0A591D59B2 /* ManagerRetirementSheet.swift in Sources */,
-				C5C83EEC7BA711A52ADE3002 /* MemoryMacSheet.swift in Sources */,
+				127664BB29954D4C5BE46230 /* MemoryMacSetup.swift in Sources */,
 				B89A8DCB3B38F2591C182AF5 /* MemoryModels.swift in Sources */,
 				488BD568D003146E8C4289FA /* MemoryPage.swift in Sources */,
 				12A703B02BC17B2E141A5241 /* MemoryRows.swift in Sources */,
@@ -2590,6 +2595,7 @@
 				978D33FD11A48EA5AFABCBA0 /* ConversationImagePreparation.swift in Sources */,
 				E9F74BB49EE7DC1DCFC1FEDB /* ConversationSend.swift in Sources */,
 				B98728C5412A40DA07CFA504 /* DeviceRemoval.swift in Sources */,
+				D221DFB9808559D153ED5115 /* EarlierNames.swift in Sources */,
 				A49A43373B11E788008E4DE5 /* FailedShares.swift in Sources */,
 				1396686E387CDAA907DFA7BB /* FeltPainter.swift in Sources */,
 				777E0B22D23DA6D939AAF950 /* FileAttachments.swift in Sources */,
@@ -2682,7 +2688,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(PANELS_APP_BUNDLE_IDENTIFIER).Share";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER).Share";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2748,8 +2754,9 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
-				PANELS_APP_BUNDLE_IDENTIFIER = com.khushaljagota.panels;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGULAR_STAFF_APP_BUNDLE_IDENTIFIER = com.khushaljagota.panels;
+				REGULAR_STAFF_SHARED_NAME = com.regularstaff.iphone;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -2809,8 +2816,9 @@
 				MARKETING_VERSION = 1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
-				PANELS_APP_BUNDLE_IDENTIFIER = com.khushaljagota.panels;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGULAR_STAFF_APP_BUNDLE_IDENTIFIER = com.khushaljagota.panels;
+				REGULAR_STAFF_SHARED_NAME = com.regularstaff.iphone;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -2833,7 +2841,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(PANELS_APP_BUNDLE_IDENTIFIER).LiveActivity";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER).LiveActivity";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -2851,7 +2859,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "app.panels.ios.notification-uitests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.regularstaff.ios.notification-uitests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = RegularStaff;
@@ -2869,7 +2877,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "app.panels.ios.notification-uitests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.regularstaff.ios.notification-uitests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = RegularStaff;
@@ -2887,7 +2895,7 @@
 					"@loader_path/Frameworks",
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -testable-import-module -Xfrontend RegularStaff";
-				PRODUCT_BUNDLE_IDENTIFIER = app.panels.ios.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.regularstaff.ios.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/RegularStaff.app/RegularStaff";
@@ -2908,7 +2916,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(PANELS_APP_BUNDLE_IDENTIFIER).LiveActivity";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER).LiveActivity";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -2931,7 +2939,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(PANELS_APP_BUNDLE_IDENTIFIER).Share";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER).Share";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2962,7 +2970,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(PANELS_APP_BUNDLE_IDENTIFIER)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER)";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -2990,7 +2998,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(PANELS_APP_BUNDLE_IDENTIFIER)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER)";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -3007,7 +3015,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "app.panels.ios.review-uitests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.regularstaff.ios.review-uitests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = RegularStaff;
@@ -3025,7 +3033,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "app.panels.ios.review-uitests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.regularstaff.ios.review-uitests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = RegularStaff;
@@ -3043,7 +3051,7 @@
 					"@loader_path/Frameworks",
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -testable-import-module -Xfrontend RegularStaff";
-				PRODUCT_BUNDLE_IDENTIFIER = app.panels.ios.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.regularstaff.ios.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/RegularStaff.app/RegularStaff";

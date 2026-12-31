@@ -98,7 +98,7 @@ test('Claude gets CLAUDE_CONFIG_DIR unchanged, but not for the default folder on
   ] as const) {
     const launch = claude_launch(environment, platform);
     expect(launch.environment.has('CLAUDE_CONFIG_DIR')).toBe(false);
-    expect(launch.environment.get('PLAN_SERVER_URL')).toBe('http://127.0.0.1:9');
+    expect(launch.environment.get('REGULAR_STAFF_SERVER_URL')).toBe('http://127.0.0.1:9');
     expect('CLAUDE_CONFIG_DIR' in launch.host.environment).toBe(false);
     expect(launch.host.native_skill_home('claude')).toEqual({
       path: join(home, '.claude'),
@@ -232,7 +232,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
     reasoning_effort: 'high',
     role_materials: new ConversationRoleMaterials({
       role_text: '',
-      identity_environment_variables: [['PLAN_WORKER_PROCESS_ROOT', '/synthetic/workers']],
+      identity_environment_variables: [['REGULAR_STAFF_WORKER_PROCESS_ROOT', '/synthetic/workers']],
     }),
     workspace_folder: '/synthetic/work',
     workspace_path_policy: WorkspacePathPolicy.absolute,
@@ -255,8 +255,8 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
     PATH: '/synthetic/bin:/synthetic/owner/.local/share/panels/backends/gh/current/bin',
     GEMINI_HOME: join(home, '.gemini'),
     BROWSER: 'false',
-    PLAN_SERVER_URL: 'http://127.0.0.1:9',
-    PLAN_WORKER_PROCESS_ROOT: '/synthetic/workers',
+    REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:9',
+    REGULAR_STAFF_WORKER_PROCESS_ROOT: '/synthetic/workers',
   });
   expect(child_env).not.toHaveProperty('GEMINI_API_KEY');
   expect(child_env).not.toHaveProperty('GOOGLE_APPLICATION_CREDENTIALS');

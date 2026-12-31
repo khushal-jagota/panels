@@ -4,8 +4,8 @@
  */
 const NOT_TRIED: ReadonlySet<string> = new Set(['googlecontacts', 'circleback']);
 
-/** A test home shows all of them with `PLAN_SHOW_UNTRIED_SERVICES=1`. */
+/** A test home shows all of them with `REGULAR_STAFF_SHOW_UNTRIED_SERVICES=1`. */
 export const service_is_shown = (service: string, connected: ReadonlySet<string>): boolean =>
   !NOT_TRIED.has(service) ||
   connected.has(service) ||
-  process.env.PLAN_SHOW_UNTRIED_SERVICES === '1';
+  process.env.REGULAR_STAFF_SHOW_UNTRIED_SERVICES === '1';

@@ -94,7 +94,10 @@ async function server_folder() {
     );
     return grant;
   });
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: database_path });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: database_path,
+  });
   config.app_sha = revision;
   for (const [path, text] of [
     ['files/tickets/t_1/artifacts/plan.md', 'plan'],
@@ -521,8 +524,8 @@ async function silent_target_ends_the_move(folder: Folder) {
           socketPath: socket_path,
           path: `/api/executor/server-move${path}`,
           headers: {
-            'x-panels-executor-id': machine_id,
-            'x-panels-executor-credential': credential,
+            'x-regular-staff-executor-id': machine_id,
+            'x-regular-staff-executor-credential': credential,
           },
         },
         resolve,
@@ -758,8 +761,8 @@ function local_request(
         path,
         headers: {
           'content-type': 'application/json',
-          'x-panels-executor-id': credential.machine_id,
-          'x-panels-executor-credential': credential.credential,
+          'x-regular-staff-executor-id': credential.machine_id,
+          'x-regular-staff-executor-credential': credential.credential,
         },
       },
       (response) => {

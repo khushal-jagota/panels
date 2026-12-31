@@ -16,7 +16,7 @@ import Observation
     private let check: @Sendable (URL) async -> HomeCheck.Answer
     private let retryInterval: Duration
     private let defaults: UserDefaults
-    static let pendingKey = "panels.pendingHome"
+    static let pendingKey = "regularstaff.pendingHome"
 
     /// `resume` is false when a home is already saved, so a left-over attempt never runs.
     init(resume: Bool,

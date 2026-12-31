@@ -33,7 +33,7 @@ import Foundation
 
 /// The height that each HTML had on this phone the last time, so that its place has the right size at once.
 enum LiveHTMLHeights {
-    private static let key = "panels.html-heights", kept = 300
+    private static let key = "regularstaff.html-heights", kept = 300
 
     static func last(_ address: String) -> Double? {
         read().first { $0.first as? String == address }?.last as? Double

@@ -1,3 +1,4 @@
+import { has_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { control_script } from '../watches/data.ts';
@@ -28,7 +29,7 @@ export function control(
   const row = tx.get<ScheduleRow>('SELECT * FROM manager_schedules WHERE id=?', [id]);
   if (
     !row ||
-    (actor.kind !== 'owner' && (actor.kind !== row.actor_kind || actor.id !== row.actor_id)) ||
+    (!has_user_rights(actor) && (actor.kind !== row.actor_kind || actor.id !== row.actor_id)) ||
     kind !== (row.note === null ? 'ticket' : 'wake')
   )
     throw new PlannerError('not_found', 'Schedule not found.');
@@ -55,8 +56,11 @@ export function control(
       ]);
     skip_pending_wake(tx, id, 'The schedule was paused before delivery.');
   } else if (row.paused_by) {
-    if (row.paused_by === 'owner' && actor.kind !== 'owner')
-      throw new PlannerError('agent_forbidden', 'Only the User can resume this schedule.');
+    if (row.paused_by === 'owner' && !has_user_rights(actor))
+      throw new PlannerError(
+        'agent_forbidden',
+        'Only the User or The Boss can resume this schedule.',
+      );
     const { next, latest } = occurrences(details(row).timing, now);
     if (next === null) {
       tx.run(

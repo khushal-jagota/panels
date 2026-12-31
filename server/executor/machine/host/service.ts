@@ -64,8 +64,7 @@ import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox, waiting_agent } from '../ipc/outbox.ts';
-import { packaged_helper_app } from '../../../memory/mac/helper_app.ts';
-import { MacHelper } from '../../../memory/mac/machine.ts';
+import { remove_gbrain_helper } from '../../imessage/gbrain_helper.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
 import { RemovedAccounts } from '../login_folders/removed_accounts.ts';
 import { DeletedChatFolders } from '../runner/deleted_chat_folders.ts';
@@ -133,7 +132,6 @@ export class MachineHostService {
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
   readonly messages = messages_app();
-  readonly mac_sources: MacHelper | null;
   readonly lease: MachineLeaseLoop;
   private readonly stay_awake: StayAwake;
   readonly sender: MachineOutboxSender;
@@ -203,16 +201,6 @@ export class MachineHostService {
       this.client.report_failures(body, this.controller.signal),
     );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
-    const packaged_app = packaged_helper_app();
-    this.mac_sources =
-      packaged_app === null
-        ? null
-        : new MacHelper({
-            packaged_app,
-            home: homedir(),
-            children: this.one_shot_children,
-            open_channel: (id) => this.client.channel(id),
-          });
     this.transfer = new MachineFileTransport(this.client, this.files);
     this.home_departures = new HomeDepartures({
       files: this.files,
@@ -493,19 +481,14 @@ export class MachineHostService {
       },
       mac_sources: {
         answer: async (request) => {
-          if (request.messages) {
-            if (!this.messages || !request.channel)
-              return { error: 'Update Regular Staff on the Mac.' };
-            serve_messages(
-              await this.client.channel(request.channel),
-              this.messages,
-              this.one_shot_children,
-            );
-            return { error: null };
-          }
-          return (
-            this.mac_sources?.answer(request) ?? { error: 'Memory is unavailable on this Mac.' }
+          if (!request.messages || !this.messages || !request.channel)
+            return { error: 'Update Regular Staff.' };
+          serve_messages(
+            await this.client.channel(request.channel),
+            this.messages,
+            this.one_shot_children,
           );
+          return { error: null };
         },
       },
       incarnation: identity.executor_incarnation,
@@ -672,7 +655,6 @@ export class MachineHostService {
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
       staff_command: bindings.staff_command,
-      mac_sources: this.mac_sources !== null,
       messages: this.messages !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||
@@ -862,7 +844,12 @@ export class MachineHostService {
         this.follow_file_sync();
         this.server_move.start();
         this.cleanup_loop.start();
-        if (this.messages) void clean_message_files(this.messages, this.one_shot_children);
+        if (this.messages) {
+          void clean_message_files(this.messages, this.one_shot_children);
+          void remove_gbrain_helper(this.messages, homedir(), this.one_shot_children).catch(
+            (error: unknown) => console.warn('GBrain Helper could not be removed', String(error)),
+          );
+        }
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();
@@ -928,7 +915,6 @@ export class MachineHostService {
         this.agent_sign_ins,
         this.github_door,
         this.previews,
-        ...(this.mac_sources ? [this.mac_sources] : []),
         this.mailbox,
         this.stay_awake,
         this.lease,

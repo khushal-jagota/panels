@@ -15,6 +15,8 @@ const [X1, Y1, X2, Y2] = [0, 0, 0.58, 1];
 
 export const MAKE_ROOM_MS = Math.round(TIMINGS.move.duration * 450);
 export const FOCUS_EXIT_MS = 110;
+/** For an element that is hidden already. At 0, Svelte keeps the others that go in the same step. */
+export const HIDDEN_EXIT_MS = 1;
 /** A desktop popover or tooltip goes this fast (`--motion-fast`), so it is gone before the next thing. */
 export const POPOVER_EXIT_MS = 90;
 /** The lamps on the last picture of the memory setup come on this slowly. */
