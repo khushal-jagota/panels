@@ -12,6 +12,7 @@ import {
   validate_secret,
   validate_write,
 } from './logic/validation.ts';
+import { is_home_key } from './logic/home_keys.ts';
 import { secret_of, secret_values } from './logic/values.ts';
 
 function check_revision(metadata: CredentialMetadata, expected: number): void {
@@ -84,7 +85,11 @@ export function rename_credential(
   now: number,
 ): CredentialMetadata {
   text(name, MAX_NAME_LENGTH);
-  check_revision(data.read_metadata(tx, id), expected_revision);
+  const current = data.read_metadata(tx, id);
+  // Under another name, a script gets the value.
+  if (is_home_key(current.reference.name))
+    throw invalid(`The saved key "${current.reference.name}" keeps its name.`);
+  check_revision(current, expected_revision);
   require_unused_name(tx, name, id);
   tx.run('UPDATE connection_keys SET name=? WHERE key_id=?', [name, id]);
   return next_revision(tx, id, now);

@@ -1,5 +1,5 @@
 import type { PendingAttachment } from "../conversation/attachmentUploads/contracts";
-import { identity } from "./files";
+import { identity, letGoOfSentFile } from "./files";
 import { messageUploads } from "../conversation/sentMessages/parts";
 import { draftWritten, prepareEdit, releaseSubmitted } from "./drafts";
 import { recalled, saved } from "../conversation/sentMessages/codec";
@@ -133,7 +133,7 @@ export class MessageQueue {
       });
       if (!dirty.length) return !admit;
       const changes = dirty.map(id => ({ id, message: current.get(id), previous: this.#seen.get(id) }));
-      const stale: string[] = [];
+      const stale: string[] = [], atHome: string[] = [];
       await items("readwrite", store => {
         for (const { id, message, previous } of changes) {
           const key = messageKey(this.destination, id);
@@ -147,7 +147,7 @@ export class MessageQueue {
               // no longer needs the upload bytes, even if the answer precedes the row.
               if (!message || ["held", "accepted"].includes(message.fate.kind)) {
                 for (const file of messageUploads(found.message))
-                  if (file.phase === "ready") store.delete(nameOf("file", identity(file)));
+                  if (file.phase === "ready") { store.delete(nameOf("file", identity(file))); atHome.push(identity(file)); }
               }
             }
             if (!message) { store.delete(key); return; }
@@ -159,6 +159,7 @@ export class MessageQueue {
         }
         return () => undefined;
       });
+      atHome.forEach(letGoOfSentFile);
       const written: string[] = [];
       for (const { id, message, previous } of changes) {
         if (stale.includes(id)) continue;
