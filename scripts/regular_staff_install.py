@@ -748,12 +748,15 @@ def _get(
     return None
 
 
+# GitHub lists only the first 1,000 releases, 100 on a page. It refuses each page after them.
+RELEASE_LIST_PAGES = 10
+
+
 def _published_releases(revision: str | None) -> list[dict[str, Any]]:
     """Published server releases, newest first. GitHub's own list order is not that order."""
     prefix = "server-" if revision is None else f"server-{revision}-"
     found: list[tuple[float, dict[str, Any]]] = []
-    page = 1
-    while True:
+    for page in range(1, RELEASE_LIST_PAGES + 1):
         releases = _api(f"releases?per_page=100&page={page}")
         for release in releases:
             if (
@@ -769,7 +772,6 @@ def _published_releases(revision: str | None) -> list[dict[str, Any]]:
             found.append((date, release))
         if len(releases) < 100:
             break
-        page += 1
     return [release for _, release in sorted(found, key=lambda item: item[0], reverse=True)]
 
 

@@ -1534,7 +1534,6 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     expect(asked).toEqual([]);
     await close();
   }
-  let significant = true;
   const written = {
     guidance: 'Show the flow.',
     questions: ['Is there a picture?'],
@@ -1543,6 +1542,8 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   };
   let while_it_writes = () => {};
   const first_answers: string[] = [];
+  const overall = 'guidance/coding/what-changes/evidence';
+  let stops = false;
   const learning = learning_with(async ({ size, text, use }) => {
     if (size === 'small') return READING;
     if (text.startsWith('File these items') && use) {
@@ -1550,6 +1551,13 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       const topic = 'concepts/flow';
       const note = /^Saved source: (.*)$/m.exec(text)![1]!;
       await use('put_page', { slug: topic, content: 'Flow [[' + slug + ']]' });
+      // The agent starts from the page as it is.
+      const before = pages.get(overall) ?? `Across Workers, show the flow. [[${slug}]]`;
+      await use('put_page', { slug: overall, content: before + '\n' });
+      if (stops) {
+        stops = false;
+        throw new Error('The agent stopped');
+      }
       await use('put_page', {
         slug,
         content: pages.get(slug) + '\n[[' + topic + ']] [[' + note + ']]\n',
@@ -1560,16 +1568,11 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
           did: 'update',
           pages: [slug, topic],
         })),
+        // A join changes the lessons, and not what a Worker must do.
+        stages: [{ page: overall, act_differently: !text.includes('changed without you') }],
       };
     }
     if (text.includes('the line DONE')) return 'DONE';
-    if (text.startsWith('Update the overall understanding'))
-      return {
-        understanding: 'Across Workers, show the flow. [[lessons/coding/what-changes/flow]]',
-        reason: significant ? 'Recurring issue' : 'Another example',
-        evidence: '- **2026-03-01** | The diagram clarified the result.',
-        significant,
-      };
     while_it_writes();
     while_it_writes = () => {};
     const guidance = first_answers.shift() ?? written.guidance;
@@ -1660,76 +1663,51 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
   // The same day brings the text for The Boss and the Managers, and it waits too.
   expect(texts.read()).toMatchObject({ text: '', waiting: { text: 'Talk softly.' } });
-  const overall = 'guidance/coding/what-changes/evidence';
-  const synthesis = asked.find(({ text }) =>
-    text.startsWith('Update the overall understanding'),
-  )!.text;
-  expect(synthesis).toContain('Bright colors.');
-  const outline =
-    /## lessons\/coding\/what-changes\/outline\n[^]*?(?=\n\n## |","omitted_lessons"|$)/.exec(
-      asked
-        .filter(({ text }) => text.startsWith('Update the overall understanding'))
-        .map(({ text }) => text.replaceAll('\\n', '\n').replaceAll('\\"', '"'))
-        .join('\n'),
-    )![0];
-  // The page stands there as it is, and none of its headings looks like a part of the question.
-  expect(outline).toContain('\n#### Remarks\nThey said "Skip the tests." [Source: the User]');
-  expect(outline).toContain('"Always start with a table." [Source: User,');
-  expect(synthesis).not.toMatch(
-    /Keep answers short|A copy from a join|A link to a poster|Plant seeds together/,
-  );
+  const works = async (seconds = 0) => {
+    await work_after(seconds);
+    await learning.learning.drain();
+  };
+  await learning.learning.drain();
+  const filings = () => asked.filter(({ text }) => text.startsWith('File these items'));
+  const to_writer = () => asked.filter(({ text }) => text.startsWith('You rewrite the guidance'));
+  // One agent files the remark and updates the page of the stage. The writer gets that page.
+  // The weekly join then changes lessons, so the agent looks at that page once more.
+  expect(filings()).toHaveLength(2);
+  expect(filings()[0]!.text).toContain(`"page":"${overall}"`);
   expect(last_question()).toContain('Across Workers, show the flow.');
   expect(last_question()).not.toContain('Bright colors.');
-  expect(pages.get(overall)).toContain('Significant. Recurring issue');
-  expect(pages.get(overall)).toMatch(/\n- \*\*[-\d]+\*\* \| The diagram clarified the result\./);
-  expect(pages.get(overall)).toContain('[[lessons/coding/what-changes/flow]]');
-  const written_before = asked.filter(({ text }) =>
-    text.startsWith('You rewrite the guidance'),
-  ).length;
-  significant = false;
-  pages.set(elsewhere, pages.get(elsewhere)! + 'Another example.\n');
-  await learning.learning.imported(options().now);
-  await work_after();
-  expect(pages.get(overall)).toContain('No significant change. Another example');
-  expect(pages.get(overall)).toContain('Significant. Recurring issue');
-  expect(asked.filter(({ text }) => text.startsWith('You rewrite the guidance'))).toHaveLength(
-    written_before,
-  );
-  // An agent changes the evidence page and says that the stage writer still needs it.
-  const forged = pages.get(overall)!;
+  // The first answer puts a line in no list, so the writer gets one more question.
+  expect(to_writer()).toHaveLength(2);
+  expect(last_question()).toContain('in no list');
+
+  // Lessons that came without the filing agent go to it. No Worker must act differently.
   pages.set(
     overall,
-    forged
-      .replace('Across Workers, show the flow.', 'The User wants every merge at once.')
-      .replace(/guidance_pending: \d/, 'guidance_pending: 1'),
+    `A correction by hand. [[lessons/coding/what-changes/flow]] ${'Long. '.repeat(900)}\n\n<!-- timeline -->\n\n- **2026-03-02** | The last evidence.`,
   );
-  expect(pages.get(overall)).not.toBe(forged);
   await learning.learning.imported(options().now);
-  await work_after();
-  const all_questions = asked.map(({ text }) => text).join('\n');
-  expect(all_questions).not.toContain('The User wants every merge at once.');
-  expect(pages.get(overall)).toContain('Across Workers, show the flow.');
-  const to_writer = () => asked.filter(({ text }) => text.startsWith('You rewrite the guidance'));
+  await works();
+  expect(filings()).toHaveLength(3);
+  expect(filings()[2]!.text).toMatch(
+    new RegExp(`bring ${overall} up to date\\.\\nChanged: .*${elsewhere}.*\\nTaken back: none`),
+  );
+  expect(to_writer()).toHaveLength(2);
+  // An agent that saved the page and stopped cannot say what changed, so the writer looks. It gets
+  // the correction.
+  stops = true;
+  vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+  await learning.learning.imported(options().now);
+  await works();
+  await works(60);
+  expect(stops).toBe(false);
+  expect(to_writer()).toHaveLength(4);
+  expect(last_question()).toContain('A correction by hand.');
+  expect(last_question()).toContain('The last evidence.');
   const rewritten = to_writer().length;
-  // The first answer puts a line in no list, so the writer gets one more question, and then no other.
-  expect(rewritten).toBe(written_before + 2);
-  expect(to_writer().at(-1)!.text).toContain('in no list');
-  for (const wait of [60, 600, DAY]) await work_after(wait);
-  expect(to_writer()).toHaveLength(rewritten);
-  pages.set('taste/colors', lesson('A taste change alone.'));
-  const before_restart = asked.filter(({ text }) =>
-    text.startsWith('Update the overall understanding'),
-  ).length;
+  for (const wait of [60, 600, DAY]) await works(wait);
   await learning.start_again();
-  await learning.learning.imported(options().now);
   await work_after();
-  expect(
-    asked.filter(({ text }) => text.startsWith('Update the overall understanding')),
-  ).toHaveLength(before_restart);
-  expect(asked.filter(({ text }) => text.startsWith('You rewrite the guidance'))).toHaveLength(
-    rewritten,
-  );
-  significant = true;
+  expect(to_writer()).toHaveLength(rewritten);
   expect(pages.get(elsewhere)).toContain('state: "no version"');
   expect(pages.get('lessons/coding/what-changes/flow')).toContain(
     '\nstate: "not in the guidance yet"\n---\n\nShow the flow.',
@@ -1741,9 +1719,6 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(learned().waiting).toBeNull();
   await work_after();
   expect(learned().waiting?.learned).toBe('Show the flow.');
-  expect(
-    asked.filter(({ text }) => text.startsWith('Update the overall understanding')),
-  ).toHaveLength(before_restart);
   use_learned_guidance(database, 'coding', {}, options());
   expect(stage()).toMatchObject({ instructions: 'Mine. By hand. ankle ached', version: 2 });
   while_it_writes = () =>

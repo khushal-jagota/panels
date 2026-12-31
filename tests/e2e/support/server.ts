@@ -46,6 +46,25 @@ export function syntheticHomes(storage: string): Record<string, string> {
   return homes;
 }
 
+/** The folders of real logins. server/tests/test_paths.test.ts fails if an agent program is missing. */
+const LOGIN_FOLDERS = new Set([
+  'CLINE_DIR',
+  'COPILOT_HOME',
+  'FACTORY_HOME_OVERRIDE',
+  'FX_HOME',
+  'GEMINI_HOME',
+  'GROK_HOME',
+  'HERMES_HOME',
+  'KILO_CONFIG_DIR',
+  'KIMI_CODE_HOME',
+  'LETTA_CONFIG_DIR',
+  'MASTRA_APP_DATA_DIR',
+  'OPENCODE_CONFIG_DIR',
+  'PI_CODING_AGENT_DIR',
+  'QODER_CONFIG_DIR',
+  'VIBE_HOME',
+]);
+
 /**
  * The CLI runs with this environment, so inherited settings would send test commands to a
  * live server.
@@ -54,7 +73,9 @@ export function privateEnvironment(root: string): Record<string, string> {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] =>
-        entry[1] !== undefined && !/^(PLAN_|PANELS_|REGULAR_STAFF_)/.test(entry[0]),
+        entry[1] !== undefined &&
+        !/^(PLAN_|PANELS_|REGULAR_STAFF_)/.test(entry[0]) &&
+        !LOGIN_FOLDERS.has(entry[0]),
     ),
   );
   const directories = {

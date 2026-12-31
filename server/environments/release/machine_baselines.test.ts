@@ -46,14 +46,25 @@ async function root() {
 function receipt(value = pin) {
   return { manifest: { app_sha: value.source_sha }, linux_executor: value };
 }
-function serve(selected = release, publication = receipt(), archive = zip_bytes) {
+function serve(
+  selected = release,
+  publication = receipt(),
+  archive = zip_bytes,
+  long_list = false,
+) {
+  const full_page = Array.from({ length: 100 }, () => ({ ...release, tag_name: 'desktop-other' }));
   const urls: string[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
       urls.push(url);
+      const page = Number(new URL(url).searchParams.get('page'));
+      // GitHub gives only the first 1,000 releases.
+      if (page > 10) return new Response(null, { status: 422 });
+      if (page > 1) return Response.json(full_page);
       if (url.includes('/releases?'))
         return Response.json([
+          ...(long_list ? full_page.slice(5) : []),
           { ...release, tag_name: 'desktop-newer', published_at: '2026-12-01T00:00:00Z' },
           { ...release, prerelease: true, published_at: '2026-12-02T00:00:00Z' },
           { ...release, draft: true, published_at: '2026-12-03T00:00:00Z' },
@@ -89,6 +100,17 @@ test('previous baseline uses the newest permanent server Release and its checked
     'https://api.github.com/repos/example/panels/releases/assets/1',
     'https://api.github.com/repos/example/panels/releases/assets/2',
   ]);
+
+  serve(release, receipt(), zip_bytes, true);
+  const from_a_long_list = await load_machine_baseline(
+    'linux',
+    'previous',
+    await root(),
+    'example/panels',
+    '',
+    new AbortController().signal,
+  );
+  expect(from_a_long_list).toMatchObject(pin);
 });
 test('floor Release metadata cannot redefine the committed floor', async () => {
   const urls = serve();

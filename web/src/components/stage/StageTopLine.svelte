@@ -5,7 +5,7 @@
   import { popoverIn, popoverOut } from "../../lib/motion/popover";
   import { foldedActionCount } from "../../lib/stage/topLineFold";
   import { TOP_LINE_GAP_PX, TOP_LINE_NAME_CLEARANCE_PX, TOP_LINE_PLACE_MIN_WIDTH_PX } from "../../lib/stage/config";
-  import { shownTopLine, stageTopLineName } from "../../lib/stage/frame.svelte";
+  import { shownTopLine, stageTopLineName, windowInactive } from "../../lib/stage/frame.svelte";
 
   const FOLDED = "data-top-line-folded";
   const ACTION = ":is(button, a[href], summary)";
@@ -154,7 +154,7 @@
 
 <svelte:window onpointerdown={outside} />
 
-<div class="stage-top-line" bind:this={line} data-stage-top-line>
+<div class="stage-top-line" bind:this={line} data-stage-top-line class:dimmed={windowInactive.current}>
   <div class="stage-top-line-content" bind:this={content}>
     {#if shown}{@render shown()}{/if}
   </div>
@@ -195,7 +195,7 @@
   .stage-top-line .stage-top-line-content :global([data-top-line-folded]) { display:none; }
   .stage-top-line :global(.button) { height:var(--page-control-height); }
 
-  :global(:root[data-window-inactive]) .stage-top-line :global(*:not(dialog, dialog *)) { color:var(--tone-faint); }
+  .stage-top-line.stage-top-line.dimmed :global(*:not(dialog, dialog *)) { color:var(--tone-faint); }
 
   @media (prefers-reduced-motion: reduce) { .stage-top-line { transition:none; } }
 </style>
