@@ -2,7 +2,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const boss_chat_places_step: SchemaStepBody = {
-  revision: 'ts_20270306_boss_chat_places',
+  revision: 'ts_20270307_boss_chat_places',
   apply(tx) {
     tx.run(`CREATE TABLE boss_chat_places (
       place_id TEXT PRIMARY KEY, linked_at REAL NOT NULL,

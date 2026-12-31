@@ -677,7 +677,7 @@ export function createConversationViewRoutes(
       client,
     });
     const client_of = (request: FastifyRequest) =>
-      declared_client(request.headers['x-panels-client']);
+      declared_client(request.headers['x-regular-staff-client']);
     const path = '/conversations/:conversation_id/view';
     services.live_subscriptions?.register('conversation_view', async (request, sink) => {
       const runtime = getRuntime(request.client, request.params);

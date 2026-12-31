@@ -38,7 +38,7 @@ import {
 } from '../conversation/events.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
 import { read_conversation_state, read_unread_messages } from '../conversation/reads.ts';
-import { OWNER, PlannerError } from '../core/contracts.ts';
+import { CHIEF, OWNER, PlannerError, type Principal } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import {
@@ -1342,7 +1342,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
     const refusals = sent.filter((push) => push.intent.title === 'Reply not delivered');
     expect(refusals.map((push) => push.device.device_token)).toEqual(['aa']);
     expect(
-      JSON.parse(notification_payload(refusals[0]!.intent, 'https://x.invalid').toString()),
+      JSON.parse(notification_payload(refusals[0]!.intent, 'https://x.invalid', null).toString()),
     ).toEqual({
       aps: {
         alert: { title: 'Reply not delivered', body: 'The Boss' },
@@ -1486,12 +1486,13 @@ test('the Chief door makes each app body whole against what runs', async () => {
   const send = (
     id: string,
     named: NonNullable<Parameters<typeof send_message>[7]>['named_choice'],
+    principal: Principal = OWNER,
   ) =>
     send_message(
       f.core,
       f.database,
       clock,
-      { principal: OWNER, conversationId: null },
+      { principal, conversationId: null },
       { kind: 'chief', id: 'chief' },
       id,
       'queue',
@@ -1599,7 +1600,17 @@ test('the Chief door makes each app body whole against what runs', async () => {
     await f.children[2].finish();
     await f.core.wait_until_quiescent();
     sign_in(saved.employee_backend);
-    await send('back', { account_id: saved.employee_backend });
+    const gardener = f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+      );
+      return create_manager(tx, { title: 'Garden', project_id: null, clock });
+    });
+    const home = { account_id: saved.employee_backend };
+    await expect(send('a Manager', home, { kind: 'manager', id: gardener.id })).rejects.toThrow(
+      'keeps its account',
+    );
+    await send('back', home, CHIEF);
     expect(started()?.account_id).toBe(saved.employee_backend);
     await send('waiting for Work', change);
     f.database.write((tx) =>

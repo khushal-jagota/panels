@@ -1,5 +1,6 @@
 // The native side must delete this saved database when the person changes server, or one server's
 // data would show under another.
+import { isAppProtocol } from "../../../server/shared/appAddress";
 import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/svelte-query";
 import { derived, writable, type Readable } from "svelte/store";
 import { installedOnPhone } from "./phone/isInstalled";
@@ -21,7 +22,7 @@ type SavedSession = {
 };
 
 export function inDesktopApp(): boolean {
-  return typeof location !== "undefined" && location.protocol === "panels:";
+  return typeof location !== "undefined" && isAppProtocol(location.protocol);
 }
 
 /**

@@ -32,7 +32,9 @@ import {
   SERVER_ID_HEADER,
   type ServerLocation,
 } from '../server_link/contracts.ts';
-import { DESKTOP_APP_ORIGIN, installMiddleware } from '../core/http/middleware.ts';
+import { installMiddleware } from '../core/http/middleware.ts';
+import { install_earlier_headers } from '../core/http/renamed_headers.ts';
+import { APP_ORIGINS } from '../shared/appAddress.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { send_message, sender_label } from '../message_delivery/service.ts';
@@ -49,6 +51,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   setup.close();
   const db = createDatabase(path),
     app = Fastify();
+  // `x-plan-actor` is the name that released homes and commands send.
+  install_earlier_headers(app);
   installCompatibility(app);
   const config = loadConfig(undefined, {
     PLAN_DB_PATH: path,
@@ -768,6 +772,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     ).toBeUndefined();
     for (const headers of [
       { 'x-plan-actor': 'chief' },
+      { 'x-regular-staff-actor': 'chief' },
       { authorization: 'Bearer invalid' },
       { authorization: 'Basic invalid' },
     ]) {
@@ -904,7 +909,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     const cli_headers = {
       'tailscale-user-login': 'owner@example.test',
-      'x-panels-client': JSON.stringify({ kind: 'cli', device_id: 'mac', version: 'development' }),
+      'x-regular-staff-client': JSON.stringify({
+        kind: 'cli',
+        device_id: 'mac',
+        version: 'development',
+      }),
     };
     const cli = await app.inject({ url: '/api/identity-proof', headers: cli_headers });
     expect(cli.json()).toEqual({ principal: unidentified, conversationId: null });
@@ -963,11 +972,17 @@ test('the desktop app origin may write and stream; other origins stay refused', 
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
     reply.raw.end(': keep-alive\n\n');
   });
-  const app_origin = { origin: DESKTOP_APP_ORIGIN };
   const allowed = (response: { headers: Record<string, unknown> }) =>
     response.headers['access-control-allow-origin'];
   try {
-    for (const hosted of [false, true]) {
+    for (const [app_address, hosted] of APP_ORIGINS.flatMap(
+      (address) =>
+        [
+          [address, false],
+          [address, true],
+        ] as const,
+    )) {
+      const app_origin = { origin: app_address };
       config.trusted_ingress_provider = hosted ? 'tailscale' : null;
       config.trusted_ingress_allowed_login = hosted ? 'owner@example.test' : null;
       config.trusted_ingress_canonical_origin = hosted ? 'https://panels.example' : null;
@@ -978,23 +993,23 @@ test('the desktop app origin may write and stream; other origins stay refused', 
         payload: {},
       });
       expect(write.statusCode).toBe(200);
-      expect(allowed(write)).toBe(DESKTOP_APP_ORIGIN);
+      expect(allowed(write)).toBe(app_address);
       const stream = await app.inject({ url: '/api/stream', headers: app_origin });
-      expect(allowed(stream)).toBe(DESKTOP_APP_ORIGIN);
+      expect(allowed(stream)).toBe(app_address);
       const preflight = await app.inject({
         method: 'OPTIONS',
         url: '/api/write',
         headers: {
           ...app_origin,
           'access-control-request-method': 'POST',
-          'access-control-request-headers': 'content-type,x-panels-artifact-root',
+          'access-control-request-headers': 'content-type,x-regular-staff-artifact-root',
         },
       });
       expect(preflight.statusCode).toBe(204);
       expect(preflight.headers).toMatchObject({
-        'access-control-allow-origin': DESKTOP_APP_ORIGIN,
+        'access-control-allow-origin': app_address,
         'access-control-allow-methods': 'POST',
-        'access-control-allow-headers': 'content-type,x-panels-artifact-root',
+        'access-control-allow-headers': 'content-type,x-regular-staff-artifact-root',
       });
       const foreign_preflight = await app.inject({
         method: 'OPTIONS',
@@ -1030,7 +1045,7 @@ test('the desktop app origin may write and stream; other origins stay refused', 
         ['https://panels.example', 200],
         ['https://panels.example', 200, 'same-origin'],
         ['https://panels.example', 403, 'cross-site'],
-        [DESKTOP_APP_ORIGIN, 200, 'cross-site'],
+        [app_address, 200, 'cross-site'],
         ['http://panels.example', hosted ? 403 : 200],
         [undefined, 200],
         [undefined, 403, 'cross-site'],
@@ -1047,7 +1062,7 @@ test('the desktop app origin may write and stream; other origins stay refused', 
           payload: {},
         });
         expect(response.statusCode, `${origin} ${site} hosted=${hosted}`).toBe(status);
-        expect(allowed(response)).toBe(origin === DESKTOP_APP_ORIGIN ? origin : undefined);
+        expect(allowed(response)).toBe(origin === app_address ? origin : undefined);
       }
     }
   } finally {
@@ -1085,9 +1100,9 @@ test('the desktop app origin may write and stream; other origins stay refused', 
   };
   try {
     await refused(403, '/api/write', { host: 'other.example' });
-    await refused(400, '/api/write', { 'x-panels-client': 'not json' });
-    await refused(409, '/api/write', { 'x-panels-app-sha': 'b'.repeat(40) });
-    await refused(426, '/api/write', { 'x-panels-ios-build': '3' });
+    await refused(400, '/api/write', { 'x-regular-staff-client': 'not json' });
+    await refused(409, '/api/write', { 'x-regular-staff-app-sha': 'b'.repeat(40) });
+    await refused(426, '/api/write', { 'x-regular-staff-ios-build': '3' });
     await refused(413, '/api/managers/chief/conversation/send', { 'content-length': '99999999' });
     await refused(404, '/api/unknown', {});
     await refused(409, '/api/executor/lease', {

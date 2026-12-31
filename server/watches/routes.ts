@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { list_viewer } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
@@ -25,7 +26,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   type Item = { Params: { script: string } };
   const path = '/watches/:script';
   app.get('/watches', async (request) => {
-    const who = actor(request);
+    const who = list_viewer(actor(request), request.query);
     return database.read((sql) => list(sql, who));
   });
   app.get<Item>(path, async (request) => {

@@ -1,3 +1,4 @@
+import { has_user_rights } from '../core/authority/user_rights.ts';
 import { account_switch_refusal } from '../agent_accounts/index.ts';
 import { account_choice } from '../agent_accounts/choice.ts';
 import { SUBAGENT_KEY_PREFIX } from '../agent_identity/subagents.ts';
@@ -187,12 +188,12 @@ async function send_message_owned(
       target !== null &&
       named.backend_key != null &&
       named.backend_key !== base.backend_key &&
-      caller.kind === 'owner' &&
+      has_user_rights(caller) &&
       !system_message &&
       named.account_id != null;
     const pick = whole_pick(named, base, {
       backend_fixed: target !== null && !switching,
-      can_change_account: caller.kind === 'owner' && !system_message,
+      can_change_account: has_user_rights(caller) && !system_message,
     });
     const destination = pick?.account_id;
     if (target !== null && destination && destination !== base.account_id) {
@@ -264,11 +265,11 @@ async function send_message_owned(
   }
   const metadata = {
     named_program:
-      caller.kind === 'owner' && !system_message && named.account_id != null
+      has_user_rights(caller) && !system_message && named.account_id != null
         ? (named.backend_key ?? undefined)
         : undefined,
     named_account_id:
-      caller.kind === 'owner' && !system_message ? (named.account_id ?? undefined) : undefined,
+      has_user_rights(caller) && !system_message ? (named.account_id ?? undefined) : undefined,
     sender_label: shown_label,
     mode,
     owner_read_through_sequence: options.owner_read_through_sequence ?? null,

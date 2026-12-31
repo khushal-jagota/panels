@@ -971,7 +971,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
-  ts_20270306_boss_chat_places() {
+  ts_20270307_boss_chat_places() {
     // The Boss talks with the User only in the app until the User links a place.
     return {
       read: (sql) =>
@@ -2259,6 +2259,26 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: [
         'SEARCH conversations USING COVERING INDEX idx_conversations_machine_program (machine_id=?)',
       ],
+    };
+  },
+  ts_20270306_chief_changes(tx) {
+    // A script that the User turned off stays off by the User.
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))
+      tx.run(`INSERT INTO watch_scripts (id,actor_kind,actor_id,name,text,every_seconds,off_by,off_at,memory,created_at)
+        VALUES ('off-by-user','chief','chief','Pears','x',300,'owner',7,'{}',1)`);
+    const read = (sql: ReadSql) => ({
+      scripts: sql.get('SELECT 1 FROM sqlite_schema WHERE name=?', ['watch_scripts'])
+        ? sql.all("SELECT off_by,off_at FROM watch_scripts WHERE id='off-by-user'")
+        : [],
+    });
+    const before = read(tx);
+    return {
+      read: (sql) => ({
+        ...read(sql),
+        changes: sql.get<{ changes: number }>('SELECT count(*) AS changes FROM chief_changes')!
+          .changes,
+      }),
+      expected: { ...before, changes: 0 },
     };
   },
   ts_20270305_old_copies() {

@@ -1376,10 +1376,12 @@ export function with_user_link_context(
   const covered_urls = new Set<string>();
   for (let idx = 0; idx < next_points.length; idx++) {
     const point = next_points[idx]!;
-    for (const u of user_urls_in_point(point)) covered_urls.add(u);
-    const matched = [...point.matchAll(/^Where: message (\d+) of the note,/gm)]
-      .map((m) => Number(m[1]) - 1)
-      .filter((msg) => remarks_by_message.has(msg));
+    const messages = [...point.matchAll(/^Where: message (\d+) of the work,/gm)].map(
+      (m) => Number(m[1]) - 1,
+    );
+    // Words that are in no message do not bring what an agent said about the link.
+    if (messages.length) for (const u of user_urls_in_point(point)) covered_urls.add(u);
+    const matched = messages.filter((msg) => remarks_by_message.has(msg));
     if (matched.length && !point.includes('What an agent said about the link:')) {
       const unique_remarks = [...new Set(matched.map((m) => remarks_by_message.get(m)!))];
       next_points[idx] =
@@ -1411,9 +1413,9 @@ export function with_user_link_context(
     next_points.push(
       [
         `### Thing ${++max_n}`,
-        'What the User wants: Keep this link and what stands behind it.',
+        'Context: The User sent this link.',
         `Their words: ${JSON.stringify(own)}`,
-        `Where: message ${msg_index + 1} of the note, ${where}`,
+        `Where: message ${msg_index + 1} of the work, ${where}`,
         `Message time (UTC): ${new Date(said.at * 1000).toISOString()}`,
         `Their whole message: ${JSON.stringify(cut(own, 3000))}`,
         `What it answered: ${said.answers ? JSON.stringify(cut(said.answers.text, 3000)) : 'nothing that Regular Staff kept.'}`,
@@ -1483,15 +1485,13 @@ export async function expand_point_with_links(
   fetch_one: LinkFetcher,
   cache: Map<string, LinkFetchOutcome> = new Map(),
   max_part_chars = LINK_PART_CHARS,
-  allowed_urls?: ReadonlySet<string>,
 ): Promise<EnrichedPoint[]> {
   const thing_n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
   // Already-expanded continuation part saved for retry after an earlier part succeeded.
   if (point.includes(FETCHED_LINKS_HEADER)) {
     return [{ point, thing_n, raws: [], own_question: true }];
   }
-  const raw_urls = user_urls_in_point(point);
-  const urls = allowed_urls ? raw_urls.filter((u) => allowed_urls.has(u)) : raw_urls;
+  const urls = user_urls_in_point(point);
   if (!urls.length) return [{ point, thing_n, raws: [] }];
 
   const missing = urls.filter((url) => !cache.has(url));

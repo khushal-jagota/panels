@@ -1,6 +1,7 @@
 /** Home routes for scanning and copying MCP connections found on joined computers. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { require_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
@@ -98,12 +99,11 @@ export function found_connection_routes(options: {
 
   return async (app, { database, identity }) => {
     app.addHook('preHandler', async (request) => {
-      if (identity(request).principal.kind !== 'owner') {
-        throw new PlannerError(
-          'agent_forbidden',
-          'Only the User in Settings can read or copy connections from computers.',
-        );
-      }
+      require_user_rights(
+        { identity },
+        request,
+        'Only the User or The Boss can read or copy connections from computers.',
+      );
     });
 
     app.get<{ Querystring: { machine_id?: string; setup?: string } }>(

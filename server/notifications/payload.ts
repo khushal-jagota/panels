@@ -1,9 +1,15 @@
 /** What the iPhone app reads, whichever way it arrives. */
+import { EARLIEST_APP_SCHEME, type AppScheme } from '../shared/appAddress.ts';
 import type { LiveActivityPlan, NotificationIntent } from './contracts.ts';
 import { LIVE_ACTIVITY_ATTRIBUTES_TYPE, MESSAGE_REPLY_CATEGORY } from './config.ts';
 import { is_failed_reply_tag } from './logic/failed_reply.ts';
 
-export function notification_payload(intent: NotificationIntent, origin: string): Buffer {
+export function notification_payload(
+  intent: NotificationIntent,
+  origin: string,
+  /** What the app on the phone names, or null for an earlier app. */
+  scheme: AppScheme | null,
+): Buffer {
   const failed_reply = is_failed_reply_tag(intent.tag);
   const reply = failed_reply ? null : intent.reply;
   return Buffer.from(
@@ -13,7 +19,9 @@ export function notification_payload(intent: NotificationIntent, origin: string)
         sound: 'default',
         ...(intent.urgent ? { 'interruption-level': 'time-sensitive' } : {}),
         'thread-id': intent.tag,
-        ...(reply === null ? {} : { category: MESSAGE_REPLY_CATEGORY }),
+        ...(reply === null
+          ? {}
+          : { category: MESSAGE_REPLY_CATEGORY[scheme ?? EARLIEST_APP_SCHEME] }),
       },
       server_url: origin,
       // iPhone build 21 understands only the older Manager route spelling.

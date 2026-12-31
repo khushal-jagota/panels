@@ -72,8 +72,8 @@ async function private_home() {
     app.post('/api/executor/lease', async (request) =>
       authenticate_executor(
         read(),
-        String(request.headers['x-panels-executor-id']),
-        String(request.headers['x-panels-executor-credential']),
+        String(request.headers['x-regular-staff-executor-id']),
+        String(request.headers['x-regular-staff-executor-credential']),
       ),
     );
     await app.listen({ host: '127.0.0.1', port: 0 });
@@ -111,8 +111,8 @@ async function private_home() {
         },
         {
           'Content-Type': 'application/json',
-          'X-Panels-Executor-ID': grant.machine_id,
-          'X-Panels-Executor-Credential': grant.credential,
+          'X-Regular-Staff-Executor-ID': grant.machine_id,
+          'X-Regular-Staff-Executor-Credential': grant.credential,
         },
         async (response) => (await read_bounded(response, 4096)).toString(),
       );

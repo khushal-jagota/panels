@@ -1,5 +1,6 @@
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { require_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { WrappedMonths } from './service.ts';
 
@@ -30,14 +31,9 @@ function known_zone(zone: string): string {
 export function create_wrapped_routes(wrapped: WrappedMonths): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     // The page holds the words of the User, and to make it spends their tokens.
-    const only_the_user = (request: FastifyRequest) => {
-      const { kind } = services.identity(request).principal;
-      if (kind !== 'owner')
-        throw new PlannerError('agent_forbidden', 'Only the User can open this', {
-          principal_kind: kind,
-        });
-    };
-    app.addHook('preHandler', async (request) => only_the_user(request));
+    app.addHook('preHandler', async (request) => {
+      require_user_rights(services, request, 'Only the User or The Boss can open this');
+    });
     app.get<{ Querystring: { zone: string; shelf: boolean } }>(
       '/wrapped',
       { schema: { querystring: VIEW } },

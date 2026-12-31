@@ -714,6 +714,7 @@ test('notification deadline fences late web and native results and bounds adapte
         registration_version: 1,
         updated_at: now,
         message_key: null,
+        address_scheme: null,
       },
     },
   ]);
