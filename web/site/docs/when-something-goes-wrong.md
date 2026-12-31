@@ -45,6 +45,7 @@ Nothing is red, and nothing happens. Often the work is waiting. Point at the Wor
 | Blocked | It waits for another [[Tickets\|Ticket]]. | Look at that one. |
 | For later | Somebody paused it. | Open its menu and choose **Resume**. |
 | Waiting for a computer, by its name | That computer is away. | Wake it, and check that it is online. |
+| Waiting for skills | That computer fetches [[Your skills\|your skills]]. | Nothing. The Worker starts by itself. |
 | Idle | The Worker is at rest. | Write to it and ask what it needs. |
 
 ## Can't reach Regular Staff

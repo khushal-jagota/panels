@@ -45,7 +45,21 @@ it('posts a review reply as a steer that never waits on the running turn', async
       initial:[], form:1, hidden:[]}, () => {});
   }
   pair.ready = true;
+  // A read mark or a reply in words can finish a message with a blank form.
+  // Sending just one form must leave the other form and any draft in reach.
+  const work = pair.work;
+  work.forms.set(0, false);
+  work.forms.set(1, false);
+  expect(work.waitsAfter([])).toBe(false);
+  expect(work.waitsAfter([0])).toBe(true);
+  expect(work.waitsAfter([0], true)).toBe(false);
+  work.forms.set(1, true);
+  expect(work.waitsAfter([0], true)).toBe(true);
+  expect(work.waitsAfter([0, 1])).toBe(false);
   pair.text = 'Print both.';
+  expect(work.waitsAfter([0, 1])).toBe(true);
+  expect(work.waitsAfter([0, 1], true)).toBe(false);
+  work.forms.set(1, false);
   await pair.send(8, [8], replyAnswers('both'));
   await vi.waitFor(() => expect(posted).toHaveLength(3));
   expect(posted[2]).toMatchObject({

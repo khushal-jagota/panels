@@ -1,3 +1,6 @@
+import { retryAllowed, retryDeadline } from "../../../../desktop/src/updates/retry";
+import { updateApp } from "../../desktop/computer";
+import { replaceWindowURL } from "../pageMove/visit";
 import { onDeviceClock } from "../serverClock";
 import type { ConnectionStatus } from "../../lib/liveSocket";
 import type { ServerUpdateStep } from "../../../../server/environments/updates/view_contracts";
@@ -14,7 +17,7 @@ export const UPDATE_STEP_WORDS: Record<UpdateStep, string> = {
   pausing: "Pausing work",
   restarting: "Restarting the server",
   machines: "Updating machines",
-  mac: "Restarting the Mac app",
+  mac: `Restarting the ${updateApp}`,
   waiting: "Waiting for the server",
 };
 
@@ -23,10 +26,12 @@ export type UpdateCoverView = {
   phase: "updating" | "late" | "done" | "failed" | "settled";
   title: string;
   lead: string;
+  pendingLead?: boolean;
   detail?: string | null;
   step?: UpdateStep | null;
   startedAt?: number | null;
   retry?: string;
+  retryUntil?: number;
   continue?: string;
 };
 
@@ -42,6 +47,7 @@ export type UpdateSession = {
   observedAttempt: string | null;
   success: UpdateSuccess;
   continued: string | null;
+  retryWait?: { attempt: string; until: number };
 };
 const empty: UpdateSession = { progress: null, observedAttempt: null, success: null, continued: null };
 
@@ -66,7 +72,7 @@ export function takeDesktopUpdateDone(now: number): void {
   const version = url.searchParams.get("updated");
   if (version === null) return;
   url.searchParams.delete("updated");
-  history.replaceState(history.state, "", url);
+  replaceWindowURL(url);
   const words = updateWords(undefined);
   const view: UpdateCoverView = { phase: "done", desktopDone: true, ...words.done!, detail: version ? `Version ${version}` : null };
   saveUpdateSession({ ...readUpdateSession(), progress: { deadlineAt: null, view, doneAt: now } });
@@ -105,16 +111,20 @@ export function updateCoverView({
   if (attempt?.state === "preparing" && status?.writes_admitted === true &&
     connection === "connected" && !pause && !behind) return null;
   const knownFailure = attempt?.state === "failed" &&
-    (status?.state === "failed" || session.observedAttempt === attempt.attempt_id);
+    (status?.state === "failed" || session.observedAttempt === attempt.attempt_id || session.retryWait?.attempt === attempt.attempt_id);
   if (status && !starting && knownFailure && session.continued !== attempt.attempt_id) {
     const failure = status.card?.experience?.failure;
-    const canContinue = status.writes_admitted !== false;
+    const previous = session.retryWait?.attempt === attempt.attempt_id ? session.retryWait.until : undefined;
+    const retryUntil = retryDeadline(status, previous, now);
+    const waiting = retryUntil > now;
     return {
       phase: "failed", title: words.failed.title,
-      lead: failure?.previous_version_available ? words.failed.restored : words.failed.not_restored ?? "",
+      lead: failure?.previous_version_available || waiting ? words.failed.restored : words.failed.not_restored ?? "",
+      pendingLead: waiting && !failure?.previous_version_available,
       detail: failure?.detail ?? attempt.detail,
-      retry: canContinue && status.allowed_actions.includes("retry") ? words.failed.retry : undefined,
-      continue: canContinue ? words.failed.continue : undefined,
+      retryUntil,
+      retry: waiting || retryAllowed(status) ? words.failed.retry : undefined,
+      continue: waiting || status.writes_admitted !== false ? words.failed.continue : undefined,
     };
   }
   const progress = session.progress;

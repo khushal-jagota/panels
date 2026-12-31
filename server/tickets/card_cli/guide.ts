@@ -56,7 +56,7 @@ words. It cannot stand inside items or in a design of your own HTML.
 images become a row to swipe. html is any HTML from the agent, live in the card. It is sealed: it cannot act on
 Regular Staff, and it forgets what the reader did when the card
 closes, except the answers in a <form data-answers>, which go to the agent with the decision. It loads other files over https only, it sends no form,
-and a link in it opens another site only.
+and a press on a link works as in chat. A closed page asks first.
 Two parts can have the same kind. Limits are for text that must stay short, not for all text.
 Example:
 ${JSON.stringify(STRUCTURE_EXAMPLE)}
@@ -100,7 +100,7 @@ ${BASIC_PARTS.replace(/^/gm, '  ')}
   A picture of a real thing, such as a shop sign, has its own colours. Set all of them.
   Make it work at 340 pixels wide, and use the space when it is 720 pixels wide.
   Scripts work. A mark cannot stand in a script or in onclick: put it in data-value="{{reason}}" and read that attribute
-  there. Other files load over https only, and no form is sent. A link opens another site or a file on the card.
+  there. Other files load over https only, and no form is sent. Links work as in chat. A closed page asks first.
   The note field, Send back and Approve stay outside your design. The limit is 100 KB.`;
 
 /** One taste for both ways to design a card. */

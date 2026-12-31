@@ -9,6 +9,11 @@ import { mkdir, readFile, readdir, stat, symlink, utimes, writeFile } from 'node
 import { createServer, type AddressInfo } from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
+import { ConversationMessageFiles } from '../../conversation/record/message_files.ts';
+import { ConversationStore } from '../../conversation/record/data/store.ts';
+import { AgentMessageEventPayload } from '../../conversation/events.ts';
+import { MessageFile, text_message_content } from '../../conversation/message_content.ts';
+import { handover } from '../../conversation/runtime/handover.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { create_commands } from '../../cli/commands.ts';
 import { run as run_cli } from '../../cli/main.ts';
@@ -145,6 +150,35 @@ export async function prove_file_copies(
         );
       sql.run("UPDATE tickets SET manager_id='m_current' WHERE id=?", [worker.ticket_id]);
     });
+    // A handover gives the agent a reference, so exercise its exact commands with both transports.
+    const chatFiles = new ConversationMessageFiles(db_path);
+    const saved = await chatFiles.keep(conversation, Buffer.from('Invented attachment'), {
+      media_type: 'text/plain',
+    });
+    new ConversationStore(database, { integer_now: () => 100 }).append_events(conversation, [
+      new AgentMessageEventPayload({
+        content: [
+          ...text_message_content('Invented chat detail'),
+          new MessageFile({
+            stored_file_id: saved.stored_file_id,
+            media_type: 'text/plain',
+            file_name: 'Outline.txt',
+            byte_count: 19,
+          }),
+        ],
+      }),
+    ]);
+    const note = database.read((sql) => handover(sql, conversation));
+    const history = note.match(/staff api GET '([^']+)'/)![1];
+    const link = note.match(/Outline\.txt\]\(([^)]+)\)/)![1];
+    for (const source of [through_machine, direct]) {
+      const read = await run_cli(['api', 'GET', history], source);
+      expect(read.exit_code, read.stderr).toBe(0);
+      expect(read.stdout).toContain('Invented chat detail');
+      const file = await get(link, source);
+      expect(file.exit_code, file.stderr).toBe(0);
+      expect(await readFile(JSON.parse(file.stdout).path, 'utf8')).toBe('Invented attachment');
+    }
     const other = create(database, { title: 'Reel design' });
     const site = `tickets/${other.id}/artifacts/site`;
     const page = Buffer.from(

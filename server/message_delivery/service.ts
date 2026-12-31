@@ -1,3 +1,4 @@
+import { account_switch_refusal } from '../agent_accounts/index.ts';
 import { account_choice } from '../agent_accounts/choice.ts';
 import { SUBAGENT_KEY_PREFIX } from '../agent_identity/subagents.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
@@ -182,7 +183,25 @@ async function send_message_owned(
     const base =
       (target === null ? null : database.read((sql) => read_next_run_choice(sql, target))) ??
       saved();
-    const pick = whole_pick(named, base, { backend_fixed: target !== null });
+    const switching =
+      target !== null &&
+      named.backend_key != null &&
+      named.backend_key !== base.backend_key &&
+      caller.kind === 'owner' &&
+      !system_message &&
+      named.account_id != null;
+    const pick = whole_pick(named, base, {
+      backend_fixed: target !== null && !switching,
+      can_change_account: caller.kind === 'owner' && !system_message,
+    });
+    const destination = pick?.account_id;
+    if (target !== null && destination && destination !== base.account_id) {
+      const machine_id = machine();
+      const refusal = database.read((sql) =>
+        account_switch_refusal(sql, pick.backend_key, destination, machine_id, switching),
+      );
+      if (refusal) throw new PlannerError('validation', refusal);
+    }
     if (target === null && pick !== null && named.account_id === undefined) {
       // The iPhone names the saved values on each first message. Only a change of them is a choice.
       const from = { employee_backend: base.backend_key, employee_account_id: base.account_id };
@@ -244,6 +263,12 @@ async function send_message_owned(
       .run(record);
   }
   const metadata = {
+    named_program:
+      caller.kind === 'owner' && !system_message && named.account_id != null
+        ? (named.backend_key ?? undefined)
+        : undefined,
+    named_account_id:
+      caller.kind === 'owner' && !system_message ? (named.account_id ?? undefined) : undefined,
     sender_label: shown_label,
     mode,
     owner_read_through_sequence: options.owner_read_through_sequence ?? null,
@@ -362,14 +387,21 @@ async function send_message_owned(
               employee_backend: resolved.backend_key,
               employee_launch_model: resolved.model,
               employee_launch_reasoning_effort: resolved.reasoning_effort,
-              // The conversation keeps its account. The saved one is for the next conversation.
+              // An in-chat switch does not change the default for later conversations.
               employee_account_id:
-                target === null
+                target === null ||
+                resolved.backend_key !== item.manager_launch_configuration.employee_backend
                   ? resolved.account_id
                   : item.manager_launch_configuration.employee_account_id,
             };
             if (target !== null && explicit_choice)
-              database.read((sql) => validate_launch_configuration(sql, configuration, item.id));
+              database.read((sql) =>
+                validate_launch_configuration(
+                  sql,
+                  { ...configuration, employee_account_id: resolved.account_id },
+                  item.id,
+                ),
+              );
             const result = await conversation_start.send_to_agent_conversation(
               conversations,
               database,

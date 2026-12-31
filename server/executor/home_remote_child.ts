@@ -29,20 +29,60 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import { is_shutdown_business_cancellation, observe_shutdown } from '../conversation/shutdown.ts';
 import { stored_file_ids } from './input_files.ts';
 import { now_ms } from './clock.ts';
-import { ProtocolRefused, ExecutorValidationError } from './protocol.ts';
+import { MAX_ENVELOPE_BYTES } from './configuration.ts';
+import { ProtocolRefused, ExecutorValidationError, encode_value } from './protocol.ts';
 import { inspect } from 'node:util';
 import { skill_text } from '../skills/agent_text.ts';
 import { role_text, prompt_text } from './agent_instructions.ts';
 import { validate_skill_snapshot } from './skills.ts';
-import type { WireTypes, ChildCommandArguments, ChildOperation } from './wire.generated.ts';
+import type {
+  WireTypes,
+  ChildCommandArguments,
+  ChildOperation,
+  OldCopyAccounts,
+} from './wire.generated.ts';
+
+// Measure the complete start with the wire defaults and room for the largest sequence.
+// A copy that does not fit must not displace a required skill or a later, smaller copy.
+function fit_personal_skills(command: WireTypes['ChildCommand']) {
+  if (command.arguments.kind !== 'start') return;
+  const snapshot = command.arguments.canonical_skill_snapshot;
+  const copies = snapshot.sources.filter((source) => source.personal);
+  if (!copies.length) return;
+  snapshot.sources = snapshot.sources.filter((source) => !source.personal);
+  const base = encode_value(
+    {
+      command_id: command.command_id,
+      command_sequence: Number.MAX_SAFE_INTEGER,
+      created_at_vps_ms: Number.MAX_SAFE_INTEGER,
+      child_command: command,
+      model_list_request: null,
+    },
+    'MailboxCommand',
+  );
+  const skipped: string[] = [];
+  let remaining = MAX_ENVELOPE_BYTES - Buffer.byteLength(JSON.stringify(base));
+  for (const copy of copies) {
+    const bytes = 1 + Buffer.byteLength(JSON.stringify(copy));
+    if (bytes > remaining) {
+      skipped.push(copy.skill_name);
+      continue;
+    }
+    snapshot.sources.push(copy);
+    remaining -= bytes;
+  }
+  return skipped;
+}
 
 export type SkillSnapshotSupplier = (
   start: ResolvedConversationStart,
+  too_large: string[],
 ) => WireTypes['CanonicalSkillSnapshot'];
 export type WorkspaceRepositorySupplier = (
   start: ResolvedConversationStart,
 ) => WireTypes['WorkspaceRepository'] | null;
 export interface RemoteChildCommands {
+  record_missing_skills?(names: string[]): void;
   start_command(child: ChildReference): WireTypes['ChildCommand'] | null;
   put(command: WireTypes['ChildCommand']): Promise<boolean>;
   /** Observe the exact durable native result after placement, outside receipt locks. */
@@ -123,11 +163,12 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
 }
 const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced';
 /** Says when the machine must bring a moved Ticket's files or a moved home before the start. */
-type TicketFilesSupplier = (
-  start: ResolvedConversationStart,
-) =>
+type TicketFilesSupplier = (start: ResolvedConversationStart) =>
   | ReturnType<typeof moved_files_request>
-  | (ReturnType<typeof awaited_home_request> & { manager_frame?: string });
+  | (ReturnType<typeof awaited_home_request> & {
+      manager_frame?: string;
+      old_copies?: OldCopyAccounts;
+    });
 export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;
@@ -220,14 +261,17 @@ export class MachineRemoteChild implements BackendChild {
     options: { vendor_session_cursor: string | null; require_session_load?: boolean },
   ): Promise<void> {
     const staff = this.commands.supports_staff_command?.(this.reference) === true;
+    const too_large: string[] = [];
     let snapshot: WireTypes['CanonicalSkillSnapshot'];
     try {
-      const saved = this.skill_snapshot_supplier(start);
+      const saved = this.skill_snapshot_supplier(start, too_large);
       snapshot = {
         ...saved,
-        sources: saved.sources.map(({ skill_name, source_text }) => ({
-          skill_name,
-          source_text: skill_text(skill_name, source_text, staff),
+        sources: saved.sources.map((source) => ({
+          ...source,
+          source_text: source.personal
+            ? source.source_text
+            : skill_text(source.skill_name, source.source_text, staff),
         })),
       };
       validate_skill_snapshot(snapshot);
@@ -281,7 +325,10 @@ export class MachineRemoteChild implements BackendChild {
     });
     let placed: boolean;
     try {
+      const missed = fit_personal_skills(command);
       placed = await this.put_initial(command);
+      if (placed && snapshot.personal_version === undefined)
+        this.commands.record_missing_skills?.([...too_large, ...(missed ?? [])]);
     } catch (error) {
       if (error instanceof ProtocolRefused) throw new backend.BackendSpawnFailed(error.message);
       throw error;

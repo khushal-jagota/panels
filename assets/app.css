@@ -211,7 +211,6 @@ strong {
 .shell { position:relative; height:100dvh; min-height:0; display:flex; flex-direction:column; overflow:clip; }
 .shell-content { flex:1; min-width:0; min-height:0; padding:0; }
 .focus-switch { position:relative; flex:none; display:block; width:66px; height:32px; margin:0 0 0 auto; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; touch-action:none; user-select:none; }
-.focus-switch:hover { background:var(--wash-hover); }
 .focus-switch-track { position:absolute; left:5px; top:6px; display:block; width:56px; height:20px; border-radius:var(--radius-pill); background:var(--surface-input); box-shadow:inset 0 0 0 1px rgb(var(--lift-rgb) / 8%); transition:background var(--motion-fast) var(--motion-ease); }
 .focus-switch-stop { position:absolute; top:3px; width:14px; height:14px; border-radius:50%; pointer-events:none; }
 .focus-switch-stop::before { content:""; position:absolute; inset:5px; border-radius:50%; background:var(--tone-faint); transition:inset var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
@@ -276,21 +275,6 @@ strong {
 
 .chief-conversation-resource .button {
   margin-top: var(--space-3);
-}
-
-.screen-enter {
-  animation: screen-enter var(--motion-slow) var(--motion-ease);
-}
-
-@keyframes screen-enter {
-  from {
-    opacity: 0;
-    transform: translateY(var(--space-2));
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 /* Markdown is rendered in tickets, previews, and conversation turns. Keep the
@@ -2870,13 +2854,12 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .skeleton{animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--timing-ease)}
 @keyframes skeleton-in{from{opacity:0}to{opacity:1}}
 
-.page-arrives{animation:skeleton-in var(--timing-state-duration) var(--timing-ease) both}
 
 .skeleton-inline{display:inline-block;vertical-align:middle;height:10px;border-radius:var(--radius-sm);
   background:var(--skeleton-line)}
 
 @media (prefers-reduced-motion:reduce){
-  .skeleton,.page-arrives{animation:none}
+  .skeleton{animation:none}
 }
 
 .skeleton-region[data-active]{min-height:var(--skeleton-reservation)}
@@ -4166,10 +4149,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .board-workspace-shell--rail-hidden .ticket-artifact-footer { display: none; }
 }
 
-/* Over the whole window, the open picture also covers the button that brings the sidebar back. */
-.board-workspace-shell--rail-hidden:has([data-media-viewer]) > .stage-top-card { visibility: hidden; }
 /* In the desktop app, a full-window layer's controls must stay out of the window's drag region. */
-:root[data-desktop-window] .media-viewer-bar { margin-top: var(--window-top-row); }
+:root[data-desktop-window] .media-viewer > .ticket-artifact-bar { margin-top: var(--window-top-row); }
 :root[data-desktop-window] :is(dialog, [role="dialog"], .machine-scrim, .stage-top-line-menu) :is(button, a, input, select, textarea, summary, label) { -webkit-app-region: no-drag; }
 
 :root[data-theme="light"] img[data-mono-mark] { filter: invert(1) hue-rotate(180deg); }
@@ -4249,7 +4230,9 @@ details:not([open]) > summary > .manager-workspace-chevron {
       /* pages */
       .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .package-card:not(:has(button:hover)), .make-package, .machine-swatches button, .sign-in-machine, .github-code button, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .stage-path-item, .question-remove, .proposal-shape, .usage-card-refresh, .clear[data-clear],
       .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
-      .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-move-save]),
+      .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-mark-read], [data-review-move-save]),
+      /* screen capture */
+      .capture-tools button, .capture-workers [role="option"],
       /* conversation */
       a.cv-item-row, .cv-item-copy, .markdown-code-copy, .message-action, .cv-message-menu-more, .cv-icon-button, .cv-jump, .chat-head-collapse, .cv-ask-row, .cv-ask-stop, [data-user-input-decline],
       .message-card-download, .c2-failed-copy, .c2-failed-next > button, .c2-undelivered-act, .k-reveal, .k-btn.second,
@@ -4270,7 +4253,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
     }
     /* These have a bright color of their own under the pointer. They keep it. */
     :is(#key, .stage-review, .stage-place, .stage-sidebar-button, .stage-reviewer :is(.listbox-picker-trigger, .reviewer-key), .c2-rest-control, .chat-send:is(.on, .stop):not(.chat-ask-send),
-      .button:is(.button--primary, [data-accept], [data-send-back], [data-review-move-save]), .cv-button--primary, .cv-btn--primary)& {
+      .button:is(.button--primary, [data-accept], [data-send-back], [data-review-mark-read], [data-review-move-save]), .cv-button--primary, .cv-btn--primary)& {
       transition:var(--key-motion);
       :hover& { box-shadow:var(--key-bright-shadow); translate:0 var(--key-lift); }
       :hover&::after { content:""; position:absolute; inset:-1px 0 -3px; z-index:-1; border-radius:inherit; background:none; }

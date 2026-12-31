@@ -43,6 +43,7 @@
     border-radius: inherit;
     transform-origin: bottom left;
   }
+  .chat-a .message-words:has(> .small-html) { max-width: 100%; }
   .chat-a .message-words > .small-html { --button-secondary-fill: var(--cv-bubble-button); --sent-left: 14px; --sent-drop: 0px; }
   .chat-u .c2-bubble {
     background: var(--cv-bubble-own);

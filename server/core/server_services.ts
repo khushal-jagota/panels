@@ -8,6 +8,10 @@ import { cloud_is_on } from '../cloud/switch.ts';
 import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
+import { personal_skill_routes } from '../skills/personal_routes.ts';
+import { ConnectionCopyInbox } from '../connections/copy_inbox.ts';
+import { FoundMarks } from '../connections/found_marks.ts';
+import { found_connection_routes } from '../connections/found_routes.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
 import { Subagents } from '../subagents/index.ts';
 import { create_subagent_routes } from '../subagents/routes.ts';
@@ -47,10 +51,12 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
+import { facts_after_ticket_audit } from '../github/data.ts';
 import { CLOUD_ACCOUNT } from '../cloud/data.ts';
 import { fly_accounts } from '../fly/accounts.ts';
 import { fly_program } from '../fly/compose.ts';
 import { CheckWaits } from '../github/check_waits/index.ts';
+import { joined_macs } from '../executor/imessage/home.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
@@ -85,7 +91,7 @@ import { RecordedUsageResources } from '../conversation/usage/resource_versions.
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
-import { create_memory_routes } from '../memory/routes.ts';
+import { create_memory_routes, memory_files } from '../memory/routes.ts';
 import type { Memory } from '../memory/memory.ts';
 import { create_wrapped_routes } from '../wrapped/routes.ts';
 import { WrappedMonths } from '../wrapped/service.ts';
@@ -235,7 +241,7 @@ export class ServerServices {
   attachment_cleanup_work: Promise<unknown> | undefined;
   recovery: Promise<void> | undefined;
   readonly write_admission: WriteAdmission;
-  private stop_facts_rebuild: (() => void) | undefined;
+  private stop_facts_rebuild: (() => Promise<void>) | undefined;
   private stop_home_labels: (() => void) | undefined;
   private normal_work_timer: ReturnType<typeof setInterval> | undefined;
   private normal_work_release: Promise<void> | undefined;
@@ -334,6 +340,8 @@ export class ServerServices {
         media_signal: media_lifetime.signal,
         one_shot_children,
         child_processes,
+        program_wait: (conversation_id, waiting) =>
+          areas.getRuntime().live_tail.set_waiting_for_program(conversation_id, waiting),
       }) ?? null;
     this.executor.own(executor ?? undefined);
     database.read((sql) => executor?.load(sql));
@@ -374,7 +382,7 @@ export class ServerServices {
     );
     const context: ConversationCompositionContext = {
       ...before_record,
-      record: areas.getRuntime(),
+      record: { ...areas.getRuntime(), readers: this.readers },
     };
     return { context, integrity_issues };
   }
@@ -414,12 +422,14 @@ export class ServerServices {
         ? create_connections(
             {
               ...{ database, core, config, child_processes },
+              macs: joined_macs(database, () => this.executor.value),
               saved_keys: context.saved_keys,
+              availabilityChanged: () => context.changes.emit(),
               writes: conversationWrites,
               now: () => clock.nowUnix(),
             },
             {
-              github: github.program,
+              github: { ...github.program, facts_for_machine: facts_after_ticket_audit },
               [CLOUD_ACCOUNT]: fly_program({
                 task_count: tasks_on,
                 // An account that is connected can still have boxes, so it can always sign in again.
@@ -464,7 +474,7 @@ export class ServerServices {
     );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
-    const with_agents = { ...context, core, backends: backendServices };
+    const with_agents = { ...context, core, backends: backendServices, connections };
     const memory = options.createMemory?.(with_agents);
     this.memory.own(memory);
     const find_writer = options.createWrappedWriter?.(with_agents);
@@ -669,6 +679,8 @@ export class ServerServices {
       run: async (operation) => await conversationWrites.run(operation),
       allowance_refresh: { backends: backendServices },
     };
+    const connection_copy_inbox = new ConnectionCopyInbox();
+    const found_marks = new FoundMarks(executor);
     const app = await createApp(config, {
       own_app: (created) => {
         this.app.own(created);
@@ -685,6 +697,19 @@ export class ServerServices {
       areas: [
         ...areas.areas,
         {
+          prefix: '/api',
+          routes: personal_skill_routes(executor, github_access, () => changes.emit()),
+        },
+        {
+          prefix: '/api',
+          routes: found_connection_routes({
+            executor,
+            connections,
+            copy_inbox: connection_copy_inbox,
+            marks: found_marks,
+          }),
+        },
+        {
           prefix: '/api/conversation',
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
         },
@@ -698,7 +723,7 @@ export class ServerServices {
           ? [{ prefix: '/api', routes: create_command_approval_routes(command_approvals) }]
           : []),
         ...(subagents ? [{ prefix: '/api', routes: create_subagent_routes(subagents) }] : []),
-        { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
+        { prefix: '/api', routes: createConnectionRoutes(connections ?? null, found_marks) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
@@ -714,7 +739,10 @@ export class ServerServices {
           routes: createVoiceRoutes({ signal: media_lifetime.signal, writes: conversationWrites }),
         },
         ...(this.memory.value
-          ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
+          ? [
+              { prefix: '/api', routes: create_memory_routes(this.memory.value) },
+              { prefix: '', routes: memory_files(this.memory.value.front) },
+            ]
           : []),
         ...(this.wrapped.value
           ? [{ prefix: '/api', routes: create_wrapped_routes(this.wrapped.value) }]
@@ -759,6 +787,7 @@ export class ServerServices {
       executor,
       github: github_access,
       copies: connections?.copies,
+      connection_copy_inbox,
       executorRoutes: environments?.executor_routes,
       httpExposure: options.httpExposure,
     });
@@ -801,7 +830,18 @@ export class ServerServices {
     this.assert_startup_open();
     const clean_proposal_files = () =>
       remove_unnamed_proposal_files(
-        () => context.database.read(stored_proposal_files),
+        () =>
+          context.database.read(
+            (sql) =>
+              new Set([
+                ...stored_proposal_files(sql),
+                ...sql
+                  .all<{ sha256: string }>(
+                    'SELECT sha256 FROM ticket_filed_html UNION SELECT sha256 FROM manager_page_html',
+                  )
+                  .map((row) => row.sha256),
+              ]),
+          ),
         context.config.db_path,
       );
     this.attachment_cleanup_timer = setInterval(() => {
@@ -848,12 +888,12 @@ export class ServerServices {
     );
   }
 
-  stop_normal_work_release(): Promise<void> | undefined {
-    this.stop_facts_rebuild?.();
+  async stop_normal_work_release(): Promise<void> {
+    const facts = this.stop_facts_rebuild?.();
     this.stop_home_labels?.();
     clearInterval(this.normal_work_timer);
     this.normal_work_timer = undefined;
-    return this.normal_work_release;
+    await Promise.all([facts, this.normal_work_release]);
   }
 
   async setup(): Promise<string> {
@@ -982,7 +1022,11 @@ export class ServerServices {
     this.normal_work_timer.unref();
     const address = await this.listen(app);
     if (!this.lifetime.isClosing()) {
-      this.stop_facts_rebuild = start_facts_rebuild(context.database, this.write_admission);
+      this.stop_facts_rebuild = start_facts_rebuild(
+        context.database,
+        this.write_admission,
+        this.config.db_path,
+      );
       this.stop_home_labels = start_home_labels(context.database, this.write_admission);
     }
     return address;

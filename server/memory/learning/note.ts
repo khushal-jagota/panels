@@ -10,8 +10,7 @@ const AGENT_TEXT = 1500;
 
 const LINK = /https?:\/\//i;
 const USERS_WORDS = heading(2, 'What the User said');
-/** GBrain makes no facts from a note, because nothing checks them against the words of the User. */
-const NOTE_FIELDS = { type: 'source', facts_backstop: 'off' } as const;
+const NOTE_FIELDS = { type: 'source' } as const;
 export const stage_name = ({ label, version }: WorkStage) =>
   version === null ? `stage ${label}` : `stage ${label}, version ${version}`;
 
@@ -34,6 +33,8 @@ export function reading_questions(
   said_pieces: readonly (readonly Piece[])[],
   instruction: string,
   starts: string,
+  part_characters = PART_CHARACTERS,
+  context = '',
 ): string[] {
   const messages = said_pieces.values();
   const lines = work.lines.map((line) => {
@@ -59,7 +60,7 @@ export function reading_questions(
   const parts: string[][] = [[]];
   let size = 0;
   for (const line of lines) {
-    if (size + line.length > PART_CHARACTERS && parts.at(-1)!.length) {
+    if (size + line.length > part_characters && parts.at(-1)!.length) {
       parts.push([]);
       size = 0;
     }
@@ -71,6 +72,7 @@ export function reading_questions(
       instruction,
       [
         ...about,
+        context,
         `## What was said${parts.length > 1 ? `, part ${index + 1} of ${parts.length}` : ''}`,
         ...part,
         index === parts.length - 1 ? troubles : '',
@@ -115,27 +117,7 @@ export function note_page(
   /** The pieces of each message. */
   said_pieces: readonly (readonly Piece[])[],
   time_zone: string,
-  restricted = false,
 ): Note {
-  if (restricted) {
-    const own_words = said_pieces
-      .map((pieces, i) => ({
-        text: own_words_of(pieces),
-        at: work.said[i]!.at,
-        answers: '',
-        answered: null,
-      }))
-      .filter(({ text }) => text);
-    const page = render_page(
-      { ...NOTE_FIELDS, title: 'User remarks', date: work.date },
-      [
-        USERS_WORDS,
-        ...own_words.map(({ text }) => quotation(text.replaceAll(NOT_IN_ONE_PIECE, ' […] '))),
-      ],
-      [],
-    );
-    return { own_words, page };
-  }
   const said = work.said.flatMap((one: Said, index) => {
     const where = [
       one.about,
@@ -155,7 +137,7 @@ export function note_page(
   const page = render_page(
     {
       ...NOTE_FIELDS,
-      title: `What the User said: ${work.title}`,
+      title: work.said.length ? `What the User said: ${work.title}` : work.title,
       date: work.date,
       [work.subject === 'ticket' ? 'ticket' : 'supervisor']: work.id,
       worker_type: work.worker_type,
@@ -206,6 +188,8 @@ export function note_page(
   };
 }
 
+/** Marks the saved words that the User removed. */
+export const TAKEN_OUT = 'The User took this text out of the guidance by hand.';
 /** What the person changed by hand counts as their words. It needs no model. */
 export function edit_page(edit: {
   readonly date: string;
@@ -246,7 +230,7 @@ export function edit_page(edit: {
   );
   const own_words = [
     { text: added, answers: 'The User wrote this text by hand into the guidance.' },
-    { text: removed, answers: 'The User took this text out of the guidance by hand.' },
+    { text: removed, answers: TAKEN_OUT },
   ];
   return {
     page,

@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import type { BackendHttpRuntime, BackendSnapshot } from '../../conversation/snapshot/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -19,7 +21,7 @@ import type {
 import { MemoryAnswers } from './answers.ts';
 import { ask_agent } from './ask.ts';
 import { newest_of_family } from './models.ts';
-import type { MemoryTools } from './tools.ts';
+import type { MemoryTools, Picture } from './tools.ts';
 
 /** An agent can need some time to start. */
 const CHECK_LIMIT_SECONDS = 120;
@@ -36,14 +38,17 @@ export interface MemoryAgentsOptions {
   readonly question_folder: string;
   readonly tools: MemoryTools;
 }
-/** One piece of work for the small or the middle model. */
+/** One piece of work for a memory model. */
 export interface AgentWork {
-  readonly size: 'small' | 'middle';
+  readonly size: 'small' | 'middle' | 'large';
   readonly text: string;
   /** The agent then has the tools in `tools.ts`: the commands of GBrain and its skills. */
   readonly uses_memory: boolean;
   readonly use?: MemoryTools['use'];
   readonly commands?: readonly string[];
+  readonly pictures?: readonly Picture[];
+  readonly on_viewed?: (numbers: ReadonlySet<number>) => void;
+  readonly media?: true;
   readonly signal: AbortSignal;
 }
 interface FoundModel {
@@ -163,20 +168,37 @@ export class MemoryAgents {
   /** Starts one agent, waits for its last words and ends it. */
   async #run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
     const newest = work.size === 'small' ? 'newest_small_model' : 'newest_middle_model';
-    const found = await this.#find(choices[work.size], newest);
+    const found = await this.#find(
+      choices[work.size === 'large' ? 'middle' : work.size],
+      newest,
+      work.size === 'large',
+    );
     if (!found?.model_id) throw new AgentAnswerRefused('failed', 'The model is not there');
     const { question_folder: folder } = this.#options;
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const host = await this.#options.machine();
-    const question = { model: found.model_id, text: work.text, folder, signal: work.signal };
+    const skills = this.#options.tools.skills_folder;
+    const text =
+      work.media && skills
+        ? (await readFile(join(skills, 'media-ingest/SKILL.md'), 'utf8')) + '\n\n' + work.text
+        : work.text;
+    const question = { model: found.model_id, text, folder, signal: work.signal };
     if (!work.uses_memory) return ask_agent(host, found.option.backend_key, question);
     const answers = await this.#open();
-    const session = answers.session(work.use ?? this.#options.tools.use, work.commands);
+    const session = answers.session(
+      work.use ?? this.#options.tools.use,
+      work.commands,
+      work.pictures,
+    );
     try {
-      return await ask_agent(host, found.option.backend_key, {
+      const answer = await ask_agent(host, found.option.backend_key, {
         ...question,
         tools: { address: answers.tools_address, pass: session.pass },
       });
+      if (work.on_viewed) work.on_viewed(session.viewed);
+      else if (work.pictures && session.viewed.size !== work.pictures.length)
+        throw new Error('The model did not open the picture.');
+      return answer;
     } finally {
       session.close();
     }
@@ -225,11 +247,14 @@ export class MemoryAgents {
   async #find(
     choice: ModelChoice | null,
     newest: 'newest_small_model' | 'newest_middle_model',
+    large = false,
   ): Promise<FoundModel | null> {
     const found = choice === null ? null : await this.#option(choice.backend_key);
     if (found === null) return null;
     const { option } = found;
-    const model_id = choice!.model_id ?? option[newest];
+    const family = this.#options.driver_of(option.backend_key)?.manifest.memory?.deep_model_family;
+    const deep = large && family ? newest_of_family(found.snapshot.available_models, family) : null;
+    const model_id = deep ?? choice!.model_id ?? option[newest];
     return { option, model_id };
   }
   #model({ option, model_id }: FoundModel, name: string): AgentModel {

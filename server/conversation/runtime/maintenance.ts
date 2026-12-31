@@ -287,7 +287,7 @@ export function task_completion_notice(
     sender_label: 'Background task completed',
   };
 }
-function server_notice(
+export function server_notice(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   identity: string,

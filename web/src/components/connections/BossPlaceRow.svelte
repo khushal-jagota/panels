@@ -8,8 +8,7 @@
 
 <script lang="ts" generics="State extends PlaceState, Field extends string">
   import { useQueryClient, type CreateQueryResult } from "@tanstack/svelte-query";
-  import { untrack, type Snippet } from "svelte";
-  import { kept } from "../../lib/keptPage.svelte";
+  import type { Snippet } from "svelte";
   import { PlannerFetchError } from "../../lib/api";
   import { messageTimeLabel } from "../../lib/conversation/transcript";
   import { errorMessage } from "../../lib/ui";
@@ -44,7 +43,7 @@
   const client = useQueryClient();
   const place = $derived(query.data);
   const names = $derived(Object.keys(fields) as Field[]);
-  const expansion = kept(`row:boss-in-${untrack(() => service)}`, false);
+  let expanding = $state<ExpandingRow>();
   let keys = $state<Partial<Record<Field, string>>>({});
   let busy = $state<"connect" | "disconnect" | null>(null);
   let error = $state<{ text: string; field: unknown } | null>(null);
@@ -56,7 +55,7 @@
   const time = (seconds: number): string => messageTimeLabel(seconds)?.short ?? "";
 
   // What the User must do or know stands open.
-  $effect(() => { if (place && place.state !== "not_connected" && place.state !== "connected") expansion.value = true; });
+  $effect(() => { if (place && place.state !== "not_connected" && place.state !== "connected") expanding?.expand(); });
 
   async function change(kind: "connect" | "disconnect", request: () => Promise<State>): Promise<void> {
     if (busy) return;
@@ -96,7 +95,7 @@
 {/snippet}
 
 {#if place}
-  <ExpandingRow rowId="boss-in-{service}" name="The Boss in {name}" {expansion} meta={row[place.state]}>
+  <ExpandingRow bind:this={expanding} rowId="boss-in-{service}" name="The Boss in {name}" meta={row[place.state]}>
     {#snippet icon()}<ServiceIcon {service} {name} />{/snippet}
     <div class="place">
       {#if place.state === "not_connected"}

@@ -1,10 +1,13 @@
+import type { ReadPicture } from './media.ts';
+import { read_media, pictures } from './media.ts';
+import { extname } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
+import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { AgentModel, AgentsLogin, SearchAccess, SearchService } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
-import { AGENT_FOLDERS } from './page_types.ts';
 import {
   MemoryCommandFailed,
   run_command,
@@ -47,6 +50,7 @@ export function model_name(model: AgentModel): string {
 }
 type RunOptions = Parameters<typeof run_command>[3] & { readonly extra?: Environment };
 interface GBrainSource {
+  readonly archived: boolean;
   readonly id: string;
   /** The folder of its pages. Null when they are only in the database. */
   readonly local_path: string | null;
@@ -84,12 +88,70 @@ export class GBrain {
     }
     this.#environment = environment;
   }
+  read_media(path: string, read_picture: ReadPicture, from: number) {
+    return read_media(this.#access, path, read_picture, from);
+  }
+  async store_file(path: string, slug: string): Promise<void> {
+    const picture = pictures[extname(path)];
+    await this.must([
+      'files',
+      ...(picture ? ['upload-raw', path, '--no-pointer'] : ['upload', path]),
+      '--page',
+      slug,
+      '--source',
+      'default',
+    ]);
+  }
   run(args: readonly string[], options?: RunOptions): Promise<CommandResult> {
     const { children, program, signal } = this.#access;
     const { extra, ...limits } = options ?? {};
     const environment = { ...this.#environment, ...extra };
     return run_command(children, [program, ...args], environment, { signal, ...limits });
   }
+  /** Shape needs a harness target. Keep its configuration inside this memory, away from real sessions. */
+  async personal_pages(): Promise<void> {
+    const driver = BUILT_IN_MANIFESTS.find(
+      ({ manifest }) => manifest.memory?.personal_setup_target,
+    );
+    const target = driver?.manifest.memory?.personal_setup_target;
+    const folder = driver?.manifest.home;
+    if (!target || !folder) throw new Error('Missing personal setup target');
+    const home = join(this.#access.folder.temporary, 'personal-setup');
+    await mkdir(home, { recursive: true, mode: 0o700 });
+    const result = await this.must(
+      [
+        'setup',
+        target,
+        '--shape',
+        'personal',
+        '--gbrain-bin',
+        this.#access.program,
+        '--no-hooks',
+        '--no-instructions',
+        '--yes',
+        '--json',
+      ],
+      {
+        extra: {
+          HOME: home,
+          [folder.environment_name]: join(home, folder.isolated_directory_name),
+          GBRAIN_SWEEP: '0',
+        },
+      },
+    );
+    const { brain_layout } = JSON.parse(result) as {
+      brain_layout: { pages: { slug: string; action: string }[] };
+    };
+    for (const slug of ['me/facts', 'me/voice', 'me/how-i-decide']) {
+      if (
+        !brain_layout.pages.some(
+          (p) => p.slug === slug && (p.action === 'write' || p.action === 'keep'),
+        )
+      )
+        throw new Error('GBrain could not prepare ' + slug);
+    }
+  }
+  /** Stores a fetched raw source next to its page in GBrain's managed local file store. */
   /** GBrain asks the model one short question, on the same way as in its own work. */
   async gets_answer(model: AgentModel): Promise<boolean> {
     const asked = ['providers', 'test', '--touchpoint', 'chat', '--model', model_name(model)];
@@ -139,12 +201,13 @@ export class GBrain {
     const limit = ['--yes', '--max-cost-usd', (2 * (usd + prior_debited_usd) + 0.01).toFixed(2)];
     await this.must([...command, ...limit, ...(form === 'prepare' ? ['--no-embed'] : [])], options);
   }
-  /** "Register OAuth clients" in docs/mcp/DEPLOY.md: it reads all, and saves only below these folders. */
+  /** "Register OAuth clients" in docs/mcp/DEPLOY.md: one User, shared reads and writes to the default source. */
   async new_agents_login(owner: string): Promise<AgentsLogin> {
     const registered = await this.must([
       ...['auth', 'register-client', 'panels-agents', '--grant-types', 'client_credentials'],
       ...['--scopes', 'read,write', '--source', 'default', '--read-shared', 'on'],
-      ...['--bound-slug-prefixes', AGENT_FOLDERS.join(','), '--member', owner],
+      '--member',
+      owner,
     ]);
     const [client_id, client_secret] = ['Client ID', 'Client Secret'].map(
       (name) => new RegExp(`${name}: *(gbrain_\\S+)`).exec(registered)?.[1],
@@ -152,7 +215,7 @@ export class GBrain {
     if (!client_id || !client_secret) throw new Error('GBrain gave no login for the agents');
     // All agents share the login, and `request_tools` of one of them could take commands from all.
     await this.must(['auth', 'rescope-client', client_id, '--surface', 'full']);
-    return { client_id, client_secret };
+    return { client_id, client_secret, folder_limits_removed: true };
   }
   async sources(): Promise<readonly GBrainSource[]> {
     const { sources } = JSON.parse(await this.must(['sources', 'list', '--json'])) as {

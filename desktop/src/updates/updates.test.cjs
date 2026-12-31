@@ -472,9 +472,33 @@ test('initial checks require success for no update and confirmation for a recove
   await run.loadOffer();
   assert.match(run.view().detail, /reach.*server/i);
 
-  server = null;
-  await run.loadOffer();
-  assert.equal(run.view().phase, 'unavailable');
+  // The signature tests use temporary keys. Check the real shipping file here.
+  const Module = require('node:module');
+  const load = Module._load;
+  const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/linux_package.js');
+  let feedChecks = 0;
+  try {
+    Module._load = function(request, parent, ...args) {
+      if (parent?.filename === path) {
+        if (request === './linux_public_keys.json') return require('./linux_public_keys.json');
+        if (request === './feed') return { updateFeed() { feedChecks++; throw Error('Unexpected feed request'); } };
+        if (request === 'electron') return {};
+      }
+      return load.call(this, request, parent, ...args);
+    };
+    const source = require(path).linuxPackage().source();
+    checkMac = async () => (await source.latest()) !== null;
+    server = null;
+    await run.loadOffer();
+    assert.equal(run.view().phase, 'unavailable');
+    assert.equal(feedChecks, 0);
+    await assert.rejects(source.prepare(), /no verified update/);
+  } finally {
+    Module._load = load;
+    delete require.cache[path];
+    delete require.cache[join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/linux_versions.js')];
+  }
+  checkMac = async () => false;
   server = { status: async () => ({ state: 'up_to_date', available: null }) };
   await run.loadOffer();
   assert.equal(run.view().phase, 'unavailable');
@@ -778,6 +802,110 @@ test('a slow home gets the opening page after one second, and a closed or replac
   });
 });
 
+function checkLinuxRecovery() {
+  const Module = require('node:module');
+  const fs = require('node:fs');
+  const home = fs.mkdtempSync(join(require('node:os').tmpdir(), 'linux-launch-'));
+  const original = Module._load;
+  const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/linux_versions.js');
+  const system = require('node:child_process');
+  try {
+    Module._load = function(request, parent, ...args) {
+      if (parent?.filename === path) {
+        if (request === 'node:os') return { userInfo: () => ({ homedir: home }) };
+        if (request === 'node:path') return { join: (first, ...rest) => join(first === '/opt' ? home : first, ...rest) };
+        if (request === 'node:child_process') return {
+          execFileSync: (program, ...args) => program === '/usr/bin/sync' ? undefined : system.execFileSync(program, ...args),
+        };
+      }
+      return original.call(this, request, parent, ...args);
+    };
+    const { LinuxVersions, packaged, program } = require(path);
+    Module._load = original;
+    const make = (dir, version) => {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(join(dir, 'release.json'), JSON.stringify({ version, bridge: 8 }));
+      fs.writeFileSync(join(dir, program), 'fixture', { mode: 0o700 });
+    };
+    fs.chmodSync(home, 0o770);
+    make(packaged, '1.0.0');
+    const versions = new LinuxVersions();
+    const stage = version => {
+      make(versions.staging, version);
+      fs.mkdirSync(join(versions.staging, 'resources'), { mode: 0o700 });
+      fs.chmodSync(join(versions.staging, 'resources'), 0o2700);
+      new LinuxVersions().checkStaging(version);
+      new LinuxVersions().stage(version);
+      return join(versions.versions, version);
+    };
+    const select = () => LinuxVersions.locked(current => current.select());
+    const shown = version => new LinuxVersions().shown(version);
+    assert.equal(select(), packaged);
+    const good = stage('1.0.2');
+    assert.equal(select(), good);
+    shown('1.0.2');
+    const broken = stage('1.0.4');
+    assert.equal(new LinuxVersions().pendingProgram, null);
+    assert.equal(select(), broken);
+    assert.equal(new LinuxVersions().pendingProgram, join(broken, program));
+    assert.equal(select(), broken);
+    const recovered = select();
+    assert.equal(recovered, good);
+    const { desktopWords } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/words.js'));
+    const run = testRun({
+      ...desktopWords(true), wasRefused: LinuxVersions.wasRefused, changed() {},
+      store: { load: () => ({ ...savedRun(), step: 'mac', server: null, macTarget: '1.0.4' }) },
+    });
+    run.restore(JSON.parse(fs.readFileSync(join(recovered, 'release.json'), 'utf8')).version);
+    assert.equal(run.view().phase, 'failed');
+    assert.equal(run.view().detail, 'Version 1.0.4 did not start. You are back on version 1.0.2, and your work is still here.');
+    assert.equal(run.view().retry, false);
+    assert.equal(run.dismiss(), true);
+    assert.equal(run.current(), false);
+    shown('1.0.2');
+    assert.equal(fs.existsSync(broken), false);
+    for (const old of ['1.0.1', '1.0.2', '1.0.4']) assert.equal(new LinuxVersions().canOffer(old), false);
+    assert.equal(new LinuxVersions().canOffer('1.0.5'), true);
+    new LinuxVersions().trialFailure('1.0.5', { killed: true });
+    assert.equal(new LinuxVersions().canOffer('1.0.5'), true);
+    new LinuxVersions().trialFailure('1.0.5', { killed: true });
+    assert.equal(new LinuxVersions().canOffer('1.0.5'), false);
+    make(versions.staging, '1.0.7');
+    fs.mkdirSync(join(versions.staging, 'public'), { mode: 0o755 });
+    fs.chmodSync(join(versions.staging, 'public'), 0o755);
+    assert.throws(() => versions.checkStaging('1.0.7'), /private/);
+    assert.equal(select(), good);
+    const crash = { killed: false, code: null, signal: 'SIGTRAP' };
+    new LinuxVersions().trialFailure('1.0.6', { code: 'ENOMEM' });
+    new LinuxVersions().trialFailure('1.0.6', crash);
+    assert.equal(new LinuxVersions().canOffer('1.0.6'), true);
+    new LinuxVersions().trialFailure('1.0.6', { ...crash, signal: 'SIGSEGV' });
+    assert.equal(new LinuxVersions().canOffer('1.0.6'), false);
+    fs.chmodSync(good, 0o770);
+    assert.throws(select, /private/);
+    fs.chmodSync(good, 0o700);
+    make(packaged, '1.0.6');
+    assert.equal(select(), packaged);
+    fs.writeFileSync(join(versions.root, 'update.json'), '{}');
+    assert.throws(select, /Unknown update/);
+    const keep = join(versions.root, 'work');
+    fs.writeFileSync(keep, 'draft');
+    fs.renameSync(versions.versions, versions.versions + '-other');
+    fs.symlinkSync(versions.versions + '-other', versions.versions);
+    assert.throws(() => LinuxVersions.reset(), /copies folder/);
+    fs.unlinkSync(versions.versions);
+    fs.renameSync(versions.versions + '-other', versions.versions);
+    LinuxVersions.reset();
+    assert.equal(select(), packaged);
+    assert.equal(fs.existsSync(good), false);
+    assert.equal(fs.readFileSync(keep, 'utf8'), 'draft');
+  } finally {
+    Module._load = original;
+    delete require.cache[path];
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
 // On Wayland `ready-to-show` often never comes, and a home can take long to answer.
 function linuxLaunch() {
   const { openFirstWindow, showWhenReady } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'window_activation.js'));
@@ -792,6 +920,7 @@ function linuxLaunch() {
 }
 
 test('the Linux window shows with no signal and before the workspace answers', async () => {
+  if (process.platform === 'linux') checkLinuxRecovery();
   const page = linuxLaunch();
   assert.deepEqual(page.events, ['show']);
   page.workspace.resolve('panels://app/');
@@ -1172,14 +1301,16 @@ test('a saved server retry survives quit before dispatch and never repeats after
   store.save(savedRun());
   const failed = { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
   const replacement = { ...failed, attempt_id: 'replacement', state: 'done' };
-  let current = { app_sha: 'old', writes_admitted: true, allowed_actions: [], attempt: failed };
+  let current = { app_sha: 'old', state: 'failed', writes_admitted: false, allowed_actions: [], attempt: failed,
+    card: { experience: { failure: { previous_version_available: false } } } };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   let retries = 0, installs = 0, paused = false;
-  let nextPoll;
+  let nextPoll, interval;
   async function poll() { nextPoll(); await settle(); }
   const launch = () => {
     const run = testRun({
       address: () => home, store, changed: () => {},
-      delay: () => new Promise(resolve => { nextPoll = resolve; }),
+      delay: (_, ms) => new Promise(resolve => { nextPoll = resolve; interval = ms; }),
       server: () => ({
         status: async () => paused ? new Promise(() => {}) : current,
         install: async () => { installs++; },
@@ -1201,6 +1332,24 @@ test('a saved server retry survives quit before dispatch and never repeats after
   await settle();
   assert.equal(run.view().phase, 'failed');
   assert.equal(run.view().retry, false);
+  assert.equal(interval, 500);
+  await run.retry();
+  assert.equal(retries, 0);
+  const until = run.view().retryUntil;
+  assert.equal(until, Date.now() + 60_000);
+  t.mock.timers.tick(500);
+  current = { ...current, writes_admitted: true, card: { experience: { failure: { previous_version_available: true } } } };
+  await poll();
+  assert.equal(run.view().retryUntil, until);
+  assert.equal(run.view().restored, true);
+  t.mock.timers.tick(59_499);
+  run.stop();
+  run = launch();
+  await settle();
+  assert.equal(interval, 500);
+  t.mock.timers.tick(1);
+  await poll();
+  assert.equal(interval, 2_000);
   current = { ...current, allowed_actions: ['retry'] };
   await poll();
   assert.equal(run.view().retry, true);

@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { createContext } from "svelte";
   // A list refresh can unmount either menu before the delete response arrives.
   export const [ticketDeletion, provideTicketDeletion] =
@@ -9,7 +10,7 @@
   import { linkLabels } from "../lib/markdownLinks";
   import { askToPush } from "../lib/cloud/requests";
   import { workspaceAddress } from "../lib/workspaceAddress";
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { TicketDeletion, TicketDeletionPreview } from "../../../server/tickets/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
@@ -17,9 +18,9 @@
   import { queryClient } from "../lib/queryClient";
   import { TICKET_DELETION_READ_LIMIT_MS, WORKER_CLEANUP_RECHECK_LIMIT_MS } from "../lib/requestLimit/config";
   import { takeFromReview } from "../lib/review/ownActs";
-  import { leaveDeletedTicket } from "../lib/settings/returnPlace";
+  import { leaveDeletedTicket } from "../lib/pageMove/returnPlace";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
-  import { closesWithBack } from "../lib/phone/travel.svelte";
+  import { closesWithBack } from "../lib/pageMove/travel.svelte";
   import Button from "./Button.svelte";
   import KeptWorkList from "./settings/KeptWorkList.svelte";
 
@@ -34,7 +35,8 @@
   let view = $state.raw<State>({ kind: "pending", label: "" });
   // What a screen reader hears while the confirmation stays up and its button spins.
   let deleting = $state("");
-  let pushing = $state(false);
+  let pushing = $state.raw<{ id: string; manager: string | null } | null>(null);
+  onDestroy(() => { pushing = null; });
   let ticketId: string;
   let managerId: string | null;
 
@@ -45,6 +47,7 @@
   export function open(id: string, manager: string | null): void {
     if (dialog.open) return;
     ticketId = id;
+    pushing = null;
     managerId = manager;
     deleting = "";
     openDialog(dialog, { away: POP_AWAY });
@@ -52,7 +55,9 @@
   }
 
   function cancel(): void {
-    if (view.kind !== "pending" && !deleting) void closeDialog(dialog, { away: POP_AWAY });
+    if (view.kind === "pending" || deleting) return;
+    pushing = null;
+    void closeDialog(dialog, { away: POP_AWAY });
   }
 
   function finish(): void {
@@ -96,19 +101,25 @@
   /** The person deletes the task again after the push. The chat of the task opens and shows the message. */
   async function push(): Promise<void> {
     if (pushing || deleting) return;
-    pushing = true;
+    // A canceled push can finish after this same task opens again.
+    const request = { id: ticketId, manager: managerId };
+    pushing = request;
     try {
-      const { body } = await queryClient.fetchQuery(queries.workspaceTicket(ticketId));
-      const sent = await askToPush({ kind: "ticket", id: ticketId }, "conversation_id" in body ? body.conversation_id : null);
+      const { body } = await queryClient.fetchQuery(queries.workspaceTicket(request.id));
+      if (pushing !== request) return;
+      const sent = await askToPush({ kind: "ticket", id: request.id }, "conversation_id" in body ? body.conversation_id : null);
+      if (pushing !== request) return;
       void closeDialog(dialog, { away: POP_AWAY });
-      location.hash = workspaceAddress({ kind: "ticket", id: ticketId, ...(managerId ? { openedFromManagerId: managerId } : {}) }, null, sent.conversation_id);
+      visit(workspaceAddress({ kind: "ticket", id: request.id, ...(request.manager ? { openedFromManagerId: request.manager } : {}) }, null, sent.conversation_id));
     } catch (error) {
-      await present({ kind: "error", message: refusal(error) });
-    } finally { pushing = false; }
+      if (pushing === request) await present({ kind: "error", message: refusal(error) });
+    } finally {
+      if (pushing === request) pushing = null;
+    }
   }
 
   async function remove(): Promise<void> {
-    if (view.kind !== "confirm" || deleting) return;
+    if (view.kind !== "confirm" || pushing || deleting) return;
     if (!navigator.onLine) return present({ kind: "error", message: offline });
     const { stop_required, confirmation } = view.preview;
     deleting = stop_required ? "Stopping and deleting task…" : "Deleting task…";
@@ -155,12 +166,12 @@
         <p>{view.message}</p>
       {/if}
     </div>
-    <footer>
+    <footer class:pushing={!!pushing}>
       <Button variant="ghost" disabled={!!deleting} onclick={cancel}>{view.kind === "error" ? "Close" : "Cancel"}</Button>
       {#if view.kind === "confirm"}
-        {#if view.preview.cloud?.count}<Button disabled={pushing || !!deleting} onclick={() => void push()}>Push it first</Button>{/if}
+        {#if view.preview.cloud?.count}<Button disabled={!!pushing || !!deleting} onclick={() => void push()}>Push it first</Button>{/if}
         <!-- Not `disabled`: the button keeps the focus while it spins. -->
-        <Button class="delete-ticket" aria-disabled={!!deleting} onclick={remove}>
+        <Button class="delete-ticket" aria-disabled={!!pushing || !!deleting} onclick={remove}>
           <span class:hidden={deleting}>{view.preview.cloud ? (view.preview.cloud.count ? "Delete with the work" : "Delete") : view.preview.stop_required ? "Stop and delete" : "Delete"}</span>
           {#if deleting}<span class="spinner" aria-hidden="true"></span>{/if}
         </Button>
@@ -183,6 +194,7 @@
   footer :global(.button.delete-ticket) { color:var(--accent-error); background-color:var(--error-surface); }
   footer :global(.button.delete-ticket) { position:relative; }
   footer :global(.button.delete-ticket[aria-disabled="true"]) { cursor:default; }
+  footer.pushing :global(.button.delete-ticket) { color:var(--tone-faint); background-color:var(--button-secondary-fill); }
   .hidden { visibility:hidden; }
   .sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
   .spinner { position:absolute; inset:0; margin:auto; width:12px; height:12px; box-sizing:border-box; border:1.5px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }

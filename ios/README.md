@@ -24,8 +24,8 @@ If your earlier app used a built-in address, enter that same address to reconnec
 `scripts/app-icons/make_app_icons.py` makes the app icon, with dark and tinted
 versions when the art allows, from a master picture in that folder,
 together with the Mac and web icons and the update-flow picture. The 1024×1024
-PNGs live in `Panels/Assets.xcassets/AppIcon.appiconset`; `project.yml` selects
-`AppIcon` for the Panels target.
+PNGs live in `RegularStaff/Assets.xcassets/AppIcon.appiconset`; `project.yml` selects
+`AppIcon` for the RegularStaff target.
 
 Review opens on its summary once the app has a home address. There is no tab bar. The destinations are Review,
 Chief, each Manager and Settings. Only the current destination is on screen, in its own
@@ -231,7 +231,7 @@ a message is 15 points, headings 16 points with bold h1/h4–h6 and semibold h2/
 
 ## Proposal decisions
 
-The [Ticket page](Panels/Features/Ticket/README.md) and [Review](Review.md) share the proposal text, reviewer, note and decisions.
+The [Ticket page](RegularStaff/Features/Ticket/README.md) and [Review](Review.md) share the proposal text, reviewer, note and decisions.
 A proposal stays read-only. Only a completed stage offers Edit.
 Both screens accept a file alone for Send back. They use the same draft and protected Outbox operations.
 Files from a proposal keep its decision controls.
@@ -257,13 +257,13 @@ Run these commands from the repository root:
 ```sh
 REGULAR_STAFF_DEVICE=YOUR_SIMULATOR_UDID
 REGULAR_STAFF_PROOF=/path/to/proof-directory
-REGULAR_STAFF_DERIVED_DATA=$(mktemp -d "${TMPDIR%/}/PanelsDerivedData.XXXXXX")
+REGULAR_STAFF_DERIVED_DATA=$(mktemp -d "${TMPDIR%/}/RegularStaffDerivedData.XXXXXX")
 xcrun simctl bootstatus "$REGULAR_STAFF_DEVICE" -b
-xcodebuild -project ios/Panels.xcodeproj -scheme Panels \
+xcodebuild -project ios/RegularStaff.xcodeproj -scheme RegularStaff \
   -configuration Debug -sdk iphonesimulator \
   -destination "platform=iOS Simulator,id=$REGULAR_STAFF_DEVICE" \
   -derivedDataPath "$REGULAR_STAFF_DERIVED_DATA" clean build
-xcrun simctl install "$REGULAR_STAFF_DEVICE" "$REGULAR_STAFF_DERIVED_DATA/Build/Products/Debug-iphonesimulator/Panels.app"
+xcrun simctl install "$REGULAR_STAFF_DEVICE" "$REGULAR_STAFF_DERIVED_DATA/Build/Products/Debug-iphonesimulator/RegularStaff.app"
 xcrun simctl launch "$REGULAR_STAFF_DEVICE" com.khushaljagota.panels
 xcrun simctl io "$REGULAR_STAFF_DEVICE" screenshot "$REGULAR_STAFF_PROOF/review.png"
 xcrun simctl io "$REGULAR_STAFF_DEVICE" recordVideo "$REGULAR_STAFF_PROOF/walkthrough.mp4"
@@ -362,7 +362,7 @@ the app and its extensions have their symbols, and keeps them for 90 days in
 `~/Library/Developer/RegularStaff/iphone-symbols/<version>-<build>` on that Mac. A crash report
 that comes from an iPhone names the app's own code only with these symbols, and App Store
 Connect does not give them back. To read an address, run
-`xcrun atos -arch arm64 -o <app dSYM>/Contents/Resources/DWARF/Panels -l <load address> <address>`.
+`xcrun atos -arch arm64 -o <app dSYM>/Contents/Resources/DWARF/RegularStaff -l <load address> <address>`.
 
 Once external TestFlight is open, add every uploaded build to the external
 group after Apple processes it. Enter the build's **What to Test** notes.
@@ -375,7 +375,7 @@ server's iPhone version floor and the required TestFlight evidence. See
 ## Small verification target
 
 ```sh
-xcodebuild -project ios/Panels.xcodeproj -scheme Panels \
+xcodebuild -project ios/RegularStaff.xcodeproj -scheme RegularStaff \
   -destination "platform=iOS Simulator,id=$REGULAR_STAFF_DEVICE" \
   -derivedDataPath "$REGULAR_STAFF_PROOF/DerivedData" \
   -parallel-testing-enabled NO test
@@ -388,8 +388,8 @@ that a real screen must prove. Keep one or two tests per journey. Merge overlapp
 walks into one walk. Use host or model tests for logic, state, wording, and layout.
 Use one-off Simulator reviews for appearance and visual polish.
 
-`PanelsNotifications` runs `PanelsTests` and the five permanent methods in
-`PanelsNotificationUITests`. `Panels` runs the unit target.
+`RegularStaffNotifications` runs `RegularStaffTests` and the five permanent methods in
+`RegularStaffNotificationUITests`. `RegularStaff` runs the unit target.
 
 Put each new unit test file in `ios/scripts/test-offline.sh`. If it needs an iPhone
 screen, put it in the simulator list in `ios/scripts/check-test-files.sh` instead. Both
@@ -407,7 +407,7 @@ file and test that only a simulator runs. The permanent list is:
 Discover the native tests before a release run. Discovery must find all five
 methods. A selection that executes zero tests fails, even if Xcode returns success.
 
-`PanelsReviewUITests` and the separate `PanelsReview` scheme contain opt-in native
+`RegularStaffReviewUITests` and the separate `RegularStaffReview` scheme contain opt-in native
 regression checks. Use the existing fixture harnesses with `--review` and an
 explicit method. Each method names its fixture boundary. The release scheme
 keeps the five permanent methods above.
@@ -449,7 +449,7 @@ After a tap, wait for its result with `waitForExistence` or
 Bind each row by its own stable identifier. Do not bind a changing list through
 `firstMatch` or a row position.
 
-`PanelsTests/Fixtures` contains response samples from read-only GETs. The samples have
+`RegularStaffTests/Fixtures` contains response samples from read-only GETs. The samples have
 different dates, and Git shows the date of each. Host tests cover wire contracts and model behavior without a browser
 or backend host. Simulator results do not prove physical-device haptics, frame
 rate, delivery through APNs, or every navigation route.
@@ -458,22 +458,22 @@ rate, delivery through APNs, or every navigation route.
 
 | Folder | Owner / integration surface |
 | --- | --- |
-| `Panels/App` | Shared shell and `AppRoute`; coordinate additions with integration owner |
-| `Panels/Core/Networking` | Shared `APIClient`, GET endpoints, `LiveSocket` (the one live WebSocket) |
-| `Panels/Core/State` | Shared observable `AppStore` and foreground refresh lifecycle |
-| `Panels/Core/Theme` | Shared web-derived tokens, Dynamic Type, `Haptics` |
-| `Panels/Core/Components` | Shared deployment strip, retry state, `ConversationPlaceholder` slot |
-| `Panels/Core/FormattedText` | The one editor for formatted text; see [Formatted text](#formatted-text) |
-| `Panels/Models` | Server DTOs split by domain; extend the relevant domain file |
-| `Panels/Features/Review` | Review worker |
-| `Panels/Features/Sidebar` | Sidebar |
-| `Panels/Features/Ticket` | Ticket worker |
-| `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
-| `Panels/Features/Chief` | Chief of Staff worker |
-| `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Managers and staff, Task types, Archived, Schedules, Connections, Usage, Devices, Machines, Backends, Diagnostics and Updates |
-| `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
-| `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
+| `RegularStaff/App` | Shared shell and `AppRoute`; coordinate additions with integration owner |
+| `RegularStaff/Core/Networking` | Shared `APIClient`, GET endpoints, `LiveSocket` (the one live WebSocket) |
+| `RegularStaff/Core/State` | Shared observable `AppStore` and foreground refresh lifecycle |
+| `RegularStaff/Core/Theme` | Shared web-derived tokens, Dynamic Type, `Haptics` |
+| `RegularStaff/Core/Components` | Shared deployment strip, retry state, `ConversationPlaceholder` slot |
+| `RegularStaff/Core/FormattedText` | The one editor for formatted text; see [Formatted text](#formatted-text) |
+| `RegularStaff/Models` | Server DTOs split by domain; extend the relevant domain file |
+| `RegularStaff/Features/Review` | Review worker |
+| `RegularStaff/Features/Sidebar` | Sidebar |
+| `RegularStaff/Features/Ticket` | Ticket worker |
+| `RegularStaff/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
+| `RegularStaff/Features/Chief` | Chief of Staff worker |
+| `RegularStaff/Features/Artifacts` | Artifact list and viewer worker |
+| `RegularStaff/Features/More` | Settings and its pages: Appearance, Notifications, Managers and staff, Task types, Archived, Schedules, Connections, Usage, Devices, Machines, Backends, Diagnostics and Updates |
+| `RegularStaffTests` | Focused contract verification; coordinate shared fixture changes |
+| `project.yml`, `RegularStaff.xcodeproj` | Integration owner; regenerate once after combining added files |
 
 Inject `AppStore` through SwiftUI's environment. Use `store.client` for detail
 reads. The shell owns `store.run()`, keyed on `AppStore.follows(scenePhase)`. It follows the view subscription and the change
@@ -608,6 +608,13 @@ version and the update. A model picker then lists the accounts in place of the p
 in `/api/drivers`. The launch argument `--show-add-account` shows it for each other program that can
 keep several logins apart.
 
+In an open chat with Claude or Codex, the model picker can select another signed-in account on
+that machine. The next message carries the choice in the same conversation. If a turn is running,
+the message waits in the queue. The choice leaves the defaults for new conversations alone.
+
+The model picker also lets the User choose a model of another program in the same chat.
+The next message opens a fresh session with a written handover. A folded line marks the change.
+
 Connections shows the accounts, the keys and the list of services of the home. [Connections](../docs/connections.md)
 has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon
 out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an
@@ -648,7 +655,7 @@ inside, `ModelChoiceSections`, with the model sheet of a conversation. Only its 
 `LaunchModelSave` sends the setup from when the sheet opened. If the home refuses, the record
 of the home decides: the same choice counts as saved, and another choice shows in the sheet.
 
-`Panels/Features/More/WorkerTypes` holds the page of a Worker type and the page of one stage.
+`RegularStaff/Features/More/WorkerTypes` holds the page of a Worker type and the page of one stage.
 There is no Save button. A text saves when the person leaves it, and a choice saves at once.
 `WorkerTypeRecord` keeps the raw record, because the home wants every part back, also the ones
 that the app does not know. `WorkerTypeEditor` holds the edits that the home does not have yet
@@ -682,7 +689,7 @@ motion, or physical haptic behavior is claimed as verified.
 ## Motion
 
 The iPhone app and Live Activity use the same three ease-out timings as web and desktop.
-The web test compares [PanelsTiming.swift](Panels/Core/Theme/PanelsTiming.swift) with
+The web test compares [RegularStaffTiming.swift](RegularStaff/Core/Theme/RegularStaffTiming.swift) with
 [timings.ts](../web/src/lib/motion/timings.ts). SwiftUI, UIKit and custom frames use the same curve.
 
 Small changes use state. The sidebar, cards, charts and composer use move.
@@ -821,8 +828,8 @@ in Review and on the page of its Ticket.
 
 The page of an agent that asks first is [closed](../docs/conversations.md#the-modes-of-an-agent-program). The home says so with
 the HTML, and `SealedPage` builds the page with the scripts of the home in `server/files/closed_page/`. No script of its writer
-runs, nothing loads, and one line says that some parts are left out. Its answers go only with a reply or a decision, and
-a link to another site shows its whole address first. A design with HTML parts gets the standard look. `PageAccess` holds what the
+runs. Only the exact picture and film addresses that the home gave this page can load. A line says when the app left something out. Its answers go only with a reply or a decision, and
+each link shows its address first. Other cards open links as in chat. A design with HTML parts gets the standard look. `PageAccess` holds what the
 home last said about the modes. The phone uses kept HTML only for the same modes, and reads it again after a change. Without a
 connection, kept HTML from before other modes is closed. A kept copy of a file is closed while a program asks first.
 
@@ -1367,7 +1374,7 @@ including their section spacing. Tickets stay in one fixed place and old authore
 Tickets blocks do not render.
 
 Chat, page cards, recaps, Ticket fields, Review and Settings use the same Markdown link rules.
-In chat, a tap and Open Link use the same rules. Ticket links open in Panels.
+In chat, a tap and Open Link use the same rules. Ticket links open in Regular Staff.
 Outside web links open in the browser. A file link opens the in-app viewer.
 Back returns to the source, and the viewer retains
 the source conversation or Review controls. Global Settings uses the Chief conversation.
@@ -1419,7 +1426,7 @@ Run `ios/scripts/test-offline.sh` for the Foundation checks. That host evaluates
 the current web chart catalogue and curve functions as an independent comparison
 for the native presentation code; it requires this worktree's web dependencies.
 
-The one-off update review uses the offline loopback fixture and the `PanelsReview` scheme.
+The one-off update review uses the offline loopback fixture and the `RegularStaffReview` scheme.
 Run it with the assigned device, separate bundle, lane lock, and worktree output directory:
 
 ```sh
@@ -1490,7 +1497,7 @@ phone has less than 1 GiB free, a sent file that no page shows leaves at the nex
 Host coverage reuses the offline transport fixture for interrupted transfer, lost
 reply recovery and the saves of older builds. `VideoPreparationTests` covers the size limit, file
 names, original preservation, compression, and an output that still exceeds the limit. The one-off `VideoAttachmentTests` walk
-uses the existing conversation fixture and `PanelsReview` scheme. It picks a photo
+uses the existing conversation fixture and `RegularStaffReview` scheme. It picks a photo
 and a short video from the owned Simulator library and verifies offline Send, relaunch,
 and one delivery with both attachments after reconnect. Physical camera capture
 belongs on the device checklist.
@@ -1498,7 +1505,7 @@ belongs on the device checklist.
 ## Share into Regular Staff
 
 Regular Staff is in the iPhone share sheet. From another app, share a link, up to ten
-photos, up to four videos or up to ten files. The `PanelsShare` extension opens a
+photos, up to four videos or up to ten files. The `RegularStaffShare` extension opens a
 sheet: a Close button, previews of what was shared (one photo or video large, several as a
 four-across grid, a card for a link, text or file), a "Send to" list with the Chief selected
 and the active (not settled) Managers below it, and a dock with a note and one
@@ -1565,10 +1572,10 @@ build, the sheet keeps nothing and does not speak of the chat. Remove erases the
 The extension keeps its own client identity and update latch, so the server lists it as a
 second iPhone client.
 
-`PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
+`RegularStaffShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
 and covers the Try again rule, the updates of a letter and the single read of each photo.
 `ShareNoteTests` runs in the Simulator and covers the height of the note box. `ShareMemoryTests` in `ShareRetryTests.swift` proves that memory does not
-grow with the size of a file. The one-off `ShareTargetTests` walk in `PanelsReview`
+grow with the size of a file. The one-off `ShareTargetTests` walk in `RegularStaffReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
 the Chief against a test server. It needs `REGULAR_STAFF_SHARE_SERVER_URL`, a photo and a
 video in the Simulator library, and an ad hoc signed build (`CODE_SIGNING_ALLOWED=YES
@@ -1588,7 +1595,7 @@ edit or decision. Review pauses its card swipe while native text is selected, so
 selection handles cannot skip a card. Text sizes remain unchanged.
 
 The one-off `TextSelectionTests/testCopyTextWithoutLosingNavigation` walk reuses the
-`PanelsReview` scheme and `REGULAR_STAFF_ARTIFACT_DOCK_SMOKE=1` fixture. It copies and pastes
+`RegularStaffReview` scheme and `REGULAR_STAFF_ARTIFACT_DOCK_SMOKE=1` fixture. It copies and pastes
 real titles, recaps and a Review message through system menus, copies a chat message with a
 long press, then verifies row taps, Review swipes and list text.
 A stationary long press on a line chart offers native Copy
@@ -1635,5 +1642,5 @@ Return in a row and leaves that space after a delete. The view draws its own mar
 Undo has its own steps in `FormattedTextSteps`, and each step holds the whole text with its
 forms. The system's steps hold places in the text, and a wrong place stops the app.
 
-`PanelsTests/FormattedTextTests` checks the bytes, the typing rules and the hidden header.
+`RegularStaffTests/FormattedTextTests` checks the bytes, the typing rules and the hidden header.
 It also runs on macOS in `ios/scripts/test-system-models.sh`.

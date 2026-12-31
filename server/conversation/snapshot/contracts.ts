@@ -114,6 +114,8 @@ export interface BackendUpdateResult {
   /** Absent: this install, or an older machine, cannot tell. */
   readonly progress?: InstallProgress;
   readonly detail: string;
+  /** Says that the copy a person starts in a terminal is older. An older machine omits it. */
+  readonly person_copy?: string;
   readonly output_tail: string;
 }
 export interface CommandOutcome {
@@ -245,10 +247,11 @@ export interface BackendSnapshotServiceOptions {
   readonly environment: BackendProbeEnvironment;
   readonly now?: () => Date;
   readonly machine_catalog?: boolean;
-  readonly write_when_idle?: <T>(
+  readonly write_program?: <T>(
     backend: string,
     signal: AbortSignal,
     write: () => Promise<T>,
+    beside: boolean,
   ) => Promise<T>;
   readonly observed?: (source: BackendCardSource, snapshot: BackendSnapshot) => void;
 }

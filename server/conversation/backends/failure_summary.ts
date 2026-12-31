@@ -54,3 +54,8 @@ export function log_backend_failure(
       `error_class=${class_name(error)}${cause} error=${JSON.stringify(logged)}`,
   );
 }
+
+/** A portable chat was refused. The prompt already has a row, so never enqueue it twice. */
+export function account_history_refusal(): string {
+  return 'The chosen account refused the saved chat. The message is still here.';
+}

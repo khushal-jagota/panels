@@ -24,6 +24,10 @@ async function execute(
   message: Exclude<FileWorkerRequest, { operation: 'stop' }>,
 ): Promise<FileOperationResults[keyof FileOperationResults]> {
   switch (message.operation) {
+    case 'discover_skills': {
+      const { discover_skills } = await import('./skills/discovery.ts');
+      return discover_skills(...message.arguments);
+    }
     case 'read_runtime_revision':
       return archives.read_runtime_revision(...message.arguments);
     case 'unlink_at':

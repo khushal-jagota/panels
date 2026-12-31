@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   import { computer } from "../../desktop/computer";
   import { kept } from "../../lib/keptPage.svelte";
   import { onMount, tick } from "svelte";
@@ -124,7 +125,7 @@
     if (moveMachineId === machine.machine_id) entries.push(
       { id: "move-everything", label: "Move everything", run: () => everythingDialog?.openDialog() },
       { id: "move-boss", label: "Move the Boss here", run: () => bossDialog?.openDialog() });
-    if (!machine.is_home) entries.push({ id: "remove", label: "Remove…", run: () => { location.hash = settingsHref("machines", machine.machine_id); } });
+    if (!machine.is_home) entries.push({ id: "remove", label: "Remove…", run: () => { visit(settingsHref("machines", machine.machine_id)); } });
     return entries;
   }
 

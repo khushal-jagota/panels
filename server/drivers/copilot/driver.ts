@@ -20,6 +20,14 @@ export const copilot_driver: AgentDriver<null> = {
       skills: { directory: 'skills', form: 'links' },
       driver_folders: ['panels-home'],
     },
+    mcp_config: {
+      program_name: 'GitHub Copilot',
+      old_copy: 'off',
+      files: ['mcp-config.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      env_syntax: 'dollar_var',
+    },
     // Copilot can keep its login in the keychain of the computer, outside this home.
     accounts: 'one',
     launcher_environment_names: [

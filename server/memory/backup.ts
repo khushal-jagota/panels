@@ -7,7 +7,6 @@ import {
   missing_programs_of_update,
 } from './brain/programs.ts';
 import { MemoryFolder } from './folder.ts';
-import { self_improving_staff_is_shown } from './shown.ts';
 
 /** The one door for a backup, a restore and a move of the home. They are other processes. */
 export function memory_backup(database_path: string): {
@@ -25,13 +24,16 @@ export function memory_backup(database_path: string): {
   misses_programs_of_update(app: string): boolean;
   /** Throws if they are not here, or if their file differs. */
   check_programs_of_update(app: string): Promise<void>;
+  /** The file that `restored` leaves. */
+  readonly load_copy_mark: string;
   /** After a person restored the folder, so that the next start loads it. */
   restored(): Promise<void>;
 } {
   const folder = new MemoryFolder(database_path);
-  const is_on = () => self_improving_staff_is_shown() && folder.read_choices()?.enabled === true;
+  const is_on = () => folder.read_choices()?.enabled === true;
   return {
     folder: folder.copy,
+    load_copy_mark: folder.load_copy_mark,
     refresh: () => copy_running_brain(folder),
     read: (work) => with_copy_lock(folder, work),
     copied_by_update: (app) => {

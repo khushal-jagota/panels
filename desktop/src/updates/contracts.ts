@@ -24,7 +24,7 @@ export type DesktopUpdateView =
     startedAt: number;
     serverAnswers: boolean;
   }
-  | { phase: 'failed'; status: DesktopServerStatus | null; detail: string; restored: boolean; retry: boolean; mac: boolean }
+  | { phase: 'failed'; status: DesktopServerStatus | null; detail: string; restored: boolean; retry: boolean; retryUntil?: number; mac: boolean }
   | { phase: 'done'; status: DesktopServerStatus | null }
   | { phase: 'unavailable'; status: null };
 

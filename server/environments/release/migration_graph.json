@@ -396,9 +396,6 @@
     "ts_20270216_agent_sign_in_machines": [
       "ts_20270215_private_texts"
     ],
-    "ts_20270216_boss_chat_places": [
-      "ts_20270301_memory_imports"
-    ],
     "ts_20270216_check_waits": [
       "ts_20270214_github_connection"
     ],
@@ -464,6 +461,21 @@
     ],
     "ts_20270301_memory_imports": [
       "ts_20270228_conversation_machine_index"
+    ],
+    "ts_20270302_personal_skills": [
+      "ts_20270301_memory_imports"
+    ],
+    "ts_20270303_tool_results": [
+      "ts_20270302_personal_skills"
+    ],
+    "ts_20270304_skill_index": [
+      "ts_20270303_tool_results"
+    ],
+    "ts_20270305_old_copies": [
+      "ts_20270304_skill_index"
+    ],
+    "ts_20270306_boss_chat_places": [
+      "ts_20270305_old_copies"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

@@ -6,6 +6,7 @@ import { previewHashHref, targetFromHref, isManagedFile, conversationFileTarget,
 
 export type OpenPage = {
   target: ViewerTarget;
+  source?: () => string | undefined;
   enter: (slot: HTMLElement, openInApp: (url: URL) => void) => void;
   leave: (slot: HTMLElement) => void;
   refresh: () => void;

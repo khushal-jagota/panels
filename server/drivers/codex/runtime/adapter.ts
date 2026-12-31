@@ -1,6 +1,7 @@
 import { BackgroundCommands } from '../../core/background_commands.ts';
 import { conversation_settings } from '../../core/environment.ts';
 import { codex_manifest } from '../manifest.ts';
+import { record_observed_runtime_tools } from '../../../executor/machine/connections/observed_tools.ts';
 import { codex_account_limit } from './account_limit.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -12,8 +13,11 @@ import {
 } from '../../../worker_supervision/logic/worker_launch.ts';
 import type { LocalChildIdentity } from '../../../conversation/local_child_contracts.ts';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
+import { account_history_refusal } from '../../../conversation/backends/failure_summary.ts';
+import { portable_history } from './portable_history.ts';
 import * as B from '../../../conversation/backends/contracts.ts';
 import type {
+  OldCopyOff,
   ResolvedConversationStart,
   ComposerCatalogEntry,
   PromptDeliveryMode,
@@ -103,6 +107,16 @@ import {
   user_input_answer,
 } from './asks.ts';
 
+// Codex merges these per-path choices with the person's disabled skills for this process.
+export function shared_skill_arguments(paths: readonly string[] | undefined): string[] {
+  if (!paths?.length) return [];
+  return [
+    '-c',
+    'skills.config=[' +
+      paths.map((path) => '{path=' + JSON.stringify(path) + ', enabled=false}').join(',') +
+      ']',
+  ];
+}
 export interface CodexChildLaunch {
   argv: readonly string[];
   shell_commands?: ShellCommands;
@@ -157,7 +171,21 @@ export type CodexClient = Pick<
 type ClientFactory = (
   options: ConstructorParameters<typeof CodexAppServerClient>[0],
 ) => CodexClient;
+export function session_format(cursor: string): B.SavedSessionFormat {
+  return {
+    folder: 'sessions',
+    directories: [/^\d{4}$/, /^\d{2}$/, /^\d{2}$/],
+    matches: (file) =>
+      /^rollout-\d{4}-\d{2}-\d{2}T[\d-]+-/.test(file) && file.endsWith(`-${cursor}.jsonl`),
+    lookup_directories: (file) =>
+      file.slice('rollout-'.length, 'rollout-YYYY-MM-DD'.length).split('-'),
+    session_id: (entry) =>
+      entry.type === 'session_meta' ? (entry.payload as { id?: string })?.id : undefined,
+    portable_history,
+  };
+}
 interface ChildOptions {
+  prepare_session?: B.PrepareSession;
   child_processes: OwnedChildProcesses;
   launch: CodexChildLaunch;
   resolved_start: ResolvedConversationStart;
@@ -206,6 +234,8 @@ function prompt_write_error(error: CodexAppServerError): B.BackendAdapterError {
     return new B.PromptWriteRefused(text(error), { cause: error });
   return new B.PromptWriteFailed(text(error), { cause: error });
 }
+/** Nothing answers there. An entry that is off needs an address all the same. */
+const OFF_ADDRESS = 'http://127.0.0.1:9/off';
 function wire(value: object): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(value).filter(([, item]) => item !== undefined && item !== null),
@@ -215,6 +245,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private readonly launch: CodexChildLaunch;
   private resolved_start: ResolvedConversationStart;
   private readonly sink: B.BackendEventSink;
+  private readonly prepare_session?: B.PrepareSession;
   private readonly message_files: ConversationMessageFiles;
   private readonly rejection: CodexLoginRejectionMemory;
   private readonly home: string;
@@ -227,6 +258,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private model: string | null;
   private reasoning_effort: string | null;
   private turn: TurnInFlight | null = null;
+  private first_turn = true;
   private stderr_next_turn = 0;
   private readonly agent_turn_cancel = new AbortController();
   private readonly child_threads = new Set<string>();
@@ -246,6 +278,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     this.launch = options.launch;
     this.resolved_start = options.resolved_start;
     this.sink = options.event_sink;
+    this.prepare_session = options.prepare_session;
     this.message_files = options.message_files;
     this.rejection = options.remembered_login_rejection ?? new RememberedCodexLoginRejection();
     this.home = codex_home(Object.fromEntries(options.launch.environment_overrides ?? []));
@@ -339,6 +372,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         argv: [
           ...this.launch.argv,
           ...trusted_folder_arguments(resolved_start.workspace_folder),
+          ...shared_skill_arguments(resolved_start.shared_skill_originals),
           ...(this.asks_first ? profile_arguments() : []),
         ],
         environment,
@@ -354,6 +388,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         throw new B.BackendSpawnFailed(text(error), { cause: error });
       throw error;
     }
+    let session: B.PreparedSession | undefined;
     try {
       try {
         await this.client.request('initialize', {
@@ -398,16 +433,32 @@ export class CodexAppServerBackendChild implements B.BackendChild {
             : { model_reasoning_effort: resolved_start.reasoning_effort }),
         },
       });
+      const old_copies = new Map(
+        resolved_start.old_copies_off?.map(({ name, kind }) => [name, kind]),
+      );
       const cursor = options.vendor_session_cursor;
       if (cursor !== null && !/\S/.test(cursor))
         throw new B.SessionLoadFailed('codex cannot resume a blank thread id');
+      session =
+        cursor === null ? undefined : await this.prepare_session?.(cursor, session_format(cursor));
       const method = cursor === null ? 'thread/start' : 'thread/resume';
       let response: P.ThreadStartResponse;
       try {
-        const result = await this.client.request(
-          method,
-          cursor === null ? parameters : { threadId: cursor, excludeTurns: true, ...parameters },
-        );
+        const request = () =>
+          this.request_without(old_copies, parameters.config as object, (config) =>
+            this.client.request(method, {
+              ...(cursor === null
+                ? {}
+                : {
+                    threadId: cursor,
+                    ...(session ? { path: session.path } : {}),
+                    excludeTurns: true,
+                  }),
+              ...parameters,
+              config,
+            }),
+          );
+        const result = session?.lookup ? await session.lookup(request) : await request();
         try {
           response = P.ThreadResumeResponse.read(result);
         } catch (error) {
@@ -431,6 +482,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         throw new B.SessionLoadFailed(
           `codex was asked to resume thread ${JSON.stringify(cursor)} and answered with thread ${JSON.stringify(response.thread.id)}, so this conversation's memory is not what came back`,
         );
+      if (session && response.thread.path !== session.path)
+        throw new B.SessionContinuityFailed(
+          'Codex did not resume the verified chat. No message was sent.',
+        );
       if (this.asks_first) require_profile(response.active_profile);
       if (!resolved_start.model) {
         this.model = response.model ?? null;
@@ -444,6 +499,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           new B.VendorSessionCursorRebound({ vendor_session_cursor: response.thread.id }),
         );
       await this.publish_catalog();
+      await session?.commit?.();
       this.coordinator.start();
       options.notice?.delivered();
     } catch (error) {
@@ -453,9 +509,44 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       } catch (cleanup) {
         // The caller stops a failed child again, so a fixed cause outranks this cleanup failure.
         if (read_safe_backend_failure(text(error)) === null) throw cleanup;
+      } finally {
+        await session?.discard?.();
       }
       throw error;
     }
+  }
+  /**
+   * Codex refuses an entry of the other kind than the one in the file, and names it. The person can
+   * have changed that server since the last look, and it must not stop the start.
+   */
+  private async request_without<Result>(
+    old_copies: Map<string, OldCopyOff['kind']>,
+    config: object,
+    request: (config: object) => Promise<Result>,
+  ): Promise<Result> {
+    for (let changed = 0; old_copies.size; changed++) {
+      const mcp_servers = Object.fromEntries(
+        [...old_copies].map(([name, kind]) => [
+          name,
+          { ...(kind === 'local' ? { command: 'true' } : { url: OFF_ADDRESS }), enabled: false },
+        ]),
+      );
+      try {
+        return await request({ ...config, mcp_servers });
+      } catch (error) {
+        const why = error instanceof CodexAppServerError ? text(error) : '';
+        const name = [...old_copies.keys()].find(
+          (name) =>
+            why.includes(`\`mcp_servers.${name}\``) ||
+            why.includes(`\`mcp_servers.${JSON.stringify(name)}\``),
+        );
+        if (name === undefined) throw error;
+        if (changed < old_copies.size)
+          old_copies.set(name, old_copies.get(name) === 'local' ? 'remote' : 'local');
+        else old_copies.clear();
+      }
+    }
+    return await request(config);
   }
   private set_turn(turn: TurnInFlight | null): void {
     this.turn = turn;
@@ -773,12 +864,26 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private async publish_catalog(): Promise<void> {
     const task = this.catalog_publish.then(async () => {
       if (this.coordinator.closed) return;
+      const metadata_apps = [...this.coordinator.metadata.values()]
+        .map(([, app]) => app)
+        .filter((app): app is P.ConnectorMetadata => app !== null);
+      const metadata_by_id = new Map(metadata_apps.map((app) => [app.id, app]));
+      const installed_apps = (this.coordinator.installed?.apps ?? []).filter(
+        (app) => app.enabled && app.callable,
+      );
+      record_observed_runtime_tools(
+        'Codex',
+        installed_apps.map((app) => ({
+          program: 'Codex',
+          account: 'ChatGPT',
+          name: metadata_by_id.get(app.id)?.name ?? app.runtimeName ?? app.id,
+          kind: 'account_tool' as const,
+        })),
+      );
       const snapshot = catalog_snapshot(
         this.coordinator.skills,
         this.coordinator.installed,
-        [...this.coordinator.metadata.values()]
-          .map(([, app]) => app)
-          .filter((app): app is P.ConnectorMetadata => app !== null),
+        metadata_apps,
         this.coordinator.plugins,
       );
       if (isDeepStrictEqual(snapshot.entries, this.published_catalog)) {
@@ -1053,7 +1158,16 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     this.stderr_next_turn = this.client.standard_error_bytes_so_far();
     await this.complete_messages(turn);
     await this.settle_asks(turn);
-    if (ending === E.failed) summary = this.read_login_failure(turn, summary);
+    const history_refused =
+      this.first_turn &&
+      ending === E.failed &&
+      !!this.resolved_start.previous_account_id &&
+      /invalid_encrypted_content|encrypted content could not be (?:verified|decrypted)/i.test(
+        error?.message ?? summary ?? '',
+      );
+    this.first_turn = false;
+    if (history_refused) summary = account_history_refusal();
+    else if (ending === E.failed) summary = this.read_login_failure(turn, summary);
     else if (
       ending === E.completed &&
       same_generation(turn.login_generation_at_start, this.login_generation())
@@ -1064,6 +1178,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       new B.TurnEnded({
         ending,
         error_summary: summary,
+        account_history_refused: history_refused,
         standard_error_tail: ending === E.failed ? this.client.standard_error_tail() : null,
         child_disposition: this.client.is_alive ? 'reusable' : 'broken',
         model_not_found: error?.codexErrorInfo === 'modelNotFound',

@@ -124,6 +124,8 @@ export class ExecutorStore {
     principal_kind: ChildOwner['kind'],
     principal_id: string,
     now_ms: number,
+    account_id?: string,
+    program?: string,
   ): void {
     this.database.write((tx) => {
       const current = current_incarnation(tx, this.machine_id);
@@ -155,7 +157,12 @@ export class ExecutorStore {
         'SELECT backend_key AS program,account_id FROM conversations WHERE conversation_id=? AND account_id IS NOT NULL',
         [child.conversation_id],
       );
-      const account = named && account_for_start(tx, named);
+      const account =
+        named &&
+        account_for_start(tx, {
+          program: program ?? named.program,
+          account_id: account_id ?? named.account_id,
+        });
       if (account && 'refusal' in account) throw new BackendSpawnFailed(account.refusal);
       const retained = tx.get<{ stop_state: string }>(
         'SELECT stop_state FROM machine_runs WHERE conversation_id=?',

@@ -3,6 +3,7 @@
   import LinkedText from "./LinkedText.svelte";
   import { linkLabels } from "../lib/markdownLinks";
   import { NOT_DONE_UNREACHABLE, reachRegularStaff } from "../lib/connectionSign";
+  import { repeatOnReturn } from "../lib/repeatedReads";
   /** A question, permission ask or key request that waits on the owner, answered from Review.
    *
    * The ask itself is read from the conversation, as the conversation page reads it, and the
@@ -144,7 +145,9 @@
       error = null;
       loaded = true;
     } catch (problem) {
-      if (!destroyed) error = problem;
+      if (destroyed) return;
+      error = problem;
+      repeatOnReturn(problem, () => { if (!destroyed && !loaded) void load(); });
     }
   }
   onMount(() => {

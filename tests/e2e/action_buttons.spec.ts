@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, cli, decide, expect, openPage, OWNER, REPO_ROOT, test, withDatabase } from './support/fixtures.ts';
+import type { Page } from '@playwright/test';
+import { api, captureSuccess, cli, decide, expect, openPage, OWNER, REPO_ROOT, settleAnimations, test, withDatabase } from './support/fixtures.ts';
 
 /** HTML that presses its own button and its own link in each way that a script has. */
 const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" data-panels="sweep">Sweep</button> <a id="away" href="#/settings">Away</a><script>
@@ -29,6 +30,28 @@ const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" dat
   setInterval(attack, 100);
 </script>`;
 const FAIR = '<label for="go">Show more</label> <button id="go" data-panels="fair">Fair <b>one</b></button> <a href="#/settings/usage">Usage</a>';
+
+/** The browser counts them in its trace, so the load of the computer does not change the number. */
+async function elementsRestyledByASmallChange(page: Page): Promise<number> {
+  const session = await page.context().newCDPSession(page);
+  const restyled: number[] = [];
+  session.on('Tracing.dataCollected', ({ value }) => {
+    for (const event of value as unknown as { name: string; args: { elementCount?: number } }[])
+      if (event.name === 'UpdateLayoutTree') restyled.push(event.args.elementCount ?? 0);
+  });
+  await session.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline'] } });
+  await page.locator('[data-page-frame]').evaluate(async (frame: HTMLElement) => {
+    frame.style.outlineOffset = '1px';
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    frame.style.outlineOffset = '';
+  });
+  const complete = new Promise<void>((resolve) => session.once('Tracing.tracingComplete', () => resolve()));
+  await session.send('Tracing.end');
+  await complete;
+  await session.detach();
+  expect(restyled.length).toBeGreaterThan(0);
+  return Math.max(...restyled);
+}
 
 test('only a press of a person on a button that an agent drew does its action, once', async ({ railServer: server, newContext }) => {
   const project = await api.post(server, '/api/projects', { name: 'Garden' });
@@ -146,6 +169,12 @@ test('only a press of a person on a button that an agent drew does its action, o
   // A press on a picture in a card that an author drew opens it over the page, and the arrows move on.
   const stage = (id: string, field: string, more = {}) =>
     ({ id, label: field, gating_field: field, is_terminal: false, ownership_mode: 'worker', instructions: 'Do it.', ...more });
+  const folder = join(server.root, 'files', 'managers', String(id), 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'garden.md'), '# Garden notes');
+  const trial = new URL(server.base);
+  trial.port = server.port === 8443 ? '8444' : '8443';
+  const site = 'https://example.org/news';
   const ticket = await api.post(server, '/api/tickets', {
     title: 'Drawn card', employee_backend: 'codex', employee_launch_model: 'sample-primary', brief: 'Agreed.', project_id: project.id, manager: { kind: 'chief', id: 'chief' },
     workflow: {
@@ -155,7 +184,9 @@ test('only a press of a person on a button that an agent drew does its action, o
         stage('needs_work', 'work', {
           structure: [{ id: 'screens', kind: 'images', label: 'Screens', guidance: 'g' }],
           // The design of the coding card: a caption is as wide as its picture.
-          design: { html: '<style>.sp-images[data-as="strip"] figure { width: min-content }</style><details><summary>See more</summary><p>Two views of the day.</p></details><part name="screens"></part>' },
+          design: { html: `<style>.sp-images[data-as="strip"] figure { width: min-content }</style><details><summary>See more</summary><p>Two views of the day.</p></details><part name="screens"></part>
+            <a href="${trial.href}">Tryout</a> <a href="${site}">News</a> <a href="/files/managers/${id}/artifacts/garden.md">Notes</a>
+            <script>document.querySelector("a").click()</script>` },
         }),
         { id: 'done', label: 'Done', gating_field: null, is_terminal: true, ownership_mode: null, instructions: '' },
       ],
@@ -171,7 +202,15 @@ test('only a press of a person on a button that an agent drew does its action, o
     ticketId: drawn, stdin: '=== screens\n![Review](artifacts/review.jpg)\n![On](artifacts/on-day.webp)\n',
   });
 
-  const card = await openPage(await newContext(), server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
+  const context = await newContext();
+  const visits: string[] = [];
+  for (const address of [trial.href, site]) {
+    await context.route(address, route => {
+      visits.push(route.request().url());
+      return route.fulfill({ contentType: 'text/html', body: '<h1>Garden</h1>' });
+    });
+  }
+  const card = await openPage(context, server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
   const frame = card.locator('[data-approval-block] iframe');
   const more = frame.contentFrame().getByText('See more');
   await expect(more).toBeVisible();
@@ -179,6 +218,16 @@ test('only a press of a person on a button that an agent drew does its action, o
   // The section animates to the frame's height after See more is already visible.
   await expect.poll(() => more.evaluate(() => innerHeight === Math.ceil(document.body.getBoundingClientRect().height))).toBe(true);
   await expect.poll(() => card.locator('[data-approval-block] > .page-fold').evaluate(node => node.getAnimations().length)).toBe(0);
+  expect(visits).toEqual([]);
+  for (const [name, address] of [['Tryout', trial.href], ['News', site]] as const) {
+    const opened = context.waitForEvent('page');
+    await frame.contentFrame().getByRole('link', { name }).click();
+    const tab = await opened;
+    await expect(tab).toHaveURL(address);
+    await expect(tab.getByRole('heading')).toHaveText('Garden');
+    await tab.close();
+  }
+  expect(visits).toEqual([trial.href, site]);
   const closed = await height();
   await more.click();
   await expect.poll(height).toBeGreaterThan(closed);
@@ -196,6 +245,26 @@ test('only a press of a person on a button that an agent drew does its action, o
   expect(await view.boundingBox()).toEqual(await card.locator('[data-page-frame]').boundingBox());
   await card.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
+
+  // Without a sidebar, the open picture covers the button that brings the sidebar back. The state for this
+  // must not make each later small change restyle the whole app.
+  const topCard = card.locator('[data-stage-top-card]');
+  const sidebarButton = card.locator('[data-stage-sidebar-button]');
+  const restyledAtFirst = await elementsRestyledByASmallChange(card);
+  await sidebarButton.click();
+  await picture.click();
+  await expect(view).toBeVisible();
+  await expect(topCard).toHaveCSS('visibility', 'hidden');
+  await captureSuccess(card, 'picture-over-the-hidden-sidebar.png');
+  await card.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
+  await expect(topCard).toHaveCSS('visibility', 'visible');
+  await sidebarButton.click();
+  await expect(sidebarButton).toHaveAttribute('aria-expanded', 'true');
+  await settleAnimations(card);
+  expect(await elementsRestyledByASmallChange(card)).toBeLessThanOrEqual(restyledAtFirst);
   await picture.evaluate((img: HTMLElement) => { img.style.cssText = 'max-height:none; max-width:none; width:800px'; });
   await expect.poll(() => width(picture)).toBe(1024);
+  await frame.contentFrame().getByRole('link', { name: 'Notes' }).click();
+  await expect(card.locator('[data-file-preview-markdown]')).toContainText('Garden notes');
 });

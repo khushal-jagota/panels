@@ -173,6 +173,8 @@ export interface MachineLeaseOptions {
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
   /** After each accepted lease, so the host can follow a server address that changed. */
+  readonly skill_issues?: () => boolean;
+  readonly skill_transfer?: { installed: string; ensure(version: string): Promise<void> };
   readonly after_lease?: (connections_copy: string | null) => void;
   /** What each accepted lease says: do the agents here use the sign-ins of the home? */
   readonly use_home_sign_ins?: (in_use: boolean) => void;
@@ -180,6 +182,7 @@ export interface MachineLeaseOptions {
   readonly staff_command?: boolean;
   readonly holds_old_server?: boolean;
   readonly mac_sources?: boolean;
+  readonly messages?: boolean;
   /** The server that this machine knew before the request. */
   readonly known_server?: () => string | null;
   /** That same server says that it removed this machine. */
@@ -268,8 +271,15 @@ export class MachineLeaseLoop {
       github_relay: true,
       ticket_previews: true,
       ticket_code: true,
+      personal_skills: true,
+      found_connections: true,
+      ...(this.options.skill_transfer && {
+        ...(this.options.skill_issues?.() && { skill_issues: true }),
+        installed_skills: this.options.skill_transfer.installed,
+      }),
       command_runs: true,
       agent_accounts: true,
+      account_switch: true,
       agent_access: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
@@ -281,6 +291,7 @@ export class MachineLeaseLoop {
       starts_subagents: true,
       removes_itself: true,
       ...(this.options.holds_old_server ? { holds_old_server: true } : {}),
+      ...(this.options.messages ? { messages: true } : {}),
       ...(this.options.mac_sources ? { mac_sources: true } : {}),
       ...(this.options.simulators
         ? { simulator_public_key: this.options.simulators.public_key }
@@ -354,6 +365,10 @@ export class MachineLeaseLoop {
     this.options.use_home_sign_ins?.(reply.home_sign_ins === true);
     presence.accepted(reply.agent_started_turns === true, reply.native_timers === true);
     updates.offer(reply.update);
+    if (reply.skill_version && this.options.skill_transfer)
+      void this.options.skill_transfer
+        .ensure(reply.skill_version)
+        .catch((error) => warn('Skill transfer interrupted: ' + failure_detail(error)));
     this.options.after_lease?.(reply.connections_copy ?? null);
     this.options.server_move?.notice(reply.server_move ?? null);
     this.schedule_workspace_cleanup();

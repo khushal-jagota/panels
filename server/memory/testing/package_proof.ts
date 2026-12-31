@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { createServer as create_http_server } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [app, work, packed_programs, claude] = [
   realpathSync(process.argv[2]!),
@@ -34,7 +34,7 @@ const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
 const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
 const { createDatabase, holdDatabaseSnapshot } = await at('core/database/index.ts');
-const { AGENT_COMMANDS, REFUSED_COMMANDS } = await at('memory/commands.ts');
+const { AGENT_COMMANDS, READING_COMMANDS } = await at('memory/commands.ts');
 const { GBrainClient } = await at('memory/brain/client.ts');
 const { issue_launch_token } = await at('agent_identity/data.ts');
 const t0 = Date.now();
@@ -127,7 +127,6 @@ const environment = ({ root }: Home, port: number) => ({
   DATABASE_URL: 'postgres://false',
   OPENAI_API_KEY: 'false-key',
   PLAN_APP_ROOT: app,
-  PLAN_SHOW_SELF_IMPROVING_STAFF: '1',
   NODE_OPTIONS: `--import=${pathToFileURL(own_answer)}`,
   PLAN_CONFIG_PATH: join(root, 'config.yaml'),
   PLAN_DB_PATH: database_of({ root } as Home),
@@ -323,6 +322,23 @@ const night_with = async (program: string) => {
   note(
     'The learning saves eight notes',
     saved.every((one: any) => !one.is_error),
+  );
+  // Use the shipped slug validator, including a stage itself called evidence.
+  const { stage_address, evidence_address } = await at('memory/learning/instructions.ts');
+  const { LearnedPages } = await at('memory/learning/pages.ts');
+  const stage_pages = new LearnedPages(learned.front);
+  const copy = stage_address('coding', 'needs_evidence');
+  const overall = evidence_address('coding', 'needs_evidence');
+  for (const slug of [copy, overall])
+    await stage_pages.write(slug, `---\ntype: stage\ntitle: ${slug}\n---\n\n${slug}\n`);
+  const folder = await learned.front.use_for_learning('list_pages', { slug_prefix: copy });
+  const addresses = JSON.parse(folder.text).map((page: { slug: string }) => page.slug);
+  note(
+    'The evidence stage and its overall page have distinct, readable addresses',
+    addresses.includes(copy) &&
+      addresses.includes(overall) &&
+      (await stage_pages.current(copy))?.content.trim().endsWith(copy) &&
+      (await stage_pages.current(overall))?.content.trim().endsWith(overall),
   );
   await learned.close({ deadline: performance.now() / 1000 + 40 });
   const memory = create_memory(context);
@@ -599,29 +615,122 @@ const { commands } = await send(m, 'GET', '/memory/commands', undefined, m.worke
 note(
   'The commands and skills of GBrain',
   commands.length === AGENT_COMMANDS.length &&
+    commands.some(({ name }: { name: string }) => name === 'search_by_image') &&
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,
 );
-/** All that the login of the agents can run in GBrain itself, also what our server refuses. */
-const in_gbrain = async (h: Home): Promise<string[]> => {
+// A fresh home publishes only its starter catalog. Open each installed skill and file through a Worker.
+const installed = join(m.memory, 'programs', programs()[0]!, 'gbrain', 'skills');
+const catalog = JSON.parse((await use(m, 'list_skills', {})).text);
+const names = catalog.skills.map((skill: { name: string }) => skill.name);
+const missing_files: string[] = [];
+const references = new Set<string>();
+let opened = 0;
+for (const entry of readdirSync(installed, { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile()) continue;
+  const file = join(entry.parentPath, entry.name);
+  const path = relative(installed, file);
+  const skill = /^([^/]+)\/SKILL\.md$/.exec(path)?.[1];
+  const name = skill ?? 'skills/' + path;
+  const listed = skill ? names.includes(name) : catalog.installed_files.includes(name);
+  const result = await use(m, 'get_skill', { name });
+  if (!listed || result.is_error || result.text !== readFileSync(file, 'utf8'))
+    missing_files.push(path);
+  if (skill) {
+    opened++;
+    for (const [doc] of readFileSync(file, 'utf8').matchAll(/\bdocs\/[\w./-]+\.md\b/g))
+      references.add(doc);
+  }
+}
+note(
+  'Each installed skill and supporting file opens unchanged',
+  opened > 0 && !missing_files.length && names.length === new Set(names).size,
+  { opened, missing_files },
+);
+const { read_skill } = await at('memory/agents/tools.ts');
+const bad_guides: string[] = [];
+for (const name of [...references, 'docs/absent-example.md']) {
+  const result = await use(m, 'get_skill', { name });
+  try {
+    const text = await read_skill(installed, name);
+    if (!text || result.is_error || result.text !== text) bad_guides.push(name);
+  } catch (error) {
+    if (
+      !result.is_error ||
+      !result.text.includes('not shipped') ||
+      !String(error).includes('not shipped')
+    )
+      bad_guides.push(name);
+  }
+}
+note(
+  'A skill reference opens its guide or explains that it is not shipped',
+  references.has('docs/protocol/MEMORY_VERBS_v1.md') && !bad_guides.length,
+  bad_guides,
+);
+// Check references in the actual package independently of the generated index.
+{
+  const { answer_tools } = await at('memory/agents/tools.ts');
+  const skills_folder = join(m.memory, 'programs', programs()[0]!, 'gbrain/skills');
+  const references = new Set<string>();
+  const files = readdirSync(skills_folder, { recursive: true, encoding: 'utf8' });
+  note(
+    'The resolver and shared conventions ship with the skills',
+    files.includes('RESOLVER.md') &&
+      files.some((f) => f.startsWith('conventions/') && f.endsWith('.md')),
+  );
+  for (const file of files) {
+    if (!file.endsWith('.md') || file.startsWith('migrations/')) continue;
+    const source = readFileSync(join(skills_folder, file), 'utf8');
+    // docs/report.docx is a local attachment in an example.
+    for (const path of source.match(/docs\/[\w./-]+\.[a-zA-Z0-9]+\b/g) ?? [])
+      if (path !== 'docs/report.docx') references.add(path);
+  }
+  const index = readFileSync(join(app, 'server/memory/agents/docs/guides.txt'), 'utf8');
+  for (const path of index.split('\n')) if (path.startsWith('docs/')) references.add(path);
+  const missing: string[] = [];
+  for (const path of references) {
+    const { result } = await answer_tools(
+      { skills_folder },
+      {
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'read_skill', arguments: { path } },
+      },
+    );
+    if (result.isError || !result.content[0]?.text.trim()) missing.push(path);
+  }
+  note(
+    'Every document named by installed skills opens',
+    references.size > 0 && !missing.length,
+    missing,
+  );
+}
+/** All that the login of the agents can run in GBrain itself, with skills and advice on. */
+const in_gbrain = async (h: Home): Promise<{ name: string; only_reads: boolean }[]> => {
   const { processes } = JSON.parse(readFileSync(join(h.memory, 'processes.json'), 'utf8'));
   const lines = processes.map(([pid]: [number]) =>
     spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)]).stdout.toString(),
   );
   const port = lines.map((l: string) => / serve .*--port (\d+)/.exec(l)?.[1]).find(Boolean);
   const { agents_login } = JSON.parse(readFileSync(join(h.memory, 'state.json'), 'utf8'));
-  const seen = await new GBrainClient(Number(port), agents_login).commands();
-  return seen.map(({ name }: { name: string }) => name);
+  return new GBrainClient(Number(port), agents_login).commands();
 };
-const seen = await in_gbrain(m);
-const known = [...AGENT_COMMANDS, ...REFUSED_COMMANDS];
+const seen_commands = await in_gbrain(m);
+const seen = seen_commands.map(({ name }) => name);
+const known: readonly string[] = AGENT_COMMANDS;
 const not_known = seen.filter((name) => !known.includes(name));
 const gone = known.filter((name) => !seen.includes(name));
 note('Somebody looked at each command of GBrain', not_known.length === 0, not_known);
 note('GBrain still has each command of the lists', gone.length === 0, gone);
+// The input of a reader goes to GBrain with its keys and passwords.
+const other_mark = seen_commands
+  .filter(({ name, only_reads }) => only_reads !== READING_COMMANDS.includes(name))
+  .map(({ name }) => name);
+note('GBrain marks the same commands as only reading', other_mark.length === 0, other_mark);
 note(
   'A Worker cannot use a refused command',
-  await use(m, REFUSED_COMMANDS[0], {}).then(
+  await use(m, 'sources_add', {}).then(
     () => false,
     (error: Error) => error.message.includes('There is no such command'),
   ),

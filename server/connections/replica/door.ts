@@ -58,7 +58,7 @@ export interface Passage<T> {
 export { copy_folder, delete_copy } from './saved.ts';
 /** How long nothing moves before this asks if the home is still there. */
 const QUIET_MILLISECONDS = 10_000;
-type CopiedAnswer = (copy: Pick<MachineConnections, 'list' | 'tools'>) => unknown;
+type CopiedAnswer = (copy: Pick<MachineConnections, 'list' | 'tools' | 'discovery'>) => unknown;
 const DONE_AT_ONCE = 500;
 const SIGN_IN_WAITS = 'This needs a sign-in, and the home of Regular Staff is away.';
 
@@ -75,11 +75,15 @@ export function answer_from_copy(
 ): CopiedAnswer | null {
   const { pathname, searchParams } = new URL(path, 'http://home');
   if (pathname === '/api/connections') return (copy) => ({ accounts: copy.list() });
+  if (pathname === '/api/connections/search')
+    return (copy) =>
+      copy.discovery.search(copy.list(), { ...Object.fromEntries(searchParams), ...params });
   const account = /^\/api\/connections\/accounts\/([^/]+)\/tools$/.exec(pathname)?.[1];
   if (account === undefined) return null;
   const only = params.tool ?? searchParams.get('tool');
-  return (copy) =>
-    copy.tools(decodeURIComponent(account), typeof only === 'string' && only ? only : null);
+  const named = decodeURIComponent(account);
+  const tool = typeof only === 'string' && only ? only : null;
+  return (copy) => copy.discovery.tools(copy.list(), named, tool, () => copy.tools(named, tool));
 }
 
 export class MachineDoor {

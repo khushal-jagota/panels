@@ -8,7 +8,7 @@
   import FileWait from "./FileWait.svelte";
   import ChatMediaImage from "./conversation/ChatMediaImage.svelte";
 
-  let { item, box, loads, onScreen, still = false, backdrop, onSize, onOpen }: {
+  let { item, box, loads, onScreen, still = false, backdrop, original = false, onSize, onOpen }: {
     item: StripItem;
     box: PictureBox;
     /** The strip wants the picture now. */
@@ -18,13 +18,14 @@
     still?: boolean;
     /** This browser's own copy of the picture, under the stored one while that loads. */
     backdrop?: string;
+    original?: boolean;
     onSize: (size: MediaSize) => void;
     onOpen: (from: HTMLElement) => void;
   } = $props();
 
   /** The small copy is at most 640px on its longest side, too few pixels for a long picture. */
   const smallCopyFits = $derived.by(() => {
-    if (item.outgoing) return false;
+    if (item.outgoing || original) return false;
     const own = item.size ? item.size.width / item.size.height : 1;
     return own >= .4 && own <= 3;
   });

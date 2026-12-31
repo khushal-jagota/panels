@@ -37,7 +37,7 @@ export type PromptQueueReason =
   | "command_needs_its_own_turn"
   | "stop_unconfirmed";
 
-export type SelectionChange = { model: string; reasoning_effort: string | null };
+export type SelectionChange = { account_id?: string; model: string; reasoning_effort: string | null };
 
 export type ConversationTurnEnding = "completed" | "failed" | "interrupted";
 export type AutomaticCompactionResult = "not_compacted";
@@ -78,10 +78,11 @@ export type PromptDeliveryRefusalReason =
  */
 export type MessagePiece =
   | { piece: "text"; text: string }
-  | { piece: "image"; stored_file_id: string; media_type: string; file_name?: string; width?: number; height?: number }
+  | { piece: "image"; stored_file_id: string; caption?: string; media_type: string; file_name?: string; width?: number; height?: number }
   | {
       piece: "file";
       stored_file_id: string;
+      caption?: string;
       media_type: string;
       file_name: string;
       byte_count: number;

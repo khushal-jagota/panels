@@ -4,6 +4,7 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 export interface SourceRow {
   /** The name at the service when the person made these choices. */
   person: string | null;
+  /** Slack channel IDs or Google calendar IDs. An empty Google list means all. */
   channels: readonly string[];
   last_read: unknown;
 }

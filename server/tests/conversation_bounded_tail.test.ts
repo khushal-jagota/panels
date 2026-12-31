@@ -4,6 +4,7 @@ import { readSync } from 'node:fs';
 import { mkdir, readFile, truncate, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pack_page } from '../cli/pack_page.ts';
+import { read_handover } from '../conversation/runtime/handover.ts';
 import { DatabaseReaders } from '../database_readers/index.ts';
 import { checkpointDatabase } from '../core/database/index.ts';
 import { attachment_size } from '../conversation/views/linked_media.ts';
@@ -69,6 +70,9 @@ test('replay joins live publication without a hole and bounded views and page co
       mode: 'queue',
     }),
   ]);
+  expect(await read_handover({ store, readers }, id, false)).toContain(
+    `Begin [photo](${href}) [clip](${clip})`,
+  );
   let during_replay = false;
   const runtime: ConversationViewRuntime = {
     readers,
@@ -269,9 +273,10 @@ test('replay joins live publication without a hole and bounded views and page co
     const names_read = () =>
       vi.mocked(readFile).mock.calls.map(([file]) => String(file).split('/').at(-1));
     const kept = await vi.waitFor(keep('films.html'), { timeout: 20_000 });
-    expect(names_read().filter((name) => name?.endsWith('.mp4'))).toEqual(films.slice(0, 3));
+    expect(names_read().filter((name) => name?.endsWith('.mp4'))).toEqual([]);
+    expect(kept.match(/src="panels-film:/g)).toHaveLength(4);
     // A small file after the large ones still fits.
-    expect(kept.match(/src="data:/g)).toHaveLength(4);
+    expect(kept.match(/src="data:/g)).toHaveLength(1);
     keep('huge.html');
     // Only the last page misses a file that can still come, so only it gets a new try.
     await vi.waitFor(keep('late.html'));

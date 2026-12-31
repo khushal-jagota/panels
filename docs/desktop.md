@@ -15,9 +15,9 @@ node desktop/scripts/build_linux.mjs 0.0.1 desktop/dist/linux
 
 The command takes the app version, output directory and an optional minimum package version. It builds one Electron app with the web screens. It checks Node mode and `process.execve` in the packaged executable. It puts the same files in an unsigned DEB, RPM and `regular-staff.tar.gz`. The manual **Check Linux desktop packages** job compares all three and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
 
-The build also writes `latest-linux.yml`. See [Linux update signatures](../ops/runbooks/linux-update-signing.md) for signing and verification. Both package formats use the same archive. The archive contains only ordinary files and directories under `./`. The reader verifies the download as it arrives, then reads it back and verifies the bytes that it lists and unpacks into a new directory. This build does not enable Linux updates.
+The build also writes `latest-linux.yml`. See [Linux update signatures](../ops/runbooks/linux-update-signing.md) for signing and verification. Both package formats use the same archive. The archive contains only ordinary files and directories under `./`. The reader verifies the download as it arrives, then reads it back and verifies the bytes that it lists and unpacks into a new directory. The empty public key list keeps Linux app updates off.
 
-The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, unzip, tar, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app updates the home independently. These packages have no Linux app updater.
+The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, unzip, tar, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app updates the home independently.
 
 On first launch, setup checks for an existing home and starts the Linux download in the user cache. The app reads the port from the systemd user unit and checks numbered homes after a move. For a disabled home, the app links to the install command. It starts the existing home even if the app installed it. Setup checks the target and revision of the unpacked runtime before it starts a program. A new home uses the same installer and user services as the command. New machine packages supply Node. Only a legacy machine package without Node needs a system installation of Node.js 22.18 or later in the 22.x series.
 
@@ -91,7 +91,7 @@ The native side does what the install command does, with no terminal and no Pyth
 4. It takes the one sealed archive out of the ZIP, checks its SHA256 against the publication and unpacks it. The app's temporary folder names the app's process, and the installer's too before the installer gets its request. The installer unpacks into a hidden folder next to the home, which names the installer's process. The app at its start, and each installer before it unpacks, remove such a folder when none of its processes runs. A folder from an older version names no process, and goes when it is older than the last start of the computer.
 5. It reads the environment of the person's login shell, so the installer finds agent programs as a terminal install does. An app opened from the Dock has only launchd's short PATH.
 6. The release's own Node runs the release's own installer, `server/installation/home_main.ts`. It uses `~/Library/Application Support/RegularStaff` and the service `com.regularstaff.home`. Earlier installs keep `~/Library/Application Support/PanelsHome` and `com.panels.home`. If the socket path exceeds 103 bytes, a new install uses `PanelsHome` with `com.regularstaff.home`. If both paths exceed the limit, setup stops before the download. It listens on port 8767 and starts the home and machine code under launchd. The installer prints one line as each step starts, and setup shows the latest line. The lines after its last step are for a terminal, so the app stops reading there.
-7. When the home answers, the app stores its address and opens the screens.
+7. When the home answers, the app stores its address and opens the screens. While the screens open, setup shows "Opening Regular Staff." below the three checks.
 
 #### The early download
 
@@ -180,6 +180,16 @@ When the person changes to a different server, no draft, message or decision for
 
 ## Mac behavior
 
+### Show a Worker
+
+Bridge 9 adds optional Preview capture and the capture shortcut. Older shells can still use the screens. In Regular Staff, the Add menu and Option + Shift + S take the visible Preview with Electron. The preload requires a trusted press or a native shortcut. The main process checks the focused window, frame and rectangle. This path needs no Screen Recording permission.
+
+Outside Regular Staff, Option + Shift + S uses the front window on macOS. The first use can prompt for Screen Recording. In the Regular Staff menu, turn off **Use ⌥⇧S in Other Apps** to return the shortcut to Google Sheets or another app. A shortcut already taken by another app leaves the switch off.
+
+The packaged helper reads the front process and the first visible layer-zero window for that process. Electron lists window thumbnails. Only the matching window ID can enter the panel. If the front window changes during capture, the app discards the result. A separate local page at `panels://capture/` has only two calls, for the selection source and the send. It cannot change the server. Closing or navigating the main window closes the panel. The panel sends only on request, to a Worker and conversation still present in the same home. An uncertain result tells the User to check the conversation before sending again.
+
+### App and installation
+
 The app uses the same Regular Staff app icon as the iPhone and the web. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. For the Mac it compiles the square picture as an Icon Composer file with Apple's actool, so macOS 26 and later cut the rounded shape themselves at every size. An icon that came only as a pre-shaped icns got a grey plate at 16 and 32 px. The compiled catalog also holds flat images for earlier macOS, and actool writes a fallback icns. The signed bundle supplies the icon and the Regular Staff name to macOS.
 
 The release publishes identical copies as `Regular-Staff.dmg` and `Panels-mac-arm64.dmg`. The signed, notarized DMG offers `Regular Staff.app` for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
@@ -188,7 +198,7 @@ The signed app and its Electron helpers include the Audio Input entitlement. Wit
 
 The app has the standard Mac menus. The window opens where it was last left, at the same size. The app stays open after its window closes. A Dock click or a second launch brings the window back.
 
-The window is never narrower than 900px, so the phone layout never appears in it. It shows the same [Stage](design.md#the-stage) as a browser. On macOS, the window uses a custom top row. macOS draws the traffic lights in the sidebar's top card (`trafficLightPosition` in `src/main.ts`). The sidebar button moves right to make room for them. A single strip across the top of the workspace is the window's only drag area. It covers the page's top line, and controls opt out with `no-drag`. The sidebar button also answers ⌃⌘S; its choice is not kept across a restart. The preload marks the page `data-desktop-window`, and marks whether the window is inactive or in full screen; in full screen macOS hides the lights, and the sidebar button returns to the card's left edge. Other systems keep their own title bar, and the preload does not mark the page there.
+The window is never narrower than 900px, so the phone layout never appears in it. It shows the same [Stage](design.md#the-stage) as a browser. On macOS, the window uses a custom top row. macOS draws the traffic lights in the sidebar's top card (`trafficLightPosition` in `src/main.ts`). The sidebar button moves right to make room for them. A single strip across the top of the workspace is the window's only drag area. It covers the page's top line, and controls opt out with `no-drag`. The sidebar button also answers ⌘B; its choice is not kept across a restart. The preload marks the page `data-desktop-window`, and marks whether the window is inactive or in full screen; in full screen macOS hides the lights, and the sidebar button returns to the card's left edge. Other systems keep their own title bar, and the preload does not mark the page there.
 
 ## The page swipe
 
@@ -196,15 +206,17 @@ Two fingers on the trackpad go back and forward through the visited pages, as in
 
 The page slides off under the fingers, and the other page moves beneath it more slowly. The page beneath is a still copy. The app copies each page as the reader leaves it, only the part on screen, and keeps the last ten. The same copies serve [every other way back](design.md), in a browser too. After the lift, the live page loads behind the copy and then takes its place. It opens where the reader left it, and an open conversation opens at the same line. A slow page goes to its place when it has drawn. If the reader scrolls first, it stays where they are. Nothing counts as read while a copy covers the page. A press works if the live page already has the same control at that place, and the copy then leaves. Any other press is ignored. A page past half of the way changes at the lift, and so does a quick flick. Any other lift brings the page back. With no page to go to, the page gives a little and returns.
 
+When the page starts or stops moving, live HTML measures its place in the viewer again. Its size can stay the same while its position changes. The same frame keeps the answers.
+
 Some pages have no copy: a Review card that was finished on its own page, a page with a file open, a page that shows or takes a secret, and every page after a reload. `web/src/lib/privatePlaces.ts` lists where secrets are. There the page moves a little and fades into the next one.
 
 A swipe is only a swipe when nothing else wants it. A wide table, code or chart scrolls first, and a new swipe from its end changes the page. An open file uses the viewer's Back and Forward, and the swipe closes the file from its first page. A file that handles the swipe itself keeps it. An app preview or a page of another site does not pass swipes to the app. Nothing happens while any menu, sheet or dialog is open, or with a mouse wheel that moves in steps. A tooltip does not stop a swipe. A mouse that scrolls smoothly sideways looks like a trackpad to the page, so it can swipe.
 
-The native side does two small jobs over the bridge. It reads the macOS setting "Swipe between pages", and with that setting off there is no swipe. It also tells the page when a scroll ends, because a page cannot see resting fingers lift. A browser has no bridge, so the website has no swipe. `web/src/lib/pageSwipe/` holds the code. [Review](review.md#how-it-moves) moves its cards in the same way, on the web too.
+The native side does two small jobs over the bridge. It reads the macOS setting "Swipe between pages", and with that setting off there is no swipe. It also tells the page when a scroll ends, because a page cannot see resting fingers lift. A browser has no bridge, so the website has no swipe. `web/src/lib/pageMove/` handles navigation. `web/src/lib/pageSwipe/` holds the gesture and copy helpers. [Review](review.md#how-it-moves) moves its cards in the same way, on the web too.
 
 ## Links and the artifact viewer
 
-On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath. An HTML page shows from its first words or picture on, and the rest fills in below. The viewer fades in while the page loads.
+On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath. An HTML page shows from its first words or picture on, and the rest fills in below. The viewer fades in while the page loads. The page controller starts the file effect only when the page itself stays still. A swipe already moves the file.
 
 The conversation, reply or proposal controls stay below the viewer. Hide the sidebar to fill the window below the toolbar. Show it again to return to the same page and draft. The desktop app keeps previews at the connected server's address, separate from the desktop bridge. The viewer uses that server's page to follow the preview's history and keys.
 
@@ -221,6 +233,38 @@ It opens after a short rest on the link, and the next link follows faster. A pre
 ## App updates
 
 The desktop update controller owns the timing of checks, downloads, installation and restarts. It asks a package updater for a separate source for each offer check so that a check cannot replace the release an active download uses. On the Mac, the package updater verifies the ZIP and prepares the native installer. The controller requests a restart only after that handoff succeeds.
+
+### Linux launcher contract
+
+On Wayland, check the restored size and maximized state. The desktop chooses the position. On X11 and macOS the app also restores the saved position.
+
+The installed package owns the launcher. Newer copies must keep this contract. If a change needs a different launcher, set `minimumPackage` in the signed list. The app offers the download page when the installed package is too old.
+
+The menu and restarts use `/opt/regular-staff/start`. Neither the menu nor restart supplies arguments. The script ignores arguments, clears `NODE_OPTIONS` and runs the packaged Electron in Node mode. The launcher removes Node mode and replaces itself with the selected program. The package and each complete copy contain `regular-staff` and `release.json` with the app version and bridge number.
+
+The account database gives the home directory. Below it, `.local/share/regular-staff` and all update directories are private (0700, also with inherited setgid). The app checks the unpacked tree before the trial. The relative link `current` selects `versions/X.Y.Z`. The app unpacks into `versions/.installing`, tries a hidden bundled page with a fresh profile, then renames and flushes the tree. It saves the pending version before replacing the link in one step. A ready update gets a final check on Quit. In that case the next opening uses the selected app.
+
+The launcher and app replace `update.json` atomically. It has six required fields and one optional field.
+
+| Field | Meaning |
+| --- | --- |
+| good | Last copy to show its window, or null before the first success. |
+| previous | Earlier good copy kept for recovery, or null. |
+| refused | Highest rejected version, or null. |
+| trying | Selected version awaiting its first window, or null. |
+| starts | Starts without a window for that version, from zero to two. |
+| owner | Process number that must finish before the next start of a pending version, or null. |
+| timedOut | Optional version whose trial timed out or ended by signal once. A second such failure refuses that version. |
+
+The launcher locks the update directory with `flock` while it selects a copy. A second launch checks the record while it waits. Once the first window opens, the second start brings that window forward. If the old app still runs after 30 seconds, the launcher asks the person to close and reopen it. It starts nothing and does not count an attempt. If a copy has no success mark after 30 seconds, the launcher checks its process number, account and exact executable before it sends SIGTERM. It waits ten more seconds before it can send SIGKILL. It first checks the pending record and the same process details again, including the process start time.
+
+If a running copy cannot save its success mark, it retries every minute and at Quit. It handles SIGTERM as Quit. Only the installed package offers to remove saved copies.
+
+The hidden trial has a separate 30 second limit. A nonzero exit refuses the version immediately. A failure to create the process leaves it eligible for another try.
+
+A window clears the pending fields. After two starts without a window, the launcher selects the last good copy or the package. A newer package takes precedence. The app ignores offers at or below the running, packaged, good or refused version. The launcher uses the package and shows a warning if it cannot validate the saved state or the selected folder. Remove Saved Copies clears only saved app versions, the link and the record. Signature verification happens before extraction.
+
+### Mac packages
 
 Older versions look for `Panels.app` inside the update ZIP, so the ZIP keeps that name. The updater restarts the app at the old path. The app then renames itself to `Regular Staff.app` and reopens before it shows a window. The product name in `desktop/package.json` sets the new folder name, the Mac display name and the helper names. The app keeps its identifier and the `Panels` data folder, so the server address and saved screens stay in place.
 

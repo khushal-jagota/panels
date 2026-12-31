@@ -1,3 +1,4 @@
+import { refuse_unfinished_restore } from '../environments/backup/unfinished_restore.ts';
 import type { CloudHome } from '../cloud/compose.ts';
 import type { CloudComputers } from '../cloud/index.ts';
 import type { AskSmallAgent } from '../small_agent/index.ts';
@@ -57,6 +58,7 @@ export interface ExecutorCompositionContext {
   readonly media_signal: AbortSignal;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly child_processes: OwnedChildProcesses;
+  readonly program_wait: (conversation_id: string, waiting: boolean) => void;
 }
 export interface ConversationCompositionContext extends Omit<
   BackgroundCompositionContext,
@@ -84,6 +86,7 @@ export interface TestCompositionContext extends ConversationCompositionContext {
 export interface MemoryCompositionContext extends ConversationCompositionContext {
   readonly core: SqliteProcessConversationSystem | undefined;
   readonly backends: BackendHttpRuntime;
+  readonly connections?: ConnectionOperations;
 }
 export interface ServerOptions {
   config?: Config;
@@ -142,6 +145,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
   const one_shot_children = new OneShotChildren(child_processes);
   const config = options.config ?? loadConfig();
   config.db_path = assert_test_database_path(config.db_path);
+  refuse_unfinished_restore(config.db_path);
   const ownership = acquireRuntimeOwnership(config.db_path);
   let stop_options: StopOptions | undefined;
   let initial_stop: StopOptions | undefined;

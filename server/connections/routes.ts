@@ -1,3 +1,4 @@
+import { IMESSAGE, message_service } from '../shared/message_replies.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -13,6 +14,7 @@ import type {
   SetupField,
   ToolChoice,
 } from '../shared/connections.ts';
+import { compute_key_hash, url_needs_sealing } from './address_fingerprint.ts';
 import { with_words } from './cards/data.ts';
 import {
   describe_service,
@@ -28,6 +30,8 @@ import {
 } from './configuration.ts';
 import type { ConnectorField } from './connector/client.ts';
 import type { CardAnswer } from './contracts.ts';
+import type { FoundMarks } from './found_marks.ts';
+import { keep_old_copies } from './old_copies.ts';
 import { action_request, invalid, optional_text, text } from './request.ts';
 import type { ConnectionOperations } from './service.ts';
 import { setup_steps } from './setup_steps.ts';
@@ -66,8 +70,16 @@ const setup_field = (field: ConnectorField): SetupField => ({
 
 export function createConnectionRoutes(
   operations: ConnectionOperations | null,
+  found_marks?: FoundMarks,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
+    if (operations && !services.config.test_mode) {
+      app.addHook('onListen', async () => {
+        await operations.discovery
+          .prepare()
+          .catch((error) => console.warn('Could not prepare tool search', String(error)));
+      });
+    }
     const active = (): ConnectionOperations => {
       if (operations === null) throw new HttpError(503, 'the conversation system is unavailable');
       return operations;
@@ -94,12 +106,23 @@ export function createConnectionRoutes(
       };
     };
 
+    /** The row on "Found on your computers" that the person finishes by hand. */
+    const marks_of_row = async (body: Record<string, unknown>): Promise<string[] | undefined> => {
+      if (!is_record(body.found) || !found_marks) return undefined;
+      const mark = await found_marks.of(text(body.found, 'machine_id'), text(body.found, 'id'));
+      return mark ? [mark] : [];
+    };
+
     app.get('/connections', async (request) => {
       const { accounts, copies } = active();
       const listed = accounts.list();
       return services.identity(request).principal.kind === 'owner'
         ? { accounts: copies.with_disconnect_notes(listed), cloud_accounts: accounts.cloud() }
         : { accounts: listed, cloud_accounts: [] };
+    });
+    app.get<{ Querystring: Record<string, unknown> }>('/connections/search', async (request) => {
+      const home = active();
+      return home.discovery.search(home.accounts.list(), request.query);
     });
     app.get('/connections/dangerous-mode', () => active().permissions.dangerous_mode());
     app.put('/connections/dangerous-mode', async (request) => {
@@ -144,7 +167,21 @@ export function createConnectionRoutes(
     );
     app.get<{ Params: { account: string }; Querystring: { tool?: string } }>(
       '/connections/accounts/:account/tools',
-      async (request) => await active().tools(request.params.account, request.query.tool),
+      async ({ params, query }) => {
+        const home = active();
+        return home.discovery.tools(home.accounts.list(), params.account, query.tool || null, () =>
+          home.tools(params.account, query.tool || null),
+        );
+      },
+    );
+    app.post<{ Params: { account: string } }>(
+      '/connections/accounts/:account/check',
+      async (request) => {
+        require_owner(request, 'Only the User can check an account.');
+        return await active().cards.shield_operation(() =>
+          active().accounts.retry_google_api(request.params.account),
+        );
+      },
     );
     app.post('/connections/run', async (request) => {
       return await active().run(services.identity(request), action_request(body_of(request)));
@@ -179,15 +216,18 @@ export function createConnectionRoutes(
     app.post('/connections/sign-ins', async (request) => {
       const body = body_of(request);
       const own = active().only_for_the_home(optional_text(body, 'service'));
-      if (own) require_owner(request, 'Only the User can connect this service.');
+      const target = own
+        ? { service: own, mcp_address: null, account_id: optional_text(body, 'account_id') }
+        : wanted(body);
+      if (own || message_service(target.service))
+        require_owner(request, 'Only the User can connect this service.');
       return await active().accounts.start_sign_in(
         {
-          ...(own
-            ? { service: own, mcp_address: null, account_id: optional_text(body, 'account_id') }
-            : wanted(body)),
+          ...target,
           client: body.client == null ? null : fields(body.client),
           setup_of: optional_text(body, 'setup_of'),
           from_iphone: body.return_to === 'iphone_app',
+          found_marks: await marks_of_row(body),
         },
         public_origin(request),
       );
@@ -196,14 +236,70 @@ export function createConnectionRoutes(
       '/connections/sign-ins/:attempt_id',
       async (request) => await active().accounts.attempt(request.params.attempt_id),
     );
+    app.get<{ Querystring: { account_id?: string } }>('/connections/imessage/macs', (request) => {
+      require_owner(request, 'Only the User can choose a Mac.');
+      const id = request.query.account_id;
+      return active().imessage.list(id ? active().accounts.read(id) : undefined);
+    });
+    app.post('/connections/imessage/setup', async (request) => {
+      require_owner(request, 'Only the User can set up iMessage.');
+      const body = body_of(request);
+      const action = one_of(['status', 'disk', 'contacts', 'automation'], body.action, 'action');
+      const { access, helper } = await active().imessage.setup(text(body, 'machine_id'), action);
+      return { access, helper };
+    });
     app.post('/connections/keys', async (request) => {
       const body = body_of(request);
+      const target = wanted(body);
+      if (target.service === IMESSAGE)
+        require_owner(request, 'Only the User can connect iMessage.');
+      const entered = fields(body.fields);
+      const header_name = optional_text(body, 'header_name');
+      const mcp_headers =
+        target.mcp_address && header_name ? [{ name: header_name, prefix: '' }] : undefined;
+      const marks = await marks_of_row(body);
+      if (marks && target.mcp_address && !target.account_id) {
+        const { service, mcp_address } = target;
+        const [name, prefix] = header_name ? [header_name, ''] : ['Authorization', 'Bearer '];
+        // An address can hold the key itself, and then no header has one.
+        const headers = entered.apiKey ? [{ name, prefix, value: entered.apiKey }] : [];
+        const sealed = url_needs_sealing(new URL(mcp_address));
+        return await active().accounts.connect_copied({
+          service,
+          account_id: null,
+          mcp_address: sealed ? new URL(mcp_address).origin + '/' : mcp_address,
+          auth_type: 'custom_credential',
+          fields: Object.fromEntries(headers.map(({ name, value }) => [name, value])),
+          mcp_headers: headers.map(({ name, prefix }) => ({ name, prefix })),
+          ...(sealed ? { mcp_sealed_endpoint: mcp_address } : {}),
+          key_mark: compute_key_hash(mcp_address, headers),
+          found_marks: marks,
+        });
+      }
+      const mapped_fields =
+        mcp_headers && header_name && 'apiKey' in entered
+          ? { [header_name]: entered.apiKey! }
+          : entered;
       return await active().accounts.connect_with_fields({
-        ...wanted(body),
+        ...target,
         auth_type: one_of(['api_key', 'custom_credential'], body.auth_type, 'auth_type'),
-        fields: fields(body.fields),
+        fields: mapped_fields,
+        ...(mcp_headers ? { mcp_headers } : {}),
+        ...(marks ? { found_marks: marks } : {}),
       });
     });
+    app.put<{ Params: { service: string } }>(
+      '/connections/old-copies/:service',
+      async (request) => {
+        require_owner(request, 'Only the User can turn on an old copy.');
+        const { on } = body_of(request);
+        if (typeof on !== 'boolean') throw invalid('on is true or false.');
+        const { service } = request.params;
+        if (!services.database.write((tx) => keep_old_copies(tx, service, on)))
+          throw new PlannerError('not_found', 'This service is not connected.');
+        return { service, on };
+      },
+    );
     app.delete<{ Params: { account_id: string } }>(
       '/connections/accounts/:account_id',
       async (request) => {

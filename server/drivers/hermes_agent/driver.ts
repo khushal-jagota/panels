@@ -23,6 +23,14 @@ export const hermes_agent_driver: AgentDriver<null> = {
       isolated_directory_name: 'hermes',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Hermes Agent',
+      old_copy: 'off',
+      files: ['config.yaml'],
+      format: 'yaml',
+      server_paths: ['mcp_servers'],
+      env_syntax: 'dollar_or_env_brace',
+    },
     // The login is in `auth.json`.
     accounts: 'several',
     access: {

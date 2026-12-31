@@ -1,7 +1,7 @@
 /** The ways of the connector: a page of the service, a key, other fields, or an MCP address. */
 import { PlannerError } from '../../../core/contracts.ts';
 import { CONNECT_ATTEMPT_SECONDS } from '../../configuration.ts';
-import { FIELDS_REFUSED, login_state } from '../../connector/client.ts';
+import { ADDRESS_REFUSED, FIELDS_REFUSED, login_state } from '../../connector/client.ts';
 import type { ConnectorClient } from '../../connector/client.ts';
 import type { Permissions } from '../../permissions/index.ts';
 import type { AccountRow } from '../data.ts';
@@ -56,7 +56,7 @@ export const ENDS_SIGN_INS: ReadonlySet<string> = new Set([
 export interface ConnectorWaysRuntime {
   readonly client: ConnectorClient;
   readonly permissions: Pick<Permissions, 'for_regular_staff'>;
-  readonly logins: Pick<Logins, 'open'>;
+  readonly logins: Pick<Logins, 'open' | 'remember_check'>;
   now(): number;
 }
 export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
@@ -92,24 +92,52 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
         },
       };
     },
-    async connect({ service, mcp_address, auth_type, fields }) {
+    async connect({
+      service,
+      mcp_address,
+      auth_type,
+      fields,
+      mcp_headers,
+      mcp_sealed_endpoint,
+      person,
+    }) {
+      // The connector keeps no login for a server without one, so its address takes that place.
+      const sealed_endpoint =
+        mcp_sealed_endpoint ?? (mcp_headers?.length === 0 ? mcp_address : undefined);
       // A listed service takes a key itself. Only a service that a person added needs its address.
       const connector_service = mcp_address
-        ? await client.mcp_service(mcp_address, { auth: 'headers' })
+        ? await client
+            .mcp_service(sealed_endpoint ?? mcp_address, {
+              auth: 'headers',
+              headers: mcp_headers,
+              sealed_endpoint: Boolean(sealed_endpoint),
+            })
+            .catch((error: unknown) => {
+              throw error instanceof PlannerError && error.message === ADDRESS_REFUSED
+                ? new PlannerError('validation', ADDRESS_REFUSED, { mcp_answer: 'not_reached' })
+                : error;
+            })
         : service;
+      const mcp_values = {
+        ...(sealed_endpoint ? { 'X-Regular-Staff-Sealed-Endpoint': sealed_endpoint } : {}),
+        ...(mcp_headers ? fields : { Authorization: fields.apiKey ?? '' }),
+      };
       const login = await (mcp_address
-        ? client.connect_with_mcp_key(connector_service, fields.apiKey ?? '')
+        ? client.connect_with_fields(connector_service, mcp_values)
         : auth_type === 'api_key'
           ? client.connect_with_key(connector_service, fields)
           : client.connect_with_fields(connector_service, fields));
       // The connector saves a key for an address without a try.
-      if (mcp_address && !(await client.read_mcp_tools(connector_service, login.id))) {
+      const answer = mcp_address
+        ? await client.read_mcp_tools(connector_service, login.id)
+        : 'works';
+      if (answer !== 'works') {
         await client.disconnect(login, false);
-        throw new PlannerError('validation', FIELDS_REFUSED);
+        throw new PlannerError('validation', FIELDS_REFUSED, { mcp_answer: answer });
       }
       return {
         ...{ connector_service, mcp_address, setup: null },
-        ...{ login_id: login.id, auth_type: null, own_login: null },
+        ...{ login_id: login.id, ...(person ? { person } : {}), auth_type: null, own_login: null },
       };
     },
     async works(row: AccountRow) {
@@ -119,11 +147,15 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       const { connector_id } = logins.open(
         await permissions.for_regular_staff(account_id, [tool], {}, row),
       );
-      return (
-        login_state(
-          await client.run(connector_service, tool, connector_id!, {}, mcp_address !== null),
-        ) === 'works'
+      const answer = await client.run(
+        connector_service,
+        tool,
+        connector_id!,
+        {},
+        mcp_address !== null,
       );
+      logins.remember_check(row, answer);
+      return login_state(answer) === 'works';
     },
     end: async () => null,
     can_end: (row, others) =>

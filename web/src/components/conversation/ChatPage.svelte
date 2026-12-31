@@ -4,9 +4,10 @@
   import { answersKind, chatAnswersOwner, copyAddress, needsCopy, pageName, readCopy, savedAnswers, sentFromHere,
     type ChatAnswersOwner, type ChatPage, type MessagePages } from "../../lib/chatPages/chatPage";
   import { pressedText, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
-  import { answersIn, forgetAnswers, moveAnswers, pageAnswers } from "../../lib/htmlAnswersKept.svelte";
+  import { answersIn, forgetAnswers, moveAnswers, pageAnswers, waitToRead } from "../../lib/htmlAnswersKept.svelte";
   import { programAsksFirst } from "../../lib/markdown/outsidePictures";
   import { isClosedPage } from "../../lib/proposalCard/filedHtml";
+  import { revealWork } from "../../lib/review/work";
   import { sendAnswers } from "../../lib/sendAnswers";
   import { offerAnswers } from "../../lib/replyAnswers.svelte";
   import { pageHeight, rememberLarge, SMALL_PAGE_HEIGHT } from "../../lib/chatPages/smallPage";
@@ -62,7 +63,7 @@
   // The answers of a closed page show before they go to the agent.
   const kind = $derived.by(() => {
     const asked = owner && source !== undefined ? answersKind(source) : null;
-    return asked && closed ? "form" : asked;
+    return asked === "press" && closed ? "form" : asked;
   });
   const sent = $derived(owner && key ? sentFromHere(owner, conversationId, key) : null);
   const isSaved = $derived(message?.answered(page.place) ?? false);
@@ -76,8 +77,25 @@
   /** The answers of a closed page must show before they go, so they stand in the reply box. */
   const hasSend = $derived(small && owner !== null && source !== undefined && answersKind(source) === "form" && !(closed && (wasRead || (key && !address))));
 
+  let reviewing = $state(false);
+  function onreview(show: boolean): void {
+    if (kind !== "review" || !key || answered) return;
+    if (show && closed) waitToRead(scope);
+    reviewing = show;
+  }
   $effect(() => {
-    if (key && kind === "form" && !hasSend && !answered) return offerAnswers({ conversationId, ...key, scope, page:id });
+    if (!key || answered || hasSend) return;
+    if (kind === "form" || (kind === "review" && reviewing)) {
+      return offerAnswers({ conversationId, ...key, scope, page:id,
+        ...(reviewing && { closed, dismiss: () => { reviewing = false; } }) });
+    }
+  });
+  $effect(() => {
+    const work = message?.review;
+    if (!work || !kind || answered) return;
+    const place = page.place;
+    work.forms.set(place, answers.changed && answers.count > 0);
+    return () => { work.forms.delete(place); };
   });
   let live = $state<LivePage>();
   let sending = $state(false);
@@ -97,13 +115,27 @@
   });
   async function send(text: string): Promise<string | null> {
     if (!owner || !key) return null;
+    if (message?.preview) { message.preview(text); return null; }
     sending = true;
-    const error = await sendAnswers(owner, text, { conversationId, sequence: key.sequence, page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
+    const partial = message?.review?.waitsAfter([key.place]);
+    const error = await sendAnswers(owner, text, { conversationId, sequence: key.sequence, partial,
+      page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
     sending = false;
     return error;
   }
 
   let box = $state<HTMLElement>();
+  // Both the page button and the reply box can send this form.
+  let wasOpen = false;
+  $effect(() => {
+    const work = message?.review;
+    if (!work) return;
+    if (wasOpen && sent) {
+      const card = box?.closest<HTMLElement>("[data-review-card]");
+      if (card) requestAnimationFrame(() => { if (work.forms.size) revealWork(card); });
+    }
+    wasOpen = !answered;
+  });
   /** Its place is there before the HTML, so the HTML is measured at the width that it gets. */
   let height = $state<number>();
   let wasMeasured = $state(false);
@@ -120,14 +152,15 @@
 </script>
 
 {#snippet bar()}
-  {#if owner && key && kind === "form" && !answered}<PageReply {owner} {conversationId} />{/if}
+  {#if owner && key && (kind === "form" || kind === "review") && !answered}<PageReply {owner} {conversationId} />{/if}
 {/snippet}
 
 <div class="chat-page" class:small bind:this={box} data-chat-page data-small={small ? "" : undefined} data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
   <!-- A press sends the answer, and a message that still arrives has nowhere to send it. -->
   <div inert={kind === "press" && !key}>
-    {#if wasMeasured}<LivePage bind:this={live} {height} {small} {onsettled} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />{/if}
+    {#if wasMeasured}<LivePage bind:this={live} {onreview} {height} {small} {onsettled} {id} {address} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />{/if}
   </div>
+  {#if reviewing && !answered && !answers.text}<p role="status">No answers yet. Add an answer and try again.</p>{/if}
   {#if hasSend}
     <div class="send"><Button variant="primary" disabled={closed || !key || !!answered || sending || !answers.text || answers.waits}
       onclick={() => void send(answers.text).then(error => { sendError = error; })}>Send</Button></div>
@@ -138,6 +171,10 @@
 
 <style>
   .chat-page { width:100%; min-width:0; }
+  /* The end of a long form can scroll under the expansion button. Keep
+     the height limit, but leave the last row visible and reachable. */
+  .chat-page :global(.sp-html[data-more] .sp-frame) { mask:none; }
+  .chat-page :global(.sp-more) { position:static; display:block; margin:6px auto 0; transform:none; }
   .send { display:flex; justify-content:flex-end; margin-top:12px; }
   /* As tall as the buttons in the HTML. */
   @media (pointer:coarse) { .send :global(.button) { height:var(--button-main-height); padding-inline:16px; } }

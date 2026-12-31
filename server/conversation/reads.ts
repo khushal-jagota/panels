@@ -1,3 +1,4 @@
+import { read_payload } from './record/data/tool_results.ts';
 /** What a screen or a command reads from a conversation, apart from its view. Each read is one
  * function of a connection and its input, so it can move to a reader thread as it is. A fact that
  * only the running server knows comes in with the input. An absent conversation reads as null. */
@@ -226,7 +227,7 @@ export function read_history(
   return {
     events: page.map((row) =>
       public_event(
-        { ...row, payload: conversation_event_payload_from_canonical_json(row.kind, row.payload) },
+        { ...row, payload: read_payload(sql, row, row.kind, row.payload) },
         backend.backend_key,
       ),
     ),

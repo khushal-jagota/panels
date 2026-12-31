@@ -1,7 +1,9 @@
 <script lang="ts">
   import { isDesktopWindow, stageSidebar, toggleStageSidebar } from "../../lib/stage/frame.svelte";
   import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
+  import { mediaViewer } from "../../lib/mediaViewer.svelte";
   import RailFocusSwitch from "../RailFocusSwitch.svelte";
+  import SidebarKeys from "../keyboard/SidebarKeys.svelte";
 
   let { reviewCount, unreachable = false }: { reviewCount: number; unreachable?: boolean } = $props();
 
@@ -13,13 +15,14 @@
   <!-- This strip is the workspace window's only drag area. Controls opt out with no-drag. -->
   <div class="window-drag-region" aria-hidden="true"></div>
 {/if}
-<div class="stage-top-card" class:stage-top-card--away={stageSidebar.hidden} data-stage-top-card>
+<div class="stage-top-card" class:stage-top-card--away={stageSidebar.hidden} class:stage-top-card--covered={stageSidebar.hidden && mediaViewer.drawn} data-stage-top-card>
   <button type="button" class="stage-sidebar-button" aria-label={sidebarLabel} aria-expanded={!stageSidebar.hidden}
     {...shortcutAttributes("sidebar", sidebarLabel)} data-stage-sidebar-button onclick={toggleStageSidebar}>
     <svg viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><rect x="0.65" y="0.65" width="16.7" height="12.7" rx="3" /><path d="M6.5 0.9v12.2" /><path d="M2.6 3.6h1.9M2.6 5.8h1.9M2.6 8h1.9" /></svg>
     <span class="stage-offline-dot" class:stage-offline-dot--shown={stageSidebar.hidden && unreachable} aria-hidden="true" data-stage-offline-dot></span>
     {#if reviewCount > 0 && !unreachable}<span class="stage-review-pip" class:stage-review-pip--shown={stageSidebar.hidden} aria-hidden={!stageSidebar.hidden} data-stage-review-pip>{reviewCount}</span>{/if}
   </button>
+  <SidebarKeys />
   <div class="stage-top-card-focus" aria-hidden={stageSidebar.hidden} inert={stageSidebar.hidden}><RailFocusSwitch /></div>
 </div>
 
@@ -28,6 +31,9 @@
   .stage-top-card { position:absolute; z-index:30; top:var(--stage-gap); left:var(--stage-gap); width:calc(var(--rail-width) - 2 * var(--stage-gap)); height:var(--stage-card-height); border-radius:var(--stage-radius); background:var(--surface-rail); overflow:clip;
     transition:background-color var(--motion-slow) var(--motion-ease); }
   .stage-top-card--away { width:var(--stage-chip-width); background-color:transparent; }
+  /* Over the whole window, the open picture also covers the button that brings the sidebar back.
+   * A :has() on the shell for this makes every small change restyle the whole app after the sidebar was hidden once. */
+  .stage-top-card--covered { visibility:hidden; }
   .stage-sidebar-button { position:absolute; top:calc((var(--stage-card-height) - var(--window-control-size)) / 2); left:var(--stage-toggle-left); display:grid; place-items:center; width:var(--window-control-size); height:var(--window-control-size); padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; -webkit-app-region:no-drag;
     transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .stage-sidebar-button svg { width:var(--window-control-glyph-width); height:var(--window-control-glyph-height); }

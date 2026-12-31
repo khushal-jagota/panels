@@ -362,6 +362,7 @@ export class TurnEnded {
   readonly account_limit: AccountLimit | null;
   /** The service refused the sign-in of the agent. Leaving a machine, it means the one of the home. */
   readonly sign_in_needed: boolean;
+  readonly account_history_refused?: true;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
@@ -370,6 +371,7 @@ export class TurnEnded {
     model_not_found?: boolean;
     account_limit?: AccountLimit | null;
     sign_in_needed?: boolean;
+    account_history_refused?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
@@ -379,6 +381,7 @@ export class TurnEnded {
     this.model_not_found = values.model_not_found === true;
     this.account_limit = values.account_limit ?? null;
     this.sign_in_needed = values.sign_in_needed === true;
+    if (values.account_history_refused) this.account_history_refused = true;
   }
 }
 export class VendorSessionCursorRebound {
@@ -613,6 +616,29 @@ export interface BackendChild {
   end_work?(): void;
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
+/** A machine only imports the transcript for this cursor, never a program's settings. */
+export type CopyToolOutput = (path: string) => Promise<string>;
+export interface SavedSessionFormat {
+  readonly folder: string;
+  readonly directories: readonly RegExp[];
+  /** A program can require its own session index to resolve an explicit path. */
+  readonly lookup_directories?: (filename: string) => string[];
+  readonly matches: (filename: string) => boolean;
+  readonly session_id: (entry: Record<string, unknown>) => unknown;
+  readonly relocate_output?: (line: string, copy: CopyToolOutput) => Promise<string>;
+  readonly portable_history: (line: string, first_copy: boolean) => string | null;
+}
+export interface PreparedSession {
+  readonly path: string;
+  lookup?<T>(resume: () => Promise<T>): Promise<T>;
+  /** A rejected start must leave the agent on the last working copy. */
+  commit?(): Promise<void>;
+  discard?(): Promise<void>;
+}
+export type PrepareSession = (
+  cursor: string,
+  format: SavedSessionFormat,
+) => Promise<PreparedSession | undefined>;
 export interface BackendChildFactory {
   /** The child can initialize its transport in a prepared Ticket home while Git runs. */
   readonly can_overlap_checkout?: boolean;
@@ -620,6 +646,7 @@ export interface BackendChildFactory {
     resolved_start: ResolvedConversationStart;
     event_sink: BackendEventSink;
     message_files: ConversationMessageFiles;
+    prepare_session?: PrepareSession;
   }): BackendChild;
 }
 export type RetainedRunSelection = 'open' | { readonly conversation_id: string };

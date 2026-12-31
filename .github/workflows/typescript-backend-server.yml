@@ -20,6 +20,8 @@ jobs:
     # Branch protection uses the original check name.
     name: server (${{ matrix.node == '26' && '22' || matrix.node }})
     runs-on: ubuntu-24.04
+    env:
+      SERVER_COUNT_SCOPE: ${{ github.event_name == 'pull_request' && github.base_ref == 'staging' && inputs.scope || '' }}
     strategy:
       # A skipped matrix entry is left pending, so the matrix shrinks instead of skipping entries.
       matrix:
@@ -67,9 +69,13 @@ jobs:
       - name: Install server dependencies
         if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true'
         run: scripts/dev npm --prefix server ci
-      - name: Count server tests before the suite
+      - name: Check server counting and collect cases for partial runs
         if: inputs.scope != 'none' && github.event_name == 'pull_request' && github.base_ref != 'main'
-        run: node scripts/check-test-inventory.mjs --list server
+        run: |
+          node --test scripts/check-server-count.test.mjs
+          if [[ "$SERVER_COUNT_SCOPE" != all ]]; then
+            node scripts/check-test-inventory.mjs --list server
+          fi
       - name: Check new native-style violations
         if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true' && matrix.node == '26'
         env:
@@ -99,6 +105,7 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'schedule'
         run: git rev-parse origin/main > server/environments/updates/installer/testing/release_history.txt
       - name: Check foundation behavior
+        id: behavior
         if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true'
         env:
           SCOPE: ${{ inputs.scope }}
@@ -109,9 +116,16 @@ jobs:
             imports) cases=(tests/owner_send_repeat.test.ts environments/release/testing/check_home_imports.test.ts) ;;
             upgrades) cases=(tests/owner_send_repeat.test.ts environments/release/testing/check_home_imports.test.ts environments/updates/installer/schema_steps.test.ts) ;;
           esac
-          node node_modules/vitest/vitest.mjs run "${cases[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/server-vitest.json"
+          echo "cases=${cases[*]}" >> "$GITHUB_OUTPUT"
+          reporters=(--reporter=default --reporter=json)
+          if [[ "$SERVER_COUNT_SCOPE" == all ]]; then
+            reporters+=(--reporter=../scripts/server-count.mjs)
+          fi
+          node node_modules/vitest/vitest.mjs run "${cases[@]}" "${reporters[@]}" --outputFile.json="$RUNNER_TEMP/server-vitest.json"
       - name: Check server test ceiling
         if: inputs.scope != 'none' && github.event_name == 'pull_request'
+        env:
+          SERVER_CASES: ${{ steps.behavior.outputs.cases }}
         run: node scripts/check-test-inventory.mjs --vitest server "$RUNNER_TEMP/server-vitest.json"
       - name: Record the passing suite
         if: steps.proof.outputs.name != ''

@@ -1,3 +1,4 @@
+import { visit } from "../pageMove/visit";
 import type { WrappedView } from "../../../../server/wrapped/contracts";
 import { mutateJson } from "../mutate";
 import { queryClient } from "../queryClient";
@@ -26,7 +27,7 @@ export async function wrapMonth(month: string, agent: string): Promise<void> {
   } finally { await queryClient.invalidateQueries({ queryKey: ["wrapped"] }); }
 }
 
-export const signIn = () => { window.location.hash = settingsHref("backends"); };
+export const signIn = () => { visit(settingsHref("backends")); };
 /** Who writes it and what it uses, or what is missing. */
 export function offerWords({ agent, missing }: Pick<WrappedView, "agent" | "missing">, tokens: number | null): string {
   if (agent && tokens !== null) return `${agent.label} uses about ${tokens.toLocaleString("en")} tokens`;

@@ -12,14 +12,17 @@ function createSurfaceMotion(pane: HTMLElement) {
   const followers = new Set<(keys: readonly object[]) => void>();
   let frame = 0;
   function mark() { pane.toggleAttribute?.("data-conversation-motion", moves.size > 0); }
+  function advance(key: object, move: Move, fraction: number) {
+    move.apply(move.progress(fraction));
+    if (fraction === 1 && moves.get(key) === move) { moves.delete(key); move.done?.(); move.finish(true); }
+  }
   function step(now: number) {
     frame = 0;
     const keys = [...moves.keys()];
     for (const [key, move] of [...moves].sort((a, b) => Number(a[1].position) - Number(b[1].position))) {
       if (moves.get(key) !== move) continue;
       const fraction = Math.min(1, Math.max(0, (now - move.start) / move.duration));
-      move.apply(move.progress(fraction));
-      if (fraction === 1 && moves.get(key) === move) { moves.delete(key); move.done?.(); move.finish(true); }
+      advance(key, move, fraction);
     }
     mark();
     for (const follow of followers) follow(keys);
@@ -39,6 +42,13 @@ function createSurfaceMotion(pane: HTMLElement) {
       apply(0);
       if (!frame) frame = requestAnimationFrame(step);
       return result;
+    },
+    finish(key: object) {
+      const move = moves.get(key);
+      if (!move) return;
+      advance(key, move, 1);
+      mark();
+      for (const follow of followers) follow([key]);
     },
     cancel(key: object) { moves.get(key)?.finish(false); moves.delete(key); mark(); },
     following(callback: (keys: readonly object[]) => void) { followers.add(callback); return () => followers.delete(callback); },

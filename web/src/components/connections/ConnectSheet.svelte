@@ -1,11 +1,14 @@
 <script lang="ts">
+  import MessagesSetup from "./MessagesSetup.svelte";
+  import { IMESSAGE, PERSONAL_WHATSAPP, message_service } from "../../../../server/shared/message_replies";
+  import { renderSVG } from "uqr";
   import { onDestroy, tick } from "svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField, SetupStep } from "../../../../server/shared/connections";
   import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
-  import { closesWithBack } from "../../lib/phone/travel.svelte";
+  import { closesWithBack } from "../../lib/pageMove/travel.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
@@ -16,6 +19,7 @@
   /* The one sheet that connects a service, or signs one account in again. It opens on CONNECT_EVENT. */
   const POLL_MS = 1500;
   const DOES: Record<string, string> = {
+    whatsapp_personal: "Link your own account to read chats and send messages.",
     gmail: "Read, write and send email", googlecontacts: "Read and change contacts", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
     slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
   };
@@ -37,6 +41,7 @@
   let step = $state(0);
   let newGoogle = $state(false);
   let address = $state("");
+  let customHeader = $state<string | null>(null);
   let connectedHost = $state("");
   let connectedAccount = $state<string | null>(null);
   let entered = $state<Record<string, string>>({});
@@ -52,11 +57,14 @@
   const other = $derived(phase === "done" && request?.account && connectedAccount && connectedAccount !== request.account.account_id ? connectedAccount : null);
   const accounts = createQuery(() => ({ ...queries.connections(), enabled: other !== null }));
   const title = $derived(other ? "A different account is connected" : phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
+    : request?.service === IMESSAGE && (connectedAccount || again) ? "iMessage"
     : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
   const line = $derived(other ? `${accounts.data?.accounts.find(item => item.account_id === other)?.name ?? "Another account"} is connected now. ${request?.account?.name ?? "The first one"} still needs a sign-in.`
+    : request?.service === IMESSAGE ? "Choose what agents can do on your Mac."
+    : phase === "done" && message_service(request?.service ?? "") ? "Ask an agent to read a chat or write a reply. Your permissions in Connections control when agents ask before sending."
     : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
-  const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
+  const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: request?.keyOptional ? "Key, if it needs one" : "Key", input_type: "password", required: !request?.keyOptional, secret: true, placeholder: null, description: null }] }
     : setup?.key_ways[0]);
   const keyPage = $derived(keyWay?.fields.map(field => field.description?.match(/https:\/\/[^\s"'<>)]+[^\s"'<>).,;:]/)?.[0]).find(Boolean));
   /** A saved setup signs in, and a new account can still bring its own. */
@@ -79,7 +87,7 @@
     turn += 1;
     clearTimeout(timer);
     request = next;
-    step = 0; newGoogle = false; address = ""; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null; connectedAccount = null;
+    step = 0; newGoogle = false; address = next.mcpAddress ?? ""; customHeader = next.headerName ?? null; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null; connectedAccount = null;
     openDialog(dialog);
     dialog.focus({ preventScroll: true });
     void read();
@@ -89,9 +97,10 @@
     const { service, account } = request!;
     unread = false;
     error = null;
+    if (service === IMESSAGE) { phase = "form"; return; }
     if (service === null || service.startsWith("mcp:")) {
       ways = [service === null ? "address" : "sign_in", "key"];
-      way = account && account.auth_type !== "oauth2" ? "key" : ways[0]!;
+      way = request?.initialWay === "key" ? "key" : account && account.auth_type !== "oauth2" ? "key" : ways[0]!;
       phase = "form";
       return;
     }
@@ -104,7 +113,7 @@
       if (account?.auth_type === "oauth2" || (found.saved_setups.length && listed.includes("service_setup"))) listed.unshift("sign_in");
       const byKey = account && !request?.withoutKey && !["oauth2", "short_code"].includes(account.auth_type);
       const first = byKey ? "key" : listed[0] ?? "key";
-      if (first === "github") { setup = found; ways = [...new Set(listed)]; way = first; void showCode(); return; }
+      if (first === "github" || service === PERSONAL_WHATSAPP) { setup = found; ways = [...new Set(listed)]; way = first; void showCode(); return; }
       void change(() => {
         setup = found;
         ways = [...new Set(listed)];
@@ -124,11 +133,13 @@
   function finish(accountId: string | null): void {
     connectedAccount = accountId;
     if (request?.service === null) connectedHost = new URL(address.trim()).host;
+    request?.onconnected?.();
     phase = "done"; entered = {}; pageUrl = ""; userCode = null;
   }
 
   const target = () => ({
     ...(request!.service === null ? { mcp_address: address.trim() } : { service: request!.service }),
+    ...(request!.found ? { found: request!.found } : {}),
     ...(request!.account ? { account_id: request!.account.account_id } : {}),
   });
   const filled = (fields: readonly SetupField[]) =>
@@ -197,7 +208,13 @@
     phase = "busy";
     error = null;
     try {
-      const { account_id } = await connectWithKey({ ...target(), auth_type: keyWay.auth_type, fields: filled(keyWay.fields) });
+      const headerName = added && customHeader !== null ? customHeader.trim() : "";
+      const { account_id } = await connectWithKey({
+        ...target(),
+        auth_type: keyWay.auth_type,
+        fields: filled(keyWay.fields),
+        ...(headerName ? { header_name: headerName } : {}),
+      });
       if (mine === turn) void change(() => finish(account_id));
     } catch (problem) {
       if (mine === turn) void change(() => { phase = "form"; error = connectionProblem(problem); });
@@ -252,14 +269,21 @@
         <h2 id={heading}>{title}</h2>
         {#if line}<span>{line}</span>{/if}
       </div>
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>
+      {:else if request.note && phase === "form"}<p class="center">{request.note}</p>{/if}
       {#if phase === "done"}
         {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>
+      {:else if request.service === IMESSAGE}
+        {#key request}<MessagesSetup account={request.account} {close} connected={id => { connectedAccount = id; }} />{/key}
       {:else if phase === "reading"}
         <RowSkeletons rows={1} label="Loading…" />
       {:else if unread}
         <Button class="wide" onclick={() => void read()}>Try again</Button>
+      {:else if phase === "waiting" && userCode && request.service === PERSONAL_WHATSAPP}
+        <img class="qr" alt="Scan this code in WhatsApp" src={"data:image/svg+xml," + encodeURIComponent(renderSVG(userCode, { border: 4 }))} />
+        <p class="code-line">On your phone, open WhatsApp → Linked devices → Link a device. Scan this code.</p>
+        <p class="privacy">This links the whole account. Agents with access can read chat history and groups. WhatsApp can restrict accounts that use unofficial apps.</p>
       {:else if phase === "waiting" && userCode}
         <p class="code-line">Type this code on GitHub</p>
         <CopyLine text={userCode} label="Code" large />
@@ -270,6 +294,7 @@
       {:else if way === "google"}
         {#if setup && setup.saved_setups.length > 0 && !newGoogle}
           <div class="form">
+            {#each steps.filter(item => item.for_saved_setup) as api}{@render setupStep(api)}{/each}
             {#each setup.saved_setups as saved (saved.account_id)}{@render signInKey(saved.name ? `Sign in as ${saved.name}` : "Sign in with Google", { setup_of: saved.account_id })}{/each}
             <Button class="wide" onclick={() => void change(() => { newGoogle = true; error = null; })}>Use another Google account</Button>
           </div>
@@ -284,7 +309,7 @@
             {:else}<Button variant="primary" disabled={phase === "busy" || !ready(setup?.client_fields ?? [])} onclick={() => void signIn({ client: filled(setup?.client_fields ?? []) })}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Sign in with Google"}</Button>{/if}
           </div>
         {/if}
-      {:else if way === "github"}
+      {:else if way === "github" || request.service === PERSONAL_WHATSAPP}
         <Button variant="primary" class="wide" onclick={() => void showCode()}>{error ? "Try again" : "Get a code"}</Button>
       {:else if way === "service_setup"}
         <div class="form">
@@ -294,9 +319,15 @@
       {:else if way === "key"}
         <form class="form" onsubmit={saveKey}>
           {#if request.service === null}<label class="settings-field">MCP address<input class="settings-input" type="url" placeholder="https://" autocomplete="off" spellcheck="false" bind:value={address} /></label>{/if}
+          {#if added && customHeader !== null}
+            <label class="settings-field">Header name<input class="settings-input" type="text" placeholder="X-API-Key" autocomplete="off" spellcheck="false" bind:value={customHeader} /></label>
+          {/if}
           {#if keyPage}<Button class="wide" href={keyPage} target="_blank" rel="noopener noreferrer">Get a key from {name} ↗</Button>{/if}
           {#each keyWay?.fields ?? [] as item (item.key)}{@render field(item)}{/each}
-          <button type="submit" class="button button--primary wide" disabled={phase === "busy" || !ready(keyWay?.fields ?? []) || (request.service === null && !address.trim())}>{phase === "busy" ? "Checking…" : error ? "Try again" : "Connect"}</button>
+          {#if added}
+            <button type="button" class="other" onclick={() => void change(() => { customHeader = customHeader === null ? "" : null; })}>{customHeader === null ? "Another header" : "The usual header"}</button>
+          {/if}
+          <button type="submit" class="button button--primary wide" disabled={phase === "busy" || !ready(keyWay?.fields ?? []) || (request.service === null && !address.trim()) || (added && customHeader !== null && !customHeader.trim())}>{phase === "busy" ? "Checking…" : error ? "Try again" : "Connect"}</button>
         </form>
       {:else if way === "address"}
         <form class="form" onsubmit={event => { event.preventDefault(); if (address.trim() && phase !== "busy") void signIn(); }}>
@@ -317,6 +348,8 @@
 </dialog>
 
 <style>
+  .qr { display:block; width:min(100%, 248px); aspect-ratio:1; margin:0 auto var(--space-3); border-radius:var(--radius-lg); background:white; }
+  .privacy { text-align:center; font-size:var(--type-small); line-height:1.45; color:var(--tone-secondary); margin:0; }
   .connect-sheet { width:420px; max-width:calc(100% - 2 * var(--space-4)); max-height:calc(100% - 2 * var(--space-4)); margin:auto; padding:0; overflow-x:clip; overflow-y:auto; border:0; border-radius:16px; background:var(--surface-rail); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   .connect-sheet:focus { outline:0; }
   .connect-sheet::backdrop { background:var(--scrim); }

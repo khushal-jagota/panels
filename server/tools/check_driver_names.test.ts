@@ -123,12 +123,12 @@ describe('names', () => {
     expect(
       names([
         { path: 'web/src/Mark.svelte', text: svelte },
-        { path: 'ios/Panels/Mark.swift', text: swift },
+        { path: 'ios/RegularStaff/Mark.swift', text: swift },
       ]),
     ).toEqual([
       'web/src/Mark.svelte:2:claude',
       'web/src/Mark.svelte:5:codex',
-      'ios/Panels/Mark.swift:3:claude',
+      'ios/RegularStaff/Mark.swift:3:claude',
     ]);
   });
 });

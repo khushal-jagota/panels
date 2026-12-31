@@ -158,8 +158,10 @@ function home(
     );
   connect(CLOUD_ACCOUNT);
   const ticket = create(database);
+  database.write((tx) => turn_cloud(tx, false));
   expect(() => database.write((tx) => cloud.reserve(tx))).toThrow('are off');
-  database.write((tx) => turn_cloud(tx, true));
+  // A home where nobody used the switch has the cloud on.
+  database.write((tx) => tx.run('DELETE FROM cloud_switch'));
   const machine_id = database.write((tx) => {
     tx.run(
       "INSERT INTO ticket_repositories(ticket_id,name,repository_url,created_at) VALUES(?,'shop','https://github.com/example/shop',0)",

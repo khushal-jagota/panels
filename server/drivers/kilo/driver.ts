@@ -18,6 +18,26 @@ export const kilo_driver: AgentDriver<null> = {
       isolated_directory_name: 'kilo',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Kilo Code',
+      old_copy: 'off',
+      project_dir_files: {
+        files: [
+          'kilo.json',
+          'kilo.jsonc',
+          '.kilo/kilo.json',
+          '.kilo/kilo.jsonc',
+          'opencode.json',
+          'opencode.jsonc',
+        ],
+        format: 'jsonc',
+        server_paths: ['mcp'],
+      },
+      files: ['kilo.json', 'kilo.jsonc', 'config.json', 'opencode.json', 'opencode.jsonc'],
+      format: 'jsonc',
+      server_paths: ['mcp'],
+      env_syntax: 'env_brace',
+    },
     // On a Mac, Kilo keeps its account in one fixed folder that no setting moves.
     accounts: 'one',
     launcher_environment_names: ['PLAN_KILO_EXECUTABLE', 'KILO_CONFIG'],

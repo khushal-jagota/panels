@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-export function invented(size = 2, worker?: { id: string; end: number }, lesson = false) {
+export function invented(
+  size = 2,
+  worker?: { id: string; end: number },
+  lesson = false,
+  topic = false,
+) {
   const data: Record<string, string> = {};
   const talks = [],
     links = [];
@@ -7,10 +12,21 @@ export function invented(size = 2, worker?: { id: string; end: number }, lesson 
   for (let n = 0; n < size; n++) {
     const subject_id = worker?.id ?? 't_' + n,
       note = 'sources/notes/2026-11-01-' + subject_id.replaceAll('_', '-'),
-      slug = (lesson ? 'lessons/coding/what-changes/fruit-' : 'taste/fruit-') + n;
+      slug =
+        (topic
+          ? n === 0
+            ? 'wiki/concepts/fruit-'
+            : 'sources/fruit-'
+          : lesson
+            ? 'lessons/coding/what-changes/fruit-'
+            : 'taste/fruit-') + n;
     const text = 'Pick orchard ' + n + '.';
     data['pages/' + note + '.md'] =
-      '---\ntype: source\ntitle: Orchard visit ' + n + '\n---\n\n' + text + '\n';
+      '---\ntype: source\nfacts_backstop: "off"\ntitle: Orchard visit ' +
+      n +
+      '\n---\n\n' +
+      text +
+      '\nfacts_backstop: "off"\n';
     data['pages/' + slug + '.md'] =
       '---\ntype: ' +
       (lesson ? 'lesson' : 'taste') +
@@ -21,6 +37,13 @@ export function invented(size = 2, worker?: { id: string; end: number }, lesson 
       ']] — “' +
       text +
       '” [Source: User]\n';
+    if (topic)
+      data['pages/' + slug + '.md'] =
+        '---\ntype: ' +
+        (n === 0 ? 'concept' : 'source') +
+        '\ntitle: Orchards\n---\n\nFresh apples. [[' +
+        note +
+        ']]\n';
     data['learning/' + n + '.json'] = JSON.stringify({
       kind: 'ticket',
       subject_id,

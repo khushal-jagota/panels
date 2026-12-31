@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FileBar from "../components/FileBar.svelte";
   import { closeMediaViewer, mediaViewer, moveMediaViewer } from "../lib/mediaViewer.svelte";
   import AnswersSheet from "./AnswersSheet.svelte";
   import FileWait from "./FileWait.svelte";
@@ -57,13 +58,18 @@
       else moveMediaViewer(move);
     };
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("hashchange", closeMediaViewer);
+    window.addEventListener("page-leave", closeMediaViewer);
     return () => {
       root.classList.remove("media-viewer-open");
       window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("hashchange", closeMediaViewer);
+      window.removeEventListener("page-leave", closeMediaViewer);
     };
   });
+
+  function markDrawn() {
+    mediaViewer.drawn = true;
+    return () => { mediaViewer.drawn = false; };
+  }
 
   function backdrop(event: MouseEvent) {
     if (event.target === event.currentTarget) closeMediaViewer();
@@ -85,17 +91,11 @@
 {#if viewed && item}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div class="media-viewer" role="dialog" aria-modal="true" aria-label={item.label} tabindex="-1"
-    data-media-viewer onclick={backdrop} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 } }}>
-    <div class="media-viewer-bar">
-      <span class="media-viewer-name">{item.label}</span>
+    data-media-viewer {@attach markDrawn} onclick={backdrop} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 } }}>
+    <FileBar file={media} onClose={closeMediaViewer} bind:closeButton>
+      <span class="ticket-artifact-name">{item.label}</span>
       {#if several}<span class="media-viewer-count" role="status" data-media-viewer-count>{viewed.at + 1} of {viewed.items.length}</span>{/if}
-      {#if media}<a class="media-viewer-button" href={media.href} download={media.downloadName} aria-label={`Download ${item.label}`}>
-        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.5v9M6 9l4 4 4-4M4.5 16h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </a>{/if}
-      <button bind:this={closeButton} type="button" class="media-viewer-button" aria-label="Close" onclick={closeMediaViewer}>
-        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-      </button>
-    </div>
+    </FileBar>
     {#key `${viewed.at}\n${attempt}`}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="media-viewer-stage" class:answers={item.kind === "answers"} class:long onclick={backdrop} ontouchstart={touchStart} ontouchend={touchEnd}>
@@ -137,12 +137,7 @@
     -webkit-backdrop-filter: blur(var(--media-viewer-blur));
   }
   .media-viewer:focus { outline: 0; }
-  .media-viewer-bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
-  .media-viewer-name {
-    flex: 1; min-width: 0; color: var(--media-overlay-text); font-weight: var(--weight-title);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .media-viewer-count { flex: none; color: var(--media-overlay-text); opacity: .7; font-size: var(--type-small); font-variant-numeric: tabular-nums; }
+  .media-viewer-count { flex: none; color: var(--text-muted); opacity: .7; font-size: var(--type-small); font-variant-numeric: tabular-nums; }
   .media-viewer-moves { display: flex; justify-content: center; gap: var(--space-4); padding: 0 0 var(--space-4); }
   .media-viewer-button {
     display: inline-grid; place-items: center; flex: none;

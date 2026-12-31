@@ -115,10 +115,35 @@ export interface ReleasePageView {
   waits: boolean;
 }
 export interface UpdateStatusView extends UpdateCardFacts {
+  agent_programs?: AgentProgramReport[];
   writes_admitted: boolean;
   write_pause_reason: 'update' | 'move' | null;
   deadline_at: string | null;
   card: UpdateCardView;
   /** Null for a release without a page. An older server sends nothing. */
   release_page?: ReleasePageView | null;
+}
+
+export interface AgentProgramReport {
+  machine_id: string;
+  name: string;
+  state: 'away' | 'machine' | 'checking' | 'done';
+  note?: string;
+  programs: {
+    backend_key: string;
+    result: string;
+    /** What the person must know about the result, such as why it failed. */
+    step?: string;
+    name: string;
+    state:
+      | 'updated'
+      | 'models_failed'
+      | 'unchanged'
+      | 'failed'
+      | 'manual'
+      | 'waiting'
+      | 'updating'
+      | 'cancelled';
+    retry_id?: string;
+  }[];
 }

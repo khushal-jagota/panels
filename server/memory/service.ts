@@ -1,3 +1,6 @@
+import { file_inside } from '../files/logic/paths.ts';
+import { LearnedPages } from './learning/pages.ts';
+import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,6 +42,7 @@ import type { MemoryFolder } from './folder.ts';
 import type { MacSources } from './mac/home.ts';
 import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
+import { MeetingIngestion } from './learning/meetings.ts';
 import { problem_words } from './problem_words.ts';
 
 const CHECK_SECONDS = 60;
@@ -81,6 +85,11 @@ export type WantedChoices = Partial<Omit<MemoryChoices, 'notes_model' | 'memory_
   readonly notes_model?: WantedModel | null;
   readonly memory_model?: WantedModel | null;
 };
+const MEMORY_ACTIONS =
+  'Use panels memory use get_skill with {"name":"brain-ops"} for explicit saves. Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"}, trace copies and use correct for a stated rule, remember with replaces for a fact alone or forget for withdrawal. Report the receipt and relay next.user_message to the User for approval. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back. Regular Staff also reads each chat after the day or the Ticket ends and files what the User said, but not what they want unsaved. When you say that you did not save something, say this too. If the User asks not to save a chat that the memory has already, take back the pages that came from it and what was written about its pictures and documents, or say what stays.';
+const SAVE_DURING_CHAT =
+  'Save during chats. Read panels memory use get_memory_settings with {} and follow its current rule_text on substantive User messages. Use get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. If the User says that something stays between you, is off the record or must not reach somebody, save nothing of it, also not as a private fact, because all agents share this memory. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
+
 const FIRST_CHOICES: MemoryChoices = {
   enabled: false,
   only_my_taste: false,
@@ -91,6 +100,7 @@ const FIRST_CHOICES: MemoryChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
+  saves_during_chat: false,
   setup_step: 'memory',
 };
 const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoices => ({
@@ -142,10 +152,13 @@ export class MemoryService {
   readonly #source_states = new Map<MacSource, MacSourceState>();
   /** When a source was last read, or only looked at while the memory is off. */
   readonly #looked_at = new Map<MacSource, number>();
+  readonly #writes = new Set<Promise<unknown>>();
   readonly #looks = new Map<MacSource, Promise<void>>();
   /** The last wish for each source. An older one stops. */
   readonly #watches = new Map<MacSource, object>();
+  readonly meetings: MeetingIngestion;
   constructor(options: MemoryServiceOptions) {
+    this.meetings = new MeetingIngestion(this, options.folder, options.now);
     this.#options = options;
     this.#claims = new Claims({
       brain: options.brain,
@@ -185,6 +198,7 @@ export class MemoryService {
   }
   importing = false;
   import_read_only = false;
+  pause_import?: () => void;
   get import_limit() {
     return this.#state?.first_on ?? this.#state?.on_since;
   }
@@ -204,14 +218,17 @@ export class MemoryService {
       }),
     };
     if (search_key) await search.check(search_key);
-    if (this.importing)
-      throw new PlannerError('validation', 'Wait for the memory to finish adding past work.');
     const before = this.#choices;
+    if (this.importing && !this.import_read_only && others.enabled !== false && before?.enabled)
+      throw new PlannerError('validation', 'Wait for the memory to finish adding past work.');
     const choices: MemoryChoices = { ...(before ?? FIRST_CHOICES), ...others, ...models };
     this.#setup_problem = null;
     folder.write_choices(choices);
     this.#failed_downloads = 0;
-    if (!choices.enabled) this.#getting_programs.abort(new Error('The memory was turned off'));
+    if (!choices.enabled) {
+      this.pause_import?.();
+      this.#getting_programs.abort(new Error('The memory was turned off'));
+    }
     const plan_again =
       choices.enabled &&
       (!before?.enabled ||
@@ -238,6 +255,7 @@ export class MemoryService {
   }
   /** A claim that GBrain does not take comes back into the list with the reason. */
   judge(claims: readonly number[], accepted: boolean): void {
+    this.#require_writable();
     this.#claims.judge(claims, accepted);
   }
   /** A source comes from one Mac. Null turns it off, and what the memory has stays. */
@@ -274,12 +292,11 @@ export class MemoryService {
     return this.#options.brain.commands();
   }
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
-    if (
-      this.import_read_only &&
-      !/^(get_|list_|search$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
+    const read_only =
+      /^(get_|list_|search$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
         name,
-      )
-    )
+      );
+    if (this.import_read_only && !read_only)
       return { text: 'The memory is open for reading only.', is_error: true, notices: [] };
     if (this.importing && !this.import_read_only)
       return {
@@ -289,13 +306,9 @@ export class MemoryService {
       };
     this.#admit(caller);
     if (name === 'get_raw_data') this.#admit_original(caller, input);
-    const answer = await this.#options.brain.use(name, input);
-    if (
-      !answer.is_error &&
-      name === 'get_page' &&
-      is_record(input) &&
-      /^(taste|how-we-work|in-projects|lessons)\//.test(String(input.slug))
-    )
+    const command = this.#options.brain.use(name, input);
+    const answer = await (read_only ? command : this.#track_write(command));
+    if (!answer.is_error && name === 'get_page')
       return { ...answer, notices: [...answer.notices, LEARNED_GIVES_NO_RIGHT] };
     return answer;
   }
@@ -315,7 +328,7 @@ export class MemoryService {
     if (
       (this.importing && !this.import_read_only) ||
       !choices?.enabled ||
-      !(choices.brings_at_start || choices.brings_with_messages)
+      !(choices.brings_at_start || choices.brings_with_messages || choices.saves_during_chat)
     )
       return null;
     // A slow or broken GBrain does not hold back the text about how to work with the User.
@@ -339,9 +352,23 @@ export class MemoryService {
       };
       if (this.#options.brain.activity !== 'on') return with_text(null);
       const opens = talk.moment !== 'message' && choices.brings_at_start;
-      if (!opens && !choices.brings_with_messages) return with_text(null);
+      const lookup = opens || choices.brings_with_messages;
       const limit = AbortSignal.timeout(opens ? START_LIMIT_MS : MESSAGE_LIMIT_MS);
-      return with_text(await this.#options.brain.bring(talk, opens, limit));
+      const found = lookup ? await this.#options.brain.bring(talk, opens, limit) : null;
+      const now = this.#choices;
+      if (!now?.enabled || this.importing) return with_text(found);
+      if (!now.saves_during_chat && !lookup) return with_text(null);
+      if (!talk.user_message) return with_text(found);
+      return with_text({
+        pages: found?.pages ?? 0,
+        text: [
+          found?.text,
+          MEMORY_ACTIONS,
+          now.saves_during_chat ? SAVE_DURING_CHAT : 'Automatic saving during the chat is off.',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      });
     } catch (error) {
       console.error(`The memory brought no pages for a message: ${String(error)}`);
       return with_text(null);
@@ -360,12 +387,50 @@ export class MemoryService {
       quarter: asked.quarter + worked.quarter,
     };
   }
-  /** The one way in for a source outside. Null while the memory is off, starts or stops. */
+  // The client can still be waiting for a token when an import starts.
+  async #track_write<T>(work: Promise<T>): Promise<T> {
+    this.#writes.add(work);
+    try {
+      return await work;
+    } finally {
+      this.#writes.delete(work);
+    }
+  }
+  #require_writable(): void {
+    if (this.importing)
+      throw new PlannerError('validation', 'Wait for the memory to finish updating past work.');
+  }
+  /** An outside source writes to memory when it finishes reading. */
   reading(): MemoryReading | null {
     const { brain } = this.#options;
     const choices = this.#choices;
-    if (this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
-    return { time_zone: choices.time_zone, read: (source) => brain.read(source) };
+    if (this.importing || this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
+    return {
+      time_zone: choices.time_zone,
+      archive: {
+        hidden: (id) => brain.is_archived(id),
+        list: () => brain.registered_sources(),
+        change: async (id, archive) => {
+          this.#require_writable();
+          if (archive && (id === 'contacts-mac' || id === 'messages'))
+            this.connect(id === 'messages' ? 'imessage' : 'contacts', null);
+          await this.#track_write(brain.archive(id, archive));
+          this.#read_claims();
+          this.#options.announce();
+        },
+      },
+      read: async (source) => {
+        this.#require_writable();
+        const fallback = await this.#track_write(brain.read(source));
+        if (fallback) return fallback;
+        const still_learns = () =>
+          this.reading() !== null &&
+          !brain.is_archived(source.id) &&
+          (source.still_learns?.() ?? true);
+        if (/^(fireflies|circleback)-/.test(source.id))
+          await this.#track_write(this.meetings.after_sync(source.id, still_learns));
+      },
+    };
   }
 
   // For the learning, the only part of Regular Staff that works in the memory by itself.
@@ -390,6 +455,29 @@ export class MemoryService {
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
   }
+  read_media(path: string, read_picture: ReadPicture, from: number) {
+    return this.#options.brain.read_media(path, read_picture, from);
+  }
+  store_file(path: string, slug: string) {
+    return this.#options.brain.store_file(path, slug);
+  }
+  async original(caller: Principal, name: string) {
+    const id =
+      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx)$/u.exec(
+        name,
+      )?.[1];
+    if (id) {
+      const slug = id;
+      const page = await this.use(caller, 'get_page', { source_id: 'default', slug });
+      if (!page.is_error && JSON.parse(page.text).slug === slug) {
+        // The caller can get a part of a long page. A withheld original has no link.
+        const whole = await new LearnedPages(this).current(slug);
+        const path = file_inside(this.#options.folder.files, name);
+        if (path && whole?.content.includes('(/files/memory/' + name + ')')) return path;
+      }
+    }
+    throw new PlannerError('not_found', 'This original is not available.');
+  }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
   }
@@ -411,6 +499,11 @@ export class MemoryService {
     if (this.#choices?.enabled) this.#apply();
     this.#check_sources();
     this.#timer = setInterval(() => {
+      try {
+        this.meetings.expire();
+      } catch {
+        console.warn('Could not clear expired meeting drafts.');
+      }
       this.#check();
       this.#check_sources();
     }, CHECK_SECONDS * 1000);
@@ -430,6 +523,7 @@ export class MemoryService {
   }
   async settled(): Promise<void> {
     await this.#work;
+    await Promise.allSettled(this.#writes);
     await this.#night;
     await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
   }
@@ -567,10 +661,17 @@ export class MemoryService {
       this.#options.announce();
     }
     const choices = this.#choices;
-    if (this.importing || this.#closed || !choices?.enabled || this.#night !== null) return;
+    if (
+      (this.importing && !this.import_read_only) ||
+      this.#closed ||
+      !choices?.enabled ||
+      this.#night !== null
+    )
+      return;
     const { activity } = this.#options.brain;
     if (activity === 'off' && !this.#may_download()) return;
     if (activity === 'off' || this.#models_are_missing) return this.#apply();
+    if (this.importing) return;
     const next = this.#state?.next_night;
     if (activity !== 'on' || !next) return;
     if (night_is_due(next, this.#local_time(choices), !this.#options.agents_work()))
@@ -642,6 +743,7 @@ export class MemoryService {
       search: key === null ? null : await search.start(key),
       answers: await agents.start(),
       suggests_claims: choices.suggests_claims,
+      saves_during_chat: choices.saves_during_chat,
       asks_models: choices.setup_step !== null,
       getting_programs,
     });
@@ -769,11 +871,14 @@ export class MemoryService {
     if (!is_on()) return;
     this.#set_source_state(source, state);
     const choices = this.#choices;
-    if (state.kind === 'away' || (choices?.enabled && brain.activity !== 'on')) return;
+    if (this.importing || state.kind === 'away' || (choices?.enabled && brain.activity !== 'on'))
+      return;
     this.#looked_at.set(source, now().getTime());
     if (state.kind !== 'ready' || !choices?.enabled) return;
     try {
-      await brain.read_mac(source, await mac.address(source), choices.time_zone);
+      const address = await mac.address(source);
+      if (this.importing) return;
+      await brain.read_mac(source, address, choices.time_zone);
     } catch (error) {
       // The Mac can go away, or lose its access, during a long read.
       if (!is_on()) return;

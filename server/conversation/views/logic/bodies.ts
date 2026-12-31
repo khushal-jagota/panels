@@ -1,5 +1,6 @@
+import { account_handover_notice } from '../../record/data/model_notice.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
-import { readable_tool_call_detail } from '../../tool_detail.ts';
+import { readable_tool_call_detail, tool_preview } from '../../tool_detail.ts';
 import { launches_subagent } from '../../recognized_tool_calls.ts';
 import type { Principal } from '../../../core/contracts.ts';
 import {
@@ -39,6 +40,7 @@ export function content_pieces(content: MessageContent): ViewMessagePiece[] {
         stored_file_id: piece.stored_file_id,
         media_type: piece.media_type,
         file_name: piece.file_name,
+        ...(piece.caption && { caption: piece.caption }),
         ...media_size_entries(piece.media_size),
       };
     }
@@ -49,6 +51,7 @@ export function content_pieces(content: MessageContent): ViewMessagePiece[] {
         media_type: piece.media_type,
         file_name: piece.file_name,
         byte_count: piece.byte_count,
+        ...(piece.caption && { caption: piece.caption }),
         ...media_size_entries(piece.media_size),
       };
     }
@@ -125,7 +128,9 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
       // A Worker step that did not reach the Worker needs a restart, so Focus shows it.
-      return is_worker_step_opener(payload) || from_owner(payload);
+      return (
+        account_handover_notice(payload) || is_worker_step_opener(payload) || from_owner(payload)
+      );
     case 'prompt_discarded':
       return from_owner(payload);
     case 'message_to_owner':
@@ -326,19 +331,18 @@ export function row_body(
       const finished_detail =
         finish === null ? null : readable_tool_call_detail(finish.detail, { backend_key });
       const detail = finished_detail ?? start?.detail ?? null;
-      const capped =
-        finish !== null &&
-        detail !== null &&
-        Array.from(detail).length > TOOL_DETAIL_CHARACTERS &&
-        !full_tool_detail;
+      const preview =
+        finish !== null && detail !== null && !full_tool_detail
+          ? tool_preview(detail, TOOL_DETAIL_CHARACTERS)
+          : detail;
       return {
         kind: 'tool_call',
         tool_call_id: source.tool_call_id,
         title: start?.title ?? source.tool_call_id,
         tool_kind: start?.tool_kind ?? 'other',
-        detail: capped ? Array.from(detail!).slice(0, TOOL_DETAIL_CHARACTERS).join('') : detail,
+        detail: preview,
         started_detail: start?.detail ?? null,
-        capped_detail_sequence: capped ? settlement_sequence : null,
+        capped_detail_sequence: preview !== detail ? settlement_sequence : null,
         status: finish?.tool_call_status ?? 'running',
         launches_subagent: start !== null && launches_subagent(start, backend_key),
       };

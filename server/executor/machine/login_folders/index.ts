@@ -60,6 +60,7 @@ export interface LoginFolderOptions {
 }
 /** Below the executor root: the logins, and what the usage still counts after a removal. */
 export const LOGIN_FOLDERS = 'agent-accounts';
+export const SAVED_SESSIONS = 'agent-sessions';
 export const KEPT_FOLDERS = 'removed-agent-accounts';
 export class NotSignedInHere extends BackendSpawnFailed {}
 
@@ -230,7 +231,7 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
         .filter((other) => other.program === program && other.account_id !== account_id)
         .map(({ folder }) => folder),
     usage_folders: () =>
-      [root, join(options.executor_root, KEPT_FOLDERS)]
+      [root, join(options.executor_root, KEPT_FOLDERS), join(options.executor_root, SAVED_SESSIONS)]
         .flatMap(account_folders)
 
         .flatMap(({ folder, is_link, ...account }) => {

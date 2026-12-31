@@ -8,7 +8,8 @@ import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
-import { CHIEF } from '../core/contracts.ts';
+import { CHIEF, OWNER } from '../core/contracts.ts';
+import { control } from '../schedules/control.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { routes as file_routes } from '../files/routes.ts';
 import { FILE_PART_QUERY } from '../files/contracts.ts';
@@ -66,7 +67,7 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     tx.run(
       "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
     );
-    return create_manager(tx, { title: 'Garden', project_id: 'project_other', clock });
+    return create_manager(tx, { title: 'Garden', project_id: null, clock });
   });
   const system = new InMemoryConversationSystem();
   const sent = vi.spyOn(system, 'send');
@@ -165,7 +166,7 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     label: 'Water the ferns',
     do: {
       kind: 'create_ticket',
-      ticket: { ...ticket, title: 'Water', brief: 'All of them' },
+      ticket: { ...ticket, title: 'Water', brief: 'All of them', project_id: 'project_other' },
       at: '09:00',
       zone: 'UTC',
     },
@@ -382,6 +383,60 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     now -= 86400;
     expect(planned()).toHaveLength(1);
     expect(tickets()).toHaveLength(3);
+
+    // The same label, time and words can start different Workers.
+    const requests = () =>
+      database.read((sql) =>
+        sql.all<{ ticket: string }>('SELECT ticket FROM manager_schedules').map(({ ticket }) => {
+          const { project_id, worker_type } = JSON.parse(ticket).input;
+          return { project_id, worker_type };
+        }),
+      );
+    for (const change of [{ project_id: 'project_vylo' }, { worker_type: 'coding' }]) {
+      const ticket = { ...later.do.ticket, ...change };
+      const variant = { ...later, do: { ...later.do, ticket } };
+      expect((await save_buttons([variant])).json().error).toBeUndefined();
+      now += 4;
+      const field = Object.keys(change)[0]!;
+      expect((await press('later', field)).json().done).toBe('Tomorrow 9:00');
+      expect.soft(requests(), field).toContainEqual({
+        project_id: ticket.project_id,
+        worker_type: ticket.worker_type,
+      });
+    }
+    expect((await save_buttons([read, later, tell])).json().error).toBeUndefined();
+    const schedule_name = 'Button Water the ferns';
+    const schedules = () =>
+      database.read((sql) =>
+        sql.all<{ id: string; name: string; paused_by: string | null }>(
+          'SELECT id,name,paused_by FROM manager_schedules ORDER BY name',
+        ),
+      );
+    const original = schedules()[0]!;
+    expect(original.name).toBe(schedule_name);
+    const switch_run = (on: boolean) =>
+      database.write((tx) => control(tx, OWNER, { kind: 'ticket', id: original.id, on }, now));
+    switch_run(false);
+    const paused = { done: 'Paused', what: 'Water' };
+    const before = schedules();
+    now += 4;
+    expect.soft((await press('later', 'paused')).json(), 'paused press').toEqual(paused);
+    expect(schedules()).toEqual(before);
+
+    // A lower number became free after this schedule was created.
+    database.write((tx) =>
+      tx.run('UPDATE manager_schedules SET name=? WHERE id=?', [schedule_name + ' 4', original.id]),
+    );
+    const numbered = schedules();
+    now += 4;
+    expect.soft((await press('later', 'gap')).json(), 'paused after a gap').toEqual(paused);
+    expect.soft(schedules(), 'no replacement').toEqual(numbered);
+    switch_run(true);
+    expect.soft(await repeat('later', 'paused'), 'saved reply after resume').toEqual(paused);
+    const active = schedules();
+    now += 4;
+    expect((await press('later', 'active')).json().done).toBe('Tomorrow 9:00');
+    expect(schedules()).toEqual(active);
 
     expect((await press('tell', 'h')).json()).toMatchObject({ done: 'Sent', opens_chat: true });
     const deliveries = sent.mock.calls.length;

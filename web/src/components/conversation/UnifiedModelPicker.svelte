@@ -1,12 +1,13 @@
 <script lang="ts">
   import { tick } from "svelte";
   import {
+    pickerRowText,
     type ModelPickerChoice,
     type ModelPickerView
   } from "../../lib/conversation/modelPicker";
   import { effortOptionsFor } from "../../lib/conversation/composer";
   import { readBackends, type BackendModel, type BackendSnapshot } from "../../lib/conversation/wire";
-  import { accountCards } from "../../lib/conversation/accountCards";
+  import { accountCards, leftText } from "../../lib/conversation/accountCards";
   import { failureNote, refreshUsageAccounts } from "../../lib/usage/usageAccounts";
   import RefreshIcon from "../RefreshIcon.svelte";
   import BackendMark from "./BackendMark.svelte";
@@ -64,7 +65,7 @@
     onClose?: () => void;
     afterChoose?: () => void;
     onChooseBackend: (row: string) => void;
-    /** A running conversation keeps its account. The choice is for the next one. */
+    /** A program without in-chat switching saves the account for the next conversation. */
     onSaveAccount?: (accountId: string) => void;
     onChooseModel: (model: string, reasoningEffort: string | null) => void;
   } = $props();
@@ -155,8 +156,13 @@
     feedback = null;
     showing = "models";
     pendingModel = null;
-    if (view.backendLocked && key !== activeBackendKey) {
+    if (view.backendLocked && key !== activeBackendKey && view.backends.find(row => row.key === key)?.program === view.program) {
       const next = view.backends.find(row => row.key === key);
+      if (view.canSwitchAccount && next?.program === view.program) {
+        onChooseBackend(key);
+        picker.close();
+        return;
+      }
       if (onSaveAccount && next?.account && next.program === view.program) {
         onSaveAccount(key);
         picker.close();
@@ -230,15 +236,18 @@
   {#snippet beforeList()}
     <PickerRail label="Backend and reasoning" attributes={{ "data-conversation-backend-rail": "" }}>
       {#each visibleProviders as backend (backend.key)}
+        {@const usage = showUsage && showsBackendUsage(backend.key) ? snapshotFor(backend.key)?.cached_usage : null}
+        {@const row = pickerRowText(backend, severalAccounts && usage ? leftText({ cached_usage: usage }) : null)}
         <PickerRailRow
           held={backend.key === activeBackendKey}
           on={backend.key === activeBackendKey && showing === "models"}
           disabled={pickerBusy || !!backend.reason}
           label={backend.name}
-          detail={backend.detail}
+          email={backend.email}
+          detail={row.detail}
           attributes={{
-            title: backend.reason ?? undefined,
-            "aria-description": backend.reason ?? undefined,
+            title: row.description,
+            "aria-description": row.description,
             "data-conversation-backend": backend.key,
             "data-conversation-backend-showing": backend.key === activeBackendKey ? "true" : undefined,
             "aria-pressed": backend.key === activeBackendKey && showing === "models" ? "true" : "false"
@@ -247,8 +256,8 @@
         >
           {#snippet icon()}<BackendMark mark={backend.mark} />{/snippet}
           {#snippet trailing()}
-            {#if showUsage && showsBackendUsage(backend.key)}
-              <UsageRings windows={snapshotFor(backend.key)?.cached_usage?.windows ?? []} checking={snapshotFor(backend.key)?.cached_usage?.checking ?? false} compact lowest={severalAccounts} />
+            {#if usage}
+              <UsageRings windows={usage.windows} checking={usage.checking} compact lowest={severalAccounts} />
             {/if}
           {/snippet}
         </PickerRailRow>
@@ -299,7 +308,7 @@
 
 <style>
   :global(.picker-rail-row[data-conversation-backend]) { color: var(--text-strong); }
-  :global(.picker-rail-row[data-conversation-backend] .picker-rail-row-detail) { white-space: normal; overflow-wrap: anywhere; }
+  :global(.picker-rail-row[data-conversation-backend] .picker-rail-row-detail:not(.account-email)) { white-space: normal; overflow-wrap: anywhere; }
   .model-picker-trigger-face { display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }
   .model-picker-effort { color: var(--text-faint); }

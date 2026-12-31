@@ -42,12 +42,16 @@
     {/if}
     {#each messages as message (message.messageId)}
       {@const heldPromptId = message.fate.kind === "held" ? message.fate.heldPromptId : null}
+      {@const switchId = message.fate.kind === "held" ? message.fate.selectionChange?.account_id : null}
+      {@const waitsToSwitch = !!switchId && actions.running()}
       {@const upload = uploadPresentation(message)}
       {@const from = promptLabelFor(message.senderLabel, ownSenderLabel) ?? outsidePlace(message.senderLabel, ownSenderLabel)}
       {@const idle = actionInFlight === null}
       {@const actionable = heldPromptId !== null}
       <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined}>
-        {#snippet words()}{#if from}<span class="chat-qrow-from">{from}:</span>{" "}{/if}{queuedMessageLabel(message.content)}{#if isHeldAfterStop(message)}{" "}<span class="chat-qrow-state">(on hold)</span>{/if}{/snippet}
+        {#snippet words()}
+          {#if switchId}<span class="chat-qrow-state">{actions.accountName?.(switchId) ?? "Selected account"}{waitsToSwitch ? " after this turn" : ""} · </span>{/if}
+          {#if from}<span class="chat-qrow-from">{from}:</span>{" "}{/if}{queuedMessageLabel(message.content)}{#if isHeldAfterStop(message)}{" "}<span class="chat-qrow-state">(on hold)</span>{/if}{/snippet}
         {#if actionable}
           <button type="button" class="chat-qrow-txt" aria-expanded={openLine === message.messageId}
             onclick={() => (openLine = openLine === message.messageId ? null : message.messageId)}>{@render words()}</button>
@@ -60,16 +64,18 @@
           {@const discard = () => act(message.messageId, () => actions.discard(heldPromptId))}
           {@const edit = actions.canEditHeld() ? () => act(message.messageId, () => actions.editHeld(message)) : undefined}
           <QueuedMessageActions contextOnly disabled={!idle} {heldPromptId} showSteer={canSteer} running={actions.running()}
-            onPromote={promote} onDiscard={discard} onEdit={edit} />
+            onPromote={waitsToSwitch ? undefined : promote} onDiscard={discard} onEdit={edit} />
           <span class="chat-qrow-acts">
           {#if canSteer}
             <button type="button" class="chat-qrow-act" data-conversation-held-promote="steer" data-held-prompt-id={heldPromptId}
               title="Put this into the turn that is already running" disabled={!idle || !actions.running()}
               onclick={() => void promote("steer")}>Steer</button>
           {/if}
+          {#if !waitsToSwitch}
           <button type="button" class="chat-qrow-act" data-conversation-held-promote="send_now" data-held-prompt-id={heldPromptId}
             title={actions.running() ? "Stop the running turn and run this next" : "Run this next"} disabled={!idle}
             onclick={() => void promote("send_now")}>Send now</button>
+          {/if}
           {#if edit}
             <button type="button" class="chat-qrow-act" data-conversation-held-edit={heldPromptId}
               title="Take this message out of the queue and back into the composer" disabled={!idle}

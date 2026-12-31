@@ -1,5 +1,5 @@
 import { MAC_SOURCES, type MemoryView } from "../../../../server/memory/contracts";
-import type { MemoryAccount, MemoryChannel, MemoryLink, MemorySourcesChange, MemorySourcesView } from "../../../../server/memory_sources/contracts";
+import type { MemoryAccount, MemoryCalendar, MemoryChannel, MemoryLink, MemorySourcesChange, MemorySourcesView } from "../../../../server/memory_sources/contracts";
 import { fetchJson } from "../api";
 import { connectService, type ConnectRequest } from "../connections/connect";
 import { mutateJson } from "../mutate";
@@ -15,6 +15,11 @@ export const FIRST_OFFERED = 4;
 export const WHAT_IT_LEARNS = "Your staff learns your people, promises and plans. It only reads. All your agents can use what it learns.";
 /** What a person must know before the memory reads this service. */
 export const costOf = (service: string): string | null => service === "twitter" ? "X charges you for each post that is read." : null;
+export function summaryFallback(account: MemoryAccount): string | null {
+  if (!account.summary_fallback || account.unreadable) return null;
+  const why = account.summary_fallback === "access_denied" ? "Fireflies refused access to transcripts." : "The memory could not start the full Fireflies reader.";
+  return why + " The memory still reads summaries and will try transcripts again.";
+}
 export const COULD_NOT_READ = "Your staff could not read it the last time.";
 /** One meeting or conversation can fail while the others are read. */
 export function failedItems({ service, failed_items: failed }: MemoryAccount): string | null {
@@ -33,6 +38,8 @@ const WITHOUT_KEY = new Set<string>(["slack", "twitter"]);
 
 export const changeSources = (change: MemorySourcesChange): Promise<MemorySourcesView> =>
   mutateJson(ROOT, { method: "PATCH", body: change, limitMs: SLACK_LIMIT_MS });
+export const readCalendars = (accountId: string) =>
+  fetchJson<{ all: boolean; calendars: MemoryCalendar[] }>(`${ROOT}/${accountId}/calendars`, { limitMs: SLACK_LIMIT_MS });
 export const readChannels = async (accountId: string): Promise<MemoryChannel[]> =>
   (await fetchJson<{ channels: MemoryChannel[] }>(`${ROOT}/${accountId}/channels`, { limitMs: SLACK_LIMIT_MS })).channels;
 export const connectSource = (service: string, name: string, connected: ConnectRequest["connected"]): void =>

@@ -20,6 +20,8 @@ import { read_history } from '../conversation/reads.ts';
 import { conversation_view_changes } from '../conversation/views/routes.ts';
 import { in_focus } from '../conversation/views/logic/bodies.ts';
 import { event_effect } from '../conversation/views/logic/effects.ts';
+import { reviewerLabel } from '../shared/identity.ts';
+import { stageReviewer } from '../shared/agentReviewer.ts';
 import { fixture as database_fixture } from './ticket_fixture.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
@@ -415,7 +417,7 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
   });
 });
 
-test('a send-message call stands behind its record, and a subagent stands alone', () => {
+test('both send commands pair with their records, but a quoted mention stays visible', () => {
   const bash = (id: string, command: string) =>
     [
       'tool_call_started',
@@ -453,11 +455,12 @@ test('a send-message call stands behind its record, and a subagent stands alone'
       ['message_to_agent', sent],
       finished('s1'),
       ['message_to_agent', { ...sent, delivery_failure: 'backend_did_not_start' }],
-      bash('s2', 'echo hi | panels send-message --chief'),
+      bash('s2', 'echo hi | staff send-message --chief'),
       finished('s2', 'failed'),
       bash('s3', 'panels send-message --bogus'),
       finished('s3', 'failed'),
-      bash('g1', 'grep -rn "panels send-message" docs'),
+      bash('g1', 'grep -rn -e "panels send-message" -e "staff send-message" docs'),
+      ['message_to_agent', sent],
       [
         'tool_call_started',
         { tool_call_id: 'a1', title: 'Agent', tool_kind: 'other', detail: null },
@@ -477,8 +480,8 @@ test('a send-message call stands behind its record, and a subagent stands alone'
       { sequence: 2, work_group_key: 'work:e2' },
       { sequence: 9, work_group_key: 'work:e9' },
       { sequence: 11, work_group_key: 'work:e9' },
-      { sequence: 12, work_group_key: null },
-      { sequence: 13, work_group_key: 'work:e13' },
+      { sequence: 13, work_group_key: null },
+      { sequence: 14, work_group_key: 'work:e14' },
     ]);
     const rows = (lens: 'focus' | 'full') =>
       read_page(sql, 'c', lens).items.flatMap((item) =>
@@ -486,7 +489,7 @@ test('a send-message call stands behind its record, and a subagent stands alone'
       );
     // Focus: the owner's message and the subagent. Messages between agents and the steps
     // stay in Full.
-    expect(rows('focus')).toEqual(['prompt', 'turn:e1', 'e12']);
+    expect(rows('focus')).toEqual(['prompt', 'turn:e1', 'e13']);
     expect(rows('full')).toContain('message_to_agent');
   });
 });
@@ -957,9 +960,87 @@ test('decisions split from their Worker brief, keep through storage, and every t
     ]);
     expect(rows[0]).not.toHaveProperty('requested_mode');
   });
+  // A chat did not open after an agent Reviewer decided.
+  const reviewer = stageReviewer('t_demo', 'needs_plan', {
+    kind: 'agent',
+    id: 'claude/claude-opus-5-6/medium',
+  });
+  const decided_by_label = reviewerLabel(reviewer);
+  projected([
+    [
+      'prompt',
+      opener([
+        { ...decision(reviewer, 'Name the port.'), decided_by_label },
+        { ...decision(reviewer, null), decision: 'approve', decided_by_label },
+      ]),
+    ],
+    ended,
+  ]).read((sql) => {
+    const { items } = read_page(sql, 'c', 'full');
+    const row = items.find((item) => item.key === 'e1');
+    const shown = { decided_by: reviewer, decided_by_label: 'Opus 5.6', in_focus: false };
+    expect(row?.kind === 'row' && row.body.kind === 'inline' && row.body.value).toMatchObject({
+      worker_step: {
+        decisions: [
+          { ...shown, decision: 'send_back', note: 'Name the port.' },
+          { ...shown, decision: 'approve', note: null },
+        ],
+      },
+    });
+    for (const lens of ['focus', 'team'] as const)
+      expect(read_page(sql, 'c', lens).items).toEqual([]);
+  });
+  an_unknown_kind_closes_no_chat();
   every_drawn_row_has_its_turn_line();
   a_page_seeks_background_tasks_by_kind();
 });
+
+// Risk: a new kind of sender closes the whole chat, or stands there as the User.
+function an_unknown_kind_closes_no_chat() {
+  const auditor = { kind: 'auditor', name: 'New' };
+  const sent = {
+    ...{ content: [{ piece: 'text', text: 'Hello' }], mode: 'queue' },
+    ...{ sender_label: 'owner', sender: auditor, recipient: { kind: 'ticket', id: 't_demo' } },
+  };
+  const step_decisions = [
+    {
+      ...{ decision: 'approve', field_label: 'Plan', proposal_id: 1, note: 'Fine.' },
+      ...{ decided_by: auditor, decided_by_label: 'owner', attachment_count: 0 },
+      worker_text: 'Hello',
+    },
+  ];
+  const opener = { ...sent, content: [{ piece: 'text', text: 'Hello\n\nGo on.' }] };
+  projected([
+    ['prompt', sent],
+    ['prompt_discarded', sent],
+    ['message_to_agent', sent],
+    ['prompt', { ...opener, sender_label: 'loop', sender: null, recipient: null, step_decisions }],
+  ]).read((sql) => {
+    const bodies = read_page(sql, 'c', 'full').items.flatMap((item) =>
+      item.kind === 'row' && item.body.kind === 'inline' ? [item.body.value] : [],
+    );
+    const sender = { kind: 'unidentified', id: 'unknown' };
+    expect(bodies).toMatchObject([
+      { kind: 'prompt', sender, sender_label: 'Unknown' },
+      { kind: 'prompt_discarded', sender, sender_label: 'Unknown' },
+      { kind: 'message_to_agent' },
+      {
+        worker_step: {
+          decisions: [{ decided_by: sender, decided_by_label: 'Unknown', in_focus: false }],
+        },
+      },
+    ]);
+    const in_focus = read_page(sql, 'c', 'focus').items.filter((item) => item.kind === 'row');
+    expect(in_focus).toEqual([]);
+  });
+  for (const damaged of [{ kind: 'manager' }, { kind: 'owner', id: 'x' }, { id: 'x' }])
+    expect(() =>
+      conversation_event_payload_from_canonical_json(
+        'prompt',
+        JSON.stringify({ ...sent, sender: damaged }),
+      ),
+    ).toThrow();
+}
 
 // Risk: A lens that draws a turn's rows but not its line leaves a gap between turns saying
 // nothing; web and iPhone both read these pages.

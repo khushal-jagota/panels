@@ -10,6 +10,7 @@
     onclick,
     icon,
     label,
+    email,
     detail,
     trailing
   }: {
@@ -21,6 +22,7 @@
     onclick: () => void;
     icon?: Snippet;
     label: string;
+    email?: string;
     detail?: string;
     trailing?: Snippet;
   } = $props();
@@ -41,7 +43,8 @@
 >
   {#if icon}{@render icon()}{/if}
   <span class="picker-rail-row-copy">
-    <span class="picker-rail-row-label">{label}</span>
+    <span class="picker-rail-row-label" title={label.includes("@") ? [label, attributes.title].filter(Boolean).join(" · ") : undefined}>{label}</span>
+    {#if email}<span class="picker-rail-row-detail account-email" title={[email, attributes.title].filter(Boolean).join(" · ")}>{email}</span>{/if}
     {#if detail}<span class="picker-rail-row-detail">{detail}</span>{/if}
   </span>
   {#if trailing}{@render trailing()}{/if}

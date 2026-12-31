@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { AgentAnswerRefused, type AgentQuestion } from '../../drivers/core/question.ts';
-import { cleaned } from '../learning/private.ts';
 import { MemoryAgents, question_group, type MemoryAgentsOptions } from './agents.ts';
 
 const key = parse_backend_instance_id;
@@ -33,6 +32,7 @@ function agents(
     memory: {
       small_model_family: 'tiny',
       middle_model_family: 'large',
+      deep_model_family: 'deep',
       works_without_other_tools: !lists[name]!.keeps_its_tools,
       ...(lists[name]!.key !== undefined && { one_question_arguments: ['--once'] }),
     },
@@ -117,6 +117,17 @@ test('the newest model is found by its version, and each of two agents answers f
   ]);
 
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
+  for (const available of [true, false]) {
+    const route = agents(folder, {
+      first: { models: ['large-1', ...(available ? ['deep-1', 'deep-2'] : [])], answers: true },
+    });
+    await route.memory.run(
+      { small: null, middle: { backend_key: key('first'), model_id: 'large-1' } },
+      { size: 'large', uses_memory: false, text: 'Synthesize.', signal: AbortSignal.timeout(5000) },
+    );
+    expect(route.asked).toEqual([['first', available ? 'deep-2' : 'large-1']]);
+    await route.memory.stop();
+  }
   const { memory, asked } = agents(folder, {
     first: { models: ['shared-1', 'silent-1'], answers: ['shared-1'] },
     second: { models: ['shared-1'], signed_out: true },
@@ -224,27 +235,25 @@ test('an agent that works in the memory has only the commands and the skills', a
         text: 'File it.',
         uses_memory: true,
         commands: ['search'],
+        pictures: [{ mimeType: 'image/png', data: 'YWJj' }],
         signal: AbortSignal.timeout(5000),
       },
     );
     await started.promise;
-    const workers = Array.from({ length: 8 }, (_, id) => ({
-      id,
-      state: 'done',
-      text: Array.from({ length: 12 }, (_, part) => part + ' Garden notes. '.repeat(1900)).join(
-        '\n',
-      ),
-    }));
+    const workers = Array.from({ length: 8 }, (_, id) => ({ id }));
     const batch = workers.map((worker) =>
-      question_group.run(worker, () =>
-        cleaned(worker, 'Garden', async (size, text) => {
+      question_group.run(worker, async () => {
+        for (let part = 0; part < 14; part++)
           await memory.run(
             { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
-            { size, text, uses_memory: false, signal: AbortSignal.timeout(5000) },
+            {
+              size: 'small',
+              text: part + ' Garden notes. '.repeat(1900),
+              uses_memory: false,
+              signal: AbortSignal.timeout(5000),
+            },
           );
-          return JSON.stringify({ private: [] });
-        }),
-      ),
+      }),
     );
     const call = async (name: string, input: object, pass = given!.pass) => {
       const response = await fetch(given!.address, {
@@ -259,6 +268,9 @@ test('an agent that works in the memory has only the commands and the skills', a
       return response.ok ? (await response.json()).result : response.status;
     };
     const ok = (text: string) => ({ isError: false, content: [{ type: 'text', text }] });
+    expect(await call('view_picture', { number: 1 })).toEqual({
+      content: [{ type: 'image', mimeType: 'image/png', data: 'YWJj' }],
+    });
     expect(await call('use_command', { name: 'search', input: {} })).toEqual(ok('search was used'));
     expect(
       await call('use_command', {
@@ -269,7 +281,38 @@ test('an agent that works in the memory has only the commands and the skills', a
       }),
     ).toEqual(ok('@fern fern@example.org https://example.org/@fern'));
     expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
-    for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
+    expect(await call('read_skill', { path: 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' })).toMatchObject(
+      ok(expect.stringContaining('Compiled Truth + Timeline')),
+    );
+    const chosen = readFileSync(
+      new URL('../../../scripts/gbrain-reading.txt', import.meta.url),
+      'utf8',
+    )
+      .trim()
+      .split('\n');
+    const index = readFileSync(new URL('docs/guides.txt', import.meta.url), 'utf8').split('\n');
+    expect(index).toEqual(expect.arrayContaining(chosen));
+    const guide = 'docs/guides/search-modes.md';
+    expect(await call('read_skill', { path: 'docs/guides.txt' })).toMatchObject(
+      ok(expect.stringContaining(guide)),
+    );
+    expect(await call('read_skill', { path: guide })).toMatchObject(
+      ok(expect.stringContaining('# Search Modes')),
+    );
+    expect(await call('read_skill', { path: 'docs/guides/absent.md' })).toMatchObject({
+      isError: true,
+      content: [{ text: 'This guide is not shipped with Regular Staff' }],
+    });
+    expect(await call('read_skill', { path: 'docs/guides/setup.md' })).toMatchObject({
+      isError: false,
+    });
+    for (const path of [
+      'docs/guides/../guides/search-modes.md',
+      'docs/../secret',
+      '../secret',
+      'skills/../../secret',
+      join(folder, 'secret'),
+    ])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });
     expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
     for (const name of ['new_command', 'submit_job', 'put_page'])

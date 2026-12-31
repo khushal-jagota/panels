@@ -155,11 +155,17 @@ export class ConversationStartRequest {
         : values.workspace_path_policy;
   }
 }
+/** A server in the files of the person that this run must not use. `kind` can be old. */
+export interface OldCopyOff {
+  readonly name: string;
+  readonly kind: 'local' | 'remote';
+}
 export class ResolvedConversationStart {
   readonly conversation_id: string;
   readonly backend_key: BackendInstanceId;
   /** Absent: the first account of the program, never the default one. */
   readonly account_id?: string;
+  readonly previous_account_id?: string;
   readonly model: string;
   readonly reasoning_effort: string | null;
   readonly role_materials: ConversationRoleMaterials | null;
@@ -173,10 +179,15 @@ export class ResolvedConversationStart {
   readonly asks_first?: true;
   /** The mode that the User chose. Only the driver knows it. */
   readonly mode?: string;
+  /** Original shared skills shadowed by a personal copy on this machine. */
+  readonly shared_skill_originals?: readonly string[];
+  /** Only the machine adds these. Each one also has a connection in Regular Staff. */
+  readonly old_copies_off?: readonly OldCopyOff[];
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
     account_id?: string;
+    previous_account_id?: string;
     model: string;
     reasoning_effort: string | null;
     role_materials: ConversationRoleMaterials | null;
@@ -186,10 +197,14 @@ export class ResolvedConversationStart {
     dangerous_mode?: boolean;
     asks_first?: boolean;
     mode?: string;
+    shared_skill_originals?: readonly string[];
+    old_copies_off?: readonly OldCopyOff[];
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
     if (values.account_id !== undefined) this.account_id = values.account_id;
+    if (values.previous_account_id !== undefined)
+      this.previous_account_id = values.previous_account_id;
     this.model = values.model;
     this.reasoning_effort = values.reasoning_effort;
     this.role_materials = values.role_materials;
@@ -202,6 +217,9 @@ export class ResolvedConversationStart {
     this.dangerous_mode = values.dangerous_mode ?? false;
     if (values.asks_first) this.asks_first = true;
     if (values.mode !== undefined) this.mode = values.mode;
+    if (values.shared_skill_originals?.length)
+      this.shared_skill_originals = values.shared_skill_originals;
+    if (values.old_copies_off?.length) this.old_copies_off = values.old_copies_off;
   }
 }
 export class DeploymentRecoveryReference {

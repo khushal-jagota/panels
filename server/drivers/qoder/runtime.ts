@@ -27,6 +27,15 @@ const catalog: AcpCatalog = {
 
 export const { executor, create_instance } = acp_runtime(
   catalog,
-  { label: qoder_driver.client.label, requires_sign_in: sign_in_error },
+  {
+    label: qoder_driver.client.label,
+    requires_sign_in: sign_in_error,
+    switch_off: (copies) => ({
+      arguments: [
+        '--settings',
+        JSON.stringify({ mcp: { excluded: copies.map(({ name }) => name) } }),
+      ],
+    }),
+  },
   configuration,
 );

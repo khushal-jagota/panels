@@ -4,13 +4,13 @@
  * and the name of the group in the menu opens it.
  */
 export const GROUPS = [
-  { title: "Start here", pages: ["Start here", "What Regular Staff is", "What your staff can do", "Run many Workers at once", "Connections", "What you can connect", "You set it up by talking", "How Regular Staff reduces cognitive load", "How Regular Staff writes to you", "How the work gets good", "How Regular Staff becomes more autonomous without you losing control", "Example workflows"] },
+  { title: "Start here", pages: ["Start here", "What Regular Staff is", "What your staff can do", "Run many Workers at once", "Connections", "What you can connect", "WhatsApp and iMessage", "You set it up by talking", "How Regular Staff reduces cognitive load", "How Regular Staff writes to you", "How the work gets good", "How Regular Staff becomes more autonomous without you losing control", "Example workflows"] },
   { title: "Get started", pages: ["Install it", "Your first piece of work"] },
-  { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Tests that run and get repaired", "Failed checks on GitHub get repaired", "Reviewers", "Review", "See the change running", "Talk to an agent", "Speak your messages", "Answer with a press", "Projects and code", "One job across several repositories"] },
+  { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Tests that run and get repaired", "Failed checks on GitHub get repaired", "Reviewers", "Review", "See the change running", "Show a Worker your screen", "Talk to an agent", "Speak your messages", "Answer with a press", "Projects and code", "One job across several repositories"] },
   { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "The page of a Manager", "Workers", "The look of your staff"] },
   { title: "Guides", pages: ["Ship a change to your code", "Find and fix a bug", "Test your iPhone or Android app", "Start a large piece of work"] },
   { title: "How to get good work", pages: ["How involved do you want to be?", "Write a good Brief", "Choose what to review"] },
-  { title: "Using it", pages: ["Packages", "iPhone", "Android phone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Claude's cloud and Codex Cloud", "Schedules", "Scripts that watch for you", "Shortcuts", "Self-improving staff"] },
+  { title: "Using it", pages: ["Packages", "iPhone", "Android phone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Claude's cloud and Codex Cloud", "Schedules", "Scripts that watch for you", "Shortcuts", "Your skills", "Self-improving staff"] },
   { title: "Your setup", pages: ["AI accounts", "Several accounts", "Permissions", "Privacy and security", "Backups", "Costs and limits"] },
   {
     title: "Short answers",
@@ -49,6 +49,7 @@ export const SEARCH_TITLES = {
   "What your staff can do": "What AI agents can do for you: code, email, marketing and more",
   "Connections": "Connect your AI agents to Gmail, GitHub and 1,700 services",
   "What you can connect": "Every service your AI agents can use, from Gmail to Shopify",
+  "WhatsApp and iMessage": "AI agents that answer your WhatsApp and iMessage",
   "You set it up by talking": "Set up AI agents by talking to them",
   "How Regular Staff reduces cognitive load": "Manage many AI agents without the mental load",
   "How Regular Staff writes to you": "AI agents that write short, clear answers",
@@ -71,6 +72,7 @@ export const SEARCH_TITLES = {
   "Reviewers": "Choose who approves the work of your AI agents",
   "Review": "One inbox for everything your AI agents need from you",
   "See the change running": "Open a live preview of an AI agent's change",
+  "Show a Worker your screen": "Show an AI agent your screen and point at the problem",
   "Talk to an agent": "Talk to a coding agent while it works",
   "Speak your messages": "Use your voice to talk to AI agents",
   "Answer with a press": "Answer an AI agent with one press",
@@ -95,6 +97,7 @@ export const SEARCH_TITLES = {
   "Schedules": "Schedule AI agents to work without you",
   "Scripts that watch for you": "Start an AI agent when something happens",
   "Shortcuts": "Keyboard shortcuts",
+  "Your skills": "Use the same skills in Claude Code, Codex and every agent",
   "Self-improving staff": "AI agents that learn how you like your work",
   "AI accounts": "Use Claude, ChatGPT and other AI accounts",
   "Several accounts": "Use several Claude or Codex accounts at once",
