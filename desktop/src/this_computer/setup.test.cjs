@@ -336,6 +336,13 @@ test('setup opens the server that is active in any folder, or offers the address
     const problem = (await start()).problem;
     assert(problem.includes(old) && problem.includes(root));
     mac.servers['http://127.0.0.1:48123'] = 'here';
+    // The home moved out of the earlier folder and kept its service.
+    const services = isMac ? agents : units, end = isMac ? '.plist' : '.service';
+    const kept = readFileSync(join(services, 'com.regularstaff.home' + end), 'utf8');
+    rmSync(join(services, 'com.regularstaff.home' + end));
+    rmSync(old, { recursive: true });
+    writeFileSync(join(services, 'com.panels.home' + end), kept);
+    assert.equal((await start()).address, 'http://127.0.0.1:48123');
   }
   assert.equal(mac.requests(), 0);
 });

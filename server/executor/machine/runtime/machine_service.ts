@@ -331,11 +331,9 @@ export async function start_machine_coordinator(
       path,
       plist({
         Label: helper_label,
-        AssociatedBundleIdentifiers: [
-          service.names_app
-            ? INSTALLED_NAMES.mac_app_identifier.newest
-            : mac_installation_paths(userInfo().homedir).bundle_id,
-        ],
+        AssociatedBundleIdentifiers: service.names_app
+          ? every_form(INSTALLED_NAMES.mac_app_identifier)
+          : [mac_installation_paths(userInfo().homedir).bundle_id],
         ProgramArguments: args,
         RunAtLoad: true,
         KeepAlive: { SuccessfulExit: false },

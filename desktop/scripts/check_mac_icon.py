@@ -37,13 +37,13 @@ metadata = info(app)
 assert app.name == product + '.app'
 for key in ['CFBundleName', 'CFBundleDisplayName']:
     assert metadata[key] == product, (key, metadata[key])
-assert metadata['CFBundleExecutable'] == 'Panels'
+assert metadata['CFBundleExecutable'] == product
 assert (app / f'Contents/Frameworks/{product} Helper.app/Contents/MacOS/{product} Helper').is_file()
-assert metadata['CFBundleIdentifier'] == 'com.khushaljagota.panels.desktop'
+assert metadata['CFBundleIdentifier'] == 'com.regularstaff.desktop'
 bundle_icon = icon(app)
 assert sha256(bundle_icon) == sha256(expected_icon), 'Signed bundle icon differs from committed icon'
 # macOS 26 and later draw the asset catalog's icon, named in CFBundleIconName.
-assert metadata.get('CFBundleIconName') == 'Panels', metadata.get('CFBundleIconName')
+assert metadata.get('CFBundleIconName') == 'RegularStaff', metadata.get('CFBundleIconName')
 bundle_catalog = app / 'Contents/Resources/Assets.car'
 assert bundle_catalog.is_file(), f'Missing asset catalog: {bundle_catalog}'
 assert sha256(bundle_catalog) == sha256(expected_icon.parent / 'Assets.car'), 'Signed asset catalog differs from committed one'
@@ -76,7 +76,7 @@ def visible_names(pid):
         'finder': macos('ObjC.import("AppKit"); $.NSFileManager.defaultManager.displayNameAtPath('
                         + json.dumps(str(app)) + ').js'),
         'dock': macos('tell application "System Events" to tell list 1 of process "Dock" to '
-                      f'get name of first UI element whose name is "Panels" or name is {json.dumps(product)}', 'AppleScript'),
+                      f'get name of first UI element whose name is {json.dumps(product)}', 'AppleScript'),
         'process': macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).localizedName.js'),
     }
     macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).activateWithOptions(1)')
@@ -103,7 +103,7 @@ def visible_names(pid):
 with tempfile.TemporaryDirectory(prefix='regular-staff-icon-', ignore_cleanup_errors=True) as state:
     with (output / 'launch.log').open('w') as log:
         process = subprocess.Popen(
-            [str(app / 'Contents/MacOS/Panels')], stdout=log, stderr=subprocess.STDOUT,
+            [str(app / 'Contents/MacOS' / product)], stdout=log, stderr=subprocess.STDOUT,
             env={**os.environ, 'REGULAR_STAFF_DESKTOP_USER_DATA': state},
         )
         try:
@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory(prefix='regular-staff-icon-', ignore_cleanup_er
             executable = subprocess.check_output(
                 ['ps', '-p', str(process.pid), '-o', 'comm='], text=True,
             ).strip()
-            assert Path(executable).name == 'Panels', executable
+            assert Path(executable).name == product, executable
             visible = visible_names(process.pid)
         finally:
             if process.poll() is None:

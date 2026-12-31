@@ -339,7 +339,7 @@ export const mac_start_program = (package_root: string, app: string = MAC_HOME_L
   mac_launcher_program(join(package_root, app));
 /**
  * Login Items shows the jobs of a home as one row with the name of the app. For that, each job
- * names the app and starts through the signed program. A home from an earlier installer has no such
+ * names the app, under each of its IDs, and starts through the signed program. A home from an earlier installer has no such
  * jobs, and an update keeps its form.
  */
 export function names_mac_app(job: Readonly<Record<string, unknown>>): boolean {
@@ -361,7 +361,7 @@ export const mac_job_start = (
 ): MacJobStart =>
   names_app
     ? {
-        AssociatedBundleIdentifiers: [INSTALLED_NAMES.mac_app_identifier.newest],
+        AssociatedBundleIdentifiers: every_form(INSTALLED_NAMES.mac_app_identifier),
         ProgramArguments: [mac_start_program(package_root, app), WORKER_LAUNCHER_MODE, ...command],
       }
     : { ProgramArguments: [...command] };

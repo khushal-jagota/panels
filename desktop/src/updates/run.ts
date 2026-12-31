@@ -14,7 +14,7 @@ const selected = (machines: Readonly<Target['machines']>): Target['machines'] =>
   machines.map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id }));
 
 export function desktopUpdateRun({
-  address, store, server, checkMac, installMac, changed, wasRefused, computer = 'Mac', updateApp = 'Mac app',
+  address, store, server, checkMac, installMac, changed, wasRefused, needs, computer = 'Mac', updateApp = 'Mac app',
   delay = (signal: AbortSignal, ms = RUN_POLL_MS) => wait(ms, undefined, { signal }),
 }: {
   address: () => string | null;
@@ -24,6 +24,7 @@ export function desktopUpdateRun({
   installMac: ShellUpdates['installForUpdate'];
   changed: () => void;
   wasRefused?: (version: string) => boolean;
+  needs?: string;
   computer?: string;
   updateApp?: string;
   delay?: (signal: AbortSignal, ms?: number) => Promise<void>;
@@ -388,8 +389,9 @@ export function desktopUpdateRun({
     if (run && (!run.failure || run.server?.receipt === attempt.attempt_id)) return 'ignored';
     adopting = true;
     try {
+      // A press on another device must not bring up a password question here.
       // A failed check still adopts, so the run names the failure and offers its retry.
-      if (await checkMac().catch(() => true) === false) {
+      if (needs || await checkMac().catch(() => true) === false) {
         markHandled(at, attempt.attempt_id);
         return 'ignored';
       }
@@ -463,7 +465,7 @@ export function desktopUpdateRun({
       const withServer = offered || serverRetry;
       const warning = [
         api && !withServer ? serverUpdateNotice(serverCheck) : null,
-        mac === 'check_failed' ? macCheckError : null,
+        mac === 'check_failed' ? macCheckError : mac === 'available' ? needs : null,
       ].filter(Boolean).join(' ');
       if (withServer || mac === 'available') show({ phase: 'offer', status, withServer, mac, warning: warning || null, serverRetry });
       else if (warning) show({ phase: 'check_issue', status, detail: warning, retry: mac === 'check_failed' });

@@ -325,11 +325,11 @@ function serverNumbers(root: string): number[] {
 function installedAddresses(target: { root: string; service: string }): string[] {
   const addresses: string[] = [];
   for (const suffix of [...serverNumbers(target.root).map((number) => `-${number}`), '']) {
-    // A long Mac account name can pair the earlier folder with the new service.
+    // A home can move to the new folder with its service, and a long Mac account name can pair the
+    // earlier folder with the new service. The start file says which folder it belongs to.
     const folder = basename(target.root) + suffix;
-    const port = system.port(target.service + suffix, folder)
-      ?? (system.homePackage === 'mac_home' && target.service !== system.service
-        ? system.port(system.service + suffix, folder) : null);
+    const port = [target.service, ...every_form(INSTALLED_NAMES.home_service)]
+      .map(service => system.port(service + suffix, folder)).find(Boolean);
     if (port) addresses.push(`http://127.0.0.1:${port}`);
   }
   return addresses;

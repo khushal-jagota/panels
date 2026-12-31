@@ -47,7 +47,10 @@ export const INSTALLED_NAMES = {
     earlier: ['com.panels.executor.typescript'],
   },
   /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
-  mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
+  mac_app_identifier: {
+    newest: 'com.regularstaff.desktop',
+    earlier: ['com.khushaljagota.panels.desktop'],
+  },
   mac_app_data: {
     newest: 'Library/Application Support/Regular Staff',
     earlier: ['Library/Application Support/Panels'],

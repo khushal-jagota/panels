@@ -1,4 +1,11 @@
 import type { CaptureNotice } from './bridge';
+import { INSTALLED_NAMES } from './installation_names';
+
+export const APP_ID = INSTALLED_NAMES.mac_app_identifier.newest;
+/** The app ID that macOS asked the person about. Apps with the earlier ID saved `true`. */
+export type PermissionAnswer = { asked?: string | true };
+/** An answer for another ID does not count: this app is not in the list of macOS before macOS asks. */
+export const macOSAsked = (known: PermissionAnswer | null): boolean => known?.asked === APP_ID;
 
 type Rect = { x: number; y: number; width: number; height: number };
 

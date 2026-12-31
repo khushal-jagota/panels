@@ -159,9 +159,9 @@ test('an update keeps every name of a home in a chosen folder and of its machine
   }
   home = base;
   const app = '/Applications/Panels.app/Contents/MacOS/Panels';
-  for (const [names_app, identifier] of [
-    [undefined, 'com.panels.executor.typescript.app'],
-    [true, 'com.khushaljagota.panels.desktop'],
+  for (const [names_app, identifiers] of [
+    [undefined, ['com.panels.executor.typescript.app']],
+    [true, ['com.regularstaff.desktop', 'com.khushaljagota.panels.desktop']],
   ] as const) {
     await start_machine_coordinator(
       { path: join(home, 'x.plist'), names_app } as never,
@@ -173,7 +173,7 @@ test('an update keeps every name of a home in a chosen folder and of its machine
       'utf8',
     );
     expect(text).toContain(
-      `<key>AssociatedBundleIdentifiers</key><array><string>${identifier}</string></array>`,
+      `<key>AssociatedBundleIdentifiers</key><array>${identifiers.map((one) => `<string>${one}</string>`).join('')}</array>`,
     );
     expect(text).toContain(
       `<array><string>${app}</string><string>--panels-worker-spawn-v2</string>`,

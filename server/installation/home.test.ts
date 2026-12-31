@@ -622,7 +622,10 @@ test('replacement root and changed service files retain their trees before any u
     for (const { path, format, content } of plan!.files)
       if (format) {
         const job = JSON.parse(content);
-        assert.deepEqual(job.AssociatedBundleIdentifiers, ['com.khushaljagota.panels.desktop']);
+        assert.deepEqual(job.AssociatedBundleIdentifiers, [
+          'com.regularstaff.desktop',
+          'com.khushaljagota.panels.desktop',
+        ]);
         const program = path.endsWith('.machine.plist')
           ? 'machine/runtime/launcher/Regular Staff Computer.app/Contents/MacOS/Regular Staff Computer'
           : 'app/launcher/Panels TypeScript.app/Contents/MacOS/Panels';
