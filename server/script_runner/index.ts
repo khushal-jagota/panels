@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { numeric_value } from '../core/http/numeric_json.ts';
-import { script_fault } from './contracts.ts';
+import { script_fault, UNKNOWN_HOME_ADDRESS } from './contracts.ts';
 import type { ScriptAnswer, ScriptFault, ScriptJob, ScriptOutcome } from './contracts.ts';
 import { stringify_runtime_json } from './json.ts';
 
@@ -21,6 +21,8 @@ export type {
   ScriptOutcome,
 } from './contracts.ts';
 
+/** Where an installed home keeps its own command. */
+const HOME_COMMANDS = fileURLToPath(new URL('../../bin', import.meta.url));
 const RUNNER_FAULTS = ['runtime_failure', 'malformed_protocol', 'budget_exhausted'];
 function plain(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
@@ -47,6 +49,11 @@ const CHILD_ENVIRONMENT_KEYS = [
 export class ScriptRunner {
   private active = new Map<string, () => void>();
   private canceled = new Set<string>();
+  /** A script can be due before its home listens, so each run waits for the address. */
+  private readonly home_address: Promise<string | null>;
+  constructor(home_address: Promise<string | null>) {
+    this.home_address = home_address;
+  }
   cancel(id: string): void {
     const stop = this.active.get(id);
     if (stop) stop();
@@ -76,8 +83,11 @@ export class ScriptRunner {
     };
     let finish: (fault: ScriptFault | null) => void = () => {};
     let stopped = false;
+    let halt = () => {};
+    const halted = new Promise<null>((resolve) => (halt = () => resolve(null)));
     const stop = () => {
       stopped = true;
+      halt();
       finish(script_fault('interrupted'));
     };
     this.active.set(job.id, stop);
@@ -90,6 +100,7 @@ export class ScriptRunner {
       directory = await mkdtemp(join(tmpdir(), 'panels-script-'));
       const script = join(directory, 'source.mjs');
       await writeFile(script, job.text, { mode: 0o600 });
+      const home_address = await Promise.race([this.home_address, halted]);
       if (stopped) {
         result = script_fault('interrupted');
         return { fault: result, value: null, metrics };
@@ -118,6 +129,8 @@ export class ScriptRunner {
                   : [[key, globalThis.process.env[key]]],
               ),
             ),
+            PATH: [HOME_COMMANDS, globalThis.process.env.PATH].filter(Boolean).join(':'),
+            PLAN_SERVER_URL: home_address ?? UNKNOWN_HOME_ADDRESS,
           },
           detached: true,
           stdio: ['ignore', 'pipe', 'pipe', 'pipe'],

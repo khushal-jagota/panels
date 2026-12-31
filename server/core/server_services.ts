@@ -1,3 +1,4 @@
+import { Deferred } from './deferred.ts';
 import {
   remove_folders_of_deleted_managers,
   settle_quarantined_manager_files,
@@ -240,6 +241,7 @@ export class ServerServices {
   readers: DatabaseReaders | undefined;
   #readers_ready: Promise<void> | undefined;
   dispatcher: ReturnType<typeof acquireLock> = null;
+  private readonly home_address = new Deferred<string | null>();
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
   attachment_cleanup_timer: ReturnType<typeof setInterval> | undefined;
@@ -561,6 +563,7 @@ export class ServerServices {
       connections: this.connections.value,
       small_agent: options.createSmallAgent?.(context),
       check_waits: this.check_waits,
+      home_address: this.home_address.promise,
       assert_database_owned: context.require_runtime_ownership,
     };
     const background = compose_background_services(ownedContext, {
@@ -1098,6 +1101,11 @@ export class ServerServices {
       if (!Number.isInteger(fd) || fd < 0) throw new Error('invalid HTTP listener descriptor');
       address = await app.listen({ fd } as FastifyListenOptions & { fd: number });
     } else address = await app.listen({ host: '127.0.0.1', port: this.config.port });
+    // An inherited listener can have another port than the settings name.
+    const bound = app.server.address();
+    this.home_address.resolve(
+      bound !== null && typeof bound === 'object' ? `http://127.0.0.1:${bound.port}` : null,
+    );
     const link =
       this.options.httpExposure?.executorTransport === false
         ? undefined

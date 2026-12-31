@@ -6,6 +6,7 @@ import { run } from './main.ts';
 import { CliFailure } from './errors.ts';
 import { create_commands } from './commands.ts';
 import { parse } from './parser.ts';
+import { UNKNOWN_HOME_ADDRESS } from '../script_runner/contracts.ts';
 
 vi.mock('node:http', async (original) => ({
   ...(await original<typeof import('node:http')>()),
@@ -34,6 +35,9 @@ test('api refuses relative paths and shared transport refuses an origin escape b
     stdin: async () => Buffer.alloc(0),
   };
   await expect(send(invocation, 'GET', '@attacker.invalid/x')).rejects.toBeInstanceOf(CliFailure);
+  // A script that does not know its home must not take the standard address.
+  const lost = await run(['manager', 'list'], { PLAN_SERVER_URL: UNKNOWN_HOME_ADDRESS });
+  expect(lost.stderr).toContain('does not have the address of its home');
   expect(request).not.toHaveBeenCalled();
   expect(secure_request).not.toHaveBeenCalled();
 });
