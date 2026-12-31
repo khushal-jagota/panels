@@ -490,7 +490,7 @@ export class MemoryService {
   }
   async original(caller: Principal, name: string) {
     const id =
-      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx|webm|m4a|ogg|wav)$/u.exec(
+      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|hei[cf]|avif|pdf|docx|xlsx|pptx|webm|m4a|ogg|wav)$/u.exec(
         name,
       )?.[1];
     if (id) {

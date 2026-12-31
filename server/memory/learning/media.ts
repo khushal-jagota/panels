@@ -90,7 +90,7 @@ export class Media {
         this.links.set(href, { where, words: around(text.indexOf(href)) });
     }
     for (const match of text.matchAll(
-      /data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)/gi,
+      /data:image\/(png|jpeg|gif|webp|hei[cf]|avif);base64,([A-Za-z0-9+/=]+)/gi,
     )) {
       const [address, type, data] = match;
       this.keep(address, {
