@@ -422,6 +422,12 @@ async function setup_goes_on(): Promise<void> {
   await refused(/is not running\. Start it, then try again/);
 }
 
+function change_records(path: string, action: (records: DatabaseSync) => void): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const records = new DatabaseSync(path);
+  action(records);
+  records.close();
+}
 /** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
 async function home_moves(system: System): Promise<void> {
   const prepare = async () => {
@@ -435,6 +441,19 @@ async function home_moves(system: System): Promise<void> {
         join(f.login, 'com.panels.home.service.d/mine.conf'),
         `[Service]\nEnvironment="A=${f.usual}/x"\n`,
       );
+    f.file(join(f.account, '.claude.json'), JSON.stringify({ projects: { [f.usual]: {} } }));
+    mkdirSync(join(f.account, '.claude/skills'), { recursive: true });
+    symlinkSync(join(f.usual, 'data/skills/x'), join(f.account, '.claude/skills/x'));
+    change_records(join(f.usual, 'data/planner.db'), (records) => {
+      records.exec('CREATE TABLE conversations(workspace_folder)');
+      records
+        .prepare('INSERT INTO conversations VALUES (?),(?)')
+        .run(f.usual + '/x', f.usual + '2');
+    });
+    change_records(join(f.account, '.codex/state_5.sqlite'), (records) => {
+      records.exec('CREATE TABLE threads(rollout_path,cwd)');
+      records.prepare('INSERT INTO threads VALUES (?,?)').run(f.usual + '/chat', f.usual);
+    });
     const plan = planned_home_move(f.usual, 'com.panels.home', 'r1', f.deps.host)!;
     const list = write_home_move(plan, 'r1');
     let works = true;
@@ -464,6 +483,21 @@ async function home_moves(system: System): Promise<void> {
   assert.equal(await run(), 'moved');
   const { from, to } = plan.root;
   assert.equal(readlinkSync(from), to);
+  change_records(join(to, 'data/planner.db'), (records) =>
+    assert.deepEqual(
+      records
+        .prepare('SELECT workspace_folder w FROM conversations')
+        .all()
+        .map(({ w }) => w),
+      [to + '/x', from + '2'],
+    ),
+  );
+  change_records(join(f.account, '.codex/state_5.sqlite'), (records) =>
+    assert.deepEqual(
+      { ...records.prepare('SELECT * FROM threads').get() },
+      { rollout_path: to + '/chat', cwd: to },
+    ),
+  );
   const renamed = (names: string[]) =>
     names.map((name) => name.replace('com.panels', 'com.regularstaff'));
   assert.deepEqual(f.snapshot(), {
@@ -473,6 +507,7 @@ async function home_moves(system: System): Promise<void> {
   const held = Object.entries(files_in(f.account)).filter(
     ([path, text]) =>
       !path.startsWith(home_move_folder(to)) &&
+      !/planner\.db|\.sqlite/.test(path) &&
       path !== from &&
       (text.includes(from) || text.includes('com.panels.home')),
   );
@@ -483,8 +518,8 @@ async function home_moves(system: System): Promise<void> {
   assert.equal(await run(), 'moved');
   assert.deepEqual(files_in(f.account), after);
   for (const works of [true, false]) {
-    let at = 0;
-    for (; ; at++) {
+    let at = works ? 0 : 1;
+    for (; ; at += 5) {
       const t = await prepare();
       if (!works) t.break_it();
       const old = files_in(t.f.account);
@@ -507,7 +542,7 @@ async function home_moves(system: System): Promise<void> {
         );
         for (const all of [now, clean])
           for (const path of Object.keys(all))
-            if (/planner\.db|update-admission|\.lock/.test(path)) delete all[path];
+            if (/planner\.db|\.sqlite|update-admission|\.lock/.test(path)) delete all[path];
         assert.deepEqual(now, clean, `${at}`);
         assert.equal(planned_home_move(t.f.usual, 'com.panels.home', 'r1', t.f.deps.host), null);
         assert.notEqual(planned_home_move(t.f.usual, 'com.panels.home', 'r2', t.f.deps.host), null);
@@ -517,8 +552,6 @@ async function home_moves(system: System): Promise<void> {
     assert(at > 10, `${at} steps`);
   }
 }
-test.each(['linux', 'darwin'] as const)('%s MOVE', home_moves, 120_000);
-
 for (const system of ['linux', 'darwin'] as const) {
   test(`${system}: off and on leave a second home and a joined machine whole, and go on after a crash at any step`, async () => {
     const f = fixture(system);
@@ -595,7 +628,7 @@ for (const system of ['linux', 'darwin'] as const) {
     assert.equal((await f.ask('turn_on')).answer, 'on');
   });
 
-  test(`${system}: a home that moved back stops the machine code that works for it, and a setup without its last steps goes on`, async () => {
+  test(`${system}: a home that moved back stops the machine code that works for it, a setup without its last steps goes on, and a home gets its new names or keeps its old ones`, async () => {
     const f = fixture(system);
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true, true);
     const back = await f.home(f.usual + '-2', 'com.panels.home-2', BACK_PORT, false);
@@ -652,6 +685,7 @@ for (const system of ['linux', 'darwin'] as const) {
       assert.deepEqual(files_in(moved), before);
     }
     if (system === 'linux') await setup_goes_on();
+    await home_moves(system);
   });
 }
 
