@@ -1,5 +1,5 @@
 import { createSocket } from 'node:dgram';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { chmod, mkdtemp, rm, utimes } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -1744,14 +1744,35 @@ link_case(
       expect(good_mgr.view()).toMatchObject({ downloaded: false, bytes: 0, state: 'none' });
 
       // 6b. Real route-free probe against the discovered Chromium on this machine (when present).
-      const real_candidates = discover_browser_candidates({ folder });
+      const real_candidates = discover_browser_candidates({
+        folder,
+        environment: { ...process.env, HOME: userInfo().homedir },
+      });
       if (real_candidates.length > 0) {
-        const real_probe = await probe_browser_candidate(real_candidates[0]!);
-        expect(real_probe.ok).toBe(true);
-        expect(real_probe.cmdline).toBeDefined();
-        expect(real_probe.cmdline).not.toContain('--no-sandbox');
-        expect(real_probe.cmdline).not.toContain('--disable-setuid-sandbox');
-        expect(new URL(real_probe.ws_endpoint!).hostname).toBe('127.0.0.1');
+        const first_candidate = real_candidates[0]!;
+        const real_probe = await probe_browser_candidate(first_candidate);
+        let apparmor_userns = 'n/a';
+        if (process.platform === 'linux') {
+          try {
+            apparmor_userns = readFileSync(
+              '/proc/sys/kernel/apparmor_restrict_unprivileged_userns',
+              'utf8',
+            ).trim();
+          } catch {
+            apparmor_userns = 'absent';
+          }
+        }
+        console.info(
+          `[browser-probe-env] platform=${process.platform} arch=${process.arch} apparmor_userns=${apparmor_userns} candidate=${first_candidate.label} result=${real_probe.ok ? 'ok' : real_probe.reason}`,
+        );
+        if (real_probe.ok) {
+          expect(real_probe.cmdline).toBeDefined();
+          expect(real_probe.cmdline).not.toContain('--no-sandbox');
+          expect(real_probe.cmdline).not.toContain('--disable-setuid-sandbox');
+          expect(new URL(real_probe.ws_endpoint!).hostname).toBe('127.0.0.1');
+        } else {
+          expect([APPARMOR_SANDBOX_REASON, 'skipped (snap package)']).toContain(real_probe.reason);
+        }
       }
 
       // 7. Ubuntu AppArmor userns sandbox block reports its own dedicated reason.
