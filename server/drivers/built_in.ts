@@ -49,6 +49,11 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   codex_cloud_driver,
   installed_acp_driver,
 ];
+// Downloaded conversations use the provider's export format even without a signed-in driver.
+export const CHAT_EXPORTS = {
+  mapping: { label: 'ChatGPT', format: 'chatgpt' },
+  chat_messages: { label: 'Claude', format: 'claude-export' },
+} as const;
 export const DEFAULT_BACKEND_INSTANCE_ID = default_instance_id_for_driver(codex_driver.driver_kind);
 export const DEFAULT_LAUNCH = {
   employee_backend: DEFAULT_BACKEND_INSTANCE_ID,

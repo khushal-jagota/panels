@@ -97,14 +97,21 @@ export class GBrain {
   }
   async store_file(path: string, slug: string): Promise<void> {
     const picture = pictures[extname(path)];
-    await this.must([
+    const audio = /\.(webm|m4a|ogg|wav)$/.test(path);
+    const output = await this.must([
       'files',
-      ...(picture ? ['upload-raw', path, '--no-pointer'] : ['upload', path]),
+      ...(audio
+        ? ['upload-raw', path, '--type', 'audio', '--no-pointer']
+        : picture
+          ? ['upload-raw', path, '--no-pointer']
+          : ['upload', path]),
       '--page',
       slug,
       '--source',
       'default',
     ]);
+    if (audio && JSON.parse(output).storagePath !== slug + '/' + basename(path))
+      throw new Error('The saved recording has another address.');
   }
   run(args: readonly string[], options?: RunOptions): Promise<CommandResult> {
     const { children, program, signal } = this.#access;

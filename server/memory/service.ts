@@ -1,3 +1,5 @@
+import { selected_chats, type ChatSelection } from './chats.ts';
+import { file_voice, type VoiceNote } from './voice.ts';
 import { file_inside } from '../files/logic/paths.ts';
 import { LearnedPages } from './learning/pages.ts';
 import type { ReadPicture } from './brain/media.ts';
@@ -488,7 +490,7 @@ export class MemoryService {
   }
   async original(caller: Principal, name: string) {
     const id =
-      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx)$/u.exec(
+      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx|webm|m4a|ogg|wav)$/u.exec(
         name,
       )?.[1];
     if (id) {
@@ -505,6 +507,23 @@ export class MemoryService {
   }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
+  }
+  async chats(input: ChatSelection) {
+    this.#require_writable();
+    if (!this.ready) throw new PlannerError('validation', 'Wait for memory to be ready.');
+    const pages = new LearnedPages(this);
+    return this.#track_write(
+      selected_chats(
+        input,
+        (chats, preview) => this.#options.brain.ingest_chats(input.format, chats, preview),
+        async (slug) => !!(await pages.current(slug))?.content,
+      ),
+    );
+  }
+  async voice(note: VoiceNote) {
+    this.#require_writable();
+    if (!this.ready) throw new PlannerError('validation', 'Wait for memory to be ready.');
+    return this.#track_write(file_voice(this, note, this.#options.folder.temporary));
   }
   async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
     const { agents, agent_tokens } = this.#options;

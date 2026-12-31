@@ -73,7 +73,10 @@ describe("voice capture refusal and abandonment", () => {
     expect(f.uploads[1].body).toEqual(f.uploads[0].body);
     expect(f.getStream).toHaveBeenCalledTimes(1);
     f.uploads[1].answer.resolve({ transcript: "  Kept draft words  " });
-    await vi.waitFor(() => expect(f.transcript).toHaveBeenCalledExactlyOnceWith("Kept draft words"));
+    await vi.waitFor(() => expect(f.transcript).toHaveBeenCalledExactlyOnceWith("Kept draft words", {
+      blob: expect.any(Blob), mediaType: "audio/webm", keptMs: 0
+    }));
+    expect(await f.transcript.mock.calls[0][1].blob.text()).toBe("recorded words");
     expect(f.capture.state()).toEqual({ phase: "idle" });
     expect(f.stopTrack).toHaveBeenCalledTimes(1);
     expect(f.stopTicker).toHaveBeenCalledTimes(1);
@@ -118,7 +121,10 @@ describe("a recording that its message box does not end", () => {
     expect(f.capture.state().phase).toBe("transcribing");
     await vi.waitFor(() => expect(f.uploads).toHaveLength(1));
     f.uploads[0].answer.resolve({ transcript: "Words before the headset left" });
-    await vi.waitFor(() => expect(f.transcript).toHaveBeenCalledExactlyOnceWith("Words before the headset left"));
+    await vi.waitFor(() => expect(f.transcript).toHaveBeenCalledExactlyOnceWith("Words before the headset left", {
+      blob: expect.any(Blob), mediaType: "audio/webm", keptMs: 0
+    }));
+    expect(await f.transcript.mock.calls[0][1].blob.text()).toBe("recorded words");
     expect(f.stopTrack).toHaveBeenCalledTimes(1);
     expect(f.stopTicker).toHaveBeenCalledTimes(1);
     expect(f.releaseWakeLock).toHaveBeenCalledTimes(1);
