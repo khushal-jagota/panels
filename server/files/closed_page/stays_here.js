@@ -17,7 +17,7 @@
   const submitterOf = getter(SubmitEvent, "submitter");
   const later = setTimeout.bind(window);
   const say = parent.postMessage.bind(parent);
-  const leftOut = () => say({ panels: "left-out" }, "*");
+  const leftOut = () => say({ panels: "left-out", regularStaff: "left-out" }, "*");
   const isElement = (one, selector) => one !== window && typeOf(one) === 1 && apply(matches, one, [selector]);
 
   /** The events that the page cancelled. The browser counts each event here as cancelled already. */

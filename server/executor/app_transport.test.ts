@@ -100,13 +100,13 @@ async function mac_server(database: ReturnType<typeof fixture>) {
   };
   database.read((sql) => registry.load(sql));
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
     // Installed settings can still hold the old name of the Mac.
-    PLAN_EXECUTOR_ID: 'old-name',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
+    REGULAR_STAFF_EXECUTOR_ID: 'old-name',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
   });
   const app = await createApp(config, { database, executor: registry });
   const incarnation = '11111111-1111-4111-8111-111111111111';
@@ -286,11 +286,11 @@ test('a machine reports work and saves files for its own Tickets only', async ()
   for (const machine_id of [ORIGINAL_MAC_MACHINE_ID, HOME_MACHINE_ID])
     registry.get(machine_id)!.runs.conversations = no_conversation_work;
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
   });
   const app = await createApp(config, { database, executor: registry });
   const identity = {
@@ -763,11 +763,11 @@ test('machine code on the home account reaches executor routes, and only those, 
   });
   database.read((sql) => registry.load(sql));
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
   });
   const previews = createPreviewRoutes();
   const attachment_core = attachment_test_core(database, registry);

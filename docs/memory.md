@@ -65,9 +65,9 @@ A Ticket can work without the memory: the switch is in its menu, or `without_mem
 
 Use a folder of finished work on the machine that holds it.
 
-1. Run `panels memory preview FOLDER`. The home checks file names, sizes, counts, SHA-256 values, keys and passwords, note addresses and links. It does not compare the words of a remark with the messages. The preview lists skipped notes and reasons. It saves nothing.
-2. Run `panels memory offer FOLDER`. A Worker can do this. The home makes the same checks again and saves a copy of the set. No Manager has to confirm it.
-3. In Settings, the User sees the dates and counts, and can press **Add** at once. Only **Add** starts the load. A change to the original folder cannot change the saved copy. The server plans again against the current home when the User presses Add. The final counts show what entered. A Manager or The Boss can read the result with `panels memory report LOAD` and the ID from step 2.
+1. Run `staff memory preview FOLDER`. The home checks file names, sizes, counts, SHA-256 values, keys and passwords, note addresses and links. It does not compare the words of a remark with the messages. The preview lists skipped notes and reasons. It saves nothing.
+2. Run `staff memory offer FOLDER`. A Worker can do this. The home makes the same checks again and saves a copy of the set. No Manager has to confirm it.
+3. In Settings, the User sees the dates and counts, and can press **Add** at once. Only **Add** starts the load. A change to the original folder cannot change the saved copy. The server plans again against the current home when the User presses Add. The final counts show what entered. A Manager or The Boss can read the result with `staff memory report LOAD` and the ID from step 2.
 4. **Take back** restores earlier page text and withdraws new pages. It keeps changed pages and just the notes their remarks need. An edited GBrain page also keeps its cited notes. Its text can stay after the link goes. Settings lists the titles that stayed. History and backups remain.
 
 If Add or Take back stops partway through, the home keeps the unfinished work. The User can turn memory off even during a load. When memory is on, it checks again for missing models. If a model is gone, choose another one. Press **Try again** to finish. Until then, memory permits reads and pauses writes, learning and the night.
@@ -113,13 +113,13 @@ Settings has one switch for the start and one for each message. Both are on from
 
 Settings → Self-improving staff has one row before the setup, and the card in the sidebar opens the same setup. It has six steps: what they get, what it learns, two models, the accounts, search by meaning, and Turn on. The accounts and search can be skipped.
 
-- The server keeps the step and the choices, so the owner can leave and come back on another device. Nothing is read before Turn on. Only GBrain Helper can start before, when the owner connects a Mac.
+- The server keeps the step and the choices, so the owner can leave and come back on another device. Nothing is read before Turn on.
 - At Turn on, each chosen model gets one short question from the server and one from GBrain, also when both are of one agent. If one does not answer, or GBrain does not start, the memory goes off again and the page says why. It names the agent. The next change of the owner clears that reason, and a restart of the server does too.
 - After the first good start the setup is over, and the page shows the settings.
 
 ## What The Boss can do
 
-The Boss can turn the memory on and off and change its settings. The server refuses these changes from Workers and Managers. `panels chief changes` lists each change by The Boss. `panels memory COMMAND --help` lists the fields of each command.
+The Boss can turn the memory on and off and change its settings. The server refuses these changes from Workers and Managers. `staff chief changes` lists each change by The Boss. `staff memory COMMAND --help` lists the fields of each command.
 
 | Command | What it does |
 | --- | --- |
@@ -141,7 +141,7 @@ The first time, choose two models and the time zone with `memory choices` before
 ## How it runs
 
 ```
-agent ── panels memory ──► server ──► GBrain server ──┐
+agent ── staff memory ──► server ──► GBrain server ──┐
                              │        job worker ─────┼──► Postgres
                              │        the night ──────┘
                              └◄── a question of GBrain, answered by the agent of the owner
@@ -242,26 +242,33 @@ Without a key, GBrain searches by words. With a key of Voyage, OpenAI, Google or
 
 ## iMessage and Apple Contacts
 
-The owner turns each one on for one Mac, on the page of self-improving staff. Both start off. GBrain reads them with its own small app, GBrain Helper, which comes unchanged in the Mac package.
+Both come from the one [iMessage connection](connections.md#imessage), as mail comes from the Google account. The owner connects the Mac once, on the page of Connections or of self-improving staff, and both pages show its state: connected, away or no access. Each source has its own switch, "Learn from iMessage" and "Learn from Apple Contacts". Both start off. A press on Connect or Allow on the page of self-improving staff also turns the switch on.
 
 ```
-GBrain ──► local address ──► home end ══► machine end ──► GBrain Helper ──► messages, contacts
- (home)      (mac/home.ts)                 (mac/machine.ts)      (the Mac)
+GBrain ──► local address ──► memory_sources ──► Connections ══► Regular Staff Messages Helper ──► messages, contacts
+ (home)     (mac/door.ts)                                                 (the Mac)
 ```
 
-- **All agents can read them.** GBrain shows messages and contacts only to its owner, so the login of the agents belongs to that owner. The page says so before the owner connects.
-- **Only four reads can pass.** GBrain Helper also sends messages and changes contacts, and it trusts each question from its own Mac. So the machine end lets four reads through and answers all others itself.
-- "Connect" puts the app in the Applications folder of the person and starts it. macOS then asks for the contacts. For messages, the person turns on GBrain Helper under Full Disk Access. Nothing is read while the memory is off.
-- The server reads every 15 minutes. It asks nothing when the source is off or the Mac is away. The first read takes 30 days of messages.
-- "Away" is a Mac that does not answer the home. "No access" is an answer of GBrain Helper. A Mac that is the home takes the same path.
-- Off stops the reads, and the pages stay. If a read already has its answers from the Mac, the memory goes off only when GBrain has saved them. After a cut-off read, GBrain can keep unfinished work for minutes, and then there is no new copy for the backup. When both are off, GBrain Helper stops, and the next Connect starts it. If the Mac was away, it hears this when it is back.
-- **To remove GBrain Helper and its access from a Mac,** first turn off iMessage and Apple Contacts on the page. If Regular Staff is gone from there already, start with the next step. In System Settings, turn it off under Login Items, remove it under Full Disk Access and switch it off under Contacts. Then delete `GBrain Helper` in the folders `Applications` and `Library/Application Support` of the person. The pages stay in the memory.
-- **An agent that works on that Mac can use GBrain Helper too.** It runs as the same person, so it can read all messages and change contacts, without Touch ID. To send a message, the helper asks for Touch ID. The page says this before the person allows the access.
-- **A source stays with its Mac.** GBrain takes the last 7 days of messages again at each read, and removes the pages of messages that it does not find. So a new Mac without the messages of the last week removes those pages. If macOS gives a group another internal name on the new Mac, its older days come twice. We did not check on real Macs if this happens. To change the Mac all the same, remove the old one under Machines, and connect when Messages on the new Mac shows the last week.
-- The Mac has only a check value of the key, and gets a new one with each key. The backup holds which Mac was chosen, without the key.
-- GBrain cannot change the address of the contacts, so a new address removes that source and reads all contacts again.
+- **The helper answers with GBrain's own code.** Regular Staff Messages Helper is built with HelperCore, the library of GBrain Helper, unchanged. So the memory gets the same answers and keeps the same pages, and macOS asks only for the one helper.
+- **Reading gives no right to send.** The reader in the helper has no way to send, to change a contact or to open an attachment. "Allow sending" in Connections stays its own step.
+- **All agents can read them.** The sheet says so before the owner connects.
+- The server reads every 15 minutes. It asks nothing when the switch is off, the Mac is away or macOS gives no access. The first read takes 30 days of messages.
+- Off stops the reads, and the pages stay. Disconnect does the same.
+- **A source stays with its Mac.** GBrain takes the last 7 days of messages again at each read, and removes the pages of messages that it does not find. So a new Mac without the messages of the last week removes those pages. If macOS gives a group another internal name on the new Mac, its older days come twice. We did not check on real Macs if this happens. The memory learns from one Mac at a time for each source, and turning on another Mac turns off the first. Do it when Messages on the new Mac shows the last week.
+- GBrain cannot change the address of the contacts, so the home keeps the address and the key that it has.
 
-GBrain Helper must carry our signature, because macOS ties the access to it. [Take in a new GBrain](../ops/runbooks/gbrain-update.md#sign-gbrain-helper) says how. Without a signed helper in `release.json`, the release has no helper, and the page shows nothing about iMessage and Apple Contacts.
+**Where this differs from GBrain's own setup.** GBrain expects its own app, which runs all the time on the Mac. Our helper runs once for each question. The address on the home is open only during a read of the server, so GBrain cannot sync these two sources by itself at another time.
+
+### A home that used GBrain Helper
+
+Before, the memory read with an app of its own, GBrain Helper. At the first start after the update, the home makes its chosen Mac an iMessage connection and keeps the switches. The pages stay, without a second copy. Agents can then look up older chats on the Mac under the permissions of Connections. Sending stays off. macOS ties an access to one app, so it cannot pass it on. The owner does this once:
+
+1. Update Regular Staff on the Mac.
+2. In Connections or on the page of self-improving staff, press **Allow** beside iMessage.
+3. Press **Allow reading**. On the Mac, turn on Regular Staff Messages Helper under Full Disk Access.
+4. For Apple Contacts, press **Allow names** and answer the question on the Mac.
+
+If iMessage was already connected in Connections with **Allow reading**, steps 2 and 3 are done. The Mac removes GBrain Helper, its data and its access by itself after the update, but only the copy that Regular Staff installed. If GBrain Helper also serves another program, it stays.
 
 ## Pictures and documents
 
@@ -269,7 +276,7 @@ The small model gets the names and nearby words for PNG, JPEG, GIF, WebP, HEIC, 
 
 The normal filer reads GBrain’s `media-ingest` skill and opens only the selected files. It describes them alongside the relevant remarks on the subject page and links people and companies in both directions. GBrain converts Office documents with `capture --file` in a temporary offline brain. PDFium reads a PDF (`server/memory/pdf/pdf.ts`), also one behind a link. From a link, the memory takes the words only. It comes with Regular Staff as the package `@hyzyla/pdfium`, so nothing must be installed. It runs in a process of its own, with an empty environment, 60 seconds and at most 1 GB for the file. Chinese and Japanese words also come out when the PDF does not hold their font. If the letters of a page are unknown, its text says that some words could not be read, and the agent sees the page. The agent reads the extracted text and supported pictures inside Office files. It also sees each PDF page that holds a picture or a drawing, or fewer than 40 nonspace characters. White areas and shapes thinner than 3 points are no drawing. The agent also sees a page with a table, because the text loses its empty cells. A table has lines in both directions, or three level lines with the same ends. A table without lines stays text.
 
-Search finds the description, visible words, document text and a link to the work note when one exists. GBrain treats the media page as outside material. If the secret check finds a key or password, the page says why the original is missing, and the server removes a copy that it stored before. A secret that the reader misses can remain visible. Anyone who can read the page can open an original that the page links, with `panels file get` and the page’s link.
+Search finds the description, visible words, document text and a link to the work note when one exists. GBrain treats the media page as outside material. If the secret check finds a key or password, the page says why the original is missing, and the server removes a copy that it stored before. A secret that the reader misses can remain visible. Anyone who can read the page can open an original that the page links, with `staff file get` and the page’s link.
 
 GBrain stores pictures with `files upload-raw --no-pointer` and documents with `files upload` in its local store. A managed checkout refuses raw sidecars for small documents. Worker cleanup leaves these copies in place.
 
@@ -351,29 +358,29 @@ It has the same setup, page and rows as the web, in `ios/RegularStaff/Features/M
 
 | Part                               | Its one job                                                                              | Entry points                                                                                                                                                             |
 | ---------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `service.ts`, the front            | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `connect`, `allow`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `claims`, `judge`, `tokens`, `start`, `close` |
+| `service.ts`, the front            | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `claims`, `judge`, `tokens`, `start`, `close` |
 | `search/search.ts`                 | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                                                                                                      |
 | `brain/brain.ts`                   | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `read_mac`, `bring`, `night`, `claims`, `judge`, `try_again`, `tokens`                                     |
 | `agents/agents.ts`                 | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `did_not_answer`, `run`, `start`, `stop`                                                                                                   |
 | `learning/learning.ts`             | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `try_again`, `view`                                                                                                                                    |
-| `mac/home.ts` and `mac/machine.ts` | Get GBrain Helper onto a Mac, and carry the reads from there                             | Home: `macs`, `settle`, `state`, `show`, `address`, `close`. Machine: one request from the home, and the bytes                                                           |
+| `mac/door.ts` | The address on this machine where GBrain asks for messages and contacts, open only while it reads | `open`, `close` |
 | `backup.ts`                        | The one door for a backup, a restore and a move of the home                              | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored`                                                                                                  |
 
 `memory.ts` holds the front and the learning together. The versions, the locks and the text that waits belong to the Worker types (`server/worker_types/versions.ts`), so the guidance works with the memory off. The text for The Boss and the Managers is the one row of the table `working_text`: `working_text/store.ts` keeps and gives it, and `working_text/writer.ts` writes it. It is not in the folder of the memory, because a backup takes only the copy from there. `web/src/components/memory/WorkingText.svelte` is its row and sheet in Settings.
 
 `claims.ts` holds the claims that wait and the answers on their way, for the front. `brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `private_requests.ts` answers for each private address of the memory on this machine. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
 
-`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there.
+`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there. Both pages take the state of the Mac from the iMessage account.
 
 ## Voice notes
 
 In memory settings, record a note, choose an audio file or paste an existing transcript. Only audio needs the speech service configured for messages. If transcription fails, the same tab keeps the recording for Retry. Check or correct the words before sending. The recording checkbox starts on for each new note. Clear it to save only the words. After checking the saved page, Regular Staff attaches the audio with GBrain’s raw upload. It then puts a link to the recording below the words, because an original opens only while its page links it. If the first or edited transcript contains a recognized secret, only the cleaned text is saved.
 
-The User sends a note here, and The Boss with `panels memory voice`. Only these two can. The memory agent uses the packaged GBrain voice-note-ingest skill and its hardening guide. The same message ID follows a retry. Sending is the approval for pages that staff can read, so the skill asks no second question. Regular Staff removes recognized secrets and checks the quoted words and message ID on the saved page before it reports success.
+The User sends a note here, and The Boss with `staff memory voice`. Only these two can. The memory agent uses the packaged GBrain voice-note-ingest skill and its hardening guide. The same message ID follows a retry. Sending is the approval for pages that staff can read, so the skill asks no second question. Regular Staff removes recognized secrets and checks the quoted words and message ID on the saved page before it reports success.
 
 ## Old chats
 
-Choose a ChatGPT or Claude ZIP or JSON export in memory settings. The browser lists the conversations locally and sends only the selected rows. The Boss does the same with `panels memory chats FILE`, for the `conversations.json` of an unpacked export. Only the User and The Boss can preview or import. A change to the selection requires another preview.
+Choose a ChatGPT or Claude ZIP or JSON export in memory settings. The browser lists the conversations locally and sends only the selected rows. The Boss does the same with `staff memory chats FILE`, for the `conversations.json` of an unpacked export. Only the User and The Boss can preview or import. A change to the selection requires another preview.
 
 An export can hold hundreds of megabytes, so the browser sends it in parts: the first chat alone, then up to 20 chats or 4 million letters at a time. For each part, Regular Staff cleans recognized secrets, also inside the JSON of a canvas document, writes a private temporary file, runs GBrain’s `transcripts ingest` in the default source and removes the file. The preview is a dry run of GBrain. After an import, Regular Staff reads the first page of the part back. The page shows how many chats are done.
 

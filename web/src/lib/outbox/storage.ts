@@ -1,4 +1,5 @@
 import { isRemovedHere } from "../deviceRemoval";
+import { databasesBack } from "../savedEntries";
 
 let database: Promise<IDBDatabase> | undefined;
 let factory: IDBFactory;
@@ -34,7 +35,7 @@ function open(): Promise<IDBDatabase> {
   if (isRemovedHere()) throw new Error("This browser was removed.");
   if (database && factory === indexedDB) return database;
   factory = indexedDB;
-  database = new Promise<IDBDatabase>((resolve, reject) => {
+  database = databasesBack().then(() => new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open("panels-web-outbox", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("items");
     request.onsuccess = () => {
@@ -44,7 +45,7 @@ function open(): Promise<IDBDatabase> {
       resolve(db);
     };
     request.onerror = () => reject(request.error);
-  });
+  }));
   database.catch(() => { database = undefined; });
   return database;
 }

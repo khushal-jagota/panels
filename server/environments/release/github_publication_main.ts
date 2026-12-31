@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { publish_github_release } from './github_publication.ts';
 import { publication_text } from './publication_identity.ts';
 

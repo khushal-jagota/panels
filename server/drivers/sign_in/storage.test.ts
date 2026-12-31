@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { with_both_setting_names } from '../../core/setting_names.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { SignInUnavailable } from '../core/sign_in.ts';
 import { kilo_driver } from '../kilo/driver.ts';
@@ -167,7 +168,7 @@ async function check_opencode_storage() {
     const environment = {
       PATH: process.env.PATH,
       HOME: home,
-      PLAN_EXECUTOR_ROOT: join(root, 'executor'),
+      REGULAR_STAFF_EXECUTOR_ROOT: join(root, 'executor'),
       OPENCODE_CONFIG_DIR: machine === 'default' ? undefined : provider,
       OPENCODE_CONFIG: join(root, 'settings'),
       XDG_DATA_HOME: join(root, 'data'),
@@ -255,7 +256,7 @@ async function check_kilo_and_muse_storage() {
     executable,
     `#!/usr/bin/env node
 const env = process.env;
-const paths = Object.fromEntries(Object.entries(env).filter(([name]) => /^(XDG_|MUSE_|KILO_|PLAN_)/.test(name)));
+const paths = Object.fromEntries(Object.entries(env).filter(([name]) => /^(XDG_|MUSE_|KILO_|PLAN_|REGULAR_STAFF_)/.test(name)));
 require('node:fs').appendFileSync(env.HOME+'/paths', JSON.stringify(paths)+'\\n');
 if (process.argv.includes('login')) console.log(process.argv.includes('account')
   ? 'https://uts.kiloapps.io/device Enter code: ABCD-1234'
@@ -275,8 +276,8 @@ if (process.argv.includes('login')) console.log(process.argv.includes('account')
     [kilo_driver, { ...xdg, ...muse, ...kilo }, { ...xdg, ...kilo }],
     [
       muse_driver,
-      { ...xdg, ...muse, PLAN_MUSE_CONFIG_ROOT: root },
-      { ...xdg, ...muse, PLAN_MUSE_CONFIG_ROOT: root, XDG_CONFIG_HOME: root },
+      { ...xdg, ...muse, REGULAR_STAFF_MUSE_CONFIG_ROOT: root },
+      { ...xdg, ...muse, REGULAR_STAFF_MUSE_CONFIG_ROOT: root, XDG_CONFIG_HOME: root },
     ],
     [muse_driver, xdg, xdg],
     [muse_driver, {}, {}],
@@ -294,7 +295,7 @@ if (process.argv.includes('login')) console.log(process.argv.includes('account')
         KILO_CONFIG: 'excluded',
         KILO_DB: 'excluded',
         MUSE_TOKEN: 'excluded',
-        PLAN_WORKER_PROCESS_ROOT: join(home, 'workers'),
+        REGULAR_STAFF_WORKER_PROCESS_ROOT: join(home, 'workers'),
       },
       home,
       executable: () => executable,
@@ -311,7 +312,7 @@ if (process.argv.includes('login')) console.log(process.argv.includes('account')
           .trim()
           .split('\n')
           .map((line) => JSON.parse(line)),
-      ).toEqual([expected, expected]);
+      ).toEqual([expected, expected].map(with_both_setting_names));
     } finally {
       await engine.shutdown();
     }

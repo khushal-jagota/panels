@@ -1,9 +1,10 @@
+import '../core/take_settings.ts';
 import assert from 'node:assert/strict';
 import type { Socket } from 'node:net';
 import { run } from '../cli/main.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 const [id, origin, revision] = process.argv.slice(2);
-assert.ok(process.env.PLAN_EXECUTOR_ROOT?.includes('preview-'));
+assert.ok(process.env.REGULAR_STAFF_EXECUTOR_ROOT?.includes('preview-'));
 const previewChannel = MachineHttpClient.prototype.preview_channel;
 MachineHttpClient.prototype.preview_channel = async function (generation, port) {
   const started = Date.now();

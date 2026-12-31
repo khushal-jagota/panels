@@ -11,7 +11,7 @@
     "test": "vitest run",
     "format": "prettier --write \"**/*.ts\"",
     "format:check": "prettier --check \"**/*.ts\"",
-    "test-server": "PLAN_TEST_MODE=1 node main.ts"
+    "test-server": "REGULAR_STAFF_TEST_MODE=1 node main.ts"
   },
   "overrides": {
     "baileys": { "better-sqlite3": "$better-sqlite3" }

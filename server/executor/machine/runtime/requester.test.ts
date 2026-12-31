@@ -34,9 +34,9 @@ test('the native requester re-entry runs once and respects an unfinished predece
       },
       environment: {
         HOME: account.home,
-        PLAN_APP_ROOT: account.home,
-        PLAN_EXECUTOR_ROOT: mac_installation_paths(account.home).state,
-        PLAN_EXECUTOR_RUNTIME_CHILD: '1',
+        REGULAR_STAFF_APP_ROOT: account.home,
+        REGULAR_STAFF_EXECUTOR_ROOT: mac_installation_paths(account.home).state,
+        REGULAR_STAFF_EXECUTOR_RUNTIME_CHILD: '1',
       },
       stdin: async () => Buffer.alloc(0),
     };
@@ -47,12 +47,12 @@ test('the native requester re-entry runs once and respects an unfinished predece
       ...invocation,
       environment: {
         ...invocation.environment,
-        PANELS_MACHINE_REQUESTER_PID: String(process.ppid),
+        REGULAR_STAFF_MACHINE_REQUESTER_PID: String(process.ppid),
       },
     });
     // The fixed supervisor forwards its normal exit to launchd; an unrecoverable journal must
     // stop without starting Workers or restarting on failure.
-    const updates = join(invocation.environment.PLAN_EXECUTOR_ROOT, 'updates');
+    const updates = join(invocation.environment.REGULAR_STAFF_EXECUTOR_ROOT, 'updates');
     await mkdir(updates, { recursive: true });
     await writeFile(
       join(updates, 'launcher-trial.json'),
@@ -72,11 +72,11 @@ test('the native requester re-entry runs once and respects an unfinished predece
       ...invocation,
       environment: {
         ...invocation.environment,
-        PLAN_EXECUTOR_ROOT: join(
+        REGULAR_STAFF_EXECUTOR_ROOT: join(
           account.home,
           INSTALLED_NAMES.mac_joined_machine_data_folder.newest,
         ),
-        PANELS_MACHINE_REQUESTER_PID: String(process.ppid),
+        REGULAR_STAFF_MACHINE_REQUESTER_PID: String(process.ppid),
       },
     });
     expect(await readFile(staff, 'utf8')).toBe(MAC_STAFF_CONSOLE);

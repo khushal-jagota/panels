@@ -96,21 +96,21 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
   const f = stored_hermes();
   const root = dirname(f.path);
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: f.path,
-    PLAN_WORKSPACE_ROOT: root,
-    PLAN_PORT: '0',
-    PLAN_SERVER_URL: 'http://127.0.0.1:0',
-    PLAN_TEST_MODE: '1',
-    PLAN_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_DB_PATH: f.path,
+    REGULAR_STAFF_WORKSPACE_ROOT: root,
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
     // Run the same queries inline so the first conversation read needs no reader startup.
-    PLAN_READ_THREADS_LISTS: 'false',
-    PLAN_READ_THREADS_VERSIONS: 'false',
-    PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
-    PLAN_LOGS_DIR: join(root, 'logs'),
-    PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_CREDENTIAL_KEY_PATH: f.path + '.credential-key',
-    PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
-    PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
+    REGULAR_STAFF_READ_THREADS_LISTS: 'false',
+    REGULAR_STAFF_READ_THREADS_VERSIONS: 'false',
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+    REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: f.path + '.credential-key',
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
+    REGULAR_STAFF_APP_ROOT: resolve(import.meta.dirname, '../..'),
   }))
     vi.stubEnv(key, value);
   const failures = vi.spyOn(console, 'error');

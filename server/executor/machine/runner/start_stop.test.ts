@@ -269,7 +269,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
   const failures: Error[] = [];
   const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'child' };
   const scratch = await WorkerScratch.create(
-    { PLAN_TICKET_ID: 't_one' },
+    { REGULAR_STAFF_TICKET_ID: 't_one' },
     { home: root, processes },
   );
   const locked = join(scratch.directory, 'build');

@@ -70,7 +70,7 @@ function home(answers: Answers) {
   const connections = create_connections(
     {
       ...{ database, core, now: () => now },
-      config: Object.assign(loadConfig(undefined, { PLAN_TEST_MODE: '1' }), { db_path }),
+      config: Object.assign(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }), { db_path }),
       writes: new ConversationHttpWriteScope(),
       child_processes: new ChildProcesses(),
       saved_keys: saved_keys_at(database, db_path),
@@ -180,7 +180,7 @@ test('a person chooses accounts, channels, calendars and links, and a new person
   const read = async ({ id, from }: OutsideSource) => {
     if ('pages' in from) saved.push(...from.pages.map(() => id));
   };
-  sources.start(() => ({ time_zone: 'UTC', read }));
+  sources.start(() => ({ time_zone: 'UTC', read, read_mac: async () => {} }));
   await sources.change({ account_id, learns: true });
   await wait(1);
   expect(saved).toHaveLength(1);
@@ -242,6 +242,7 @@ async function check_calendars() {
         else archived.delete(id);
       },
     },
+    read_mac: async () => {},
     time_zone: 'UTC',
     read: async ({ id, from, still_learns: asks }) => {
       still_learns = asks;
@@ -275,6 +276,10 @@ async function check_calendars() {
   expect((await archive('archive')).body).toContain('Only the User');
   expect((await list()).body).toContain('Only the User');
   expect((await pick([holiday])).body).toContain('Only the User');
+  for (const choice of [{ learns: true }, { learns_contacts: true }]) {
+    const payload = { account_id, ...choice };
+    expect((await app.inject({ method: 'PATCH', url, payload })).body).toContain('Only the User');
+  }
   principal = OWNER;
   expect((await list()).json().calendars).toHaveLength(3);
   expect((await pick([holiday])).json().accounts[0].calendars).toBe(1);
@@ -397,7 +402,9 @@ test('X and Quo are read on their times, and again when a page was not saved', a
     if (memory === 'full') throw new Error('the disk is full');
     if ('pages' in from) pages.push(...from.pages);
   };
-  sources.start(() => (memory === 'off' ? null : { time_zone: 'UTC', read }));
+  sources.start(() =>
+    memory === 'off' ? null : { time_zone: 'UTC', read, read_mac: async () => {} },
+  );
   await sources.change({ account_id: x_id, learns: true });
   await wait(1);
   expect(asked).toEqual([]);

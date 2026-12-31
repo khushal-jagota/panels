@@ -25,7 +25,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import panels_install
+import regular_staff_install
 
 
 class InstallerInterruption(unittest.TestCase):
@@ -53,7 +53,7 @@ while time.monotonic() < deadline:
             wrapper = """
 import os, sys
 sys.path.insert(0, sys.argv[1])
-from panels_install import run_installer
+from regular_staff_install import run_installer
 run_installer([sys.executable, '-c', sys.argv[2], *sys.argv[3:]], '{}', dict(os.environ))
 """
             process = subprocess.Popen(
@@ -80,7 +80,7 @@ run_installer([sys.executable, '-c', sys.argv[2], *sys.argv[3:]], '{}', dict(os.
 
 class LostTerminal(unittest.TestCase):
     def test_lines_for_a_terminal_that_went_away_do_not_end_the_script(self) -> None:
-        script = "import panels_install as i; i.say('one'); i.say('two')"
+        script = "import regular_staff_install as i; i.say('one'); i.say('two')"
         reader, writer = os.pipe()
         os.close(reader)
         try:
@@ -115,26 +115,26 @@ class HostNode(unittest.TestCase):
             for length in (24, 25, 26, 27):
                 account = Path("/Users") / ("a" * length)
                 with patch.object(Path, "home", return_value=account):
-                    folder = panels_install.home_root("darwin")
+                    folder = regular_staff_install.home_root("darwin")
                     self.assertEqual(folder.name, "RegularStaff" if length == 24 else "PanelsHome")
-                    self.assertEqual(panels_install.socket_too_long(folder), length == 27)
+                    self.assertEqual(regular_staff_install.socket_too_long(folder), length == 27)
             suffix = "/data/executor-link/server.sock"
             prefix = "/fictional/é"
             limit = prefix + "x" * (103 - len((prefix + suffix).encode()))
             with patch.object(Path, "home", return_value=home), \
-                 patch.object(panels_install, "_run", run), \
-                 patch.object(panels_install.shutil, "which", which), \
-                 patch.object(panels_install.platform, "mac_ver", return_value=("15.0", (), "")), \
+                 patch.object(regular_staff_install, "_run", run), \
+                 patch.object(regular_staff_install.shutil, "which", which), \
+                 patch.object(regular_staff_install.platform, "mac_ver", return_value=("15.0", (), "")), \
                  patch.object(Path, "resolve", return_value=Path(limit)) as resolved, \
-                 patch.object(panels_install.socket, "socket"):
-                with patch.object(panels_install.platform, "machine", return_value="unsupported"):
+                 patch.object(regular_staff_install.socket, "socket"):
+                with patch.object(regular_staff_install.platform, "machine", return_value="unsupported"):
                     with self.assertRaisesRegex(ValueError, "Apple Silicon.*Linux"):
-                        panels_install.host_target()
-                with patch.object(panels_install.shutil, "which", return_value=None):
+                        regular_staff_install.host_target()
+                with patch.object(regular_staff_install.shutil, "which", return_value=None):
                     with self.assertRaisesRegex(ValueError, "needs systemd"):
-                        panels_install.preflight(args, "linux")
+                        regular_staff_install.preflight(args, "linux")
                 join_args = argparse.Namespace(command="join", root=home / "new", service="proof", port=18767)
-                panels_install.preflight(join_args, "linux")
+                regular_staff_install.preflight(join_args, "linux")
                 self.assertFalse(join_args.root.exists())
                 for target, old, new in (("linux", ".local/share/panels-home", ".local/share/regular-staff-home"),
                                          ("darwin", "Library/Application Support/PanelsHome", "Library/Application Support/RegularStaff")):
@@ -142,46 +142,46 @@ class HostNode(unittest.TestCase):
                     other = home / new
                     other.mkdir(parents=True)
                     with self.assertRaisesRegex(ValueError, "Check that folder"):
-                        panels_install.preflight(request, target)
+                        regular_staff_install.preflight(request, target)
                     self.assertTrue(other.is_dir())
                     (other / "data").mkdir()
                     (other / "data/planner.db").touch()
-                    with patch.object(panels_install, "refuse_existing", side_effect=ValueError("existing")) as existing:
+                    with patch.object(regular_staff_install, "refuse_existing", side_effect=ValueError("existing")) as existing:
                         with self.assertRaisesRegex(ValueError, "existing"):
-                            panels_install.preflight(request, target)
+                            regular_staff_install.preflight(request, target)
                         existing.assert_called_once_with(other, "com.regularstaff.home", 18767, target)
                         (request.root / "data").mkdir(parents=True)
                         (request.root / "data/planner.db").touch()
                         with self.assertRaisesRegex(ValueError, "found homes in"):
-                            panels_install.preflight(request, target)
+                            regular_staff_install.preflight(request, target)
                         existing.assert_called_once()
                     shutil.rmtree(other)
                     shutil.rmtree(request.root)
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
-                        panels_install.preflight(args, target)
+                        regular_staff_install.preflight(args, target)
                 # A server that moved away and back can be the only one left, in a numbered folder.
                 # A folder that only has such a name is no server.
                 (home / "new-old").mkdir()
                 (home / "new-11").mkdir()
                 for target in ("linux", "darwin"):
-                    panels_install.preflight(args, target)
+                    regular_staff_install.preflight(args, target)
                 for number in (2, 10):
                     (home / f"new-{number}/data").mkdir(parents=True)
                     (home / f"new-{number}/data/planner.db").touch()
                 for target in ("linux", "darwin"):
                     with self.assertRaisesRegex(ValueError, "folder already exists: .*/new-10[.].*another folder"):
-                        panels_install.preflight(args, target)
+                        regular_staff_install.preflight(args, target)
                 for number in (2, 10):
                     shutil.rmtree(home / f"new-{number}")
                 # A Mac that works for another home refuses. Only a test home may pass.
                 joined = home / "Library/Application Support/Panels/executor-typescript"
                 joined.mkdir(parents=True)
                 with self.assertRaisesRegex(ValueError, "already does work for another"):
-                    panels_install.preflight(args, "darwin")
-                panels_install.preflight(args, "linux")
+                    regular_staff_install.preflight(args, "darwin")
+                regular_staff_install.preflight(args, "linux")
                 args.isolated_providers = True
-                panels_install.preflight(args, "darwin")
+                regular_staff_install.preflight(args, "darwin")
                 for target, leftover in (
                     ("linux", home / ".config/systemd/user/proof.machine.service"),
                     ("darwin", home / "Library/LaunchAgents/proof.machine.plist"),
@@ -189,11 +189,11 @@ class HostNode(unittest.TestCase):
                     leftover.parent.mkdir(parents=True)
                     leftover.touch()
                     with self.assertRaisesRegex(ValueError, "file already exists.*proof.machine"):
-                        panels_install.preflight(args, target)
+                        regular_staff_install.preflight(args, target)
                     leftover.unlink()
                 resolved.return_value = Path(limit + "x")
                 with self.assertRaisesRegex(ValueError, "too long.*shorter one with --root"):
-                    panels_install.preflight(args, "darwin")
+                    regular_staff_install.preflight(args, "darwin")
         self.join_uses_only_the_packaged_node()
 
     def join_uses_only_the_packaged_node(self) -> None:
@@ -224,19 +224,19 @@ class HostNode(unittest.TestCase):
             host = node(system, "echo v26.2.0")
             packaged = payload / "node/bin"
             with patch.dict(os.environ, {"PATH": f"{own}:{system}:/usr/bin:/bin"}), \
-                 patch.object(panels_install, "SYSTEM_PROGRAM_FOLDERS", str(system)):
+                 patch.object(regular_staff_install, "SYSTEM_PROGRAM_FOLDERS", str(system)):
                 with self.assertRaisesRegex(ValueError, "no executable Node"):
-                    panels_install.linux_executor_node(payload, revision)
+                    regular_staff_install.linux_executor_node(payload, revision)
                 bundled = node(packaged, "echo v22.24.0")
                 with self.assertRaisesRegex(ValueError, "requires Node 26"):
-                    panels_install.linux_executor_node(payload, revision)
+                    regular_staff_install.linux_executor_node(payload, revision)
                 bundled.unlink()
                 bundled.symlink_to(host)
                 with self.assertRaisesRegex(ValueError, "no executable Node"):
-                    panels_install.linux_executor_node(payload, revision)
+                    regular_staff_install.linux_executor_node(payload, revision)
                 bundled.unlink()
                 node(packaged, "echo v26.0.0")
-                self.assertEqual(panels_install.linux_executor_node(payload, revision), bundled)
+                self.assertEqual(regular_staff_install.linux_executor_node(payload, revision), bundled)
 
 
 class ExistingInstall(unittest.TestCase):
@@ -249,11 +249,11 @@ class ExistingInstall(unittest.TestCase):
             (root / "data").mkdir(parents=True)
             unit = Path(temporary) / ".config/systemd/user/proof.service"
             unit.parent.mkdir(parents=True)
-            unit.write_text('Environment="PLAN_PORT=18999"\n')
+            unit.write_text('Environment="REGULAR_STAFF_PORT=18999"\n')
 
             def said() -> str:
                 with self.assertRaises(ValueError) as refusal:
-                    panels_install.refuse_existing(root, "proof", 8767, "linux")
+                    regular_staff_install.refuse_existing(root, "proof", 8767, "linux")
                 return str(refusal.exception)
 
             self.assertIn("Move it away", said())
@@ -265,13 +265,13 @@ class ExistingInstall(unittest.TestCase):
                 (shorter / "data/planner.db").touch()
                 agent = Path(temporary) / "Library/LaunchAgents/com.panels.home.plist"
                 agent.parent.mkdir(parents=True)
-                agent.write_text(f"<key>PLAN_DB_PATH</key><string>{shorter}/data/planner.db</string>"
-                                 "<key>PLAN_PORT</key><string>18998</string>")
+                agent.write_text(f"<key>REGULAR_STAFF_DB_PATH</key><string>{shorter}/data/planner.db</string>"
+                                 "<key>REGULAR_STAFF_PORT</key><string>18998</string>")
                 with self.assertRaisesRegex(ValueError, "it runs. Open http://127.0.0.1:18998"):
-                    panels_install.refuse_existing(shorter, "com.regularstaff.home", 8767, "darwin")
+                    regular_staff_install.refuse_existing(shorter, "com.regularstaff.home", 8767, "darwin")
             with patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
                 self.assertTrue(said().endswith("systemctl --user enable --now proof.service"))
-                for suffix in panels_install.HOME_UNITS[1:]:
+                for suffix in regular_staff_install.HOME_UNITS[1:]:
                     (unit.parent / f"proof{suffix}").touch()
                 self.assertTrue(said().endswith(
                     "systemctl --user enable --now proof.service proof.machine.service "
@@ -282,18 +282,18 @@ class ExistingInstall(unittest.TestCase):
                 ("on", None, "systemctl --user enable --now"),
             ):
                 homes = {"homes": [{"root": str(root.resolve()), "state": state}]}
-                with patch.object(panels_install, "ask_home", side_effect=[homes, answer]), \
+                with patch.object(regular_staff_install, "ask_home", side_effect=[homes, answer]), \
                      patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
                     self.assertIn(words, said())
-            failed = panels_install.HomeDidNotAnswer("The home did not answer.")
-            with patch.object(panels_install, "ask_home", side_effect=failed), \
+            failed = regular_staff_install.HomeDidNotAnswer("The home did not answer.")
+            with patch.object(regular_staff_install, "ask_home", side_effect=failed), \
                  patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
                 self.assertIn("systemctl --user enable --now", said())
             homes["homes"][0]["state"] = "off"
-            with patch.object(panels_install, "ask_home", side_effect=[
+            with patch.object(regular_staff_install, "ask_home", side_effect=[
                 homes, {"answer": "on", "address": "http://127.0.0.1:18999"},
             ]) as asked, self.assertRaises(SystemExit) as end:
-                panels_install.refuse_existing(root, "proof", 8767, "linux")
+                regular_staff_install.refuse_existing(root, "proof", 8767, "linux")
             self.assertEqual(end.exception.code, 0)
             self.assertEqual(asked.call_args.args[1], {"command": "turn_on", "root": str(root)})
 
@@ -319,14 +319,14 @@ class ExistingInstall(unittest.TestCase):
                         self.assertEqual(path, active)
                         self.assertEqual(action, {"command": "turn_on", "root": str(active)})
                         return {"answer": "on", "address": "http://127.0.0.1:18999"}
-                    with patch.object(panels_install, "ask_home", side_effect=control) as asked:
+                    with patch.object(regular_staff_install, "ask_home", side_effect=control) as asked:
                         with self.assertRaises(SystemExit) as end:
-                            panels_install.preflight(request, target)
+                            regular_staff_install.preflight(request, target)
                         self.assertEqual(end.exception.code, 0)
                         report["homes"][0]["state"] = "off"
                         asked.reset_mock()
                         with self.assertRaisesRegex(ValueError, "found homes in"):
-                            panels_install.preflight(request, target)
+                            regular_staff_install.preflight(request, target)
                         self.assertTrue(all(call.args[1]["command"] == "list" for call in asked.call_args_list))
 
     def test_a_second_run_never_names_what_another_install_uses(self) -> None:
@@ -347,7 +347,7 @@ class ExistingInstall(unittest.TestCase):
 
             def refusal() -> str:
                 with self.assertRaises(ValueError) as refused:
-                    panels_install.refuse_existing(root, "normal", 8767, "linux")
+                    regular_staff_install.refuse_existing(root, "normal", 8767, "linux")
                 return str(refused.exception)
 
             # The first install still works.
@@ -361,7 +361,7 @@ class ExistingInstall(unittest.TestCase):
 
             with subprocess.Popen([sys.executable, "-c", ""]) as ended:
                 pass
-            files = [units / f"proof{suffix}" for suffix in panels_install.HOME_UNITS]
+            files = [units / f"proof{suffix}" for suffix in regular_staff_install.HOME_UNITS]
             for file in files:
                 file.write_text(f"[Service]\nWorkingDirectory={root}\n")
             for name in ("normal.service", "proof.test.service"):
@@ -377,7 +377,7 @@ class ExistingInstall(unittest.TestCase):
             # --remove-unfinished passes only a folder that the release's installer can remove.
             def goes_on() -> None:
                 self.assertIsNone(
-                    panels_install.refuse_existing(root, "proof", 8767, "linux", True)
+                    regular_staff_install.refuse_existing(root, "proof", 8767, "linux", True)
                 )
 
             files[0].write_text(f"[Service]\nWorkingDirectory={root}\n")
@@ -412,10 +412,10 @@ class HostChecks(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as home,
             patch.object(Path, "home", return_value=Path(home)),
-            patch.object(panels_install, "socket_too_long", return_value=False),
-            patch.object(panels_install, "_run", run),
-            patch.object(panels_install.shutil, "which", return_value="systemctl"),
-            patch.object(panels_install.platform, "mac_ver", return_value=("15.0", (), "")),
+            patch.object(regular_staff_install, "socket_too_long", return_value=False),
+            patch.object(regular_staff_install, "_run", run),
+            patch.object(regular_staff_install.shutil, "which", return_value="systemctl"),
+            patch.object(regular_staff_install.platform, "mac_ver", return_value=("15.0", (), "")),
         ):
             with socket.socket() as server:
                 server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -426,10 +426,10 @@ class HostChecks(unittest.TestCase):
                                        port=address[1], isolated_providers=False)
                 for target in ("linux", "darwin"):
                     with self.assertRaisesRegex(ValueError, f"Another program uses port {args.port}") as error:
-                        panels_install.preflight(args, target)
+                        regular_staff_install.preflight(args, target)
                     suggested = int(str(error.exception).split("--port ")[1].split()[0])
                     self.assertNotEqual(suggested, args.port)
-                    self.assertTrue(panels_install.port_is_free(suggested))
+                    self.assertTrue(regular_staff_install.port_is_free(suggested))
 
                 # Closing the server end first leaves the home port in TIME_WAIT.
                 with socket.create_connection(address, timeout=5) as client:
@@ -438,7 +438,7 @@ class HostChecks(unittest.TestCase):
                     self.assertEqual(client.recv(1), b"")
             for target in ("linux", "darwin"):
                 with self.subTest(target=target):
-                    panels_install.preflight(args, target)
+                    regular_staff_install.preflight(args, target)
 
     def test_only_a_missing_need_stops_a_system(self) -> None:
         repository = Path(__file__).parents[1] / "server/environments"
@@ -460,14 +460,14 @@ class HostChecks(unittest.TestCase):
             lines = "\n".join(system["os_release"])
             release = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', lines, re.MULTILINE))
             with self.subTest(source=system["source"]), \
-                 patch.object(panels_install.platform, "freedesktop_os_release", return_value=release), \
-                 patch.object(panels_install.platform, "libc_ver", return_value=("glibc", system["glibc"])), \
+                 patch.object(regular_staff_install.platform, "freedesktop_os_release", return_value=release), \
+                 patch.object(regular_staff_install.platform, "libc_ver", return_value=("glibc", system["glibc"])), \
                  patch.object(Path, "read_text", return_value="flags : sse2\n"), \
-                 patch.object(panels_install, "_get", download):
+                 patch.object(regular_staff_install, "_get", download):
                 def attempt(contract):
                     download.reset_mock()
                     receipt = {"artifact_id": 1, "manifest": {"runtime_contract": contract}}
-                    panels_install.download_release(receipt, "home", Path("/nonexistent"))
+                    regular_staff_install.download_release(receipt, "home", Path("/nonexistent"))
 
                 if system["glibc"] == "2.35":
                     with self.assertRaisesRegex(ValueError, f"too old: glibc 2.35. .* glibc {minimum} or"):
@@ -476,7 +476,7 @@ class HostChecks(unittest.TestCase):
                     continue
                 with self.assertRaises(InterruptedError):
                     attempt(new)
-                self.assertEqual(panels_install.tested_linux(new), system["tested"])
+                self.assertEqual(regular_staff_install.tested_linux(new), system["tested"])
                 # The home of an older package updates only on the exact systems that it names.
                 if release["ID"] in ("ubuntu", "debian", "fedora"):
                     with self.assertRaises(InterruptedError):
@@ -500,7 +500,7 @@ class HostChecks(unittest.TestCase):
                 with patch.dict(os.environ, settings, clear=True), \
                      patch.object(Path, "home", return_value=person), \
                      patch.object(tempfile, "tempdir", None):
-                    self.assertEqual(panels_install.temporary_folder("linux"), folder)
+                    self.assertEqual(regular_staff_install.temporary_folder("linux"), folder)
                     self.assertTrue(folder.is_dir())
             # A folder of root after a sudo command, and a parent in which nothing can be made.
             blocked = person / "file"
@@ -510,7 +510,7 @@ class HostChecks(unittest.TestCase):
                      patch.object(Path, "home", return_value=person), \
                      patch.object(os, "access", return_value=writable), \
                      patch.object(tempfile, "tempdir", str(chosen)):
-                    self.assertEqual(panels_install.temporary_folder("linux"), chosen)
+                    self.assertEqual(regular_staff_install.temporary_folder("linux"), chosen)
 
             # A download of 100 MB needs 0.5 GB in the cache, and 0.6 GB and 1 GiB for the install.
             root, one_disk = person / "new/panels-home", Path.stat
@@ -524,20 +524,20 @@ class HostChecks(unittest.TestCase):
             ):
                 usage = lambda place: SimpleNamespace(free=free[place])
                 with self.subTest(free=free), \
-                     patch.object(panels_install.shutil, "disk_usage", usage), \
+                     patch.object(regular_staff_install.shutil, "disk_usage", usage), \
                      patch.object(Path, "is_dir", lambda path: path == person), \
                      patch.object(Path, "stat", disks):
                     if refusal:
                         with self.assertRaisesRegex(ValueError, refusal):
-                            panels_install.check_free_space(root, cache, 100_000_000)
+                            regular_staff_install.check_free_space(root, cache, 100_000_000)
                     else:
-                        panels_install.check_free_space(root, cache, 100_000_000)
+                        regular_staff_install.check_free_space(root, cache, 100_000_000)
 
     def test_lingering_that_the_system_refuses_gives_one_command(self) -> None:
         answers = subprocess.CompletedProcess([], 1, "no", "Access denied")
-        with patch.object(panels_install, "_run", return_value=answers):
+        with patch.object(regular_staff_install, "_run", return_value=answers):
             with self.assertRaisesRegex(ValueError, "sudo loginctl enable-linger"):
-                panels_install.turn_on_lingering()
+                regular_staff_install.turn_on_lingering()
 
 
 class BootstrapEntryPath(unittest.TestCase):
@@ -559,16 +559,16 @@ class BootstrapEntryPath(unittest.TestCase):
                     self.subTest(temporary=temporary),
                     patch.object(tempfile, "tempdir", str(temporary)),
                     patch.object(sys, "argv", ["panels-install", "home", "--root", str(root / "home")]),
-                    patch.object(panels_install, "host_target", return_value="darwin"),
-                    patch.object(panels_install, "preflight"),
-                    patch.object(panels_install, "select_publication", return_value=(
+                    patch.object(regular_staff_install, "host_target", return_value="darwin"),
+                    patch.object(regular_staff_install, "preflight"),
+                    patch.object(regular_staff_install, "select_publication", return_value=(
                         root / "archive", {"revision": "a" * 40, "archive_sha256": "b" * 64}
                     )),
-                    patch.object(panels_install, "extract_bootstrap", side_effect=unpack),
-                    patch.object(panels_install, "run_installer") as launch,
-                    patch.object(panels_install, "open_browser", return_value=False),
+                    patch.object(regular_staff_install, "extract_bootstrap", side_effect=unpack),
+                    patch.object(regular_staff_install, "run_installer") as launch,
+                    patch.object(regular_staff_install, "open_browser", return_value=False),
                 ):
-                    panels_install.main()
+                    regular_staff_install.main()
                     node, entry = map(Path, launch.call_args.args[0])
                     self.assertTrue(node.is_relative_to(actual))
                     self.assertTrue(entry.is_relative_to(actual))
@@ -587,7 +587,7 @@ class HomeInstallRequest(unittest.TestCase):
         refusal = subprocess.CalledProcessError(1, ["node"])
         outside = {
             "NODE_OPTIONS": "--inspect", "NODE_PATH": "/x", "LD_PRELOAD": "/x", "LD_LIBRARY_PATH": "/x",
-            "DYLD_INSERT_LIBRARIES": "/x", "PLAN_DB_PATH": "/x",
+            "DYLD_INSERT_LIBRARIES": "/x", "REGULAR_STAFF_DB_PATH": "/x",
         }
         for existing, failure in ((True, None), (True, refusal), (False, None)):
             with (
@@ -596,13 +596,13 @@ class HomeInstallRequest(unittest.TestCase):
                 patch.object(Path, "home", return_value=Path(temporary)),
                 patch.dict(os.environ, {**outside, "KEPT": "yes"}),
                 patch.object(sys, "argv", ["panels-install", "home"]),
-                patch.object(panels_install, "host_target", return_value="darwin"),
-                patch.object(panels_install, "preflight"),
-                patch.object(panels_install, "select_publication", return_value=(
+                patch.object(regular_staff_install, "host_target", return_value="darwin"),
+                patch.object(regular_staff_install, "preflight"),
+                patch.object(regular_staff_install, "select_publication", return_value=(
                     Path(temporary) / "archive", {"revision": "a" * 40, "archive_sha256": "b" * 64}
                 )),
-                patch.object(panels_install, "extract_bootstrap", side_effect=unpack),
-                patch.object(panels_install, "run_installer", side_effect=failure) as launch,
+                patch.object(regular_staff_install, "extract_bootstrap", side_effect=unpack),
+                patch.object(regular_staff_install, "run_installer", side_effect=failure) as launch,
                 patch("sys.stdout", new_callable=io.StringIO) as output,
             ):
                 command = Path(temporary) / ".local/bin/panels"
@@ -611,15 +611,15 @@ class HomeInstallRequest(unittest.TestCase):
                     command.write_text("the person's own command")
                 if failure:
                     with self.assertRaises(SystemExit):
-                        panels_install.main()
+                        regular_staff_install.main()
                 else:
-                    panels_install.main()
+                    regular_staff_install.main()
                 _, request, environment = launch.call_args.args
                 self.assertIs(json.loads(request)["skip_command_link"], existing)
                 self.assertEqual("it stays" in output.getvalue(), existing)
                 if existing:
                     self.assertEqual(command.read_text(), "the person's own command")
-                    self.assertIn(str(panels_install.home_root("darwin") / "app/bin/panels"), output.getvalue())
+                    self.assertIn(str(regular_staff_install.home_root("darwin") / "app/bin/panels"), output.getvalue())
                 self.assertEqual(environment["KEPT"], "yes")
                 self.assertFalse(outside.keys() & environment.keys())
 
@@ -636,26 +636,26 @@ class HomeInstallRequest(unittest.TestCase):
             node.touch(mode=0o755)
 
         for failure, end in (
-            (None, panels_install.STOPPED_TOO_LATE), (KeyboardInterrupt, panels_install.STOPPED)
+            (None, regular_staff_install.STOPPED_TOO_LATE), (KeyboardInterrupt, regular_staff_install.STOPPED)
         ):
             with (
                 self.subTest(end=end),
                 tempfile.TemporaryDirectory() as temporary,
                 patch.object(Path, "home", return_value=Path(temporary)),
                 patch.object(sys, "argv", ["panels-install", "home"]),
-                patch.object(panels_install, "host_target", return_value="darwin"),
-                patch.object(panels_install, "preflight"),
-                patch.object(panels_install, "select_publication", return_value=(
+                patch.object(regular_staff_install, "host_target", return_value="darwin"),
+                patch.object(regular_staff_install, "preflight"),
+                patch.object(regular_staff_install, "select_publication", return_value=(
                     Path(temporary) / "archive", {"revision": "a" * 40, "archive_sha256": "b" * 64}
                 )),
-                patch.object(panels_install, "extract_bootstrap", side_effect=unpack),
-                patch.object(panels_install, "run_installer", side_effect=failure),
-                patch.object(panels_install.tempfile, "TemporaryDirectory", CleanupInterrupted),
+                patch.object(regular_staff_install, "extract_bootstrap", side_effect=unpack),
+                patch.object(regular_staff_install, "run_installer", side_effect=failure),
+                patch.object(regular_staff_install.tempfile, "TemporaryDirectory", CleanupInterrupted),
                 patch("sys.stdout", new_callable=io.StringIO),
                 patch("sys.stderr", new_callable=io.StringIO) as errors,
             ):
                 with self.assertRaises(SystemExit):
-                    panels_install.main()
+                    regular_staff_install.main()
                 self.assertEqual(errors.getvalue(), f"\n{end}\n")
 
 
@@ -675,14 +675,14 @@ class PermanentReleaseSource(unittest.TestCase):
                 "runtime_contract": {"version": 2, "system": "linux", "architecture": "x86_64"},
             },
             "source_run": {
-                "repository": panels_install.REPOSITORY,
+                "repository": regular_staff_install.REPOSITORY,
                 "source_sha": self.sha,
                 "run_id": "123",
                 "run_attempt": "2",
                 "event": "push",
                 "ref": "refs/heads/main",
                 "workflow_path": ".github/workflows/publish-typescript-release.yml",
-                "workflow_ref": f"{panels_install.REPOSITORY}/.github/workflows/publish-typescript-release.yml@refs/heads/main",
+                "workflow_ref": f"{regular_staff_install.REPOSITORY}/.github/workflows/publish-typescript-release.yml@refs/heads/main",
             },
         }
         self.receipt["mac_home"] = {
@@ -702,7 +702,7 @@ class PermanentReleaseSource(unittest.TestCase):
             }
         self.release = {
             "tag_name": f"server-{self.sha}-123-2",
-            "html_url": f"https://github.com/{panels_install.REPOSITORY}/releases/tag/server-{self.sha}-123-2",
+            "html_url": f"https://github.com/{regular_staff_install.REPOSITORY}/releases/tag/server-{self.sha}-123-2",
             "published_at": "2026-12-21T07:55:48Z",
             "target_commitish": self.sha,
             "draft": False,
@@ -717,7 +717,7 @@ class PermanentReleaseSource(unittest.TestCase):
         }
         self.requests: list[str] = []
         # HostChecks covers this check. These tests also run on a Mac.
-        host = patch.object(panels_install, "check_linux_contract")
+        host = patch.object(regular_staff_install, "check_linux_contract")
         host.start()
         self.addCleanup(host.stop)
 
@@ -735,11 +735,11 @@ class PermanentReleaseSource(unittest.TestCase):
 
     def get(self, address, destination=None, accept="application/octet-stream", limit=0):
         return self.api(
-            address.removeprefix(panels_install.REPOSITORY_API + "/"), destination, accept, limit
+            address.removeprefix(regular_staff_install.REPOSITORY_API + "/"), destination, accept, limit
         )
 
     def test_downloads_all_roles_without_actions_metadata(self) -> None:
-        with patch.object(panels_install, "_get", self.get):
+        with patch.object(regular_staff_install, "_get", self.get):
             for target, command, identifier in [
                 ("linux", "home", 11), ("darwin", "home", 12),
                 ("darwin", "join", 13), ("linux", "join", 14),
@@ -747,9 +747,9 @@ class PermanentReleaseSource(unittest.TestCase):
                 with self.subTest(target=target, command=command):
                     with tempfile.TemporaryDirectory(prefix="panels-release-source-") as temporary:
                         work = Path(temporary)
-                        receipt = panels_install.find_release(target, command, None)
+                        receipt = regular_staff_install.find_release(target, command, None)
                         self.assertEqual(receipt["artifact_id"], identifier)
-                        archive = panels_install.download_release(receipt, command, work)
+                        archive = regular_staff_install.download_release(receipt, command, work)
                         self.assertEqual(archive.read_bytes(), b"archive")
         self.assertFalse(any(path.startswith("actions/") for path in self.requests))
 
@@ -764,15 +764,15 @@ class PermanentReleaseSource(unittest.TestCase):
                     self.release["target_commitish"] = "d" * 40
                 else:
                     self.receipt["artifact_id"] = 13
-                with patch.object(panels_install, "_api", self.api):
+                with patch.object(regular_staff_install, "_api", self.api):
                     with self.assertRaisesRegex(ValueError, "failed its trust check"):
-                        panels_install.find_release("linux", "home", None)
+                        regular_staff_install.find_release("linux", "home", None)
                 self.receipt = original
                 self.release["target_commitish"] = target
 
     def test_a_first_install_needs_the_list_only_when_github_gives_nothing(self) -> None:
         """A busy network gets no list. A refused file must not lead to the list."""
-        fixed = panels_install.RELEASE_FILES
+        fixed = regular_staff_install.RELEASE_FILES
         app = f"{fixed}/server-{self.sha}-123-2/app.zip"
         given: dict[str, bytes] = {}
         promised: dict[str, int] = {}
@@ -781,8 +781,8 @@ class PermanentReleaseSource(unittest.TestCase):
             address = request.full_url
             self.requests.append(address)
             if address in given:
-                redirects = next(h for h in _opener.handlers if isinstance(h, panels_install.DownloadRedirect))
-                moved = address.replace(panels_install.REPOSITORY, "example-owner/example-app")
+                redirects = next(h for h in _opener.handlers if isinstance(h, regular_staff_install.DownloadRedirect))
+                moved = address.replace(regular_staff_install.REPOSITORY, "example-owner/example-app")
                 request = redirects.redirect_request(request, None, 301, "Moved", {}, moved)
                 redirects.redirect_request(request, None, 302, "Found", {}, stores.get(address, store))
                 response = io.BytesIO(given[address])
@@ -800,7 +800,7 @@ class PermanentReleaseSource(unittest.TestCase):
             for name, revision in [("newest", None), (self.sha, self.sha)]:
                 given = {f"{fixed}/installation-files/{name}.json": proof, app: package.getvalue()}
                 with tempfile.TemporaryDirectory() as temporary:
-                    archive, receipt = panels_install.fetch_newest_release(
+                    archive, receipt = regular_staff_install.fetch_newest_release(
                         "linux", "home", revision, Path(temporary)
                     )
                     self.assertEqual(archive.read_bytes(), b"archive")
@@ -815,7 +815,7 @@ class PermanentReleaseSource(unittest.TestCase):
                 ]:
                     stores = {address: location}
                     with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(ValueError, problem):
-                        panels_install.fetch_newest_release("linux", "home", None, Path(temporary))
+                        regular_staff_install.fetch_newest_release("linux", "home", None, Path(temporary))
             stores.clear()
             for given, message, uses_list in [
                 ({}, "Try again in an hour", True),
@@ -825,32 +825,32 @@ class PermanentReleaseSource(unittest.TestCase):
                 self.requests.clear()
                 with tempfile.TemporaryDirectory() as temporary:
                     with self.assertRaisesRegex(ValueError, message):
-                        panels_install.fetch_newest_release("linux", "home", None, Path(temporary))
+                        regular_staff_install.fetch_newest_release("linux", "home", None, Path(temporary))
                 self.assertEqual(any("api.github.com" in item for item in self.requests), uses_list)
             # A line that ends early must not look like a wrong package, and must not lead to the list.
             given, promised[app] = {newest: proof, app: package.getvalue()}, 10_000
             self.requests.clear()
             with tempfile.TemporaryDirectory() as temporary:
                 with self.assertRaisesRegex(ValueError, "connection was lost"):
-                    panels_install.fetch_newest_release("linux", "home", None, Path(temporary))
+                    regular_staff_install.fetch_newest_release("linux", "home", None, Path(temporary))
             self.assertFalse([item for item in self.requests if "api.github.com" in item])
 
     def test_a_redirect_to_http_is_refused(self) -> None:
-        url = f"{panels_install.INSTALLATION_FILES}/newest.json"
+        url = f"{regular_staff_install.INSTALLATION_FILES}/newest.json"
         for other in (url.replace("newest", "wrong"), url.replace("installation-files", "other-tag")):
             with self.assertRaisesRegex(ValueError, "different release file"):
-                panels_install.DownloadRedirect().redirect_request(
+                regular_staff_install.DownloadRedirect().redirect_request(
                     urllib.request.Request(url), io.BytesIO(), 302, "Found", {}, other
                 )
         request = urllib.request.Request("https://api.github.com/release")
         with self.assertRaisesRegex(ValueError, "must use HTTPS"):
-            panels_install.DownloadRedirect().redirect_request(
+            regular_staff_install.DownloadRedirect().redirect_request(
                 request, io.BytesIO(), 302, "Found", {}, "http://store.example/package.zip"
             )
 
     def test_a_release_over_the_size_limits_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "larger than"):
-            panels_install._copy_limited(io.BytesIO(b"x" * 17), io.BytesIO(), 16)
+            regular_staff_install._copy_limited(io.BytesIO(b"x" * 17), io.BytesIO(), 16)
         with tempfile.TemporaryDirectory() as temporary:
             archive = Path(temporary) / "release.tar.gz"
             with tarfile.open(archive, "w:gz") as packed:
@@ -859,9 +859,9 @@ class PermanentReleaseSource(unittest.TestCase):
                 packed.addfile(member, io.BytesIO(b"x" * 5000))
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             for limits, message in (((10, 9000), "archive is larger"), ((9000, 4999), "unpacked release is larger")):
-                with patch.dict(panels_install.ARCHIVE_LIMITS, {"home": limits}):
+                with patch.dict(regular_staff_install.ARCHIVE_LIMITS, {"home": limits}):
                     with self.assertRaisesRegex(ValueError, message):
-                        panels_install.extract_bootstrap(archive, Path(temporary) / "out", digest, "home")
+                        regular_staff_install.extract_bootstrap(archive, Path(temporary) / "out", digest, "home")
             self.assertFalse((Path(temporary) / "out").exists())
 
     def test_newest_publication_can_be_on_a_later_page(self) -> None:
@@ -879,8 +879,8 @@ class PermanentReleaseSource(unittest.TestCase):
                 return [newest, older]
             return self.api(path, **kwargs)
 
-        with patch.object(panels_install, "_api", paged):
-            panels_install.find_release("darwin", "home", None)
+        with patch.object(regular_staff_install, "_api", paged):
+            regular_staff_install.find_release("darwin", "home", None)
         self.assertEqual(self.requests, ["releases/assets/10"])
 
 
@@ -914,9 +914,9 @@ class SharedReleaseCases(unittest.TestCase):
         for redirect in shared["asset_redirects"]:
             if redirect["result"] == "refused":
                 with self.assertRaisesRegex(ValueError, "another repository"):
-                    panels_install._release_asset_number(redirect["url"])
+                    regular_staff_install._release_asset_number(redirect["url"])
             else:
-                self.assertEqual(panels_install._release_asset_number(redirect["url"]), redirect["result"] == "verified")
+                self.assertEqual(regular_staff_install._release_asset_number(redirect["url"]), redirect["result"] == "verified")
         for case in shared["cases"]:
             listed = [{"tag_name": "desktop-v1.0.0"}] * case.get("padding", 0)
             proofs = {}
@@ -925,18 +925,22 @@ class SharedReleaseCases(unittest.TestCase):
                 listed.append(release)
                 proofs[f"releases/assets/{entry['number']}0"] = publication
 
+            listed += [{"tag_name": "desktop-v1.0.0"}] * case.get("padding_after", 0)
+
             def api(path, **_kwargs):
                 page = re.fullmatch(r"releases\?per_page=100&page=(\d+)", path)
                 if page is None:
                     return proofs[path]
+                if int(page[1]) > 10:
+                    raise ValueError("GitHub refuses the page (422)")
                 return listed[(int(page[1]) - 1) * 100 : int(page[1]) * 100]
 
             for name, expected in case["answers"].items():
                 target, role = name.split("_")
                 with self.subTest(case=case["name"], package=name), \
-                     patch.object(panels_install, "_api", api):
+                     patch.object(regular_staff_install, "_api", api):
                     try:
-                        answer = panels_install.find_release(
+                        answer = regular_staff_install.find_release(
                             target, "home" if role == "home" else "join", case.get("revision")
                         )["artifact_id"]
                     except ValueError as error:
@@ -949,15 +953,15 @@ class SharedReleaseCases(unittest.TestCase):
 
             def get(_address):
                 if text is None:
-                    raise panels_install.NotGiven("GitHub gave nothing.")
+                    raise regular_staff_install.NotGiven("GitHub gave nothing.")
                 return json.loads(text)
 
             for name, expected in case["answers"].items():
                 target, role = name.split("_")
                 with self.subTest(case=case["name"], package=name), \
-                     patch.object(panels_install, "_get", get):
+                     patch.object(regular_staff_install, "_get", get):
                     try:
-                        receipt = panels_install.find_fixed_release(
+                        receipt = regular_staff_install.find_fixed_release(
                             target, "home" if role == "home" else "join", case.get("revision")
                         )
                         answer = "list" if receipt is None else receipt["artifact_id"]
@@ -975,25 +979,25 @@ class GitHubHourlyLimit(unittest.TestCase):
             refused = urllib.error.HTTPError("https://api.github.com", code, "", headers, None)
             errors = io.StringIO()
             with (
-                patch.object(sys, "argv", ["panels_install.py", "home"]),
-                patch.object(panels_install, "host_target", return_value="linux"),
-                patch.object(panels_install, "preflight"),
+                patch.object(sys, "argv", ["regular_staff_install.py", "home"]),
+                patch.object(regular_staff_install, "host_target", return_value="linux"),
+                patch.object(regular_staff_install, "preflight"),
                 patch("urllib.request.OpenerDirector.open", side_effect=refused),
                 contextlib.redirect_stderr(errors),
                 contextlib.redirect_stdout(io.StringIO()),
                 self.assertRaises(SystemExit) as end,
             ):
-                panels_install.main()
+                regular_staff_install.main()
             return end.exception.code, errors.getvalue()
 
         for code in (403, 429):
             status, said = ends(code, "0")
-            self.assertEqual(status, panels_install.DOWNLOAD_LIMIT_STATUS)
+            self.assertEqual(status, regular_staff_install.DOWNLOAD_LIMIT_STATUS)
             self.assertIn("Try again in an hour.", said)
         self.assertIn("(403)", str(ends(403, "41")[0]))
         # The setup script on a server knows the limit only by this number.
-        script = Path(__file__).with_name("panels_server_setup.sh").read_text()
-        self.assertIn(f'[ "$status" != {panels_install.DOWNLOAD_LIMIT_STATUS} ]', script)
+        script = Path(__file__).with_name("regular_staff_server_setup.sh").read_text()
+        self.assertIn(f'[ "$status" != {regular_staff_install.DOWNLOAD_LIMIT_STATUS} ]', script)
 
 
 if __name__ == "__main__":

@@ -11,10 +11,10 @@ export const muse_driver: AgentDriver<null> = {
     accent_color: '#3267db',
   },
   manifest: {
-    executable: { name: 'muse', override_environment_name: 'PLAN_MUSE_EXECUTABLE' },
+    executable: { name: 'muse', override_environment_name: 'REGULAR_STAFF_MUSE_EXECUTABLE' },
     // Muse resolves its own directory below the XDG configuration root.
     home: {
-      environment_name: 'PLAN_MUSE_CONFIG_ROOT',
+      environment_name: 'REGULAR_STAFF_MUSE_CONFIG_ROOT',
       default_path: '~/.config',
       isolated_directory_name: 'muse',
       skills: { directory: 'muse/skills', form: 'links' },
@@ -32,7 +32,7 @@ export const muse_driver: AgentDriver<null> = {
     access: {
       modes: { detail: 'It always asks.', acts: 'asks' },
     },
-    launcher_environment_names: ['PLAN_MUSE_EXECUTABLE', 'MUSE_AUTH_PATH'],
+    launcher_environment_names: ['REGULAR_STAFF_MUSE_EXECUTABLE', 'MUSE_AUTH_PATH'],
     reserved_environment_prefixes: ['MUSE_'],
     account_install: {
       kind: 'script',
@@ -44,7 +44,7 @@ export const muse_driver: AgentDriver<null> = {
     status_recipe: {
       executable_name: 'muse',
       missing_binary_diagnosis:
-        'Install Muse Code and put `muse` on PATH or set PLAN_MUSE_EXECUTABLE.',
+        'Install Muse Code and put `muse` on PATH or set REGULAR_STAFF_MUSE_EXECUTABLE.',
       identity_arguments: null,
       login_command: 'muse login',
       registry_package_name: null,

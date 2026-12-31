@@ -50,8 +50,8 @@ test('counts normal, preflushed, and hijacked responses and releases on finish o
   installMiddleware(
     app,
     loadConfig(undefined, {
-      PLAN_DB_PATH: join(tmpdir(), 'unused-live-streams.sqlite'),
-      PLAN_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: join(tmpdir(), 'unused-live-streams.sqlite'),
+      REGULAR_STAFF_TEST_MODE: '1',
     }),
   );
   const original = ClientLiveStreams.prototype.open;

@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { retain_update_snapshot } from '../backup/evidence.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import { expand_path } from '../paths.ts';

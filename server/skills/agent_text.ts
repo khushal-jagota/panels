@@ -22,11 +22,12 @@ export function skill_text(name: string, text: string, staff: boolean): string {
   return text.replace(/[^\r\n]+/g, (line) => replacements.get(line) ?? line);
 }
 
-// These are program instructions. Files, skill bodies and quoted messages use separate paths.
-export function agent_commands(text: string, staff: boolean): string {
-  if (!staff) return text;
-  return text.replace(
-    /(?<![\w./-])panels(?=` command| (?:--help|account|agent|api|credential|file|machine|manager|memory|page|recap|review|send-message|service|skill|structure|subagent|ticket|wait-for-checks|worker-type)\b)/g,
-    'staff',
-  );
-}
+const COMMAND =
+  /(?<![\w./-])(?:panels|staff)(?=` command| (?:--help|account|agent|api|credential|file|machine|manager|memory|page|recap|review|send-message|service|skill|structure|subagent|ticket|wait-for-checks|worker-type)\b)/g;
+/**
+ * The name that a machine knows. A text that an earlier release saved has the old name, and a
+ * machine without our `staff` command still needs it. These are program instructions. Files, skill
+ * bodies and quoted messages use separate paths.
+ */
+export const agent_commands = (text: string, staff: boolean): string =>
+  text.replace(COMMAND, staff ? 'staff' : 'panels');

@@ -33,7 +33,7 @@ import { write_temporary_file } from './temporary_file.ts';
  */
 export function find_artifact(inv: Invocation, ticket_id: string, path: string): string | null {
   if (!path.startsWith(`${ARTIFACTS_DIRECTORY}/`)) return null;
-  const own = inv.environment.PLAN_TICKET_ARTIFACTS_DIR;
+  const own = inv.environment.REGULAR_STAFF_TICKET_ARTIFACTS_DIR;
   const name = path.slice(ARTIFACTS_DIRECTORY.length + 1);
   const in_own = own && file_inside(own, name);
   if (in_own) return in_own;

@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import { writeSync } from 'node:fs';
 import { read_record_json } from '../attempts.ts';
 import { isAbsolute } from 'node:path';

@@ -249,7 +249,9 @@ struct SealedPage: Sendable {
           };
           addEventListener("message", ({ source, data, ports }) => {
             if (!data || !frame() || source !== frame().contentWindow) return;
-            const about = data.regularStaff ?? data.panels;
+            const { regularStaff, panels } = data;
+            // Two different words count as none, because an older page around this one checks only the old name.
+            const about = regularStaff === undefined ? panels : panels === undefined || panels === regularStaff ? regularStaff : undefined;
             if (about === "ready" && !isReady) { isReady = true; say({ kind: "ready" }); }
             if (about === "height" && typeof data.height === "number") {
               height = data.height;

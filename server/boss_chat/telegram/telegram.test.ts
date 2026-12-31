@@ -393,7 +393,7 @@ test('only the User can use the Settings requests, a removed key is respected, a
   await connected();
   const app = Fastify();
   installCompatibility(app);
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' });
   config.trusted_ingress_provider = 'tailscale';
   config.trusted_ingress_allowed_login = 'owner@example.test';
   config.trusted_ingress_canonical_origin = 'https://panels.example';

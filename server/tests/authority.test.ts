@@ -70,9 +70,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   install_earlier_headers(app);
   installCompatibility(app);
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
-    PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   installMiddleware(app, config);
   const voice = {
@@ -240,15 +240,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       claims: async () => [],
       judge: async () => true,
     },
-    mac: {
-      macs: () => [],
-      settle: async () => {},
-      state: async () => ({ kind: 'away' }),
-      show: async () => {},
-      address: async () => ({ port: 0, key: '' }),
-      close: () => {},
-    },
-    has_mac_helper: false,
+    mac: { close: () => {}, open: (_source, _read, work) => work({ port: 1, key: '' }) },
     agents: {
       options: async () =>
         memory_agent_is_there
@@ -737,7 +729,10 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     try {
       const args = ['memory', 'voice', '--note-id', voice.id, '--message', voice.transcript];
-      const noted = await run_cli(args, { PLAN_ACTOR: 'chief', PLAN_EXECUTOR_ROOT: dir });
+      const noted = await run_cli(args, {
+        REGULAR_STAFF_ACTOR: 'chief',
+        REGULAR_STAFF_EXECUTOR_ROOT: dir,
+      });
       expect(noted).toMatchObject({ exit_code: 0, stdout: `Saved in ${slug}.\n` });
     } finally {
       ipc.mockRestore();
@@ -747,15 +742,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     for (const path of ['/try-again', '/learning/try-again'])
       expect(await by_the_boss('POST', path), path).toBe(200);
     expect(await by_the_boss('GET', '/learning/not-used')).toBe(200);
-    for (const [method, path] of [
-      ['PUT', ''],
-      ['POST', '/allow'],
-    ] as const) {
-      const url = '/api/memory/mac-sources/imessage' + path;
-      const payload = { machine_id: 'mac' };
-      const answer = await app.inject({ method, url, headers: chiefHeaders, payload });
-      expect(answer.json().error.code).toBe('agent_forbidden');
-    }
     // Risk: the memory and the search of Regular Staff open different conversations.
     const original_of = async (slug: string) =>
       Promise.all(
@@ -1093,8 +1079,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
 test('the desktop app origin may write and stream; other origins stay refused', async () => {
   const app = Fastify();
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: join(tmpdir(), 'panels-desktop-origin-unused.sqlite'),
-    PLAN_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: join(tmpdir(), 'panels-desktop-origin-unused.sqlite'),
+    REGULAR_STAFF_TEST_MODE: '1',
   });
   installMiddleware(app, config);
   app.post('/api/write', async () => ({ ok: true }));

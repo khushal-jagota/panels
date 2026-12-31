@@ -10,11 +10,9 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { require_user_rights } from '../core/authority/user_rights.ts';
 import {
-  MAC_SOURCES,
   NIGHT_INTERVALS,
   SEARCH_SERVICES,
   SETUP_STEPS,
-  type MacSource,
   type SearchKey,
   type WorkingTextChange,
 } from './contracts.ts';
@@ -63,17 +61,6 @@ export const CHOICES_SCHEMA = {
     /** Absent keeps the saved key. Null removes it. */
     search_key: { ...SEARCH_KEY_SCHEMA, type: ['object', 'null'] },
   },
-} as const;
-const SOURCE_SCHEMA = {
-  type: 'object',
-  properties: { source: { type: 'string', enum: [...MAC_SOURCES] } },
-} as const;
-/** Null turns the source off. */
-const MACHINE_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['machine_id'],
-  properties: { machine_id: { type: ['string', 'null'] } },
 } as const;
 const CHATS_SCHEMA = {
   type: 'object',
@@ -292,25 +279,6 @@ export function create_memory_routes({
       memory.judge(claims, accepted);
       return { claims: memory.claims() };
     });
-    app.put(
-      '/memory/mac-sources/:source',
-      { schema: { params: SOURCE_SCHEMA, body: MACHINE_SCHEMA } },
-      async (request) => {
-        only_the_user(request);
-        const { source } = request.params as { source: MacSource };
-        memory.connect(source, (request.body as { machine_id: string | null }).machine_id);
-        return view();
-      },
-    );
-    app.post(
-      '/memory/mac-sources/:source/allow',
-      { schema: { params: SOURCE_SCHEMA } },
-      async (request) => {
-        only_the_user(request);
-        memory.allow((request.params as { source: MacSource }).source);
-        return view();
-      },
-    );
     app.get('/memory/commands', async (request) => ({
       commands: await memory.commands(caller(request)),
     }));

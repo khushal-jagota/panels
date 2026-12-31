@@ -4,7 +4,7 @@ import { canvasPixels, feltLook, loadFelt, paintFelt, type FeltLook } from "../a
 import type { ReviewSummary } from "../navigation/contracts";
 import type { WebReviewCard } from "../review/queue";
 
-/** What the final page of The Boss gets. The guide of `panels review-page` describes it. */
+/** What the final page of The Boss gets. The guide of `staff review-page` describes it. */
 export type ReviewPageFacts = {
   new: number;
   skipped: number;

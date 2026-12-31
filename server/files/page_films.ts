@@ -9,10 +9,10 @@ import type { AreaServices } from '../core/authority/register.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { requestOrigin } from '../core/http/origin.ts';
 import { file_version, sendFile } from '../core/http/static.ts';
-import { FILE_PART_BYTES, type FilePart, type FilmLinks } from './contracts.ts';
+import { FILE_PART_BYTES, file_part_start, type FilePart, type FilmLinks } from './contracts.ts';
 import { is_picture } from './page_pictures.ts';
 import { file_type } from './mime.ts';
-import type { Films } from './film_copies.ts';
+import { FILM_MARKERS, film_marker, type Films } from './film_copies.ts';
 
 interface Page {
   desktop: boolean;
@@ -26,6 +26,8 @@ const pages = new WeakMap<Database, Map<string, Page>>();
 const prefix = '/files/page-films/';
 const pictures = '/files/page-pictures/';
 const lifetime = 6 * 60 * 60 * 1000;
+const markers_in = (html: string) =>
+  new Set([...html.matchAll(FILM_MARKERS)].map(([, name]) => film_marker(name!)));
 function origin(request: FastifyRequest): string {
   const client = declared_client(request.headers['x-regular-staff-client']);
   return client?.kind === 'desktop'
@@ -57,8 +59,7 @@ export function film_links(
     urls: {},
     files: new Map(),
   };
-  const named =
-    html === undefined ? null : new Set(html.match(/panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g));
+  const named = html === undefined ? null : markers_in(html);
   for (const [marker, file] of films) {
     if (named && !named.has(marker)) continue;
     const path = (is_picture(marker) ? pictures : prefix) + id + '/' + randomUUID();
@@ -129,8 +130,8 @@ export function film_route(app: FastifyInstance, services: AreaServices) {
 export function show_films(html: string, links?: FilmLinks) {
   if (!links) return html;
   return html.replace(
-    /panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g,
-    (marker) => links.urls[marker] ?? marker,
+    FILM_MARKERS,
+    (marker, name: string) => links.urls[film_marker(name)] ?? marker,
   );
 }
 
@@ -145,7 +146,7 @@ export async function film_part(
 ) {
   if (!films.size) return part;
   const query = request.query as Record<string, string>;
-  const start = Number(query.panels_file_part);
+  const start = Number(file_part_start(query));
   const owner = services.identity(request).principal.kind === 'owner';
   const no_frame = closed && !part.closed;
   if (
@@ -160,7 +161,7 @@ export async function film_part(
   let html = await read();
   // The earlier Mac app does not declare a closed frame. Give it only our own player markup.
   if (no_frame) {
-    const named = new Set(html.match(/panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g));
+    const named = markers_in(html);
     html = [...named]
       .filter((marker) => films.has(marker))
       .map((marker) =>
@@ -180,8 +181,8 @@ export async function film_part(
     size += bytes.length;
   };
   let cursor = 0;
-  for (const match of html.matchAll(/panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g)) {
-    const file = films.get(match[0]);
+  for (const match of html.matchAll(FILM_MARKERS)) {
+    const file = films.get(film_marker(match[1]!));
     if (!file) continue;
     add(
       Buffer.from(

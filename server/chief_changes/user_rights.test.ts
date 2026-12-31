@@ -59,9 +59,9 @@ test('The Boss has the rights of the User, a Manager and a Worker do not, and ap
   const database = fixture();
   const clock = new TestClock(new Date(now * 1000).toISOString());
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: fixture_path(database),
-    PLAN_TEST_MODE: '1',
-    PLAN_FAKE_NOW: '2026-07-04T12:00:00+00:00',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_FAKE_NOW: '2026-07-04T12:00:00+00:00',
   });
   const app = Fastify();
   installCompatibility(app);

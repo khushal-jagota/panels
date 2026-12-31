@@ -10,6 +10,7 @@ import { refreshScreen } from '../resourceVersions/refresh';
 import { stageMessages, moveStagedMessages } from '../outbox/move';
 import { messagesReady, startMessageStorage, waitingForMessageHome } from '../outbox/storage';
 import { flushDrafts, pendingDrafts } from '../outbox/drafts';
+import { databasesBack } from '../savedEntries';
 import { keepField, discardRestartCopy, indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
 
 export interface RecoveredDraft { id: string; label: string; value: string }
@@ -47,6 +48,7 @@ function sessionId(): string {
   return session;
 }
 async function database(): Promise<IDBDatabase> {
+  await databasesBack();
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('panels-update-handoff', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('writes', { keyPath: 'id' });
@@ -199,11 +201,12 @@ export function startUpdateHandoff(): () => void {
   document.addEventListener('input', save, true);
   document.addEventListener('change', save, true);
   capture = snapshot;
-  window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
-  window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
+  // The Mac app of an earlier version calls the old names.
+  window.__regularStaffCancelScreenReplacement = window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
+  window.__regularStaffPrepareScreenReplacement = window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
     try { await prepareUpdateScreenReplacement(options?.restart === true); return true; } catch { return false; }
   };
-  return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; delete window.__panelsPrepareScreenReplacement; delete window.__panelsCancelScreenReplacement; };
+  return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; for (const owner of ["regularStaff", "panels"] as const) { delete window[`__${owner}PrepareScreenReplacement`]; delete window[`__${owner}CancelScreenReplacement`]; } };
 }
 /** The Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
@@ -250,4 +253,5 @@ export function restoreUpdateHandoff(): void {
     for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value);
   });
 }
-declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: (options?: { restart?: boolean }) => Promise<boolean> } }
+type ScreenReplacement<Owner extends string> = { [Name in `__${Owner}CancelScreenReplacement`]?: () => void } & { [Name in `__${Owner}PrepareScreenReplacement`]?: (options?: { restart?: boolean }) => Promise<boolean> };
+declare global { interface Window extends ScreenReplacement<"regularStaff" | "panels"> {} }

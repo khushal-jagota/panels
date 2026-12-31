@@ -34,9 +34,12 @@ test('retirement snapshot removes only captured runs and refuses symlink or fore
 test('Worker run owns private disk scratch, prunes old run, sets all temporary variables and closes', async () => {
   const home = await fixture();
   const processes = new ChildProcesses();
-  const old = await WorkerScratch.create({ PLAN_TICKET_ID: 't_test' }, { home, processes });
+  const old = await WorkerScratch.create(
+    { REGULAR_STAFF_TICKET_ID: 't_test' },
+    { home, processes },
+  );
   const fresh = await WorkerScratch.create(
-    { PLAN_TICKET_ID: 't_test', TMUX: 'inherited', STY: 'inherited' },
+    { REGULAR_STAFF_TICKET_ID: 't_test', TMUX: 'inherited', STY: 'inherited' },
     { home, processes },
   );
   expect(fresh.directory).not.toBe(old.directory);
@@ -53,7 +56,7 @@ test('Worker run owns private disk scratch, prunes old run, sets all temporary v
   expect(await readdir(join(home, '.pw'))).toEqual([]);
   await symlink(home, join(home, '.pw/t_test-abcdef'));
   await expect(
-    WorkerScratch.create({ PLAN_TICKET_ID: '../escape' }, { home, processes }),
+    WorkerScratch.create({ REGULAR_STAFF_TICKET_ID: '../escape' }, { home, processes }),
   ).rejects.toThrow();
 });
 // Risk: a Manager's shell has no TMPDIR and writes into its served home.
@@ -70,7 +73,11 @@ test('Manager run gets scratch named for the Manager and prunes only its own lef
   expect((await readdir(join(home, '.pw'))).includes(basename(old.directory))).toBe(false);
   await fresh.close();
   await other.close();
-  const kept = { PLAN_ACTOR: 'reviewer', PLAN_TICKET_ID: 't_test', TMPDIR: '/kept' };
+  const kept = {
+    REGULAR_STAFF_ACTOR: 'reviewer',
+    REGULAR_STAFF_TICKET_ID: 't_test',
+    TMPDIR: '/kept',
+  };
   const [one, two] = await Promise.all(
     ['conv_one', 'conv_two'].map((owner) => WorkerScratch.create(kept, { home, processes, owner })),
   );
@@ -91,14 +98,20 @@ test('a scratch folder that cannot be deleted stays in place and fails no stop, 
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const timeout = AbortSignal.timeout.bind(AbortSignal);
   const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(200));
-  const old = await WorkerScratch.create({ PLAN_TICKET_ID: 't_test' }, { home, processes });
+  const old = await WorkerScratch.create(
+    { REGULAR_STAFF_TICKET_ID: 't_test' },
+    { home, processes },
+  );
   const locked = join(old.directory, 'build');
   await mkdir(locked);
   await writeFile(join(locked, 'output.log'), 'busy');
   await symlink(home, join(locked, 'home-link'));
   await chmod(locked, 0o500);
   try {
-    const fresh = await WorkerScratch.create({ PLAN_TICKET_ID: 't_test' }, { home, processes });
+    const fresh = await WorkerScratch.create(
+      { REGULAR_STAFF_TICKET_ID: 't_test' },
+      { home, processes },
+    );
     expect((await readdir(join(home, '.pw'))).sort()).toEqual(
       [basename(old.directory), basename(fresh.directory)].sort(),
     );
@@ -212,7 +225,10 @@ test('caller shutdown owns the Mac disk probe until actual child close', async (
   let creation: Promise<unknown> | undefined;
   try {
     Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
-    creation = WorkerScratch.create({ PLAN_TICKET_ID: 't_test' }, { home, processes }).then(
+    creation = WorkerScratch.create(
+      { REGULAR_STAFF_TICKET_ID: 't_test' },
+      { home, processes },
+    ).then(
       () => {
         throw new Error('Stopped probe cannot authorize scratch');
       },

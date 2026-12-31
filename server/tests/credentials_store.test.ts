@@ -159,7 +159,11 @@ test('a saved key loses what a paste brings, and only a real loss counts as one'
   });
 
   // A setting of only spaces is no key, and a move of it would stop the start of the home.
-  const spaces = { PLAN_TEST_MODE: '1', PLAN_DB_PATH: db_path, PLAN_GROQ_API_KEY: ' ' };
+  const spaces = {
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: db_path,
+    REGULAR_STAFF_GROQ_API_KEY: ' ',
+  };
   expect(loadConfig(undefined, spaces).voice_transcription_api_key).toBeNull();
   saved_keys.move_in('from a setting', 'old_synthetic', join(directory, 'none'));
   expect(saved_keys.get('from a setting')).toEqual({ kind: 'bearer', token: 'old_synthetic' });
@@ -191,9 +195,9 @@ test('a saved key loses what a paste brings, and only a real loss counts as one'
 test('private HTTP parsing rejects malformed bytes without secret reflection for the owner and Chief', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: join(private_folder(), 'db.sqlite'),
-    PLAN_TEST_MODE: '1',
-    PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
+    REGULAR_STAFF_DB_PATH: join(private_folder(), 'db.sqlite'),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   const app = Fastify();
   app.setErrorHandler((error, _request, reply) => {

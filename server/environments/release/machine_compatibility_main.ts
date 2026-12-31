@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import assert from 'node:assert/strict';
 import { createWriteStream, existsSync } from 'node:fs';
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -209,28 +210,28 @@ try {
     await mkdir(join(root, name), { recursive: true });
   await writeFile(join(root, 'server/config.json'), '{}');
   Object.assign(process.env, {
-    PLAN_CONFIG_PATH: join(root, 'server/config.json'),
-    PLAN_DB_PATH: join(root, 'server/data/planner.sqlite'),
-    PLAN_DATA_DIR: join(root, 'server/data'),
-    PLAN_APP_ROOT: source,
-    PLAN_LOGS_DIR: join(root, 'server/logs'),
-    PLAN_WORKSPACE_ROOT: join(root, 'server/workspace'),
-    PLAN_BACKUP_DIR: join(root, 'server/backups'),
-    PLAN_TICKET_SCRATCH_ROOT: join(root, 'server/scratch'),
-    PLAN_TICKET_SCRATCH_DATABASE: join(root, 'server/data/planner.sqlite'),
-    PLAN_CREDENTIAL_KEY_PATH: join(root, 'server/data/key'),
-    PLAN_DISPATCHER_LOCK_PATH: join(root, 'server/runtime/dispatcher.lock'),
-    PLAN_SERVER_CONTROL_SOCKET: join(root, 'server/runtime/control.sock'),
-    PLAN_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'server/runtime/lifecycle.lock'),
-    PLAN_TEST_MODE: '1',
-    PLAN_PORT: '0',
-    PLAN_HOST: '127.0.0.1',
-    PLAN_SERVER_URL: origin,
-    PLAN_APP_SHA: run.source_sha,
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'compatibility@example.invalid',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
+    REGULAR_STAFF_CONFIG_PATH: join(root, 'server/config.json'),
+    REGULAR_STAFF_DB_PATH: join(root, 'server/data/planner.sqlite'),
+    REGULAR_STAFF_DATA_DIR: join(root, 'server/data'),
+    REGULAR_STAFF_APP_ROOT: source,
+    REGULAR_STAFF_LOGS_DIR: join(root, 'server/logs'),
+    REGULAR_STAFF_WORKSPACE_ROOT: join(root, 'server/workspace'),
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'server/backups'),
+    REGULAR_STAFF_TICKET_SCRATCH_ROOT: join(root, 'server/scratch'),
+    REGULAR_STAFF_TICKET_SCRATCH_DATABASE: join(root, 'server/data/planner.sqlite'),
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: join(root, 'server/data/key'),
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'server/runtime/dispatcher.lock'),
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 'server/runtime/control.sock'),
+    REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'server/runtime/lifecycle.lock'),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_HOST: '127.0.0.1',
+    REGULAR_STAFF_SERVER_URL: origin,
+    REGULAR_STAFF_APP_SHA: run.source_sha,
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'compatibility@example.invalid',
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
   });
   const { createEnvironmentRuntime } = await import('../runtime.ts');
   const { create_test_environment_operations } = await import('../testing/composition.ts');
@@ -316,9 +317,9 @@ try {
       HOME: home,
       TMPDIR: process.env.TMPDIR,
       LANG: 'en_US.UTF-8',
-      PLAN_EXECUTOR_ROOT: state,
-      PLAN_SERVER_URL: origin,
-      PLAN_TEST_MODE: '0',
+      REGULAR_STAFF_EXECUTOR_ROOT: state,
+      REGULAR_STAFF_SERVER_URL: origin,
+      REGULAR_STAFF_TEST_MODE: '0',
       NODE_EXTRA_CA_CERTS: join(tls, 'cert.pem'),
       ...providers.environment,
     };

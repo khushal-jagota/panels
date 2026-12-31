@@ -30,7 +30,7 @@ test('first-machine enrollment retries a timed-out observation and still require
       node,
       [
         '#!/bin/sh',
-        'cd "$PLAN_EXECUTOR_ROOT" || exit 1',
+        'cd "$REGULAR_STAFF_EXECUTOR_ROOT" || exit 1',
         'echo probe >> attempts',
         'if [ ! -e slow ]; then touch slow; exec /bin/sleep 60; fi',
         'if [ ! -e stale ]; then touch stale; cat old.json; else cat current.json; fi',

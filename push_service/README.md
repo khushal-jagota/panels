@@ -68,7 +68,7 @@ their own clock. After a report with such a number, the home starts no card unti
 would end each new card at once.
 
 **Turn it off.** Set `push_service_url: ''` in `data/config.yaml` of the home, or leave its value empty, and restart the server. Use this file and
-not only the variable `PLAN_PUSH_SERVICE_URL` of the server. The stall watchdog and the backup run as jobs of their own,
+not only the variable `REGULAR_STAFF_PUSH_SERVICE_URL` of the server. The stall watchdog and the backup run as jobs of their own,
 and a variable of the server does not reach them. They all read the file. From then on the home sends nothing to the
 service. It keeps the rows of its phones and makes no card attempts for them. If the setting comes back, their cards
 continue. Browsers, the web app on the Home Screen and the Mac app do not use the service.

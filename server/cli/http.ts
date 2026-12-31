@@ -22,6 +22,7 @@ import { CliFailure, human_error } from './errors.ts';
 import { ExecutorValidationError } from '../executor/protocol_errors.ts';
 import { is_service_call, SERVICE_CALL_OPERATION } from '../executor/service_calls.ts';
 import { executor_client_settings } from '../core/environment.ts';
+import { UNKNOWN_HOME_ADDRESS } from '../script_runner/contracts.ts';
 import type { IpcResponse } from '../executor/wire.generated.ts';
 
 /** Role variables remain context. Only the launch credential authenticates transport. */
@@ -29,7 +30,9 @@ export function authentication_headers(env: NodeJS.ProcessEnv): Record<string, s
   const token = env[LAUNCH_TOKEN_ENVIRONMENT_NAME]?.trim();
   if (LAUNCH_TOKEN_ENVIRONMENT_NAME in env)
     return { Authorization: `Bearer ${token || UNIDENTIFIED_LAUNCH_TOKEN}` };
-  return env.PLAN_ACTOR?.trim() ? { Authorization: `Bearer ${UNIDENTIFIED_LAUNCH_TOKEN}` } : {};
+  return env.REGULAR_STAFF_ACTOR?.trim()
+    ? { Authorization: `Bearer ${UNIDENTIFIED_LAUNCH_TOKEN}` }
+    : {};
 }
 
 export interface TransportLimits {
@@ -442,7 +445,11 @@ async function request(
 ): Promise<{ response: { status: number; ok: boolean }; text: string }> {
   const env = inv.environment;
   try {
-    const base = env.PLAN_SERVER_URL?.trim() || 'http://127.0.0.1:8767';
+    const base = env.REGULAR_STAFF_SERVER_URL?.trim() || 'http://127.0.0.1:8767';
+    if (base === UNKNOWN_HOME_ADDRESS)
+      throw new ClientConfigurationError(
+        `This script does not have the address of its home, so ${CLI_COMMAND} did not call a home.`,
+      );
     if (!base.includes('://'))
       throw new Error("Request URL is missing an 'http://' or 'https://' protocol.");
     let url: URL;
@@ -564,7 +571,10 @@ export async function executor_request(
     !payload.keep_answer &&
     payload.operation !== 'message.attach'
   )
-    fail_validation(inv, 'This command cannot take the ID of its write from PANELS_WRITE_ID.');
+    fail_validation(
+      inv,
+      'This command cannot take the ID of its write from REGULAR_STAFF_WRITE_ID.',
+    );
   let response: IpcResponse;
   try {
     response = await request(
@@ -617,7 +627,7 @@ function plain_json(inv: Invocation, body: unknown): any {
  * keeps the answer, so the same command with the same ID gives it again and does nothing twice.
  */
 export function kept_write_id(inv: Invocation): string | undefined {
-  return inv.environment.PANELS_WRITE_ID || undefined;
+  return inv.environment.REGULAR_STAFF_WRITE_ID || undefined;
 }
 async function executor_send(
   inv: Invocation,

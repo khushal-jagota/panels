@@ -3,6 +3,7 @@
  * release installs each one from its vendor and starts it the way a conversation does. Without a
  * login, nothing is sent to a model.
  */
+import '../../core/take_settings.ts';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { delimiter, join } from 'node:path';

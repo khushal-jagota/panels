@@ -70,24 +70,24 @@ function setup() {
   )!.file;
   const root = dirname(path);
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: path,
-    PLAN_WORKSPACE_ROOT: root,
-    PLAN_PORT: '0',
-    PLAN_SERVER_URL: 'http://127.0.0.1:0',
-    PLAN_TEST_MODE: '1',
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
-    PLAN_LOGS_DIR: join(root, 'logs'),
-    PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_CREDENTIAL_KEY_PATH: path + '.credential-key',
-    PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
-    PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
-    PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_WORKSPACE_ROOT: root,
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+    REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: path + '.credential-key',
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
+    REGULAR_STAFF_APP_ROOT: resolve(import.meta.dirname, '../..'),
+    REGULAR_STAFF_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   }))
     vi.stubEnv(key, value);
-  vi.stubEnv('PLAN_SERVER_LISTENER_FD', undefined);
-  vi.stubEnv('PLAN_TICKET_SCRATCH_ROOT', undefined);
-  vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
+  vi.stubEnv('REGULAR_STAFF_SERVER_LISTENER_FD', undefined);
+  vi.stubEnv('REGULAR_STAFF_TICKET_SCRATCH_ROOT', undefined);
+  vi.stubEnv('REGULAR_STAFF_TICKET_SCRATCH_DATABASE', undefined);
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
@@ -106,7 +106,7 @@ function setup() {
 // record's sole reconciliation/epoch or leaves normal sends explicitly unavailable.
 test('normal staged server serves the reconciled record through real publication without a fabricated provider', async () => {
   const f = setup();
-  vi.stubEnv('PLAN_TEST_MODE', '0');
+  vi.stubEnv('REGULAR_STAFF_TEST_MODE', '0');
   const refuse = (): never => {
     throw new Error('Bare startup must not construct a production provider');
   };
@@ -309,8 +309,8 @@ test('partial startup failure drains the record and releases the exact lease', a
 test('ordinary sends publish real core status and shutdown fences a blocked native receipt before lease release', async () => {
   const began = performance.now();
   const f = setup();
-  vi.stubEnv('PLAN_TEST_MODE', '0');
-  vi.stubEnv('PLAN_DISPATCH_ENABLED', 'true');
+  vi.stubEnv('REGULAR_STAFF_TEST_MODE', '0');
+  vi.stubEnv('REGULAR_STAFF_DISPATCH_ENABLED', 'true');
   const registry = new ScriptedBackendRegistry();
   vi.spyOn(HomeExecutorRegistry.prototype, 'is_present').mockImplementation(
     (machine_id) => machine_id === HOME_MACHINE_ID,

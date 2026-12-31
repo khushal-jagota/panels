@@ -139,7 +139,7 @@
   .place :global(.error) { color:var(--accent-error); }
   .foot { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); }
   .waiting { display:flex; align-items:center; gap:var(--space-2); }
-  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .note { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:42px; padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-tertiary); }
   @media (prefers-reduced-motion:reduce) { .spin { animation:none; } }
 </style>

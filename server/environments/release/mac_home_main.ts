@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { with_publication_entry } from './publication_entry.ts';

@@ -61,7 +61,7 @@ function child_factory(host: Host, root?: string) {
         const overrides = [
           ...(await command.environment(host.environment, start.workspace_folder)),
         ];
-        overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
+        overrides.push(['REGULAR_STAFF_SERVER_URL', host.panels_server_url]);
         if (root) overrides.push(worker_process_root_environment(root));
         return {
           // Grok has no way to leave out one server. It takes these rules only before `agent`.

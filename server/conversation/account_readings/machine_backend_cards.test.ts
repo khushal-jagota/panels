@@ -218,7 +218,10 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     };
     const writes = new ConversationHttpWriteScope();
     const app = await createApp(
-      loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
+      loadConfig(undefined, {
+        REGULAR_STAFF_TEST_MODE: '1',
+        REGULAR_STAFF_DB_PATH: fixture_path(database),
+      }),
       {
         database,
         areas: [
@@ -668,8 +671,8 @@ test('machine allowance outcomes stay distinct and an unsupported backend never 
   const no_registry = create_backend_runtime({
     database: placeholder_db,
     config: loadConfig(undefined, {
-      PLAN_TEST_MODE: '1',
-      PLAN_DB_PATH: fixture_path(placeholder_db),
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: fixture_path(placeholder_db),
     }),
     now: () => new Date(),
     environment: new RecordingBackendProbeEnvironment(),
@@ -1324,7 +1327,10 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       allowance_refresh: { backends: runtime },
     };
     const app = await createApp(
-      loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
+      loadConfig(undefined, {
+        REGULAR_STAFF_TEST_MODE: '1',
+        REGULAR_STAFF_DB_PATH: fixture_path(database),
+      }),
       {
         database,
         areas: [
@@ -1744,7 +1750,10 @@ test('a joined machine answers its recorded usage through the backend relay into
   const home_scan = vi.fn(async () => summary('vps-1') as never);
   const running: Promise<void>[] = [];
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
+    loadConfig(undefined, {
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: fixture_path(database),
+    }),
     {
       database,
       areas: [

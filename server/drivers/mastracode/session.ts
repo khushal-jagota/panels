@@ -1,4 +1,5 @@
 /** Run the installed npm package in the supervised child, never in the Regular Staff process. */
+import '../../core/take_settings.ts';
 import { readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';

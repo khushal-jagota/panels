@@ -72,7 +72,7 @@ export async function run_memory_setting(inv: Invocation): Promise<CommandResult
         page,
         as_json,
         enabled
-          ? 'The memory turns on. Run `panels memory choices` to see when it is on, or why it is not.'
+          ? 'The memory turns on. Run `staff memory choices` to see when it is on, or why it is not.'
           : 'The memory is off. What it has stays.',
       );
     }

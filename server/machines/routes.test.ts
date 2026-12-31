@@ -35,8 +35,8 @@ async function check_home_address_write(app: FastifyInstance, config: Config): P
   const folder = mkdtempSync(join(tmpdir(), 'home-address-'));
   const config_path = join(folder, 'config.yaml');
   writeFileSync(config_path, JSON.stringify({ port: 8790, update_repository: 'example/home' }));
-  vi.stubEnv('PLAN_CONFIG_PATH', config_path);
-  vi.stubEnv('PLAN_SERVER_CONTROL_SOCKET', join(folder, 'control.sock'));
+  vi.stubEnv('REGULAR_STAFF_CONFIG_PATH', config_path);
+  vi.stubEnv('REGULAR_STAFF_SERVER_CONTROL_SOCKET', join(folder, 'control.sock'));
   const restart = vi.mocked(request_control);
   restart.mockClear();
   const send = (payload: Record<string, unknown>, headers = {}) =>
@@ -99,7 +99,7 @@ async function check_home_address_write(app: FastifyInstance, config: Config): P
       )});`,
       { mode: 0o700 },
     );
-  vi.stubEnv('PANELS_TAILSCALE_CLI', tool);
+  vi.stubEnv('REGULAR_STAFF_TAILSCALE_CLI', tool);
   config.trusted_ingress_provider = 'tailscale';
   config.trusted_ingress_allowed_login = settings.login;
   config.trusted_ingress_canonical_origin = settings.origin;
@@ -188,8 +188,8 @@ async function check_home_address_write(app: FastifyInstance, config: Config): P
 test('a home takes its address from the Mac app, and gives a join command only after valid admission', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   const home = 'https://panels.example';
   const revision = 'a'.repeat(40);
@@ -292,8 +292,8 @@ test('a home takes its address from the Mac app, and gives a join command only a
 test('the home identity gets a credential that the server accepts, and a new one replaces it', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   const app = Fastify();
   app.setErrorHandler((error, _request, reply) => {
@@ -368,8 +368,8 @@ test('the home identity gets a credential that the server accepts, and a new one
 test('machine list counts only live Tickets: a done or backlogged Ticket adds to neither count', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   database.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID, 0));
   const live = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });

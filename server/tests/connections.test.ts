@@ -119,8 +119,8 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   });
   const sent = vi.spyOn(f.core, 'send').mockResolvedValue(new PromptDeliveryStarted());
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(f.database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(f.database),
   });
   // Each test database is a file in one shared folder, so its connections get their own.
   config.db_path = `${f.database_path}.home/db.sqlite`;
@@ -299,7 +299,7 @@ test('an action reaches the service only as the permissions of its account say',
     (await agent('/sign-in-requests', { service: 'googlecontacts', reason: 'x' })).statusCode,
   ).toBe(404);
   expect(await offered()).toBe(false);
-  vi.stubEnv('PLAN_SHOW_UNTRIED_SERVICES', '1');
+  vi.stubEnv('REGULAR_STAFF_SHOW_UNTRIED_SERVICES', '1');
   const older = await connect(untried);
   vi.unstubAllEnvs();
   expect(older.statusCode, older.body).toBe(200);
@@ -2349,8 +2349,9 @@ async function check_imessage(
   const fields = {
     service: 'imessage',
     auth_type: 'custom_credential',
-    fields: { machine_id: 'mac' },
+    fields: { machine_id: 'mac', sending: 'true' },
   };
+  const read_only = { ...fields, fields: { machine_id: 'mac' } };
   expect((await agent('/keys', fields)).statusCode).toBeGreaterThanOrEqual(400);
   const permit = async (action: string) =>
     (await call('POST', '/imessage/setup', { machine_id: 'mac', action })).json().access;
@@ -2465,14 +2466,27 @@ async function check_imessage(
   expect(mac.sent).toHaveLength(3);
   await call('DELETE', '/accounts/' + account);
   mac.access.automation = mac.access.contacts = false;
-  const reading = (await call('POST', '/keys', fields)).json();
+  // macOS can still allow the sending from an earlier time. Only the press of the person counts.
+  mac.access.automation = true;
+  const reading = (await call('POST', '/keys', read_only)).json();
   account = reading.account_id;
+  expect(reading.mac).toEqual({
+    ...{ machine_id: 'mac', name: 'Mac', is_away: false, sending: false },
+    access: { disk: true, contacts: false },
+  });
+  const chosen = { permission: 'custom', choices: { search_messages: 'allow' } };
+  const custom = await call('PATCH', '/accounts/' + account + '/permissions', chosen);
+  expect(custom.statusCode, custom.body).toBe(200);
   const machines = async () => (await call('GET', '/imessage/macs?account_id=' + account)).json();
   expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: false }]);
   expect((await run('read_chat', { chat })).result.next).toBe(50);
   await permit('automation');
-  const upgraded = (await call('POST', '/keys', { ...fields, account_id: account })).json();
+  // One Mac is one account, from each page, and what the person chose for it stays.
+  const upgraded = (await call('POST', '/keys', fields)).json();
   expect(upgraded.account_id, upgraded.error?.message).toBe(account);
+  expect(upgraded.permission).toBe('custom');
+  const again = (await call('POST', '/keys', read_only)).json();
+  expect(again).toMatchObject({ account_id: account, mac: { sending: true } });
   expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: true }]);
   mac.sleep();
   expect((await run('read_chat', { chat })).message).toContain('away');

@@ -62,7 +62,11 @@ import { SERVICE_COMMAND_TIMEOUT_SECONDS } from './configuration.ts';
 import { install } from './install.ts';
 import { correct_service_files, restore_service_files } from './service_files.ts';
 import { unit_of } from './testing/killed_install_main.ts';
-import { home_jobs, unit_directory } from '../../../installation/service_definition.ts';
+import {
+  home_jobs,
+  unit_directory,
+  unit_environment,
+} from '../../../installation/service_definition.ts';
 import { InstallationRecord } from './record.ts';
 import { saved_attempt } from '../testing/attempt.ts';
 import { move_served_folder } from './folder_moves.ts';
@@ -586,7 +590,8 @@ it('an update corrects the installed service files, keeps the settings of the VP
       'ExecStart=',
       'Environment="PLAN_APNS_KEY_ID=fictional" \\\n  "PLAN_EXTRA=100%%"\n  Environment = PLAN_SPACED=1\nExecStart=',
     );
-    const operator = '[Service]\nDelegate=yes\nMemoryHigh=6G\n';
+    const operator =
+      '[Service]\nDelegate=yes\nMemoryHigh=6G\nEnvironment=PLAN_PORT=9000 "PLAN_LOGS_DIR=%h/my logs"\n';
     const foreign = '[Service]\nWorkingDirectory=/another/home\nExecStart=/bin/true\n';
     for (const [path, text] of [
       [unit, installed],
@@ -643,15 +648,30 @@ it('an update corrects the installed service files, keeps the settings of the VP
     assert(lines.includes('Restart=always') && lines.includes('RestartSec=5'));
     assert(lines.includes(`ExecStart="${root}/app/bin/panels-launcher" "serve"`));
     const environment = (text: string) => text.match(/^ *Environment *=(?:.*\\\n)*.*$/gm);
-    assert.deepEqual(environment(lines.join('\n')), environment(installed));
-    assert(lines.includes('  Environment = PLAN_SPACED=1'));
-    assert.equal(readFileSync(operator_file, 'utf8'), operator);
+    // Each setting keeps its old line, which the previous version reads, and gets its new name.
+    const kept = environment(installed)!;
+    assert.deepEqual(environment(lines.join('\n'))!.slice(0, kept.length), kept);
+    const now = unit_environment(lines.join('\n'), account);
+    for (const [name, value] of Object.entries({
+      APNS_KEY_ID: 'fictional',
+      EXTRA: '100%',
+      SPACED: '1',
+      PORT: '8767',
+      DB_PATH: join(root, 'data/planner.db'),
+    }))
+      assert.deepEqual([now['PLAN_' + name], now['REGULAR_STAFF_' + name]], [value, value]);
+    assert.equal(
+      readFileSync(operator_file, 'utf8'),
+      operator +
+        'Environment="REGULAR_STAFF_PORT=9000"\nEnvironment="REGULAR_STAFF_LOGS_DIR=%h/my logs"\n',
+    );
     assert.equal(readFileSync(other, 'utf8'), foreign);
     // A second pass finds nothing to correct, so it keeps the saved old file.
     await effects.correct_services!();
     assert.equal(readFileSync(unit, 'utf8'), lines.join('\n'));
     restore_service_files(request.data_directory, request.attempt_id);
     assert.equal(readFileSync(unit, 'utf8'), installed);
+    assert.equal(readFileSync(operator_file, 'utf8'), operator);
 
     // A Mac home: the same correction in its launchd jobs. `plutil` exists only on a Mac.
     const label = 'com.panels.test',
@@ -676,7 +696,8 @@ it('an update corrects the installed service files, keeps the settings of the VP
       assert.deepEqual(readdirSync(dirname(job)), [label + '.plist']);
       const corrected = readFileSync(job, 'utf8');
       assert(corrected.includes('<key>ExitTimeOut</key><integer>90</integer>'));
-      assert(corrected.includes('<key>PLAN_KEPT</key><string>yes</string>'));
+      for (const name of ['PLAN_KEPT', 'REGULAR_STAFF_KEPT'])
+        assert(corrected.includes(`<key>${name}</key><string>yes</string>`));
       // The home keeps the form that it was installed with.
       assert.equal(corrected.includes('com.khushaljagota.panels.desktop'), names_app);
       assert.equal(corrected.includes('--panels-worker-spawn-v2'), names_app);

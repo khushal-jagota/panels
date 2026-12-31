@@ -3,6 +3,7 @@
  * Installed machines, launchers and older updaters start from this exact path, so it must stay
  * here.
  */
+import '../../core/take_settings.ts';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setFlagsFromString } from 'node:v8';

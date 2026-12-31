@@ -1,6 +1,6 @@
 import type { AppManifest, RuntimeTarget } from '../contracts.ts';
 import { AppValidationError } from '../contracts.ts';
-import { APP_FORMAT } from '../configuration.ts';
+import { APP_FORMATS } from '../configuration.ts';
 
 export function validate_app_sha(value: string, label = 'app SHA'): string {
   if (!/^[0-9a-f]{40}$/.test(value) || value.length !== 40)
@@ -16,7 +16,7 @@ export function manifest_identity(
     typeof value !== 'object' ||
     Array.isArray(value) ||
     !('format' in value) ||
-    value.format !== APP_FORMAT
+    !APP_FORMATS.includes(value.format)
   )
     throw new AppValidationError('app manifest has an unsupported format');
   const raw = value as Record<string, unknown>;

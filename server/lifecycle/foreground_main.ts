@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import {
   application_launch,
   lifecycle_launch_root,
