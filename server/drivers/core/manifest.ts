@@ -131,6 +131,8 @@ export interface DriverManifest {
   readonly reports_compaction?: true;
   /** What the memory of Regular Staff knows about this agent. Absent: the person chooses the models. */
   readonly memory?: {
+    /** GBrain can create personal pages with this setup target in an isolated home. */
+    readonly personal_setup_target?: string;
     /** Words in the names of the models. The newest model with the word is the default. */
     readonly small_model_family: string;
     readonly middle_model_family: string;

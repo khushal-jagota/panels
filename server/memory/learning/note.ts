@@ -34,6 +34,7 @@ export function reading_questions(
   instruction: string,
   starts: string,
   part_characters = PART_CHARACTERS,
+  context = '',
 ): string[] {
   const messages = said_pieces.values();
   const lines = work.lines.map((line) => {
@@ -71,6 +72,7 @@ export function reading_questions(
       instruction,
       [
         ...about,
+        context,
         `## What was said${parts.length > 1 ? `, part ${index + 1} of ${parts.length}` : ''}`,
         ...part,
         index === parts.length - 1 ? troubles : '',
@@ -186,6 +188,8 @@ export function note_page(
   };
 }
 
+/** Marks the saved words that the User removed. */
+export const TAKEN_OUT = 'The User took this text out of the guidance by hand.';
 /** What the person changed by hand counts as their words. It needs no model. */
 export function edit_page(edit: {
   readonly date: string;
@@ -226,7 +230,7 @@ export function edit_page(edit: {
   );
   const own_words = [
     { text: added, answers: 'The User wrote this text by hand into the guidance.' },
-    { text: removed, answers: 'The User took this text out of the guidance by hand.' },
+    { text: removed, answers: TAKEN_OUT },
   ];
   return {
     page,

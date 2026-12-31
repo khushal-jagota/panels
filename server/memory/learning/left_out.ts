@@ -13,13 +13,19 @@ export type LeftOut =
   | { readonly at: number; readonly parts?: readonly (readonly [number, number])[] }
   | { readonly since: number; readonly until: number };
 const HAS_WORDS = /[\p{L}\p{N}]/u;
+/** This stands for the files of a message: see `content_text` in `records.ts`. */
+const ONLY_FILES = /^\[\d+ attached\]$/;
 const ALWAYS = Number.MAX_SAFE_INTEGER;
 export const is_whole_ticket = (one: LeftOut) => 'since' in one && one.until === ALWAYS;
 
-/** The replies go too, because an agent repeats what it heard. A filed proposal stays: it is a result. */
+/**
+ * The replies go too, because an agent repeats what it heard. A filed proposal stays: it is a result.
+ * `silent` gets the time of each message whose files must stay out with its words.
+ */
 export function without<T extends Line & { readonly question?: Line }>(
   lines: readonly T[],
   left_out: readonly LeftOut[],
+  silent = new Set<number>(),
 ): T[] {
   let is_reply = false;
   let has_reply = false;
@@ -36,9 +42,13 @@ export function without<T extends Line & { readonly question?: Line }>(
       if (!is_gone) return [line];
       has_reply = true;
       gone.add(line);
+      silent.add(line.at);
       return [];
     }
     let { text } = line;
+    const has_words = !!text.trim() && !ONLY_FILES.test(text);
+    // A file without words belongs to the message before it.
+    if (at_this_time.length || (is_reply && !has_words)) silent.add(line.at);
     if (at_this_time.length && text) {
       text = clean_text(text);
       for (const one of at_this_time) {
@@ -50,7 +60,7 @@ export function without<T extends Line & { readonly question?: Line }>(
       if (!HAS_WORDS.test(text)) text = '';
       is_reply = true;
       has_reply = false;
-    } else if (has_reply && text.trim()) is_reply = false;
+    } else if (has_reply && has_words) is_reply = false;
     if (line.question && gone.has(line.question))
       return [{ ...line, text, about: 'answer to a question', question: undefined }];
     return [{ ...line, text }];

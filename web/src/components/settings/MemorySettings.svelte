@@ -129,6 +129,7 @@
       <SettingsSection first={!view.problem && !view.learning.set_aside && !view.learning.first_removal}>
         {#if setup === "starting" || view.activity === "starting"}<SettingsRow label={view.programs_download?.downloaded_bytes != null ? downloadWords(view)! : setup === "starting" ? "Turning on" : "Starting"}>{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
         <SettingsSwitchRow label="Learn from my work" description="Off stops the whole memory. Your staff then cannot search it. What it has stays." rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
+        <SettingsSwitchRow label="Save during chats" description="Your staff can remember important facts, preferences and decisions as you speak. Turning this off keeps past saves and learning from finished work." rowId="memory:chat" checked={choices.saves_during_chat} save={saves_during_chat => save({ saves_during_chat })} />
         <SettingsSwitchRow label="Only my taste" description="Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
         <WorkingText />
       </SettingsSection>

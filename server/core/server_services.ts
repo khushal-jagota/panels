@@ -86,7 +86,7 @@ import { RecordedUsageResources } from '../conversation/usage/resource_versions.
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
-import { create_memory_routes } from '../memory/routes.ts';
+import { create_memory_routes, memory_files } from '../memory/routes.ts';
 import type { Memory } from '../memory/memory.ts';
 import { create_wrapped_routes } from '../wrapped/routes.ts';
 import { WrappedMonths } from '../wrapped/service.ts';
@@ -683,7 +683,10 @@ export class ServerServices {
           routes: createVoiceRoutes({ signal: media_lifetime.signal, writes: conversationWrites }),
         },
         ...(this.memory.value
-          ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
+          ? [
+              { prefix: '/api', routes: create_memory_routes(this.memory.value) },
+              { prefix: '', routes: memory_files(this.memory.value.front) },
+            ]
           : []),
         ...(this.wrapped.value
           ? [{ prefix: '/api', routes: create_wrapped_routes(this.wrapped.value) }]

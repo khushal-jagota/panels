@@ -1,3 +1,5 @@
+import { file_part, requested_part } from '../files/routes.ts';
+import { sendFile } from '../core/http/static.ts';
 import { Transfers } from './transfers.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -33,6 +35,7 @@ const CHOICES_SCHEMA = {
     brings_at_start: { type: 'boolean' },
     brings_with_messages: { type: 'boolean' },
     suggests_claims: { type: 'boolean' },
+    saves_during_chat: { type: 'boolean' },
     setup_step: { enum: [...SETUP_STEPS, null] },
     /** Absent keeps the saved key. Null removes it. */
     search_key: {
@@ -201,6 +204,22 @@ export function create_memory_routes({
     app.post('/memory/commands/:name', async (request) => {
       const { name } = request.params as { name: string };
       return memory.use(caller(request), name, request.body ?? {});
+    });
+  };
+}
+
+export function memory_files(memory: MemoryService): FastifyPluginAsync<AreaServices> {
+  return async (app, services) => {
+    app.get<{ Params: { '*': string } }>('/files/memory/*', async (request, reply) => {
+      const name = request.params['*'];
+      const path = await memory.original(services.identity(request).principal, name);
+      const part = requested_part(request);
+      if (part !== undefined) return file_part(path, part);
+      reply
+        .header('cache-control', 'private, no-store')
+        .header('content-disposition', 'attachment; filename="' + name.split('/').at(-1) + '"');
+      await sendFile(request, reply, path, { mime: 'application/octet-stream' });
+      return reply;
     });
   };
 }

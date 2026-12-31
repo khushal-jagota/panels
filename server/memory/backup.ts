@@ -24,6 +24,8 @@ export function memory_backup(database_path: string): {
   misses_programs_of_update(app: string): boolean;
   /** Throws if they are not here, or if their file differs. */
   check_programs_of_update(app: string): Promise<void>;
+  /** The file that `restored` leaves. */
+  readonly load_copy_mark: string;
   /** After a person restored the folder, so that the next start loads it. */
   restored(): Promise<void>;
 } {
@@ -31,6 +33,7 @@ export function memory_backup(database_path: string): {
   const is_on = () => folder.read_choices()?.enabled === true;
   return {
     folder: folder.copy,
+    load_copy_mark: folder.load_copy_mark,
     refresh: () => copy_running_brain(folder),
     read: (work) => with_copy_lock(folder, work),
     copied_by_update: (app) => {

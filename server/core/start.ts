@@ -1,3 +1,4 @@
+import { refuse_unfinished_restore } from '../environments/backup/unfinished_restore.ts';
 import type { CloudHome } from '../cloud/compose.ts';
 import type { CloudComputers } from '../cloud/index.ts';
 import type { AskSmallAgent } from '../small_agent/index.ts';
@@ -139,6 +140,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
   const one_shot_children = new OneShotChildren(child_processes);
   const config = options.config ?? loadConfig();
   config.db_path = assert_test_database_path(config.db_path);
+  refuse_unfinished_restore(config.db_path);
   const ownership = acquireRuntimeOwnership(config.db_path);
   let stop_options: StopOptions | undefined;
   let initial_stop: StopOptions | undefined;
