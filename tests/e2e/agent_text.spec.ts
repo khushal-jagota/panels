@@ -58,6 +58,21 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
     expect(await mostRestyled(page, () => message.evaluate((root) => { root.querySelector('.markdown-block')!.append(document.createElement('span')); }))).toBeLessThan(100);
     await message.evaluate((root) => { const row = root.querySelector('td.cv-cell-short')!.parentElement!; while (row.nextElementSibling) row.nextElementSibling.remove(); });
 
+    // One key lays the hidden measure of the message field out once.
+    const field = page.locator('textarea.chat-ta').first();
+    await field.fill('Water');
+    await page.locator('[data-composer-measurement]').first().evaluate((measure) => {
+      const height = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')!;
+      Object.defineProperty(measure, 'scrollHeight', { get() {
+        measure.setAttribute('data-layouts', String(Number(measure.getAttribute('data-layouts')) + 1));
+        return height.get!.call(measure);
+      } });
+    });
+    await field.press('s');
+    await expect(field).toHaveValue('Waters');
+    await expect(page.locator('[data-composer-measurement]').first()).toHaveAttribute('data-layouts', '1');
+    await field.fill('');
+
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await message.scrollIntoViewIfNeeded();
