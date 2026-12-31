@@ -276,6 +276,10 @@ async function check_calendars() {
   expect((await archive('archive')).body).toContain('Only the User');
   expect((await list()).body).toContain('Only the User');
   expect((await pick([holiday])).body).toContain('Only the User');
+  for (const choice of [{ learns: true }, { learns_contacts: true }]) {
+    const payload = { account_id, ...choice };
+    expect((await app.inject({ method: 'PATCH', url, payload })).body).toContain('Only the User');
+  }
   principal = OWNER;
   expect((await list()).json().calendars).toHaveLength(3);
   expect((await pick([holiday])).json().accounts[0].calendars).toBe(1);

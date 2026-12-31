@@ -451,7 +451,8 @@ export const USER_COMMANDS: readonly UserCommand[] = [
   },
   {
     path: 'service imessage-setup',
-    description: 'Do one step of the iMessage setup. The person allows it on the Mac.',
+    description:
+      'Do one step of the iMessage setup. The person allows it on the Mac. The connection can send only if service connect-key gets the field "sending" with the value "true".',
     inputs: [
       THE_MACHINE(),
       argument('step', '<STEP>', choice(['status', 'disk', 'contacts', 'automation'])),
