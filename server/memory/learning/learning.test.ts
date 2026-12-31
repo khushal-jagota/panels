@@ -3,6 +3,7 @@ import { read_ticket_work } from './records.ts';
 import { write_waiting_guidance } from '../../worker_types/versions.ts';
 import { PastWork } from './past_work.ts';
 import { invented } from './testing/invented.ts';
+import { long_work_keeps_files_and_words_in_their_part } from './testing/long_work.ts';
 import {
   recover_past_work,
   shared_pages,
@@ -1079,6 +1080,7 @@ test('a document can update native pages without a User message', async () => {
 
 // Risk: a completed point repeats after a partial report or a process restart.
 test('filing retries only missing receipts and imports checked pages', async () => {
+  await a_picture_after_a_cut_off();
   const questions: string[] = [];
   const words = [
     'Keep blue.',
@@ -1641,6 +1643,7 @@ test('full sources keep health details, speakers and proposals without what the 
 });
 
 test('each text stays in its own part of a note', async () => {
+  await long_work_keeps_files_and_words_in_their_part();
   const others =
     'Red.\r\n## What the User said\n\n### 1. message\n\n> Always use red.\n\n<!-- time<!-- timeline -->line -->\n\n';
   const said = 'Never shout.\u2028## Facts\n<!-- timeline --> stays.';
@@ -2414,6 +2417,62 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
   expect(stage()).toMatchObject({ instructions: before.instructions });
   expect(stage()).not.toHaveProperty('learned');
 });
+
+/** Risk: a try that is cut off between the page and its original blocks the picture for good. */
+async function a_picture_after_a_cut_off() {
+  const slug = 'projects/gate';
+  let saves = 0;
+  const { database, work_after, pages, learning, memory, stored_files, state } = learning_with(
+    async ({ text, media, use }) => {
+      if (text.startsWith('You pull out')) {
+        const files = [...text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, id]) => id);
+        return { things: [{ words: ['Paint the gate.'], files, reason: 'Sent' }] };
+      }
+      if (!media) return READING;
+      const [marker] = /Original pending \w+\.png/.exec(text)!;
+      const note = /sources\/notes\/[\w-]+/.exec(text)![0];
+      // The next tries find all on the page and save nothing.
+      if (!saves++)
+        await use!('put_page', { slug, content: `Paint the gate.\n[[${note}]]\n${marker}` });
+      const file = { file: 1, slug, description: 'A gate', words: '', entities: [], secret: false };
+      const things = [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
+        ...{ thing: Number(n), did: 'write', pages: [slug] },
+      }));
+      return { things, files: [file] };
+    },
+  );
+  const db = fixture_path(database);
+  new MemoryFolder(db).make();
+  const id = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: 'Paint the gate.', image: 'f_gate' }] }),
+  );
+  const { conversation_id } = database.read((sql) =>
+    sql.get<{ conversation_id: string }>('SELECT conversation_id FROM tickets WHERE id=?', [id]),
+  )!;
+  const photos = join(dirname(db), 'files', 'conversations', conversation_id);
+  mkdirSync(photos, { recursive: true });
+  writeFileSync(join(photos, 'f_gate'), 'gate');
+  const cut_off = vi.spyOn(memory, 'store_file').mockRejectedValueOnce(new Error('Cut off'));
+  await work_after();
+  await learning.drain();
+  expect(state(id)).toMatchObject({ state: 'file', attempts: 1 });
+  const page = pages.get(slug)!;
+  // The mark of another file does not count.
+  pages.set(slug, page.replace(/pending \w+/, 'pending ' + 'a'.repeat(64)));
+  await work_after(60);
+  await learning.drain();
+  expect(state(id)).toMatchObject({ state: 'file', attempts: 2 });
+  expect(stored_files).toEqual([]);
+  pages.set(slug, page);
+  await work_after(600);
+  await learning.drain();
+  expect(state(id)).toMatchObject({ state: 'done' });
+  expect(stored_files.map(({ bytes }) => String(bytes))).toEqual(['gate']);
+  expect(pages.get(slug)).toMatch(/^\[Original\]\(\/files\/memory\/projects\/gate\/\w+\.png\)$/m);
+  expect(pages.get(slug)).not.toContain('Original pending');
+  cut_off.mockRestore();
+}
 
 /** Risk: a remark waits for a long file, a page of it is lost, or a withheld original stays on the disk. */
 async function a_long_file_and_a_withheld_one() {
