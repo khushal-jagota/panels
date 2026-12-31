@@ -44,11 +44,10 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
     `could not start (account_not_signed_in): The account "Work" is not signed in on ${machine}.`,
   );
 
-  // The Boss passes each other check of authority, but the accounts belong to the person.
-  const for_the_person = { body: { error: { code: 'agent_forbidden' } } };
-  expect(await world.chief().add_account('codex', 'Mine')).toMatchObject(for_the_person);
-  expect(await world.chief().make_default_account(work)).toMatchObject(for_the_person);
-  expect(await world.chief().remove_account(work)).toMatchObject(for_the_person);
+  // The accounts belong to the person. The Boss has the same rights, and no other agent has them.
+  const mine = await world.chief().add_account('codex', 'Mine');
+  expect(mine.status).toBe(200);
+  expect((await world.chief().remove_account(mine.body.account_id)).status).toBe(200);
 
   // Restart and retry takes another account, and the Ticket keeps it.
   expect((await owner.restart_worker(ticket, run_on(team))).status).toBe(200);

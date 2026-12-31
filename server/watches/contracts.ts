@@ -49,7 +49,7 @@ export interface WatchSummary {
   services: string[];
   on: boolean;
   /** Null while the script was never on. */
-  off_by: 'owner' | 'agent' | null;
+  off_by: 'owner' | 'agent' | 'chief' | null;
   off_at: number | null;
   last_at: number | null;
   last_good_at: number | null;

@@ -57,7 +57,7 @@ function test_text(name: string, test: WatchTest): string {
   ].join('\n');
 }
 export function read_watch_list(inv: Invocation): Promise<WatchList> {
-  return ask(inv, 'GET', '/api/watches');
+  return ask(inv, 'GET', '/api/watches', inv.values.all ? { params: { all: 1 } } : {});
 }
 export async function run_watch_command(
   inv: Invocation,
@@ -69,7 +69,11 @@ export async function run_watch_command(
   if (action === 'guide') return emit({ guide: WATCH_GUIDE }, v.as_json, WATCH_GUIDE);
   if (action === 'list') {
     const { groups, reads } = await read_watch_list(inv);
-    const scripts = groups.flatMap((group) => group.scripts.map(script_summary));
+    const scripts = groups.flatMap((group) =>
+      group.scripts.map((row) =>
+        v.all ? `${group.manager} · ${script_summary(row)}\n  ID · ${row.id}` : script_summary(row),
+      ),
+    );
     return emit(
       { groups, reads },
       v.as_json,
