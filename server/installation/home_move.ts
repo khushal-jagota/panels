@@ -28,7 +28,7 @@ import { HOME_COMMAND } from './configuration.ts';
 import type { HomeInstallHost } from './contracts.ts';
 import { control_home } from './home_control.ts';
 import type { HomeControlDependencies } from './home_control.ts';
-import { INSTALLED_NAMES } from './names.ts';
+import { every_form, INSTALLED_NAMES } from './names.ts';
 import { refusal_words } from './refusal_words.ts';
 import {
   change_checkouts,
@@ -49,8 +49,12 @@ import {
 } from './service_definition.ts';
 
 export interface HomeMovePlan {
+  /** The first one holds the home, and the others are beside it. */
+  readonly folders: readonly NameChange[];
   readonly root: NameChange;
   readonly service: NameChange;
+  /** Then each unit of the account gets the new paths, and its description the new name. Linux only. */
+  readonly every_unit?: boolean;
   /** Other units of the account that name this home, or that get a new name. Linux only. */
   readonly other_units: readonly NameChange[];
 }
@@ -89,7 +93,8 @@ export interface HomeMoveDependencies {
 }
 
 /** Beside the home, so a person can read the report also if the home does not start. */
-export const home_move_folder = (root: string) => root + '.move';
+export const home_move_folder = ({ folders }: Pick<HomeMovePlan, 'folders'>) =>
+  folders[0]!.to + '.move';
 const RECORD = 'move.json';
 export const HOME_MOVE_REPORT = 'report.txt';
 
@@ -115,10 +120,12 @@ export function planned_home_move(
   if (!folder.earlier.some((name) => join(host.account_home, name) === root)) return null;
   const to = join(host.account_home, folder.newest);
   if (lstatSync(root).isSymbolicLink() || lstatSync(to, { throwIfNoEntry: false })) return null;
-  const last = read_home_move(home_move_folder(to));
+  const folders = [{ from: root, to }];
+  const last = read_home_move(home_move_folder({ folders }));
   if (last?.result === 'went back' && last.revision === revision) return null;
   const name = INSTALLED_NAMES.home_service;
   return {
+    folders,
     root: { from: root, to },
     service: { from: service, to: name.earlier.includes(service) ? name.newest : service },
     other_units: [],
@@ -126,7 +133,7 @@ export function planned_home_move(
 }
 
 export function write_home_move(plan: HomeMovePlan, revision: string): string {
-  const folder = home_move_folder(plan.root.to);
+  const folder = home_move_folder(plan);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const last = read_home_move(folder);
   if (last !== null && !ended(last)) return folder;
@@ -207,7 +214,8 @@ async function go(
 ): Promise<void> {
   const { plan } = record;
   const { host, services } = deps.control;
-  const moved = lstatSync(plan.root.from, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  const moved =
+    lstatSync(plan.folders[0]!.from, { throwIfNoEntry: false })?.isSymbolicLink() === true;
   if (record.start_files === null) {
     const units: Record<string, UnitState> = {};
     for (const { from } of plan.other_units) units[from] = await deps.other_units.state(from);
@@ -229,7 +237,7 @@ async function go(
   }
   const machines = record.machine_roots.map((from) => ({
     from,
-    to: with_exact_paths(from, [plan.root]),
+    to: with_exact_paths(from, plan.folders),
   }));
   if (host.system === 'darwin' && !moved)
     save({
@@ -237,10 +245,10 @@ async function go(
         .filter(({ from, to }) => from !== to)
         .flatMap(({ from }) => copy_claude_logins(from, plan.root)),
     });
-  move_folders([plan.root]);
+  move_folders(plan.folders);
   report('The folder is at its new place.');
   write_start_files(plan, record.start_files!, host);
-  change_saved(plan, record.machine_roots, [plan.root], folder, host, report);
+  change_saved(plan, record.machine_roots, plan.folders, folder, host, report);
   await services.forget_files();
   await turn('on', plan.root.to, deps);
   for (const { from, to } of plan.other_units)
@@ -264,20 +272,17 @@ async function go_back(
   const { plan } = record;
   const { host, services } = deps.control;
   if (record.start_files === null) return;
-  const at_new_place = lstatSync(plan.root.to, { throwIfNoEntry: false })?.isDirectory() === true;
+  const at_new_place =
+    lstatSync(plan.folders[0]!.to, { throwIfNoEntry: false })?.isDirectory() === true;
   for (const { to } of plan.other_units) await deps.other_units.stop(to);
   if (at_new_place) {
     // Without its new start file, nothing of the home can run from there.
     if (existsSync(new_start_file(plan, host))) await turn('off', plan.root.to, deps);
-    change_saved(plan, record.machine_roots, backwards([plan.root]), folder, host, report);
+    change_saved(plan, record.machine_roots, backwards(plan.folders), folder, host, report);
   }
   remove_new_start_files(plan, record.start_files, host);
-  move_folders_back([plan.root]);
-  for (const [path, content] of Object.entries(record.start_files)) {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    if (!existsSync(path) || readFileSync(path, 'utf8') !== content)
-      replace_existing_text(path, content);
-  }
+  move_folders_back(plan.folders);
+  for (const [path, content] of Object.entries(record.start_files)) write_start_file(path, content);
   if (host.system === 'darwin')
     for (const from of record.machine_roots)
       if (record.copied_logins.length) remove_claude_logins(new_claude_logins(from, plan.root));
@@ -289,6 +294,7 @@ async function go_back(
 // --- The start files -------------------------------------------------------------------------
 
 type Host = Pick<HomeInstallHost, 'system' | 'account_home'>;
+const UNIT = /\.(service|timer|socket|slice|path)$/;
 /** The full names of the services, because one name can be the start of another. */
 function service_changes({ service, other_units }: HomeMovePlan, { system }: Host): NameChange[] {
   if (system === 'darwin')
@@ -316,8 +322,16 @@ function read_start_files(plan: HomeMovePlan, host: Host): Record<string, string
     if (lstatSync(path, { throwIfNoEntry: false })?.isFile())
       found[path] = readFileSync(path, 'utf8');
   };
-  for (const { from } of service_changes(plan, host)) {
-    const path = start_file(plan.root.from, from, host);
+  const others =
+    plan.every_unit && host.system === 'linux'
+      ? readdirSync(unit_directory(host.account_home)).filter((name) => UNIT.test(name))
+      : // The machine code of a join can work for this home, after a move of the home.
+        host.system === 'linux'
+        ? every_form(INSTALLED_NAMES.linux_joined_machine_service)
+        : [];
+  const names = new Set([...service_changes(plan, host).map(({ from }) => from), ...others]);
+  for (const name of names) {
+    const path = start_file(plan.root.from, name, host);
     add(path);
     // What a person or a program wrote beside a unit goes with it.
     if (host.system === 'linux' && existsSync(path + '.d'))
@@ -332,16 +346,27 @@ function new_start_files(
   host: Host,
 ): { path: string; content: string; old: string }[] {
   const names = service_changes(plan, host);
-  const changes = [...unit_changes([plan.root], host.account_home), ...names];
+  const changes = [...unit_changes(plan.folders, host.account_home), ...names];
   return Object.entries(files).map(([old, content]) => {
     const change = names.find(({ from }) => {
       const path = start_file(plan.root.from, from, host);
       return old === path || old.startsWith(path + '.d/');
-    })!;
-    const path =
-      start_file(plan.root.to, change.to, host) +
-      old.slice(start_file(plan.root.from, change.from, host).length);
-    return { path, content: with_exact_paths(content, changes), old };
+    });
+    // A unit without a new name stays where it is.
+    const path = change
+      ? start_file(plan.root.to, change.to, host) +
+        old.slice(start_file(plan.root.from, change.from, host).length)
+      : old;
+    const changed = with_exact_paths(content, changes);
+    return {
+      path,
+      content: plan.every_unit
+        ? changed.replace(/^Description=.*$/gm, (line) =>
+            line.replace(/\bPanels\b/g, 'Regular Staff'),
+          )
+        : changed,
+      old,
+    };
   });
 }
 function write_start_files(
@@ -350,15 +375,17 @@ function write_start_files(
   host: Host,
 ): void {
   const next = new_start_files(plan, files, host);
-  for (const { path, content } of next) {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    replace_existing_text(path, content);
-  }
+  for (const { path, content } of next) write_start_file(path, content);
   const kept = new Set(next.map(({ path }) => path));
   for (const { old } of next) {
-    const now = host.system === 'darwin' ? with_exact_paths(old, [plan.root]) : old;
+    const now = host.system === 'darwin' ? with_exact_paths(old, plan.folders) : old;
     if (!kept.has(now)) remove_start_file(now);
   }
+}
+function write_start_file(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  if (!existsSync(path) || readFileSync(path, 'utf8') !== content)
+    replace_existing_text(path, content);
 }
 function remove_start_file(path: string): void {
   rmSync(path, { force: true });
@@ -392,9 +419,9 @@ function change_saved(
   const { to: root } = plan.root;
   const data = join(root, 'data');
   const home = host.account_home;
-  const machines = machine_roots.map((from) => with_exact_paths(from, [plan.root]));
+  const machines = machine_roots.map((from) => with_exact_paths(from, plan.folders));
   const names = service_changes(plan, host);
-  const forward = changes[0]!.to === root;
+  const forward = changes === plan.folders;
   const step = each_apart((what, error) =>
     report(`Some old paths are still in ${what}. They work. ${refusal_words(error)}`),
   );

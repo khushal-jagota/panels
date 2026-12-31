@@ -506,7 +506,7 @@ async function home_moves(system: System): Promise<void> {
   });
   const held = Object.entries(files_in(f.account)).filter(
     ([path, text]) =>
-      !path.startsWith(home_move_folder(to)) &&
+      !path.startsWith(home_move_folder(plan)) &&
       !/planner\.db|\.sqlite/.test(path) &&
       path !== from &&
       (text.includes(from) || text.includes('com.panels.home')),
