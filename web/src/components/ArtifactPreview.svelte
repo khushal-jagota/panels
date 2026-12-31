@@ -30,10 +30,9 @@
   import type { FramePage } from "../lib/framePage";
   import type { SendOwner } from "../lib/conversation/ownerSend";
   import { conversationOf, fileOwner, type AnsweredMessage } from "../lib/sendAnswers";
-  import { watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
+  import { linkAnswers, watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
   import { sendCardKey } from "../lib/keyboard/pageBox";
   import PageReply from "./PageReply.svelte";
-  import { offerAnswers } from "../lib/replyAnswers.svelte";
 
   let {
     target,
@@ -92,8 +91,9 @@
   let answersPage = $state<string | null>(null);
   const destination = $derived(answersPage && answersGo && typeof answersGo !== "string" && !answersMessage ? conversationOf(answersGo) : null);
   $effect(() => {
-    if (answersMessage && answersPage && answersGo && typeof answersGo !== "string")
-      offerAnswers({ ...answersMessage, scope:answersScope, page:answersPage });
+    if (!answersMessage || !answersPage || !answersGo || typeof answersGo === "string") return;
+    const { conversationId, sequence } = answersMessage, scope = answersScope, page = answersPage;
+    untrack(() => linkAnswers(scope, page, { conversationId, sequence }));
   });
   let answersWatch: ReturnType<typeof watchFileAnswers> | null = null;
   $effect(() => { if (answersScope) untrack(() => answersWatch?.placed()); });

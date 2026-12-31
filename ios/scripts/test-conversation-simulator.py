@@ -5,6 +5,7 @@ Uses one HTTP stub and one existing UI-test host. No live server or simulator
 lifecycle changes. Capture files and build output belong in the supplied directory.
 """
 
+import base64
 import hashlib
 import http.server
 import json
@@ -722,6 +723,23 @@ def main() -> int:
                     stub.items[-1]["body"]["value"]["header_name"] = "Authorization"
                     stub.items.append(row("after-credentials", "I asked for the three keys above."))
                 self.respond({})
+                return
+            if path == "/proof/page":
+                with stub.lock:
+                    stub.reset()
+                    sequence = len(stub.items) + 1
+                    link = f"/api/conversation/conversations/stub/files/page_{sequence}_0"
+                    stub.items.append({**row("page", f"Please answer these.\n\n[Plan]({link})"), "source_sequence": sequence})
+                self.respond({})
+                return
+            if path.startswith("/api/conversation/conversations/stub/files/page_"):
+                fields = "".join(
+                    f'<p>Question {i}</p><textarea name="Answer {i}" aria-label="Answer {i}"'
+                    ' style="display:block;width:90%;height:60px"></textarea>'
+                    for i in range(1, 13)
+                )
+                page = f"<div><form data-answers>{fields}</form></div>".encode()
+                self.respond({"base64": base64.b64encode(page).decode(), "size": len(page)})
                 return
             if path == "/proof/expanding":
                 with stub.lock:

@@ -215,7 +215,7 @@ test('only a failed main workspace load starts recovery and an unready retry tim
   host.allow();
   await host.controller.connect();
   host.controller.ready();
-  const url = 'panels://app/#/review';
+  const url = 'regularstaff://app/#/review';
   const contents = Object.assign(new EventEmitter(), {
     getURL: () => url,
     executeJavaScript: async () => false,
@@ -234,8 +234,8 @@ test('only a failed main workspace load starts recovery and an unready retry tim
   const before = host.presentations.length;
   fail(-20, url, false);
   fail(-3, url, true);
-  fail(-20, 'panels://app/files/artifact.html', true);
-  fail(-20, 'panels://setup/', true);
+  fail(-20, 'regularstaff://app/files/artifact.html', true);
+  fail(-20, 'regularstaff://setup/', true);
   assert.equal(host.presentations.length, before);
   assert.equal(existsSync(file), false);
   assert.deepEqual(causes, []);
@@ -376,7 +376,7 @@ test('the old-server page retries discovery and posts the server API update with
   const script = readFileSync(join(__dirname, '../../server_update_page/server-update.js'), 'utf8');
   const refreshPage = runInNewContext(`${script}\nrefresh;`, {
     document: { getElementById: find, createElement: element, createTextNode: text => text },
-    window: { panels: {
+    window: { regularStaff: {
       storedServerAddress: async () => 'https://panels.example.ts.net',
       macUpdateAvailable: async () => false,
       supportsDesktopUpdate: async () => supportsDesktopUpdate,
@@ -404,7 +404,7 @@ test('the old-server page retries discovery and posts the server API update with
   find('update').handlers.click(); await settle();
   const post = calls.find(call => call.options?.method === 'POST');
   assert.equal(post.path, '/api/updates/install');
-  assert.equal(post.options.headers['X-Panels-App-SHA'], 'running-server');
+  for (const name of ['X-Regular-Staff-App-SHA', 'X-Panels-App-SHA']) assert.equal(post.options.headers[name], 'running-server');
   assert.deepEqual(JSON.parse(post.options.body), { app_sha: 'next-server' });
   assert.match(status.textContent, /Updating the server…/);
   failedAttempt = true; available = false;
@@ -413,7 +413,7 @@ test('the old-server page retries discovery and posts the server API update with
   find('update').handlers.click(); await settle();
   const retry = calls.at(-1);
   assert.equal(retry.path, '/api/updates/attempts/failed-attempt/retry');
-  assert.equal(retry.options.headers['X-Panels-App-SHA'], 'running-server');
+  for (const name of ['X-Regular-Staff-App-SHA', 'X-Panels-App-SHA']) assert.equal(retry.options.headers[name], 'running-server');
   assert.deepEqual(JSON.parse(retry.options.body), {});
   failedAttempt = false; available = true;
   card = { title: 'Update available', tone: 'settled', detail: null, track: false, warnings: [], machines: [],
@@ -428,6 +428,6 @@ test('the old-server page retries discovery and posts the server API update with
   await refreshPage();
   const priorCalls = calls.length;
   find('update').handlers.click(); await settle();
-  assert.deepEqual(navigations, ['panels://update/']);
+  assert.deepEqual(navigations, ['regularstaff://update/']);
   assert.equal(calls.length, priorCalls);
 });

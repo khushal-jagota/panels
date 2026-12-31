@@ -38,7 +38,7 @@ test('the picture goes when the new page shows, when it fails, at the limit, and
   let shows = false;
   const good = officeWindow(() => shows);
   await holdOfficePicture(good);
-  good.webContents.emit('did-navigate', {}, 'panels://app/');
+  good.webContents.emit('did-navigate', {}, 'regularstaff://app/');
   await settle();
   assert.equal(good.covers.size, 1);
   shows = true;
@@ -55,7 +55,7 @@ test('the picture goes when the new page shows, when it fails, at the limit, and
 
   const silent = officeWindow(() => false);
   await holdOfficePicture(silent);
-  silent.webContents.emit('did-navigate', {}, 'panels://app/');
+  silent.webContents.emit('did-navigate', {}, 'regularstaff://app/');
   t.mock.timers.tick(5_000);
   assert.equal(silent.covers.size, 0);
   assert.equal(silent.webContents.focused, 1);

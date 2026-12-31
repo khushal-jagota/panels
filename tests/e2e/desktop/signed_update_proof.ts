@@ -1,6 +1,6 @@
 /** Installs an app on the machine it runs on, so run it only on a disposable hosted Mac. */
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -9,11 +9,12 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
 import { checkIPhoneDraft, seedIPhoneDraft } from './iphone_draft.ts';
+import { checkUnsentWork, forward, forwardLiveConnection, leaveUnsentWork, startChatWithPage, waitForHomeScreens } from './unsent_work.ts';
 import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['move', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
+  !builds || !evidence || !['move', 'move-empty-folder', 'move-locked', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
 const { productName } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
@@ -33,7 +34,7 @@ const late = scenario === 'late' || lostReply;
 const combined = scenario === 'combined' || quit || late;
 const iphone = scenario === 'iphone';
 // An app from before the new ID. The package under its ID brings it to A, and then A updates to C.
-const move = scenario === 'move';
+const move = scenario === 'move' || scenario === 'move-empty-folder' || scenario === 'move-locked';
 const oldExecutable = join(bundle, 'Contents', 'MacOS', 'Panels');
 
 function release(build: 'old' | 'a' | 'a/old-app' | 'b' | 'c', archiveName = 'Regular-Staff-arm64.zip') {
@@ -75,12 +76,27 @@ const receipt = { attempt_id: 'private-proof-attempt', from_sha: from, to_sha: t
     expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     machines: [{ machine_id: machine.machine_id, target_build_id: machine.target_build_id }], minimum_bridge_version: 3,
   } } : {}) };
+// Only `move` has a real home, for the work that a person has not sent. The other runs do not install its packages.
+const fixture = scenario === 'move' ? await import('../support/server.ts') : null;
+const home = await fixture?.startServer({ host: 'test_host' });
 const peer = createServer((request, response) => {
   const send = (value: object) => {
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify(value));
   };
-  switch (new URL(request.url ?? '/', 'http://127.0.0.1').pathname) {
+  const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+  if (path === '/api/meta') {
+    const identity = JSON.parse(String(request.headers['x-panels-client'] ?? '{}'));
+    if (identity.version && !runningVersions.has(identity.version)) {
+      runningVersions.add(identity.version);
+      log(`running Mac reported ${identity.version}`);
+    }
+  }
+  if (home && !['/latest-mac.yml', `/${basename(feed.archive)}`].includes(path)) {
+    forward(home, request, response);
+    return;
+  }
+  switch (path) {
     case '/latest-mac.yml':
       if (scenario === 'combined') response.once('finish', () => log('Mac feed reply sent.'));
       response.setHeader('Cache-Control', 'no-store');
@@ -102,11 +118,6 @@ const peer = createServer((request, response) => {
       break;
     }
     case '/api/meta': {
-      const identity = JSON.parse(String(request.headers['x-panels-client'] ?? '{}'));
-      if (identity.version && !runningVersions.has(identity.version)) {
-        runningVersions.add(identity.version);
-        log(`running Mac reported ${identity.version}`);
-      }
       send({ app_sha: stage === 'done' || stage === 'machine' ? to : from,
         screens: combined || iphone ? { sha256: 'f'.repeat(64) } : undefined,
         compatibility: { desktop_shell: { minimum_bridge_version: 3 } } });
@@ -163,6 +174,10 @@ const peer = createServer((request, response) => {
   }
 });
 
+if (home) forwardLiveConnection(home, peer);
+// Without screens from its home, the app shows a page of its own with a shorter name on the button.
+const updateButton = combined || home ? 'Update Regular Staff' : 'Update';
+
 async function until(predicate: () => boolean | Promise<boolean>, label: string, timeout = 90_000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -196,17 +211,33 @@ try {
   execFileSync('/bin/mv', [join(extracted, move ? 'Panels.app' : productName + '.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   assert.equal(installedVersion(), first.version);
+  if (scenario === 'move-locked') {
+    // This account cannot write to Applications. The updater then asks for the right to add a system service.
+    // Allow only that right, so nobody types a password there. The package that moves the app asks for another one.
+    const root = (...args: string[]) => execFileSync('/usr/bin/sudo', args, { stdio: 'ignore' });
+    root('/usr/sbin/chown', '-R', 'root:wheel', bundle);
+    root('/bin/chmod', '-R', 'go-w', bundle);
+    root('/usr/sbin/chown', 'root:wheel', dirname(bundle));
+    root('/bin/chmod', '755', dirname(bundle));
+    root('/usr/bin/security', 'authorizationdb', 'write', 'com.apple.ServiceManagement.daemons.modify', 'allow');
+  }
   const firstData = move ? join(support, 'Panels') : resources;
   mkdirSync(firstData, { recursive: true });
   writeFileSync(join(firstData, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
+  if (move) writeFileSync(join(firstData, 'window.json'), JSON.stringify({
+    bounds: { x: 44, y: 52, width: 930, height: 610 }, maximized: false,
+  }));
+  // Electron can make this folder before the app moves its files there.
+  if (scenario === 'move-empty-folder') mkdirSync(resources);
   if (scenario === 'combined') {
     writeFileSync(join(resources, 'window.json'), JSON.stringify({
       bounds: { x: 40, y: 60, width: 1000, height: 700 }, maximized: true,
     }));
   }
   function launch(program = executable) {
-    const child = spawn(program, ['--remote-debugging-port=18770', '--use-mock-keychain',
-      '--password-store=basic', '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
+    // The move uses the real Keychain, because macOS ties an entry to the app ID that made it.
+    const child = spawn(program, ['--remote-debugging-port=18770',
+      ...(move ? [] : ['--use-mock-keychain', '--password-store=basic']), '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
     log(`launched ${installedVersion()} with PID ${child.pid}`);
     child.stdout.on('data', value => log(String(value)));
     child.stderr.on('data', value => log(String(value)));
@@ -229,18 +260,60 @@ try {
     assert(!output().includes('native install requested'));
   };
   let page = await connect();
+  if (home) await waitForHomeScreens(page, home);
   if (move) {
     const script = (text: string) => execFileSync('/usr/bin/osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
     const screenshot = (name: string) => execFileSync('/usr/sbin/screencapture', ['-x', join(evidence!, name + '.png')]);
+    // Only the exit status counts. The command prints no key, and its output is thrown away.
+    const checkKeychain = (when: string) => {
+      const found = ['Regular Staff', 'Panels', 'Chromium', 'Electron'].filter(name =>
+        spawnSync('/usr/bin/security', ['find-generic-password', '-s', `${name} Safe Storage`], { stdio: 'ignore' }).status === 0);
+      log(`Keychain entries ${when}: ${found.join(', ') || 'none'}`);
+      assert.deepEqual(found, [], 'The new app ID brings up a Keychain question for an entry of the old ID.');
+    };
     script(`tell application "System Events" to make login item at end with properties {path:"${bundle}", hidden:false}`);
+    const place = () => page.evaluate(() => [screenX, screenY, outerWidth, outerHeight]);
+    const firstPlace = await place();
+    log(`window before: ${firstPlace.join(' ')}; new folder: ${existsSync(resources) ? readdirSync(resources).join(', ') || 'empty' : 'none'}`);
+    await page.evaluate(() => localStorage.setItem('proof-unsent-text', 'Kept from the earlier address'));
     await until(() => output().includes(`verified ${feed.version}`), 'the old app accepting the package under its ID', 150_000);
     await page.reload();
-    await page.getByRole('button', { name: 'Update', exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: updateButton, exact: true }).waitFor({ timeout: 30_000 });
+    const ticket = home && await startChatWithPage(home);
+    if (ticket) {
+      await leaveUnsentWork(page, ticket);
+      await page.screenshot({ path: join(evidence, 'unsent-before.png') });
+      log('Unsent words, an unsent picture and a half-filled form are in the old app.');
+    }
+    checkKeychain('after the old app was used');
     const dialog = (await openOffer(page)).getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+    if (scenario === 'move-locked') {
+      const enclosed = join(bundle, 'Contents', 'Helpers', productName + '.app', 'Contents', 'MacOS', productName);
+      const programs = () => execFileSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).split('\n');
+      const asks = () => programs().some(line => line === oldExecutable || line.startsWith(oldExecutable + ' '));
+      await until(() => existsSync(enclosed) && asks(), 'the package that moves the app, opened by the updater', 150_000);
+      await delay(6_000);
+      assert(asks(), 'The package must wait for the password.');
+      screenshot('password-question');
+      // Nobody clicks. The text is invented, and Escape reaches the question only if it has the keyboard.
+      script('tell application "System Events" to keystroke "invented"');
+      await delay(2_000);
+      screenshot('password-typed');
+      script('tell application "System Events" to key code 53');
+      await until(() => !asks() && programs().some(line => line.startsWith(enclosed)), 'the app from inside the package after Escape', 20_000);
+      await until(() => runningVersions.has(releases.a.version), 'the new app at its server');
+      await delay(10_000);
+      assert(!asks(), 'macOS must not ask again by itself.');
+      screenshot('password-refused');
+      log('PASS the password question has the keyboard directly after the update, and Escape opens the new app');
+      console.log(readFileSync(logPath, 'utf8'));
+      process.exit(0);
+    }
     await until(() => runningVersions.has(releases.a.version), 'the app with the new ID', 150_000);
     await delay(5_000);
     screenshot('moved');
+    checkKeychain('after the first start under the new ID');
     const moved = processIds();
     assert.equal(moved.length, 1);
     assert.match(execFileSync('/bin/ps', ['-p', String(moved[0]), '-o', 'command='], { encoding: 'utf8' }), /MacOS\/Regular Staff/);
@@ -259,11 +332,24 @@ try {
     outputStart = statSync(logPath).size;
     app = launch();
     page = await connect();
+    await page.waitForURL('regularstaff://app/**');
+    if (home) await waitForHomeScreens(page, home);
+    assert.equal(await page.evaluate(() => localStorage.getItem('proof-unsent-text')), 'Kept from the earlier address');
+    assert.deepEqual(await place(), firstPlace);
+    if (ticket) {
+      await checkUnsentWork(page, ticket);
+      await page.screenshot({ path: join(evidence, 'unsent-after.png') });
+      log('The words, the picture and the form are in the new app.');
+    }
+    log(`window after: ${firstPlace.join(' ')}`);
     await delay(6_000);
     screenshot('notifications-reason');
     script(`tell application "System Events" to click button "Continue" of sheet 1 of window 1 of (first process whose unix id is ${app.pid})`);
-    await delay(3_000);
+    await delay(5_000);
     screenshot('notifications-macos');
+    const asked = spawnSync('/usr/bin/defaults', ['read', 'com.apple.ncprefs', 'apps'], { encoding: 'utf8' });
+    log(`macOS keeps notification settings for the new ID: ${asked.stdout.includes('com.regularstaff.desktop')}`);
+    checkKeychain('at the end');
     log('The app moved to the new ID with its data and its login item.');
   }
   async function reopen() {
@@ -289,7 +375,7 @@ try {
       await page.locator('[data-update-cover][open]').waitFor();
       await page.screenshot({ path: join(evidence, 'offline.png') });
       const restored = await page.evaluate(() =>
-        (window as unknown as { panels: { desktopUpdate(action: 'status'): Promise<unknown> } }).panels.desktopUpdate('status'));
+        (window as unknown as { regularStaff: { desktopUpdate(action: 'status'): Promise<unknown> } }).regularStaff.desktopUpdate('status'));
       log(`offline view: ${JSON.stringify(restored)}`);
       const { startedAt: _started, ...shown } = restored as { startedAt?: number };
       assert.deepEqual(shown, { phase: 'running', status: null, step: 'server', serverAnswers: false });
@@ -319,15 +405,15 @@ try {
     stage = 'server';
     log(`the iPhone confirmed ${to} and ${feed.version} is published`);
     await delay(35_000);
-    assert(page.url().startsWith('panels://app/'), 'The Mac app must wait for the server and machine.');
+    assert(page.url().startsWith('regularstaff://app/'), 'The Mac app must wait for the server and machine.');
     assertStillA();
     stage = 'machine';
     log('server completed, machine still updates');
     await delay(20_000);
-    assert(page.url().startsWith('panels://app/'), 'The Mac app must wait for the selected machine.');
+    assert(page.url().startsWith('regularstaff://app/'), 'The Mac app must wait for the selected machine.');
     stage = 'done';
     log('machine completed selected build');
-    await until(() => page.url().startsWith('panels://update/'), 'the Mac app taking the confirmation', 60_000);
+    await until(() => page.url().startsWith('regularstaff://update/'), 'the Mac app taking the confirmation', 60_000);
     await page.screenshot({ path: join(evidence, 'iphone-adopted.png') });
   } else if (combined) {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
@@ -342,11 +428,11 @@ try {
     if (combined) {
       await page.locator('html[data-panels-ready]').waitFor();
       const cachedOffer = await page.evaluate(() =>
-        (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
+        (window as unknown as { regularStaff: { macUpdateAvailable(): Promise<boolean> } }).regularStaff.macUpdateAvailable());
       assert.equal(cachedOffer, false);
     }
     if (scenario === 'combined') await page.evaluate(() => { location.hash = '#/review'; });
-    const update = page.getByRole('button', { name: combined ? 'Update Regular Staff' : 'Update', exact: true });
+    const update = page.getByRole('button', { name: updateButton, exact: true });
     await update.waitFor({ timeout: 30_000 }).catch(async error => {
       await page.screenshot({ path: join(evidence, 'update-card-missing.png') });
       log(`sidebar status: ${await page.locator('[data-shell-status]').evaluateAll(nodes =>
@@ -466,7 +552,7 @@ try {
     await until(() => processIds().length === 0, 'full exit of C');
     launch();
     page = await connect();
-    await page.waitForURL('panels://app/**');
+    await page.waitForURL('regularstaff://app/**');
     await checkIPhoneDraft(page, 'after restart');
     log('Exact iPhone draft verified after restart in C.');
   }
@@ -476,4 +562,5 @@ try {
   for (const pid of processIds()) process.kill(pid, 'SIGTERM');
   peer.close();
   peer.closeAllConnections();
+  if (home) await fixture!.stopServer(home);
 }

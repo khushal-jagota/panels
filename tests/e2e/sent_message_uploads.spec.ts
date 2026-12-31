@@ -3,7 +3,7 @@
  * waits forever.
  */
 import type { Page } from '@playwright/test';
-import { bindConversation, expect, openPage, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { bindConversation, expect, openPage, reviewTakesPresses, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { getJson, openConversationLayer, post } from './support/conversation.ts';
 import { keepHttpRequests } from './support/live_socket.ts';
 
@@ -174,6 +174,7 @@ test('a Review reply whose file is gone can be tried and edited from the thread'
   const chief = page.locator('[data-review-staff-message]');
   await chief.locator('input[type=file]').setInputFiles({ name: 'gone.png', mimeType: 'image/png', buffer: Buffer.alloc(40_000, 3) });
   await chief.locator('[data-review-reply]').fill('V1 from Review with a file');
+  await reviewTakesPresses(page);
   await chief.locator('[data-review-send]').click();
   await expect(chief.locator('[data-review-sent-line]', { hasText: 'V1 from Review' })).toBeVisible();
   // Remove just the saved bytes, leaving the waiting reply and its name intact.
@@ -246,6 +247,7 @@ test('Review and the conversation share one line', async ({ signalServer, newCon
   await expect(chief.locator('[data-review-sent-line]', { hasText: 'S1 from the conversation' })).toHaveAttribute('data-review-sent-line-state', 'waiting');
   await page.screenshot({ path: test.info().outputPath('review-shows-line.png') });
   await chief.locator('[data-review-reply]').fill('S2 from Review');
+  await reviewTakesPresses(page);
   await chief.locator('[data-review-send]').click();
   await expect(chief.locator('[data-review-sent-line]', { hasText: 'S2 from Review' })).toBeVisible();
   replied.open();

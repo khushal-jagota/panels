@@ -34,7 +34,7 @@ permissions:
   contents: read
 env:
   # The last release whose app has the old ID. The proof installs its code first.
-  LAST_OLD_RELEASE: desktop-v0.0.11433
+  LAST_OLD_RELEASE: desktop-v0.0.11442
 jobs:
   app-checks:
     if: github.event.action != 'closed'
@@ -251,7 +251,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [move, combined, mac-only, failed-signature, quit, late, quit-late, disconnect, iphone]
+        scenario: [move, move-locked, move-empty-folder, combined, mac-only, failed-signature, quit, late, quit-late, disconnect, iphone]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -268,6 +268,12 @@ jobs:
           SCENARIO: ${{ matrix.scenario }}
         run: |
           npm ci --prefix tests/e2e
+          # This run has a real home, which gives the app its screens.
+          if [ "$SCENARIO" = move ]; then
+            npm ci --prefix server
+            npm ci --prefix web
+            (cd web && node node_modules/vite/bin/vite.js build)
+          fi
           node --experimental-strip-types tests/e2e/desktop/signed_update_proof.ts "$RUNNER_TEMP/proof-builds" "$RUNNER_TEMP/update-evidence" "$SCENARIO"
       - name: Upload the native install evidence
         if: always()

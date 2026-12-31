@@ -1,5 +1,7 @@
+import { APP_SCHEME } from '../app_address';
+
 export const DESKTOP_UPDATE_HOST = 'update';
-export const DESKTOP_UPDATE_URL = `panels://${DESKTOP_UPDATE_HOST}/`;
+export const DESKTOP_UPDATE_URL = `${APP_SCHEME}://${DESKTOP_UPDATE_HOST}/`;
 export const UPDATE_OPEN_MS = 8_000;
 // Leave time for the server offer and Mac warning to paint before workspace recovery.
 export const MAC_OFFER_MS = UPDATE_OPEN_MS - 2_000;

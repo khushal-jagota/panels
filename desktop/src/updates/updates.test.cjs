@@ -795,7 +795,7 @@ function firstLaunch(t, record) {
   }, 'darwin');
   return Object.assign(page, {
     events, window, run, ready: () => ready(),
-    connected: () => { workspace.resolve('panels://app/'); return launch; },
+    connected: () => { workspace.resolve('regularstaff://app/'); return launch; },
     fails: () => { workspace.reject(new Error('disk full')); return launch; },
   });
 }
@@ -803,19 +803,19 @@ function firstLaunch(t, record) {
 test('a restored step opens before the workspace connects and appears before recovery', async t => {
   const page = firstLaunch(t, { ...savedRun(), step: 'machines' });
   page.window.emit('ready-to-show');
-  assert.deepEqual(page.events, ['panels://update/', 'connect']);
+  assert.deepEqual(page.events, ['regularstaff://update/', 'connect']);
   await page.run.loadOffer();
   assert.deepEqual(page.run.view(), { phase: 'running', step: 'machines', status: null, startedAt: page.run.view().startedAt, serverAnswers: false });
   page.ready();
   await page.connected();
   t.mock.timers.runAll();
-  assert.deepEqual(page.events, ['panels://update/', 'connect', 'show', 'resume']);
+  assert.deepEqual(page.events, ['regularstaff://update/', 'connect', 'show', 'resume']);
 });
 
 test('a silent update page cannot hide the window or stall recovery', t => {
   const page = firstLaunch(t, savedRun());
   t.mock.timers.tick(2_000);
-  assert.deepEqual(page.events, ['panels://update/', 'connect', 'show', 'resume']);
+  assert.deepEqual(page.events, ['regularstaff://update/', 'connect', 'show', 'resume']);
   page.ready(); // A late renderer must not start another recovery.
   assert.equal(page.events.length, 4);
 });
@@ -826,9 +826,9 @@ test('a home that is ready within one second opens with no other page', async t 
   assert.deepEqual(page.events, ['connect']);
   await page.connected();
   t.mock.timers.runAll();
-  assert.deepEqual(page.events, ['connect', 'panels://app/']);
+  assert.deepEqual(page.events, ['connect', 'regularstaff://app/']);
   page.window.emit('ready-to-show');
-  assert.deepEqual(page.events, ['connect', 'panels://app/', 'show']);
+  assert.deepEqual(page.events, ['connect', 'regularstaff://app/', 'show']);
 });
 
 test('a slow home gets the opening page after one second, and a closed or replaced one stays so', async t => {
@@ -839,7 +839,7 @@ test('a slow home gets the opening page after one second, and a closed or replac
     page.waiting = stays;
     await page.connected();
     t.mock.timers.runAll();
-    assert.deepEqual(page.events, ['connect', 'opening', ...(stays ? ['panels://app/'] : [])]);
+    assert.deepEqual(page.events, ['connect', 'opening', ...(stays ? ['regularstaff://app/'] : [])]);
   });
   await t.test('a start that fails behind the page is reported', async t => {
     const page = firstLaunch(t, null);
@@ -969,15 +969,15 @@ test('the Linux window shows with no signal and before the workspace answers', a
   if (process.platform === 'linux') checkLinuxRecovery();
   const page = linuxLaunch();
   assert.deepEqual(page.events, ['show']);
-  page.workspace.resolve('panels://app/');
+  page.workspace.resolve('regularstaff://app/');
   await page.launch;
-  assert.deepEqual(page.events, ['show', 'panels://app/']);
+  assert.deepEqual(page.events, ['show', 'regularstaff://app/']);
 });
 
 test('a page that the person chose during a slow Linux start stays, and a failed start is reported', async () => {
   const page = linuxLaunch();
   page.waiting = false;
-  page.workspace.resolve('panels://app/');
+  page.workspace.resolve('regularstaff://app/');
   await page.launch;
   assert.deepEqual(page.events, ['show']);
   const failed = linuxLaunch();
@@ -1875,9 +1875,9 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
     const entry = tag => ({ tag_name: tag, draft: false, prerelease: false,
       html_url: `https://github.com/${repository}/releases/tag/${tag}` });
     for (let version = 12500; version > 12000; version--) years.push(entry(`mac-v0.0.${version}`));
-    years.push(entry('desktop-v0.0.12000'), entry('desktop-v0.0.11433'));
+    years.push(entry('desktop-v0.0.12000'), entry('desktop-v0.0.11442'));
     assert.match(await updateFeed(), /\/mac-v0\.0\.12500\/$/);
-    // The rule in version 0.0.11433, the last one with the old ID.
+    // The rule in version 0.0.11442, the last one with the old ID.
     const old = years.map(({ tag_name }) => /^desktop-v0\.0\.(\d+)$/.exec(tag_name)?.[1]).filter(Boolean);
     assert.equal(Math.max(...old), 12000);
     // GitHub answers page 11 with an error. The last package under the old ID is on page 10 then.
@@ -1903,7 +1903,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
     fill('with-old/old-app', ['Panels-mac-arm64.zip', 'latest-mac.yml']);
     const uploaded = (name, size = 9) => ({ name, size, state: 'uploaded' });
     const github = () => {
-      const all = [{ id: 1, tag_name: 'desktop-v0.0.11433', draft: false, prerelease: false,
+      const all = [{ id: 1, tag_name: 'desktop-v0.0.11442', draft: false, prerelease: false,
         assets: ['Panels-mac-arm64.zip', 'latest-mac.yml', 'Regular-Staff.dmg'].map(name => uploaded(name)) }];
       let id = 1;
       const failures = [], steps = [];
@@ -1917,7 +1917,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
         if (fails) failures.shift();
         if (fails && moment === 'late') late.set(changed.id, JSON.stringify(changed));
         if (!fails || moment !== 'before') work(fails && moment === 'short');
-        assert(!shown(/^mac-v/) || shown(/^desktop-v0\.0\.(?!11433$)/), 'mac-v must not be public alone');
+        assert(!shown(/^mac-v/) || shown(/^desktop-v0\.0\.(?!11442$)/), 'mac-v must not be public alone');
         if (fails && moment !== 'short') throw new Error(`HTTP 500 at ${name}`);
       };
       const remove = number => all.splice(all.findIndex(release => release.id === number), 1);
@@ -1987,7 +1987,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
           assert.equal(movePackageNeeded(site.gh), false, label);
           assert(publicBefore.every(id => site.all.some(release => release.id === id)), label);
           if (!nextRun) assert.deepEqual(site.all.map(release => [release.tag_name, release.draft]),
-            [['desktop-v0.0.11433', false], ['desktop-v0.0.12000', false], ['mac-v0.0.12000', false]], label);
+            [['desktop-v0.0.11442', false], ['desktop-v0.0.12000', false], ['mac-v0.0.12000', false]], label);
         }
     } finally { rmSync(folder, { recursive: true, force: true }); }
   } finally {
