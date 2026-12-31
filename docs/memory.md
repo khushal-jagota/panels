@@ -115,6 +115,27 @@ Settings → Self-improving staff has one row before the setup, and the card in 
 - At Turn on, each chosen model gets one short question from the server and one from GBrain, also when both are of one agent. If one does not answer, or GBrain does not start, the memory goes off again and the page says why. It names the agent. The next change of the owner clears that reason, and a restart of the server does too.
 - After the first good start the setup is over, and the page shows the settings.
 
+## What The Boss can do
+
+The Boss can turn the memory on and off and change its settings. The server refuses these changes from Workers and Managers. `panels chief changes` lists each change by The Boss. `panels memory COMMAND --help` lists the fields of each command.
+
+| Command | What it does |
+| --- | --- |
+| `memory on`, `memory off` | The switch "Learn from my work". Off keeps what is saved. |
+| `memory choices` | Shows the state, the choices and the models. With options, it changes only the choices that you pass. |
+| `memory try-again`, `memory lessons-not-used` | The buttons with these jobs in Settings. |
+| `memory voice`, `memory chats FILE` | Save a voice note, and check or import old chats. |
+
+Only the User can do these things, and the server refuses them from every agent:
+
+- Choose which accounts, links, channels, calendars and Macs the memory reads, or archive a source.
+- Add a load of past work, or take it back.
+- Answer a claim.
+- Change, lock or open the text on how The Boss and the Managers work with the User, or use a text that waits.
+- Lock or open what the memory learned for a Worker type, press "Use it", or go back to a version.
+
+The first time, choose two models and the time zone with `memory choices` before `memory on`. The key for search by meaning comes from a file or from stdin (`memory choices --search-service SERVICE --search-key-file -`). It goes to the home on the path of the service calls, so no record of commands keeps it. Voice notes and old chats go the same way, in parts, because they can hold a password before the home cleans them. The home then works on them in the background, and the command asks for the result until it is there. So the time limit of a call through a machine does not end them. A new sign-in and the approval of a rule in GBrain still need a person.
+
 ## How it runs
 
 ```
@@ -345,11 +366,11 @@ It has the same setup, page and rows as the web, in `ios/RegularStaff/Features/M
 
 In memory settings, record a note, choose an audio file or paste an existing transcript. Only audio needs the speech service configured for messages. If transcription fails, the same tab keeps the recording for Retry. Check or correct the words before sending. The recording checkbox starts on for each new note. Clear it to save only the words. After checking the saved page, Regular Staff attaches the audio with GBrain’s raw upload. It then puts a link to the recording below the words, because an original opens only while its page links it. If the first or edited transcript contains a recognized secret, only the cleaned text is saved.
 
-Only the User can send a note. The memory agent uses the packaged GBrain voice-note-ingest skill and its hardening guide. The same message ID follows a retry. “Send to memory” is the approval for pages that staff can read, so the skill asks no second question. Regular Staff removes recognized secrets and checks the quoted words and message ID on the saved page before it reports success.
+The User sends a note here, and The Boss with `panels memory voice`. Only these two can. The memory agent uses the packaged GBrain voice-note-ingest skill and its hardening guide. The same message ID follows a retry. Sending is the approval for pages that staff can read, so the skill asks no second question. Regular Staff removes recognized secrets and checks the quoted words and message ID on the saved page before it reports success.
 
 ## Old chats
 
-Choose a ChatGPT or Claude ZIP or JSON export in memory settings. The browser lists the conversations locally and sends only the selected rows. Only the User can preview or import. A change to the selection requires another preview.
+Choose a ChatGPT or Claude ZIP or JSON export in memory settings. The browser lists the conversations locally and sends only the selected rows. The Boss does the same with `panels memory chats FILE`, for the `conversations.json` of an unpacked export. Only the User and The Boss can preview or import. A change to the selection requires another preview.
 
 An export can hold hundreds of megabytes, so the browser sends it in parts: the first chat alone, then up to 20 chats or 4 million letters at a time. For each part, Regular Staff cleans recognized secrets, also inside the JSON of a canvas document, writes a private temporary file, runs GBrain’s `transcripts ingest` in the default source and removes the file. The preview is a dry run of GBrain. After an import, Regular Staff reads the first page of the part back. The page shows how many chats are done.
 

@@ -183,7 +183,7 @@ export class Learning {
       ? this.#queue.view(this.#now)
       : { waiting: 0, set_aside: 0 };
   }
-  /** Words that could not be filed. Only the User gets them. */
+  /** Words that could not be filed. Only the User and The Boss get them. */
   not_used(): readonly LessonNotUsed[] {
     return this.#options.memory.enabled ? this.#queue.not_used() : [];
   }
