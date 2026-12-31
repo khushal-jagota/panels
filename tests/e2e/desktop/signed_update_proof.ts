@@ -13,7 +13,7 @@ import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['move', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
+  !builds || !evidence || !['move', 'move-empty-folder', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
 const { productName } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
@@ -33,7 +33,7 @@ const late = scenario === 'late' || lostReply;
 const combined = scenario === 'combined' || quit || late;
 const iphone = scenario === 'iphone';
 // An app from before the new ID. The package under its ID brings it to A, and then A updates to C.
-const move = scenario === 'move';
+const move = scenario === 'move' || scenario === 'move-empty-folder';
 const oldExecutable = join(bundle, 'Contents', 'MacOS', 'Panels');
 
 function release(build: 'old' | 'a' | 'a/old-app' | 'b' | 'c', archiveName = 'Regular-Staff-arm64.zip') {
@@ -199,6 +199,11 @@ try {
   const firstData = move ? join(support, 'Panels') : resources;
   mkdirSync(firstData, { recursive: true });
   writeFileSync(join(firstData, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
+  if (move) writeFileSync(join(firstData, 'window.json'), JSON.stringify({
+    bounds: { x: 44, y: 52, width: 930, height: 610 }, maximized: false,
+  }));
+  // Electron can make this folder before the app moves its files there.
+  if (scenario === 'move-empty-folder') mkdirSync(resources);
   if (scenario === 'combined') {
     writeFileSync(join(resources, 'window.json'), JSON.stringify({
       bounds: { x: 40, y: 60, width: 1000, height: 700 }, maximized: true,
@@ -233,6 +238,9 @@ try {
     const script = (text: string) => execFileSync('/usr/bin/osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
     const screenshot = (name: string) => execFileSync('/usr/sbin/screencapture', ['-x', join(evidence!, name + '.png')]);
     script(`tell application "System Events" to make login item at end with properties {path:"${bundle}", hidden:false}`);
+    const place = () => page.evaluate(() => [screenX, screenY, outerWidth, outerHeight]);
+    const firstPlace = await place();
+    log(`window before: ${firstPlace.join(' ')}; new folder: ${existsSync(resources) ? readdirSync(resources).join(', ') || 'empty' : 'none'}`);
     await page.evaluate(() => localStorage.setItem('proof-unsent-text', 'Kept from the earlier address'));
     await until(() => output().includes(`verified ${feed.version}`), 'the old app accepting the package under its ID', 150_000);
     await page.reload();
@@ -262,6 +270,8 @@ try {
     page = await connect();
     await page.waitForURL('regularstaff://app/**');
     assert.equal(await page.evaluate(() => localStorage.getItem('proof-unsent-text')), 'Kept from the earlier address');
+    assert.deepEqual(await place(), firstPlace);
+    log(`window after: ${firstPlace.join(' ')}`);
     await delay(6_000);
     screenshot('notifications-reason');
     script(`tell application "System Events" to click button "Continue" of sheet 1 of window 1 of (first process whose unix id is ${app.pid})`);
