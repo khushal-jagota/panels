@@ -249,6 +249,10 @@ export class Learning {
       this.#queue.do_again(went_back_to);
       this.#options.memory.later_work_is_queued();
     }
+    for (const path of this.#queue.waiting_removals())
+      await this.#remove_original(path).catch((error: unknown) =>
+        console.error('An original could not be removed yet', error),
+      );
     for (;;) {
       const { ready } = this.#options.memory;
       if (
@@ -624,14 +628,17 @@ export class Learning {
     this.#queue.file(work, this.#now, slug, own_words, with_files, results);
   }
   async #remove_originals(note: string, is_gone: (key: string) => boolean): Promise<void> {
-    const { files } = new MemoryFolder(this.#options.db_path);
     const kept: Record<string, string> = {};
     for (const [path, key] of Object.entries(this.#queue.originals(note)))
-      if (is_gone(key)) {
-        await this.#pages.remove_file(path, files);
-        await this.#options.memory.remove_picture(basename(path));
-      } else kept[path] = key;
+      if (is_gone(key)) await this.#remove_original(path);
+      else kept[path] = key;
     this.#queue.keep_originals(note, kept);
+  }
+  async #remove_original(path: string): Promise<void> {
+    this.#queue.set_removal(path, 'waiting');
+    await this.#pages.remove_file(path, new MemoryFolder(this.#options.db_path).files);
+    await this.#options.memory.remove_picture(basename(path));
+    this.#queue.set_removal(path, 'gone');
   }
   /** All originals of the work go with its note. */
   async #remove_note(note: string): Promise<void> {
@@ -965,11 +972,7 @@ export class Learning {
       }
       checkpoint(checks.map((c) => c.retry));
       for (const { ref, target, point, retry } of checks) {
-        if ('file' in ref)
-          this.#queue.keep_originals(note, {
-            ...this.#queue.originals(note),
-            [`${target}/${ref.file}`]: ref.key,
-          });
+        if ('file' in ref) this.#queue.add_original(note, `${target}/${ref.file}`, ref.key);
         try {
           if (await files!.finish(ref, response.files, saved, target)) {
             if (ref.next) points.push(point(ref.next));

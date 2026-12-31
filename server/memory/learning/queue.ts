@@ -53,6 +53,11 @@ interface SavedNote {
   readonly old_files?: readonly string[];
 }
 
+/**
+ * The originals that the User does not want saved, in a row that stays when their note goes away.
+ * `waiting` must still go. A restored copy brings all of them back.
+ */
+const REMOVED = 'removed-originals';
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
 const NEVER = Number.MAX_SAFE_INTEGER;
 const PART_MARKS = ['File only: ', FETCHED_LINKS_HEADER.trim()];
@@ -290,6 +295,27 @@ export class LearningQueue {
   originals(note: string): Readonly<Record<string, string>> {
     return this.pending(note).originals ?? {};
   }
+  /** This is written before the file is stored. The same file can come again in a message that stays. */
+  add_original(note: string, path: string, key: string): void {
+    this.keep_originals(note, { ...this.originals(note), [path]: key });
+    const { [path]: _, ...others } = this.originals(REMOVED);
+    this.keep_originals(REMOVED, others);
+  }
+  waiting_removals(): string[] {
+    return Object.entries(this.originals(REMOVED)).flatMap(([path, state]) =>
+      state === 'waiting' ? path : [],
+    );
+  }
+  set_removal(path: string, state: 'waiting' | 'gone'): void {
+    const originals = { ...this.originals(REMOVED), [path]: state };
+    this.#database.write((tx) =>
+      tx.run('INSERT OR IGNORE INTO learning_notes(note,own_words) VALUES(?,?)', [
+        REMOVED,
+        JSON.stringify({ words: [], points: null } satisfies SavedNote),
+      ]),
+    );
+    this.keep_originals(REMOVED, originals);
+  }
   keep_originals(note: string, originals: Readonly<Record<string, string>>): void {
     this.#database.write((tx) =>
       tx.run(
@@ -389,6 +415,7 @@ export class LearningQueue {
   }
   /** The memory came back as it was at this time, so the notes of all later work are gone. */
   do_again(done_after: number): void {
+    for (const path of Object.keys(this.originals(REMOVED))) this.set_removal(path, 'waiting');
     this.#database.write((tx) => {
       // Their pages are gone too, so no result or file of these notes counts as queued.
       tx.run(
