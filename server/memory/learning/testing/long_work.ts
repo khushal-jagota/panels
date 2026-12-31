@@ -1,11 +1,11 @@
-import { expect, test } from 'vitest';
-import type { Line, Work } from './contracts.ts';
-import { extract } from './extract.ts';
-import { Media } from './media.ts';
+import { expect } from 'vitest';
+import type { Line, Work } from '../contracts.ts';
+import { extract } from '../extract.ts';
+import { Media } from '../media.ts';
 
 // Risk: long work is read in parts. One remark about a picture then comes back from each part, a remark
 // about another subject gets the picture, or a review in a later part loses it.
-test('a picture goes only with the part that shows or reviews it', async () => {
+export async function long_work_keeps_files_and_words_in_their_part() {
   const said = (at: number, text: string) => ({ at, by: 'user', text }) as const;
   const long_work = (at: number): Line[] =>
     Array.from({ length: 12 }, () => ({ at, by: 'worker', text: 'Planted. '.repeat(200) }));
@@ -69,4 +69,4 @@ test('a picture goes only with the part that shows or reviews it', async () => {
   // Risk: a short answer gets the source of another message with the same word.
   const sources = points.map((one) => /^Where: message (\d+)/m.exec(one)?.[1]);
   expect(sources).toEqual(['1', '2', '3', '4']);
-});
+}

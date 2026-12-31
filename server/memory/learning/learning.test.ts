@@ -3,6 +3,7 @@ import { read_ticket_work } from './records.ts';
 import { write_waiting_guidance } from '../../worker_types/versions.ts';
 import { PastWork } from './past_work.ts';
 import { invented } from './testing/invented.ts';
+import { long_work_keeps_files_and_words_in_their_part } from './testing/long_work.ts';
 import {
   recover_past_work,
   shared_pages,
@@ -1530,6 +1531,7 @@ test('full sources keep health details, speakers and proposals without what the 
     '<script type="text/plain">[packed data]</script>',
   );
   await media_after_cleanup();
+  await long_work_keeps_files_and_words_in_their_part();
   await a_long_file_and_a_withheld_one();
   const image = 'data:image/png;base64,' + 'AbC1'.repeat(8000);
   expect(proposal_text('<img src="' + image + '">')).toBe(
