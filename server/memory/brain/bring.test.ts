@@ -35,6 +35,7 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
   expect((await bring_pages(ask, talk, true))!.text).toMatch(
     /^Check GBrain first.*idea-ingest.*\[From the memory\].*THE CARDS/s,
   );
+  expect((await bring_pages(ask, talk, true))!.text).not.toMatch(/paid lookup/i);
   expect(asked[1]).toEqual(['context_pack', { entities: ['lessons/red'], session_id: 'c' }]);
   cards_fail = true;
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});

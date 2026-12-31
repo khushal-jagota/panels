@@ -39,6 +39,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 ## Talking to an agent
 
 - [Conversations](conversations.md): the path into an agent.
+- [Talking with The Boss from Slack and Telegram](boss-chat.md): how messages and files get in, what goes out, the cards that the User answers there, the commands, and the known limits.
 - [Sub-agents that Regular Staff starts](subagents.md): how an agent gives a part of its work to an agent of any program.
 - [Connections](connections.md): accounts of outside services that every agent can use, and what each one allows.
 - [Cloud computers](cloud-computers.md): the life of the computer that one Ticket or Manager has in the cloud.

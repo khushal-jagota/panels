@@ -20,9 +20,7 @@ import { Brain } from './brain/brain.ts';
 import { shipped_programs, shipped_gbrain_version } from './brain/programs.ts';
 import { free_ram } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
-import type { ConnectionOperations } from '../connections/service.ts';
 import { Learning } from './learning/learning.ts';
-import { create_connection_link_reader } from './learning/links.ts';
 import { MacDoor } from './mac/door.ts';
 import { Memory } from './memory.ts';
 import { PINNED } from './release_files.ts';
@@ -36,7 +34,6 @@ export interface MemoryContext {
   readonly core: SqliteProcessConversationSystem | undefined;
   readonly backends: BackendHttpRuntime;
   readonly executor?: HomeExecutorRegistry | null;
-  readonly connections?: Pick<ConnectionOperations, 'accounts' | 'run'>;
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   announce(): void;
@@ -98,11 +95,6 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
     db_path: config.db_path,
     memory: front,
     working_text,
-    own_origin: config.trusted_ingress_canonical_origin,
-    children: context.child_processes,
-    ...(context.connections && {
-      read_with_connection: create_connection_link_reader(context.connections),
-    }),
     now,
     announce: context.announce,
   });
