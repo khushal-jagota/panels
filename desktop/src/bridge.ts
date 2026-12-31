@@ -1,5 +1,6 @@
 import type { ServerSetupStep } from './server_setup_lines';
 import type { ServerSetupResult, ShownServerKey } from './server_setup_results';
+import type { HomeInstallStep } from './this_computer/install_steps';
 import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts';
 
 /**
@@ -81,8 +82,8 @@ export interface ThisMacSetupView {
   /** Bytes downloaded so far, and the size of the download once it is known. */
   downloaded: number;
   size: number | null;
-  /** The installer's latest step, in plain words. */
-  detail: string | null;
+  /** The step that the installer of a home is at. */
+  detail: HomeInstallStep | null;
   problem: string | null;
   address: string | null;
   /** The sentence that the person's own panels command stays, or null when there is none. */
