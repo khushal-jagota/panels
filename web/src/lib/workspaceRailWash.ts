@@ -99,6 +99,8 @@ export function workspaceRailWash(root: HTMLElement) {
     part.box=key;
   }
   function hide(part: Layer) {
+    // Each frame comes here for each card, and to set the attribute again restyles up to the page.
+    if (part.node.hidden) return;
     part.animation?.cancel();part.fade?.cancel();part.animation=null;part.fade=null;part.arrival=0;part.node.hidden=true;
   }
   function fadeIn(part: Layer, box: Box, duration: number) {
