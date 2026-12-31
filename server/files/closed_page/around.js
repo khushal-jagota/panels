@@ -9,7 +9,7 @@
   const attribute = (value) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 
   let height = 0;
-  const say_height = () => { if (height) parent.postMessage({ panels: "height", height: height + line.offsetHeight, top: line.offsetHeight }, "*"); };
+  const say_height = () => { if (height) parent.postMessage({ panels: "height", regularStaff: "height", height: height + line.offsetHeight, top: line.offsetHeight }, "*"); };
   const show = (name) => {
     if (line.dataset.says === "run" || line.dataset.says === name) return;
     line.dataset.says = name;
@@ -34,42 +34,43 @@
       const next = frame.cloneNode();
       frame.replaceWith(next);
       frame = next;
-      parent.postMessage({ panels: "again" }, "*");
+      parent.postMessage({ panels: "again", regularStaff: "again" }, "*");
       open(last);
     }, 300);
   });
   const open = ({ attributes = "", styles = "", inside = "", html }) => {
     last = { attributes, styles, inside, html };
-    const start = `<!doctype html><html${attributes} data-panels-closed><meta charset="utf-8"><meta name="viewport" content="width=device-width">${styles}<script>${text("ours")}<\/script>${inside}`;
+    const start = `<!doctype html><html${attributes} data-regular-staff-closed data-panels-closed><meta charset="utf-8"><meta name="viewport" content="width=device-width">${styles}<script>${text("ours")}<\/script>${inside}`;
     frame.srcdoc = runs && !moved ? start + html
       : `${start}<body data-page="${attribute(html)}"><script>${text("without-scripts")}<\/script>`;
   };
 
   let waits = frame.dataset.html === undefined;
   addEventListener("message", ({ source, data, ports }) => {
-    if (!data || !data.panels) return;
+    const about = data?.regularStaff ?? data?.panels;
+    if (!about) return;
     if (source === frame.contentWindow) {
-      if (data.panels === "here") { here = true; return; }
-      if (data.panels === "left-out") return show("left-out");
-      if (data.panels === "has-scripts") return moved || show("run");
-      if (["closed", "waits", "again"].includes(data.panels)) return;
-      if (data.panels === "height") {
+      if (about === "here") { here = true; return; }
+      if (about === "left-out") return show("left-out");
+      if (about === "has-scripts") return moved || show("run");
+      if (["closed", "waits", "again"].includes(about)) return;
+      if (about === "height") {
         height = Number(data.height) || 0;
         return say_height();
       }
       parent.postMessage(data, "*", [...ports]);
     } else if (source === parent && parent !== window) {
-      if (data.panels === "font") document.fonts.add(new FontFace("Inter", data.bytes, { weight: "100 900" }));
-      if (data.panels !== "page") return frame.contentWindow.postMessage(data, "*");
+      if (about === "font") document.fonts.add(new FontFace("Inter", data.bytes, { weight: "100 900" }));
+      if (about !== "page") return frame.contentWindow.postMessage(data, "*");
       if (!waits) return;
       waits = false;
       open(data);
     }
   });
   // This goes first, before the page is in its frame.
-  parent.postMessage({ panels: "closed" }, "*");
+  parent.postMessage({ panels: "closed", regularStaff: "closed" }, "*");
   if (root.hasAttribute("data-misses")) show("left-out");
-  if (waits) return parent.postMessage({ panels: "waits" }, "*");
-  open({ attributes: ` data-panels-file="${attribute(root.dataset.home)}"`, styles: text("look"), html: frame.dataset.html });
+  if (waits) return parent.postMessage({ panels: "waits", regularStaff: "waits" }, "*");
+  open({ attributes: ` data-regular-staff-file="${attribute(root.dataset.home)}"`, styles: text("look"), html: frame.dataset.html });
   delete frame.dataset.html;
 })();

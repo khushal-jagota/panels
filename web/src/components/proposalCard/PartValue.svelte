@@ -121,7 +121,7 @@
 {:else if part.kind === "html"}
   {@const address = (value as { address: string }).address}
   {#if card.still}
-    <iframe data-panels-frame title={part.label} sandbox={FRAME_SEAL} srcdoc={card.still.page(address)}></iframe>
+    <iframe data-regular-staff-frame title={part.label} sandbox={FRAME_SEAL} srcdoc={card.still.page(address)}></iframe>
   {:else}
     {#key address}<SealedFrame bind:this={frame} id={address} title={part.label} part />{/key}
   {/if}

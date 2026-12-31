@@ -196,7 +196,9 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   expect(saved.headers['x-panels-offline']).toBe('complete');
   expect(saved.body.trim()).toBe(legacy);
   expect(part.size).toBe(legacy.length);
-  const last = (await app.inject(from_file + '?panels_file_part=' + (legacy.length - 20))).json();
+  const last = (
+    await app.inject(from_file + '?regular_staff_file_part=' + (legacy.length - 20))
+  ).json();
   expect(Buffer.from(last.base64, 'base64').toString()).toBe(legacy.slice(-20));
   const compact = (await app.inject(from_file + '?page_films=1&panels_file_part=0')).json();
   expect(compact.size).toBe(large.length);

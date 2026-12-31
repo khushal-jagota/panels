@@ -9,7 +9,7 @@ import type { BrowserContext, Page, Route } from 'playwright-core';
 import type { Invocation } from '../../cli/contracts.ts';
 import { fail_validation } from '../../cli/http.ts';
 import { open_web_preview, PREVIEW_ORIGIN, type WebPreview } from '../../cli/web_preview.ts';
-import { FILE_PART_QUERY, type FilePart } from '../../files/contracts.ts';
+import { file_part_start, type FilePart } from '../../files/contracts.ts';
 import type { ProposalCard } from '../logic/proposal_parts/contracts.ts';
 
 export interface DrawnFile {
@@ -43,12 +43,12 @@ async function serve(preview: WebPreview, read: ReadCardFile, route: Route): Pro
   if (!url.pathname.startsWith('/files/')) return preview.serve_app(route);
   const file = await read(url.pathname);
   if (!file) return route.fulfill({ status: 404, body: '' });
-  if (!url.searchParams.has(FILE_PART_QUERY))
+  const from = file_part_start(Object.fromEntries(url.searchParams));
+  if (from === undefined)
     return route.fulfill({ status: 200, contentType: file.media_type, body: file.bytes });
-  const from = Number(url.searchParams.get(FILE_PART_QUERY));
   const part: FilePart = {
     size: file.bytes.length,
-    base64: file.bytes.subarray(from).toString('base64'),
+    base64: file.bytes.subarray(Number(from)).toString('base64'),
     version: '',
   };
   return route.fulfill({
@@ -112,7 +112,7 @@ export async function draw_card(
         await context.route('**/*', (route) => serve(preview, o.read, route));
         await context.routeWebSocket(/.*/, (socket) => void socket.close());
         await context.addInitScript((card) => {
-          if (window === window.top) Object.assign(window, { panelsCardPicture: card });
+          if (window === window.top) Object.assign(window, { regularStaffCardPicture: card });
         }, drawn);
         const parts = [o.name, size.name, ...(o.themes.length > 1 ? [theme] : [])];
         const file = join(preview.out, basename(`${parts.join('-')}.png`));

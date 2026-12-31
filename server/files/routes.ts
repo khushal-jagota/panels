@@ -55,7 +55,7 @@ import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
 import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
 import {
   FILE_PART_BYTES,
-  FILE_PART_QUERY,
+  file_part_start,
   type FilePart,
   type MissingTicketFile,
 } from './contracts.ts';
@@ -229,7 +229,7 @@ export const part_of_page = (
     ? text_part(`<p>${ABOUT_OLD_APP}</p>`, requested_part(request)!)
     : { ...part, ...(closed && { closed }) };
 export const requested_part = (request: FastifyRequest) =>
-  (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
+  file_part_start(request.query as Record<string, string | undefined>);
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const access = new PageAccess();
   const is_closed = (writers: (sql: ReadSql) => Writers) =>

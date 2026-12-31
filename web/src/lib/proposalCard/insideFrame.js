@@ -3,21 +3,27 @@
  * only sends messages, and the page trusts none of them. A design can hold a part with a frame of
  * its own, so in a design this also speaks for the frames inside. */
 (() => {
+  /** Another version of an app or of the home can know only the old name of a mark. */
+  const marked = (name, value = "") => [`[data-regular-staff${name}${value}]`, `[data-panels${name}${value}]`].join(",");
+  const markOn = (one, name) => apply(getAttribute, one, [`data-regular-staff${name}`]) ?? apply(getAttribute, one, [`data-panels${name}`]);
+  const { apply } = Reflect;
+  const { closest, getAttribute, getBoundingClientRect } = Element.prototype;
+  const root = document.documentElement;
   // An HTML file that a message or a proposal carries, opened as a page (`sealed_page.ts`), and the
   // address of its home.
-  const home = document.documentElement.getAttribute("data-panels-file");
+  const home = markOn(root, "-file");
   // Without the app around it, nothing can open such a link.
   if (home !== null && parent === top) return;
   const base = document.baseURI;
   // The file of an agent that asks first. The browser follows no link in it, so the app opens each one.
-  const isClosed = document.documentElement.hasAttribute("data-panels-closed");
+  const isClosed = markOn(root, "-closed") !== null;
 
   // Only a design holds frames that Regular Staff made. HTML in a part can add frames of its own, and this
   // must not speak for them.
-  const isDesign = document.documentElement.hasAttribute("data-panels-design");
-  const inner = () => (isDesign ? document.querySelectorAll("iframe[data-panels-frame]") : []);
+  const isDesign = markOn(root, "-design") !== null;
+  const inner = () => (isDesign ? document.querySelectorAll(`iframe:is(${marked("-frame")})`) : []);
   const send = (message) => parent.postMessage(message, "*");
-  const style = document.getElementById("panels-theme");
+  const style = document.getElementById("regular-staff-theme") ?? document.getElementById("panels-theme");
   let font = null;
 
   // Only this script can say that a person pressed here, and on which link. It runs first, so it
@@ -25,10 +31,9 @@
   // end to itself.
   const presses = new MessageChannel();
   const sayPressed = presses.port1.postMessage.bind(presses.port1);
-  parent.postMessage({ panels: "start" }, "*", [presses.port2]);
+  parent.postMessage({ panels: "start", regularStaff: "start" }, "*", [presses.port2]);
   const started = new WeakSet();
   // This script keeps its own copies, because the HTML after it can replace the originals.
-  const { apply } = Reflect;
   const getter = (type, name) => {
     const { get } = Object.getOwnPropertyDescriptor(type.prototype, name);
     return (one) => apply(get, one, []);
@@ -48,16 +53,15 @@
     ? Object.getOwnPropertyDescriptor(UserActivation.prototype, "isActive").get.bind(activation)
     : () => false;
 
-  // A press on a button that names an action: <button data-panels="name">. This only says what was
+  // A press on a button that names an action: <button data-regular-staff="name">. This only says what was
   // pressed. The page finds the name in its saved actions and decides.
   const targetOf = Event.prototype.composedPath;
-  const { closest, getAttribute, getBoundingClientRect } = Element.prototype;
   const preventDefault = Event.prototype.preventDefault;
   const detailOf = getter(UIEvent, "detail");
   const wordsOf = getter(HTMLElement, "innerText");
   const typeOf = getter(Node, "nodeType");
   const closestTo = (target, selector) => (target && target !== window && typeOf(target) === 1 ? apply(closest, target, [selector]) : null);
-  const buttonOf = (event) => closestTo(apply(targetOf, event, [])[0], "[data-panels]");
+  const buttonOf = (event) => closestTo(apply(targetOf, event, [])[0], marked(""));
   const linkOf = (event) => closestTo(apply(targetOf, event, [])[0], "a[href], area[href]");
   const wordsOn = (button) => { try { return wordsOf(button); } catch { return ""; } };
   /** A key that the card has no use for goes to the page: a click in a card must not turn the keys off. */
@@ -102,7 +106,7 @@
     const direct = isDirect(event, button, downOn);
     const { left, top, width, height } = apply(getBoundingClientRect, button, []);
     sayPressed({
-      age: now() - timeOf(event), act: apply(getAttribute, button, ["data-panels"]), value: apply(getAttribute, button, ["value"]) ?? "",
+      age: now() - timeOf(event), act: markOn(button, ""), value: apply(getAttribute, button, ["value"]) ?? "",
       words: wordsOn(button), direct, at: { left, top, width, height },
     });
     // A link or a form in the button does nothing more.
@@ -111,12 +115,12 @@
   }, true);
 
   // A press on a picture of the card. The page opens it, because the frame has no room for it.
-  const pictureOf = (target) => (closestTo(target, "a[href], button, label, summary") ? null : closestTo(target, "img[data-panels-picture]"));
+  const pictureOf = (target) => (closestTo(target, "a[href], button, label, summary") ? null : closestTo(target, `img:is(${marked("-picture")})`));
   const openPicture = (event) => {
     const picture = event.isTrusted && !event.defaultPrevented && pictureOf(apply(targetOf, event, [])[0]);
     if (!picture) return;
     apply(preventDefault, event, []);
-    sayPressed({ age: now() - timeOf(event), picture: Number(apply(getAttribute, picture, ["data-panels-picture"])) });
+    sayPressed({ age: now() - timeOf(event), picture: Number(markOn(picture, "-picture")) });
   };
   addEventListener("click", openPicture);
   addEventListener("keydown", (event) => { if (keyOf(event) === "Enter" || keyOf(event) === " ") openPicture(event); });
@@ -124,8 +128,8 @@
   if (isDesign) {
     const requested = new Set();
     presses.port1.onmessage = ({ data }) => {
-      for (const image of document.querySelectorAll(`img[data-panels-preview][data-panels-picture="${data.index}"]`)) {
-        image.removeAttribute("data-panels-preview");
+      for (const image of document.querySelectorAll(`img:is(${marked("-preview")}):is(${marked("-picture", `="${data.index}"`)})`)) {
+        for (const name of ["data-regular-staff-preview", "data-panels-preview"]) image.removeAttribute(name);
         image.src = data.src;
       }
     };
@@ -138,20 +142,20 @@
               contentRect.width * devicePixelRatio <= target.naturalWidth &&
               contentRect.height * devicePixelRatio <= target.naturalHeight) continue;
           watch.unobserve(target);
-          const index = Number(target.dataset.panelsPicture);
+          const index = Number(markOn(target, "-picture"));
           if (requested.has(index)) continue;
           requested.add(index);
           sayPressed({ original: index });
         }
       });
-      for (const image of document.querySelectorAll("img[data-panels-preview]")) {
+      for (const image of document.querySelectorAll(`img:is(${marked("-preview")})`)) {
         if (image.complete) watch.observe(image);
         else image.addEventListener("load", () => watch.observe(image), { once: true });
       }
     });
   }
   addEventListener("DOMContentLoaded", () => {
-    for (const picture of document.querySelectorAll("img[data-panels-picture]")) {
+    for (const picture of document.querySelectorAll(`img:is(${marked("-picture")})`)) {
       if (!pictureOf(picture)) continue;
       picture.tabIndex = 0;
       picture.setAttribute("role", "button");
@@ -198,7 +202,7 @@
   let last = 0;
   let changes = 0;
   // Only a whole page can have a margin around its body.
-  const isPage = document.documentElement.hasAttribute("data-panels-page");
+  const isPage = markOn(root, "-page") !== null;
   const margins = () => {
     if (!isPage) return 0;
     const { marginTop, marginBottom } = getComputedStyle(document.body);
@@ -210,38 +214,39 @@
     if (height === last || changes >= 60) return;
     last = height;
     changes += 1;
-    send({ panels: "height", height });
+    send({ panels: "height", regularStaff: "height", height });
   };
   for (const type of ["pointerdown", "keydown", "input"]) addEventListener(type, () => { changes = 0; }, true);
   addEventListener("input", (event) => { if (event.isTrusted) sayPressed({ edited: true }); }, true);
   for (const type of ["pointerdown", "pointerup"])
     addEventListener(type, (event) => { if (event.isTrusted) sayPressed({ age: now() - timeOf(event) }); }, true);
   addEventListener("DOMContentLoaded", () => {
-    send({ panels: "ready" });
+    send({ panels: "ready", regularStaff: "ready" });
     measure();
     new ResizeObserver(measure).observe(document.body);
   });
   addEventListener("load", measure);
 
   addEventListener("message", ({ source, data, ports }) => {
-    if (!data || !data.panels) return;
+    const about = data?.regularStaff ?? data?.panels;
+    if (!about) return;
     if (source === parent) {
-      if (data.panels === "theme") style.textContent = data.css;
-      if (data.panels === "font") {
+      if (about === "theme") style.textContent = data.css;
+      if (about === "font") {
         font = data;
         document.fonts.add(new FontFace("Inter", data.bytes, { weight: "100 900" }));
       }
       // Kept answers go to the one frame that asked for them.
-      if (data.panels === "fill") inner()[data.part - 1]?.contentWindow.postMessage({ ...data, part: undefined }, "*");
+      if (about === "fill") inner()[data.part - 1]?.contentWindow.postMessage({ ...data, part: undefined }, "*");
       else for (const frame of inner()) frame.contentWindow.postMessage(data, "*");
       return;
     }
     const frame = [...inner()].find((one) => one.contentWindow === source);
     if (!frame) return;
-    if (data.panels === "height") frame.style.height = `${Math.min(data.height, 20000)}px`;
-    if (data.panels === "answers") send({ ...data, part: [...inner()].indexOf(frame) + 1 });
-    if (data.panels === "ready" && font) source.postMessage(font, "*");
-    if (data.panels === "start" && ports[0] && !started.has(source)) {
+    if (about === "height") frame.style.height = `${Math.min(data.height, 20000)}px`;
+    if (about === "answers") send({ ...data, part: [...inner()].indexOf(frame) + 1 });
+    if (about === "ready" && font) source.postMessage(font, "*");
+    if (about === "start" && ports[0] && !started.has(source)) {
       started.add(source);
       ports[0].onmessage = ({ data: press }) => {
         if (press.edited) return;

@@ -1,5 +1,5 @@
 /* The fold of the app and of HTML in the sealed frame: a row that opens into a card. */
-:is(details.sp-fold, html[data-panels-parts] details:where(:not([class], [style], :has(> summary:is([class], [style]))))) {
+:is(details.sp-fold, html[data-regular-staff-parts] details:where(:not([class], [style], :has(> summary:is([class], [style]))))) {
   interpolate-size: allow-keywords;
   border-radius: var(--cv-r-lg);
   transition: background-color var(--timing-move-duration) var(--timing-ease);

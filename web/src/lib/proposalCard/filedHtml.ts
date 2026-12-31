@@ -3,7 +3,7 @@ import { isProxyAnswer } from "../repeatedReads";
 import { base64ToBytes } from "../encoding";
 import { clientFetch } from "../clientIdentity";
 import { fetchJson } from "../api";
-import { FILE_PART_QUERY, type FilePart, type FilmLinks } from "../../../../server/files/contracts.ts";
+import { file_part_query, type FilePart, type FilmLinks } from "../../../../server/files/contracts.ts";
 
 /** Texts that stay in memory, in characters. */
 const KEPT = 40_000_000;
@@ -72,7 +72,7 @@ export class HtmlRead {
   async more(): Promise<void> {
     if (this.html !== null) return;
     const asked = version;
-    const part: FilePart = await fetchJson<FilePart>(`${this.address}?page_films=1&${FILE_PART_QUERY}=${this.from}`);
+    const part: FilePart = await fetchJson<FilePart>(`${this.address}?${new URLSearchParams({ page_films: "1", ...file_part_query(this.from) })}`);
     if (asked !== version) return;
     if (!this.from) this.films = part.films;
     this.size = part.size;
@@ -91,7 +91,7 @@ export class HtmlRead {
       const links = this.films;
       filmPages.set(links.id, { address: this.address, links });
       setTimeout(() => filmPages.delete(links.id), 6 * 60 * 60 * 1000);
-      this.text=html.replace(/panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g,marker=>links.urls[marker]??marker);
+      this.text=html.replace(/(?:panels|regular-staff)-film:([a-f0-9-]{36}\.[a-z0-9]+)/g,(marker,name)=>links.urls["panels-film:"+name]??links.urls["regular-staff-film:"+name]??marker);
     } else {
       this.text = html;
       keep(this.address, html);

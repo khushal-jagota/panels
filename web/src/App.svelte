@@ -257,7 +257,7 @@
     if (route === "web") return false;
     // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
     // the picture. An older shell expects them saved before the page leaves.
-    if (!shellKeepsPicture() && await window.__panelsPrepareScreenReplacement?.() === false) {
+    if (!shellKeepsPicture() && await window.__regularStaffPrepareScreenReplacement?.() === false) {
       showUpdateError(place, "Regular Staff could not save the current screen for the update. Try again.");
       return true;
     }

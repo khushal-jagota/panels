@@ -23,7 +23,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 async function open(scope: string, html = PAGE, meanwhile = () => {}): Promise<() => void> {
   document.title = "Settings";
   document.body.innerHTML = html;
-  delete (globalThis as Record<string, unknown>).panelsAnswers;
+  delete (globalThis as Record<string, unknown>).regularStaffAnswers;
   const added: [string, EventListenerOrEventListenerObject, unknown][] = [];
   const add = window.addEventListener.bind(window);
   const spy = vi.spyOn(window, "addEventListener").mockImplementation(((type: string, listener: EventListener, options: unknown) => {
@@ -176,7 +176,7 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   // New answers on the page of an agent that asks first stand for one second before a button sends them.
   vi.useFakeTimers();
   const say = (value: string, closed: boolean) => {
-    hearAnswers(scope, "/b.html", "b.html", { panels: "answers", first: false, form: 1, hidden: [], title: "", initial: [], fields: [["Color", [value]]] }, () => {}, closed);
+    hearAnswers(scope, "/b.html", "b.html", { regularStaff: "answers", first: false, form: 1, hidden: [], title: "", initial: [], fields: [["Color", [value]]] }, () => {}, closed);
     return answersIn(scope).waits;
   };
   expect([say("Red", false), say("Blue", true)]).toEqual([false, true]);
