@@ -309,7 +309,11 @@ def main() -> int:
             d["udid"] == DEVICE and d["name"] == LANE and d["state"] == "Booted"
             for group in devices["devices"].values()
             for d in group
-        ), f"{LANE} must already be booted"
+        ), (
+            f'No booted simulator {DEVICE} has the name {LANE}. The simulators on the Mac got new names: '
+            'PanelsLaneA is RegularStaffLaneA now, also B and C. Rename it with "xcrun simctl rename", '
+            'or set REGULAR_STAFF_CONVERSATION_LANE to its name.'
+        )
         original_appearance = subprocess.check_output(
             ["xcrun", "simctl", "ui", DEVICE, "appearance"], text=True
         ).strip()

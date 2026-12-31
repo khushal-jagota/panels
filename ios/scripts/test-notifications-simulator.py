@@ -63,7 +63,11 @@ def main():
         if device["name"] == LANE
     ]
     if len(lane) != 1 or lane[0]["state"] != "Booted":
-        raise SystemExit(f"Exactly one {LANE} must already be booted by its owner.")
+        raise SystemExit(
+            f'Exactly one simulator with the name {LANE} must already be booted by its owner. The simulators on '
+            'the Mac got new names: PanelsLaneB is RegularStaffLaneB now, also A and C. Rename it with '
+            '"xcrun simctl rename", or set REGULAR_STAFF_PUSH_LANE to its name.'
+        )
     device = lane[0]["udid"]
     wait_for_notifications(device)
     output = Path(os.environ["REGULAR_STAFF_PUSH_TEST_OUTPUT"]).resolve()
