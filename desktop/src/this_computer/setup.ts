@@ -11,6 +11,7 @@ import { homedir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ThisMacSetupView } from '../bridge';
 import { every_form, INSTALLED_NAMES } from '../installation_names';
+import { laterStep } from './install_steps';
 import { macIsTooOld, present } from './mac';
 import { NotGiven, processRuns, ReleasePackage, removeLeftovers } from './package';
 import { installerEnvironment, REFUSAL, ReleaseRun } from './release_run';
@@ -264,9 +265,10 @@ export class ThisMacSetup {
         revision: unpacked.release.revision,
         // The installer checks the folder again, and keeps one that holds work.
         ...(unfinished && { remove_unfinished: true }),
-      }, unpacked, environment, (detail) => {
-        if (detail.startsWith('Regular Staff cannot add staff at ')) this.set({ detail, kept_command_note: detail });
-        else this.set({ detail });
+      }, unpacked, environment, (line) => {
+        if (line.startsWith('Regular Staff cannot add staff at ')) this.set({ kept_command_note: line });
+        const detail = laterStep(this.state.detail, line);
+        if (detail !== this.state.detail) this.set({ detail });
       });
       return { phase: 'done', address };
     });
@@ -293,7 +295,7 @@ export class ThisMacSetup {
         archive_size: (await stat(archive)).size,
         revision: release.revision,
         home: homedir(),
-      }, unpacked, environment, (detail) => this.set({ detail }));
+      }, unpacked, environment, () => { /* A join reports no steps. */ });
       return { phase: 'done', address: grant.home_url };
     });
   }

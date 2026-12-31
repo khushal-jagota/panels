@@ -370,10 +370,7 @@ def turn_on_lingering() -> None:
             "This computer does not let Regular Staff run after you log out. Allow it with this "
             f"command, then install again: sudo loginctl enable-linger {shlex.quote(name)}"
         )
-    say(
-        "Turned on a setting of this computer (lingering), so that Regular Staff keeps running "
-        "after you log out.",
-    )
+    say("Regular Staff keeps running after you log out.")
 
 
 def offer_protection() -> None:
