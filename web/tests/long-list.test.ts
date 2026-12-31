@@ -120,6 +120,27 @@ async function neverMixesTwoOrders(change: string, edit: (rows: Row[]) => Row[])
   expect(list.drawn().total).toBe(after.length);
 }
 
+async function keepsTheOldRowsUntilTheRowsAroundTheScreenAreHere() {
+  const list = scrolledList();
+  await list.arrive();
+  // The live rows end just below the screen when the order changes, and the scroll goes on.
+  list.scrollTo(35);
+  list.change(join);
+  list.scrollTo(45);
+  expect(list.screen()).toHaveLength(20);
+  await list.arrive();
+  expect(list.screen()).toEqual(list.server(45, 65));
+
+  // When the reads around the screen fail, the live rows still replace the old ones.
+  const broken = scrolledList();
+  await broken.arrive();
+  broken.scrollTo(20);
+  broken.failReads(true);
+  broken.change(join);
+  await broken.arrive();
+  expect(broken.screen()).toEqual(broken.server(20, 40));
+}
+
 async function correctsAHiddenSwapAtRest() {
   const list = scrolledList();
   await list.arrive();
@@ -228,5 +249,6 @@ describe("long lists", () => {
     expect(list.leavesTheScreen({ first: 175, count: LIMIT, answered: 175 })).toBe(true);
     expect(list.leavesTheScreen({ first: 0, count: LIMIT, answered: 0 })).toBe(false);
     for (const [change, edit] of changes) await neverMixesTwoOrders(change, edit);
+    await keepsTheOldRowsUntilTheRowsAroundTheScreenAreHere();
   });
 });

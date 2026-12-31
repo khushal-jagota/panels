@@ -79,16 +79,18 @@ export function createHeldRows<Row>({ pageRows, key, read, draw, onrest }: {
     else if (fits(order, answer)) put(order, answer);
     else if (compareRevision(answer.revision, order.newest) >= 0) startOrder(answer);
   }
+  /** The new order has the rows on the screen, and this many more on each side. */
+  function covers(order: Order<Row>, old: Order<Row>, spare: number): boolean {
+    const seen = screen ?? { first: 0, last: 0 };
+    // The rows on the screen can stand this much further up or down in the new order.
+    const moved = Math.abs(order.total - old.total) + spare;
+    const last = Math.min(order.total - 1, seen.last + moved);
+    for (let row = Math.max(0, Math.min(last, seen.first - moved)); row <= last; row++) if (!order.rows.has(row)) return false;
+    return true;
+  }
   function show(): void {
-    if (next && shown) {
-      const seen = screen ?? { first: 0, last: 0 };
-      // The rows on the screen can stand this much further up or down in the new order.
-      const moved = Math.abs(next.total - shown.total);
-      const last = Math.min(next.total - 1, seen.last + moved);
-      let at = Math.max(0, Math.min(last, seen.first - moved));
-      while (at <= last && next.rows.has(at)) at++;
-      if (at > last) { shown = next; next = undefined; }
-    }
+    // The scroll goes on while the rows around the screen are read. Without them, it would run into grey rows.
+    if (next && shown && (covers(next, shown, pageRows / 2) || (reading.size === 0 && covers(next, shown, 0)))) { shown = next; next = undefined; }
     if (!shown || place === undefined) return;
     const { rows, total } = shown;
     const count = DRAWN_PAGES * pageRows;
@@ -130,15 +132,15 @@ export function createHeldRows<Row>({ pageRows, key, read, draw, onrest }: {
     if (controller.signal.aborted) return;
     reading.delete(start);
     if (!answer?.rows.length) {
-      if (missed.has(start)) return;
+      if (!missed.has(start)) again ??= setTimeout(() => { again = undefined; readAround(); }, READ_AGAIN_MS);
       missed.add(start);
-      again ??= setTimeout(() => { again = undefined; readAround(); }, READ_AGAIN_MS);
+      show();
       return;
     }
     missed.delete(start);
     accept(answer);
-    show();
     readAround();
+    show();
   }
 
   return {
@@ -150,15 +152,15 @@ export function createHeldRows<Row>({ pageRows, key, read, draw, onrest }: {
       else accept(answer);
       place ??= answer.first;
       if (!shown) return;
-      show();
       readAround();
+      show();
     },
     ask(start: number): void {
       backward = place !== undefined && start < place;
       place = start;
       missed.clear();
-      show();
       readAround();
+      show();
     },
     see(seen: RowRange): void {
       if (screen?.first === seen.first && screen.last === seen.last) return;
