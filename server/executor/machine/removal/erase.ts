@@ -81,8 +81,7 @@ export async function plan_erase({
   const programs: string[] = [];
   if (darwin) {
     const installed = mac_installation_paths(home, root);
-    if (installed.state === root)
-      programs.push(installed.app, installed.install);
+    if (installed.state === root) programs.push(installed.app, installed.install);
   }
   const install = dirname(root);
   // The installer made this folder for the machine code alone.
