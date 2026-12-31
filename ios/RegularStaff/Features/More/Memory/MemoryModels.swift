@@ -94,7 +94,6 @@ struct MemoryMacSources: Codable, Sendable, Equatable {
 }
 struct MemoryLearning: Codable, Sendable, Equatable {
     let setAside: Int
-    let firstRemoval: String?
 }
 struct MemoryTokens: Decodable, Sendable {
     struct Counts: Decodable, Sendable { let day: Double, week: Double, month: Double, quarter: Double }

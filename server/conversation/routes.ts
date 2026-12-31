@@ -692,6 +692,11 @@ export function createConversationRoutes(
     app.post<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/permission-answers',
       async (request) => {
+        const { kind } = services.identity(request).principal;
+        if (kind !== 'owner')
+          throw new PlannerError('agent_forbidden', 'Only the User can answer this.', {
+            principal_kind: kind,
+          });
         const fields = body_fields(request.body);
         const ask_id = fields.text('ask_id');
         const option_id = fields.text('option_id');

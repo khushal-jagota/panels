@@ -12,18 +12,18 @@ final class RingSpinnerTests: XCTestCase {
         ring.tintColor = UIColor(RegularStaffTheme.faint)
         window.rootViewController!.view.addSubview(ring)
         ring.layoutIfNeeded()
-        let spin = try XCTUnwrap(ring.layer.animation(forKey: "panels-ring-spin") as? CABasicAnimation)
+        let spin = try XCTUnwrap(ring.layer.animation(forKey: "regular-staff-ring-spin") as? CABasicAnimation)
         XCTAssertEqual(spin.repeatCount, .infinity)
         let shapes = try XCTUnwrap(ring.layer.sublayers as? [CAShapeLayer])
         XCTAssertEqual(shapes.count, 2)
         XCTAssertEqual(try XCTUnwrap(shapes[1].strokeColor).alpha, 1)
         ring.reduceMotion = true
-        XCTAssertNil(ring.layer.animation(forKey: "panels-ring-spin"))
+        XCTAssertNil(ring.layer.animation(forKey: "regular-staff-ring-spin"))
         XCTAssertNotNil(shapes[1].path, "Reduced motion keeps the arc visible")
         ring.reduceMotion = false
-        XCTAssertNotNil(ring.layer.animation(forKey: "panels-ring-spin"))
+        XCTAssertNotNil(ring.layer.animation(forKey: "regular-staff-ring-spin"))
         ring.removeFromSuperview()
-        XCTAssertNil(ring.layer.animation(forKey: "panels-ring-spin"))
+        XCTAssertNil(ring.layer.animation(forKey: "regular-staff-ring-spin"))
     }
 
     @MainActor func testNativeRefreshUsesRingAndStillCompletesAction() async throws {
@@ -54,8 +54,8 @@ final class RingSpinnerTests: XCTestCase {
         XCTAssertEqual(control.tintColor, .clear, "Apple's spokes must be invisible")
         XCTAssertEqual(ring.bounds.size, CGSize(width: 20, height: 20))
         XCTAssertEqual(ring.reduceMotion, UIAccessibility.isReduceMotionEnabled)
-        if ring.reduceMotion { XCTAssertNil(ring.layer.animation(forKey: "panels-ring-spin")) }
-        else { XCTAssertNotNil(ring.layer.animation(forKey: "panels-ring-spin")) }
+        if ring.reduceMotion { XCTAssertNil(ring.layer.animation(forKey: "regular-staff-ring-spin")) }
+        else { XCTAssertNotNil(ring.layer.animation(forKey: "regular-staff-ring-spin")) }
         control.beginRefreshing()
         control.sendActions(for: .valueChanged)
         await fulfillment(of: [refreshed], timeout: 2)
@@ -65,7 +65,7 @@ final class RingSpinnerTests: XCTestCase {
             host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
         }
         let screenshot = XCTAttachment(image: image)
-        screenshot.name = "Panels ring sizes and unread precedence"
+        screenshot.name = "Ring sizes and unread precedence"
         screenshot.lifetime = .keepAlways
         add(screenshot)
     }

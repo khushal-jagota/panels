@@ -4,7 +4,7 @@ import WebKit
 
 /// Each server has its own host, so pages from different servers never share storage.
 @MainActor final class ArtifactPageSource: NSObject, WKURLSchemeHandler {
-    static let scheme = "panels-artifact"
+    static let scheme = "regular-staff-artifact"
     private let client: APIClient
     private let target: ArtifactTarget
     private let server: String
@@ -60,4 +60,50 @@ import WebKit
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
         running.remove(ObjectIdentifier(task))
     }
+}
+
+/// Copies what the saved pages of a server kept in `localStorage` under the earlier scheme, before a page runs under the new one.
+@MainActor final class EarlierPageStorage: NSObject, WKURLSchemeHandler, WKNavigationDelegate {
+    private static var moves: [String: Task<Void, Never>] = [:]
+    private var loaded: CheckedContinuation<Bool, Never>?
+
+    static func move(host: String) async {
+        // A second copy would bring back what a page removed since.
+        let mark = "regularstaff.page-storage-moved." + host
+        guard !UserDefaults.standard.bool(forKey: mark) else { return }
+        let move = moves[host] ?? Task {
+            if await EarlierPageStorage().copy(host: host) { UserDefaults.standard.set(true, forKey: mark) }
+            moves[host] = nil
+        }
+        moves[host] = move
+        await move.value
+    }
+
+    private func copy(host: String) async -> Bool {
+        let configuration = WKWebViewConfiguration()
+        for scheme in ["panels-artifact", ArtifactPageSource.scheme] { configuration.setURLSchemeHandler(self, forURLScheme: scheme) }
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = self
+        guard await load("panels-artifact://\(host)/", in: view),
+              let kept = try? await view.callAsyncJavaScript("return { ...localStorage }", arguments: [:], in: nil, contentWorld: .defaultClient) as? [String: String] else { return false }
+        if kept.isEmpty { return true }
+        guard await load("\(ArtifactPageSource.scheme)://\(host)/", in: view) else { return false }
+        let write = "for (const [name, value] of Object.entries(kept)) if (localStorage.getItem(name) === null) localStorage.setItem(name, value); return true"
+        return (try? await view.callAsyncJavaScript(write, arguments: ["kept": kept], in: nil, contentWorld: .defaultClient)) as? Bool == true
+    }
+
+    private func load(_ address: String, in view: WKWebView) async -> Bool {
+        await withCheckedContinuation { loaded = $0; view.load(URLRequest(url: URL(string: address)!)) }
+    }
+    private func finish(_ isLoaded: Bool) { loaded?.resume(returning: isLoaded); loaded = nil }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(true) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { finish(false) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { finish(false) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(false) }
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: 0, textEncodingName: "utf-8"))
+        task.didFinish()
+    }
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 }

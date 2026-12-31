@@ -66,6 +66,9 @@ console.log(
     : '',
 );
 
+/** Eight by eight points, in the format AVIF. */
+const TINY_PHOTO =
+  'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAgAAAAIAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQAMAAAAABNjb2xybmNseAACAAIABoAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgIv2CBAQNCMg8YAAooooQAAK9h04xM27U=';
 const RELEASE = JSON.parse(readFileSync(join(app, 'server/memory/release.json'), 'utf8')).programs;
 const PUBLIC_FILE = RELEASE.files[`${process.platform}-${process.arch}`];
 const one_byte_changed = Buffer.from(packed_programs);
@@ -460,6 +463,20 @@ const text_from_outside = async () => {
       'The filing login reads the shared memory-care skill',
       !shared.is_error && !!JSON.parse(shared.text).body,
     );
+    // `photo_reader.ts` uses a way into GBrain that has no promise of its own.
+    const photo = join(work, 'photo.avif');
+    writeFileSync(photo, Buffer.from(TINY_PHOTO, 'base64'));
+    const shown: { mimeType: string; data: string }[] = [];
+    await front.read_media(
+      photo,
+      async (picture: (typeof shown)[0]) => void shown.push(picture),
+      0,
+    );
+    note(
+      'GBrain makes a PNG of an iPhone photo for the agent',
+      shown[0]?.mimeType === 'image/png' &&
+        Buffer.from(shown[0].data, 'base64').toString('latin1', 1, 4) === 'PNG',
+    );
     const outside = (title: string, text: string) => ({
       ...{ slug: `mail/${title.toLowerCase().replace(' ', '-')}`, type: 'note', title },
       ...{ date: day(0), text },
@@ -639,7 +656,9 @@ await until(() => is_on(m), 90);
 const { commands } = await send(m, 'GET', '/memory/commands', undefined, m.worker_pass);
 note(
   'The commands and skills of GBrain',
-  commands.length === AGENT_COMMANDS.length &&
+  // episode_query is there too. GBrain's own login does not list it.
+  commands.length === AGENT_COMMANDS.length + 1 &&
+    !(await use(m, 'episode_query', { view: 'timeline' })).is_error &&
     commands.some(({ name }: { name: string }) => name === 'search_by_image') &&
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,

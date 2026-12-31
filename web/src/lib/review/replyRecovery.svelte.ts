@@ -12,7 +12,6 @@ export function returnedReplyNote(fate: SentMessageFate): string {
 }
 
 export function watchReplyRecovery(composer: ReviewReplyComposer): void {
-  let returnedText = '';
   $effect(() => {
     const ended = composer.replies.find(reply => reply.fate.kind === 'refused' && !reply.request?.answers_page && !reply.request?.answers_pages && !reply.restored
       && !composer.couldNotReturn(reply));
@@ -20,12 +19,11 @@ export function watchReplyRecovery(composer: ReviewReplyComposer): void {
     untrack(async () => {
       const fate = ended.fate;
       if (!await composer.edit(ended)) return;
-      returnedText = composer.text;
-      composer.returnedNote = returnedReplyNote(fate);
+      composer.cameBack(returnedReplyNote(fate));
     });
   });
   $effect(() => {
-    if (composer.returnedNote && composer.returnedNote !== NOT_SENT_UNREACHABLE && (composer.sending || composer.text !== returnedText)) {
+    if (composer.returnedNote && composer.returnedNote !== NOT_SENT_UNREACHABLE && (composer.sending || composer.text !== composer.returnedText)) {
       composer.returnedNote = undefined;
     }
   });
