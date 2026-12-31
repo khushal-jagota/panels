@@ -236,24 +236,26 @@ export class ThreadController {
   }
   /** Finds out who moved the view since the last place. When the thread gets shorter, the browser
    * lowers the view. The thread can be tall again before this read, so `shortened` says that it was
-   * shorter for a moment. */
-  read(top: number, end: number, now: { atEnd: boolean; inPage: boolean; shortened: boolean }) {
+   * shorter for a moment. Returns true when the browser lowered the view. */
+  read(top: number, end: number, now: { atEnd: boolean; inPage: boolean; shortened: boolean }): boolean {
     const before = this.stood;
-    if (!before) return;
+    if (!before) return false;
     const shorter = now.shortened || end < before.end - 0.5;
     const lowered = top < Math.min(before.top, end) - 0.5;
     const raised = top > before.top + 0.5;
     // A slow scroll moves less than half a pixel at a time, so a smaller step stays uncounted here.
     this.stood = { top: lowered || raised || before.top > end ? top : before.top, end };
+    const clamped = shorter && top < before.top - 0.5;
     const leftPage = this.inPage && !now.inPage;
     this.inPage = now.inPage;
     if (this.history) {
       const cameDown = raised && end - top < before.end - before.top - 0.5;
-      if (now.inPage || !now.atEnd || !(cameDown || leftPage)) return;
-    } else if (!now.inPage && (!lowered || shorter)) return;
+      if (now.inPage || !now.atEnd || !(cameDown || leftPage)) return clamped;
+    } else if (!now.inPage && (!lowered || shorter)) return clamped;
     this.intent++;
     this.latest?.controller?.abort();
     this.target = this.history ? { kind: 'newest' } : { kind: 'history' };
+    return clamped;
   }
   showLatest(unloaded: boolean, distance: number, height: number, clipped: boolean) {
     return (

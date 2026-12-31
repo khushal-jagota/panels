@@ -15,6 +15,7 @@ import { dirname, join, sep } from 'node:path';
 import { fsync_directory_sync } from '../../../core/fsync.ts';
 import { exchange_names } from '../../../core/locks/flock.ts';
 import { INSTALLED_NAMES } from '../../../installation/names.ts';
+import { mac_launcher_program } from '../../../installation/service_definition.ts';
 import { replace_existing_text } from '../../../environments/updates/attempts.ts';
 import type { NameChange } from '../../../installation/saved_paths.ts';
 
@@ -96,6 +97,19 @@ export function unit_changes(changes: readonly NameChange[], account_home: strin
     { from, to },
     { from: short(from), to: short(to) },
   ]);
+}
+/** The command of a Mac starts the program in the helper app, and that has a new name too. */
+export function rewrite_command(
+  path: string,
+  folders: readonly NameChange[],
+  app: NameChange | undefined,
+  way: 'new' | 'back',
+): void {
+  const programs = app
+    ? [{ from: mac_launcher_program(app.from), to: mac_launcher_program(app.to) }]
+    : [];
+  for (const changes of [programs, folders])
+    rewrite_file(path, way === 'new' ? changes : backwards(changes));
 }
 export function rewrite_file(path: string, changes: readonly NameChange[]): void {
   if (!existsSync(path)) return;
