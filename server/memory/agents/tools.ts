@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
 import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
@@ -21,6 +23,16 @@ export interface ToolRequest {
 }
 const text = { type: 'string' } as const;
 const SCHEMA = 'docs/GBRAIN_RECOMMENDED_SCHEMA.md';
+const INDEX = 'docs/guides.txt';
+let guides: Record<string, string> | undefined;
+async function guide(path: string): Promise<string> {
+  if (!guides) {
+    const data = await readFile(new URL('docs/guides.json.gz', import.meta.url));
+    guides = JSON.parse((await promisify(gunzip)(data)).toString()) as Record<string, string>;
+  }
+  if (!Object.hasOwn(guides, path)) throw new Error('This guide is not shipped with Regular Staff');
+  return guides[path]!;
+}
 const TOOLS = [
   {
     name: 'list_commands',
@@ -39,7 +51,7 @@ const TOOLS = [
   },
   {
     name: 'read_skill',
-    description: `Reads a GBrain skill such as skills/ingest/SKILL.md or ${SCHEMA}.`,
+    description: `Reads a GBrain skill such as skills/ingest/SKILL.md or ${SCHEMA}. See ${INDEX} for more exact guide paths.`,
     inputSchema: { type: 'object', required: ['path'], properties: { path: text } },
   },
 ];
@@ -53,6 +65,9 @@ async function use_tool(
   if (name === 'read_skill') {
     if (given.path === SCHEMA)
       return answer(await readFile(new URL(SCHEMA, import.meta.url), 'utf8'));
+    if (given.path === INDEX) return answer(await readFile(new URL(INDEX, import.meta.url), 'utf8'));
+    if (typeof given.path === 'string' && given.path.startsWith('docs/'))
+      return answer(await guide(given.path));
     const root = resolve(tools.skills_folder ?? '');
     const path = resolve(root, String(given.path).replace(/^skills\//, ''));
     if (tools.skills_folder === null || !path.startsWith(root + sep))
