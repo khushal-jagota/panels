@@ -1,6 +1,6 @@
 /** Installs an app on the machine it runs on, so run it only on a disposable hosted Mac. */
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -277,8 +277,8 @@ try {
     script(`tell application "System Events" to click button "Continue" of sheet 1 of window 1 of (first process whose unix id is ${app.pid})`);
     await delay(5_000);
     screenshot('notifications-macos');
-    log(`macOS keeps notification settings for the new ID: ${execFileSync('/usr/bin/defaults', ['read', 'com.apple.ncprefs', 'apps'],
-      { encoding: 'utf8' }).includes('com.regularstaff.desktop')}`);
+    const asked = spawnSync('/usr/bin/defaults', ['read', 'com.apple.ncprefs', 'apps'], { encoding: 'utf8' });
+    log(`macOS keeps notification settings for the new ID: ${asked.stdout.includes('com.regularstaff.desktop')}`);
     log('The app moved to the new ID with its data and its login item.');
   }
   async function reopen() {
