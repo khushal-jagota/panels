@@ -1724,12 +1724,12 @@ test('later words, and work from after a restored copy, are read once, in one no
         ]);
       });
     } else {
-      const { id: load } = await past.preview({ kind: 'chief', id: 'chief' }, input);
+      const { id: load } = await past.preview(input);
       past.decide(OWNER, load!, 'add');
       await past.settled();
       expect(past.view()[0]?.state).toBe('added');
     }
-    expect((await past.preview({ kind: 'chief', id: 'chief' }, input)).items).toBe(0);
+    expect((await past.preview(input)).items).toBe(0);
     expect(asked).toHaveLength(0);
     if (!script) {
       pages.clear();
@@ -1891,10 +1891,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       exclusive: (work) => work(),
       announce: () => {},
     });
-    const { id } = await past.preview(
-      { kind: 'chief', id: 'chief' },
-      invented(1, { id: 't_fruit', end: START - 2 * DAY }, true),
-    );
+    const { id } = await past.preview(invented(1, { id: 't_fruit', end: START - 2 * DAY }, true));
     past.decide(OWNER, id!, 'add');
     await past.settled();
     const draft = {
