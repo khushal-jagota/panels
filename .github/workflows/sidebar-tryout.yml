@@ -4,9 +4,6 @@ on:
     branches: [ticket/t_anqp8rpt-workspace-4e1d075b4bb5]
 permissions:
   contents: read
-concurrency:
-  group: sidebar-tryout
-  cancel-in-progress: true
 jobs:
   frames:
     runs-on: macos-15
@@ -26,6 +23,13 @@ jobs:
       - run: node tryout/measure.ts
         env:
           TRYOUT_OUT: ${{ github.workspace }}/tryout-result
+      - run: |
+          node tryout/freeze.ts
+          node tryout/checkInApp.ts > tryout-result/in-app.txt
+          cat tryout-result/in-app.txt
+        env:
+          TRYOUT_OUT: ${{ github.workspace }}/tryout-result
+          TRYOUT_PAGE: ${{ github.workspace }}/tryout-result/sidebar-button.html
       - run: cat tryout-result/frames.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

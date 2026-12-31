@@ -9,7 +9,7 @@ const long = (n: number) => Array.from({ length: 6 }, (_, i) => `## Part ${n}.${
 export async function home() {
   const server = await startServer({ host: 'test_host', databaseName: 'rail-proof.db', fakeNow: undefined });
   const project = await api.post(server, '/api/projects', { name: 'Invented studio' });
-  const managers: string[] = [];
+  const managers: string[] = [], tickets: string[] = [];
   for (const [i, title] of names.entries()) {
     const { id } = await api.post(server, '/api/managers', { title, project_id: project.id });
     await api.patch(server, `/api/managers/${id}`, { avatar: { character: AVATAR_CHARACTERS[i % AVATAR_CHARACTERS.length], eyes: AVATAR_EYES[i % AVATAR_EYES.length] }, colour: `colour-${(i % 8) + 1}` });
@@ -17,10 +17,10 @@ export async function home() {
   }
   await Promise.all(managers.flatMap((id, i) => jobs.map(async (job, j) => {
     const made = await api.post(server, '/api/tickets', { title: job, worker_type: 'coding', brief: 'Agreed brief.', manager: { kind: 'manager', id }, ceiling_holder: { kind: 'manager', id } });
-    await api.post(server, `/api/test/signals/crew-${i}-${j}/start`, { ticket_id: made.id ?? made.ticket?.id });
+    tickets.push(made.id ?? made.ticket?.id); await api.post(server, `/api/test/signals/crew-${i}-${j}/start`, { ticket_id: made.id ?? made.ticket?.id });
   })));
   await startConversation(server, 'long-page');
   await bindConversation(server, 'agent', `manager_${managers[0]}`, 'long-page');
   for (let n = 1; n <= 8; n++) await connectedMessage(server, 'long-page', { kind: 'manager', id: managers[0] }, long(n));
-  return { server, managers };
+  return { server, managers, tickets };
 }
