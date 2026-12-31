@@ -194,12 +194,11 @@ test('a write has a result only after it ended', async () => {
   expect(saved()).toEqual({ write_id: expect.any(String) });
 });
 
-// Risk: a cloud Worker merges into the default branch without the User's yes.
-test('a merge into the default branch is refused, and another one goes on', async () => {
+// Risk: a merge takes a commit that nobody checked.
+test('a merge takes one exact commit, also into the default branch', async () => {
   const [first, second] = ['a'.repeat(40), 'b'.repeat(40)];
   let stop: AbortController | undefined;
   let base = 'main';
-  let main = 'main';
   let state = 'OPEN';
   let head = first;
   let on_merge = () => {
@@ -208,7 +207,6 @@ test('a merge into the default branch is refused, and another one goes on', asyn
   const { ran, ask, changed } = setup((args) => {
     if (args.includes('get-url'))
       return { code: 0, stdout: 'https://github.com/acorn-books/shop.git\n' };
-    if (args[0] === 'repo') return { code: 0, stdout: `${main}\n` };
     if (args[1] === 'view') stop?.abort();
     if (args[1] === 'view')
       return { code: 0, stdout: `${state} ${base} ${head}\n`, stderr: 'A note.\n' };
@@ -235,8 +233,6 @@ test('a merge into the default branch is refused, and another one goes on', asyn
   const merges = () => ran.filter(({ args }) => args[1] === 'merge').map(({ args }) => args.at(-1));
   let place = 0;
   const merge = (option = '') => ask(`code pull-request merge 7${option}`, null, (place += 1));
-  expect(await merge()).toContain('Ask your Manager to merge this.');
-  base = 'staging';
   stop = new AbortController();
   expect(await ask('code pull-request merge 7', null, ++place, stop.signal)).toContain(
     'did not run',
@@ -245,10 +241,7 @@ test('a merge into the default branch is refused, and another one goes on', asyn
   stop = undefined;
   base = '';
   expect(await merge()).toMatch(/^Refused/);
-  base = 'feature/lamps';
-  main = '';
-  expect(await merge()).toMatch(/^Refused/);
-  main = 'main';
+  base = 'main';
   head = '';
   expect(await merge()).toMatch(/^Refused/);
   head = first;
@@ -276,11 +269,11 @@ test('a merge into the default branch is refused, and another one goes on', asyn
     merge_now();
   };
   expect(await ask(`code pull-request merge 7 --head ${second}`, null, ++place, sent.signal)).toBe(
-    `It is merged into feature/lamps, with the commit ${second}.`,
+    `It is merged into main, with the commit ${second}.`,
   );
   expect(changed()).toBe(true);
   expect(merges()).toEqual([first, second, second]);
-  expect(await merge()).toContain(`already merged into feature/lamps, with the commit ${second}.`);
+  expect(await merge()).toContain(`already merged into main, with the commit ${second}.`);
   expect(await merge(` --head ${first}`)).toContain('So something else was merged.');
   expect(merges()).toHaveLength(3);
 });
