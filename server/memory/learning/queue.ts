@@ -193,7 +193,9 @@ export class LearningQueue {
     points: readonly string[],
     results: QueuedResults = this.queued_results(note),
   ): void {
-    const saved = JSON.stringify({ words, points, results });
+    // An earlier filing of this note can have stopped in the middle.
+    const { before } = this.pending(note);
+    const saved = JSON.stringify({ words, points, results, before });
     this.#database.write((tx) => {
       tx.run(
         `INSERT INTO learning_notes(note,own_words) VALUES(?,?)
@@ -254,8 +256,14 @@ export class LearningQueue {
       );
     });
   }
-  remove_note(note: string): void {
-    this.#database.write((tx) => tx.run('DELETE FROM learning_notes WHERE note=?', [note]));
+  remove_note(note: string, now?: number): void {
+    this.#database.write((tx) => {
+      tx.run('DELETE FROM learning_notes WHERE note=?', [note]);
+      tx.run(
+        "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=coalesce(?,updated_at) WHERE note=? AND state IN ('file','set_aside')",
+        [now ?? null, note],
+      );
+    });
   }
   /** What the User wrote in each message of a note. */
   own_words(note: string): OwnWords[] {

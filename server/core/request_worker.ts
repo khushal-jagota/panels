@@ -58,8 +58,14 @@ export class RequestWorker<Request, Result> {
     return worker;
   }
   async stop(): Promise<void> {
-    this.worker?.ref();
-    await this.worker?.terminate();
+    const worker = this.worker;
+    if (!worker) return;
+    this.worker = undefined;
+    for (const waiter of this.waiting.values())
+      waiter.reject(new Error('The worker thread stopped.'));
+    this.waiting.clear();
+    worker.ref();
+    await worker.terminate();
   }
 }
 /** The thread's side: one answer for each request. `moved` names what crosses uncopied. */
