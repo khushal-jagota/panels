@@ -19,12 +19,10 @@ import { fsync_directory_sync } from '../../../core/fsync.ts';
 import { exchange_names } from '../../../core/locks/flock.ts';
 import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { replace_existing_text } from '../../../environments/updates/attempts.ts';
+import type { NameChange } from '../../../installation/saved_paths.ts';
 import { account_folders, LOGIN_FOLDERS } from '../login_folders/index.ts';
 
-export interface NameChange {
-  readonly from: string;
-  readonly to: string;
-}
+export type { NameChange };
 /** In the machine's data folder. It says which links to old names exist, and which paths moved. */
 export const MOVED_FOLDERS_FILE = 'moved-folders.json';
 

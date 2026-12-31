@@ -13,6 +13,8 @@ import {
   replace_existing_text,
 } from '../../../environments/updates/attempts.ts';
 import { INSTALLED_NAMES } from '../../../installation/names.ts';
+import { addition_with_newest_names } from '../../../installation/service_definition.ts';
+import { change_codex_records, change_program_files } from '../../../installation/saved_paths.ts';
 import type { MacRuntimeSelection } from '../../wire.generated.ts';
 import {
   MACHINE_SERVICE_TRIAL_FILE,
@@ -31,6 +33,7 @@ import {
   type MachineMove,
   type MachineService,
 } from './machine_service.ts';
+import { account_folders, LOGIN_FOLDERS, SAVED_SESSIONS } from '../login_folders/index.ts';
 import { remove_service_manager_comeback } from './service_manager_comeback.ts';
 import {
   backwards,
@@ -63,6 +66,9 @@ type ServiceTrial = {
   /** The names of the keychain entries that got a copy under a new name. */
   copied_logins?: string[];
 };
+
+/** The first copy of each file of another program that the move changed. */
+const CHANGED_FILES_FOLDER = 'changed-files';
 
 const service_trial_path = (updates: string) => join(updates, MACHINE_SERVICE_TRIAL_FILE);
 
@@ -201,9 +207,39 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   });
   /** What a person or a program wrote beside the unit goes with it. */
   const additions = (unit: string) => unit + '.d';
+  async function change_additions(move: MachineMove, change: (written: string) => string) {
+    if (!existsSync(additions(move.path))) return;
+    for (const name of await readdir(additions(move.path))) {
+      if (!name.endsWith('.conf')) continue;
+      const addition = join(additions(move.path), name);
+      const written = await readFile(addition, 'utf8');
+      const changed = change(written);
+      if (changed !== written) replace_existing_text(addition, changed);
+    }
+  }
   const console_script = (names: readonly NameChange[]) => {
     for (const { to } of move?.folders ?? []) rewrite_file(join(to, 'bin/panels'), names);
   };
+
+  /** The links lead there too, so a file that nobody can change now does not stop the update. */
+  function change_saved_paths(move: MachineMove, names: readonly NameChange[]) {
+    const home = userInfo().homedir;
+    const codex_homes = [LOGIN_FOLDERS, SAVED_SESSIONS]
+      .flatMap((name) => account_folders(join(move.root, name)))
+      .filter(({ program, is_link }) => program === 'codex' && !is_link)
+      .map(({ folder }) => folder);
+    for (const change of [
+      () => change_program_files(home, names, join(move.root, CHANGED_FILES_FOLDER)),
+      ...[process.env.CODEX_HOME || join(home, '.codex'), ...codex_homes].map(
+        (folder) => () => change_codex_records(folder, names),
+      ),
+    ])
+      try {
+        change();
+      } catch (error) {
+        console.error('A saved path keeps the old name for now.', error);
+      }
+  }
 
   async function move_to_new_names(move: MachineMove) {
     if (data_move && process.platform === 'darwin') {
@@ -212,16 +248,19 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     }
     if (process.platform === 'linux') {
       await machine_unit_at_login(service.label, false);
-      if (service.path !== move.path && existsSync(additions(service.path))) {
-        const units = unit_changes(changes, userInfo().homedir);
+      if (service.path !== move.path && existsSync(additions(service.path)))
         await cp(additions(service.path), additions(move.path), { recursive: true });
-        for (const name of await readdir(additions(move.path)))
-          rewrite_file(join(additions(move.path), name), units);
-      }
+      await change_additions(move, (written) =>
+        with_new_names(
+          addition_with_newest_names(written),
+          unit_changes(changes, userInfo().homedir),
+        ),
+      );
     }
     move_folders(move.folders);
     atomic_write_json(join(move.root, MOVED_FOLDERS_FILE), { folders: move.folders });
     console_script(changes);
+    change_saved_paths(move, move.folders);
     if (move.app && !existsSync(move.app.to)) {
       await rename(launcher!.staged, move.app.to);
       await fsync_path(dirname(move.app.to));
@@ -241,8 +280,13 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     if (linux && move.path !== service.path) {
       if (existsSync(move.path)) await machine_unit_at_login(move.label, false);
       await rm(additions(move.path), { force: true, recursive: true });
-    }
+    } else if (linux)
+      await change_additions(move, (written) =>
+        with_new_names(written, backwards(unit_changes(changes, userInfo().homedir))),
+      );
     console_script(backwards(changes));
+    if (existsSync(move.root)) change_saved_paths(move, backwards(move.folders));
+    await rm(join(move.root, CHANGED_FILES_FOLDER), { force: true, recursive: true });
     if (existsSync(join(move.root, MOVED_FOLDERS_FILE)))
       await remove_record(join(move.root, MOVED_FOLDERS_FILE));
     move_folders_back(move.folders);
