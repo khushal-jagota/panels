@@ -54,13 +54,16 @@ const { bridge_machine_service, supervise_machine_service } =
   await import('./machine_service_trial.ts');
 
 /** An account with a home and with machine code that joined, as an earlier version made them. */
-async function update_of(home_folder: string, address?: string) {
+async function update_of(
+  home_folder: string,
+  address?: string,
+  label = 'panels-executor-typescript.service',
+) {
   home = realpathSync(mkdtempSync(join(base, 'account-')));
   const root = join(home, home_folder);
   const units = unit_directory(home);
   const machine = join(home, '.local/share/panels/executor-typescript/data');
   const updates = join(machine, 'updates');
-  const label = 'panels-executor-typescript.service';
   const file = (path: string, text: string) => {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text, { mode: 0o755 });
@@ -143,7 +146,8 @@ async function update_of(home_folder: string, address?: string) {
   // Each setting has both names, so each version reads it.
   for (const text of [unit, readFileSync(join(units, service! + '.d/mine.conf'), 'utf8')])
     expect([/PLAN_/.test(text), /REGULAR_STAFF_/.test(text)]).toEqual([true, true]);
-  return { before, after: names(), service };
+  const moved = realpathSync(machine) === join(home, '.local/share/regular-staff-machine/data');
+  return { before, after: names(), service, moved };
 }
 
 test('an update keeps every name of a home in a chosen folder and of its machine code, and the Mac update helper starts through the signed app', async () => {
@@ -154,8 +158,13 @@ test('an update keeps every name of a home in a chosen folder and of its machine
     for (const other of [
       await update_of('.local/share/panels-home-2'),
       await update_of('Deployments/Panels/current', 'https://home.example'),
-    ])
+      // The release before gave the service its new name, so only the folder moves.
+      await update_of('.local/share/panels-home-2', undefined, 'regular-staff-machine.service'),
+    ]) {
       expect(other.service).toBe('regular-staff-machine.service');
+      expect(other.moved).toBe(true);
+    }
+    expect(own.moved).toBe(false);
     return;
   }
   home = base;
