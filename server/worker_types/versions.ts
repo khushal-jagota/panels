@@ -214,7 +214,7 @@ function write_stage_learning(
     ],
   );
 }
-/** The first text of a stage waits for the User, and so does a newer one that a lock keeps out. */
+/** A text that a lock keeps out, or that waits for the User. */
 export function write_waiting_guidance(
   tx: TransactionSql,
   worker_type: string,

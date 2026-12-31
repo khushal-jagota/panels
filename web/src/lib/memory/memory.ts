@@ -1,5 +1,5 @@
 import { visit } from "../pageMove/visit";
-import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim } from "../../../../server/memory/contracts";
+import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim, type WorkingText, type WorkingTextChange } from "../../../../server/memory/contracts";
 import { PlannerFetchError } from "../api";
 import { mutateJson } from "../mutate";
 import { saveFailureText } from "../settings/saveFailure";
@@ -95,6 +95,11 @@ export const judgeClaims = (claims: readonly number[], accepted: boolean) => mut
 /** A claim that is newer than this one brings the card back. */
 export const skipClaims = (newest: number) => mutateJson("/api/review-skips/claims", { method: "POST", body: { newest } });
 /** Who believes it, and how sure they are. */
+export const WORKING_TEXT_NAME = "How your staff works with you";
+export const changeWorkingText = (body: WorkingTextChange) => mutateJson<WorkingText>("/api/memory/working-text", { method: "PUT", body });
+/** Other words bring the card back. */
+export const skipWorkingText = (text: string) => mutateJson("/api/review-skips/working-text", { method: "POST", body: { text } });
+
 export function claimHolder({ holder, weight }: WaitingClaim): string {
   const name = holder === "brain" ? "Your staff" : holder === "world" ? "Common knowledge"
     : holder.slice(holder.lastIndexOf("/") + 1).split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");

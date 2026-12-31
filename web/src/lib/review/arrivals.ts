@@ -18,7 +18,8 @@ export interface PagePart {
   ask?: ReviewAskItem;
   proposal?: NavigationReviewProposalItem;
   message?: ReviewMessageItem;
-  claims?: true;
+  /** The only part of a card that belongs to no person. It has nothing to read after its end. */
+  single?: true;
 }
 
 /** The open card and all that stands on it. */
@@ -99,7 +100,7 @@ export function withPositions(page: ReviewPage, positions: Positions): ReviewPag
 
 /** What the queue waits for on this card, in the order of the queue. */
 function waitingParts({ item }: WebReviewCard, visibleSince: number | null, readStartedAt: number | undefined, positions?: Positions): PagePart[] {
-  if (item.review_item_type === "claims") return [{ id: "claims", origin: "claims", late: false, ended: false, claims: true }];
+  if (item.review_item_type !== "page") return [{ id: item.review_item_type, origin: item.review_item_type, late: false, ended: false, single: true }];
   const opened = visibleSince === null ? null : serverTimeAt(visibleSince);
   const second = opened === null ? null : Math.floor(opened / 1000);
   const readWhileOpen = visibleSince !== null && readStartedAt !== undefined && readStartedAt >= visibleSince;
