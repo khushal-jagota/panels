@@ -16,6 +16,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     (request) => {
       require_user_rights(services, request, 'Only the User or The Boss can read this.');
       return {
+        // Short read: at most 500 rows by the primary key.
         changes: services.database.read((sql) => list_chief_changes(sql, request.query.limit)),
       };
     },
