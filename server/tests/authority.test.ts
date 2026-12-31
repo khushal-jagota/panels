@@ -624,8 +624,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         ['PUT', '/api/memory/working-text'],
         ['POST', '/api/memory/claims/judge'],
       ] as const) {
-        if (headers === chiefHeaders && !/working-text|claims|past-work|removal/.test(url))
-          continue;
+        if (headers === chiefHeaders && !/working-text|claims|past-work/.test(url)) continue;
         const refused = await app.inject({
           method,
           url,

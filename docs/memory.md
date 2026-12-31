@@ -127,7 +127,6 @@ Only the User can do these things, and the server refuses them from every agent:
 
 - Choose which accounts, links, channels, calendars and Macs the memory reads, or archive a source.
 - Add a load of past work, or take it back.
-- Say yes to the first removal of weak ideas.
 - Answer a claim.
 - Change, lock or open the text on how The Boss and the Managers work with the User, or use a text that waits.
 - Lock or open what the memory learned for a Worker type, press "Use it", or go back to a version.
