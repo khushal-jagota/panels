@@ -725,6 +725,16 @@ test('setup works offline, and the app keeps an address and window place', async
   } finally {
     await second.app.close();
   }
+
+  // Without its state file, the app must not replace the moved data with the empty earlier storage.
+  rmSync(join(first.userData, 'saved-data-move.json'));
+  const third = await launchDesktopApp({ localServerAddress: nothing, userData: first.userData });
+  try {
+    await waitForScreens(third.window, WORKSPACE);
+    expect(await third.window.evaluate(() => localStorage.getItem('unsent'))).toBe('Keep the café open ☕');
+  } finally {
+    await third.app.close();
+  }
 });
 
 type RecordedNotification = { title: string; body: string; emit(event: 'click'): boolean };

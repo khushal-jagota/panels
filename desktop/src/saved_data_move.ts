@@ -36,6 +36,7 @@ async function read() {
   }
   return { texts: { ...localStorage }, databases };
 }
+const isEmpty = async () => localStorage.length === 0 && (await indexedDB.databases()).length === 0;
 const copy = () => new Promise((done, fail) => {
   addEventListener('message', event => {
     if (event.origin !== '${TO}') return;
@@ -80,8 +81,6 @@ export function savedDataPage(protocol: string): Response {
 }
 
 async function copySavedData(): Promise<void> {
-  // An earlier start can have copied a part.
-  await session.defaultSession.clearStorageData({ origin: TO });
   const windows: BrowserWindow[] = [];
   try {
     const source = new BrowserWindow({ show: false });
@@ -90,6 +89,10 @@ async function copySavedData(): Promise<void> {
       ? { action: 'allow', overrideBrowserWindowOptions: { show: false } } : { action: 'deny' });
     source.webContents.on('did-create-window', window => windows.push(window));
     await source.loadURL(FROM + SAVED_DATA_PATH);
+    // After the move, this storage is empty. The new address then has the only copy, also if the state file is lost.
+    if (await source.webContents.executeJavaScript('isEmpty()')) return;
+    // An earlier start can have copied a part.
+    await session.defaultSession.clearStorageData({ origin: TO });
     await source.webContents.executeJavaScript('copy()', true);
   } finally { for (const window of windows) window.destroy(); }
   // Chromium writes local storage a moment after the page does, and gives no sign of the end.
