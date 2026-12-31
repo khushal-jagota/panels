@@ -1,8 +1,9 @@
 import { BrowserWindow, ipcMain, screen } from 'electron';
 import { join } from 'node:path';
+import { APP_SCHEME } from './app_address';
 import type { CaptureNotice, CapturePicture } from './bridge';
 
-const PAGE = 'panels://capture/';
+const PAGE = `${APP_SCHEME}://capture/`;
 type Size = { width: number; height: number };
 type View = CapturePicture | CaptureNotice;
 export interface Overlay {
@@ -26,8 +27,8 @@ export function overlayOf(event: Electron.IpcMainInvokeEvent): Overlay {
 }
 
 export function answerOverlays(): void {
-  ipcMain.handle('panels:capture-read', event => overlayOf(event).view);
-  ipcMain.handle('panels:capture-ready', (event, size?: Size) => {
+  ipcMain.handle('regular-staff:capture-read', event => overlayOf(event).view);
+  ipcMain.handle('regular-staff:capture-ready', (event, size?: Size) => {
     const overlay = overlayOf(event);
     overlay.size = size ?? overlay.window.getBounds();
     overlay.move();
@@ -36,7 +37,7 @@ export function answerOverlays(): void {
     if (overlay.view.kind === 'guide' || overlay.view.kind === 'pill') overlay.window.showInactive();
     else overlay.window.show();
   });
-  ipcMain.handle('panels:capture-answer-notice', (event, yes: boolean) => overlayOf(event).answered?.(yes === true));
+  ipcMain.handle('regular-staff:capture-answer-notice', (event, yes: boolean) => overlayOf(event).answered?.(yes === true));
 }
 
 /** A small page of ours over the other apps. It has no app bridge, navigation or connection to a home. */
@@ -55,7 +56,7 @@ export async function openOverlay(view: View, place: Overlay['place'], options: 
     change(next) {
       if (JSON.stringify(next) === JSON.stringify(overlay.view) || window.isDestroyed()) return;
       overlay.view = next;
-      window.webContents.send('panels:capture-change', next);
+      window.webContents.send('regular-staff:capture-change', next);
     },
     move() {
       if (!overlay.size || window.isDestroyed()) return;

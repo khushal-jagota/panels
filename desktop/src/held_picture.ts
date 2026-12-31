@@ -1,4 +1,5 @@
 import { nativeTheme, WebContentsView, type BrowserWindow } from 'electron';
+import { SCREENS_READY } from './screens/configuration';
 import { ADDRESS_PAGE_HOST, SCREENS_HOST } from './app_scheme';
 
 /** Longest time that the picture stands over a new page. */
@@ -9,7 +10,7 @@ const OFFICE_SHOWS = `!!document.querySelector('[data-office]')`;
 /** `data-office-opens`: the page will open the office by itself, so its first screen does not count.
  *  A page without the web app says why the screens cannot open, so it shows at once. */
 const NEW_PAGE_SHOWS = `!!document.querySelector('[data-office="shown"]')
-  || document.documentElement.dataset.panelsReady === 'true' && !document.documentElement.hasAttribute('data-office-opens')
+  || ${SCREENS_READY} && !document.documentElement.hasAttribute('data-office-opens')
   || document.readyState === 'complete' && !document.querySelector('[data-svelte-app]')`;
 
 const nothingHeld = (): void => {};
@@ -83,6 +84,6 @@ export async function holdOfficePicture(window: BrowserWindow): Promise<() => vo
 
 /** Setup has its own storage, so the choice of Light or Dark in the screens reaches it as the system's. */
 export async function showScreensAppearanceInSetup(window: BrowserWindow): Promise<void> {
-  const choice = await within(window.webContents.executeJavaScript(`localStorage.getItem('panels.appearance')`), PICTURE_LIMIT_MS);
+  const choice = await within(window.webContents.executeJavaScript(`localStorage.getItem('regularstaff.appearance') ?? localStorage.getItem('panels.appearance')`), PICTURE_LIMIT_MS);
   nativeTheme.themeSource = choice === 'light' || choice === 'dark' ? choice : 'system';
 }

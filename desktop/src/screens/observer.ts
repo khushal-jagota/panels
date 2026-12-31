@@ -1,9 +1,10 @@
+import { APP_PROTOCOL } from '../app_address';
 import { workspace, startWorkspace } from '../failures/report';
 import type { BrowserWindow } from 'electron';
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isScreenEntryPath } from '../link_routing';
-import { MAX_SCREEN_LOG_BYTES, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS, SCREENS_HOST } from './configuration';
+import { MAX_SCREEN_LOG_BYTES, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS, SCREENS_HOST, SCREENS_READY } from './configuration';
 import type { ScreenFailure } from './contracts';
 import type { ScreenController } from './controller';
 
@@ -11,7 +12,7 @@ export function isScreensDocument(address: string): boolean {
   if (!address) return false;
   try {
     const url = new URL(address);
-    return url.protocol === 'panels:' && url.host === SCREENS_HOST && isScreenEntryPath(url.pathname);
+    return url.protocol === APP_PROTOCOL && url.host === SCREENS_HOST && isScreenEntryPath(url.pathname);
   } catch { return false; }
 }
 
@@ -59,7 +60,7 @@ export function observeScreenStart(window: BrowserWindow, screens: ScreenControl
     const token = navigation;
     watchdog = setTimeout(() => {
       if (token === navigation && screens.awaitingReady && !window.isDestroyed()) {
-        failed({ event: 'timeout', reason: 'panelsReady' });
+        failed({ event: 'timeout', reason: 'regularStaffReady' });
       }
     }, SCREEN_START_TIMEOUT_MS);
   });
@@ -69,7 +70,7 @@ export function observeScreenStart(window: BrowserWindow, screens: ScreenControl
     const poll = async (): Promise<void> => {
       if (window.isDestroyed() || token !== navigation || !screens.awaitingReady) return;
       try {
-        const ready = await window.webContents.executeJavaScript('document.documentElement.dataset.panelsReady === "true"');
+        const ready = await window.webContents.executeJavaScript(SCREENS_READY);
         if (token !== navigation) return;
         if (ready) { clear(); screens.ready(); return; }
       } catch { /* A navigation can replace this document during the read. */ }

@@ -4,6 +4,8 @@
 // their requests to that server. It also shows the server's notifications through macOS.
 // The pages run in the sandbox with context isolation and no Node. They reach the native
 // side only through the bridge in bridge.ts.
+import { moveSavedData, noteSavedData } from './saved_data_move';
+import { APP_PROTOCOL } from './app_address';
 import { linuxDesktop as linux } from './this_computer/platform';
 import { TAILSCALE_APP } from './this_computer/mac';
 import { words } from './this_computer/system';
@@ -99,7 +101,10 @@ if (process.env.REGULAR_STAFF_DESKTOP_USER_DATA) app.setPath('userData', process
 else if (packagedMac) try {
   if (!moveDataFolder()) app.exit(0);
 } catch (error) { folderProblem = error; }
-if (!folderProblem) noteFirstStart();
+if (!folderProblem) {
+  noteFirstStart();
+  noteSavedData();
+}
 
 // The lock and the confirmation belong to the same user data directory.
 // Direct launches can bypass macOS's normal single-instance behavior.
@@ -119,6 +124,7 @@ const TRAFFIC_LIGHT_POSITION = { x: 22, y: 23 };
 
 let mainWindow: BrowserWindow | null = null;
 let startingFirstWindow = true;
+let savedDataMoved = false;
 let showRestoredWindow: (() => void) | undefined;
 let preparingScreens = 0;
 let shellUpdates: ShellUpdates | undefined;
@@ -462,7 +468,7 @@ async function prepareScreenReplacement(update?: { mac: boolean }): Promise<bool
   if (!window || !isScreensDocument(window.webContents.getURL())) return !modal;
   try {
     const options = update ? '{ restart: true }' : '';
-    const save = () => window.webContents.executeJavaScript(`window.__panelsPrepareScreenReplacement?.(${options})`);
+    const save = () => window.webContents.executeJavaScript(`(window.__regularStaffPrepareScreenReplacement ?? window.__panelsPrepareScreenReplacement)?.(${options})`);
     if (!update) return (await save()) !== false;
     const page = workspace;
     return await confirmedSave.protect(save, reporter(), update.mac, () =>
@@ -477,7 +483,7 @@ async function cancelScreenReplacement(): Promise<void> {
   const window = mainWindow;
   if (!window || !isScreensDocument(window.webContents.getURL())) return;
   try {
-    await window.webContents.executeJavaScript('window.__panelsCancelScreenReplacement?.()');
+    await window.webContents.executeJavaScript('(window.__regularStaffCancelScreenReplacement ?? window.__panelsCancelScreenReplacement)?.()');
   } catch (error) { console.warn('Desktop screen handoff cancellation:', error); }
 }
 
@@ -570,7 +576,7 @@ async function eraseIfRemoved(): Promise<boolean> {
 
 async function openRoute(route: string): Promise<void> {
   const url = new URL(route, SCREENS_URL);
-  if (url.protocol !== 'panels:' || url.host !== SCREENS_HOST) return;
+  if (url.protocol !== APP_PROTOCOL || url.host !== SCREENS_HOST) return;
   const window = await openScreensWindow(() => url.href);
   if (window) focusWindow(app, window);
 }
@@ -654,7 +660,7 @@ function sendLinksToTheBrowser(window: BrowserWindow): void {
       void openUpdatePage();
       return;
     }
-    if (target.protocol === 'panels:' && (target.host !== SCREENS_HOST || isScreenEntryPath(target.pathname))) return;
+    if (target.protocol === APP_PROTOCOL && (target.host !== SCREENS_HOST || isScreenEntryPath(target.pathname))) return;
     event.preventDefault();
     openLink(window, url);
   });
@@ -747,7 +753,7 @@ function fromAddressPage(event: IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame;
   if (!frame || frame !== event.sender.mainFrame) return false;
   const url = new URL(frame.url);
-  return url.protocol === 'panels:' && url.host === ADDRESS_PAGE_HOST;
+  return url.protocol === APP_PROTOCOL && url.host === ADDRESS_PAGE_HOST;
 }
 
 // Read-only calls answer the main frame of the app and setup. A frame check alone does not
@@ -756,7 +762,7 @@ function fromAppOrAddressPage(event: IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame;
   if (!frame || frame !== event.sender.mainFrame) return false;
   const url = new URL(frame.url);
-  return url.protocol === 'panels:' && [ADDRESS_PAGE_HOST, SCREENS_HOST].includes(url.host);
+  return url.protocol === APP_PROTOCOL && [ADDRESS_PAGE_HOST, SCREENS_HOST].includes(url.host);
 }
 
 function assertUpdatePage(event: IpcMainInvokeEvent): void {
@@ -802,7 +808,7 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('retryScreens'), async (event) => {
     const frame = event.senderFrame;
     if (!frame || frame !== event.sender.mainFrame || new URL(frame.url).host !== SCREEN_RECOVERY_HOST
-      || new URL(frame.url).protocol !== 'panels:') throw new Error('Only recovery can retry screens.');
+      || new URL(frame.url).protocol !== APP_PROTOCOL) throw new Error('Only recovery can retry screens.');
     await screens.retry();
     return !screens.recovery;
   });
@@ -1111,6 +1117,8 @@ const started = app.whenReady().then(async () => {
   if (folderProblem) throw folderProblem;
   if (!await prepareApplicationLocation()) return;
   handleAppScheme({ compare: () => compareServer(serverChangeHost), lost: serverLost });
+  await moveSavedData();
+  savedDataMoved = true;
   answerPermissionRequests();
   savePagePicturesToDownloads();
   powerMonitor.on('resume', () => {
@@ -1207,7 +1215,8 @@ const started = app.whenReady().then(async () => {
 started.catch(sayStartFailed);
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // The move of the saved data closes its own windows before the first one opens.
+  if (process.platform !== 'darwin' && savedDataMoved) app.quit();
 });
 
 let setupStopped = false;
