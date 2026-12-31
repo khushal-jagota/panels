@@ -12,7 +12,7 @@ test('a person connects iMessage once, and both pages show the same Mac', async 
   const sent: unknown[] = [];
   const mac = () => ({ ...MAC, is_away: away, access: { disk: access.disk, contacts: access.contacts }, sending });
   const accounts = (): ConnectionAccount[] => connected ? [{
-    account_id: 'one', service: 'imessage', service_name: 'iMessage', name: null, auth_type: 'custom_credential', permission: 'changes', state: 'active', stopped_at: null, scripts: [], disconnect_note: null, mac: mac(),
+    account_id: 'one', service: 'imessage', service_name: 'iMessage', name: null, auth_type: 'custom_credential', permission: 'changes', state: 'active', stopped_at: null, updated_at: 1, scripts: [], disconnect_note: null, mac: mac(),
   } as ConnectionAccount] : [];
   const sources = () => ({ links: [], accounts: accounts().map((account) => ({
     account_id: account.account_id, service: 'imessage', service_name: 'iMessage', name: null, state: 'active', learns, needs_sign_in: false, unreadable: false, failed_items: null, channels: null, calendars: null, mac: { ...mac(), learns_contacts },
@@ -39,10 +39,7 @@ test('a person connects iMessage once, and both pages show the same Mac', async 
     }
     await route.fulfill({ json: sources() });
   });
-  await context.route(/\/api\/connections(\?.*)?$/, async (route) => {
-    const answer = await route.fetch();
-    await route.fulfill({ response: answer, json: { ...await answer.json(), accounts: accounts() } });
-  });
+  await context.route(/\/api\/connections(\?.*)?$/, (route) => route.fulfill({ json: { accounts: accounts(), cloud_accounts: [] } }));
   await context.route(/\/api\/connections\/imessage\/macs/, (route) => route.fulfill({ json: [{ ...MAC, sending }] }));
   await context.route('**/api/connections/imessage/setup', async (route) => {
     const { action } = route.request().postDataJSON();
