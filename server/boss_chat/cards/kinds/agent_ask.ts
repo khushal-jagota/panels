@@ -162,12 +162,7 @@ export function agent_asks(services: CardServices): CardKind<AskSource> {
       }
       if (ask.kind !== 'user_input') return NOT_TAKEN;
       if (button_id === DECLINE.id) {
-        const fate = await core.decline_user_input(
-          conversation_id,
-          request_id,
-          randomUUID(),
-          OWNER,
-        );
+        const fate = await core.decline_user_input(conversation_id, request_id, randomUUID());
         return fate === 'refused' ? NOT_TAKEN : 'done';
       }
       if (button_id !== 'answer')
