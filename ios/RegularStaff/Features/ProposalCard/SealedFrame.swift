@@ -91,6 +91,7 @@ import WebKit
     private static let world = WKContentWorld.world(name: "regular-staff-card")
     private static let pageDoor = "sealedPage"
     fileprivate static let touchDoor = "sealedTouch"
+    fileprivate static let fieldDoor = "sealedField"
 
     /// A part gives its address, and then it loads in its turn. A design gives the pictures that a press in it opens.
     init(page: SealedPage, home: URL, address: String? = nil, windowHeight: Double? = nil, firstHeight: Double = partHeight, pictures: PictureSet? = nil) {
@@ -262,9 +263,13 @@ import WebKit
         if hasPictures {
             content.addUserScript(WKUserScript(source: SealedPage.picturesInWindow, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: Self.world))
         }
+        content.add(door, contentWorld: Self.world, name: Self.fieldDoor)
+        content.addUserScript(WKUserScript(source: SealedPage.fields, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
         configuration.allowsInlineMediaPlayback = true
-        #endif
+        let view = SealedWebView(frame: CGRect(x: 0, y: 0, width: 340, height: 120), configuration: configuration)
+        #else
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 340, height: 120), configuration: configuration)
+        #endif
         // A long press on a link would load it for a preview.
         view.allowsLinkPreview = false
         view.navigationDelegate = door
@@ -348,6 +353,15 @@ import WebKit
     }
 
     fileprivate func hearTouch(_ takes: Bool) { takesDrag = takes }
+    #if os(iOS)
+    fileprivate func hearField(_ body: Any) {
+        let place = body as? [String: Double]
+        (webView as? SealedWebView)?.fieldMoved(to: place.flatMap { place in
+            guard let left = place["left"], let top = place["top"], let width = place["width"], let height = place["height"] else { return nil }
+            return CGRect(x: left, y: top, width: width, height: height)
+        })
+    }
+    #endif
 
     private func fit(_ height: Double) {
         var animation: Animation?
@@ -377,6 +391,9 @@ import WebKit
     weak var frame: SealedFrame?
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        #if os(iOS)
+        if message.name == SealedFrame.fieldDoor { frame?.hearField(message.body); return }
+        #endif
         if message.name == SealedFrame.touchDoor { if let takes = message.body as? Bool { frame?.hearTouch(takes) } }
         else if message.frameInfo.isMainFrame, let heard = SealedPage.Message(message.body) { frame?.hear(heard) }
     }

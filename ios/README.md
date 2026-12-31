@@ -1632,6 +1632,13 @@ key card's, is different: the chat moves only as far as the field and its card's
 stand above the keyboard, and Latest hides, because it would lie over those buttons. The place comes
 back when the keyboard closes.
 
+A field of a live page also stays in view, and Latest hides for it too. What scrolls the page shows its
+field, with the smallest move: the chat, or the scroll view of a Review card, a Ticket or a Manager's
+page. The web view itself holds still. On the full screen the page scrolls itself. A script of the app
+in the page tells where the field is (`SealedPage.fields`), and `SealedWebView` uses it only while that page
+has the keyboard. If the field is taller than the room, the cursor stays in view. When the keyboard closes,
+the chat stays where it is.
+
 Chat and artifact navigation clear the outgoing screen's focus before the route changes.
 A conversation's own push and pop are the exception: its dock to its full page, Back and
 the edge swipe. While one of its composers holds the keyboard, the composer that arrives
