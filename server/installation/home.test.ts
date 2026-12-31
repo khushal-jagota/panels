@@ -27,6 +27,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { healthy } from '../environments/updates/installer/health.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { MAC_START_PROGRAM_FILE } from '../environments/release/configuration.ts';
 import { PREVIOUS_RELEASE_REPOSITORY } from '../environments/release/source.ts';
 import { install_home, check_home_port } from './home.ts';
 import { UNFINISHED_FILE } from './unfinished.ts';
@@ -72,6 +73,23 @@ beforeEach(() => {
 afterEach(() => {
   process.umask(inherited_mask);
 });
+
+/** The build unpacks this archive into `launcher/` of the home package. */
+function start_program_in_mac_home_package(): string {
+  const archive = readFileSync(join(import.meta.dirname, '../..', MAC_START_PROGRAM_FILE));
+  const programs: string[] = [];
+  // Each entry in the list of a zip file starts with this mark.
+  for (
+    let at = archive.indexOf('PK\x01\x02');
+    at >= 0;
+    at = archive.indexOf('PK\x01\x02', at + 4)
+  ) {
+    const name = archive.toString('utf8', at + 46, at + 46 + archive.readUInt16LE(at + 28));
+    if (/\/Contents\/MacOS\/[^/]+$/.test(name)) programs.push(join('launcher', name));
+  }
+  assert.equal(programs.length, 1);
+  return programs[0]!;
+}
 
 test('Mac job conversion refuses pre-existing and late hard links before either file write', async () => {
   const f = await fixture(),
@@ -146,7 +164,7 @@ test('Mac rollback boots out the authenticated failed candidate while launchd ha
       const target = `gui/${f.deps.uid}/${label}`;
       const plist = join(root, 'agents', label + '.plist');
       const command: string[] = JSON.parse(plan.files[0]!.content).ProgramArguments;
-      const launcher = join(root, 'app/launcher/Panels TypeScript.app/Contents/MacOS/Panels');
+      const launcher = join(root, 'app', start_program_in_mac_home_package());
       assert.deepEqual(command, [
         ...(names_app ? [launcher, '--panels-worker-spawn-v2'] : []),
         join(root, 'app/bin/panels'),
@@ -626,9 +644,8 @@ test('replacement root and changed service files retain their trees before any u
           'com.regularstaff.desktop',
           'com.khushaljagota.panels.desktop',
         ]);
-        const program = path.endsWith('.machine.plist')
-          ? 'machine/runtime/launcher/Regular Staff Computer.app/Contents/MacOS/Regular Staff Computer'
-          : 'app/launcher/Panels TypeScript.app/Contents/MacOS/Panels';
+        const folder = path.endsWith('.machine.plist') ? 'machine/runtime' : 'app';
+        const program = join(folder, start_program_in_mac_home_package());
         assert.equal(job.ProgramArguments[0], join(darwin.request.root, program));
       }
     const assert_owned = async (current: string) => {
