@@ -758,9 +758,11 @@ export function mac_installation_paths(home: string, selected_root?: string) {
       join(home, 'Applications', name),
     ),
   );
-  const job =
-    every_form(INSTALLED_NAMES.mac_joined_machine_job)[index] ??
-    INSTALLED_NAMES.mac_joined_machine_job.newest;
+  // An update can give the job its newest name before the data folder gets one.
+  const jobs = every_form(INSTALLED_NAMES.mac_joined_machine_job);
+  const usual_job = jobs[index] ?? jobs[0]!;
+  const start_file = (job: string) => join(home, 'Library/LaunchAgents', job + '.plist');
+  const job = [usual_job, ...jobs].find((name) => existsSync(start_file(name))) ?? usual_job;
   return {
     home,
     install,
@@ -771,7 +773,7 @@ export function mac_installation_paths(home: string, selected_root?: string) {
     bootstrap: join(install, MAC_SUPERVISOR_BOOTSTRAP),
     console: join(install, 'bin/panels'),
     app_executable: mac_launcher_program(app),
-    plist: join(home, 'Library/LaunchAgents', job + '.plist'),
+    plist: start_file(job),
     job,
     bundle_id: MAC_BUNDLE_ID,
     stdout: join(state, 'logs/launch-agent.stdout.log'),
