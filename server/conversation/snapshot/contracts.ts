@@ -114,6 +114,8 @@ export interface BackendUpdateResult {
   /** Absent: this install, or an older machine, cannot tell. */
   readonly progress?: InstallProgress;
   readonly detail: string;
+  /** Says that the copy a person starts in a terminal is older. An older machine omits it. */
+  readonly person_copy?: string;
   readonly output_tail: string;
 }
 export interface CommandOutcome {
