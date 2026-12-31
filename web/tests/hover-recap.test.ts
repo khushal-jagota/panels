@@ -31,7 +31,7 @@ describe("a requested recap", () => {
     const advice = "Check the result before another attempt.";
     const failed = (...problem: ConstructorParameters<typeof PlannerFetchError>) => () => Promise.reject(new PlannerFetchError(...problem));
     for (const [id, answer, words] of [
-      ["t_00000001", failed("network error", "network"), `network error. ${advice}`],
+      ["t_00000001", failed(`The server did not answer. ${advice}`, "network"), `The server did not answer. ${advice}`],
       ["t_00000002", failed(`The server did not answer in time. ${advice}`, "timeout"), `The server did not answer in time. ${advice}`],
       // The server behind the proxy possibly did the work.
       ["t_00000003", failed("HTTP 502", "http_error", { status: 502 }), `HTTP 502. ${advice}`],

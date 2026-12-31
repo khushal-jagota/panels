@@ -15,6 +15,7 @@ import type { UpdateStatus, MachineUpdateState } from "../src/lib/updates/contra
 import { desktopUpdateCover } from "../src/desktop/updateCover";
 import { startingUpdateProgress, updateCoverView, type UpdateSession } from "../src/lib/updates/cover";
 import { noteServerTime } from "../src/lib/serverClock";
+import { updateActionErrorText, updateActionPlace, updateErrorStays } from "../src/lib/updates/logic/actionError";
 
 const attempt = { attempt_id: "a1", from_sha: "1".repeat(40), to_sha: "2".repeat(40),
   state: "failed" as const, completed_at: new Date(0).toISOString(), detail: null, deadline_at: null, interruption: null };
@@ -354,7 +355,7 @@ describe("owner update actions", () => {
       { action: "retry_machine", machine_id: retained.machine_id })).toThrow("no longer available");
   });
 
-  it("holds Updating… until the server's answer moves, and drops it on a refusal", async () => {
+  it("holds Updating… until the server's answer moves, drops it on a refusal, and keeps the error of a press on its own card", async () => {
     let answer!: (response: Response) => void;
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { answer = resolve; })));
     const pressed = performUpdateAction(status, { action: "install" });
@@ -372,6 +373,28 @@ describe("owner update actions", () => {
     await expect(refused).rejects.toThrow("The selected release is no longer ready.");
     expect(get(updateStarting)).toBeNull();
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+
+    // A lost request and the proxy of a home that restarts are no answer. A bare status is a refusal without words.
+    const pressWith = async (reply: () => Promise<Response>) => {
+      vi.stubGlobal("fetch", vi.fn(reply));
+      updateStarting.set(null);
+      return updateActionErrorText(await performUpdateAction(status, { action: "install" }).catch(cause => cause));
+    };
+    expect(await pressWith(() => Promise.reject(new TypeError("Failed to fetch")))).toBeNull();
+    expect(get(updateStarting)).not.toBeNull();
+    expect(await pressWith(async () => new Response("Bad Gateway", { status: 502 }))).toBeNull();
+    expect(await pressWith(async () => new Response("Internal Server Error", { status: 500 }))).toBe("Regular Staff could not start the update. Try again.");
+    expect(await pressWith(async () => Response.json({ detail: "Try again in a minute." }, { status: 409 }))).toBe("Try again in a minute.");
+
+    const pressedOn = updateActionPlace(status, "available", false)!;
+    const failed = at("failed", { attempt });
+    expect(updateErrorStays(pressedOn, updateActionPlace(status, "available", false))).toBe(true);
+    expect(updateErrorStays(pressedOn, updateActionPlace(status, null, true))).toBe(true);
+    for (const now of [updateActionPlace(status, "unreachable", false), updateActionPlace(status, "offline", false), updateActionPlace(status, null, false),
+      updateActionPlace(status, "refresh_needed", false), updateActionPlace({ ...status, attempt }, "available", false), updateActionPlace(failed, "failed", false)])
+      expect(updateErrorStays(pressedOn, now)).toBe(false);
+    const machines = (name: string) => at("up_to_date", { machines: [machine(name, "failed")] });
+    expect(updateErrorStays(updateActionPlace(machines("Desk"), "machine_failed", false)!, updateActionPlace(machines("Office"), "machine_failed", false))).toBe(false);
   });
 
   it("expires a deadline on time without browser timer overflow", async () => {
