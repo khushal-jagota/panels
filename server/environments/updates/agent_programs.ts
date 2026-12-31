@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BackendHttpRuntime, BackendSnapshot } from '../../conversation/snapshot/contracts.ts';
 import { decode_machine_update } from '../../conversation/snapshot/machine.ts';
+import { checks_for_updates } from '../../conversation/snapshot/logic/install.ts';
 import { refresh_changed_provider } from '../../conversation/snapshot/refresh.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import { UpdateConflict, type FileUpdateAttemptStore } from './attempts.ts';
@@ -11,6 +12,8 @@ type Program = {
   key: BackendInstanceId;
   id: string;
   state: AgentProgramReport['programs'][number]['state'] | 'check' | 'absent' | 'refresh';
+  /** Why the update failed. A failure that an older release saved has none. */
+  step?: string;
 };
 type Computer = { machine_id: string; programs?: Program[] };
 
@@ -19,7 +22,7 @@ const results = {
   models_failed: 'Updated, but the model list did not refresh',
   unchanged: 'No change',
   failed: 'Could not update',
-  manual: 'No automatic update',
+  manual: 'You update this program',
   waiting: 'After active work ends',
   updating: 'Updating…',
   cancelled: 'Cancelled',
@@ -62,14 +65,15 @@ export class AgentProgramUpdates {
       const machine = machines.find((m) => m.machine_id === computer.machine_id);
       if (!machine) return [];
       const programs = (computer.programs ?? []).flatMap((p): AgentProgramReport['programs'] => {
-        if (p.state === 'absent' || p.state === 'check') return [];
+        if (p.state === 'absent' || p.state === 'check' || !this.updates(p.key)) return [];
         const state = p.state === 'refresh' ? 'updating' : p.state;
         return [
           {
+            backend_key: p.key,
             name: this.backends.driver_of(p.key)?.client.label ?? p.key,
             state,
             result: results[state],
-            ...(p.state === 'manual' ? { step: 'Update this program on the computer.' } : {}),
+            ...(p.step ? { step: p.step } : {}),
             ...(state === 'failed' || state === 'models_failed' ? { retry_id: p.id } : {}),
           },
         ];
@@ -104,6 +108,7 @@ export class AgentProgramUpdates {
         throw new UpdateConflict('This program no longer needs a retry.');
       program.state = program.state === 'models_failed' ? 'refresh' : 'check';
       program.id = randomUUID();
+      delete program.step;
       return attempt;
     });
   }
@@ -144,15 +149,29 @@ export class AgentProgramUpdates {
     return true;
   }
 
-  private check(id: string, key: BackendInstanceId, card: BackendSnapshot): Program['state'] {
-    if (this.backends.backend_state?.read_card(key, id, key).refresh_failure) return 'failed';
-    if (!card.installed) return 'absent';
+  /** The agents in the clouds of their makers have no program of their own on a computer. */
+  private updates(key: BackendInstanceId): boolean {
+    const driver = this.backends.driver_of(key);
+    return !driver || checks_for_updates(driver);
+  }
+
+  private check(
+    id: string,
+    key: BackendInstanceId,
+    card: BackendSnapshot,
+  ): Pick<Program, 'state' | 'step'> {
+    if (this.backends.backend_state?.read_card(key, id, key).refresh_failure)
+      return { state: 'failed', step: 'The computer could not read the installed version.' };
+    if (!card.installed) return { state: 'absent' };
     const advisory = card.update_advisory;
     if (!advisory?.update_command)
-      return card.advisory_failed || card.advisory_pending ? 'failed' : 'manual';
+      return card.advisory_failed || card.advisory_pending
+        ? { state: 'failed', step: 'The computer could not look for a new version.' }
+        : { state: 'manual' };
     // Some tools can check for a release only by running their updater.
-    if (advisory.latest_version && card.version && !advisory.update_available) return 'unchanged';
-    return 'updating';
+    if (advisory.latest_version && card.version && !advisory.update_available)
+      return { state: 'unchanged' };
+    return { state: 'updating' };
   }
 
   private async run(attempt_id: string, computer: Computer, signal: AbortSignal) {
@@ -166,7 +185,7 @@ export class AgentProgramUpdates {
         else
           for (const change of next) {
             const item = target.programs.find((p) => p.id === change.id);
-            if (item) item.state = change.state;
+            if (item) Object.assign(item, { state: change.state, step: change.step });
           }
         return attempt;
       });
@@ -175,11 +194,9 @@ export class AgentProgramUpdates {
     const controls = this.backends.machine_backends?.(id);
     if (!catalog || !controls?.available) return;
     if (!computer.programs) {
-      computer.programs = this.backends.backend_ids.map((key) => ({
-        key,
-        id: randomUUID(),
-        state: 'check',
-      }));
+      computer.programs = this.backends.backend_ids
+        .filter((key) => this.updates(key))
+        .map((key) => ({ key, id: randomUUID(), state: 'check' }));
       save(computer.programs);
     }
     const absent: Program[] = [];
@@ -217,7 +234,7 @@ export class AgentProgramUpdates {
               this.store.read()?.attempt_id !== attempt_id
             )
               return;
-            program.state = this.check(id, key, card);
+            Object.assign(program, this.check(id, key, card));
             if (program.state === 'updating') {
               // Save the job number before a restart can separate the request from its answer.
               if (state === 'check') save([program]);
@@ -225,6 +242,7 @@ export class AgentProgramUpdates {
             }
           }
           if (result) {
+            program.step = result.outcome === 'failed' ? result.detail : undefined;
             program.state =
               result.outcome === 'queued'
                 ? result.workers
@@ -244,6 +262,8 @@ export class AgentProgramUpdates {
       } catch {
         if (signal.aborted || !controls.available) return;
         program.state = program.state === 'refresh' ? 'models_failed' : 'failed';
+        if (program.state === 'failed')
+          program.step = 'The connection to the computer stopped before the update finished.';
       }
       if (program.state === 'absent') absent.push(program);
       else if (state !== program.state) save([program]);

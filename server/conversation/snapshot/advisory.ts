@@ -71,9 +71,7 @@ export async function update_advisory(
           update_command: null,
           latest_version: null,
           update_available: false,
-          detail:
-            recipe.manual_only_detail +
-            ' The administrator can specify its updater in /etc/panels/backend-updates.json.',
+          detail: recipe.manual_only_detail,
         };
   }
   const { method: install_method, command, registry_package } = installation;
