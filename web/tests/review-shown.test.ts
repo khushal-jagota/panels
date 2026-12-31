@@ -45,7 +45,7 @@ function card(parts: string[], sentAt: Record<string, number> = {}): WebReviewCa
 const name = ({ id, ended }: PagePart) => id + (ended ? " ended" : "");
 
 // Risk: the page that the owner reads moves or goes, because something changed in the background.
-it("lets the queue only add parts or mark them as ended, and the owner take them away one by one", () => {
+it("lets the queue only add parts or mark them as ended, the owner take them away one by one, and one box hold what waits", () => {
   const acted = new Set<string>();
   let page: ReviewPage | null = null;
   const news = (next: string[] | null | undefined, openedAt = page?.visibleSince ?? 0, readStartedAt?: number, sentAt?: Record<string, number>) => {
@@ -130,33 +130,33 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   expect(readsThrough(page, "a", [8])).toBe(8);
   page = finishParts(page!, ["a8"]);
   expect(news(["a8"]), "nothing waits after the owner's act").toBeNull();
-});
 
-// Risk: each waiting message stands in a box of its own, as five boxes from one sender.
-it("puts all waiting messages of a conversation in one box, and only a message that arrives in view in its own", () => {
-  const boxes = (page: ReviewPage | null) => cardsOnPage(page).flat().map((box) => messagesOf(box).length ? messagesOf(box).map(({ id }) => id).join(" ") : box.id);
-  const open = (names: string[], before: ReviewPage | null, since: number | null, busy?: (part: PagePart) => boolean) =>
-    withNews(before, card(names), () => false, () => true, since, undefined, busy);
-  let page = open(["a1", "a2", "v1", "a3", "?1", "a4", "a5"], null, 0);
-  expect(boxes(page)).toEqual(["a1 a2 a3 a4 a5", "v1", "?1"]);
+  // Risk: each waiting message stands in a box of its own, as five boxes from one sender.
+  {
+    const boxes = (page: ReviewPage | null) => cardsOnPage(page).flat().map((box) => messagesOf(box).length ? messagesOf(box).map(({ id }) => id).join(" ") : box.id);
+    const open = (names: string[], before: ReviewPage | null, since: number | null, busy?: (part: PagePart) => boolean) =>
+      withNews(before, card(names), () => false, () => true, since, undefined, busy);
+    let page = open(["a1", "a2", "v1", "a3", "?1", "a4", "a5"], null, 0);
+    expect(boxes(page)).toEqual(["a1 a2 a3 a4 a5", "v1", "?1"]);
 
-  page = withPositions(page!, { a: 5 });
-  const all = ["a1", "a2", "v1", "a3", "?1", "a4", "a5", "a6"];
-  page = open(all, page, 0);
-  expect(boxes(page)).toEqual(["a1 a2 a3 a4 a5", "v1", "?1", "a6"]);
-  expect(cardsOnPage(page).flat().map(({ late }) => late)).toEqual([false, false, false, true]);
-  const [one, , , own] = cardsOnPage(page).flat();
-  // The return joins them, from a hidden window and from any other place. A box that still sends or records waits.
-  expect(boxes(open(all, page, 9))).toEqual(["a1 a2 a3 a4 a5 a6", "v1", "?1"]);
-  expect(boxes(open(all, page, null))).toEqual(["a1 a2 a3 a4 a5 a6", "v1", "?1"]);
-  expect(boxes(open(all, page, 9, ({ id }) => id === "a6"))).toEqual(["a1 a2 a3 a4 a5", "v1", "?1", "a6"]);
-  // The one box keeps its element, and a message that joins from its own box alone gets a new one.
-  expect(cardsOnPage(open(all, page, 9)).flat()[0]!.id).toBe(one!.id);
-  const alone = finishParts(page!, ["a1", "a2", "a3", "a4", "a5"]);
-  expect(cardsOnPage(open(all, alone, 9)).flat().map(({ id }) => id)).not.toContain(own!.id);
-  // One message that ended elsewhere stays in the box, and the box still waits.
-  const rest = cardsOnPage(open(["a1", "a3", "a4", "a5"], page, 0)).flat()[0]!;
-  expect([rest.ended, rest.parts.filter(({ ended }) => ended).map(({ id }) => id)]).toEqual([false, ["a2"]]);
+    page = withPositions(page!, { a: 5 });
+    const all = ["a1", "a2", "v1", "a3", "?1", "a4", "a5", "a6"];
+    page = open(all, page, 0);
+    expect(boxes(page)).toEqual(["a1 a2 a3 a4 a5", "v1", "?1", "a6"]);
+    expect(cardsOnPage(page).flat().map(({ late }) => late)).toEqual([false, false, false, true]);
+    const [one, , , own] = cardsOnPage(page).flat();
+    // The return joins them, from a hidden window and from any other place. A box that still sends or records waits.
+    expect(boxes(open(all, page, 9))).toEqual(["a1 a2 a3 a4 a5 a6", "v1", "?1"]);
+    expect(boxes(open(all, page, null))).toEqual(["a1 a2 a3 a4 a5 a6", "v1", "?1"]);
+    expect(boxes(open(all, page, 9, ({ id }) => id === "a6"))).toEqual(["a1 a2 a3 a4 a5", "v1", "?1", "a6"]);
+    // The one box keeps its element, and a message that joins from its own box alone gets a new one.
+    expect(cardsOnPage(open(all, page, 9)).flat()[0]!.id).toBe(one!.id);
+    const alone = finishParts(page!, ["a1", "a2", "a3", "a4", "a5"]);
+    expect(cardsOnPage(open(all, alone, 9)).flat().map(({ id }) => id)).not.toContain(own!.id);
+    // One message that ended elsewhere stays in the box, and the box still waits.
+    const rest = cardsOnPage(open(["a1", "a3", "a4", "a5"], page, 0)).flat()[0]!;
+    expect([rest.ended, rest.parts.filter(({ ended }) => ended).map(({ id }) => id)]).toEqual([false, ["a2"]]);
+  }
 });
 
 it("never leaves the end screen for a queue change, and walks to a later window without it or the card just finished", () => {
