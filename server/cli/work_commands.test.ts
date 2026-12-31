@@ -431,8 +431,109 @@ test('send-message names its message and prints acceptance and older answers', a
   }
 });
 
+// Risk: The Boss has no command for something that the User does on the memory, or a command sends
+// a choice that nobody passed.
+async function memory_commands_send_only_what_changes() {
+  const page = { choices: { enabled: true }, activity: 'on', problem: null, agents: [] };
+  const request = vi.spyOn(http, 'send').mockResolvedValue(page);
+  const memory = async (args: string, input?: object) => {
+    const stdin = async () => Buffer.from(JSON.stringify(input));
+    const output = await run(['memory', ...args.split(' ')], SERVER, stdin);
+    expect(output, args).toMatchObject({ exit_code: 0, stderr: '' });
+    const [, method, path, options] = request.mock.lastCall!;
+    return [method, path.replace('/api/', ''), options?.json_body];
+  };
+  try {
+    expect(await memory('on')).toEqual(['PUT', 'memory', { enabled: true }]);
+    expect(await memory('off')).toEqual(['PUT', 'memory', { enabled: false }]);
+    expect(await memory('choices')).toEqual(['GET', 'memory', undefined]);
+    expect(
+      await memory(
+        'choices --suggest-claims false --days-between-nights 7 --notes-model claude --memory-model codex/a/b --remove-search-key',
+      ),
+    ).toEqual([
+      'PUT',
+      'memory',
+      {
+        suggests_claims: false,
+        days_between_nights: 7,
+        notes_model: { backend_key: 'claude', model_id: null },
+        memory_model: { backend_key: 'codex', model_id: 'a/b' },
+        search_key: null,
+      },
+    ]);
+    for (const [args, method, path, body] of [
+      ['try-again', 'POST', 'memory/try-again'],
+      ['try-again --only-lessons', 'POST', 'memory/learning/try-again'],
+      ['load one undo', 'POST', 'memory/past-work/one/undo'],
+      ['claims', 'GET', 'memory/claims'],
+      [
+        'claims --accept 3 --accept 4',
+        'POST',
+        'memory/claims/judge',
+        { claims: [3, 4], accepted: true },
+      ],
+      ['claims --reject 5', 'POST', 'memory/claims/judge', { claims: [5], accepted: false }],
+      ['source one channels', 'GET', 'memory/sources/one/channels'],
+      ['source one archive', 'POST', 'memory/sources/one/archive', { action: 'archive' }],
+      ['mac-source contacts --off', 'PUT', 'memory/mac-sources/contacts', { machine_id: null }],
+      ['guidance coding', 'GET', 'worker-types/coding/learning'],
+    ] as const)
+      expect(await memory(args)).toEqual([method, path, body]);
+    // The shared path for writes keeps a copy, so the key goes alone on the path of the services.
+    request.mockClear();
+    const key = 'invented-search-key';
+    const saved = await run(
+      'memory choices --search-service voyage --search-key-file - --suggest-claims true'.split(' '),
+      SERVER,
+      async () => Buffer.from(key + '\n'),
+    );
+    expect(saved.stdout).not.toContain(key);
+    expect(request.mock.calls.map(([, ...sent]) => sent)).toEqual([
+      ['POST', '/api/memory/search-key', { json_body: { service: 'voyage', key } }],
+      ['PUT', '/api/memory', { json_body: { suggests_claims: true } }],
+    ]);
+    request.mockReset();
+    request.mockImplementation(async (_inv, method) =>
+      method === 'GET'
+        ? { chat_exports: { mapping: { format: 'chatgpt' } } }
+        : { pages: 1, unchanged: 0, secrets: 0, unreadable: [0], slug: 'voice-notes/blue' },
+    );
+    const chats = ['Kites', 'Lanterns'].map((title) => ({ title, mapping: {} }));
+    const checked = await run(['memory', 'chats', '-', '--chat', '2'], SERVER, async () =>
+      Buffer.from(JSON.stringify(chats)),
+    );
+    expect(checked.stdout).toContain('2: Lanterns (not readable)');
+    expect(checked.stdout).not.toContain('Kites');
+    const noted = await run(['memory', 'voice', '--message', 'Blue.'], SERVER);
+    expect(noted.stdout).toBe('Saved in voice-notes/blue.\n');
+    expect(request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+      ['GET', '/api/memory'],
+      ['POST', '/api/memory/parts'],
+      ['POST', '/api/memory/parts'],
+    ]);
+    request.mockReset();
+    request.mockResolvedValue(page);
+    const lock = { stage: 'needs_work', locked: false };
+    expect(await memory('guidance coding lock', lock)).toEqual([
+      'PUT',
+      'worker-types/coding/learning/lock',
+      lock,
+    ]);
+    const text = { locked: true };
+    expect(await memory('working-text --input-json -', text)).toEqual([
+      'PUT',
+      'memory/working-text',
+      text,
+    ]);
+  } finally {
+    request.mockRestore();
+  }
+}
+
 // Risk: recap writes another record, or writes the owner's when no identity is present.
-test('recap writes the caller record for each role and refuses without an identity', async () => {
+test('recap writes the caller record for each role and refuses without an identity, and memory commands send only what changes', async () => {
+  await memory_commands_send_only_what_changes();
   const request = vi.spyOn(http, 'send').mockResolvedValue({});
   const stdin = async () => Buffer.from('Done.');
   try {
@@ -1159,106 +1260,6 @@ test('ticket history --previous shows a refused message once in the old conversa
     });
     expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/history');
     expect(request.mock.lastCall?.[3]?.params).toMatchObject({ message_rows: 1 });
-  } finally {
-    request.mockRestore();
-  }
-});
-
-// Risk: The Boss has no command for something that the User does on the memory, or a command sends
-// a choice that nobody passed.
-test('the commands of the memory send only what The Boss changes', async () => {
-  const page = { choices: { enabled: true }, activity: 'on', problem: null, agents: [] };
-  const request = vi.spyOn(http, 'send').mockResolvedValue(page);
-  const memory = async (args: string, input?: object) => {
-    const stdin = async () => Buffer.from(JSON.stringify(input));
-    const output = await run(['memory', ...args.split(' ')], SERVER, stdin);
-    expect(output, args).toMatchObject({ exit_code: 0, stderr: '' });
-    const [, method, path, options] = request.mock.lastCall!;
-    return [method, path.replace('/api/', ''), options?.json_body];
-  };
-  try {
-    expect(await memory('on')).toEqual(['PUT', 'memory', { enabled: true }]);
-    expect(await memory('off')).toEqual(['PUT', 'memory', { enabled: false }]);
-    expect(await memory('choices')).toEqual(['GET', 'memory', undefined]);
-    expect(
-      await memory(
-        'choices --suggest-claims false --days-between-nights 7 --notes-model claude --memory-model codex/a/b --remove-search-key',
-      ),
-    ).toEqual([
-      'PUT',
-      'memory',
-      {
-        suggests_claims: false,
-        days_between_nights: 7,
-        notes_model: { backend_key: 'claude', model_id: null },
-        memory_model: { backend_key: 'codex', model_id: 'a/b' },
-        search_key: null,
-      },
-    ]);
-    for (const [args, method, path, body] of [
-      ['try-again', 'POST', 'memory/try-again'],
-      ['try-again --only-lessons', 'POST', 'memory/learning/try-again'],
-      ['load one undo', 'POST', 'memory/past-work/one/undo'],
-      ['claims', 'GET', 'memory/claims'],
-      [
-        'claims --accept 3 --accept 4',
-        'POST',
-        'memory/claims/judge',
-        { claims: [3, 4], accepted: true },
-      ],
-      ['claims --reject 5', 'POST', 'memory/claims/judge', { claims: [5], accepted: false }],
-      ['source one channels', 'GET', 'memory/sources/one/channels'],
-      ['source one archive', 'POST', 'memory/sources/one/archive', { action: 'archive' }],
-      ['mac-source contacts --off', 'PUT', 'memory/mac-sources/contacts', { machine_id: null }],
-      ['guidance coding', 'GET', 'worker-types/coding/learning'],
-    ] as const)
-      expect(await memory(args)).toEqual([method, path, body]);
-    // The shared path for writes keeps a copy, so the key goes alone on the path of the services.
-    request.mockClear();
-    const key = 'invented-search-key';
-    const saved = await run(
-      'memory choices --search-service voyage --search-key-file - --suggest-claims true'.split(' '),
-      SERVER,
-      async () => Buffer.from(key + '\n'),
-    );
-    expect(saved.stdout).not.toContain(key);
-    expect(request.mock.calls.map(([, ...sent]) => sent)).toEqual([
-      ['POST', '/api/memory/search-key', { json_body: { service: 'voyage', key } }],
-      ['PUT', '/api/memory', { json_body: { suggests_claims: true } }],
-    ]);
-    request.mockReset();
-    request.mockImplementation(async (_inv, method) =>
-      method === 'GET'
-        ? { chat_exports: { mapping: { format: 'chatgpt' } } }
-        : { pages: 1, unchanged: 0, secrets: 0, unreadable: [0], slug: 'voice-notes/blue' },
-    );
-    const chats = ['Kites', 'Lanterns'].map((title) => ({ title, mapping: {} }));
-    const checked = await run(['memory', 'chats', '-', '--chat', '2'], SERVER, async () =>
-      Buffer.from(JSON.stringify(chats)),
-    );
-    expect(checked.stdout).toContain('2: Lanterns (not readable)');
-    expect(checked.stdout).not.toContain('Kites');
-    const noted = await run(['memory', 'voice', '--message', 'Blue.'], SERVER);
-    expect(noted.stdout).toBe('Saved in voice-notes/blue.\n');
-    expect(request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
-      ['GET', '/api/memory'],
-      ['POST', '/api/memory/parts'],
-      ['POST', '/api/memory/parts'],
-    ]);
-    request.mockReset();
-    request.mockResolvedValue(page);
-    const lock = { stage: 'needs_work', locked: false };
-    expect(await memory('guidance coding lock', lock)).toEqual([
-      'PUT',
-      'worker-types/coding/learning/lock',
-      lock,
-    ]);
-    const text = { locked: true };
-    expect(await memory('working-text --input-json -', text)).toEqual([
-      'PUT',
-      'memory/working-text',
-      text,
-    ]);
   } finally {
     request.mockRestore();
   }

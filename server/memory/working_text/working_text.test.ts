@@ -35,7 +35,6 @@ test('a text for Managers waits for the User, keeps their edits and comes once',
         [...all.keys()].filter((slug) => slug.startsWith(folder)),
       read: async (slugs: string[]) => slugs.map((slug) => ({ slug, content: all.get(slug)! })),
     } as unknown as LearnedPages,
-    own_words: () => [],
     ask: async (question: string) => {
       asked.push(question);
       const text = answers.length > 1 ? answers.shift() : answers[0];
