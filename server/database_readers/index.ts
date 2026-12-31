@@ -28,11 +28,14 @@ interface Waiting {
 class Reader {
   readonly #thread: RequestWorker<ReadJob | 'ready', ReadReply>;
   readonly #waiting: Waiting[] = [];
+  readonly #rests: boolean;
   #current: Promise<void> | undefined;
   #paused = false;
   #sealed = false;
 
-  constructor(path: string, heap_mb: number) {
+  /** With `rests`, the thread ends after each read, and a stop does not wait for the read. */
+  constructor(path: string, heap_mb: number, rests = false) {
+    this.#rests = rests;
     this.#thread = new RequestWorker(new URL('./reader_thread.ts', import.meta.url), {
       workerData: { path },
       resourceLimits: { maxOldGenerationSizeMb: heap_mb },
@@ -40,6 +43,7 @@ class Reader {
   }
   /** Resolves when the thread can read. */
   async start(): Promise<void> {
+    if (this.#rests) return;
     await this.#thread.ask('ready');
   }
   run(job: ReadJob, gone?: AbortSignal): Promise<Buffer> {
@@ -62,6 +66,7 @@ class Reader {
       .ask(job)
       .then((reply) => resolve(body_of(reply)))
       .catch(reject)
+      .then(() => (this.#rests ? this.#thread.stop() : undefined))
       .finally(() => {
         this.#current = undefined;
         this.#next();
@@ -84,6 +89,7 @@ class Reader {
   }
   async close(): Promise<void> {
     this.seal();
+    if (this.#rests) await this.#thread.stop();
     await this.#current;
     await this.#thread.stop();
   }
@@ -120,6 +126,7 @@ export class DatabaseReaders {
       short: new Reader(path, SHORT_READER_HEAP_MB),
       conversation: new Reader(path, CONVERSATION_READER_HEAP_MB),
       long: new Reader(path, LONG_READER_HEAP_MB),
+      month: new Reader(path, LONG_READER_HEAP_MB, true),
     };
     this.#checkpoint = checkpoint;
   }
@@ -151,12 +158,13 @@ export class DatabaseReaders {
    */
   async leave_log_gap(limit_pages = LOG_GAP_PAGES): Promise<void> {
     if (this.#checkpoint().log < limit_pages) return;
-    const { short, conversation, long } = this.#lanes;
+    const { short, conversation, long, month } = this.#lanes;
     const began = performance.now();
     let held_ms = 0,
       complete = false;
     try {
       if (
+        (await month.pause(LONG_READER_PAUSE_MS)) &&
         (await long.pause(LONG_READER_PAUSE_MS)) &&
         (await conversation.pause(LONG_READER_PAUSE_MS)) &&
         (await short.pause(SHORT_READER_PAUSE_MS))
@@ -167,6 +175,7 @@ export class DatabaseReaders {
         complete = log === checkpointed;
       }
     } finally {
+      month.resume();
       long.resume();
       conversation.resume();
       short.resume();

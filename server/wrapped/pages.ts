@@ -40,8 +40,12 @@ export function save_page(
 export const drop_unfinished = (tx: TransactionSql): void => {
   tx.run('DELETE FROM wrapped_months WHERE page IS NULL');
 };
-/** The moment of the first message from the person. */
+/** The moment of the first message from the person. It runs on the main line, so it walks the dates
+ * and stops at the first match. */
 export const first_message_at = (sql: ReadSql): number | null =>
-  sql.get<{ at: number | null }>(
-    "SELECT min(created_at) AS at FROM conversation_search_documents WHERE kind='prompt' AND sender_kind='owner'",
-  )!.at;
+  sql.get<{ at: number }>(
+    `SELECT e.created_at AS at FROM conversation_events e INDEXED BY work_turn_dates
+     CROSS JOIN conversation_search_documents d USING(conversation_id,sequence)
+     WHERE e.kind IN ('prompt','agent_turn_started') AND d.kind='prompt' AND d.sender_kind='owner'
+     ORDER BY e.created_at LIMIT 1`,
+  )?.at ?? null;

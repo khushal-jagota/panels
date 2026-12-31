@@ -144,7 +144,7 @@ describe("the update cover and sidebar", () => {
     expect([left(14.25, 14), left(15, 14), left(73, 14), left(74, 14)]).toEqual([.75, 0, 0, 1]);
 
     // A month: the offer, the work without a way to close it, a failure, and the card that stays until somebody opens the page.
-    const december = { month: "2026-12", name: "December", type: null, tokens: 25_000 }, wrap = vi.fn(), openPage = vi.fn();
+    const december = { month: "2026-12", name: "December", type: null, tokens: 25_000, counting: false }, wrap = vi.fn(), openPage = vi.fn();
     const month = (change: object, waits: string | null = null) =>
       wrappedCard({ offer: december, months: [december], running: null, failed: null, agent: { key: "sample", label: "Sample" }, missing: null, ...change }, waits, { wrap, open: openPage });
     expect(month({ offer: null })).toBeNull();
