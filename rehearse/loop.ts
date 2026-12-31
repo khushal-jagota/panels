@@ -14,7 +14,7 @@ const exe = '/Applications/Regular Staff.app/Contents/MacOS/Regular Staff';
 const home = await startServer({ host: 'test_host' });
 let from = 0, asked: string[] = []; const note = (t: string) => asked.push(`${Date.now() - from} ${t}`);
 const peer = createServer((q, r) => { const path = q.url!.split('?')[0]!; const at = Date.now();
-  if (path === '/latest-mac.yml') { r.end(`version: 0.0.101\nfiles:\n  - url: Regular-Staff-arm64.zip\n    sha512: x\n    size: 1\npath: Regular-Staff-arm64.zip\nsha512: x\nreleaseDate: "2026-12-31T00:00:00.000Z"\nbridgeVersion: 11\n`); return; }
+  if (path === '/latest-mac.yml') { r.end(`version: 0.0.1\nfiles:\n  - url: Regular-Staff-arm64.zip\n    sha512: x\n    size: 1\npath: Regular-Staff-arm64.zip\nsha512: x\nreleaseDate: "2026-12-31T00:00:00.000Z"\nbridgeVersion: 11\n`); return; }
   r.on('close', () => note(`${q.method} ${path} ${r.statusCode} ${r.writableFinished ? '' : 'cut '}${Date.now() - at}ms`)); forward(home, q, r); });
 peer.on('upgrade', (_q, s) => { note('ws open'); let last = Buffer.alloc(0); const write = s.write.bind(s); (s as any).write = (c: any, ...a: any[]) => { last = Buffer.from(c); return write(c, ...a); };
   s.on('data', d => note('ws in ' + d.length)); s.on('close', () => note('ws closed, last out ' + last.subarray(0, 24).toString('hex'))); });
