@@ -25,7 +25,7 @@ const settings = Object.keys(process.env).filter((name) => /^(PLAN|PANELS|REGULA
 if (settings.length) throw new Error('Settings from outside: ' + settings);
 writeFileSync(folder + '/folder-names-installer', String(existsSync('installer-' + process.pid)));
 writeFileSync(folder + '/request.json', JSON.stringify(request));
-console.log('Starting Regular Staff.');
+console.log('Unpacking.\\nStarting Regular Staff.\\nA step of a newer home.\\nGetting ready for agents.');
 if (existsSync(folder + '/staff-taken')) console.log('Regular Staff cannot add staff at this path, so use panels instead.');
 const refusal = readFileSync(folder + '/refusal', 'utf8');
 if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode = 1; }
@@ -144,6 +144,9 @@ test('setup hands the checked release to its installer, and shows what the insta
   assert.deepEqual(await mac.setup.start(), {
     ...mac.setup.view(), phase: 'done', address: 'http://127.0.0.1:45678', detail: 'Starting Regular Staff.', problem: null,
   });
+  // The lines after "Starting" are unknown and late, so the step stays.
+  assert.deepEqual([...new Set(mac.views.map(({ detail }) => detail))], [null, 'Unpacking.', 'Starting Regular Staff.']);
+  assert.equal(mac.views.at(-1).detail, 'Starting Regular Staff.');
   const request = mac.installed();
   assert.equal(request.root, mac.root);
   assert.equal(request.revision, mac.sha);
