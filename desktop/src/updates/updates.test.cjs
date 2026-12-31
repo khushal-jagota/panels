@@ -619,7 +619,7 @@ test('a Mac-only offer confirms and retries without a server write, and an updat
     harness.activate();
     enclosed.confirm();
     while (!relaunches.length) await settle();
-    assert.deepEqual(relaunches, [{ execPath: '/Applications/Regular Staff.app/Contents/MacOS/Panels', args: ['--ask-again'] }]);
+    assert.deepEqual(relaunches, [{ execPath: '/usr/bin/open', args: ['/Applications/Regular Staff.app', '--args', '--ask-again'] }]);
   } finally {
     process.execPath = program;
     enclosed.stop();
