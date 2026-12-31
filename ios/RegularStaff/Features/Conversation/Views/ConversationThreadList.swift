@@ -33,6 +33,8 @@ import WebKit
     var visible: CGRect? { didSet { if let visible { watchers.values.forEach { $0(visible) } } } }
     /// The live pages of the row. A cell off screen gets no update from SwiftUI, and its pages must stop.
     @ObservationIgnored var watchers: [String: (CGRect) -> Void] = [:]
+    /// A page of the row is on the full screen, which closes if the row leaves the list.
+    @ObservationIgnored var hasFullScreen = false
     @ObservationIgnored private(set) var resizingPage = false
     @ObservationIgnored private var sizes: [ObjectIdentifier: (edge: CGFloat, placed: CGFloat, next: CGFloat)] = [:]
 
@@ -419,7 +421,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             heightChanged = now
             // Short content rests on the composer, so its frames depend on the visible height.
             if layout.restsOnComposer { layout.invalidateLayout() }
-            if showField() { return }
+            if showField() || keepRowOfFullScreen() { return }
             if UIView.inheritedAnimationDuration > 0 { keyboardRests = now + UIView.inheritedAnimationDuration }
             // The keyboard sets its height in steps, and only the first has an animation.
             let left = UIView.inheritedAnimationDuration > 0 ? 0 : now < keyboardRests ? keyboardRests - now : runs ? 0 : RegularStaffTiming.move.duration
@@ -496,6 +498,16 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             if placeBeforeField == nil { placeBeforeField = layout.currentAnchor() }
             let label = field.convert(field.bounds, to: cell).minY - 32
             owning { layout.show(id, from: label) }
+            return true
+        }
+
+        /// The keyboard of the full screen makes the covered list shorter too.
+        private func keepRowOfFullScreen() -> Bool {
+            guard let id = viewports.first(where: { $0.value.hasFullScreen })?.key else { return false }
+            let place = placeBeforeField ?? layout.currentAnchor()
+            owning { layout.go(to: place) }
+            placeBeforeField = layout.visibleIDs().contains(id) ? nil : place
+            if placeBeforeField != nil { owning { layout.show(id, from: 0) } }
             return true
         }
 
