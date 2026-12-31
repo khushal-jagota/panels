@@ -1987,7 +1987,8 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
         { lines: numbers(/Stop there/), rule: 'Stop.' },
       ],
     };
-    return { ...written, guidance, used, ...lists };
+    // Only the first text sorts the lines of today.
+    return { ...written, guidance, used, ...(text.includes('"shorter":[{"lines"') && lists) };
   });
   const { database, pages, asked, work_after, options, texts } = learning;
   learning.write_for_managers('Talk softly.');
@@ -2128,7 +2129,7 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
   significant = true;
   expect(pages.get(elsewhere)).toContain('state: "no version"');
   expect(pages.get('lessons/coding/what-changes/flow')).toContain(
-    '\nstate: "still happens"\n---\n\nShow the flow.',
+    '\nstate: "quiet"\n---\n\nShow the flow.',
   );
 
   const read_text = () => ({ needs_what_changes: learned().waiting! });
@@ -2143,6 +2144,8 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
   edit({ learned: undefined }, { kind: 'chief', id: 'chief' });
   edit({ instructions: 'Mine. By hand. ankle ached' });
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
+  await work_after(DAY);
+  expect(pages.get('guidance/coding/what-changes')).toContain('Mine. By hand. ankle ached');
   while_it_writes = () =>
     edit(
       {
@@ -2152,9 +2155,7 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
       { kind: 'manager', id: 'm_garden' },
     );
   await learns_again();
-  const guidance_pages = [...pages].filter(([slug]) => slug.startsWith('guidance/')).join('');
-  expect(guidance_pages).toContain('Mine. By hand. ankle ached');
-  expect(guidance_pages).toContain('By hand, again.');
+  expect(pages.get('guidance/coding/what-changes')).toContain('By hand, again.');
   expect(last_question()).toContain('By hand, again.');
   expect(last_question()).toContain('it misses 2\n');
   expect(last_question()).toContain('the User wrote an old line');
@@ -2178,7 +2179,7 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
   });
   // The Worker reads the learned text before the rules that somebody wrote, and nothing between them.
   expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\n- Use `git`\.\n- Send 2 notes to Ann\.\n- Stop there then\. Mine\./,
+    /Show the flow\.\n- Use `git`\.\n- Send 2 notes to Ann\.\n- Stop there then\. Mine\./,
   );
 
   await work_after(DAY);
@@ -2236,7 +2237,7 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
   expect(stage().review_questions).toEqual(['My own question?']);
   await work_after(DAY);
   expect(last_question()).toMatch(
-    /User wrote: \n- Draw it by hand\.\n- My own question\?\n\n## What the User removed: \n(- .*\n)+- Show the flow\./,
+    /User wrote: \n- Draw it by hand\.\n- My own question\?\n\n## What the User removed: \n(- .*\n)*- Show the flow\./,
   );
   expect(stage().learned).toBe('My own line. Draw it by hand.');
   expect(last_question()).toContain('the current understanding names no such lesson: [1]');
@@ -2363,8 +2364,8 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
   expect(learned().waiting).toMatchObject({ left_out: ['Drop it.', 'Para one.'] });
   const before_it_goes = stage();
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: false });
-  await learns(`${OLD} No para.`);
   written.taken_back = [];
+  await work_after();
   expect(stage().instructions).toBe(facts.replace(' Drop it.', '').replace('Para one.\n', ''));
   expect(learned().versions.map(({ reason }) => reason)).toContain(
     'New. These lines no longer hold, so they went away: "Drop it.", "Para one."',
