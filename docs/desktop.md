@@ -188,11 +188,22 @@ When the person changes to a different server, no draft, message or decision for
 
 ### Show your staff
 
-Bridge 9 adds optional Preview capture and the capture shortcut. Older shells can still use the screens. In Regular Staff, the Add menu, the sidebar offer and Option + Shift + S take the picture of the app’s own window with Electron. The preload requires a trusted press or a native shortcut. The main process checks the focused window, frame and rectangle. This path needs no Screen Recording permission.
+**In Regular Staff.** The + menu, the sidebar offer, **Point at Something** in the Regular Staff menu and the keys take the picture of the app’s own window with Electron. The preload requires a trusted press or a native shortcut. The main process checks the focused window, frame and rectangle. This path needs no Screen Recording permission.
 
-Outside Regular Staff, Option + Shift + S uses the front window on macOS. The first use can prompt for Screen Recording. In the Regular Staff menu, turn off **Use ⌥⇧S in Other Apps** to return the shortcut to Google Sheets or another app. A shortcut already taken by another app leaves the switch off.
+**In another app.** The keys, usually Option + Shift + S, use the front window. The packaged helper `desktop/mac/front_window.m` reads the front process and the first visible layer-zero window for that process. Electron lists window thumbnails. Only the matching window ID can enter the panel. If the front window changes during capture, the app discards the result. The panel and the small windows below are a separate local page at `panels://capture/`, packed with the app. This page cannot reach the server or the main window. Closing or navigating the main window closes the panel. The panel sends only on request, to The Boss, a Manager or a Worker, and only to a conversation still present in the same home. An uncertain result tells the User to check the conversation before sending again.
 
-The packaged helper reads the front process and the first visible layer-zero window for that process. Electron lists window thumbnails. Only the matching window ID can enter the panel. If the front window changes during capture, the app discards the result. A separate local page at `panels://capture/` has only two calls, for the selection source and the send. It cannot change the server. Closing or navigating the main window closes the panel. The panel sends only on request, to The Boss, a Manager or a Worker, and only to a conversation still present in the same home. An uncertain result tells the User to check the conversation before sending again.
+**The permission.** `desktop/src/capture.ts` decides in one place if a picture can be taken. A running app can keep an old answer, so a new helper process also reads the permission. Without it no capture call goes out, because macOS can answer each call with its question. The one exception is the first call after **Continue**, which makes macOS ask and puts the app in the list.
+
+`desktop/src/capture_guide.ts` chooses the words of the guide from the windows that macOS shows at that moment. It never counts steps, because macOS decides how many there are. macOS 15 and 26 show:
+
+1. The question for Screen Recording, with **Open System Settings** and **Deny**.
+2. The page “Screen & System Audio Recording”. The switch asks for the password of the Mac.
+3. “Quit & Reopen” or “Later”. The app then takes the picture after it opens again. With “Later”, the guide offers **Open again**.
+4. At the first picture, and sometimes later, the question about the “private window picker”, with **Allow**.
+
+The app cannot read the list in System Settings. The guide says at intervals what to do if Regular Staff is not in it. The waiting window is in `capture-permission.json`. The main window stays hidden until the panel covers it, and it opens behind the earlier window.
+
+**The keys.** **Change Keys…** in the Regular Staff menu sets other keys, and **Use ⌥⇧S in Other Apps** turns them off outside the app. If another app has the keys, the + menu and a sidebar card say so. macOS registers keys for two apps without a word, so the helper asks for them alone. That fails if another app holds them alone, and then no press reaches Regular Staff. If the other app shares them, both apps get each press. Bridge 10 tells the screens the keys. Bridge 9 shells keep Option + Shift + S, and older shells show no pointing.
 
 ### App and installation
 

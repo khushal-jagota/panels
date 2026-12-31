@@ -3,6 +3,7 @@
   import type { AccountNotice, OldCopyView } from "../../../../server/connections/found_contracts";
   import type { ConnectionAccount } from "../../../../server/shared/connections";
   import { connectService, PERMISSION_LABEL, signInAgain } from "../../lib/connections/connect";
+  import { lacksAccess, macLine, NO_ACCESS } from "../../lib/connections/mac";
   import { oldCopyIsOn } from "../../lib/connections/oldCopies";
   import Button from "../Button.svelte";
   import AccountPermissions from "./AccountPermissions.svelte";
@@ -23,9 +24,10 @@
   const lost = $derived(message_service(first.service) ? { state: "Link lost", action: "Reconnect" } : {});
   const many = $derived(accounts.length > 1);
   const stopped = $derived(accounts.find(account => account.state === "signed_out"));
+  const locked = $derived(stopped ? undefined : accounts.find(account => lacksAccess(account.mac, "disk")));
   const unavailable = $derived(accounts.filter(account => account.unavailable).length);
   const meta = $derived(unavailable ? (many ? `${unavailable} unavailable` : "Unavailable now")
-    : many ? `${accounts.length} accounts` : stopped ? "" : first.name ?? "");
+    : many ? `${accounts.length} accounts` : stopped ? "" : first.mac ? macLine(first.mac) : first.name ?? "");
   const added = $derived(first.service.startsWith("mcp:"));
   const accountName = (account: ConnectionAccount) => account.name ?? `Account ${accounts.indexOf(account) + 1}`;
 </script>
@@ -36,7 +38,7 @@
 <div class="service">
   <ExpandingRow rowId={first.service} name={first.service_name} {meta} {flash}>
     {#snippet icon()}<ServiceIcon service={first.service} name={first.service_name} />{/snippet}
-    {#snippet end()}{#if stopped}<span class="service-key" class:many><StoppedRowKey {...lost} name={first.service_name} onclick={() => signInAgain(stopped)} /></span>{/if}{/snippet}
+    {#snippet end()}{#if stopped}<span class="service-key" class:many><StoppedRowKey {...lost} name={first.service_name} onclick={() => signInAgain(stopped)} /></span>{:else if locked}<span class="service-key" class:many><StoppedRowKey {...NO_ACCESS} name={first.service_name} onclick={() => signInAgain(locked)} /></span>{/if}{/snippet}
     {#snippet notice()}
       {#if !stopped && oldCopy && oldCopyIsOn(oldCopy)}<span class="old-copy-notice">Old copy on</span>
       {:else if !stopped && accountNotice}<span class="account-notice">Also in your {accountNotice.account} account</span>{/if}
@@ -44,8 +46,8 @@
     {#if many}
       <div class="accounts">
         {#each accounts as account (account.account_id)}
-          <ExpandingRow inside rowId={account.account_id} name={accountName(account)} meta={account.state === "signed_out" ? "" : account.unavailable ? "Unavailable now" : PERMISSION_LABEL[account.permission]}>
-            {#snippet end()}{#if account.state === "signed_out"}<StoppedRowKey {...lost} name={accountName(account)} onclick={() => signInAgain(account)} />{/if}{/snippet}
+          <ExpandingRow inside rowId={account.account_id} name={accountName(account)} meta={account.state === "signed_out" ? "" : account.unavailable ? "Unavailable now" : account.mac ? macLine(account.mac) : PERMISSION_LABEL[account.permission]}>
+            {#snippet end()}{#if account.state === "signed_out"}<StoppedRowKey {...lost} name={accountName(account)} onclick={() => signInAgain(account)} />{:else if lacksAccess(account.mac, "disk")}<StoppedRowKey {...NO_ACCESS} name={accountName(account)} onclick={() => signInAgain(account)} />{/if}{/snippet}
             <AccountPermissions {account} />
           </ExpandingRow>
         {/each}

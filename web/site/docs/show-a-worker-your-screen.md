@@ -22,6 +22,12 @@ In Chrome and Edge, you first choose the tab to share, and the sharing ends afte
 
 With the Mac app, press **⌥⇧S** in any other app, for example in a design program or on a website. Mark what you mean, choose who gets it, write your line and send it.
 
-The first time, macOS asks if Regular Staff can record the screen. It takes one picture of the window in front, only when you press the keys, and nothing goes out before you send it.
+The first time, macOS must allow it. Press **Continue**, and a small guide stands beside each window of macOS and says what to press. macOS asks for the password of your Mac, and then opens Regular Staff again. After that, your window comes back to the front and its picture is ready.
 
-If another app needs these keys, open the Regular Staff menu at the top of the screen and turn off **Use ⌥⇧S in Other Apps**.
+Regular Staff takes one picture of the window in front, only when you press the keys. Nothing goes out before you send it.
+
+If you said no, or turned it off later, press the keys again. Regular Staff opens the right page of System Settings.
+
+## Other keys
+
+If another app needs **⌥⇧S**, open the Regular Staff menu at the top of the screen. **Change Keys…** sets the keys that you want. To use the keys in Regular Staff only, turn off **Use ⌥⇧S in Other Apps**.

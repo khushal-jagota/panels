@@ -22,6 +22,7 @@ import { CliFailure, human_error } from './errors.ts';
 import { ExecutorValidationError } from '../executor/protocol_errors.ts';
 import { is_service_call, SERVICE_CALL_OPERATION } from '../executor/service_calls.ts';
 import { executor_client_settings } from '../core/environment.ts';
+import { UNKNOWN_HOME_ADDRESS } from '../script_runner/contracts.ts';
 import type { IpcResponse } from '../executor/wire.generated.ts';
 
 /** Role variables remain context. Only the launch credential authenticates transport. */
@@ -445,6 +446,10 @@ async function request(
   const env = inv.environment;
   try {
     const base = env.REGULAR_STAFF_SERVER_URL?.trim() || 'http://127.0.0.1:8767';
+    if (base === UNKNOWN_HOME_ADDRESS)
+      throw new ClientConfigurationError(
+        `This script does not have the address of its home, so ${CLI_COMMAND} did not call a home.`,
+      );
     if (!base.includes('://'))
       throw new Error("Request URL is missing an 'http://' or 'https://' protocol.");
     let url: URL;

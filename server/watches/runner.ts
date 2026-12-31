@@ -35,7 +35,7 @@ export class WatchRunner implements SlotParticipant {
     this.context = context;
     this.looks = new Looks({
       services: context,
-      runner: new ScriptRunner(),
+      runner: new ScriptRunner(context.home_address ?? Promise.resolve(null)),
       connections: context.connections,
       small_agent: context.small_agent,
       now: () => context.clock.nowUnix(),

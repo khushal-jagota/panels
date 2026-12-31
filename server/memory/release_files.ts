@@ -24,8 +24,8 @@ export const PINNED = JSON.parse(
     readonly commit: string;
     /** Its skills are not in its release files, so they come from its source at the same commit. */
     readonly skills: { readonly source: string; readonly sha256: string };
-    /** `helper` is GBrain's app for a Mac. It is absent until we sign it for this version. */
-    readonly files: { readonly helper?: PinnedFile };
+    /** The checksum of `apple/helper/Sources/HelperCore`, which our Messages helper is built with. */
+    readonly helper_core: string;
   };
   readonly postgres: PinnedProgram<'linux' | 'darwin'>;
   readonly pgvector: PinnedProgram<'source'>;

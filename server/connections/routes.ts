@@ -120,7 +120,8 @@ export function createConnectionRoutes(
     };
 
     app.get('/connections', async (request) => {
-      const { accounts, copies } = active();
+      const { accounts, copies, imessage } = active();
+      void imessage.look();
       const listed = accounts.list();
       return has_user_rights(services.identity(request).principal)
         ? { accounts: copies.with_disconnect_notes(listed), cloud_accounts: accounts.cloud() }

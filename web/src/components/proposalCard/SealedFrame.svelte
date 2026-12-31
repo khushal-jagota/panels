@@ -368,6 +368,9 @@
       answered = true;
       settleHeight();
       void frameFont().then((bytes) => { if (bytes) say(frameSays("font", { bytes })); });
+    } else if (message.kind === "field") {
+      // The conversation keeps this field above its message box.
+      frame.dataset.fieldEnd = String(message.end && message.end + above);
     } else if (inside === undefined) {
       const over = message.height - (frame.clientHeight || expected);
       // A page as high as its own window and a little more would grow with every answer.

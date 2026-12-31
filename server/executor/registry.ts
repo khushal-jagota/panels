@@ -58,7 +58,6 @@ import { RelayChannels, type MachineRelay } from './relay.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
 import {
-  MAC_SOURCES_LIMIT_SECONDS,
   PREVIEW_REGISTRATION_LIMIT_SECONDS,
   WORK_MOVE_FILES_LIMIT_SECONDS,
 } from './configuration.ts';
@@ -464,11 +463,6 @@ export class HomeExecutorRegistry {
     if (!presence?.supports_messages()) return null;
     return presence.is_present() ? 'present' : 'away';
   }
-  mac_sources_presence(machine_id: string): 'present' | 'away' | null {
-    const presence = this.get(machine_id)?.presence;
-    if (!presence?.supports_mac_sources()) return null;
-    return presence.is_present() ? 'present' : 'away';
-  }
   /**
    * Null when the machine is away. A mailbox command is saved, so the messages go only through
    * the channel.
@@ -476,24 +470,17 @@ export class HomeExecutorRegistry {
   async ask_mac_sources(
     machine_id: string,
     request: Omit<MacSourcesRequest, 'channel'>,
-    opens_channel: boolean,
   ): Promise<{ readonly error: string | null; readonly relay: MachineRelay | null } | null> {
     this.admit();
     const endpoint = this.get(machine_id);
-    const presence = request.messages
-      ? this.messages_presence(machine_id)
-      : this.mac_sources_presence(machine_id);
-    if (!endpoint || presence !== 'present') return null;
+    if (!endpoint || this.messages_presence(machine_id) !== 'present') return null;
     const channel = this.channels.expect(machine_id);
     const command = await endpoint.mailbox.put_mac_sources_request({
       ...request,
-      channel: opens_channel ? channel.id : null,
+      channel: channel.id,
     });
     try {
-      const result = await endpoint.mailbox.wait_result(
-        command.command_id,
-        request.messages ? 3 : MAC_SOURCES_LIMIT_SECONDS,
-      );
+      const result = await endpoint.mailbox.wait_result(command.command_id, 3);
       const relay = channel.take();
       if (!result?.mac_sources_result) {
         relay?.close();

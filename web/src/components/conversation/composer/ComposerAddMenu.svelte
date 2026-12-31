@@ -1,6 +1,6 @@
 <script lang="ts">
   import { isAppProtocol } from "../../../../../server/shared/appAddress";
-  import { captureKeys, keysText } from "../../../lib/capture/keys.svelte";
+  import { captureKeys, changeCaptureKeys, keysText } from "../../../lib/capture/keys.svelte";
   import { canPoint } from "../../../lib/capture/window";
   import { isMacPlatform, keyCap } from "../../../lib/keyboard/shortcuts";
   import { wideLayout } from "../../../lib/stage/frame.svelte";
@@ -76,12 +76,17 @@
       </button>
 
       {#if pointRow}
+        <div class="chat-add-row" role="presentation">
         <button type="button" class="chat-add-item" role="menuitem" data-point-preview {disabled}
           onclick={() => { open = false; if (canPoint()) onPoint?.(); else explained = true; }}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M9 12h6m-3-3v6" /></svg>
           <span>Point at something</span>
-          {#if canPoint()}<span class="chat-add-count">{keyCap(keysText(captureKeys.keys))}</span>{/if}
+          {#if canPoint() && !captureKeys.taken}<span class="chat-add-count">{keyCap(keysText(captureKeys.keys))}</span>{/if}
         </button>
+        {#if captureKeys.taken}
+          <button type="button" class="chat-add-item chat-add-keys" role="menuitem" title={`Another app uses ${keysText(captureKeys.keys)}`} onclick={() => { open = false; changeCaptureKeys(); }}>Set keys</button>
+        {/if}
+        </div>
       {/if}
       {#if onCommand}
       <button
@@ -139,6 +144,10 @@
     text-align: left;
     cursor: pointer;
   }
+  .chat-add-row { display: flex; }
+  .chat-add-row .chat-add-item { flex: 1; white-space: nowrap; }
+  /* The shared menu rule in app.css wins with width 100%, so a max-width holds this button to its words. */
+  .chat-add-item.chat-add-keys { flex: none; max-width: max-content; padding-inline: 10px; font-size: var(--cv-type-caption); color: var(--cv-t3); }
   .chat-add-item:focus-visible { color: var(--cv-ink); background: var(--cv-control); }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-add-item:hover:not(:disabled) { color: var(--cv-ink); background: var(--cv-control); } }
   .chat-add-item:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }

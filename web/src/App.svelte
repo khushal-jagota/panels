@@ -87,7 +87,8 @@
   import { desktopBridge } from "./desktop/bridge";
   import { answerCapture } from "./lib/capture/send";
   import { capturePeople } from "./lib/capture/people";
-  import { offerPointing } from "./lib/capture/offer";
+  import { offerPointing, warnAboutKeys } from "./lib/capture/offer";
+  import { followCaptureKeys } from "./lib/capture/keys.svelte";
   import { blockPointing } from "./lib/capture/pointing.svelte";
   import PointWindow from "./components/capture/PointWindow.svelte";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
@@ -354,6 +355,7 @@
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
   const avatars = createQuery(() => queries.avatars());
   const staffToShow = () => capturePeople(presented, route.workspace?.selection ?? null, avatars.data);
+  onMount(() => followCaptureKeys(warnAboutKeys));
   onMount(() => desktopBridge()?.onCapture?.(request =>
     answerCapture(request, () => sidebarRead ? staffToShow() : [])));
   let connectionCard: SidebarCard | null = null;

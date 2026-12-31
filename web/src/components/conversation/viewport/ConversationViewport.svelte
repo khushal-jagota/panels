@@ -18,7 +18,7 @@
   import type {
     BackendModel,
   } from "../../../lib/conversation/wire";
-  import { INITIAL_TRANSCRIPT_ROWS, TRANSCRIPT_ROWS_PER_FRAME, ENTRY_PRESENTATION_WAIT_MS, REPLY_LINE_MOVE_MS, SENT_MESSAGE_TOP_GAP_PIXELS, TEXT_RESTORATION_WAIT_MS } from "./viewportConfiguration";
+  import { INITIAL_TRANSCRIPT_ROWS, TRANSCRIPT_ROWS_PER_FRAME, ENTRY_PRESENTATION_WAIT_MS, FIELD_GAP_PIXELS, REPLY_LINE_MOVE_MS, SENT_MESSAGE_TOP_GAP_PIXELS, TEXT_RESTORATION_WAIT_MS } from "./viewportConfiguration";
   import { demandVisibleContent } from "../../../lib/visibleContent";
   import { isMessageRow, type Navigation, type ThreadController } from './threadController.svelte';
   import { restorationWait } from './restorationWait';
@@ -337,7 +337,18 @@
       lineStart += top - followed.top;
       place(thread, { kind: 'stood', scrollTop: top });
     }
+    if (height < followed.height && placed() && controller.history && pageInUse(thread)) keepFieldInView(thread, followed.height - height);
     followed = { width, height, top: thread.scrollTop, distance: newest - thread.scrollTop };
+  }
+  /** The answers of a page appear in the message box, and the box grows over the page. The view then
+   *  moves as far as the field needs, and never further than the box did. */
+  function keepFieldInView(thread: HTMLDivElement, lost: number): void {
+    const frame = document.activeElement as HTMLIFrameElement;
+    // A page that does not say where its field ends keeps its lower edge.
+    const fieldEnd = Number(frame.dataset.fieldEnd ?? Infinity);
+    const hidden = frame.getBoundingClientRect().top + fieldEnd + FIELD_GAP_PIXELS - thread.getBoundingClientRect().bottom;
+    const by = Math.min(lost, hidden);
+    if (by > 0) place(thread, { kind: 'stood', scrollTop: thread.scrollTop + by });
   }
 
   function place(thread: HTMLDivElement, target?: ThreadTarget): void {

@@ -59,14 +59,16 @@ export function frameDocument(html: string, themeCss: string, holds: "part" | "d
 export type FrameMessage =
   | { kind: "start" }
   | { kind: "ready" }
-  | { kind: "height"; height: number };
+  | { kind: "height"; height: number }
+  | { kind: "field"; end: number };
 /** What a frame said, or null for anything else. The writer of the HTML can send any message. */
 export function readFrameMessage(data: unknown): FrameMessage | null {
   if (typeof data !== "object" || data === null) return null;
-  const about = frameWord(data), { height } = data as Record<string, unknown>;
+  const about = frameWord(data), { height, end } = data as Record<string, unknown>;
   if (about === "start" || about === "ready") return { kind: about };
   if (about === "height" && typeof height === "number" && height > 0)
     return { kind: "height", height: Math.min(Math.ceil(height), FRAME_HEIGHT_LIMIT) };
+  if (about === "field" && typeof end === "number" && end >= 0) return { kind: "field", end };
   return null;
 }
 

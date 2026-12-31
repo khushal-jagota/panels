@@ -214,8 +214,17 @@
     const { marginTop, marginBottom } = getComputedStyle(document.body);
     return parseFloat(marginTop) + parseFloat(marginBottom);
   };
+  // Where the field ends in which a person types, so that the message box does not cover it.
+  let fieldEnd = null;
+  const sayField = () => {
+    const field = document.activeElement;
+    const end = field && field !== document.body ? Math.max(0, Math.ceil(field.getBoundingClientRect().bottom)) : 0;
+    if (end !== fieldEnd) send({ panels: "field", regularStaff: "field", end: fieldEnd = end });
+  };
+  for (const type of ["focusin", "focusout", "input", "scroll"]) addEventListener(type, sayField, true);
   const measure = () => {
     if (!document.body) return;
+    sayField();
     const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight) + margins());
     if (height === last || changes >= 60) return;
     last = height;
