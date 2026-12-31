@@ -16,7 +16,7 @@ import { local_time } from '../night.ts';
 import { PdfNeedsPassword, read_pdf } from '../pdf/pdf.ts';
 import { clean_text, clean_text_async, is_secret_clean_async } from '../secrets.ts';
 import { written_after } from './answered.ts';
-import type { Piece, Work } from './contracts.ts';
+import type { Work } from './contracts.ts';
 import { cut } from './json_question.ts';
 import {
   decode_html_entities,
@@ -33,7 +33,7 @@ import {
   type PublicFetchOptions,
 } from './link_safety.ts';
 export { decode_html_entities, html_to_plain_text };
-import { own_words_of, stage_name } from './note.ts';
+import { stage_name } from './note.ts';
 
 export const LINK_PART_CHARS = 64_000;
 const FETCH_CONCURRENCY = 4;
@@ -1323,7 +1323,7 @@ export function create_connection_link_reader(
   };
 }
 
-/** Extracts URLs only from the User's own words in a filing point (never from agent proposals or replies). */
+/** Extracts URLs only from the messages of the User in a filing point (never from agent proposals or replies). */
 export function user_urls_in_point(point: string): string[] {
   if (/^Finished work\. Attribute to the document\./m.test(point)) return [];
   const texts: string[] = [];
@@ -1345,7 +1345,6 @@ export function user_urls_in_point(point: string): string[] {
 export function with_user_link_context(
   points: readonly string[],
   found: Work,
-  pieces: readonly (readonly Piece[])[],
   time_zone: string,
   own_origin?: string | null,
 ): string[] {
@@ -1354,8 +1353,7 @@ export function with_user_link_context(
   const public_urls_by_message = new Map<number, string[]>();
 
   for (let i = 0; i < found.said.length; i++) {
-    const own = own_words_of(pieces[i] ?? []).replaceAll(' \u0000 ', ' […] ');
-    const urls = extract_urls(own);
+    const urls = extract_urls(found.said[i]!.text);
     if (!urls.length) continue;
     const public_urls = urls.filter((u) => {
       try {
@@ -1399,7 +1397,6 @@ export function with_user_link_context(
   for (const [msg_index, urls] of public_urls_by_message) {
     if (urls.every((u) => covered_urls.has(u))) continue;
     const said = found.said[msg_index]!;
-    const own = own_words_of(pieces[msg_index] ?? []).replaceAll(' \u0000 ', ' […] ');
     const where = [
       said.about,
       found.worker_type && `Worker type ${found.worker_type}`,
@@ -1414,10 +1411,10 @@ export function with_user_link_context(
       [
         `### Thing ${++max_n}`,
         'Context: The User sent this link.',
-        `Their words: ${JSON.stringify(own)}`,
+        `Their words: ${JSON.stringify(urls.join(' '))}`,
         `Where: message ${msg_index + 1} of the work, ${where}`,
         `Message time (UTC): ${new Date(said.at * 1000).toISOString()}`,
-        `Their whole message: ${JSON.stringify(cut(own, 3000))}`,
+        `Their whole message: ${JSON.stringify(cut(said.text.trim(), 3000))}`,
         `What it answered: ${said.answers ? JSON.stringify(cut(said.answers.text, 3000)) : 'nothing that Regular Staff kept.'}`,
         remark ? `What an agent said about the link: ${remark}` : '',
       ]

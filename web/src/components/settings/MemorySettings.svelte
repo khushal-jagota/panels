@@ -40,7 +40,7 @@
     await memory.refetch();
   }
   let modelError = $state<{ use: ModelUse; text: string } | null>(null);
-  async function chooseModel(use: ModelUse, chosen: ModelChoice): Promise<void> {
+  async function chooseModel(use: ModelUse, chosen: ModelChoice | null): Promise<void> {
     modelError = null;
     try { await save({ [`${use}_model`]: chosen }); }
     catch (failure) { modelError = { use, text: saveFailureText(failure, "Could not save. Regular Staff did not change the model.") }; }

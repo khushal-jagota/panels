@@ -38,7 +38,7 @@ export function chosenModel(view: MemoryView, use: ModelUse): ModelChoice | null
   const middle = view.choices?.memory_model;
   if (middle && (use === "deep" || use === "subagent")) {
     const agent = agentOf(agents, middle.backend_key);
-    if (use === "deep" && agent?.newest_deep_model) return { backend_key: middle.backend_key, model_id: null };
+    if (use === "deep") return { ...middle, model_id: agent?.newest_middle_model ?? middle.model_id };
     return { ...middle, model_id: middle.model_id ?? agent?.newest_middle_model ?? null };
   }
   const agent = agents.find(one => !one.signed_out && newest(one, use)) ?? agents.find(one => !one.signed_out) ?? agents[0];
@@ -50,8 +50,10 @@ export function modelIdOf(agents: readonly MemoryAgentOption[], chosen: ModelCho
   if (!chosen || !agent) return null;
   return chosen.model_id ?? newest(agent, use);
 }
-export function pickModel(agents: readonly MemoryAgentOption[], use: ModelUse, backend_key: string, model_id: string): ModelChoice {
-  const agent = agentOf(agents, backend_key)!;
+/** Null is the start of Writing, so that a newer model of that family takes over by itself. */
+export function pickModel(view: MemoryView, use: ModelUse, backend_key: string, model_id: string): ModelChoice | null {
+  const agent = agentOf(view.agents, backend_key)!;
+  if (use === "deep" && backend_key === view.choices?.memory_model?.backend_key && model_id === agent.newest_middle_model) return null;
   return { backend_key: agent.backend_key, model_id: newest(agent, use) === model_id ? null : model_id };
 }
 /** Each selected agent that must sign in first. */

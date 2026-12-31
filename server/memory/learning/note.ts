@@ -1,4 +1,4 @@
-import type { Line, OwnWords, Piece, Said, Work, WorkStage, Writer } from './contracts.ts';
+import type { Line, OwnWords, Said, Work, WorkStage } from './contracts.ts';
 import { local_time } from '../night.ts';
 import { cut, framed_question } from './json_question.ts';
 import { NAMES } from './answered.ts';
@@ -26,15 +26,9 @@ export interface Note {
   readonly own_words: readonly OwnWords[];
 }
 
-const LEFT_OUT: Readonly<Record<Exclude<Writer, 'person'>, string>> = {
-  other: '[Here the User pasted words of somebody else.]',
-  unsure: '[Here is a part that somebody else possibly wrote.]',
-};
 export interface PartLine {
   readonly at: number;
   readonly text: string;
-  /** The User wrote a part of it themselves. */
-  readonly has_own_words: boolean;
   /** The place in `said`, for a message of the User. */
   readonly message: number | null;
 }
@@ -43,32 +37,27 @@ export interface PartExtra {
   readonly instruction: string;
   readonly context: string;
 }
-/**
- * The questions for the small model. Long work has more than one. Of a message of the User, it gets
- * only what the User wrote.
- */
+/** The questions for the small model. Long work has more than one. Each line has its number in the work. */
 export function reading_questions(
   work: Work,
-  said_pieces: readonly (readonly Piece[])[],
   instruction: string,
   starts: string,
   part_characters = PART_CHARACTERS,
   extra: (part: number, parts: readonly (readonly PartLine[])[]) => PartExtra | null = () => null,
 ): string[] {
   let messages = 0;
-  const lines = work.lines.map((line): PartLine => {
+  const lines = work.lines.flatMap((line, index): PartLine[] => {
     const is_said = line.by === 'user' && line.text.trim();
     const message = is_said ? messages++ : null;
-    const pieces = message === null ? [] : joined(said_pieces[message] ?? []);
-    const text = is_said
-      ? pieces.map(({ text, by }) => (by === 'person' ? text.trim() : LEFT_OUT[by])).join('\n')
-      : cut(line.text, AGENT_TEXT);
-    return {
+    // One question cannot hold a message of any length.
+    const texts = is_said
+      ? text_parts(line.text.trim(), PART_CHARACTERS)
+      : [cut(line.text, AGENT_TEXT)];
+    return texts.map((text, part) => ({
       at: line.at,
-      text: `### ${NAMES[line.by]}${line.about ? ` (${line.about})` : ''}\n${text}`,
+      text: `### ${index + 1}. ${NAMES[line.by]}${line.about ? ` (${line.about})` : ''}${texts.length > 1 ? `, part ${part + 1} of ${texts.length}` : ''}\n${text}`,
       message,
-      has_own_words: pieces.some(({ text, by }) => by === 'person' && text.trim()),
-    };
+    }));
   });
   const used = new Set(work.said.map(({ stage }) => stage));
   const about = [
@@ -109,31 +98,7 @@ export function reading_questions(
   });
 }
 
-/** No quotation goes across a part that somebody else wrote. */
-const NOT_IN_ONE_PIECE = ' \u0000 ';
-/** Neighbors of one writer are one piece. */
-function joined(pieces: readonly Piece[]): Piece[] {
-  const parts: Piece[] = [];
-  for (const { text, by } of pieces) {
-    const last = parts.at(-1);
-    if (last?.by === by) parts[parts.length - 1] = { text: last.text + text, by };
-    else parts.push({ text, by });
-  }
-  return parts;
-}
-export const own_words_of = (pieces: readonly Piece[]): string =>
-  joined(pieces)
-    .filter(({ by }) => by === 'person')
-    .map(({ text }) => text.trim())
-    .join(NOT_IN_ONE_PIECE);
-
-export function note_page(
-  work: Work,
-  quotes: readonly Quote[],
-  /** The pieces of each message. */
-  said_pieces: readonly (readonly Piece[])[],
-  time_zone: string,
-): Note {
+export function note_page(work: Work, quotes: readonly Quote[], time_zone: string): Note {
   const said = quotes.flatMap(({ words, message, context }, index) => {
     const one: Said | null = message === null ? null : work.said[message]!;
     const where = one
@@ -182,17 +147,12 @@ export function note_page(
   );
   return {
     page,
-    own_words: said_pieces
-      .map((pieces, index) => {
-        const { answers, at } = work.said[index]!;
-        return {
-          text: own_words_of(pieces),
-          at,
-          answers: answers?.text ?? '',
-          answered: answers?.shown ?? null,
-        };
-      })
-      .filter(({ text }) => text),
+    own_words: work.said.map(({ text, at, answers }) => ({
+      text: text.trim(),
+      at,
+      answers: answers?.text ?? '',
+      answered: answers?.shown ?? null,
+    })),
   };
 }
 
@@ -263,9 +223,9 @@ export function original_parts(lines: readonly Line[]): Line[][] {
   }
   return parts;
 }
-export function text_parts(text: string): string[] {
+export function text_parts(text: string, characters = RAW_CHARACTERS): string[] {
   const parts: string[] = [];
-  for (let from = 0; from < text.length; from += RAW_CHARACTERS)
-    parts.push(text.slice(from, from + RAW_CHARACTERS));
+  for (let from = 0; from < text.length; from += characters)
+    parts.push(text.slice(from, from + characters));
   return parts;
 }
