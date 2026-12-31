@@ -2,9 +2,8 @@ name: Desktop app
 # Builds the desktop app from desktop/ with the web/ screens packed inside, and
 # drives it with Playwright under a virtual display against a test server. On a
 # push or a manual run, a Mac also signs, notarizes and staples it. A push to main
-# publishes it as a GitHub Release. A manual run makes three private proof builds, or
-# only the signed GBrain Helper (ops/runbooks/gbrain-update.md). For staging,
-# desktop-staging.yml calls this file each night.
+# publishes it as a GitHub Release. A manual run makes three private proof builds.
+# For staging, desktop-staging.yml calls this file each night.
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
