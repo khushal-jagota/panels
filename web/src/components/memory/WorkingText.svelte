@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { WorkingText, WorkingTextChange } from "../../../../server/memory/contracts";
   import { mutateJson } from "../../lib/mutate";
   import { renderMarkdownToElement, serializeMarkdownDomToSource } from "../../lib/markdownPipeline";

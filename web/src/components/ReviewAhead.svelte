@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Keeps the queue of Review, and the cards that Review can open on, before the press. */
-  import { createQueries, createQuery } from "@tanstack/svelte-query";
+  import { createQueries } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { untrack } from "svelte";
   import { readNow } from "../lib/resourceVersions/refresh";
   import { queries } from "../lib/queryCatalogue";

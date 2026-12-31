@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";

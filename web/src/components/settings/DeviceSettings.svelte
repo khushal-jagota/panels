@@ -5,7 +5,7 @@
 </script>
 
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJsonAndWaitForScreen } from "../../lib/mutate";
   import { settingsHref } from "../../lib/settings/address";

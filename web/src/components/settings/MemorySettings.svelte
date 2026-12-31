@@ -1,6 +1,6 @@
 <script lang="ts">
   import { kept } from "../../lib/keptPage.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { NIGHT_INTERVALS, type NightInterval } from "../../../../server/memory/contracts";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";

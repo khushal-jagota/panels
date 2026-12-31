@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../../../lib/createQuery";
   import { flushSync, untrack } from "svelte";
   import { design_address } from "../../../../../../server/tickets/logic/proposal_parts/addresses.ts";
   import { ANYTHING, design_of } from "../../../../../../server/tickets/logic/proposal_parts/contracts.ts";

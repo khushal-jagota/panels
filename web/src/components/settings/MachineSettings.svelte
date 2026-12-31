@@ -6,7 +6,8 @@
   import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
   import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
-  import { createQuery, createQueries } from "@tanstack/svelte-query";
+  import { createQueries } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson } from "../../lib/mutate";
   import { fetchJson } from "../../lib/api";

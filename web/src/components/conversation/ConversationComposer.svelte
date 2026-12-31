@@ -20,7 +20,7 @@
   import { replyAnswers, shownAnswers } from "../../lib/replyAnswers.svelte";
   import { noteWithAnswers } from "../../lib/htmlAnswers";
   import { setContext, onMount, tick, type Snippet } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
   import { finishEarlierEdit, savedEdit, saveDraft, flushDrafts } from "../../lib/outbox/drafts";

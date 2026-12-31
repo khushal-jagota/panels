@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery } from '../lib/createQuery';
   import { queries } from '../lib/queryCatalogue';
   import { kept } from '../lib/keptPage.svelte';
   import PagedArtifacts from './PagedArtifacts.svelte';

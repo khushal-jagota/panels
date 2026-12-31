@@ -1,4 +1,5 @@
-import {createQueries,createQuery} from '@tanstack/svelte-query';
+import {createQueries} from '@tanstack/svelte-query';
+import { createQuery } from '../createQuery';
 import {versionedJsonQuery} from '../queryCatalogue';
 import type {PageDocument} from './contracts';
 import {chartDatasets,chosenRanges,mergeParts,partPath,type ChartPart} from './chartParts';

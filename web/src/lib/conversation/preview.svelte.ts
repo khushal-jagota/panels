@@ -1,5 +1,5 @@
 import { IDLE } from "../../../../server/tickets/logic/status_presentation";
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery } from "../createQuery";
 import { untrack } from "svelte";
 import { jsonQuery, queries } from "../queryCatalogue";
 import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../ticketMachines";
