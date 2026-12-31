@@ -49,8 +49,10 @@ struct NotificationReply: Equatable, Sendable {
 }
 
 enum NotificationActions {
-    static let messageCategory = "PANELS_MESSAGE_REPLY"
-    static let reply = "PANELS_REPLY"
+    static let messageCategory = "REGULAR_STAFF_MESSAGE_REPLY"
+    /// A home before level 3 sends this, and so does each home until this app registered again.
+    static let earlierMessageCategory = "PANELS_MESSAGE_REPLY"
+    static let reply = "REGULAR_STAFF_REPLY"
     static let homeBack = "connection-home-back"
     static let backgroundAttemptSeconds: Double = 15
 }

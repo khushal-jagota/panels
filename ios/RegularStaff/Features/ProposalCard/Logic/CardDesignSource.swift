@@ -19,7 +19,7 @@ struct CardDesignSource {
         for (at, address) in card.pictureAddresses.enumerated() where pictures[address] == nil {
             let kind = UTType(filenameExtension: (address as NSString).pathExtension)?.preferredMIMEType ?? "image/png"
             let data = try await files.picture(address)
-            pictures[address] = Picture(name: "panels-picture-\(at)-\(UUID().uuidString)", data: "data:\(kind);base64,\(data.base64EncodedString())",
+            pictures[address] = Picture(name: "regular-staff-picture-\(at)-\(UUID().uuidString)", data: "data:\(kind);base64,\(data.base64EncodedString())",
                                         size: CGImageSourceCreateWithData(data as CFData, nil).flatMap(PictureBox.size))
         }
         for address in Set(Self.pages(card)) {
@@ -37,7 +37,7 @@ struct CardDesignSource {
         for (at, address) in card.pictureAddresses.enumerated() {
             guard let picture = pictures.removeValue(forKey: address) else { continue }
             for quote in ["\"", "'"] {
-                filled = filled.replacingOccurrences(of: "src=\(quote)\(picture.name)\(quote)", with: "data-panels-picture=\"\(at)\" src=\(quote)\(picture.data)\(quote)")
+                filled = filled.replacingOccurrences(of: "src=\(quote)\(picture.name)\(quote)", with: "data-regular-staff-picture=\"\(at)\" data-panels-picture=\"\(at)\" src=\(quote)\(picture.data)\(quote)")
             }
             filled = filled.replacingOccurrences(of: picture.name, with: picture.data)
         }

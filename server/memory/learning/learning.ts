@@ -1,6 +1,6 @@
 import { Media } from './media.ts';
 import { question_group } from '../agents/agents.ts';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
@@ -13,6 +13,7 @@ import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
 import { clean_record, clean_text } from '../secrets.ts';
 import { read_worker_type_learning } from '../../worker_settings/service.ts';
+import type { StageDefinition, WorkerTypeDefinition } from '../../worker_types/contracts.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
 import { read_stage_learning, write_waiting_guidance } from '../../worker_types/versions.ts';
 import type { LearningView, LessonNotUsed } from '../contracts.ts';
@@ -43,6 +44,7 @@ import {
   link_instruction,
   MODEL_FOLDER,
   LINKS_FOLDER,
+  evidence_address,
   REMOVAL_INSTRUCTION,
   stage_folder,
   type_folder,
@@ -165,7 +167,6 @@ export class Learning {
       pages: this.#pages,
       database_parent: dirname(options.db_path),
       now: () => this.#now,
-      own_text: this.#queue,
     });
   }
   async drain() {
@@ -174,7 +175,7 @@ export class Learning {
   }
   async imported(since: number, withdrawn: string[] = []) {
     const ready = this.#options.memory.ready;
-    return ready ? this.#pages_changed(since, ready, withdrawn) : [];
+    return ready ? this.#lessons_changed(since, ready, withdrawn) : [];
   }
   start(): void {
     this.#timer = setInterval(() => this.#check(), CHECK_SECONDS * 1000);
@@ -374,10 +375,7 @@ export class Learning {
         await this.#writer.write_stage_page(worker_type, stage_id);
         return this.#take_edit(work, worker_type, stage_id, ready);
       case 'guidance':
-        if (
-          !ready.only_my_taste &&
-          !(await this.#writer.rewrite_stage(worker_type, stage_id, moment.startsWith('replace:')))
-        )
+        if (!ready.only_my_taste && !(await this.#writer.rewrite_stage(worker_type, stage_id)))
           return; // Keep the work pending if a hand edit won the race.
         break;
       case 'advice':
@@ -388,7 +386,7 @@ export class Learning {
         break;
       case 'join':
         await this.#work_in_pages(JOIN_INSTRUCTION);
-        await this.#pages_changed(work.updated_at, ready);
+        await this.#lessons_changed(work.updated_at, ready);
         break;
       case 'remove':
         await this.#work_in_pages(REMOVAL_INSTRUCTION);
@@ -682,6 +680,7 @@ export class Learning {
     const remaining: string[] = [];
     let next = last_number(points);
     const projects = this.#projects(work);
+    const definitions = ready.only_my_taste ? [] : this.#read(read_definitions);
     const fetch_one = this.#fetch_one_link();
     const link_cache = new Map<string, LinkFetchOutcome>();
     const temp_root = new MemoryFolder(this.#options.db_path).temporary;
@@ -742,17 +741,11 @@ export class Learning {
         continue;
       }
       const saved = new Set<string>();
-      const answer = await this.#options.memory.run_agent({
+      const run = this.#options.memory.run_agent({
         size: 'large',
         uses_memory: true,
         ...(files && { media: true, pictures: files.pictures, on_viewed: files.on_viewed }),
-        text: filing_instruction(
-          note,
-          given,
-          projects,
-          ready.only_my_taste ? [] : this.#read(read_definitions),
-          files,
-        ),
+        text: filing_instruction(note, given, projects, definitions, files),
         use: async (name, input) => {
           const result = await this.#options.memory.use_for_learning(name, input);
           if (
@@ -770,7 +763,13 @@ export class Learning {
           return result;
         },
       });
-      const response = json_answer(answer.text);
+      let response: Record<string, unknown> = {};
+      try {
+        response = json_answer((await run).text);
+      } finally {
+        // A stopped agent can have saved a page, and the next one then sees no change in it.
+        this.#rewrite_changed_stages(definitions, saved, response.stages);
+      }
       const decisions = response.things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
       const subjects = new Map<number, string>();
@@ -852,6 +851,21 @@ export class Learning {
     this.#queue.filed(work, this.#now, words, remaining);
     if (remaining.length) throw new Error('Some points are still waiting for a page');
   }
+  /** A saved page counts as a change for the Worker until the agent says that it is none. */
+  #rewrite_changed_stages(
+    definitions: readonly WorkerTypeDefinition[],
+    saved: ReadonlySet<string>,
+    reported: unknown,
+  ): void {
+    const stages = Array.isArray(reported) ? reported.filter(is_record) : [];
+    for (const definition of definitions)
+      for (const { id } of guided_stages(definition)) {
+        const page = evidence_address(definition.worker_type, id);
+        const said = stages.find((one) => one.page === page)?.act_differently;
+        if (typeof said === 'boolean' ? said : saved.has(page))
+          this.#queue.stage(`${definition.worker_type}/${id}`, this.#now);
+      }
+  }
   #rewrite_working_text(): Promise<boolean> {
     return rewrite_working_text({
       database: this.#options.database,
@@ -866,14 +880,12 @@ export class Learning {
     const { until } = day_bounds(date, time_zone);
     this.#queue.add({ kind, subject_id, moment: date }, this.#now, until);
   }
-  /** Stage evidence is ready now. The other writers keep their own schedule. */
-  async #pages_changed(
-    changed_after: number,
-    ready: Ready,
-    withdrawn: string[] = [],
-  ): Promise<string[]> {
-    const empty: string[] = [];
-    const checked = new Set<string>();
+  /** Plans the daily writers, and gives the changed lessons of each stage. */
+  async #pages_changed(changed_after: number, ready: Ready, withdrawn: readonly string[] = []) {
+    const changed = new Map<
+      string,
+      { definition: WorkerTypeDefinition; stage: StageDefinition; lessons: string[] }
+    >();
     if (
       withdrawn.some(
         (s) =>
@@ -884,7 +896,6 @@ export class Learning {
       this.#plan_rewrite('working_text', HOME, ready);
     const definitions = this.#read(read_definitions);
     const lessons = await this.#pages.list('lesson', 'lessons/', changed_after - 1);
-    const scheduled = new Set<string>();
     for (const slug of new Set([
       ...lessons,
       ...withdrawn.filter((s) => s.startsWith('lessons/')),
@@ -896,25 +907,54 @@ export class Learning {
       const stage = guided_stages(definition).find(({ id }) => stage_folder(id) === folder);
       if (folder === MODEL_FOLDER) this.#plan_rewrite('advice', worker_type, ready);
       else if (stage) {
-        const label = `${definition.label} · ${stage.label}`;
         const key = `${worker_type}/${stage.id}`;
-        if (!scheduled.has(key)) this.#queue.stage(key, this.#now);
-        scheduled.add(key);
-        if (!withdrawn.includes(slug) || checked.has(key)) continue;
-        checked.add(key);
-        if ((await this.#pages.list('lesson', `lessons/${type}/${folder}/`)).length) continue;
-        empty.push(label);
-        // The existing Use it check rejects a draft read before this warning.
-        this.#options.database.write((tx) => {
-          const { waiting } = read_stage_learning(tx, worker_type, stage.id);
-          const warning = `Take back removed the last lesson for ${label}. Check this text before using it.`;
-          if (waiting && !waiting.reason.startsWith(warning))
-            write_waiting_guidance(tx, worker_type, stage.id, {
-              ...waiting,
-              reason: warning + ' ' + waiting.reason,
-            });
-        });
+        const found = changed.get(key) ?? { definition, stage, lessons: [] };
+        found.lessons.push(slug);
+        changed.set(key, found);
       }
+    }
+    return [...changed.values()];
+  }
+  /** Past work or the weekly join changed lessons, so the filing agent updates the pages above them. */
+  async #lessons_changed(
+    changed_after: number,
+    ready: Ready,
+    withdrawn: readonly string[] = [],
+  ): Promise<string[]> {
+    const empty: string[] = [];
+    const points: string[] = [];
+    for (const { definition, stage, lessons } of await this.#pages_changed(
+      changed_after,
+      ready,
+      withdrawn,
+    )) {
+      const { worker_type } = definition;
+      const page = evidence_address(worker_type, stage.id);
+      const folder = `lessons/${type_folder(worker_type)}/${stage_folder(stage.id)}/`;
+      const gone = lessons.filter((slug) => withdrawn.includes(slug));
+      const is_empty = gone.length > 0 && !(await this.#pages.list('lesson', folder)).length;
+      if (!is_empty || (await this.#pages.current(page)))
+        points.push(
+          `### Thing ${points.length + 1}\nThese lessons changed without you, so bring ${page} up to date.\nChanged: ${lessons.filter((slug) => !gone.includes(slug)).join(', ') || 'none'}\nTaken back: ${gone.join(', ') || 'none'}`,
+        );
+      if (!is_empty) continue;
+      const label = `${definition.label} · ${stage.label}`;
+      empty.push(label);
+      // The existing Use it check rejects a draft read before this warning.
+      this.#options.database.write((tx) => {
+        const { waiting } = read_stage_learning(tx, worker_type, stage.id);
+        const warning = `Take back removed the last lesson for ${label}. Check this text before using it.`;
+        if (waiting && !waiting.reason.startsWith(warning))
+          write_waiting_guidance(tx, worker_type, stage.id, {
+            ...waiting,
+            reason: warning + ' ' + waiting.reason,
+          });
+      });
+    }
+    if (points.length && !ready.only_my_taste) {
+      const work = { kind: 'lessons', subject_id: HOME, moment: randomUUID() } as const;
+      this.#queue.add(work, this.#now);
+      this.#queue.file(work, this.#now, `changed lessons ${work.moment}`, [], points);
     }
     return empty;
   }

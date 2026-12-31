@@ -202,6 +202,26 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         await page.mouse.move(list.x, list.y);
         await expect(page.locator('.active-work-scroll:hover')).toBeAttached();
       })).toBeLessThan(100);
+      // While a mark in the list turns, no row changes. The highlight then uses the open row that it knows.
+      expect(await page.locator('.active-work-scroll').evaluate(async (scroll) => {
+        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        const search = Element.prototype.querySelector;
+        let searches = 0;
+        Element.prototype.querySelector = function (this: Element, selector: string) {
+          if (selector.includes('.item-head[aria-current')) searches += 1;
+          return search.call(this, selector);
+        } as typeof search;
+        for (let turn = 0; turn < 10; turn++) {
+          scroll.lastElementChild!.className = `extra-row turn-${turn}`;
+          await frame();
+        }
+        const still = searches;
+        scroll.lastElementChild!.remove();
+        await frame();
+        await frame();
+        Element.prototype.querySelector = search;
+        return { still, afterAChange: searches > still };
+      })).toEqual({ still: 0, afterAChange: true });
       await page.locator('.extra-row').evaluateAll((rows) => rows.forEach((row) => row.remove()));
       await page.mouse.move(-5, -5);
     }
