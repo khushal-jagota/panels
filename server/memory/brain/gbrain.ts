@@ -5,7 +5,6 @@ import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { AgentModel, AgentsLogin, SearchAccess, SearchService } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
-import { AGENT_FOLDERS } from './page_types.ts';
 import {
   MemoryCommandFailed,
   run_command,
@@ -188,12 +187,13 @@ export class GBrain {
     const limit = ['--yes', '--max-cost-usd', (2 * (usd + prior_debited_usd) + 0.01).toFixed(2)];
     await this.must([...command, ...limit, ...(form === 'prepare' ? ['--no-embed'] : [])], options);
   }
-  /** "Register OAuth clients" in docs/mcp/DEPLOY.md: it reads all, and saves only below these folders. */
+  /** "Register OAuth clients" in docs/mcp/DEPLOY.md: one User, shared reads and writes to the default source. */
   async new_agents_login(owner: string): Promise<AgentsLogin> {
     const registered = await this.must([
       ...['auth', 'register-client', 'panels-agents', '--grant-types', 'client_credentials'],
       ...['--scopes', 'read,write', '--source', 'default', '--read-shared', 'on'],
-      ...['--bound-slug-prefixes', AGENT_FOLDERS.join(','), '--member', owner],
+      '--member',
+      owner,
     ]);
     const [client_id, client_secret] = ['Client ID', 'Client Secret'].map(
       (name) => new RegExp(`${name}: *(gbrain_\\S+)`).exec(registered)?.[1],
@@ -201,7 +201,7 @@ export class GBrain {
     if (!client_id || !client_secret) throw new Error('GBrain gave no login for the agents');
     // All agents share the login, and `request_tools` of one of them could take commands from all.
     await this.must(['auth', 'rescope-client', client_id, '--surface', 'full']);
-    return { client_id, client_secret };
+    return { client_id, client_secret, folder_limits_removed: true };
   }
   async sources(): Promise<readonly GBrainSource[]> {
     const { sources } = JSON.parse(await this.must(['sources', 'list', '--json'])) as {
