@@ -103,6 +103,25 @@ export function dismissRecoveredDraft(id: string): void {
     return next;
   });
 }
+/** The field of a saved entry on the open page. The place in the page can shift with an update, so the label counts first. */
+function fieldOf({ route, selector, label }: SavedField): HTMLElement | null {
+  if (route !== location.hash) return null;
+  const fields = [...document.querySelectorAll<HTMLElement>('input, textarea, select, [contenteditable]')]
+    .filter(field => !field.closest('[data-update-recovered-drafts]'));
+  const place = fields.find(field => locator(field) === selector);
+  const named = fields.filter(field => labelOf(field) === label);
+  if (place && (named.includes(place) || !named.length)) return place;
+  return named.length === 1 ? named[0]! : null;
+}
+/** An entry goes by itself only when its field holds exactly the same words. An earlier version saved it for these screens too. */
+export function dropReturnedDrafts(): void {
+  for (const draft of get(recoveredDrafts)) {
+    if (!isField(draft)) continue;
+    const field = fieldOf(draft);
+    if (field && valueOf(field).value === draft.value) dismissRecoveredDraft(draft.id);
+  }
+}
+export const isField = (draft: RecoveredDraft): draft is SavedField => 'selector' in draft && 'route' in draft;
 export function recoverUpdateWrites(appSha: string): Promise<void> {
   if (isUpdateScreenReplacement()) return Promise.resolve();
   if (recovering) return recovering;
@@ -171,6 +190,13 @@ function locator(element: HTMLElement): string {
   }
   return `${current?.id === 'app' ? '#app' : 'body'} > ${segments.join(' > ')}`;
 }
+const labelOf = (element: HTMLElement): string =>
+  element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Recent edit';
+function valueOf(element: HTMLElement): { empty: boolean; value: string } {
+  const value = 'value' in element ? String(element.value) : element.innerText;
+  const box = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type);
+  return { empty: !value, value: box ? `${element.checked ? 'Selected' : 'Not selected'}: ${value}` : value };
+}
 /** Never synthesize input or change events: some fields save on change. */
 export function startUpdateHandoff(): () => void {
   const edits = new Map<HTMLElement, { id: string; route: string; selector: string; label: string }>();
@@ -181,11 +207,8 @@ export function startUpdateHandoff(): () => void {
     const fields = new Map(readFields().map(field => [field.id, field]));
     for (const [element, identity] of edits) {
       if (!element.isConnected) continue;
-      const value = 'value' in element ? String(element.value) : element.innerText;
-      if (!value) continue;
-      const checked = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)
-        ? element.checked : undefined;
-      fields.set(identity.id, { ...identity, value: checked === undefined ? value : `${checked ? 'Selected' : 'Not selected'}: ${value}` });
+      const { empty, value } = valueOf(element);
+      if (!empty) fields.set(identity.id, { ...identity, value });
     }
     keepField(fieldsKey(), JSON.stringify([...fields.values()]));
   };
@@ -195,8 +218,7 @@ export function startUpdateHandoff(): () => void {
     if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element.isContentEditable)) return;
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);
-    edits.set(element, { id: `${location.hash}:${selector}`, route: location.hash, selector,
-      label: element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Recent edit' });
+    edits.set(element, { id: `${location.hash}:${selector}`, route: location.hash, selector, label: labelOf(element) });
   };
   document.addEventListener('input', save, true);
   document.addEventListener('change', save, true);

@@ -382,8 +382,9 @@ test('neither a compatibility prompt nor the page of the screens installs a cand
     const { FIRST_PAGE_LIMIT_MS } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'screens/configuration.js'));
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const start = async () => {
-      const first = { starting: true, loading: true, url: '', asks: 'true' };
-      const contents = { isLoadingMainFrame: () => first.loading, getURL: () => first.url, executeJavaScript: async () => first.asks };
+      const first = { starting: true, loading: true, url: '', marks: {} };
+      const contents = { isLoadingMainFrame: () => first.loading, getURL: () => first.url,
+        executeJavaScript: async code => Function('document', `return ${code}`)({ documentElement: { dataset: first.marks } }) };
       const harness = nativeHarness(undefined, undefined, undefined, () => screensAskForNewerApp(() => contents, () => first.starting));
       t.after(() => harness.updater.stop());
       await settle();
@@ -403,10 +404,15 @@ test('neither a compatibility prompt nor the page of the screens installs a cand
     for (const [url, asks, questions] of [['regularstaff://app/#/review', 'true', 0], ['regularstaff://app/#/review', undefined, 1],
       ['regularstaff://setup/', undefined, 1], ['regularstaff://recovery/', undefined, 1]]) {
       const opened = await start();
-      Object.assign(opened.first, { starting: false, url, asks });
+      Object.assign(opened.first, { starting: false, url });
       await pass(100);
       assert.equal(opened.prompts.length, 0, 'the page still loads');
       opened.first.loading = false;
+      if (url.startsWith('regularstaff://app/')) {
+        await pass(5_000);
+        assert.equal(opened.prompts.length, 0, 'the document is there, and its code still loads');
+        opened.first.marks = asks ? { asksForNewerApp: asks } : { panelsReady: 'true' };
+      }
       await pass(100);
       assert.equal(opened.prompts.length, questions, url);
     }
