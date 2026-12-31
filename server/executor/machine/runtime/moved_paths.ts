@@ -1,0 +1,129 @@
+/** The paths and logins of a folder that moved, in the files of the machine code and of its agents. */
+import { spawnSync } from 'node:child_process';
+import { userInfo } from 'node:os';
+import { join } from 'node:path';
+import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
+import {
+  change_checkouts,
+  change_links,
+  change_notes,
+  change_program_files,
+  change_text_file,
+  json_files,
+  type ChangedPaths,
+  type NameChange,
+} from '../../../installation/saved_paths.ts';
+import { account_folders, LOGIN_FOLDERS, SAVED_SESSIONS } from '../login_folders/index.ts';
+import { with_new_names } from './installation_move.ts';
+
+const HOMES = BUILT_IN_DRIVERS.flatMap(({ manifest: { home }, ...driver }) =>
+  home ? [{ kind: String(driver.driver_kind), home, saved_paths: driver.saved_paths }] : [],
+);
+const PROGRAMS = (
+  await Promise.all(HOMES.map(async (of) => ({ ...of, saved: await of.saved_paths?.() })))
+).flatMap(({ saved, ...of }) => (saved ? [{ ...of, saved }] : []));
+const first_login = (account_home: string, { default_path }: (typeof HOMES)[number]['home']) =>
+  join(account_home, default_path.slice('~/'.length));
+
+type Step = (what: string, change: () => unknown) => void;
+/** Both names lead to the folder, so one place that cannot change now does not stop the others. */
+export const each_apart =
+  (report: (what: string, error: unknown) => void): Step =>
+  (what, change) => {
+    try {
+      change();
+    } catch (error) {
+      report(what, error);
+    }
+  };
+/** The paths that the machine code, its agents and their programs saved. */
+export function change_machine_paths(
+  roots: readonly string[],
+  account_home: string,
+  changes: readonly NameChange[],
+  programs: ChangedPaths,
+  step: Step,
+): void {
+  const accounts = roots
+    .flatMap((root) =>
+      [LOGIN_FOLDERS, SAVED_SESSIONS].flatMap((name) => account_folders(join(root, name))),
+    )
+    .filter(({ is_link }) => !is_link);
+  for (const root of roots) {
+    step('the files of the machine code', () => {
+      // An update of the machine code writes its own records in `updates`, also the way back.
+      for (const path of json_files(root)) change_text_file(path, changes);
+    });
+    step('the checkouts of the Tickets', () =>
+      change_checkouts(join(root, 'artifacts/tickets'), changes),
+    );
+    step('the notes', () => {
+      for (const name of ['chief', 'managers']) change_notes(join(root, name), changes);
+    });
+  }
+  step('the skills', () => {
+    const folders = HOMES.map(({ home }) =>
+      join(first_login(account_home, home), home.skills.directory),
+    );
+    for (const folder of new Set([...folders, join(account_home, '.agents/skills')]))
+      change_links(folder, changes);
+    for (const { folder } of accounts) change_links(folder, changes, 1);
+  });
+  step('the settings of the agent programs', () =>
+    change_program_files(
+      account_home,
+      PROGRAMS.flatMap(({ saved }) => saved.account_files),
+      changes,
+      programs,
+    ),
+  );
+  for (const { kind, home, saved } of PROGRAMS)
+    for (const login of [
+      process.env[home.environment_name] || first_login(account_home, home),
+      ...accounts.filter(({ program }) => program === kind).map(({ folder }) => folder),
+    ])
+      step(saved.in_login.what, () => saved.in_login.change(login, changes));
+}
+
+// --- The keychain of a Mac -------------------------------------------------------------------
+
+function entry_changes(root: string, move: NameChange): NameChange[] {
+  return account_folders(join(root, LOGIN_FOLDERS)).flatMap(({ program, folder }) => {
+    const names = PROGRAMS.find(({ kind }) => kind === program)?.saved.keychain_entries;
+    const now = names?.(with_new_names(folder, [move])) ?? [];
+    return (names?.(folder) ?? []).map((from, index) => ({ from, to: now[index]! }));
+  });
+}
+/** `security` made these entries, so it reads them without a question. The login is in no file. */
+const security = (args: readonly string[], input?: string) =>
+  spawnSync('/usr/bin/security', args, { encoding: 'utf8', input, timeout: 15_000 });
+
+/** Call it with the folders at their old place. It gives the names of the entries that it copied. */
+export function copy_keychain_logins(root: string, move: NameChange): string[] {
+  const account = userInfo().username;
+  const copied: string[] = [];
+  for (const { from, to } of entry_changes(root, move)) {
+    const found = security(['find-generic-password', '-a', account, '-s', from, '-w']);
+    if (found.status !== 0) continue;
+    const secret = Buffer.from(found.stdout.replace(/\n$/, '')).toString('hex');
+    // On standard input, because every program of the account can read an argument.
+    const saved = security(
+      ['-i'],
+      `add-generic-password -U -a "${account}" -s "${to}" -X "${secret}"\n`,
+    );
+    const check = security(['find-generic-password', '-a', account, '-s', to, '-w']);
+    if (saved.status !== 0 || check.stdout !== found.stdout) {
+      console.error('The login of an added account was not copied. It must sign in again.');
+      continue;
+    }
+    copied.push(from);
+  }
+  return copied;
+}
+export function remove_keychain_logins(entries: readonly string[]): void {
+  for (const entry of entries)
+    security(['delete-generic-password', '-a', userInfo().username, '-s', entry]);
+}
+/** The entries that `copy_keychain_logins` can make, for the way back. */
+export const new_keychain_logins = (root: string, move: NameChange): string[] =>
+  entry_changes(root, move).map(({ to }) => to);

@@ -377,7 +377,9 @@ async function home_moves(url: string, ticket_folder: string, machine_id: string
     await absent(start_file(job));
     assert.ok(existsSync(start_file(home_job_now(job))), home_job_now(job));
   }
-  const response = await fetch(url + '/api/health', { signal: AbortSignal.timeout(10_000) });
+  const response = await fetch(`${url}/api/health?expected_sha=${process.env.GITHUB_SHA}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
   assert.ok(response.ok, `The moved home answers HTTP ${response.status}`);
   assert.ok(existsSync(join(to, ticket_folder)), 'The files of a Ticket moved too');
   // The machine of the home and the joined one must take work again.

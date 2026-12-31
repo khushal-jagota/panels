@@ -15,15 +15,17 @@ import {
 } from '../environments/updates/attempts.ts';
 import {
   backwards,
-  change_machine_paths,
-  copy_claude_logins,
   move_folders,
   move_folders_back,
-  each_apart,
-  new_claude_logins,
-  remove_claude_logins,
   unit_changes,
 } from '../executor/machine/runtime/installation_move.ts';
+import {
+  change_machine_paths,
+  copy_keychain_logins,
+  each_apart,
+  new_keychain_logins,
+  remove_keychain_logins,
+} from '../executor/machine/runtime/moved_paths.ts';
 import { HOME_COMMAND } from './configuration.ts';
 import type { HomeInstallHost } from './contracts.ts';
 import { control_home, refuse_busy_home } from './home_control.ts';
@@ -282,7 +284,7 @@ async function go(
     save({
       copied_logins: machines
         .filter(({ from, to }) => from !== to)
-        .flatMap(({ from }) => copy_claude_logins(from, plan.root)),
+        .flatMap(({ from }) => copy_keychain_logins(from, plan.root)),
     });
   move_folders(plan.folders);
   report('The folder is at its new place.');
@@ -292,7 +294,7 @@ async function go(
   await turn('on', plan.root.to, deps);
   for (const { from, to } of plan.other_units)
     await deps.other_units.start(to, record.units[from]!);
-  remove_claude_logins(record.copied_logins);
+  remove_keychain_logins(record.copied_logins);
   if (host.system === 'linux')
     await deps.other_units.forget(service_changes(plan, host).map(({ from }) => from));
   forget_update_unit(plan.root.from, plan.root.to, host);
@@ -337,7 +339,7 @@ async function go_back(
     write_start_file(path, content);
   if (host.system === 'darwin')
     for (const from of record.machine_roots)
-      if (record.copied_logins.length) remove_claude_logins(new_claude_logins(from, plan.root));
+      if (record.copied_logins.length) remove_keychain_logins(new_keychain_logins(from, plan.root));
   forget_update_unit(plan.root.to, plan.root.from, host);
   await services.forget_files();
   await turn('on', plan.root.from, deps);

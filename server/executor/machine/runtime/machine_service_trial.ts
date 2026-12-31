@@ -35,19 +35,21 @@ import {
 import { remove_service_manager_comeback } from './service_manager_comeback.ts';
 import {
   backwards,
-  change_machine_paths,
-  copy_claude_logins,
-  each_apart,
   move_folders,
   move_folders_back,
   MOVED_FOLDERS_FILE,
-  new_claude_logins,
-  remove_claude_logins,
   rewrite_file,
   unit_changes,
   with_new_names,
   type NameChange,
 } from './installation_move.ts';
+import {
+  change_machine_paths,
+  copy_keychain_logins,
+  each_apart,
+  new_keychain_logins,
+  remove_keychain_logins,
+} from './moved_paths.ts';
 
 type Launcher = {
   staged: string;
@@ -244,7 +246,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
 
   async function move_to_new_names(move: MachineMove) {
     if (data_move && process.platform === 'darwin') {
-      trial!.copied_logins = copy_claude_logins(joined_root, data_move);
+      trial!.copied_logins = copy_keychain_logins(joined_root, data_move);
       atomic_write_json(path, trial!);
     }
     if (process.platform === 'linux') {
@@ -283,7 +285,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       await remove_record(join(move.root, MOVED_FOLDERS_FILE));
     move_folders_back(move.folders);
     if (move.app) await rm(move.app.to, { force: true, recursive: true });
-    if (data_move && !linux) remove_claude_logins(new_claude_logins(joined_root, data_move));
+    if (data_move && !linux) remove_keychain_logins(new_keychain_logins(joined_root, data_move));
     replace_existing_text(service.path, service.previous);
     if (service.path !== move.path) await remove_record(move.path);
     if (linux) {
@@ -294,7 +296,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   /** The update holds, so nothing starts from the old names any more. The links stay. */
   async function finish_move(move: MachineMove) {
     if (move.app) await rm(move.app.from, { force: true, recursive: true });
-    remove_claude_logins(trial!.copied_logins ?? []);
+    remove_keychain_logins(trial!.copied_logins ?? []);
     if (process.platform !== 'linux' || service.path === move.path) return;
     await rm(additions(service.path), { force: true, recursive: true });
     remove_service_manager_comeback(service.path);

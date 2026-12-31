@@ -17,13 +17,11 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { FolderChange } from '../drivers/core/saved_paths.ts';
 import { newest_setting } from '../core/setting_names.ts';
 import { replace_existing_text } from '../environments/updates/attempts.ts';
 
-export interface NameChange {
-  readonly from: string;
-  readonly to: string;
-}
+export type NameChange = FolderChange;
 
 /** Only the whole folder name: `/a/Panels` is not in `/a/PanelsHome` or in `/b/a/Panels`. */
 const exact_path = (path: string) =>
@@ -32,38 +30,10 @@ export function with_exact_paths(text: string, changes: readonly NameChange[]): 
   return changes.reduce((result, { from, to }) => result.replace(exact_path(from), () => to), text);
 }
 
-/** Codex finds a chat only at the path in this record. Its own files need no change. */
-export function change_codex_records(codex_home: string, changes: readonly NameChange[]): number {
-  let changed = 0;
-  const names = existsSync(codex_home) ? readdirSync(codex_home) : [];
-  for (const name of names.filter((name) => /^state_\d+\.sqlite$/.test(name))) {
-    const records = new DatabaseSync(join(codex_home, name), { timeout: 10_000 });
-    try {
-      const columns = records.prepare("SELECT name FROM pragma_table_info('threads')").all();
-      for (const column of ['rollout_path', 'cwd'].filter((want) =>
-        columns.some((has) => has.name === want),
-      ))
-        for (const { from, to } of changes)
-          changed += Number(
-            records
-              .prepare(
-                `UPDATE threads SET ${column}=? || substr(${column}, length(?)+1)
-                 WHERE ${column}=? OR substr(${column},1,length(?)+1)=? || '/'`,
-              )
-              .run(to, from, from, from, from).changes,
-          );
-    } finally {
-      records.close();
-    }
-  }
-  return changed;
-}
-
 /**
- * What Claude Code and Codex know of a folder, for example that the person trusts it. These files can
- * hold keys, so nothing copies them, and the list has only the paths that changed.
+ * What the program of an agent knows of a folder, for example that the person trusts it. These files
+ * can hold keys, so nothing copies them, and the list has only the paths that changed.
  */
-const FILES_OF_PROGRAMS = ['.claude.json', '.codex/config.toml'];
 export interface ChangedPaths {
   /** A text file with one line for each path: the file that holds it, and its new path. */
   readonly list: string;
@@ -72,11 +42,12 @@ export interface ChangedPaths {
 }
 export function change_program_files(
   account_home: string,
+  files: readonly string[],
   changes: readonly NameChange[],
   { list, back }: ChangedPaths,
 ): void {
   const listed = new Set(existsSync(list) ? readFileSync(list, 'utf8').split('\n') : []);
-  for (const name of FILES_OF_PROGRAMS) {
+  for (const name of files) {
     // The file can be a link into a folder where the person keeps such files.
     const path = join(account_home, name);
     if (!existsSync(path)) continue;
@@ -103,39 +74,6 @@ export function change_program_files(
       // The person can have the program open, and it writes its file at any time.
       written = replace_existing_text(file, changed, statSync(file).mode & 0o777, text);
       if (written) for (const line of found) listed.add(line);
-    }
-  }
-}
-
-/**
- * Claude Code keeps the memory of an agent, and its chats, in a folder named after the path where the
- * agent works. It finds an old chat also under another name, but not the memory.
- */
-export function change_claude_projects(login: string, changes: readonly NameChange[]): void {
-  const projects = join(login, 'projects');
-  if (!existsSync(projects)) return;
-  const named = (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-');
-  for (const { from, to } of changes) {
-    // `/a/panels-demo` and a folder beside it, `/a/panels-demo-next`, start with the same name.
-    const others = (existsSync(dirname(from)) ? readdirSync(dirname(from)) : [])
-      .map((name) => join(dirname(from), name))
-      .filter((path) => path !== from && path !== to && named(path).startsWith(named(from) + '-'))
-      .map(named);
-    const is_at = (name: string, folder: string) =>
-      name === folder || name.startsWith(folder + '-');
-    for (const name of readdirSync(projects)) {
-      if (!is_at(name, named(from)) || others.some((other) => is_at(name, other))) continue;
-      const old = join(projects, name);
-      const now = join(projects, named(to) + name.slice(named(from).length));
-      if (!lstatSync(old).isDirectory()) continue;
-      if (!existsSync(now)) {
-        renameSync(old, now);
-        continue;
-      }
-      // An agent worked at both places. What is there already stays.
-      for (const entry of readdirSync(old))
-        if (!existsSync(join(now, entry))) renameSync(join(old, entry), join(now, entry));
-      if (!readdirSync(old).length) rmdirSync(old);
     }
   }
 }
