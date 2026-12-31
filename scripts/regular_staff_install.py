@@ -456,14 +456,11 @@ def check_other_names(args: argparse.Namespace, target: str) -> None:
 
 def home_root(target: str) -> Path:
     folders = every_form("mac_home_folder" if target == "darwin" else "linux_home_folder")
-    root = Path.home() / folders[0]
-    if target == "darwin" and socket_too_long(root):
-        return Path.home() / folders[1]
-    return root
+    return Path.home() / folders[0]
 
 
 def socket_too_long(root: Path) -> bool:
-    return len(os.fsencode(root.resolve() / "data/executor-link/server.sock")) > 103
+    return len(os.fsencode(root.resolve() / "data/link/s.sock")) > 103
 
 
 def preflight(args: argparse.Namespace, target: str) -> None:

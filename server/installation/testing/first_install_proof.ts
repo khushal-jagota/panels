@@ -37,7 +37,7 @@ import { run_release_command } from '../../environments/release/process.ts';
 import type { ReleaseExecution } from '../../environments/release/contracts.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { accepted_lease } from '../../environments/linux_executor/logic/lease.ts';
-import { executor_link_socket_path } from '../../core/http/executor_link.ts';
+import { earlier_executor_link_socket_path } from '../../core/http/executor_link.ts';
 import { mac_installation_paths } from '../../executor/machine/platform.ts';
 import { installed_mac_launcher } from '../../environments/release/testing/installed_mac_launcher.ts';
 import { finish_home_setup } from '../../environments/release/testing/finish_home_setup.ts';
@@ -213,7 +213,8 @@ const port = address.port;
 await new Promise<void>((resolve, reject) =>
   port_server.close((error) => (error ? reject(error) : resolve())),
 );
-const socket = executor_link_socket_path(join(root, 'data/planner.db'));
+// An old release has only this path, and the newest one still has it.
+const socket = earlier_executor_link_socket_path(join(root, 'data/planner.db'));
 const mac = mac_installation_paths(
   home,
   qualifying

@@ -15,8 +15,10 @@ import {
   rmSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { executor_link_socket_path } from '../core/http/executor_link.ts';
-import { socket_path_excess } from '../core/http/private_socket.ts';
+import {
+  earlier_executor_link_socket_path,
+  executor_link_socket_path,
+} from '../core/http/executor_link.ts';
 import { is_record } from '../core/records.ts';
 import {
   atomic_write_json,
@@ -33,7 +35,8 @@ import {
   change_machine_paths,
   copy_keychain_logins,
   each_apart,
-  remove_keychain_logins,
+  keychain_logins_to_copy,
+  remove_copied_keychain_logins,
   return_keychain_logins,
 } from '../executor/machine/runtime/moved_paths.ts';
 import { HOME_COMMAND } from './configuration.ts';
@@ -41,6 +44,7 @@ import type { HomeInstallHost } from './contracts.ts';
 import { control_home, refuse_busy_home } from './home_control.ts';
 import type { HomeControlDependencies } from './home_control.ts';
 import { every_form, home_move_folder, INSTALLED_NAMES } from './names.ts';
+import { machine_server_path } from '../server_link/machine.ts';
 import { refusal_words } from './refusal_words.ts';
 import {
   add_newest_settings,
@@ -95,8 +99,8 @@ type HomeMoveRecord = {
   readonly machine_roots: readonly string[];
   /** The start files as they were, by path. A person can write a key there, so they go after a way back. */
   readonly start_files: StartFiles | null;
-  /** The keychain entries that got a copy. */
-  readonly copied_logins: readonly string[];
+  /** The keychain entries that get a copy. Written before the copy. */
+  readonly copied_logins: readonly NameChange[];
 };
 interface StartText {
   readonly content: string;
@@ -143,10 +147,7 @@ export function home_move_problem(root: string): string | null {
     return `This home keeps its old folder ${root}. ${last.reason} See ${join(folder, HOME_MOVE_REPORT)}.`;
   return null;
 }
-/**
- * Null for a home with the newest names, in a folder that a person chose, or that went back too
- * often. Also for one whose new path is too long for the socket of its machine code.
- */
+/** Null for a home with the newest names, in a folder that a person chose, or that went back too often. */
 export function planned_home_move(
   root: string,
   service: string,
@@ -160,7 +161,6 @@ export function planned_home_move(
   const usual = folder.earlier.map((name) => join(host.account_home, name) + number);
   if (!usual.includes(root)) return null;
   const to = join(host.account_home, folder.newest) + number;
-  if (socket_path_excess(executor_link_socket_path(join(to, 'data/planner.db'))) > 0) return null;
   if (lstatSync(root).isSymbolicLink() || lstatSync(to, { throwIfNoEntry: false })) return null;
   const folders = [{ from: root, to }];
   const last = read_home_move(home_move_folder(to));
@@ -318,12 +318,14 @@ async function go(
     from,
     to: with_exact_paths(from, plan.folders),
   }));
-  if (host.system === 'darwin' && !moved)
-    save({
-      copied_logins: machines
-        .filter(({ from, to }) => from !== to)
-        .flatMap(({ from }) => copy_keychain_logins(from, plan.root)),
-    });
+  if (host.system === 'darwin' && !moved) {
+    const copied_logins = machines
+      .filter(({ from, to }) => from !== to)
+      .flatMap(({ from }) => keychain_logins_to_copy(from, plan.root));
+    save({ copied_logins });
+    copy_keychain_logins(copied_logins);
+    record = read_home_move(folder)!;
+  }
   move_folders(plan.folders);
   report('The folder is at its new place.');
   write_start_files(plan, record.start_files!, host);
@@ -332,7 +334,7 @@ async function go(
   await turn('on', plan.root.to, deps);
   for (const { from, to } of plan.other_units)
     await deps.other_units.start(to, record.units[from]!);
-  remove_keychain_logins(record.copied_logins);
+  remove_copied_keychain_logins(record.copied_logins);
   if (host.system === 'linux')
     await deps.other_units.forget(service_changes(plan, host).map(({ from }) => from));
   forget_update_unit(plan.root.from, plan.root.to, host);
@@ -374,9 +376,7 @@ async function go_back(
   remove_new_start_files(plan, record.start_files!, host);
   move_folders_back(plan.folders);
   for (const [path, file] of Object.entries(record.start_files!)) write_start_file(path, file);
-  if (host.system === 'darwin')
-    for (const from of record.machine_roots)
-      return_keychain_logins(from, record.copied_logins, plan.root);
+  return_keychain_logins(record.copied_logins);
   forget_update_unit(plan.root.to, plan.root.from, host);
   await services.forget_files();
   await turn('on', plan.root.from, deps);
@@ -396,6 +396,14 @@ function forget_update_unit(old: string, now: string, { system, account_home }: 
 // --- The start files -------------------------------------------------------------------------
 
 type Host = Pick<HomeInstallHost, 'system' | 'account_home'>;
+/** After the change of the folder. The earlier path to the home can be too long in its new folder. */
+const address_change = ({ root }: HomeMovePlan): NameChange => {
+  const records = join(root.to, 'data/planner.db');
+  return {
+    from: earlier_executor_link_socket_path(records),
+    to: executor_link_socket_path(records),
+  };
+};
 const UNIT = /\.(service|timer|socket|slice|path)$/;
 /** The full names of the services, because one name can be the start of another. */
 function service_changes({ service, other_units }: HomeMovePlan, { system }: Host): NameChange[] {
@@ -474,7 +482,10 @@ function renamed_start_files(
 ): StartFile[] {
   const forward = at === 'from';
   const names = service_changes(plan, host);
-  const changes = [...unit_changes(plan.folders, host.account_home), ...names];
+  const changes = [
+    ...unit_changes([...plan.folders, address_change(plan)], host.account_home),
+    ...names,
+  ];
   return Object.entries(files).map(([old, { content, mode }]) => {
     const change = names.find((name) => {
       const path = start_file(plan.root[at], name[at], host);
@@ -561,6 +572,12 @@ function change_saved(
     ]);
     change_text_file(join(data, 'mac-home-installation.json'), forward ? jobs : backwards(jobs));
   };
+  /** The files of the machine code are changed below. The address is at the new place in both ways. */
+  const change_addresses = (changes: readonly NameChange[]) =>
+    step('the address of the home', () => {
+      for (const machine of machines) change_text_file(machine_server_path(machine), changes);
+    });
+  if (!forward) change_addresses(backwards([address_change(plan)]));
   step('the files of the home', () => {
     if (!forward) change_job_names();
     for (const path of [
@@ -601,5 +618,6 @@ function change_saved(
     { list: join(folder, CHANGED_PATHS), back: !forward },
     step,
   );
+  if (forward) change_addresses([address_change(plan)]);
   step('the records of the home', () => change_home_records(join(data, 'planner.db'), changes));
 }

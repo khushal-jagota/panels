@@ -20,7 +20,7 @@ export const linux: System = {
     ...(node !== join(payload, 'node/bin/node') && { node_executable: node }),
   }),
   supported: () => process.arch === 'x64',
-  pathProblem: root => Buffer.byteLength(join(root, 'data/executor-link/server.sock')) >= 108
+  pathProblem: root => Buffer.byteLength(join(root, 'data/link/s.sock')) >= 108
     ? 'The home folder path is too long. Use an account with a shorter name.' : null,
   notification: { icon: join('/usr/share/icons/hicolor/128x128/apps', INSTALLED_NAMES.linux_app.newest + '.png') },
   tailscale: ['/usr/bin/tailscale', '/usr/local/bin/tailscale'],

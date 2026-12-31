@@ -112,7 +112,7 @@ const read_entry = (name: string): string | null => {
   const found = security(['find-generic-password', '-a', userInfo().username, '-s', name, '-w']);
   return found.status === 0 ? found.stdout.replace(/\n$/, '') : null;
 };
-function copy_entry(from: string, to: string): boolean {
+function copy_entry({ from, to }: NameChange): boolean {
   const login = read_entry(from);
   if (login === null) return false;
   // On standard input, because every program of the account can read an argument.
@@ -121,40 +121,39 @@ function copy_entry(from: string, to: string): boolean {
   if (Buffer.byteLength(line) <= MAX_KEYCHAIN_LINE_BYTES) {
     security(['-i'], line);
     if (read_entry(to) === login) return true;
-    remove_keychain_logins([to]);
+    remove_entry(to);
   }
   console.error('The login of an added account was not copied. It must sign in again.');
   return false;
 }
+const remove_entry = (name: string) =>
+  security(['delete-generic-password', '-a', userInfo().username, '-s', name]);
 
-/** Call it with the folders at their old place. It gives the names of the entries that it copied. */
-export const copy_keychain_logins = (
+/**
+ * The entries to copy, with the folders at their old place. Write them down before the copy: the
+ * way back knows a copy only from there.
+ */
+export const keychain_logins_to_copy = (
   root: string,
   move: NameChange,
   way: KeychainWay = KEYCHAIN_LOGINS,
-): string[] =>
-  way === 'stay'
-    ? []
-    : entry_changes(root, move)
-        .filter(({ from, to }) => copy_entry(from, to))
-        .map(({ from }) => from);
-export function remove_keychain_logins(entries: readonly string[]): void {
-  for (const entry of entries)
-    security(['delete-generic-password', '-a', userInfo().username, '-s', entry]);
+): NameChange[] =>
+  way === 'stay' ? [] : entry_changes(root, move).filter(({ from }) => read_entry(from) !== null);
+export function copy_keychain_logins(entries: readonly NameChange[]): void {
+  for (const entry of entries) copy_entry(entry);
+}
+/** An entry without a copy stays. */
+export function remove_copied_keychain_logins(entries: readonly NameChange[]): void {
+  for (const { from, to } of entries) if (read_entry(to) !== null) remove_entry(from);
 }
 /**
- * Call it with the folders at their old place again. An agent can have a newer login since the copy,
- * and then the old one does not work any more.
+ * An agent can have a newer login since the copy, and then the old one does not work any more. An
+ * entry can be without a copy, after a stop before it.
  */
-export function return_keychain_logins(
-  root: string,
-  copied: readonly string[],
-  move: NameChange,
-): void {
-  for (const { from, to } of entry_changes(root, move)) {
-    if (!copied.includes(from)) continue;
+export function return_keychain_logins(entries: readonly NameChange[]): void {
+  for (const { from, to } of entries) {
     const now = read_entry(to);
-    if (now === null || now === read_entry(from) || copy_entry(to, from))
-      remove_keychain_logins([to]);
+    if (now === null) continue;
+    if (now === read_entry(from) || copy_entry({ from: to, to: from })) remove_entry(to);
   }
 }

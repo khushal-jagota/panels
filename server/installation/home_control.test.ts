@@ -21,12 +21,16 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { onTestFinished, test, vi } from 'vitest';
-import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import {
+  earlier_executor_link_socket_path,
+  executor_link_socket_path,
+} from '../core/http/executor_link.ts';
 import { ReleaseCommandTimedOut } from '../environments/release/process.ts';
 import { with_installer_lock } from '../environments/write_admission.ts';
 import { mac_installation_paths, plist } from '../executor/machine/platform.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { MachineServerLink } from '../server_link/machine.ts';
 import { free_loopback_port } from '../testing/free_port.ts';
 import { INSTALLED_NAMES } from './names.ts';
 import type { HomeInstallHost } from './contracts.ts';
@@ -51,12 +55,6 @@ import {
   joined_machine_unit,
   unit_command,
 } from './service_definition.ts';
-
-// The temporary folder of a computer can be longer than any account folder.
-vi.mock('../core/http/private_socket.ts', async (original) => ({
-  ...(await original<object>()),
-  socket_path_excess: (path: string) => (path.includes('/long-account/') ? 1 : 0),
-}));
 
 type System = 'linux' | 'darwin';
 const ports = new Set<number>();
@@ -457,6 +455,11 @@ async function home_moves(system: System): Promise<void> {
     const programs = ['.claude.json', '.codex/config.toml'].map((name) => join(f.account, name));
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
     f.file(join(f.usual, 'data/config.yaml'), `db: ${f.usual}/data/planner.db\n`);
+    const server_url = earlier_executor_link_socket_path(join(f.usual, 'data/planner.db'));
+    f.file(
+      join(f.usual, 'machine/data/server-link.json'),
+      JSON.stringify({ server_id: 's', highest_move_number: 1, server_url }),
+    );
     f.file(join(f.usual, 'data/files/managers/m/note.md'), `See ${f.usual}/data. Panels.\n`);
     f.file(join(f.account, '.local/bin/panels'), home_command_wrapper(f.usual));
     if (system === 'linux')
@@ -572,6 +575,10 @@ async function home_moves(system: System): Promise<void> {
       (text.includes(from) || text.includes('com.panels.home')),
   );
   assert.deepEqual(held, []);
+  assert.equal(
+    new MachineServerLink(join(to, 'machine/data'), to).current_url,
+    executor_link_socket_path(join(to, 'data/planner.db')),
+  );
   assert.match(readFileSync(join(to, note), 'utf8'), /Panels\.$/m);
   const { mode, mtimeMs } = lstatSync(join(to, note));
   assert.deepEqual([mode & 0o777, mtimeMs], [0o755, written.getTime()]);
@@ -580,19 +587,11 @@ async function home_moves(system: System): Promise<void> {
     [to + '/data/files/managers/m', from + '-other/x'].map(claude_name).sort(),
   );
   assert.equal(planned_home_move(to, 'com.regularstaff.home', 'r1', f.deps.host), null);
-  // A server that moved back to this computer has a number. A new path that is too long stays old.
+  // A server that moved back to this computer has a number.
   mkdirSync(from + '-2');
   const numbered = planned_home_move(from + '-2', 'com.panels.home-2', 'r1', f.deps.host)!;
   assert.deepEqual([numbered.root.to, numbered.service.to], [to + '-2', 'com.regularstaff.home-2']);
-  const long = join(f.account, 'long-account');
-  const long_home = join(long, from.slice(f.account.length));
-  mkdirSync(long_home, { recursive: true });
-  assert.equal(
-    planned_home_move(long_home, 'com.panels.home', 'r1', { ...f.deps.host, account_home: long }),
-    null,
-  );
   rmSync(from + '-2', { recursive: true });
-  rmSync(long, { recursive: true });
   const after = files_in(f.account);
   assert.equal(await run(), 'moved');
   assert.deepEqual(files_in(f.account), after);

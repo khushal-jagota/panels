@@ -112,13 +112,7 @@ class HostNode(unittest.TestCase):
                 self.assertNotEqual(name, "node")
                 return "/usr/bin/" + name
             # The sealed installer resolves aliases. Keep this fixture independent of TMPDIR length.
-            for length in (24, 25, 26, 27):
-                account = Path("/Users") / ("a" * length)
-                with patch.object(Path, "home", return_value=account):
-                    folder = regular_staff_install.home_root("darwin")
-                    self.assertEqual(folder.name, "RegularStaff" if length == 24 else "PanelsHome")
-                    self.assertEqual(regular_staff_install.socket_too_long(folder), length == 27)
-            suffix = "/data/executor-link/server.sock"
+            suffix = "/data/link/s.sock"
             prefix = "/fictional/é"
             limit = prefix + "x" * (103 - len((prefix + suffix).encode()))
             with patch.object(Path, "home", return_value=home), \

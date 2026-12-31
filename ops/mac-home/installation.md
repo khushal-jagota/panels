@@ -59,8 +59,8 @@ It checks the publication identity, target, and archive checksum before it execu
 It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
 If the home in that root is off, or a part of it is, the command turns it on again and changes nothing else.
 It also refuses if a numbered folder next to the root, such as `RegularStaff-2`, holds a server that moved back to this machine.
-Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
-On a Mac, if the default path is too long, the installer tries `~/Library/Application Support/PanelsHome` with the new service name. If neither path fits, choose a shorter `--root`.
+Before download, it checks that the full path to `data/link/s.sock` fits in 103 UTF-8 bytes.
+If it does not fit, choose a shorter `--root`.
 It starts only the new server and machine code.
 It checks the exact release health and an accepted machine connection before it reports its address. On a computer with a desktop, it then opens that address in the browser.
 It writes a small command to `~/.local/bin/panels` that runs the installed app. If a command is already there, it stays, and the installer names this home's own command, `app/bin/panels` in the installation root.
@@ -68,7 +68,7 @@ It writes a small command to `~/.local/bin/panels` that runs the installed app. 
 The Mac default root is `~/Library/Application Support/RegularStaff`. The service name is `com.regularstaff.home`.
 Linux uses `~/.local/share/regular-staff-home` and the user service `com.regularstaff.home.service`.
 
-Earlier homes keep `~/Library/Application Support/PanelsHome` on Mac or `~/.local/share/panels-home` on Linux. They keep `com.panels.home` as the service label and `staff` as the server account if setup created it.
+Earlier homes in `~/Library/Application Support/PanelsHome` on Mac or `~/.local/share/panels-home` on Linux move to these names after an update, and a link stays at the old folder. They keep `staff` as the server account if setup created it.
 In the examples below, use the actual folder and service label of your home, including any number after a move. On a Mac, check both values in `data/mac-home-installation.json` inside the home. The folder alone does not tell you the label.
 
 Both hosts schedule the backup at 02:30 each day, maintenance at 03:15 each day, and the stall watchdog every 30 seconds.

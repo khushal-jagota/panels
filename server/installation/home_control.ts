@@ -5,7 +5,7 @@
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { executor_link_socket_path, is_executor_link_of } from '../core/http/executor_link.ts';
 import { resolve_path_sync } from '../core/path_resolution.ts';
 import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { flock } from '../core/locks/flock.ts';
@@ -279,15 +279,14 @@ async function account_homes(
       );
       if (found) machines.push(found);
     }
-  return places.map((place) => {
-    const socket = executor_link_socket_path(join(place.root, 'data/planner.db'));
-    return {
-      ...place,
-      machines: machines
-        .filter(({ server_url }) => server_url === socket)
-        .map(({ machine }) => machine),
-    };
-  });
+  return places.map((place) => ({
+    ...place,
+    machines: machines
+      .filter(({ server_url }) =>
+        is_executor_link_of(server_url, join(place.root, 'data/planner.db')),
+      )
+      .map(({ machine }) => machine),
+  }));
 }
 /** Machine code with the address of its server. After a move, that can be any home. */
 function machine_at(

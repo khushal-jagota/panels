@@ -1,9 +1,6 @@
 import { userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import {
-  executor_link_data_folder,
-  executor_link_socket_path,
-} from '../../core/http/executor_link.ts';
+import { executor_link_data_folder, is_executor_link_of } from '../../core/http/executor_link.ts';
 import { local_server_address } from '../../server_link/logic.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
 import type { ShellCommands } from '../../drivers/core/executor.ts';
@@ -59,9 +56,7 @@ export async function shell_commands(
     const socket = local_server_address(server_url);
     const install = socket && dirname(executor_link_data_folder(socket));
     const local =
-      install && executor_link_socket_path(join(install, 'data/planner.db')) === socket
-        ? install
-        : null;
+      install && is_executor_link_of(socket, join(install, 'data/planner.db')) ? install : null;
     const bin = join(root, 'bin');
     if (
       platform !== 'linux' ||

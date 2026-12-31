@@ -51,7 +51,8 @@ import {
   change_machine_paths,
   copy_keychain_logins,
   each_apart,
-  remove_keychain_logins,
+  keychain_logins_to_copy,
+  remove_copied_keychain_logins,
   return_keychain_logins,
 } from './moved_paths.ts';
 
@@ -70,8 +71,8 @@ type ServiceTrial = {
   launcher?: Launcher;
   additions: { name: string; written: string }[];
   started: boolean;
-  /** The names of the keychain entries that got a copy under a new name. */
-  copied_logins?: string[];
+  /** The keychain entries that get a copy under a new name. Written before the copy. */
+  copied_logins?: NameChange[];
 };
 
 /** The paths that the move changed in the files of other programs. */
@@ -250,8 +251,9 @@ async function apply_machine_service(updates: string, path: string, request_id: 
 
   async function move_to_new_names(move: MachineMove) {
     if (data_move && process.platform === 'darwin') {
-      trial!.copied_logins = copy_keychain_logins(joined_root, data_move);
+      trial!.copied_logins = keychain_logins_to_copy(joined_root, data_move);
       atomic_write_json(path, trial!);
+      copy_keychain_logins(trial!.copied_logins);
     }
     if (process.platform === 'linux') {
       await machine_unit_at_login(service.label, false);
@@ -291,8 +293,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     console_script(move, 'back');
     move_folders_back(move.folders);
     if (move.app) await rm(move.app.to, { force: true, recursive: true });
-    if (data_move && !linux)
-      return_keychain_logins(joined_root, trial!.copied_logins ?? [], data_move);
+    return_keychain_logins(trial!.copied_logins ?? []);
     const account_home = userInfo().homedir;
     if (moves_agent_programs(joined_root, account_home))
       move_agent_programs_back(join(account_home, '.local'));
@@ -306,7 +307,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   /** The update holds, so nothing starts from the old names any more. The links stay. */
   async function finish_move(move: MachineMove) {
     if (move.app) await rm(move.app.from, { force: true, recursive: true });
-    remove_keychain_logins(trial!.copied_logins ?? []);
+    remove_copied_keychain_logins(trial!.copied_logins ?? []);
     if (process.platform !== 'linux' || service.path === move.path) return;
     await rm(additions(service.path), { force: true, recursive: true });
     remove_service_manager_comeback(service.path);
@@ -324,7 +325,11 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     }
   }
   async function use_service(target: 'previous' | 'candidate') {
-    if (move) return target === 'candidate' ? move_to_new_names(move) : move_back(move);
+    if (move) {
+      await (target === 'candidate' ? move_to_new_names(move) : move_back(move));
+      if (!move.app) await use_launcher(target);
+      return;
+    }
     const previous = target === 'candidate' ? 'previous' : 'candidate';
     const current = await readFile(service.path, 'utf8');
     if (current !== service[target]) {
@@ -332,6 +337,11 @@ async function apply_machine_service(updates: string, path: string, request_id: 
         throw new Error('The machine service changed during its update.');
       replace_existing_text(service.path, service[target]);
     }
+    await use_launcher(target);
+  }
+  /** The helper app of a Mac, at its own name. */
+  async function use_launcher(target: 'previous' | 'candidate') {
+    const previous = target === 'candidate' ? 'previous' : 'candidate';
     if (!launcher || !service.installed_app) return;
     const installed = await digest_machine_build(service.installed_app);
     if (installed === launcher[target]) return;
