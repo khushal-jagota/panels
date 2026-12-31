@@ -463,6 +463,21 @@
     if (threadElement && pageInUse(threadElement)) threadElement.focus({ preventScroll: true });
   }
 
+  /** The browser lowered the view, because the thread got shorter. */
+  let clamped = false;
+  /** Chromium remembers the place from before it lowered the view, and goes back there when the thread
+   *  grows again: a new message then moves the page in which a person types. A write to another place
+   *  makes it forget. A write of the same place does not. Only a page in use needs this, and the write
+   *  stops a scroll that still moves. */
+  function forgetOldPlace(): void {
+    const thread = threadElement;
+    if (!clamped || !thread || !pageInUse(thread)) return;
+    clamped = false;
+    const top = thread.scrollTop;
+    thread.scrollTop = top - 1;
+    thread.scrollTop = top;
+  }
+
   function readPlace(thread: HTMLDivElement): boolean {
     if (!placementReady) return false;
     // A read in the middle of an update comes before the observer's own turn.
@@ -474,11 +489,11 @@
     const before = controller.history;
     const geometry = threadGeometry(thread, reservedSpaceElement);
     const end = geometry.newestLineScrollTop(geometry.read(reservedSpacePixels).newestLineBottomPixels);
-    controller.read(thread.scrollTop, thread.scrollHeight - thread.clientHeight, {
+    clamped = controller.read(thread.scrollTop, thread.scrollHeight - thread.clientHeight, {
       atEnd: reservedSpacePixels === 0 && actualNewestIsHeld() && Math.abs(thread.scrollTop - Math.max(0, end)) <= 1,
       inPage: pageInUse(thread),
       shortened,
-    });
+    }) || clamped;
     shortened = false;
     if (controller.history === before) return false;
     cancelTravel();
@@ -636,6 +651,7 @@
     const thread = threadElement;
     if (thread === null || correctingRetirement || !canMeasure() || !placed() || latestIntent?.cause === 'restoration-fallback') return;
     readPlace(thread);
+    forgetOldPlace();
     if (conversationMotion(thread).active(positionMotion)) return;
     const geometry = threadGeometry(thread, reservedSpaceElement);
     if (!geometry.hasShape()) return;
@@ -1274,6 +1290,8 @@
     document.addEventListener("focusin", onFocusIn);
     // The window gets the focus back when a person leaves a page in the thread.
     window.addEventListener("focus", requestReconciliation);
+    // And loses it when a person goes into one.
+    window.addEventListener("blur", forgetOldPlace);
     return () => {
       disposed = true;
       resetEntryWait();
@@ -1284,6 +1302,7 @@
       document.removeEventListener("visibilitychange", onVisible);
       document.removeEventListener("focusin", onFocusIn);
       window.removeEventListener("focus", requestReconciliation);
+      window.removeEventListener("blur", forgetOldPlace);
     };
   });
 
