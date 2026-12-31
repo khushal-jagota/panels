@@ -1,4 +1,4 @@
-import { has_update_recipe } from '../../conversation/snapshot/logic/install.ts';
+import { checks_for_updates } from '../../conversation/snapshot/logic/install.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type {
@@ -36,7 +36,6 @@ export function driver_icon_file(driver: CardDriver): DriverIconFile {
 }
 function driver_presentation(driver: CardDriver): DriverPresentation {
   const icon = driver_icon_file(driver);
-  const recipe = driver.manifest.status_recipe;
   return {
     driver_kind: driver.driver_kind,
     label: driver.client.label,
@@ -53,7 +52,7 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
       monochrome: driver.client.icon.monochrome,
     },
     accent_color: driver.client.accent_color,
-    checks_for_updates: driver.client.machine_named === true || has_update_recipe(recipe),
+    checks_for_updates: checks_for_updates(driver),
     ...(driver.manifest.sign_out ? { signs_out: true } : {}),
     ...(driver.manifest.sign_out && driver.manifest.removal_sign_out?.ends !== 'every_login'
       ? { provider_can_list_login: true }

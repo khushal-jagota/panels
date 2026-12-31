@@ -4,36 +4,33 @@ import { visit } from "../pageMove/visit";
 import type { SidebarCard } from "../sidebarCards";
 import type { UpdateStatus } from "./contracts";
 
-export const programResults = settingsHref("devices", "agent-programs");
-const seen = $state({ key: "" });
+const SEEN = "updates.programs.seen";
+const seen = $state<{ failures: string[] }>({ failures: [] });
+function closedBefore(): string {
+  try { return localStorage.getItem(SEEN) ?? ""; } catch { return ""; }
+}
 
+/** One card for the updates that failed. A new failure opens a closed card again. */
 export function agentProgramCard(status?: UpdateStatus): SidebarCard | null {
-  const machines = status?.agent_programs;
-  if (!machines?.length || !status?.attempt) return null;
-  const programs = machines.flatMap(machine => machine.programs);
-  const attention = programs.filter(p => p.retry_id || p.state === "manual");
-  const changed = programs.filter(p => p.state === "updated");
-  const busy = machines.some(m => m.state === "checking");
-  const waiting = machines.some(m => m.state !== "done");
-  if (!programs.length && !waiting) return null;
-  const key = [status.attempt.attempt_id, busy, waiting, ...attention.map(p => p.retry_id ?? p.name)].join("/");
-  if (seen.key === key) return null;
-  try { if (localStorage.getItem("updates.programs.seen") === key) return null; } catch { /* Memory only. */ }
-  const close = () => {
-    seen.key = key;
-    try { localStorage.setItem("updates.programs.seen", key); } catch { /* Memory only. */ }
-  };
+  const failures = (status?.agent_programs ?? []).flatMap(machine => machine.programs.flatMap(program =>
+    program.state === "failed" && program.retry_id
+      ? [{ id: program.retry_id, machine: machine.machine_id, place: `${program.name} on ${machine.name}` }] : []));
+  const closed = closedBefore();
+  if (failures.every(({ id }) => seen.failures.includes(id) || closed.includes(id))) return null;
+  const [first, second] = failures;
   return {
-    id: "agent-programs", kind: attention.length ? "problem" : "news", size: "medium", picture: "update",
-    title: attention.length ? "Check agent programs" : busy ? "Checking agent programs" : "Agent programs",
-    line: attention.length ? attention.map(p => p.name).join(", ") :
-      busy ? "Work continues." : waiting ? "More computers will follow." :
-      changed.length ? changed.length === 1 ? changed[0].name + " updated." : changed.length + " programs updated." : "No programs changed.",
-    action: "See results", close,
+    id: "agent-programs", kind: "problem", size: "medium", picture: "update",
+    title: second ? `${failures.length} agents did not update` : "An agent did not update",
+    line: !second ? first.place : failures.length === 2 ? `${first.place}, ${second.place}` : `${first.place}, and ${failures.length - 1} more`,
+    action: "See why",
+    close: () => {
+      seen.failures = failures.map(({ id }) => id);
+      try { localStorage.setItem(SEEN, seen.failures.join(" ")); } catch { /* Memory only. */ }
+    },
     press: () => {
-      close();
-      if (phonePlace.on) chooseInSidebar(programResults);
-      else visit(programResults);
+      const href = settingsHref("backends", first.machine);
+      if (phonePlace.on) chooseInSidebar(href);
+      else visit(href);
     },
   };
 }
