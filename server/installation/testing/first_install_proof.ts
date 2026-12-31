@@ -9,6 +9,7 @@ import {
   readFile,
   readdir,
   realpath,
+  rmdir,
   rm,
   symlink,
   writeFile,
@@ -251,6 +252,12 @@ const joined_job =
       ? (names?.linux_joined_machine_service.newest ?? 'panels-executor-typescript.service')
       : 'regular-staff-machine.service'
     : mac.job;
+const newest_folder =
+  system === 'linux' ? INSTALLED_NAMES.linux_home_folder : INSTALLED_NAMES.mac_home_folder;
+/** A home from an earlier release moves by itself after its update. */
+let moved = false;
+const home_job_now = (job: string) =>
+  moved ? job.replace(service, () => INSTALLED_NAMES.home_service.newest) : job;
 const start_file = (job: string) =>
   join(
     home,
@@ -299,7 +306,7 @@ async function capture_processes(roots: Iterable<number>, required: ReadonlySet<
 }
 async function check_comeback_lines() {
   const crontab = await run('comeback-crontab', ['crontab', '-l']);
-  for (const job of [service + '.machine.service', joined_job_now()])
+  for (const job of [home_job_now(service + '.machine.service'), joined_job_now()])
     assert.ok(crontab.includes(`/${job}\n`), `The crontab has no comeback line for ${job}`);
   if (joined_job_now() !== joined_job) assert.ok(!crontab.includes(`/${joined_job}\n`));
 }
@@ -346,6 +353,52 @@ async function survive_manager_end() {
       return;
     }
     assert.ok(seconds < 100, `The home did not come back: ${JSON.stringify({ before, now })}`);
+  }
+}
+/** The update is over, so the home takes its newest names. Its old folder name still leads there. */
+async function home_moves(url: string, ticket_folder: string, machine_id: string) {
+  const to = join(home, newest_folder.newest);
+  await rmdir(to);
+  const list = join(to + '.move', 'move.json');
+  const until = performance.now() + 5 * 60_000;
+  let result: string | null = null;
+  while (result === null) {
+    assert.ok(performance.now() < until, 'The home did not end its move');
+    await delay(2_000);
+    result = existsSync(list) ? JSON.parse(await readFile(list, 'utf8')).result : null;
+  }
+  report.home_move = await readFile(join(to + '.move', 'report.txt'), 'utf8');
+  assert.equal(result, 'moved', String(report.home_move));
+  moved = true;
+  assert.equal(await realpath(root), await realpath(to));
+  for (const job of system === 'linux' ? linux_jobs : home_jobs) {
+    await absent(start_file(job));
+    assert.ok(existsSync(start_file(home_job_now(job))), home_job_now(job));
+  }
+  const response = await fetch(url + '/api/health', { signal: AbortSignal.timeout(10_000) });
+  assert.ok(response.ok, `The moved home answers HTTP ${response.status}`);
+  assert.ok(existsSync(join(to, ticket_folder)), 'The files of a Ticket moved too');
+  // The machine of the home and the joined one must take work again.
+  await turns_after_the_move(url, machine_id);
+  if (system === 'linux') await check_comeback_lines();
+}
+async function turns_after_the_move(url: string, joined_machine: string) {
+  const workspace = join(base, 'workspace-after-move');
+  await mkdir(workspace, { mode: 0o700 });
+  for (const machine_id of [joined_machine, HOME_MACHINE_ID]) {
+    const seen = performance.now() + 120_000;
+    for (;;)
+      try {
+        await smoke_file_turn(
+          url,
+          { workspace, model: 'TEST', reply: DEFAULT_BACKEND_PEER_REPLY },
+          machine_id,
+        );
+        break;
+      } catch (error) {
+        if (performance.now() > seen) throw error;
+        await delay(5_000);
+      }
   }
 }
 async function refuse_duplicate() {
@@ -693,6 +746,13 @@ try {
     const current_candidate =
       (await readFile(join(base, 'candidate.sha'), 'utf8')).trim() === process.env.GITHUB_SHA;
     const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac_now) : undefined;
+    const old_names =
+      current_candidate &&
+      root !== join(home, newest_folder.newest) &&
+      service !== INSTALLED_NAMES.home_service.newest;
+    // The home does not move while something else has its new place.
+    if (old_names) await mkdir(join(home, newest_folder.newest));
+    let ticket_folder = '';
     let original: Awaited<ReturnType<typeof installed_names>> | undefined;
     await qualify_installed_upgrade({
       base,
@@ -700,6 +760,7 @@ try {
       async verify_home(phase, ticket, conversation, file) {
         const folder = join(root, 'data/files/tickets', ticket, 'artifacts');
         const marker = join(folder, 'original.txt');
+        ticket_folder = join('data/files/tickets', ticket, 'artifacts/original.txt');
         if (phase === 'before') {
           await mkdir(folder, { recursive: true });
           await writeFile(marker, conversation, { flag: 'wx' });
@@ -746,6 +807,8 @@ try {
     // A manual replay can target two releases that predate the second name.
     if (current_candidate) await check_staff();
     if (system === 'linux') await check_comeback_lines();
+    if (old_names)
+      await home_moves(`http://127.0.0.1:${port}`, ticket_folder, String(named[0].machine_id));
   } else {
     const workspace = join(base, 'conversation-workspace');
     await mkdir(workspace, { mode: 0o700 });
@@ -865,14 +928,17 @@ try {
     }
     const jobs =
       system === 'linux'
-        ? [...(join_attempted ? [joined_job_now()] : []), ...(install_attempted ? linux_jobs : [])]
+        ? [
+            ...(join_attempted ? [joined_job_now()] : []),
+            ...(install_attempted ? linux_jobs.map(home_job_now) : []),
+          ]
         : [
             ...(join_attempted ? [joined_job_now()] : []),
             ...(install_attempted
               ? [
                   service + '.machine',
                   ...home_jobs.filter((job) => job !== service + '.machine').reverse(),
-                ]
+                ].map(home_job_now)
               : []),
           ];
     try {
