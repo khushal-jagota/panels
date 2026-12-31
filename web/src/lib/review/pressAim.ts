@@ -9,7 +9,12 @@ const CONTROL = "button, a[href], summary, input, [role=button]";
 /** Controls that stand side by side. They keep still while their card slides in. */
 const STILL = "[data-deck-still]";
 
-type Slide = { node: HTMLElement; x: number; y: number; start: number };
+/** A hand that holds a mouse still moves it up to about this far, in px. */
+const TREMOR_PX = 6;
+
+type Slide = { node: HTMLElement; x: number; y: number; since: number; start: number };
+/** Where a mouse went last, and the control that stood there then. */
+type Aim = { x: number; y: number; at: number; control: Element | null };
 
 let shownAt = -Infinity;
 let slides: Slide[] = [];
@@ -28,7 +33,7 @@ export function tooEarly(): boolean {
 export function slidesIn(node: HTMLElement, from: { x?: number; y?: number }, delay = 0): void {
   const now = performance.now();
   slides = slides.filter((slide) => slide.node.isConnected && now < slide.start + MOVE_MS + AIM_MS);
-  slides.push({ node, x: from.x ?? 0, y: from.y ?? 0, start: now + delay });
+  slides.push({ node, x: from.x ?? 0, y: from.y ?? 0, since: now, start: now + delay });
 }
 
 function leftToGo(slide: Slide, at: number): number {
@@ -36,10 +41,15 @@ function leftToGo(slide: Slide, at: number): number {
 }
 
 /** Another control stood at this point a moment ago, so the person can have aimed at that one. */
-function slidUnder(pressed: Element, x: number, y: number): boolean {
+function slidUnder(pressed: Element, x: number, y: number, aim: Aim | null): boolean {
   const now = performance.now();
   for (const slide of slides) {
     if (now >= slide.start + MOVE_MS + AIM_MS) continue;
+    // A mouse that moved during the slide says what the person aimed at.
+    if (aim && aim.at >= slide.since) {
+      if (aim.control && aim.control !== pressed && slide.node.contains(aim.control)) return true;
+      continue;
+    }
     // A control that keeps still can wait under what slides over it.
     if (slide.x && (pressed.closest(STILL) || !slide.node.contains(pressed))) continue;
     const back = leftToGo(slide, now - AIM_MS) - leftToGo(slide, now);
@@ -60,26 +70,34 @@ export function stopMissedPresses(inReview: (target: Element) => boolean): () =>
   let missed = false;
   let downAt = 0;
   let downOn: Element | null = null;
+  let aim: Aim | null = null;
+  const controlAt = (event: Event): Element | null => event.target instanceof Element ? event.target.closest(CONTROL) : null;
+  const moved = (event: PointerEvent): void => {
+    if (event.pointerType !== "mouse" || aim && Math.hypot(event.clientX - aim.x, event.clientY - aim.y) < TREMOR_PX) return;
+    aim = { x: event.clientX, y: event.clientY, at: event.timeStamp, control: controlAt(event) };
+  };
   const down = (event: PointerEvent): void => {
-    const control = event.target instanceof Element ? event.target.closest(CONTROL) : null;
+    const control = controlAt(event);
     downAt = event.timeStamp;
     downOn = control;
-    missed = control !== null && inReview(control) && (tooEarly() || slidUnder(control, event.clientX, event.clientY));
+    missed = control !== null && inReview(control) && (tooEarly() || slidUnder(control, event.clientX, event.clientY, event.pointerType === "mouse" ? aim : null));
   };
   const click = (event: MouseEvent): void => {
     // A click with no detail comes from a key or from the app.
     if (event.detail === 0) return;
     // The click of a finger lands on what is there at the lift, which can be the next card.
-    const control = event.target instanceof Element ? event.target.closest(CONTROL) : null;
+    const control = controlAt(event);
     const landedElsewhere = control !== null && control !== downOn && downAt < shownAt + MOVE_MS + AIM_MS && inReview(control);
     if (!missed && !landedElsewhere) return;
     missed = false;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
+  window.addEventListener("pointermove", moved, true);
   window.addEventListener("pointerdown", down, true);
   window.addEventListener("click", click, true);
   return () => {
+    window.removeEventListener("pointermove", moved, true);
     window.removeEventListener("pointerdown", down, true);
     window.removeEventListener("click", click, true);
   };

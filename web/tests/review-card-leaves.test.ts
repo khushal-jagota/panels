@@ -61,10 +61,15 @@ it("shows the newest page's line and one title with a recap that holds still, gi
   const pressed: string[] = [];
   for (const button of [record!, approve!]) button.addEventListener("click", () => pressed.push(button.id));
   const stop = stopMissedPresses(() => true);
-  const press = (at: number, down: HTMLElement, up = down): boolean => {
+  const mouseTo = (at: number, onto: HTMLElement, clientX: number): void => {
+    const event = new PointerEvent("pointermove", { bubbles: true, clientX, clientY: 80, pointerType: "mouse" });
+    Object.defineProperty(event, "timeStamp", { value: at });
+    onto.dispatchEvent(event);
+  };
+  const press = (at: number, down: HTMLElement, up = down, pointerType = "touch"): boolean => {
     now = at;
     pressed.length = 0;
-    const place = { bubbles: true, clientX: 20, clientY: down === record ? 20 : 80 };
+    const place = { bubbles: true, pointerType, clientX: 20, clientY: down === record ? 20 : 80 };
     const event = new PointerEvent("pointerdown", place);
     Object.defineProperty(event, "timeStamp", { value: at });
     down.dispatchEvent(event);
@@ -79,6 +84,13 @@ it("shows the newest page's line and one title with a recap that holds still, gi
   expect(press(1_350, approve!), "the button above slid over this point").toBe(false);
   expect(press(1_360, record!), "nothing slid over this point").toBe(true);
   expect(press(1_800, approve!), "the slide is long over").toBe(true);
+  now = 2_000;
+  slidesIn(document.querySelector("div")!, { y: 200 });
+  mouseTo(2_100, record!, 20);
+  mouseTo(2_190, approve!, 21);
+  expect(press(2_200, approve!, approve!, "mouse"), "the mouse went to the other button").toBe(false);
+  mouseTo(2_210, approve!, 40);
+  expect(press(2_220, approve!, approve!, "mouse"), "the mouse went to this button").toBe(true);
   stop();
   clock.mockRestore();
 });
