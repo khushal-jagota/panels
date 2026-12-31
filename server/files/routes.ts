@@ -163,7 +163,7 @@ async function send_closed_file(
   );
 }
 /**
- * One part of a file as JSON, for `panels file get`. Machine code relays an agent's reads as JSON
+ * One part of a file as JSON, for `staff file get`. Machine code relays an agent's reads as JSON
  * with a size limit, so a picture or a large file cannot pass in one text answer.
  */
 export async function file_part(file: string, start: string): Promise<FilePart> {

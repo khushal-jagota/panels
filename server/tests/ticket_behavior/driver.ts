@@ -166,14 +166,14 @@ export interface Actor {
   backlog(ticket: string): Promise<Response>;
   resume(ticket: string): Promise<Response>;
   preview_delete(ticket: string): Promise<Response>;
-  /** `panels ticket delete`. */
+  /** `staff ticket delete`. */
   delete(ticket: string, confirmation?: string): Promise<Response>;
   /** `run_on` is another agent, model or account for the Ticket. */
   restart_worker(ticket: string, run_on?: Body): Promise<Response>;
   add_account(program: string, name: string): Promise<Response>;
   make_default_account(account_id: string): Promise<Response>;
   remove_account(account_id: string): Promise<Response>;
-  /** `panels ticket rerun`. */
+  /** `staff ticket rerun`. */
   rerun(ticket: string): Promise<Response>;
   /** Clear the Ticket's conversation, as the workspace's reset does. */
   reset_conversation(ticket: string): Promise<Response>;
@@ -192,7 +192,7 @@ export interface CreateOptions {
   stage_review_questions?: Record<string, string[]>;
   blocked_by?: string[];
   title?: string;
-  /** A custom workflow, as `panels ticket create` takes it. */
+  /** A custom workflow, as `staff ticket create` takes it. */
   workflow?: Body;
   /** A model of the scripted Codex, by name. */
   model?: string;
@@ -311,10 +311,10 @@ export interface World {
     prompt_content(): Promise<unknown>;
     release(): Promise<void>;
   }>;
-  /** What `panels ticket show --decision` gives the Worker, and the header line about it. */
+  /** What `staff ticket show --decision` gives the Worker, and the header line about it. */
   show_decision(ticket: string): Promise<any>;
   decision_line(ticket: string): Promise<string>;
-  /** Run a `panels` command as the Ticket's Worker. */
+  /** Run a `staff` command as the Ticket's Worker. */
   worker_cli(ticket: string, args: string[]): Promise<CommandResult>;
   /** Close the composition and open a new one on the same database. */
   restart(options?: { deploy?: boolean }): Promise<void>;

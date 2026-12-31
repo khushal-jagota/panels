@@ -51,7 +51,7 @@ export interface Maker {
   /** Asks the maker to stop the turn. Some makers have no such way. */
   stop(task: string): Promise<void>;
 }
-/** The identity of the Ticket is only for `panels`, and not for the program of a maker. */
+/** The identity of the Ticket is only for `staff`, and not for the program of a maker. */
 export const maker_environment = () =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PLAN_')));
 export interface MakerOptions {

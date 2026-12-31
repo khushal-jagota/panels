@@ -238,7 +238,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'credential request',
-    'Ask the User for a named key in this conversation. Use it when a program needs the key itself, such as a website, or when `panels service` does not know the service.',
+    'Ask the User for a named key in this conversation. Use it when a program needs the key itself, such as a website, or when `staff service` does not know the service.',
     [
       option('request_id', '--request-id <UUID>', uuid, { required: true }),
       option('name', '--name <TEXT>', text, { required: true }),
@@ -350,7 +350,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Run git or gh with one GitHub account. Use it only if the wrong account was used.',
     [
       argument('account', '<ACCOUNT>', text, {
-        description: 'The name or the ID of the account in `panels service list`.',
+        description: 'The name or the ID of the account in `staff service list`.',
       }),
       argument('program', '<PROGRAM...>', text, {
         description: 'The command after --, for example: -- git push origin fix',
@@ -359,7 +359,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'service file',
-    'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `panels file get`.',
+    'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `staff file get`.',
     [argument('path', '<FILE>', readable_path('file', true), {}), json_output()],
   );
   command('service request', 'Ask the User to connect a service or to sign in again.', [
@@ -524,7 +524,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
     ],
   );
-  command('environment run', 'Replace this process with panels serve for one prepared instance.', [
+  command('environment run', 'Replace this process with staff serve for one prepared instance.', [
     ...environment_inputs(['staging']),
     option('test_mode', '--test-mode', boolean, { default: false, hidden: true }),
   ]);
@@ -675,7 +675,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('account', '--account <NAME>', text, {
       description:
-        'Account of that backend, by name (panels account list). Default: the default account.',
+        'Account of that backend, by name (staff account list). Default: the default account.',
     }),
     option('frame_file', '--frame-file <FILE>', readable_file, {
       description:
@@ -693,7 +693,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'Reasoning effort, for a model that takes one.',
     }),
     option('account', '--account <NAME>', text, {
-      description: 'Account for its next conversation, by name (panels account list).',
+      description: 'Account for its next conversation, by name (staff account list).',
     }),
     json_output(),
   ]);
@@ -943,7 +943,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       option('backend', '--backend <BACKEND>', text, {
         required: true,
-        description: 'The program. panels machine models lists them.',
+        description: 'The program. staff machine models lists them.',
       }),
       option('model', '--model <MODEL>', text, {
         description: 'Default: the default model of the program.',
@@ -1237,7 +1237,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   const project_repository = () => [
     argument('project_id', '<PROJECT_ID>', text, {}),
     argument('repository', '<REPOSITORY>', text, {
-      description: 'Its name in `panels project show`.',
+      description: 'Its name in `staff project show`.',
     }),
   ];
   const repository_use = () =>
@@ -1310,7 +1310,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       argument('cards', '[CARDS...]', text, {
         description:
-          'Ticket IDs, Manager IDs or chief, as panels review --json shows them. New and skipped cards each go first in their own pile. The other cards keep their order.',
+          'Ticket IDs, Manager IDs or chief, as staff review --json shows them. New and skipped cards each go first in their own pile. The other cards keep their order.',
       }),
       option('oldest_first', '--oldest-first', boolean, {
         default: false,
@@ -1506,7 +1506,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       json_input(),
       option('machine_id', '--machine-id <MACHINE_ID>', text, {
-        description: 'Destination from panels machine list. Default: the home.',
+        description: 'Destination from staff machine list. Default: the home.',
       }),
       json_output(),
     ],
@@ -1517,7 +1517,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'ticket edit',
-    'Change Ticket fields, or add and remove stages ahead, from a JSON object. Keys: panels ticket schema edit.',
+    'Change Ticket fields, or add and remove stages ahead, from a JSON object. Keys: staff ticket schema edit.',
     [
       argument('ticket_id', '[TICKET_ID]', text, { description: 'Default: your own Ticket.' }),
       json_input(),
@@ -1614,7 +1614,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('card', '--card <FILE>', readable_file, {
         description:
-          'Design the card of this proposal, on a Stage that lets its Worker do so. The JSON file holds "structure" and "design". See panels structure schema --for proposal.',
+          'Design the card of this proposal, on a Stage that lets its Worker do so. The JSON file holds "structure" and "design". See staff structure schema --for proposal.',
       }),
       json_output(),
     ]),
@@ -1653,7 +1653,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('account', '--account <NAME>', text, {
         description:
-          'Account of the backend, by name (panels account list). Default: the saved one, or the first one on a cloud computer.',
+          'Account of the backend, by name (staff account list). Default: the saved one, or the first one on a cloud computer.',
       }),
       json_output(),
     ],
@@ -1670,7 +1670,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'ticket repository add',
     'Add a repository of the project to a Ticket, and wait until its checkout is there.',
     [
-      argument('name', '<NAME>', text, { description: 'Its name in `panels project show`.' }),
+      argument('name', '<NAME>', text, { description: 'Its name in `staff project show`.' }),
       option('ticket_id', '--ticket <TICKET_ID>', text, {
         envNames: ['PLAN_TICKET_ID'],
         description: 'Default: your own Ticket.',

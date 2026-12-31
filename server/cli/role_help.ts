@@ -179,7 +179,7 @@ function other_groups(root: CliCommand, card: Card): string[] {
 }
 export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): string {
   const card = ROLE_CARDS[role];
-  const rows = card.flatMap(([, paths]) => paths).map((path) => `panels ${path}`);
+  const rows = card.flatMap(([, paths]) => paths).map((path) => `staff ${path}`);
   const width = Math.max(...rows.map((row) => row.length)) + 2;
   const lines = [`Regular Staff commands for ${CALLERS[role]}.`];
   for (const [job, paths] of card) {
@@ -187,12 +187,12 @@ export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): stri
     for (const path of paths) {
       const command = find_command(root, path.split(' '));
       if (!command) throw new Error(`role help names a missing command: ${path}`);
-      lines.push(`  ${`panels ${path}`.padEnd(width)}${command.description()}`);
+      lines.push(`  ${`staff ${path}`.padEnd(width)}${command.description()}`);
     }
   }
   lines.push(
     '',
-    `Other groups: ${other_groups(root, card).join(', ')}. Run panels <group> --help for their commands.`,
+    `Other groups: ${other_groups(root, card).join(', ')}. Run staff <group> --help for their commands.`,
   );
   return lines.join('\n') + '\n';
 }

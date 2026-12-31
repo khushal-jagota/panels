@@ -56,7 +56,7 @@ export class SavedKeys implements CredentialResolver {
       const secret = data.read_secret(sql, metadata, this.vault);
       if (!secret)
         throw invalid(
-          `The saved key "${reference.name}" needs its value again. Ask for it with panels credential request and the same name.`,
+          `The saved key "${reference.name}" needs its value again. Ask for it with staff credential request and the same name.`,
         );
       return { metadata, secret };
     });

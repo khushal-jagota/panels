@@ -71,7 +71,7 @@ test('every removed name prints its stated replacement and never a spelling gues
   }
   expect(failure(['ticket', 'request-help']).stderr).not.toContain('request-recap');
   const guessed = failure(['ticket', 'shw']).stderr;
-  expect(guessed).toContain('Commands under panels ticket: approve, assign,');
+  expect(guessed).toContain('Commands under staff ticket: approve, assign,');
   expect(guessed).toContain('Did you mean: show?');
   expect(guessed).not.toContain('Use:');
   for (const [key, line] of Object.entries(REMOVED_OPTIONS)) {
@@ -83,11 +83,11 @@ test('every removed name prints its stated replacement and never a spelling gues
 
 test('usage failures keep recovery, bare groups print help, and help omits false defaults', () => {
   expect(failure(['ticket', 'list', '--bogus']).stderr).toBe(
-    'error: "--bogus" is not an option for panels ticket list.\nUse: panels ticket list [OPTIONS]\n',
+    'error: "--bogus" is not an option for staff ticket list.\nUse: staff ticket list [OPTIONS]\n',
   );
-  expect(failure(['manager', 'page']).stderr).toContain('Commands under panels manager:');
+  expect(failure(['manager', 'page']).stderr).toContain('Commands under staff manager:');
   const bare = parse(['ticket'], create_commands, {});
-  expect(bare.help).toContain('Usage: panels ticket');
+  expect(bare.help).toContain('Usage: staff ticket');
   expect(bare.help).toContain('send-back');
   expect(parse(['ticket', 'list', '--help'], create_commands, {}).help).not.toContain(
     '(default: false)',
@@ -122,25 +122,22 @@ test('root help is the role card for an agent and the full tree without one', ()
     'recap',
     'send-message',
   ])
-    expect(worker).toContain(`panels ${path} `);
-  expect(
-    parse(['--help'], create_commands, { PLAN_ACTOR: 'worker', PLAN_COMMAND_NAME: 'staff' }).help,
-  ).toEqual(worker.replaceAll('panels ', 'staff '));
-  expect(
-    parse(['ticket', 'show', '--help'], create_commands, { PLAN_COMMAND_NAME: 'staff' }).help,
-  ).toContain('Usage: staff ticket show');
+    expect(worker).toContain(`staff ${path} `);
+  expect(parse(['ticket', 'show', '--help'], create_commands, {}).help).toContain(
+    'Usage: staff ticket show',
+  );
   expect(worker).toContain('Your Ticket:');
   expect(worker).not.toMatch(/\b(environment|executor|stalls|serve|restart)\b/);
   const chief = parse([], create_commands, { PLAN_ACTOR: 'chief' }).help;
   for (const job of ['What needs whom:', 'Decide:', 'Create and steer:', 'Your own record:'])
     expect(chief).toContain(job);
-  expect(chief).toContain('panels ticket approve ');
+  expect(chief).toContain('staff ticket approve ');
   const operator = parse(['--help'], create_commands, {}).help;
   for (const group of ['environment', 'executor', 'serve', 'stalls', 'ticket'])
     expect(operator).toContain(`  ${group}`);
   expect(operator).not.toContain('  api');
   expect(parse([], create_commands, { PLAN_ACTOR: 'manager' }).help).toContain(
-    'panels machine move-work ',
+    'staff machine move-work ',
   );
   for (const actor of ['worker', 'manager', 'chief', 'owner'])
     expect(

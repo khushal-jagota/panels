@@ -19,8 +19,8 @@ The [Apple review demo](../ops/panels-demo/README.md) runs as a `vps` user servi
 
 ## What each one is
 
-- **Live.** The installed release from [Deployment](deployment.md), run by a systemd user service on loopback port 8767 behind the existing Tailscale Serve route. Only the verified service manager can stop it by signal. Workers never stop the server that hosts them. The interactive `panels` command on the host follows the installed app.
-- **Staging.** A foreground server from the source checkout with fake data that persists between runs. It runs only while someone needs it and has no service. `panels environment prepare`, `run`, and `reset` manage it.
+- **Live.** The installed release from [Deployment](deployment.md), run by a systemd user service on loopback port 8767 behind the existing Tailscale Serve route. Only the verified service manager can stop it by signal. Workers never stop the server that hosts them. The interactive `staff` command on the host follows the installed app.
+- **Staging.** A foreground server from the source checkout with fake data that persists between runs. It runs only while someone needs it and has no service. `staff environment prepare`, `run`, and `reset` manage it.
 - **Ticket servers.** A Worker runs its own server from its isolated git worktree with private runtime state. The TypeScript test server uses the private temporary directory described below. Regular Staff never publishes one through the live app. Work the owner must see is a file in the live Ticket tree or a [preview](previews.md). The Worker stops its server when active work ends. Regular Staff owns the worktree and its later removal, as [Ticket scratch](#ticket-scratch) describes.
 - **A local checkout.** One source checkout with its own Node dependencies, one loopback server, and one SQLite file under `data/`. It runs the source, not a sealed release. The install steps are in the repository README.
 
@@ -79,7 +79,7 @@ Live and staging launches rebuild the process environment from a fixed allowlist
 The live service comes from the description in `server/installation/service_definition.ts`, and each update corrects it. The user units in `ops/panels-environments/` cover two daily timers:
 
 - **Backup.** Takes a verified snapshot of live data with the installed app. See [Backups](backups.md).
-- **Cleanup.** Runs `panels environment cleanup --apply`: rotates oversized Linux logs, truncates live Mac logs in place, removes expired backup temporaries, and prunes old verified backups. Machine code cleans [Ticket files](#ticket-scratch). It re-proves every target when it runs and never stops a process or removes an environment or the installed app.
+- **Cleanup.** Runs `staff environment cleanup --apply`: rotates oversized Linux logs, truncates live Mac logs in place, removes expired backup temporaries, and prunes old verified backups. Machine code cleans [Ticket files](#ticket-scratch). It re-proves every target when it runs and never stops a process or removes an environment or the installed app.
 
 ## TypeScript test server
 
@@ -167,7 +167,7 @@ On macOS, managed Ticket Workers receive an Xcode configuration that enables a s
 
 Workers remove disposable build output after its last use and check that origin holds their commits before Done.
 
-Mac Workers shut down and delete simulators they create by exact UDID after last use. For a Manager handoff, the Worker passes the UDID and deletion duty to the next Worker. For a clone from `panels simulator clone <SOURCE_UDID>`, the Worker first runs `panels simulator handoff <UDID>` to cancel automatic cleanup.
+Mac Workers shut down and delete simulators they create by exact UDID after last use. For a Manager handoff, the Worker passes the UDID and deletion duty to the next Worker. For a clone from `staff simulator clone <SOURCE_UDID>`, the Worker first runs `staff simulator handoff <UDID>` to cancel automatic cleanup.
 
 After Done or deletion, the Mac can recover abandoned clones through signed records and fresh home approval. It waits for idle work and checks for shutdown before deletion. Shared devices and devices known only by name stay untouched. Unresolved records expire after 14 days for manual review.
 
@@ -187,7 +187,7 @@ The home and the machine check ownership and active work before removal. Cleanup
 
 - On the first safe pass after Done, Regular Staff clears the private `build-cache/` and untracked and ignored checkout files. Shared caches keep their own schedules.
 - Regular Staff records the branch and commit in `logs/` before checkout removal. A branch, tag or pull request on origin proves publication. If Git cannot confirm that, or a checkout holds a Git stash, only the code and its history wait until day seven.
-- At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire. `panels file get` says when that is the reason.
+- At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire. `staff file get` says when that is the reason.
 - For an ended Ticket, Regular Staff first gives our own user full rights to its own subfolders that lack them, for example in an unpacked container image. They stay open, because Git leaves out a folder that it cannot read and still reports a clean checkout. It follows no link. A closed subfolder of another user keeps the whole Ticket folder.
 - Deletion skips the wait and the Git check. A deletion marker tells cleanup that a folder belongs to a deleted Ticket. Unknown folders stay in place.
 - A [cloud computer](cloud-computers.md) clears no Ticket folder. It goes as a whole, after the home asked for work that only it has. For a deleted Manager, only its checkouts count as such work, and not its notes, rules and logs.
@@ -202,7 +202,7 @@ A move of the server to another machine is one owner action ([Moving the server]
 
 ## Status
 
-`panels environment status` reads the local filesystem and process list without calling the server. The graphs are a separate system, [VPS](vps.md).
+`staff environment status` reads the local filesystem and process list without calling the server. The graphs are a separate system, [VPS](vps.md).
 
 ## Decisions that shape it
 

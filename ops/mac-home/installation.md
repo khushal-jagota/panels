@@ -68,7 +68,7 @@ It writes a small command to `~/.local/bin/panels` that runs the installed app. 
 The Mac default root is `~/Library/Application Support/RegularStaff`. The service name is `com.regularstaff.home`.
 Linux uses `~/.local/share/regular-staff-home` and the user service `com.regularstaff.home.service`.
 
-Earlier homes keep `~/Library/Application Support/PanelsHome` on Mac or `~/.local/share/panels-home` on Linux. They keep `com.panels.home` as the service label and `panels` as the server account if setup created it.
+Earlier homes keep `~/Library/Application Support/PanelsHome` on Mac or `~/.local/share/panels-home` on Linux. They keep `com.panels.home` as the service label and `staff` as the server account if setup created it.
 In the examples below, use the actual folder and service label of your home, including any number after a move. On a Mac, check both values in `data/mac-home-installation.json` inside the home. The folder alone does not tell you the label.
 
 Both hosts schedule the backup at 02:30 each day, maintenance at 03:15 each day, and the stall watchdog every 30 seconds.
@@ -180,13 +180,13 @@ A new home starts the Chief and the Managers on Codex. If you use a different pr
 
 ### 3. Make the first project
 
-A new home has no projects. The browser app shows projects but does not make them. Make one with the `panels` command:
+A new home has no projects. The browser app shows projects but does not make them. Make one with the `staff` command:
 
 ```sh
-panels project create --name "My project" --repository-url https://github.com/OWNER/REPO.git
+staff project create --name "My project" --repository-url https://github.com/OWNER/REPO.git
 ```
 
-The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If it said that another `panels` command stays, use the path that it gave. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
+The installer puts `staff` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If it said that another `staff` command stays, use the path that it gave. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `staff`. Check with `staff project list`.
 
 Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
@@ -238,7 +238,7 @@ A second machine runs Workers for this home. Finish step 4 first. Sign in to Tai
 From a terminal with owner authority, the equivalent command is:
 
 ```sh
-panels machine join-command "Second machine" --home https://MACHINE.TAILNET.ts.net
+staff machine join-command "Second machine" --home https://MACHINE.TAILNET.ts.net
 ```
 
 Run the printed command on the other machine. The same command supports Linux x86_64 and Apple Silicon.

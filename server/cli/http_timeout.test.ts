@@ -115,9 +115,9 @@ test('CLI reports a response read timeout distinctly from an unavailable server 
   const refused = (refused_failure as CliFailure).result;
   expect(refused.exit_code).toBe(2);
   expect(refused.stderr).toContain('The Regular Staff server is unavailable.');
-  expect(refused.stderr).toContain('No panels call can work until the server is available.');
+  expect(refused.stderr).toContain('No staff call can work until the server is available.');
 
-  // Risk: an agent that asks first runs `panels` beside another command, hears that the server is
+  // Risk: an agent that asks first runs `staff` beside another command, hears that the server is
   // down, and stops its work.
   const stopped = Object.assign(new Error('connect EPERM'), { code: 'EPERM' });
   for (const args of [
@@ -131,7 +131,7 @@ test('CLI reports a response read timeout distinctly from an unavailable server 
       const { stderr, exit_code } = (failure as CliFailure).result;
       expect(exit_code).toBe(2);
       expect(stderr).toContain('ran in the sandbox of your agent program');
-      expect(stderr).toContain('Run the panels command alone');
+      expect(stderr).toContain('Run the staff command alone');
       expect(stderr).not.toContain('unavailable');
     }
 });

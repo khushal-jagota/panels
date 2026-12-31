@@ -6,11 +6,11 @@ The owner, Chief, Managers, and Workers all call the same routes. There is no se
 
 ## Who can call
 
-The server knows four kinds of caller: the **owner**, **Chief**, a **Manager**, and a **Ticket** (its Worker). A call that is none of these is unidentified. An agent's `panels` calls carry its identity, set by the conversation that launched it.
+The server knows four kinds of caller: the **owner**, **Chief**, a **Manager**, and a **Ticket** (its Worker). A call that is none of these is unidentified. An agent's `staff` calls carry its identity, set by the conversation that launched it.
 
 Each agent conversation receives a private launch credential. The CLI sends it automatically. The server checks its hash and resolves the caller from the conversation’s current Ticket, Chief or Manager association. Role names, ids and the `X-Regular-Staff-Actor` header grant no authority. The home reads each `X-Plan-*` header of an earlier version as that header. A missing, invalid or revoked agent credential never makes an agent the owner.
 
-Agents use `panels api` when no dedicated command covers a route. This keeps the credential inside the same automatic transport as ordinary commands. Deployment recovery prompts give agents that command rather than an unauthenticated HTTP instruction. Recap requests name `panels recap`, which writes the caller's own recap.
+Agents use `staff api` when no dedicated command covers a route. This keeps the credential inside the same automatic transport as ordinary commands. Deployment recovery prompts give agents that command rather than an unauthenticated HTTP instruction. Recap requests name `staff recap`, which writes the caller's own recap.
 
 For access from another device, the owner signs in to Tailscale. The installed home trusts its configured Tailscale login. Tailscale Serve adds the login header. It adds none for a tagged device or a Funnel visitor, so the home refuses each request that Serve passed on without a login, also for a read or with a credential. A program on the home's own machine does not come through Serve, so it needs no login. This owner path is separate from agent credentials. The owner uses the web app, the desktop app and the iOS app. A request through that login that names itself as the Regular Staff CLI, with no agent credential, is not the owner. It is an external sender, with the rights of an unidentified caller. The CLI header can only withhold owner authority, never grant it.
 

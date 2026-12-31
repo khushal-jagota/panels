@@ -25,7 +25,7 @@ PLAN_DISPATCHER_LOCK_PATH=/absolute/path/to/isolated-state/dispatcher.lock \
 PLAN_SERVER_CONTROL_SOCKET=/absolute/path/to/isolated-state/server-control.sock \
 PLAN_SERVER_LIFECYCLE_LEASE_PATH=/absolute/path/to/isolated-state/server-lifecycle.lock \
 PLAN_WORKSPACE_ROOT=/absolute/path/to/isolated-workspace \
-PLAN_PORT=8877 PLAN_DISPATCH_ENABLED=false panels serve
+PLAN_PORT=8877 PLAN_DISPATCH_ENABLED=false staff serve
 ```
 
 ## 3. Existing conversations

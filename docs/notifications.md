@@ -51,7 +51,7 @@ Regular Staff can be installed from the browser. Pushes need HTTPS outside local
 
 ## Urgent messages
 
-An agent marks a message to the User with `panels send-message --owner --urgent`. The rule is strict: use it only when something breaks or is lost while it waits for the User. The server refuses it for any other recipient, and the message event stores it.
+An agent marks a message to the User with `staff send-message --owner --urgent`. The rule is strict: use it only when something breaks or is lost while it waits for the User. The server refuses it for any other recipient, and the message event stores it.
 
 One switch, Urgent messages, covers Tickets, Managers and the Chief. It works when the Message switches are off. Each urgent message raises its own edge, also while an older message is unread. The edge is a new generation of the same message flag, so one message makes one notification when both switches are on. If the switch is off, an urgent message acts as a normal message. An urgent message that arrives then does not notify later when the switch is turned on.
 

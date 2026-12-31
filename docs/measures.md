@@ -31,7 +31,7 @@ Khushal chose trusted scripts and simple secrets over a sandbox. A source runs a
 
 ## Commands
 
-Agents use `panels measure`, `panels dataset`, `panels measure-source` and `panels credential` ([CLI](cli.md)). Run the `schema` subcommand before a write. `panels measure-source runtime` shows what a script can call.
+Agents use `staff measure`, `staff dataset`, `staff measure-source` and `staff credential` ([CLI](cli.md)). Run the `schema` subcommand before a write. `staff measure-source runtime` shows what a script can call.
 
 ## Code
 

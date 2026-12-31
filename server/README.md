@@ -227,7 +227,7 @@ It trusts the local peer `127.0.0.1` and validated
 `X-Forwarded-Host`. Nondefault `FORWARDED_ALLOW_IPS` configuration is not part of
 this helper's current contract.
 
-`panels` CLI calls keep the Worker's own `PLAN_ACTOR`, `PLAN_TICKET_ID`, `PLAN_MANAGER_ID`, and `PLAN_CONVERSATION_ID` values; only repository code runs with inherited `PLAN_*` removed.
+`staff` CLI calls keep the Worker's own `PLAN_ACTOR`, `PLAN_TICKET_ID`, `PLAN_MANAGER_ID`, and `PLAN_CONVERSATION_ID` values; only repository code runs with inherited `PLAN_*` removed.
 
 ## Codex app-server transport
 

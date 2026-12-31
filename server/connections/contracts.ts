@@ -106,7 +106,7 @@ export interface ServiceProgram {
    * of a program goes into a copy only if the program has this.
    */
   facts_for_machine?(sql: ReadSql, machine_id: string): unknown;
-  /** What to use in place of `panels service run` for these tools. */
+  /** What to use in place of `staff service run` for these tools. */
   readonly use_instead: string;
   /** Does one request that a person allowed after the question. */
   send(login: string, input: Readonly<Record<string, unknown>>): Promise<Acted<ConnectorOutcome>>;

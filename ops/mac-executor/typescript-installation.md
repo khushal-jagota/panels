@@ -1,7 +1,7 @@
 # Apple Silicon machine code
 
 An Apple Silicon machine joins with the same command as a Linux machine.
-The owner gets the command and a private credential from Settings → Machines. A terminal with owner authority can use `panels machine join-command`.
+The owner gets the command and a private credential from Settings → Machines. A terminal with owner authority can use `staff machine join-command`.
 The machine needs macOS 15 or newer, a graphical login, Tailscale, `curl`, and Python 3.11.8 or newer.
 Install a supported Python with Homebrew if needed: `brew install python`.
 The machine needs no Node, no Xcode tools and no signing identity.

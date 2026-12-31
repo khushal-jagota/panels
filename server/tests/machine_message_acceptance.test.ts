@@ -407,7 +407,7 @@ test('an owner message to an absent machine is accepted, shown waiting, and deli
       [message_id],
     ),
   )!.payload;
-  expect(prompt).toContain(`Answer with: panels structure answer ${message_id}`);
+  expect(prompt).toContain(`Answer with: staff structure answer ${message_id}`);
   expect(
     (await http(`/api/conversation/conversations/${chief_conversation}`)).machine_waiting_reason,
   ).toBeNull();
@@ -534,7 +534,7 @@ test('an owner message to a machine that can never join is refused and names why
     refusal_code: null,
     conversation_removed: false,
     reason:
-      'Old Mac can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "panels executor credential --file FILE".',
+      'Old Mac can no longer join: it has no machine credential. Ask The Boss for a new credential, and save it on the machine with "staff executor credential --file FILE".',
   });
   expect(await pending_ids(conversation_id)).toEqual([]);
 }, 30_000);

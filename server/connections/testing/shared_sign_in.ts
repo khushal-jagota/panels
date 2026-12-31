@@ -225,7 +225,7 @@ async function home(chats: number, managers = 0) {
       navigation!.close();
       start();
     },
-    /** What `panels ticket list` and the lists of the apps say that each Ticket needs. */
+    /** What `staff ticket list` and the lists of the apps say that each Ticket needs. */
     needs: async () => {
       const tickets = agents
         .filter(({ kind }) => kind === 'ticket')

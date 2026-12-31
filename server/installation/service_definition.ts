@@ -31,7 +31,7 @@ interface ScheduledJob {
   readonly description: string;
   readonly timer_description: string;
   readonly schedule: Schedule;
-  /** The `panels` command that the job runs once. */
+  /** The `staff` command that the job runs once. */
   readonly arguments: (root: string) => readonly string[];
   readonly start_seconds?: number;
 }
@@ -325,7 +325,7 @@ export const mac_job_start = (
         ProgramArguments: [mac_start_program(package_root, app), WORKER_LAUNCHER_MODE, ...command],
       }
     : { ProgramArguments: [...command] };
-/** The `panels` program of a job of the home, or null for a job with parts of both forms. */
+/** The `staff` program of a job of the home, or null for a job with parts of both forms. */
 export function home_job_program(
   root: string,
   job: Readonly<Record<string, unknown>> & { readonly ProgramArguments: readonly string[] },

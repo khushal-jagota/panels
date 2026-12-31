@@ -248,7 +248,7 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   expect(pages_as_links(null, first)).toBe(first);
 }
 
-// Risk: a packed page loses text or its files. Gap: `panels file get` only lists the links.
+// Risk: a packed page loses text or its files. Gap: `staff file get` only lists the links.
 export async function the_files_that_a_page_names_go_into_the_page() {
   const html =
     '<img src=a.png alt="a.png"><img srcset="a.png 1x, b.png?v=1&amp;w=2 2x"><style>p{background:url( "a.png" )}</style>' +

@@ -1,5 +1,5 @@
 // A tree of the whole Ticket folder in the detail read once exceeded the executor's 1 MiB bound,
-// so `panels ticket show` failed.
+// so `staff ticket show` failed.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Fastify from 'fastify';

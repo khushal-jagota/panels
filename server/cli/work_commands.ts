@@ -410,8 +410,7 @@ async function ticket_parts(
     );
   }
   const workflow = data.workflow;
-  const guide = (text: string) =>
-    skill_text(workflow.specialist_skill, text, CLI_COMMAND === 'staff');
+  const guide = (text: string) => skill_text(workflow.specialist_skill, text, true);
   parts.set(
     'workflow',
     part(

@@ -112,7 +112,7 @@ THIS SOFTWARE.
 
 ## uqr
 
-The QR code in Add iPhone and in `panels iphone-code` uses uqr 0.1.3.
+The QR code in Add iPhone and in `staff iphone-code` uses uqr 0.1.3.
 
 ```text
 MIT License

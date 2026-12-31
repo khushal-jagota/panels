@@ -4,12 +4,12 @@ A schedule can check first. A script can read idle work or a [connected service]
 
 ## Check for stuck work
 
-A Manager can save the first example in `panels schedule guide` as `idle.mjs` and run these commands.
+A Manager can save the first example in `staff schedule guide` as `idle.mjs` and run these commands.
 
 ```sh
-panels schedule create Idle --script idle.mjs --every 5
-panels schedule test Idle
-panels schedule on Idle
+staff schedule create Idle --script idle.mjs --every 5
+staff schedule test Idle
+staff schedule on Idle
 ```
 
 Every five minutes, `idle_agents({ minutes: 60 })` reads waits of at least an hour. Each read checks the author’s current access. A Manager sees its own Workers. The Boss sees Managers and Workers. The check skips active work, the backlog and User reviews. It needs no Connection. The script asks Haiku about up to five changed waits, reports stuck or unclear waits with evidence, and remembers the keys. A reply or missed deadline changes the key. An invalid model answer flags that wait for review. The script still checks the other waits. Unchanged waits need no model call. A timer can miss brief changes between checks.
@@ -61,7 +61,7 @@ Settings shows the last check’s model, home account, call count and estimated 
 
 ## Reads by scripts
 
-Settings and `panels watch list` show the most reads for each service in a minute and in an hour. The home calculates them from the timers and the largest look of each script that is on. [Chart scripts](measures.md) are not in it.
+Settings and `staff watch list` show the most reads for each service in a minute and in an hour. The home calculates them from the timers and the largest look of each script that is on. [Chart scripts](measures.md) are not in it.
 
 ## The code
 

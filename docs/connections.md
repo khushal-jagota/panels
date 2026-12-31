@@ -21,10 +21,10 @@ Connections holds the logins and keys that people and agents use for outside ser
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
 - **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/SavedKeys.svelte` is its "Keys" part. It shows names, and never a saved value. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
 - **The iPhone app.** It has the same page, sheet, cards and sidebar card as the web. [The app’s README](../ios/README.md) says how.
-- **The commands.** Start with `staff service search "send email"`. Use `--service gmail` to narrow the search and `staff service tools gmail` to inspect the catalog before sign-in. A separate thread searches local action names and descriptions. The home and the offline machine use their own account lists. Only `staff service request` asks for a sign-in and `staff service run` runs a tool. `panels credential` lists the names of saved keys, asks for a key and renames one.
+- **The commands.** Start with `staff service search "send email"`. Use `--service gmail` to narrow the search and `staff service tools gmail` to inspect the catalog before sign-in. A separate thread searches local action names and descriptions. The home and the offline machine use their own account lists. Only `staff service request` asks for a sign-in and `staff service run` runs a tool. `staff credential` lists the names of saved keys, asks for a key and renames one.
 
 ```
- agent ── panels service run ──► permissions ─ permit ─► connector ──► service
+ agent ── staff service run ──► permissions ─ permit ─► connector ──► service
                                     │                    ▲
                                     ├──► blocked         │
                                     └──► card ── Allow ──┘──► result prompt ──► agent
@@ -56,7 +56,7 @@ A built-in script that only reads has its own list in `permissions/logic/built_i
 
 The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time. "Off" and the choices for each tool are for agents. They do not stop the memory, and only its own switch does.
 
-The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `panels service permissions`, and the chat shows the change with "Undo".
+The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `staff service permissions`, and the chat shows the change with "Undo".
 
 A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.
 
@@ -92,7 +92,7 @@ A service brings its program as a `ServiceProgram` (`contracts.ts`): its tools, 
 A program with `for_the_home_only` keeps its login at the home. Fly is the first one (`server/fly/compose.ts`). The rest of Connections asks for this one property, and never for the name of the service.
 
 - The connector gets no copy, and no [copy on a machine](#while-the-home-is-away) names the account. The sign-in says whose login it is.
-- `panels service` does not show the account, and a tool there has no choice of a person. The screens read it in `cloud_accounts` of `GET /api/connections`, which is empty for an agent. Only the User can connect or disconnect it, and `use` refuses an agent.
+- `staff service` does not show the account, and a tool there has no choice of a person. The screens read it in `cloud_accounts` of `GET /api/connections`, which is empty for an agent. Only the User can connect or disconnect it, and `use` refuses an agent.
 - The sign-in saves the approval for the one script of Regular Staff that can use it. That script calls `use` with its name.
 - The home renews the login itself: after `renew_after_seconds`, and when the service refuses the login during `use`. The same request then goes one more time, because the service did nothing with the first one. It goes only with a login of the same person. The earlier login must go on working after a renewal, so running calls need no lock.
 - `task_count` holds a disconnect back while Tickets need the account and it is active. The home asks for it before anything changes.
@@ -154,9 +154,9 @@ What an agent did with a copy goes to the log of the home: when, which conversat
 
 ## Files of a tool
 
-A tool can give a file, such as a mail attachment. Its result then has a link `/files/connections/<file>`, and `panels file get <link>` copies the file on each machine. A result above 768 KB comes as such a file too, because a machine carries 1 MB at most. Only the agent that asked and the User can get the file. The User gets a download, never a page.
+A tool can give a file, such as a mail attachment. Its result then has a link `/files/connections/<file>`, and `staff file get <link>` copies the file on each machine. A result above 768 KB comes as such a file too, because a machine carries 1 MB at most. Only the agent that asked and the User can get the file. The User gets a download, never a page.
 
-To give a file to a tool, an agent runs `panels service file <path>` and puts the printed object in the input of the tool. The home looks up each ID of a stored file in the input, in any field, at any depth and inside a link. It refuses the file of another agent, and it puts its own name of the file in place of the text of the agent, so the card shows what goes out. The connector keeps each file for one day, 100 MB at most. The code is in `server/connections/files/`.
+To give a file to a tool, an agent runs `staff service file <path>` and puts the printed object in the input of the tool. The home looks up each ID of a stored file in the input, in any field, at any depth and inside a link. It refuses the file of another agent, and it puts its own name of the file in place of the text of the agent, so the card shows what goes out. The connector keeps each file for one day, 100 MB at most. The code is in `server/connections/files/`.
 
 ## An update of the connector
 
@@ -164,13 +164,13 @@ To give a file to a tool, an agent runs `panels service file <path>` and puts th
 
 ## From the command of a stage
 
-The command of a [command stage](worker-steps.md#command-stages) can use `panels service` too, on each machine. It acts as its Ticket while it runs, with the permissions of the account. It has no chat, so an action that needs an approval is refused with the reason. To use such an action, put it in a script and let the Worker run the script one time with `--script`. After the User approves the script, the command can run it. A command cannot ask for a sign-in.
+The command of a [command stage](worker-steps.md#command-stages) can use `staff service` too, on each machine. It acts as its Ticket while it runs, with the permissions of the account. It has no chat, so an action that needs an approval is refused with the reason. To use such an action, put it in a script and let the Worker run the script one time with `--script`. After the User approves the script, the command can run it. A command cannot ask for a sign-in.
 
 ## Saved keys
 
 A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.
 
-An agent asks with `panels credential request`, and a card appears in its chat. The User or The Boss can save the value. Anyone above the requesting work can decline. The request does not stop the agent, and it learns the result through an ordinary prompt. A saved value does not prove that the service accepts it. The User can also replace one value of a key and keep the others.
+An agent asks with `staff credential request`, and a card appears in its chat. The User or The Boss can save the value. Anyone above the requesting work can decline. The request does not stop the agent, and it learns the result through an ordinary prompt. A saved value does not prove that the service accepts it. The User can also replace one value of a key and keep the others.
 
 Regular Staff does not know the token rules of a service. A script that needs a signed or exchanged token makes it from the saved values.
 
@@ -180,7 +180,7 @@ Voice input sends a recording to Groq. The home uses the saved key with the name
 
 ### Keys for command runs
 
-A command stage declares the names of the keys that its command uses (see [Worker steps](worker-steps.md#command-stages)). The command reads one with `panels credential read NAME`, which prints the value with no newline, so `KEY="$(panels credential read NAME)"` gives it to the command without a file. A bearer key prints its token and a header key its value. A fields or basic key needs `--field` to name one value.
+A command stage declares the names of the keys that its command uses (see [Worker steps](worker-steps.md#command-stages)). The command reads one with `staff credential read NAME`, which prints the value with no newline, so `KEY="$(staff credential read NAME)"` gives it to the command without a file. A bearer key prints its token and a header key its value. A fields or basic key needs `--field` to name one value.
 
 The call goes to the command's machine code, which sends it to the home as "the command run of this Ticket and attempt". The home serves the value only when all of these hold:
 
@@ -202,7 +202,7 @@ These stay as they are:
 - a piece of a key that an agent adapter cut before the check, such as the end of a long error text;
 - the agent's own files on the machine;
 - text that is saved already;
-- text that an agent sends with a `panels` command, such as a proposal or a message.
+- text that an agent sends with a `staff` command, such as a proposal or a message.
 
 ## The logins and the key
 

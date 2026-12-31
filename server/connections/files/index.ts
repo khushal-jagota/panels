@@ -111,7 +111,7 @@ export class ServiceFiles {
         state: 'done',
         result: {
           result_file: FILE_LINK + file.fileId,
-          note: 'This is done. The result is large, so it is in a file. Get it with `panels file get`.',
+          note: 'This is done. The result is large, so it is in a file. Get it with `staff file get`.',
         },
       };
     } catch (error) {

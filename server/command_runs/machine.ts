@@ -64,7 +64,7 @@ const OUTPUT_DRAIN_SECONDS = 2;
 
 export interface MachineCommandRunsOptions {
   readonly ticket_folders: string;
-  /** The executor root, so the command's `panels` calls go through this machine's gateway. */
+  /** The executor root, so the command's `staff` calls go through this machine's gateway. */
   readonly executor_root: string;
   /** Where the Worker supervisor keeps its process records. */
   readonly supervision_root: string;
@@ -372,7 +372,7 @@ export class MachineCommandRuns {
     }
     await this.publish(command_id, ended);
   }
-  /** The identity of a `panels` call from a running command, or null when it is not one. */
+  /** The identity of a `staff` call from a running command, or null when it is not one. */
   identify(child_id: string | null, capability: string | null): CommandRunIdentity | null {
     if (child_id === null || capability === null) return null;
     for (const run of this.live.values()) {

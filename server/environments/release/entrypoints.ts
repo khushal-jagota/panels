@@ -1,4 +1,4 @@
-import { STAFF_LAUNCHER } from '../../installation/commands.ts';
+import { OLD_NAME_HINT, STAFF_LAUNCHER } from '../../installation/commands.ts';
 import { access, chmod, mkdir, realpath, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -77,6 +77,7 @@ export async function write_app_entrypoints(
     prefix +
       'export PLAN_APP_ROOT="$root"\n' +
       'export PATH="$root/node/bin:$PATH"\n' +
+      OLD_NAME_HINT +
       start_bundled +
       `PLAN_APP_SHA=$(${node} -e 'const m=require(process.argv[1]);if(!/^[0-9a-f]{40}$/.test(m.app_sha))throw Error("Invalid application revision");process.stdout.write(m.app_sha)' "$root/manifest.json")\n` +
       'export PLAN_APP_SHA\n' +

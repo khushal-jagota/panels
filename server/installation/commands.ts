@@ -21,6 +21,15 @@ export const STAFF_COMMAND = INSTALLED_NAMES.staff_command.newest;
 export const STAFF_LAUNCHER =
   '#!/bin/sh\nexport PLAN_COMMAND_NAME=staff\nexec "${0%/*}/panels" "$@"\n';
 
+/**
+ * A line of our `panels` script. The jobs of a home start that script too, so their commands get no
+ * hint. A `staff` of somebody else on this computer gets none either.
+ */
+export const OLD_NAME_HINT =
+  'case "${PLAN_COMMAND_NAME-}:${1-}" in :environment|:stalls|:serve|:restart|:executor|:|staff:*) ;; ' +
+  `*) staff=$(command -v staff) && grep -q '^export PLAN_COMMAND_NAME=staff' "$staff" 2>/dev/null && ` +
+  "echo 'The command is now staff. Use staff in place of panels.' >&2;; esac\n";
+
 /** A joined Mac's manual console uses the original supervisor even after a runtime update. */
 export const MAC_STAFF_CONSOLE = `#!/bin/bash
 export PLAN_COMMAND_NAME=staff

@@ -183,7 +183,7 @@ export class CliCommand extends Command {
   declare unknownCommand: () => never;
   declare unknownOption: (flag: string) => never;
   constructor(path: string[], description: string) {
-    super(path.at(-1) ?? 'panels');
+    super(path.at(-1) ?? 'staff');
     this.path = path;
     this.description(description.replaceAll('\b', ''))
       .helpOption('--help', 'Show command help.')

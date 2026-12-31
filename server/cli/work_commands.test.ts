@@ -453,7 +453,7 @@ test('recap writes the caller record for each role and refuses without an identi
     request.mockClear();
     const nobody = await run(['recap'], SERVER, stdin);
     expect(nobody.exit_code).toBe(1);
-    expect(nobody.stderr).toContain('No panels call writes a recap without an agent identity.');
+    expect(nobody.stderr).toContain('No staff call writes a recap without an agent identity.');
     expect(request).not.toHaveBeenCalled();
   } finally {
     request.mockRestore();
@@ -612,7 +612,7 @@ test('ticket show and approve respect the review assignment, and send-back sends
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     expect((await run(['ticket', 'approve', 't_cli', '--note', 'Good.'], manager)).stdout).toBe(
-      't_cli approved consequences. The Ticket is Done. No agent receives your note. It stays in the Ticket: panels ticket show t_cli --decision\n',
+      't_cli approved consequences. The Ticket is Done. No agent receives your note. It stays in the Ticket: staff ticket show t_cli --decision\n',
     );
     const own = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_cli' };
     for (const [args, read_note] of [
@@ -691,7 +691,7 @@ test('ticket show and approve respect the review assignment, and send-back sends
           proposal_id: 4,
           delivery: 'read',
         },
-        'The Boss sent back the Brief proposal #4, with a note. Read it: panels ticket show t_cli --decision',
+        'The Boss sent back the Brief proposal #4, with a note. Read it: staff ticket show t_cli --decision',
       ],
     ] as const) {
       pending.decision = decision;
@@ -740,13 +740,13 @@ test('manager show defaults to the caller and names its page commands', async ()
       PLAN_MANAGER_ID: 'si_me',
     });
     expect(request.mock.lastCall?.[3]).toEqual({ params: { detail: 'full', id: 'si_me' } });
-    expect(own.stdout).toContain('  page_edit: panels page edit --manager si_me\n');
+    expect(own.stdout).toContain('  page_edit: staff page edit --manager si_me\n');
     expect(own.stdout).toContain(
       `  tickets: 1 Needs User review, 2 ${AGENT_STATUS_WORDS.worker_owned}; 4 done\n`,
     );
     expect(own.stdout).toContain('parts:\n  recap:\n    value: Recap');
     const page = await run(['manager', 'show', 'si_me', 'page'], SERVER);
-    expect(page.stderr).toContain('Use: panels page show --manager MANAGER_ID');
+    expect(page.stderr).toContain('Use: staff page show --manager MANAGER_ID');
   } finally {
     request.mockRestore();
   }
@@ -812,7 +812,7 @@ test('machine move-work sends an explicit owner and reports partial failures', a
     const args = ['machine', 'move-work', 'second', '--chief', '--json'];
     const individual = await run(args, environment, undefined, progress);
     expect(progress).toHaveBeenCalledWith(
-      expect.stringContaining('panels machine follow-move move-one'),
+      expect.stringContaining('staff machine follow-move move-one'),
     );
     expect(request).toHaveBeenNthCalledWith(1, expect.anything(), 'POST', path, {
       json_body: { owner: result.owner, machine_id: 'second' },
@@ -1081,7 +1081,7 @@ test('a named account becomes its ID, and a wrong or signed-out one is refused b
       ).toEqual([['POST', '/api/tickets/t_1/restart-worker', { ...choice, employee_account_id }]]);
     const configured = await panels(['manager', 'configure', 'm_1', '--account', 'Work']);
     expect(configured.writes).toEqual([['PUT', '/api/managers/m_1/launch-defaults', saved]]);
-    expect(configured.stdout).toContain('panels manager reset m_1');
+    expect(configured.stdout).toContain('staff manager reset m_1');
     const created = await panels(['ticket', 'create'], {
       worker_type: 'coding',
       employee_account: 'Work',

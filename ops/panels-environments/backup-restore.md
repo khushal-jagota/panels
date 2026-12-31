@@ -55,7 +55,7 @@ or service, and never stop production for this check.
 Restore the copied snapshot into that stopped scratch destination:
 
 ```sh
-panels environment restore \
+staff environment restore \
   --snapshot "$COPIED_SNAPSHOT" \
   --destination-db "$SCRATCH_ROOT/planner.db" \
   --live-stopped
@@ -141,12 +141,12 @@ refuses the machine. Messages to its agents wait. The machine needs a new creden
 ID, its Tickets and its folders. Do not join it again: a join refuses an existing installation.
 
 1. Ask The Boss to run these commands. On a home with trusted sign-in, a terminal without an agent
-   identity is refused, also over Tailscale, and the apps have no button for it. `panels machine
+   identity is refused, also over Tailscale, and the apps have no button for it. `staff machine
    list` shows the machine ID.
 
    ```sh
    umask 077
-   panels machine replace-credential MACHINE_ID --json > replacement-credential.json
+   staff machine replace-credential MACHINE_ID --json > replacement-credential.json
    ```
 
    The command replaces the credential each time, and it shows the new one only once.

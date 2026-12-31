@@ -481,7 +481,7 @@ function in_manager(filters: { manager: LegacyTicketListFilters['manager'] }, v:
 }
 /**
  * The list read as it was before need words, for a request that names no `scope` and no `needs`.
- * Its callers are the installed iPhone app and older `panels` CLIs, which send the flags.
+ * Its callers are the installed iPhone app and older `staff` CLIs, which send the flags.
  */
 export function list_ticket_summaries_by_flags(
   sql: ReadSql,

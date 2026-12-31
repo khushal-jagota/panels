@@ -1,5 +1,5 @@
 import { CLI_COMMAND } from '../../cli/command_name.ts';
-/** `panels file get`: copy a served file, with the files that its page needs, to this machine. */
+/** `staff file get`: copy a served file, with the files that its page needs, to this machine. */
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';

@@ -61,9 +61,9 @@ A Ticket can work without the memory: the switch is in its menu, or `without_mem
 
 Use a folder of finished work on the machine that holds it.
 
-1. Run `panels memory preview FOLDER`. The home checks file names, sizes, counts, SHA-256 values, keys and passwords, note addresses, exact quotations and links. The preview lists skipped notes and reasons. It saves nothing.
-2. Run `panels memory offer FOLDER`. A Worker can do this. The home makes the same checks again and saves a copy of the set. No Manager has to confirm it.
-3. In Settings, the User sees the dates and counts, and can press **Add** at once. Only **Add** starts the load. A change to the original folder cannot change the saved copy. The server plans again against the current home when the User presses Add. The final counts show what entered. A Manager or The Boss can read the result with `panels memory report LOAD` and the ID from step 2.
+1. Run `staff memory preview FOLDER`. The home checks file names, sizes, counts, SHA-256 values, keys and passwords, note addresses, exact quotations and links. The preview lists skipped notes and reasons. It saves nothing.
+2. Run `staff memory offer FOLDER`. A Worker can do this. The home makes the same checks again and saves a copy of the set. No Manager has to confirm it.
+3. In Settings, the User sees the dates and counts, and can press **Add** at once. Only **Add** starts the load. A change to the original folder cannot change the saved copy. The server plans again against the current home when the User presses Add. The final counts show what entered. A Manager or The Boss can read the result with `staff memory report LOAD` and the ID from step 2.
 4. **Take back** restores earlier page text and withdraws new pages. It keeps changed pages and just the notes their remarks need. An edited GBrain page also keeps its cited notes. Its text can stay after the link goes. Settings lists the titles that stayed. History and backups remain.
 
 If Add or Take back stops partway through, the home keeps the unfinished work. The User can turn memory off even during a load. When memory is on, it checks again for missing models. If a model is gone, choose another one. Press **Try again** to finish. Until then, memory permits reads and pauses writes, learning and the night.
@@ -116,7 +116,7 @@ Settings → Self-improving staff has one row before the setup, and the card in 
 ## How it runs
 
 ```
-agent ── panels memory ──► server ──► GBrain server ──┐
+agent ── staff memory ──► server ──► GBrain server ──┐
                              │        job worker ─────┼──► Postgres
                              │        the night ──────┘
                              └◄── a question of GBrain, answered by the agent of the owner
@@ -242,7 +242,7 @@ The small model gets the names and nearby words for PNG, JPEG, GIF, WebP, PDF, D
 
 The normal filer reads GBrain’s `media-ingest` skill and opens only the selected files. It describes them alongside the relevant remarks on the subject page and links people and companies in both directions. GBrain converts Office documents with `capture --file` in a temporary offline brain. PDFium reads a PDF (`server/memory/pdf/pdf.ts`), also one behind a link. From a link, the memory takes the words only. It comes with Regular Staff as the package `@hyzyla/pdfium`, so nothing must be installed. It runs in a process of its own, with an empty environment, 60 seconds and at most 1 GB for the file. Chinese and Japanese words also come out when the PDF does not hold their font. If the letters of a page are unknown, its text says that some words could not be read, and the agent sees the page. The agent reads the extracted text and supported pictures inside Office files. It also sees each PDF page that holds a picture or a drawing, or fewer than 40 nonspace characters. White areas and shapes thinner than 3 points are no drawing. The agent also sees a page with a table, because the text loses its empty cells. A table has lines in both directions, or three level lines with the same ends. A table without lines stays text.
 
-Search finds the description, visible words, document text and a link to the work note when one exists. GBrain treats the media page as outside material. If the secret check finds a key or password, the page says why the original is missing, and the server removes a copy that it stored before. A secret that the reader misses can remain visible. Anyone who can read the page can open an original that the page links, with `panels file get` and the page’s link.
+Search finds the description, visible words, document text and a link to the work note when one exists. GBrain treats the media page as outside material. If the secret check finds a key or password, the page says why the original is missing, and the server removes a copy that it stored before. A secret that the reader misses can remain visible. Anyone who can read the page can open an original that the page links, with `staff file get` and the page’s link.
 
 GBrain stores pictures with `files upload-raw --no-pointer` and documents with `files upload` in its local store. A managed checkout refuses raw sidecars for small documents. Worker cleanup leaves these copies in place.
 

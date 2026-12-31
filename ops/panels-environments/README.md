@@ -40,7 +40,7 @@ Worker checks use temporary databases and scratch servers, never the live databa
 
 ## Stall watchdog
 
-`panels-stall-watchdog.timer` runs `panels stalls watchdog` outside the live service,
+`panels-stall-watchdog.timer` runs `staff stalls watchdog` outside the live service,
 so a stuck server can still raise an alarm. The code is in `server/stalls/`. Native push
 needs the same `PLAN_APNS_*` inputs as the live service, added to this unit's environment.
 
@@ -68,7 +68,7 @@ configured runner and runs its `run.sh`. The route repair workflow
 
 ## Commands and non-production
 
-The checked-in `panels` wrapper follows the deployed application's `bin/panels`
+The checked-in `staff` wrapper follows the deployed application's `bin/panels`
 command and forwards the caller's arguments and environment:
 
 ```sh

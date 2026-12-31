@@ -69,11 +69,11 @@ function setup(
   const changed = () => facts().turn?.changed ?? false;
   return { root, artifacts, folder, ran, ask, saved, changed };
 }
-const block = (value: unknown) => '```panels\n' + JSON.stringify(value) + '\n```';
+const block = (value: unknown) => '```staff\n' + JSON.stringify(value) + '\n```';
 
 // Risk: text of the cloud runs as something else than the Worker asked, or for another message.
 test('only a correct last block for this message gives requests', () => {
-  const calls = [{ command: 'recap', text: 'Done.\n```panels\n{}\n```' }];
+  const calls = [{ command: 'recap', text: 'Done.\n```staff\n{}\n```' }];
   expect(read_requests(`Words.\n${block({ reply_to: 7, calls })}\n`, 7)).toEqual({
     state: 'requests',
     requests: [calls[0]],

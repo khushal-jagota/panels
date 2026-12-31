@@ -9,7 +9,7 @@ Installed machines start from `../mac/entrypoint.ts`. Do not move it. The [insta
 To change the server address of a machine by hand, run:
 
 ```sh
-panels executor server-address --url https://server.example
+staff executor server-address --url https://server.example
 ```
 
 To give a new Manager ID an existing Manager folder, stop the executor. Then add the ID and the folder name, as key and value, to `manager-workspaces.json` in the executor root.

@@ -272,7 +272,7 @@ async function other_restores_stay_exact() {
   const damaged = await home.restore(snapshot, () => writeFileSync(home.path, 'not a database'));
   expect(damaged.exit_code).toBe(0);
   expect(damaged.stderr).toContain('Machines and apps can refuse this home.');
-  expect(damaged.stderr).toContain('panels environment take-over-machines');
+  expect(damaged.stderr).toContain('staff environment take-over-machines');
   expect(home.location()).toMatchObject({ move_number: 0, state: 'active' });
 
   home.database.write((tx) =>

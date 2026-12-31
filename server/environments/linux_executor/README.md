@@ -5,11 +5,11 @@ This folder builds, installs and joins the machine code for a Linux x86_64 machi
 To get a join command with a new machine credential:
 
 ```sh
-panels machine join-command NAME --home URL
+staff machine join-command NAME --home URL
 ```
 
 The saved server address in `server-link.json` takes precedence over the address in the service file. To check and save another address:
 
 ```sh
-panels executor server-address --url https://server.example
+staff executor server-address --url https://server.example
 ```

@@ -445,7 +445,7 @@ test('a broken script tells its agent one time until it works again', async () =
   h.service.answer = refuse('signed_out', null);
   await look(2);
   expect(h.notes()).toHaveLength(2);
-  expect(h.notes()[1]!.summary).toContain('panels service request mail');
+  expect(h.notes()[1]!.summary).toContain('staff service request mail');
 
   // A pause that the service asks for is no fault, and each script on the account keeps to it.
   h.service.answer = NO_NEWS;

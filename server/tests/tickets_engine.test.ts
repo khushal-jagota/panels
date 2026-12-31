@@ -94,7 +94,7 @@ test('the Worker prompt keeps the starting branch and reads the entire current B
   expect(current).toContain('Target it for the pull request');
   expect(current).toContain(brief);
   const large = prompt(brief.repeat(5));
-  expect(large).toContain('panels ticket show brief');
+  expect(large).toContain('staff ticket show brief');
   expect(large).not.toContain('Original last line.');
   expect(mid_step_memory_loss_prompt(ticket)).toContain('panels-worker-coding');
   ticket = edit(db, ticket, { starting_branch: null });
@@ -127,9 +127,9 @@ test('a saved workflow without Brief stays readable but cannot start a new Ticke
   const brief = { id: 'needs_brief', label: 'Brief', before: 'needs_consequences' };
   expect(() => edit(db, saved, { add_stages: [brief] })).toThrow(/Brief.*first/);
   const opener = compose_worker_step_prompt(saved, { worker_type_definition: saved.workflow });
-  expect(opener.model_text).toContain('Read your Ticket first: panels ticket show workflow');
+  expect(opener.model_text).toContain('Read your Ticket first: staff ticket show workflow');
   expect(mid_step_memory_loss_prompt(saved)).toContain(
-    'Re-read your Ticket with panels ticket show workflow',
+    'Re-read your Ticket with staff ticket show workflow',
   );
 });
 // Risk: After an auto-accept, a proposal landed in the next Stage and a Ticket skipped its work.

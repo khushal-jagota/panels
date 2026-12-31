@@ -55,7 +55,7 @@ export function decide(
     return {
       state: 'blocked',
       signed_out: true,
-      reason: `${service_name} is signed out. Ask the User with \`panels service request ${service}\`.`,
+      reason: `${service_name} is signed out. Ask the User with \`staff service request ${service}\`.`,
     };
   const approval = script && approval_of(account.scripts, script);
   if (script && 'built_in' in script) {

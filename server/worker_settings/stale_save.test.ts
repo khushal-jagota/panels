@@ -382,7 +382,7 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect((await put(asked_about, { structure: edited })).statusCode).toBe(200);
     const stale = await reply('ask', { answer: 'Done.', change });
     expect(stale.statusCode).toBe(409);
-    expect(stale.json().error.message).toContain('panels structure show ask');
+    expect(stale.json().error.message).toContain('staff structure show ask');
     expect((await messages())[0]).toMatchObject({ answer: null, change: null, state: 'waiting' });
     const { version } = await stored('/api/proposal-messages/ask');
     const broken = await reply('ask', {

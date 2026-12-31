@@ -1,5 +1,5 @@
 /**
- * `panels file get` for a Worker, through machine code and with a direct call.
+ * `staff file get` for a Worker, through machine code and with a direct call.
  * Risk: a copy differs from the served file, opens more than the Worker can read, or lets a page
  * that another agent wrote choose where the command writes or connects.
  */
@@ -127,7 +127,7 @@ export async function prove_file_copies(
     expect(messages[0]).toEqual(messages[1]);
     // Each refusal names the agent that can help and the command that it needs.
     expect(messages[0].detail.help).toContain(
-      `panels send-message --ticket ${worker.ticket_id} --file PATH`,
+      `staff send-message --ticket ${worker.ticket_id} --file PATH`,
     );
     return messages[0].message as string;
   };

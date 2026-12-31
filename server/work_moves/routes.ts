@@ -100,7 +100,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   const retired = async () => {
     throw new PlannerError(
       'validation',
-      'This move command has retired. Update the CLI and run panels machine move-work again. No move started.',
+      'This move command has retired. Update the CLI and run staff machine move-work again. No move started.',
     );
   };
   app.post('/work-moves', retired);

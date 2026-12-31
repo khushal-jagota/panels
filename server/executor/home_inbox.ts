@@ -101,7 +101,7 @@ function missing_output(method: BackendEventMethod | undefined) {
     case undefined:
       return new SystemNoticeReported({
         notice_text:
-          'A panels command of this agent did not run, because it did not reach the home in time.',
+          'A staff command of this agent did not run, because it did not reach the home in time.',
       });
     case 'turn_ended':
       return new TurnEnded({

@@ -100,7 +100,7 @@ node server/executor/tools/generate_wire.ts
 node server/executor/tools/generate_wire.ts --check
 ```
 
-Remove inherited `PLAN_*` and provider-home variables before repository execution. Supply private paths and an explicit non-live server URL. Ticket actions through `panels` retain the Worker's identity variables. The generator starts no server and opens no database or network connection.
+Remove inherited `PLAN_*` and provider-home variables before repository execution. Supply private paths and an explicit non-live server URL. Ticket actions through `staff` retain the Worker's identity variables. The generator starts no server and opens no database or network connection.
 
 Required nullable fields stay required. Schema defaults supply optional fields. A locally constructed lease defaults cleanup uncertainties to an empty list. Incoming leases must carry that key explicitly, or intake refuses them with `The lease lacks Worker cleanup evidence`. Generic envelopes keep opaque JSON payloads intact until their selected consumer applies its admission rules.
 
