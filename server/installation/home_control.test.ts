@@ -94,6 +94,9 @@ function fixture(system: System, future_home = false) {
     system === 'darwin' ? 'Library/LaunchAgents' : '.config/systemd/user',
   );
   mkdirSync(login, { recursive: true });
+  /** launchd shows a job after its `bootout` until its last process ended. */
+  const slow_to_leave = new Set<string>();
+  const leaving = new Set<string>();
   /** Each running job or unit, with the path that the system read it from. */
   const running = new Map<string, string>();
   const enabled = new Set<string>();
@@ -128,6 +131,7 @@ function fixture(system: System, future_home = false) {
     const label = basename(argv[2]!);
     if (argv[1] === 'print') {
       const path = running.get(label);
+      if (leaving.delete(label)) running.delete(label);
       if (path === undefined) return { code: 113, stdout: '', stderr: 'Could not find service' };
       const folder = /WorkingDirectory<\/key>\s*<string>([^<]+)/.exec(
         existsSync(path) ? readFileSync(path, 'utf8') : '',
@@ -141,7 +145,8 @@ function fixture(system: System, future_home = false) {
       return { code: 5, stdout: '', stderr: 'Bootstrap failed: 5: Input/output error' };
     changed(argv);
     if (argv[1] === 'bootout' && stuck.has(label)) throw new ReleaseCommandTimedOut('stop');
-    if (argv[1] === 'bootout') running.delete(label);
+    if (argv[1] === 'bootout' && slow_to_leave.has(label)) leaving.add(label);
+    else if (argv[1] === 'bootout') running.delete(label);
     else running.set(label_of(argv[3]!), argv[3]!);
     return ok();
   };
@@ -348,6 +353,7 @@ function fixture(system: System, future_home = false) {
     agents,
     stuck,
     by_switch,
+    slow_to_leave,
     broken,
     at_work,
     deps,
@@ -567,6 +573,16 @@ async function hand_home_moves(): Promise<void> {
   assert.equal(await run_home_move(list, deps), 'went back');
   assert.deepEqual(f.snapshot().running, without_backup);
   assert.equal(reports(broken), 1);
+  // One that does not stop in the way back keeps nothing from its end.
+  f.broken.clear();
+  f.running.set(broken, join(f.login, broken));
+  write_home_move(hand_move_plan(root, 'panels-live', host), 'r3');
+  assert.equal(await run_home_move(list, deps), 'moved');
+  f.stuck.add(both[1]!);
+  await ask_way_back(list, deps.control);
+  assert.equal(await run_home_move(list, deps), 'went back');
+  const text = readFileSync(join(list, HOME_MOVE_REPORT), 'utf8');
+  assert.equal(text.split(`The service ${both[1]} did not stop.`).length, 2);
   f.at_work.clear();
   await refuse_during_a_backup(again, deps.control);
 }
@@ -578,6 +594,7 @@ async function move_starts(system: System): Promise<void> {
   const plan = planned_home_move(f.usual, 'com.panels.home', 'r1', host)!;
   const list = home_move_folder(plan.root.to);
   const service = home_move_service(host);
+  f.slow_to_leave.add(service.name);
   const other_units = unit_control(host, execution);
   const state = () => [
     [...f.running.keys()].filter((name) => name !== service.name),
@@ -611,6 +628,10 @@ async function move_starts(system: System): Promise<void> {
   await ends('went back');
   await starts(() => start_home_move(plan, 'r2', host, execution));
   await ends('moved');
+  // Each command works. The job of the last move is still there for a moment after its `bootout`.
+  await start_home_way_back(list, f.deps);
+  assert(f.running.has(service.name));
+  await ends('went back');
 }
 /** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
 /** What the update of a joined machine does with its names. The home did not move in it. */

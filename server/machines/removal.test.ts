@@ -1,9 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process';
 import {
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   readdirSync,
@@ -22,6 +24,7 @@ import * as workspace from '../ticket_workspaces/filesystem/safety.ts';
 import { createApp } from '../app.ts';
 import { RealClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
+import { flock } from '../core/locks/flock.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { OWNER, type Principal } from '../core/contracts.ts';
 import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
@@ -876,7 +879,7 @@ test('a machine erases itself only for its own server, not for a redirect, anoth
     expect((await server_confirms_removal(client)) === true, name).toBe(expected);
     await client.stop({ deadline: performance.now() / 1000 + 5 });
   }
-});
+}, 20_000);
 
 function save_message(
   tx: TransactionSql,
@@ -934,15 +937,21 @@ async function check_crontab_lines() {
       '../executor/machine/runtime/service_manager_comeback.ts',
       import.meta.url,
     ).href;
-    const ends = units.map((unit) => {
+    const remove = (unit: string) => {
       const program = `import { remove_service_manager_comeback as remove } from ${JSON.stringify(module)}; process.exitCode = remove(${JSON.stringify(unit)}) ? 0 : 1;`;
       const child = spawn(process.execPath, ['--input-type=module', '-e', program], {
         env: { ...process.env, HOME: home, PATH: `${home}:/usr/bin:/bin` },
         stdio: 'inherit',
       });
       return new Promise((resolve) => child.once('exit', resolve));
-    });
-    expect(await Promise.all(ends)).toEqual([0, 0]);
+    };
+    // Another program that never ends holds nobody up without end.
+    const held = openSync(home, 'r');
+    flock(held, 'exclusive');
+    expect(await remove(units[0]!)).toBe(1);
+    expect(readFileSync(saved, 'utf8')).toBe(both);
+    closeSync(held);
+    expect(await Promise.all(units.map(remove))).toEqual([0, 0]);
     expect(readFileSync(saved, 'utf8')).toBe(own + '\n');
   } finally {
     rmSync(home, { recursive: true, force: true });

@@ -5,7 +5,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
+import { constants, homedir, userInfo } from 'node:os';
 import { shell_quote } from '../../../conversation/worker_unit/logic.ts';
 import { flock } from '../../../core/locks/flock.ts';
 import { every_form, INSTALLED_NAMES } from '../../../installation/names.ts';
@@ -14,6 +14,8 @@ import { installed_machine_service } from './machine_service.ts';
 /** A person can install cron later, or replace the whole crontab. */
 const CHECK_SECONDS = 3600;
 const COMMAND_TIMEOUT_MS = 10_000;
+/** The machine code stands still for this time. */
+const LOCK_TIMEOUT_MS = 3_000;
 const MARK = INSTALLED_NAMES.linux_comeback_line_mark;
 
 /**
@@ -61,8 +63,14 @@ function write_line(unit: string, line: string | null): void {
   // A home and a joined machine start at the same moment, and each one writes the whole crontab.
   const lock = openSync(homedir(), 'r');
   try {
-    const failure = flock(lock, 'exclusive');
-    if (failure !== 0) throw new Error(`flock failed: errno ${failure}`);
+    const until = performance.now() + LOCK_TIMEOUT_MS;
+    for (;;) {
+      const failure = flock(lock, 'try-exclusive');
+      if (failure === 0) break;
+      if (failure !== constants.errno.EAGAIN) throw new Error(`flock failed: errno ${failure}`);
+      if (performance.now() >= until) throw new Error('Another program holds the crontab.');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
     replace_line(unit, line);
   } finally {
     closeSync(lock);
