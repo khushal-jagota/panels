@@ -2,17 +2,17 @@
 
 An agent can give a part of its work to a sub-agent of any program and model that its computer has. The sub-agents of the programs stay as they are, and an agent can use both.
 
-A Worker, a Manager or The Boss runs `panels subagent start` with a program, a title and a task. It can also choose the model, the reasoning effort and the [account](conversations.md#several-accounts-of-one-agent). The command answers at once. The report comes later as a message and wakes the agent.
+A Worker, a Manager or The Boss runs `staff subagent start` with a program, a title and a task. It can also choose the model, the reasoning effort and the [account](conversations.md#several-accounts-of-one-agent). The command answers at once. The report comes later as a message and wakes the agent.
 
 ## What it is
 
 - **Its own conversation, process and identity**, as [an agent that reviews](tickets.md#an-agent-as-reviewer) has. Its scratch folder and its tmux belong to it alone. Its row in `agents` names the conversation of the agent that asked.
 - **The folder of the agent that asked**, on the same computer. Two agents can write over each other, so the agent gives each one its own files.
 - **Only its task.** It does not see the earlier chat. The last message of its turn is the report.
-- **Its memory stays.** `panels subagent message` reaches it during its work. After a report the same command lets it go on. A program that takes no message during a turn gets it after the turn.
+- **Its memory stays.** `staff subagent message` reaches it during its work. After a report the same command lets it go on. A program that takes no message during a turn gets it after the turn.
 - **A background task in the chat of the agent that asked.** So the web and the iPhone show it as they show every sub-agent, with its model before the title.
 
-An agent can have three at work at the same time. `panels subagent list` shows those and the last ten that started, and it says how many older ones it leaves out.
+An agent can have three at work at the same time. `staff subagent list` shows those and the last ten that started, and it says how many older ones it leaves out.
 
 ## What it can do
 
@@ -31,7 +31,7 @@ It ends its work with a report. A failure or a loss in a restart also reaches th
 
 The answer to a card can come after the report. Then the sub-agent works again, its row comes back, and it reports again.
 
-`panels subagent stop` ends one, and its open cards end with it. A stop, a reset or a restart of the agent that asked ends all of them, and so does backlog. When the Ticket is done or deleted, or the Manager is deleted, they also lose their identity. Their conversations stay as a record.
+`staff subagent stop` ends one, and its open cards end with it. A stop, a reset or a restart of the agent that asked ends all of them, and so does backlog. When the Ticket is done or deleted, or the Manager is deleted, they also lose their identity. Their conversations stay as a record.
 
 ## Its cost for the home
 

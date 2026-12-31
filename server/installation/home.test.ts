@@ -572,11 +572,10 @@ test('replacement root and changed service files retain their trees before any u
           'com.regularstaff.desktop',
           'com.khushaljagota.panels.desktop',
         ]);
-        const folder = path.endsWith('.machine.plist') ? 'machine/runtime' : 'app';
-        assert.equal(
-          job.ProgramArguments[0],
-          join(darwin.request.root, folder, 'launcher/Panels TypeScript.app/Contents/MacOS/Panels'),
-        );
+        const program = path.endsWith('.machine.plist')
+          ? 'machine/runtime/launcher/Regular Staff Computer.app/Contents/MacOS/Regular Staff Computer'
+          : 'app/launcher/Panels TypeScript.app/Contents/MacOS/Panels';
+        assert.equal(job.ProgramArguments[0], join(darwin.request.root, program));
       }
     const assert_owned = async (current: string) => {
       assert.equal(current, path);
@@ -712,7 +711,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert(start_files.every((file) => !file.inside_home));
     // The first installer check runs before the download, with its own copy of the names.
     const bootstrap = readFileSync(
-      new URL('../../scripts/panels_install.py', import.meta.url),
+      new URL('../../scripts/regular_staff_install.py', import.meta.url),
       'utf8',
     );
     const suffixes = (name: string) =>
@@ -746,17 +745,19 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const token_file = join(root, 'data/secrets/update-token');
     for (const [name, content] of Object.entries(units)) {
       if (name === 'com.panels.test.machine.service') {
-        assert(!content.includes('PLAN_UPDATE_TOKEN_FILE'));
-        assert(content.includes(`PLAN_EXECUTOR_ROOT=${join(root, 'machine/data')}`));
+        assert(!content.includes('REGULAR_STAFF_UPDATE_TOKEN_FILE'));
+        assert(content.includes(`REGULAR_STAFF_EXECUTOR_ROOT=${join(root, 'machine/data')}`));
         assert(content.includes(join(root, 'machine/providers')));
         assert(!content.includes(join(root, 'app/agent_backends')));
       } else if (name.endsWith('.service')) {
         assert(!content.includes('CODEX_HOME'));
         assert(!content.includes('CLAUDE_CONFIG_DIR'));
         assert(
-          content.includes(`Environment="PLAN_UPDATE_REPOSITORY=${PREVIOUS_RELEASE_REPOSITORY}"`),
+          content.includes(
+            `Environment="REGULAR_STAFF_UPDATE_REPOSITORY=${PREVIOUS_RELEASE_REPOSITORY}"`,
+          ),
         );
-        assert(content.includes(`Environment="PLAN_UPDATE_TOKEN_FILE=${token_file}"`));
+        assert(content.includes(`Environment="REGULAR_STAFF_UPDATE_TOKEN_FILE=${token_file}"`));
       }
     }
     assert(!existsSync(token_file));

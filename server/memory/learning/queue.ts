@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
 import type { OwnWords } from './contracts.ts';
-import { FETCHED_LINKS_HEADER } from './links.ts';
 
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
@@ -51,10 +50,10 @@ interface SavedNote {
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
 /** An earlier release let the first removal wait like this for a yes of the User. It goes on now. */
 const WAITED_FOR_YES = Number.MAX_SAFE_INTEGER;
-const PART_MARKS = ['File only: ', FETCHED_LINKS_HEADER.trim()];
-/** The remarks have their pages. A file, or a later part of a long link, still waits. */
+const PART_MARKS = ['File only: '];
+/** The remarks have their pages. A file still waits. */
 const is_waiting_part = (point: string) => PART_MARKS.some((mark) => point.includes('\n' + mark));
-/** Only such parts of this older reading wait. */
+/** Only waiting files of this older reading remain. */
 const ONLY_PARTS_WAIT = `older.state IN ('file','set_aside') AND EXISTS (
   SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
   AND json_type(own_words)='object' AND json_array_length(own_words,'$.points')>0

@@ -3,8 +3,9 @@
  * machine. The systemd units and the launchd jobs both come from it, at the first install, at a
  * join and at each update.
  */
+import { newest_setting, with_both_setting_names } from '../core/setting_names.ts';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { UNIT_TIMEOUT_STOP_SECONDS } from '../lifecycle/configuration.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import { WORKER_LAUNCHER_MODE } from '../platform_runtime/darwin/launchd/configuration.ts';
@@ -31,7 +32,7 @@ interface ScheduledJob {
   readonly description: string;
   readonly timer_description: string;
   readonly schedule: Schedule;
-  /** The `panels` command that the job runs once. */
+  /** The `staff` command that the job runs once. */
   readonly arguments: (root: string) => readonly string[];
   readonly start_seconds?: number;
 }
@@ -99,10 +100,10 @@ export function unit_command(argv: readonly string[]): string {
     .map((value, index) => unit_value(index === 0 ? value : value.replaceAll('$', () => '$$')))
     .join(' ');
 }
+const environment_line = ([name, value]: [string, string | undefined]) =>
+  'Environment=' + unit_value(`${name}=${value}`);
 export function environment_lines(environment: Readonly<Record<string, string>>): string[] {
-  return Object.entries(environment).map(
-    ([name, value]) => 'Environment=' + unit_value(`${name}=${value}`),
-  );
+  return Object.entries(with_both_setting_names(environment)).map(environment_line);
 }
 /** The installed unit holds the ports, paths and keys of its own home. They stay as written. */
 export function installed_environment_lines(unit: string): string[] {
@@ -110,18 +111,57 @@ export function installed_environment_lines(unit: string): string[] {
     ([line]) => line,
   );
 }
-/** The variables that `environment_lines` wrote. */
-export function unit_environment(unit: string, account_home: string): Record<string, string> {
-  const found: Record<string, string> = {};
-  for (const [, quoted, plain] of unit.matchAll(/^Environment=(?:("(?:[^"\\]|\\.)*")|(.*))$/gm)) {
-    const text = (quoted === undefined ? plain! : (JSON.parse(quoted) as string)).replace(
-      /%([%h])/g,
-      (_, code) => (code === 'h' ? account_home : '%'),
+/** Each `NAME=value` of an `Environment` statement, as systemd splits it. */
+function assignments(statement: string): { name: string; value: string }[] {
+  const words = statement
+    .slice(statement.indexOf('=') + 1)
+    .replaceAll('\\\n', ' ')
+    .matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(\S+)/g);
+  return [...words].flatMap(([, double, single, plain]) => {
+    const text = (double ?? single ?? plain!).replace(/\\(.)/g, (whole, sign) =>
+      /["'\\]/.test(sign) ? sign : (JSON.parse(`"${whole}"`) as string),
     );
     const at = text.indexOf('=');
-    if (at > 0) found[text.slice(0, at)] = text.slice(at + 1);
-  }
+    return at > 0 ? [{ name: text.slice(0, at), value: text.slice(at + 1) }] : [];
+  });
+}
+const STATEMENT = /^[ \t]*Environment[ \t]*=(?:.*\\\n)*.*$/gm;
+/** The variables that the `Environment` lines of a unit set. The last line for a name counts. */
+export function unit_environment(unit: string, account_home: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const [statement] of unit.matchAll(STATEMENT))
+    for (const { name, value } of assignments(statement))
+      found[name] = value.replace(/%([%h])/g, (_, code) => (code === 'h' ? account_home : '%'));
   return found;
+}
+/** The lines of an installed unit, with each of our settings under both of its names. */
+export function environment_lines_with_both_names(unit: string, account_home: string): string[] {
+  const now = unit_environment(unit, account_home);
+  const both = with_both_setting_names(now);
+  const changed = Object.entries(both).filter(([name, value]) => now[name] !== value);
+  const gone = Object.keys(now).filter((name) => both[name] === undefined);
+  return [
+    ...installed_environment_lines(unit).filter(
+      (line) =>
+        !changed.some(([name]) => new RegExp(`^Environment="?${name}=`).test(line)) &&
+        !gone.some((name) => new RegExp(`^Environment="?${name}=`).test(line)),
+    ),
+    ...changed.map(environment_line),
+  ];
+}
+/** A file that a person put beside a unit. It gets no stamp, which would hide that of the unit. */
+export function addition_with_newest_names(text: string): string {
+  const present = new Set(Object.keys(unit_environment(text, '')));
+  return text.replace(STATEMENT, (statement) => {
+    const renamed = assignments(statement)
+      .map(({ name, value }) => ({ name, newest: newest_setting(name), value }))
+      .filter(({ name, newest }) => newest !== name && !present.has(newest));
+    // The value keeps the `%` codes of systemd as the person wrote them.
+    return [
+      statement,
+      ...renamed.map(({ newest, value }) => 'Environment=' + JSON.stringify(`${newest}=${value}`)),
+    ].join('\n');
+  });
 }
 function working_directory_line(path: string): string {
   if (/[\x00-\x1f\x7f]/.test(path))
@@ -278,10 +318,25 @@ export interface LaunchJob {
   readonly ProgramArguments: string[];
   readonly EnvironmentVariables: Record<string, string>;
 }
-/** In a package of the home and of the machine code. Our team signed it, and it only starts programs. */
+/** In a package of the machine code. Our team signed it, and it only starts programs. */
 export const MAC_RUNTIME_LAUNCHER_APP = `launcher/${INSTALLED_NAMES.mac_joined_machine_app.newest}`;
-export const mac_start_program = (package_root: string) =>
-  join(package_root, MAC_RUNTIME_LAUNCHER_APP, 'Contents/MacOS/Panels');
+/**
+ * The same in a package of the home. It comes signed from an earlier release (`mac_start_program.zip`),
+ * and an installed home checks that its jobs start this file, so it keeps the name of that release.
+ */
+export const MAC_HOME_LAUNCHER_APP = `launcher/${INSTALLED_NAMES.mac_joined_machine_app.earlier[0]!}`;
+export const MAC_LAUNCHER_PROGRAM = 'Regular Staff Computer';
+/** The file that starts in a signed launcher, of this release or an earlier one. */
+export const mac_launcher_program = (app: string) =>
+  join(
+    app,
+    'Contents/MacOS',
+    INSTALLED_NAMES.mac_joined_machine_app.earlier.some((name) => name === basename(app))
+      ? 'Panels'
+      : MAC_LAUNCHER_PROGRAM,
+  );
+export const mac_start_program = (package_root: string, app: string = MAC_HOME_LAUNCHER_APP) =>
+  mac_launcher_program(join(package_root, app));
 /**
  * Login Items shows the jobs of a home as one row with the name of the app. For that, each job
  * names the app, under each of its IDs, and starts through the signed program. A home from an earlier installer has no such
@@ -302,14 +357,15 @@ export const mac_job_start = (
   package_root: string,
   command: readonly string[],
   names_app: boolean,
+  app?: string,
 ): MacJobStart =>
   names_app
     ? {
         AssociatedBundleIdentifiers: every_form(INSTALLED_NAMES.mac_app_identifier),
-        ProgramArguments: [mac_start_program(package_root), WORKER_LAUNCHER_MODE, ...command],
+        ProgramArguments: [mac_start_program(package_root, app), WORKER_LAUNCHER_MODE, ...command],
       }
     : { ProgramArguments: [...command] };
-/** The `panels` program of a job of the home, or null for a job with parts of both forms. */
+/** The `staff` program of a job of the home, or null for a job with parts of both forms. */
 export function home_job_program(
   root: string,
   job: Readonly<Record<string, unknown>> & { readonly ProgramArguments: readonly string[] },
@@ -321,7 +377,7 @@ export function home_job_program(
     : null;
 }
 const launch_policy = (environment: Readonly<Record<string, string>>) => ({
-  EnvironmentVariables: { ...environment },
+  EnvironmentVariables: with_both_setting_names({ ...environment }),
   LimitLoadToSessionType: 'Aqua',
   // launchd kills what remains after this. Its own default is far shorter than one server stop.
   ExitTimeOut: UNIT_TIMEOUT_STOP_SECONDS,

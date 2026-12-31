@@ -20,7 +20,7 @@ const ticket_of = (step: Step): Record<string, unknown> => {
   if (!is_record(step.ticket))
     throw new PlannerError(
       'validation',
-      'create_ticket needs a ticket, as for panels ticket create.',
+      'create_ticket needs a ticket, as for staff ticket create.',
     );
   return step.ticket;
 };

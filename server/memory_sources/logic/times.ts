@@ -15,6 +15,7 @@ const EVERY: Readonly<Record<Exclude<MemoryService, 'circleback'> | 'link', numb
   twitter: 30 * MINUTE,
   quo: 30 * MINUTE,
   fireflies: 60 * MINUTE,
+  imessage: 15 * MINUTE,
   link: 6 * 60 * MINUTE,
 };
 /** After failures, no place waits longer than this. */

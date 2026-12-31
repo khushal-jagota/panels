@@ -9,6 +9,7 @@ import { save_message_pages } from '../../message_pages/data.ts';
 import { settle_message } from '../../../message_delivery/data/messages.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
+import { newest_setting } from '../../../core/setting_names.ts';
 import { home_machine_id } from '../../../machines/home.ts';
 import { conversation_machine_id } from '../../../machines/conversation_machine.ts';
 import { write_bindings } from '../../start_admission/index.ts';
@@ -1532,7 +1533,11 @@ export function ensure_started_conversation_record(
 }
 
 function identity_environment_json(environment: readonly (readonly [string, string])[]): string {
-  if (environment.some(([name]) => name === LAUNCH_TOKEN_ENVIRONMENT_NAME))
+  if (
+    environment.some(
+      ([name]) => newest_setting(name) === newest_setting(LAUNCH_TOKEN_ENVIRONMENT_NAME),
+    )
+  )
     throw new Error('launch tokens are transient and cannot be stored in a conversation');
   return JSON.stringify(environment);
 }

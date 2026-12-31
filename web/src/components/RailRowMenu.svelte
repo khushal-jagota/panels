@@ -9,7 +9,7 @@
   /* The menu stays mounted after it closes, so a machine move it started keeps its dialog and the
    * action's outcome stays shown. */
   import { isAppProtocol } from "../../../server/shared/appAddress";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
   import { copyToClipboard } from "../lib/clipboard";
   import { regularStaffOrigin } from "../lib/appPreview";

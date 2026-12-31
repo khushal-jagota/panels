@@ -18,6 +18,7 @@ struct SealedHTMLView<Instead: View>: View {
     @State private var inFull = false
     @State private var wait = FileWait()
     @Environment(\.conversationRowViewport) private var row
+    @Environment(\.conversationRowTap) private var rowTap
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     @Environment(\.inReviewCard) private var inCard
@@ -130,7 +131,10 @@ struct SealedHTMLView<Instead: View>: View {
         .background { if inCard && !inStrip { swipeRegion } }
         .overlay(alignment: .bottom) {
             if frame.isCut && frame.isShown {
-                Button("Show all") { frame.isWhole = true }
+                Button("Show all") {
+                    rowTap?.hold()
+                    frame.isWhole = true
+                }
                     .regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.text)
                     .padding(.horizontal, 14).frame(minHeight: 32).background(RegularStaffTheme.Web.button, in: Capsule())
                     .padding(6).contentShape(Rectangle())
@@ -342,7 +346,8 @@ extension PageAnswers {
     /// The page tells itself, because nothing stands around it. This runs in the app's own script world.
     static let relay = """
     addEventListener("message", ({ source, data }) => {
-      if (source !== window || (data?.regularStaff ?? data?.panels) !== "answers") return;
+      const { regularStaff = data?.panels, panels = regularStaff } = data ?? {};
+      if (source !== window || regularStaff !== "answers" || panels !== "answers") return;
       const { first, title, fields, initial, form, hidden } = data;
       try { webkit.messageHandlers.regularStaffAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
     });

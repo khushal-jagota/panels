@@ -93,7 +93,7 @@ export class AccountChoice {
       if (!named)
         throw new PlannerError(
           'not_found',
-          `There is no GitHub account ${request.account}. \`panels service list\` shows the accounts.`,
+          `There is no GitHub account ${request.account}. \`staff service list\` shows the accounts.`,
         );
       return { account: named, repository };
     }

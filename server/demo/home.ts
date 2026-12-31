@@ -7,11 +7,11 @@ import { seedDemo } from './seed.ts';
 
 export function demoConfig(instance: string, port: number, revision: string) {
   const config = loadConfig(join(instance, 'config.yaml'), {
-    PLAN_DB_PATH: join(instance, 'planning.db'),
-    PLAN_PORT: String(port),
-    PLAN_APP_SHA: revision,
-    PLAN_DISPATCH_ENABLED: '0',
-    PLAN_NOTIFICATIONS_ENABLED: '0',
+    REGULAR_STAFF_DB_PATH: join(instance, 'planning.db'),
+    REGULAR_STAFF_PORT: String(port),
+    REGULAR_STAFF_APP_SHA: revision,
+    REGULAR_STAFF_DISPATCH_ENABLED: '0',
+    REGULAR_STAFF_NOTIFICATIONS_ENABLED: '0',
   });
   return { ...config, answers_to_any_name: true };
 }

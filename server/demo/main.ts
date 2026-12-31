@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { run_application_process } from '../lifecycle/application.ts';

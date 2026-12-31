@@ -29,10 +29,10 @@ Each read starts after its request, so it sees every write that ended before it.
 
 A few long calculations over history, such as [Historical attention](attention.md), read on a thread of their own.
 
-The browser is the main surface. The `panels` command reaches the same records over HTTP, for the owner and the agents.
+The browser is the main surface. The `staff` command reaches the same records over HTTP, for the owner and the agents.
 
 ## Code
 
 - `server/`: the TypeScript server, grouped by system. `server/main.ts` starts it.
 - `web/`: the browser app.
-- `server/cli/`: the `panels` command.
+- `server/cli/`: the `staff` command.

@@ -8,7 +8,7 @@ ENV = "server/environments/"
 RELEASE = ENV + "release/"
 PACKAGING = "server/executor/machine/packaging/"
 SHARED = ("scripts/dev", "server/core/http/", "server/client_versions/")
-INSTALL = ("server/installation/", "scripts/panels_install.py", ENV + "linux_executor/", ENV + "mac_executor/",
+INSTALL = ("server/installation/", "scripts/regular_staff_install.py", ENV + "linux_executor/", ENV + "mac_executor/",
            PACKAGING, RELEASE + "mac_home_", RELEASE + "build.", RELEASE + "archive", RELEASE + "native/",
            RELEASE + "entrypoints.", RELEASE + "launcher_main.", RELEASE + "logic/archive", "server/package")
 UPGRADE = INSTALL + (

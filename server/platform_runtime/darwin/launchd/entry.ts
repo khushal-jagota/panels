@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import { constants } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';

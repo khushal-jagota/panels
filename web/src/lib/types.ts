@@ -297,7 +297,7 @@ export type ManagerArtifact = {
 };
 
 export type {
-  NavigationReviewProposalItem, ReviewMessageItem, ReviewAskItem, ReviewPart, NavigationReviewPageItem, NavigationReviewClaimsItem, NavigationReviewItem,
+  NavigationReviewProposalItem, ReviewMessageItem, ReviewAskItem, ReviewPart, NavigationReviewPageItem, NavigationReviewWorkingTextItem, NavigationReviewClaimsItem, NavigationReviewItem,
 } from "./navigation/contracts";
 
 // A Manager's own identity and its manager's conversation. No card answers for

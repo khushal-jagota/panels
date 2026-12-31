@@ -29,7 +29,7 @@ const [app, work, packed_programs, claude] = [
 ];
 if (existsSync(work)) throw new Error('The work folder must not exist.');
 mkdirSync(work, { recursive: true });
-process.env.PLAN_APP_ROOT = app;
+process.env.REGULAR_STAFF_APP_ROOT = app;
 const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
 const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
@@ -129,22 +129,22 @@ const environment = ({ root }: Home, port: number) => ({
   // GBrain must get none of these.
   DATABASE_URL: 'postgres://false',
   OPENAI_API_KEY: 'false-key',
-  PLAN_APP_ROOT: app,
+  REGULAR_STAFF_APP_ROOT: app,
   NODE_OPTIONS: `--import=${pathToFileURL(own_answer)}`,
-  PLAN_CONFIG_PATH: join(root, 'config.yaml'),
-  PLAN_DB_PATH: database_of({ root } as Home),
-  PLAN_PORT: String(port),
-  PLAN_DISPATCH_ENABLED: 'false',
-  PLAN_NOTIFICATIONS_ENABLED: 'false',
-  PLAN_LOGS_DIR: join(root, 'data/logs'),
-  PLAN_BACKUP_DIR: join(root, 'data/backups'),
-  PLAN_DISPATCHER_LOCK_PATH: join(root, 'data/dispatcher.lock'),
-  PLAN_SERVER_CONTROL_SOCKET: join(root, 's/c.sock'),
-  PLAN_SERVER_LIFECYCLE_LEASE_PATH: join(root, 's/lease.lock'),
-  PLAN_WORKSPACE_ROOT: join(root, 'workspace'),
-  PLAN_TICKET_SCRATCH_ROOT: join(root, 'scratch'),
-  PLAN_TICKET_SCRATCH_DATABASE: database_of({ root } as Home),
-  PLAN_CREDENTIAL_KEY_PATH: join(root, 'data/credential-secrets/key'),
+  REGULAR_STAFF_CONFIG_PATH: join(root, 'config.yaml'),
+  REGULAR_STAFF_DB_PATH: database_of({ root } as Home),
+  REGULAR_STAFF_PORT: String(port),
+  REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+  REGULAR_STAFF_NOTIFICATIONS_ENABLED: 'false',
+  REGULAR_STAFF_LOGS_DIR: join(root, 'data/logs'),
+  REGULAR_STAFF_BACKUP_DIR: join(root, 'data/backups'),
+  REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'data/dispatcher.lock'),
+  REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 's/c.sock'),
+  REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH: join(root, 's/lease.lock'),
+  REGULAR_STAFF_WORKSPACE_ROOT: join(root, 'workspace'),
+  REGULAR_STAFF_TICKET_SCRATCH_ROOT: join(root, 'scratch'),
+  REGULAR_STAFF_TICKET_SCRATCH_DATABASE: database_of({ root } as Home),
+  REGULAR_STAFF_CREDENTIAL_KEY_PATH: join(root, 'data/credential-secrets/key'),
 });
 const send = async (h: Home, method: string, path: string, body?: unknown, pass?: string) => {
   const response = await fetch(`${h.url}/api${path}`, {
@@ -273,7 +273,7 @@ const night_with = async (program: string) => {
   const { OneShotChildren } = await at('lifecycle/one_shot_children.ts');
   const { BUILT_IN_DRIVERS } = await at('drivers/built_in.ts');
   const { OWNER } = await at('core/contracts.ts');
-  process.env.PLAN_CLAUDE_EXECUTABLE = program;
+  process.env.REGULAR_STAFF_CLAUDE_EXECUTABLE = program;
   const driver = BUILT_IN_DRIVERS.find((one: any) => one.driver_kind === 'claude');
   let has_models = true;
   const snapshot = () => ({

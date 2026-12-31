@@ -5,7 +5,8 @@ import { crc32 } from 'node:zlib';
 import { ARCHIVE_MAX_COMPRESSED_BYTES } from '../release/configuration.ts';
 export async function with_zip_member<T>(
   path: string,
-  name: string,
+  /** The first one that the archive holds. */
+  names: string | readonly string[],
   consume: (stream: Readable) => Promise<T>,
 ): Promise<T> {
   const archive = await new Promise<ZipFile>((resolve, reject) =>
@@ -16,20 +17,22 @@ export async function with_zip_member<T>(
     ),
   );
   try {
+    const accepted = [names].flat();
     const entry = await new Promise<Entry>((resolve, reject) => {
       let found: Entry | undefined;
       archive.on('error', reject);
       archive.on('entry', (entry: Entry) => {
-        if (entry.fileName === name) found = entry;
+        if (accepted.includes(entry.fileName)) found = entry;
         archive.readEntry();
       });
       archive.on('end', () =>
         found === undefined
-          ? reject(new Error(`There is no item named '${name}' in the archive`))
+          ? reject(new Error(`There is no item named '${accepted[0]}' in the archive`))
           : resolve(found),
       );
       archive.readEntry();
     });
+    const name = entry.fileName;
     // yauzl also refuses a member that holds more than it declares.
     if (entry.uncompressedSize > ARCHIVE_MAX_COMPRESSED_BYTES)
       throw new Error(`The item '${name}' is larger than a release archive can be`);

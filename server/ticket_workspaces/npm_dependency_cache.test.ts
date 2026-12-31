@@ -45,10 +45,10 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         'ln -s ../pkg/index.js "$dir/node_modules/.bin/tool"\n',
       { mode: 0o755 },
     );
-    vi.stubEnv('PLAN_EXECUTOR_ROOT', join(root, 'executor'));
+    vi.stubEnv('REGULAR_STAFF_EXECUTOR_ROOT', join(root, 'executor'));
     const processes = new ChildProcesses();
     const scratch = await WorkerScratch.create(
-      { PLAN_TICKET_ID: 't_test', PATH: `${fake}:${process.env.PATH}` },
+      { REGULAR_STAFF_TICKET_ID: 't_test', PATH: `${fake}:${process.env.PATH}` },
       { home: root, processes },
     );
     const npm = (cwd: string, ...args: string[]) =>

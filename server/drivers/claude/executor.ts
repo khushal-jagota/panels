@@ -55,7 +55,7 @@ export const claude_executor: ExecutorDriver = {
         home_sign_in: host.home_sign_in,
         environment_overrides: [
           ...conversation_settings(host.environment, claude_manifest),
-          ['PLAN_SERVER_URL', host.panels_server_url],
+          ['REGULAR_STAFF_SERVER_URL', host.panels_server_url],
         ],
       },
       {

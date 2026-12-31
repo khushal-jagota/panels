@@ -31,7 +31,7 @@ export interface CheckWaitsRuntime {
   readonly github: Pick<HomeGitHubAccess, 'account_for_checks' | 'look_at_checks'>;
   readonly write_admission: Pick<WriteAdmission, 'lease'>;
 }
-const AGAIN = 'To wait again, run `panels wait-for-checks` again.';
+const AGAIN = 'To wait again, run `staff wait-for-checks` again.';
 const key_of = (pull: { repository: string; number: number }) =>
   `${pull.repository}#${pull.number}`;
 

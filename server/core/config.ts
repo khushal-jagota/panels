@@ -26,36 +26,36 @@ export const EXTERNAL_RUNTIME_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
   'USER',
   'XDG_RUNTIME_DIR',
   'DBUS_SESSION_BUS_ADDRESS',
-  'PLAN_CONFIG_PATH',
-  'PLAN_DB_PATH',
-  'PLAN_SERVER_ROOT',
-  'PLAN_PORT',
-  'PLAN_BOUNDARY_HOUR',
-  'PLAN_TICK_SECONDS',
-  'PLAN_DISPATCH_ENABLED',
-  'PLAN_AUTOMATIC_TICKETS_CREATED_AFTER',
-  'PLAN_NOTIFICATIONS_ENABLED',
-  'PLAN_READ_THREADS_LISTS',
-  'PLAN_SHOW_UNTRIED_SERVICES',
-  'PLAN_DISPATCHER_LOCK_PATH',
-  'PLAN_LOGS_DIR',
-  'PLAN_BACKUP_DIR',
-  'PLAN_TRUSTED_INGRESS_PROVIDER',
-  'PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN',
-  'PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN',
-  'PLAN_HOME_NAME',
-  'PLAN_GROQ_API_KEY',
-  'PLAN_APNS_KEY_PATH',
-  'PLAN_APNS_KEY_ID',
-  'PLAN_APNS_TEAM_ID',
-  'PLAN_APNS_BUNDLE_IDS',
-  'PLAN_SERVER_CONTROL_SOCKET',
-  'PLAN_UPDATE_REPOSITORY',
-  'PLAN_UPDATE_TOKEN_FILE',
+  'REGULAR_STAFF_CONFIG_PATH',
+  'REGULAR_STAFF_DB_PATH',
+  'REGULAR_STAFF_SERVER_ROOT',
+  'REGULAR_STAFF_PORT',
+  'REGULAR_STAFF_BOUNDARY_HOUR',
+  'REGULAR_STAFF_TICK_SECONDS',
+  'REGULAR_STAFF_DISPATCH_ENABLED',
+  'REGULAR_STAFF_AUTOMATIC_TICKETS_CREATED_AFTER',
+  'REGULAR_STAFF_NOTIFICATIONS_ENABLED',
+  'REGULAR_STAFF_READ_THREADS_LISTS',
+  'REGULAR_STAFF_SHOW_UNTRIED_SERVICES',
+  'REGULAR_STAFF_DISPATCHER_LOCK_PATH',
+  'REGULAR_STAFF_LOGS_DIR',
+  'REGULAR_STAFF_BACKUP_DIR',
+  'REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER',
+  'REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN',
+  'REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN',
+  'REGULAR_STAFF_HOME_NAME',
+  'REGULAR_STAFF_GROQ_API_KEY',
+  'REGULAR_STAFF_APNS_KEY_PATH',
+  'REGULAR_STAFF_APNS_KEY_ID',
+  'REGULAR_STAFF_APNS_TEAM_ID',
+  'REGULAR_STAFF_APNS_BUNDLE_IDS',
+  'REGULAR_STAFF_SERVER_CONTROL_SOCKET',
+  'REGULAR_STAFF_UPDATE_REPOSITORY',
+  'REGULAR_STAFF_UPDATE_TOKEN_FILE',
   'GOOGLE_API_KEY',
   // TS's explicit lifecycle address must survive the first launcher boundary.
-  'PLAN_SERVER_LIFECYCLE_LEASE_PATH',
-  'PLAN_SERVER_LISTENER_FD',
+  'REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH',
+  'REGULAR_STAFF_SERVER_LISTENER_FD',
   // Each driver's home and the further inputs its launcher passes.
   ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => [
     ...(manifest.home ? [manifest.home.environment_name] : []),
@@ -114,25 +114,25 @@ export function parseConfigBoolean(
 }
 /** The I/O guards use the same environment-only test setting as loadConfig. */
 export function testModeFromEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
-  return parseConfigBoolean(env.PLAN_TEST_MODE ?? '0', 'test_mode');
+  return parseConfigBoolean(env.REGULAR_STAFF_TEST_MODE ?? '0', 'test_mode');
 }
 export function machine_runtime_settings(env: Readonly<NodeJS.ProcessEnv> = process.env) {
   return {
-    child: env.PLAN_EXECUTOR_RUNTIME_CHILD === '1',
-    ready_path: env.PLAN_EXECUTOR_RUNTIME_READY ?? null,
-    handoff_path: env.PLAN_EXECUTOR_RUNTIME_HANDOFF ?? null,
+    child: env.REGULAR_STAFF_EXECUTOR_RUNTIME_CHILD === '1',
+    ready_path: env.REGULAR_STAFF_EXECUTOR_RUNTIME_READY ?? null,
+    handoff_path: env.REGULAR_STAFF_EXECUTOR_RUNTIME_HANDOFF ?? null,
   };
 }
 /** Lifecycle consumers share raw inputs and a copy that does not forward the listener. */
 export function lifecycle_launch_settings(env: Readonly<NodeJS.ProcessEnv>) {
   const environment = copy_environment(env);
-  const listener_fd = env.PLAN_SERVER_LISTENER_FD;
-  delete environment.PLAN_SERVER_LISTENER_FD;
+  const listener_fd = env.REGULAR_STAFF_SERVER_LISTENER_FD;
+  delete environment.REGULAR_STAFF_SERVER_LISTENER_FD;
   return {
     environment,
-    config_path: env.PLAN_CONFIG_PATH,
-    control_socket_path: env.PLAN_SERVER_CONTROL_SOCKET,
-    lease_path: env.PLAN_SERVER_LIFECYCLE_LEASE_PATH,
+    config_path: env.REGULAR_STAFF_CONFIG_PATH,
+    control_socket_path: env.REGULAR_STAFF_SERVER_CONTROL_SOCKET,
+    lease_path: env.REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH,
     listener_fd,
   };
 }
@@ -141,10 +141,10 @@ export function update_repository_configuration(
   environment: Readonly<NodeJS.ProcessEnv>,
   server_root?: string,
 ): { readonly repository: string; readonly token_file: string | null } | null {
-  if (!environment.PLAN_UPDATE_REPOSITORY) return null;
-  const repository = current_release_repository(environment.PLAN_UPDATE_REPOSITORY);
+  if (!environment.REGULAR_STAFF_UPDATE_REPOSITORY) return null;
+  const repository = current_release_repository(environment.REGULAR_STAFF_UPDATE_REPOSITORY);
   const default_file = server_root ? resolve(server_root, 'secrets/update-token') : null;
-  const setting = environment.PLAN_UPDATE_TOKEN_FILE ?? default_file;
+  const setting = environment.REGULAR_STAFF_UPDATE_TOKEN_FILE ?? default_file;
   const token_file = setting && server_root ? resolve(server_root, setting) : setting || null;
   if (token_file && token_file === default_file) {
     try {
@@ -180,21 +180,21 @@ const installer_unit_environment_names = new Set([
   'LOGNAME',
   'XDG_RUNTIME_DIR',
   'DBUS_SESSION_BUS_ADDRESS',
-  'PLAN_CONFIG_PATH',
-  'PLAN_DB_PATH',
-  'PLAN_SERVER_ROOT',
-  'PLAN_APP_ROOT',
-  'PLAN_LOGS_DIR',
-  'PLAN_BACKUP_DIR',
-  'PLAN_WORKSPACE_ROOT',
-  'PLAN_TICKET_SCRATCH_ROOT',
-  'PLAN_TICKET_SCRATCH_DATABASE',
-  'PLAN_CREDENTIAL_KEY_PATH',
-  'PLAN_DISPATCHER_LOCK_PATH',
-  'PLAN_SERVER_CONTROL_SOCKET',
-  'PLAN_SERVER_LIFECYCLE_LEASE_PATH',
-  'PLAN_SERVER_URL',
-  'PLAN_TEST_MODE',
+  'REGULAR_STAFF_CONFIG_PATH',
+  'REGULAR_STAFF_DB_PATH',
+  'REGULAR_STAFF_SERVER_ROOT',
+  'REGULAR_STAFF_APP_ROOT',
+  'REGULAR_STAFF_LOGS_DIR',
+  'REGULAR_STAFF_BACKUP_DIR',
+  'REGULAR_STAFF_WORKSPACE_ROOT',
+  'REGULAR_STAFF_TICKET_SCRATCH_ROOT',
+  'REGULAR_STAFF_TICKET_SCRATCH_DATABASE',
+  'REGULAR_STAFF_CREDENTIAL_KEY_PATH',
+  'REGULAR_STAFF_DISPATCHER_LOCK_PATH',
+  'REGULAR_STAFF_SERVER_CONTROL_SOCKET',
+  'REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH',
+  'REGULAR_STAFF_SERVER_URL',
+  'REGULAR_STAFF_TEST_MODE',
 ]);
 const installer_unit_path_names = new Set([
   'HOME',
@@ -203,19 +203,19 @@ const installer_unit_path_names = new Set([
   'TMP',
   'TEMP',
   'XDG_RUNTIME_DIR',
-  'PLAN_CONFIG_PATH',
-  'PLAN_DB_PATH',
-  'PLAN_SERVER_ROOT',
-  'PLAN_APP_ROOT',
-  'PLAN_LOGS_DIR',
-  'PLAN_BACKUP_DIR',
-  'PLAN_WORKSPACE_ROOT',
-  'PLAN_TICKET_SCRATCH_ROOT',
-  'PLAN_TICKET_SCRATCH_DATABASE',
-  'PLAN_CREDENTIAL_KEY_PATH',
-  'PLAN_DISPATCHER_LOCK_PATH',
-  'PLAN_SERVER_CONTROL_SOCKET',
-  'PLAN_SERVER_LIFECYCLE_LEASE_PATH',
+  'REGULAR_STAFF_CONFIG_PATH',
+  'REGULAR_STAFF_DB_PATH',
+  'REGULAR_STAFF_SERVER_ROOT',
+  'REGULAR_STAFF_APP_ROOT',
+  'REGULAR_STAFF_LOGS_DIR',
+  'REGULAR_STAFF_BACKUP_DIR',
+  'REGULAR_STAFF_WORKSPACE_ROOT',
+  'REGULAR_STAFF_TICKET_SCRATCH_ROOT',
+  'REGULAR_STAFF_TICKET_SCRATCH_DATABASE',
+  'REGULAR_STAFF_CREDENTIAL_KEY_PATH',
+  'REGULAR_STAFF_DISPATCHER_LOCK_PATH',
+  'REGULAR_STAFF_SERVER_CONTROL_SOCKET',
+  'REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH',
 ]);
 /** Select explicit production-unit inputs without forwarding test-runner markers. */
 export function installer_unit_environment(env: Readonly<NodeJS.ProcessEnv>): {
@@ -238,7 +238,7 @@ export function installer_unit_environment(env: Readonly<NodeJS.ProcessEnv>): {
 
 /** Application evidence selects its root through the environment. */
 export function applicationRootFromEnvironment(env: NodeJS.ProcessEnv = process.env): string {
-  return env.PLAN_APP_ROOT ?? fileURLToPath(new URL('../../', import.meta.url));
+  return env.REGULAR_STAFF_APP_ROOT ?? fileURLToPath(new URL('../../', import.meta.url));
 }
 /** An older server brought the key as this file when it moved. The first start saves it as a key. */
 function saved_voice_key(state_root: string): string | null {
@@ -250,7 +250,7 @@ export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
   paths: { readonly home?: string; readonly admit_path?: (path: string) => string } = {},
 ): Config {
-  path ??= env.PLAN_CONFIG_PATH ?? 'config.yaml';
+  path ??= env.REGULAR_STAFF_CONFIG_PATH ?? 'config.yaml';
   path = paths.admit_path?.(path) ?? path;
   const file: unknown = existsSync(path) ? parse(readFileSync(path, 'utf8')) : {};
   if (file !== null && (typeof file !== 'object' || Array.isArray(file)))
@@ -279,11 +279,15 @@ export function loadConfig(
 
   const test_mode = testModeFromEnvironment(env);
   let provider =
-    optional('trusted_ingress_provider', 'PLAN_TRUSTED_INGRESS_PROVIDER')?.toLowerCase() ?? null;
-  let login = optional('trusted_ingress_allowed_login', 'PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN');
+    optional('trusted_ingress_provider', 'REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER')?.toLowerCase() ??
+    null;
+  let login = optional(
+    'trusted_ingress_allowed_login',
+    'REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN',
+  );
   let origin = optional(
     'trusted_ingress_canonical_origin',
-    'PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN',
+    'REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN',
   );
   if (!provider && (login || origin))
     throw new PlannerError(
@@ -329,17 +333,19 @@ export function loadConfig(
   } else {
     provider = login = origin = null;
   }
-  const app_sha = optional('app_sha', 'PLAN_APP_SHA');
+  const app_sha = optional('app_sha', 'REGULAR_STAFF_APP_SHA');
   if (app_sha && !/^[a-f0-9]{40}$/.test(app_sha))
     throw new PlannerError('validation', 'app SHA must be a 40-character lowercase Git SHA');
   // An explicit root is relative to the settings file, never the launch directory.
   // Legacy settings without a root retain their existing path interpretation.
-  const configured_root = optional('server_root', 'PLAN_SERVER_ROOT');
+  const configured_root = optional('server_root', 'REGULAR_STAFF_SERVER_ROOT');
   const server_root =
     configured_root === null
       ? null
-      : env.PLAN_DB_PATH && isAbsolute(env.PLAN_DB_PATH) && !env.PLAN_SERVER_ROOT
-        ? resolve(dirname(env.PLAN_DB_PATH))
+      : env.REGULAR_STAFF_DB_PATH &&
+          isAbsolute(env.REGULAR_STAFF_DB_PATH) &&
+          !env.REGULAR_STAFF_SERVER_ROOT
+        ? resolve(dirname(env.REGULAR_STAFF_DB_PATH))
         : resolve(dirname(path), configured_root);
   const server_path = (key: string, variable: string, fallback: string): string => {
     const value = text(key, variable, fallback);
@@ -347,7 +353,7 @@ export function loadConfig(
   };
   const db_path = server_path(
     'db_path',
-    'PLAN_DB_PATH',
+    'REGULAR_STAFF_DB_PATH',
     server_root ? 'planning.db' : 'data/planning.db',
   );
   if (server_root !== null && dirname(db_path) !== server_root)
@@ -355,7 +361,7 @@ export function loadConfig(
   const state_root = dirname(resolve(db_path));
   const automatic_cutoff = optional(
     'automatic_tickets_created_after',
-    'PLAN_AUTOMATIC_TICKETS_CREATED_AFTER',
+    'REGULAR_STAFF_AUTOMATIC_TICKETS_CREATED_AFTER',
   );
   const automatic_tickets_created_after =
     automatic_cutoff === null ? undefined : Number(automatic_cutoff);
@@ -366,7 +372,7 @@ export function loadConfig(
     throw new Error('Automatic Ticket creation cutoff must be a nonnegative Unix timestamp');
   const timeout = integer(
     'measure_source_timeout_seconds',
-    'PLAN_MEASURE_SOURCE_TIMEOUT_SECONDS',
+    'REGULAR_STAFF_MEASURE_SOURCE_TIMEOUT_SECONDS',
     30,
   );
   if (timeout <= 0)
@@ -379,36 +385,36 @@ export function loadConfig(
     moved_settings: settings_to_move(env, values),
     db_path,
     automatic_tickets_created_after,
-    port: integer('port', 'PLAN_PORT', 8767),
-    tick_seconds: integer('tick_seconds', 'PLAN_TICK_SECONDS', 60),
+    port: integer('port', 'REGULAR_STAFF_PORT', 8767),
+    tick_seconds: integer('tick_seconds', 'REGULAR_STAFF_TICK_SECONDS', 60),
     dispatch_enabled: parseConfigBoolean(
-      raw('dispatch_enabled', 'PLAN_DISPATCH_ENABLED', true),
+      raw('dispatch_enabled', 'REGULAR_STAFF_DISPATCH_ENABLED', true),
       'dispatch_enabled',
     ),
     read_threads_lists: parseConfigBoolean(
-      raw('read_threads_lists', 'PLAN_READ_THREADS_LISTS', true),
+      raw('read_threads_lists', 'REGULAR_STAFF_READ_THREADS_LISTS', true),
       'read_threads_lists',
     ),
     read_threads_versions: parseConfigBoolean(
-      raw('read_threads_versions', 'PLAN_READ_THREADS_VERSIONS', true),
+      raw('read_threads_versions', 'REGULAR_STAFF_READ_THREADS_VERSIONS', true),
       'read_threads_versions',
     ),
     notifications_enabled:
-      raw('notifications_enabled', 'PLAN_NOTIFICATIONS_ENABLED') == null
+      raw('notifications_enabled', 'REGULAR_STAFF_NOTIFICATIONS_ENABLED') == null
         ? undefined
         : parseConfigBoolean(
-            raw('notifications_enabled', 'PLAN_NOTIFICATIONS_ENABLED'),
+            raw('notifications_enabled', 'REGULAR_STAFF_NOTIFICATIONS_ENABLED'),
             'notifications_enabled',
           ),
     dispatcher_lock_path: server_path(
       'dispatcher_lock_path',
-      'PLAN_DISPATCHER_LOCK_PATH',
+      'REGULAR_STAFF_DISPATCHER_LOCK_PATH',
       server_root ? 'dispatcher.lock' : 'data/dispatcher.lock',
     ),
-    logs_dir: server_path('logs_dir', 'PLAN_LOGS_DIR', server_root ? 'logs' : 'data/logs'),
+    logs_dir: server_path('logs_dir', 'REGULAR_STAFF_LOGS_DIR', server_root ? 'logs' : 'data/logs'),
     backup_dir: server_path(
       'backup_dir',
-      'PLAN_BACKUP_DIR',
+      'REGULAR_STAFF_BACKUP_DIR',
       server_root ? 'backups' : 'data/backups',
     ),
     trusted_ingress_provider: provider,
@@ -416,37 +422,41 @@ export function loadConfig(
     trusted_ingress_canonical_origin: origin,
     package_list_url: text(
       'package_list_url',
-      'PLAN_PACKAGE_LIST_URL',
+      'REGULAR_STAFF_PACKAGE_LIST_URL',
       test_mode ? '' : 'https://packages.regularstaff.com',
     ),
     push_service_url: text(
       'push_service_url',
-      'PLAN_PUSH_SERVICE_URL',
+      'REGULAR_STAFF_PUSH_SERVICE_URL',
       test_mode ? '' : 'https://push.regularstaff.com',
     ).trim(),
-    home_name: optional('home_name', 'PLAN_HOME_NAME'),
+    home_name: optional('home_name', 'REGULAR_STAFF_HOME_NAME'),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',
-      'PLAN_VOICE_TRANSCRIPTION_BASE_URL',
+      'REGULAR_STAFF_VOICE_TRANSCRIPTION_BASE_URL',
       'https://api.groq.com/openai/v1',
     ),
     voice_transcription_model: text(
       'voice_transcription_model',
-      'PLAN_VOICE_TRANSCRIPTION_MODEL',
+      'REGULAR_STAFF_VOICE_TRANSCRIPTION_MODEL',
       'whisper-large-v3-turbo',
     ),
-    voice_transcription_api_key: env.PLAN_GROQ_API_KEY?.trim() || saved_voice_key(state_root),
+    voice_transcription_api_key:
+      env.REGULAR_STAFF_GROQ_API_KEY?.trim() || saved_voice_key(state_root),
     test_mode,
-    fake_now: test_mode ? env.PLAN_FAKE_NOW || null : null,
+    fake_now: test_mode ? env.REGULAR_STAFF_FAKE_NOW || null : null,
     app_sha,
     old_credential_key_path: server_path(
       'credential_key_path',
-      'PLAN_CREDENTIAL_KEY_PATH',
+      'REGULAR_STAFF_CREDENTIAL_KEY_PATH',
       server_root ? 'credential-secrets/key' : join(dirname(db_path), 'credential-secrets', 'key'),
     ),
     measure_source_timeout_seconds: timeout,
-    workspace_root: optional('workspace_root', 'PLAN_WORKSPACE_ROOT'),
-    ticket_scratch_root: optional('ticket_scratch_root', 'PLAN_TICKET_SCRATCH_ROOT'),
-    ticket_scratch_database: optional('ticket_scratch_database', 'PLAN_TICKET_SCRATCH_DATABASE'),
+    workspace_root: optional('workspace_root', 'REGULAR_STAFF_WORKSPACE_ROOT'),
+    ticket_scratch_root: optional('ticket_scratch_root', 'REGULAR_STAFF_TICKET_SCRATCH_ROOT'),
+    ticket_scratch_database: optional(
+      'ticket_scratch_database',
+      'REGULAR_STAFF_TICKET_SCRATCH_DATABASE',
+    ),
   };
 }

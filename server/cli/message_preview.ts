@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { Locator, Page } from 'playwright-core';
-import { FILE_PART_QUERY } from '../files/contracts.ts';
+import { file_part_start } from '../files/contracts.ts';
 import { message_pages } from '../shared/message_pages.ts';
 import type { Invocation } from './contracts.ts';
 import { fail_validation } from './http.ts';
@@ -75,7 +75,7 @@ export async function preview_message(inv: Invocation, source: string) {
           const url = new URL(route.request().url());
           if (url.origin !== PREVIEW_ORIGIN || route.request().method() !== 'GET')
             return route.abort();
-          if (url.searchParams.has(FILE_PART_QUERY))
+          if (file_part_start(Object.fromEntries(url.searchParams)) !== undefined)
             return route.fulfill({
               json: { size: bytes.length, base64: bytes.toString('base64'), closed: false },
             });
@@ -83,7 +83,7 @@ export async function preview_message(inv: Invocation, source: string) {
         });
         await context.addInitScript(
           (props) => {
-            if (window === window.top) Object.assign(window, { panelsMessagePicture: props });
+            if (window === window.top) Object.assign(window, { regularStaffMessagePicture: props });
           },
           { text, review },
         );

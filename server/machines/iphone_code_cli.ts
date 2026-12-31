@@ -1,5 +1,5 @@
 import { CLI_COMMAND } from '../cli/command_name.ts';
-/** `panels iphone-code`: the code of the Add iPhone page as a picture, for a message. */
+/** `staff iphone-code`: the code of the Add iPhone page as a picture, for a message. */
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';

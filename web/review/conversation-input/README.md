@@ -3,7 +3,7 @@ This review artifact compiles the current conversation components into one HTML 
 Build from the repository root after `npm ci --prefix web`:
 
 ```sh
-node web/review/conversation-input/build.mjs "${PLAN_TICKET_ARTIFACTS_DIR:?}/preview.html"
+node web/review/conversation-input/build.mjs "${REGULAR_STAFF_TICKET_ARTIFACTS_DIR:?}/preview.html"
 ```
 
 Without an output argument, the builder writes `web/review-dist/conversation-input.html`. A sibling `.build.json` records the source commit and hashes. Rebuild after the final commit to tie the artifact to that revision.

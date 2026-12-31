@@ -25,7 +25,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/cloud-computers', () =>
     database.read((sql) => ({ on: cloud_is_on(sql), computers: cloud_computer_rows(sql) })),
   );
-  /** For `panels machine list`. The boxes themselves are not in that list. */
+  /** For `staff machine list`. The boxes themselves are not in that list. */
   app.get('/cloud-computers/destination', async () => ({
     destination: await cloud_destination(database),
   }));

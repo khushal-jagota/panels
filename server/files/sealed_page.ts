@@ -12,7 +12,7 @@ const INSIDE_FRAME = readFileSync(
  * simple one, with the colour names that a card has. Every rule of the writer wins.
  */
 export const PLAIN_LOOK =
-  '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>@layer panels{:root{color-scheme:light dark;' +
+  '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>@layer regular-staff{:root{color-scheme:light dark;' +
   frame_colors() +
   '}body{margin:20px;max-width:720px;font:15px/1.5 system-ui,sans-serif}table{border-collapse:collapse}th,td{padding:6px 12px 6px 0;text-align:left}}</style>';
 /** The color names of a card, from the tokens of the app, for the scheme of the browser. */
@@ -55,7 +55,7 @@ export function send_sealed_page(
     yield `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><script>${PASS_ON}</script><iframe sandbox="allow-scripts allow-forms" srcdoc="`;
     const home = in_attribute(requestOrigin(reply.request));
     yield in_attribute(
-      `<!doctype html><html data-panels-file="${home}"><script>${INSIDE_FRAME}</script>${PLAIN_LOOK}<script src="/assets/htmlStaysStill.js"></script><script src="/assets/htmlAnswers.js"></script>`,
+      `<!doctype html><html data-regular-staff-file="${home}"><script>${INSIDE_FRAME}</script>${PLAIN_LOOK}<script src="/assets/htmlStaysStill.js"></script><script src="/assets/htmlAnswers.js"></script>`,
     );
     for await (const piece of html) yield in_attribute(piece);
     yield '"></iframe>';
@@ -68,7 +68,10 @@ export function send_sealed_page(
 }
 const PASS_ON =
   'addEventListener("message",({source,data,ports})=>{const inside=document.querySelector("iframe")?.contentWindow;' +
-  'if(source===inside){if(data?.panels==="answers")parent.postMessage(data,"*");' +
-  'if(data?.panels==="start"&&ports[0])parent.postMessage({panels:"start"},"*",[ports[0]])}' +
-  'else if(source===parent&&data?.panels==="fill")inside?.postMessage(data,"*")})';
+  'const {regularStaff,panels}=data??{};' +
+  // Two different words count as none, because an older page around this one checks only the old name.
+  'const about=regularStaff===undefined?panels:panels===undefined||panels===regularStaff?regularStaff:undefined;' +
+  'if(source===inside){if(about==="answers")parent.postMessage(data,"*");' +
+  'if(about==="start"&&ports[0])parent.postMessage({panels:"start",regularStaff:"start"},"*",[ports[0]])}' +
+  'else if(source===parent&&about==="fill")inside?.postMessage(data,"*")})';
 const in_attribute = (html: string) => html.replaceAll('&', '&amp;').replaceAll('"', '&quot;');

@@ -1,4 +1,5 @@
-import { createQuery, type QueryClient } from "@tanstack/svelte-query";
+import { type QueryClient } from "@tanstack/svelte-query";
+import { createQuery } from "../createQuery";
 import { queries } from "../queryCatalogue";
 import type { Machine } from "./contracts";
 

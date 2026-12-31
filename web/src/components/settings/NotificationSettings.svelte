@@ -2,7 +2,7 @@
   import { isAppProtocol } from "../../../../server/shared/appAddress";
   import { notifications } from "../../desktop/computer";
   import { onMount } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import Button from "../Button.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";

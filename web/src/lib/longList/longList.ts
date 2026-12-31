@@ -15,6 +15,8 @@ export type LongListView = {
   /** The start that the rows here were asked with. */
   answered: number;
   ask: (start: number) => void;
+  /** The rows on the screen, after each scroll and each change. */
+  onseen?: (seen: RowRange) => void;
 };
 
 export type RowRange = { first: number; last: number };
@@ -78,6 +80,7 @@ export function createLongList(surface: HTMLElement, rows: () => readonly HTMLEl
     const now = view && seen(view);
     if (!view || !now) return;
     onWaiting(now.waiting);
+    view.onseen?.(now.range);
     if (asked === view.answered) asked = null;
     const start = nextStart(now.range, asked === null ? view : { ...view, first: asked, count: Math.min(view.limit, view.total - asked) });
     if (start === (asked ?? view.first)) return;

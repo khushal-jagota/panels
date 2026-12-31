@@ -5,11 +5,15 @@ import { MAXIMUM_FILE_BYTES } from '../../connections/configuration.ts';
 export const AWAY = 'The Mac is asleep or away. Wake it and try again.';
 export const EXPIRED = 'The request expired on the Mac. Nothing was sent.';
 export const SEND_MS = 5000;
+/** GBrain waits 30 seconds for one read. */
+const MEMORY_MS = 28000;
 export type Mac = { machine_id: string; name: string; is_away: boolean };
 export type Request = {
   action: string;
   account?: string;
   chat?: string;
+  /** What GBrain asks its helper, for `memory`. */
+  path?: string;
   query?: string;
   offset?: number;
   message?: string;
@@ -70,7 +74,10 @@ export async function exchange(
   const sending = request.action === 'send';
   const setup = request.action === 'contacts' || request.action === 'automation';
   let dispatched = false;
-  const timer = setTimeout(() => relay.close(), setup ? 55000 : sending ? SEND_MS : 5000);
+  const timer = setTimeout(
+    () => relay.close(),
+    setup ? 55000 : request.action === 'memory' ? MEMORY_MS : SEND_MS,
+  );
   try {
     const stream = await relay.connect();
     if (sending && !(Date.now() < (request.expires ?? 0))) return { body: { error: EXPIRED } };

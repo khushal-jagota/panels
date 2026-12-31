@@ -108,6 +108,7 @@ const CHIEF_CARD: Card = [
   ['Diagnostics', ['conversation cancellations']],
   DECIDE,
   ["Sort the User's Review", ['move-review-cards', 'order-review-cards']],
+  ['The memory', ['memory on', 'memory off', 'memory choices']],
   [
     'Create and steer',
     [
@@ -172,7 +173,7 @@ const CALLERS: Record<keyof typeof ROLE_CARDS, string> = {
   chief: CHIEF_LABEL,
 };
 export function role_of(environment: NodeJS.ProcessEnv): keyof typeof ROLE_CARDS | null {
-  const actor = environment.PLAN_ACTOR?.trim();
+  const actor = environment.REGULAR_STAFF_ACTOR?.trim();
   return actor && Object.hasOwn(ROLE_CARDS, actor) ? (actor as keyof typeof ROLE_CARDS) : null;
 }
 /** The other groups an agent may use: not hidden, not only host commands, not all on the card. */
@@ -197,7 +198,7 @@ function other_groups(root: CliCommand, card: Card, role: keyof typeof ROLE_CARD
 }
 export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): string {
   const card = ROLE_CARDS[role];
-  const rows = card.flatMap(([, paths]) => paths).map((path) => `panels ${path}`);
+  const rows = card.flatMap(([, paths]) => paths).map((path) => `staff ${path}`);
   const width = Math.max(...rows.map((row) => row.length)) + 2;
   const lines = [`Regular Staff commands for ${CALLERS[role]}.`];
   for (const [job, paths] of card) {
@@ -205,12 +206,12 @@ export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): stri
     for (const path of paths) {
       const command = find_command(root, path.split(' '));
       if (!command) throw new Error(`role help names a missing command: ${path}`);
-      lines.push(`  ${`panels ${path}`.padEnd(width)}${command.description()}`);
+      lines.push(`  ${`staff ${path}`.padEnd(width)}${command.description()}`);
     }
   }
   lines.push(
     '',
-    `Other groups: ${other_groups(root, card, role).join(', ')}. Run panels <group> --help for their commands.`,
+    `Other groups: ${other_groups(root, card, role).join(', ')}. Run staff <group> --help for their commands.`,
   );
   return lines.join('\n') + '\n';
 }

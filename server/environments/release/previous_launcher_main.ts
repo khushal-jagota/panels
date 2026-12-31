@@ -1,9 +1,10 @@
-import { createWriteStream } from 'node:fs';
+import '../../core/take_settings.ts';
+import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { extract } from 'tar';
-import { MAC_RUNTIME_LAUNCHER_APP } from '../../executor/machine/platform.ts';
+import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 import { GitHubUpdateProvider } from '../updates/provider.ts';
 import { MAC_RUNTIME_ARCHIVE_NAME } from '../updates/machine/configuration.ts';
 import { with_zip_member } from '../updates/zip.ts';
@@ -35,9 +36,16 @@ try {
     (await hash_archive(archive)) !== mac.archive_sha256
   )
     throw new Error('The previous Mac machine archive differs from its publication.');
-  await extract({ cwd: work, file: archive, strict: true }, [MAC_RUNTIME_LAUNCHER_APP]);
-  const launcher = join(work, MAC_RUNTIME_LAUNCHER_APP);
-  if (!(await stat(launcher)).isDirectory()) throw new Error('The previous launcher is missing.');
+  await extract({
+    cwd: work,
+    file: archive,
+    strict: true,
+    filter: (path) => /^launcher\//.test(path),
+  });
+  const launcher = every_form(INSTALLED_NAMES.mac_joined_machine_app)
+    .map((name) => join(work, 'launcher', name))
+    .find((path) => existsSync(path));
+  if (!launcher) throw new Error('The previous launcher is missing.');
   console.log(launcher);
 } finally {
   if (token_file) await rm(token_file, { force: true });

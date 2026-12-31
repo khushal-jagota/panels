@@ -2,6 +2,7 @@ import { createConnection, type Socket } from 'node:net';
 import { lstat, readdir, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NICE, TERM_SECONDS } from '../../../worker_supervision/config.ts';
+import { with_both_setting_names } from '../../../core/setting_names.ts';
 import { WORKER_JOB_ENVIRONMENT_KEY } from './configuration.ts';
 
 export const channels = ['stdin', 'stdout', 'stderr', 'control'] as const;
@@ -82,7 +83,7 @@ export function job_plist(
 ): string {
   const string = (value: string) => `<string>${escape_xml(value)}</string>`;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key>${string(label)}<key>ProgramArguments</key><array>${argv.map(string).join('')}</array><key>WorkingDirectory</key>${string(cwd)}<key>EnvironmentVariables</key><dict>${Object.entries(
-    { ...environment, [WORKER_JOB_ENVIRONMENT_KEY]: label },
+    with_both_setting_names({ ...environment, [WORKER_JOB_ENVIRONMENT_KEY]: label }),
   )
     .filter(([key, value]) => {
       if (!invalid_xml_control.test(key) && !invalid_xml_control.test(value)) return true;

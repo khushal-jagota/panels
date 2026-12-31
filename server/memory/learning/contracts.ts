@@ -20,12 +20,12 @@ export interface Line {
 export interface Answered {
   /** In words of Regular Staff, with who wrote each text and to whom. */
   readonly text: string;
-  /** The whole texts, to find words that the User quotes back. */
+  /** The whole texts. */
   readonly words: string;
   /** The one text that a person sees. Null is a text that was not kept. */
   readonly shown: string | null;
 }
-/** Exact words of the User. */
+/** One message of the User. */
 export interface Said {
   readonly at: number;
   readonly text: string;
@@ -69,9 +69,7 @@ export interface Work {
   readonly troubles: readonly string[];
 }
 
-/** `person` is the User. `unsure` never counts as their words. */
-export type Writer = 'person' | 'other' | 'unsure';
-/** What the User wrote in one message, without the parts from somebody else and the uncertain ones. */
+/** One whole message of the User. It can hold text that they pasted. */
 export interface OwnWords {
   readonly text: string;
   /** When the User sent it, in seconds. */
@@ -80,9 +78,4 @@ export interface OwnWords {
   readonly answers: string;
   /** Only the text that it answers. */
   readonly answered: string | null;
-}
-/** Exact words of one message, with who wrote them. */
-export interface Piece {
-  readonly text: string;
-  readonly by: Writer;
 }

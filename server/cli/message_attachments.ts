@@ -27,7 +27,7 @@ import { executor_request, fail_validation, upload_attachment } from './http.ts'
 export function comparison_files(inv: Invocation, message: string, files: readonly string[]) {
   const paths = [...files];
   if (!message.includes('![Compare ')) return { message, paths };
-  const folder = inv.environment.PLAN_TICKET_ARTIFACTS_DIR ?? resolve('artifacts');
+  const folder = inv.environment.REGULAR_STAFF_TICKET_ARTIFACTS_DIR ?? resolve('artifacts');
   const parts = split_message_pages(message, (line) => {
     const ref = line_reference(line);
     if (

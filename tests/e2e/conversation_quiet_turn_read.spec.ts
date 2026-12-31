@@ -28,7 +28,7 @@ test('an open conversation reads through a quiet recap turn and the turns after 
     await page.locator('[data-request-recap-action]').first().click();
     await page.locator('[data-conversation-rest-bar]').first().click();
     await post(server, `${signals}/backend-news`, { events: [
-      { kind: 'tool_call_started', tool_call_id: `recap-${round}`, title: 'panels recap', tool_kind: 'execute', detail: '{"command":"panels recap"}' },
+      { kind: 'tool_call_started', tool_call_id: `recap-${round}`, title: 'staff recap', tool_kind: 'execute', detail: '{"command":"staff recap"}' },
       { kind: 'tool_call_finished', tool_call_id: `recap-${round}`, tool_call_status: 'completed', detail: 'recap written' },
       { kind: 'AgentMessageCompleted', text: `I filed recap ${round}.` },
     ] });

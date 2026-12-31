@@ -7,18 +7,26 @@
   const CHECK_MS = 600;
   const send = (message) => parent.postMessage(message, "*");
 
-  const named = (name) => document.querySelectorAll(`[data-panels="${name}"]`);
-  const text = (name, value) => { for (const one of document.querySelectorAll(`[data-panels-text="${name}"]`)) one.textContent = value; };
+  // A page that The Boss made before has the old name of a mark.
+  const named = (name) => document.querySelectorAll(`[data-regular-staff="${name}"],[data-panels="${name}"]`);
+  /** Two different words count as none, because an older page around this one checks only the old name. */
+  const wordOf = (data) => {
+    const { regularStaff, panels } = data ?? {};
+    if (regularStaff === undefined) return panels;
+    return panels === undefined || panels === regularStaff ? regularStaff : undefined;
+  };
+  const nameOf = (place) => place.dataset.regularStaff ?? place.dataset.panels;
+  const text = (name, value) => { for (const one of document.querySelectorAll(`[data-regular-staff-text="${name}"],[data-panels-text="${name}"]`)) one.textContent = value; };
   let checking;
   function check() {
     clearTimeout(checking);
-    checking = setTimeout(() => grown || send({ panels: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
+    checking = setTimeout(() => grown || send({ panels: "missing", regularStaff: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
   }
   /** What Regular Staff says about the size of each chart. The page can draw its places again at any time. */
   const sizes = new Map();
-  const places = () => [...document.querySelectorAll('[data-panels="chart"],[data-panels="figure"]')];
+  const places = () => [...document.querySelectorAll(["chart", "figure"].flatMap((name) => [`[data-regular-staff="${name}"]`, `[data-panels="${name}"]`]).join(","))];
   function keep(place) {
-    const figure = place.dataset.panels === "figure";
+    const figure = nameOf(place) === "figure";
     // A figure stands on the line of the words around it, and an empty place has no line.
     if (figure && !place.firstChild) place.append("\u200b");
     const size = sizes.get(place.dataset.chart);
@@ -29,15 +37,16 @@
   let faces = new Map();
   addEventListener("message", ({ source, data }) => {
     if (source !== parent) return;
-    if (data?.panels === "theme") ask();
-    if (data?.panels === "message") grow(data);
-    if (data?.panels === "chart") {
+    const about = wordOf(data);
+    if (about === "theme") ask();
+    if (about === "message") grow(data);
+    if (about === "chart") {
       sizes.set(data.id, data);
       ask();
       // A check while the page still gets its fit would miss a button.
       check();
     }
-    if (data?.panels !== "facts") return;
+    if (about !== "facts") return;
     // Only changed pictures cross the frame. The page always gets the full staff list.
     const staff = data.facts.staff.map(one => ({ ...one, face: one.face ?? faces.get(one.id) ?? "" }));
     const facts = { ...data.facts, staff };
@@ -104,9 +113,9 @@
         const style = getComputedStyle(place);
         // chartPlaces.ts reads these in the same order.
         const look = [style.color, style.fontFamily, style.fontSize, style.fontStyle, style.fontWeight, style.letterSpacing];
-        return width && height || place.checkVisibility() ? [{ id: place.dataset.chart, figure: place.dataset.panels === "figure", left, top, width, height, look }] : [];
+        return width && height || place.checkVisibility() ? [{ id: place.dataset.chart, figure: nameOf(place) === "figure", left, top, width, height, look }] : [];
       });
-      const layout = { panels: "layout", window: innerHeight, height: needed(), message, charts, fonts: document.fonts.size };
+      const layout = { panels: "layout", regularStaff: "layout", window: innerHeight, height: needed(), message, charts, fonts: document.fonts.size };
       const now = JSON.stringify(layout);
       if (now === last) return;
       send({ ...layout, first: !last });

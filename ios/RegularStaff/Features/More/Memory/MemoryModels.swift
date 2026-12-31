@@ -9,9 +9,6 @@ struct MemoryView: Codable, Sendable, Equatable {
     let activity: String
     let problem: MemoryProblem?
     @ReadableRows var agents: [MemoryAgent]
-    @ReadableRows var macs: [MemoryMac]
-    /// Nil when the home has no helper for a Mac.
-    var macSources: MemoryMacSources?
     let learning: MemoryLearning
 }
 struct MemoryModelChoice: Codable, Sendable, Equatable {
@@ -66,31 +63,14 @@ struct MemoryAgent: Codable, Sendable, Equatable, Identifiable {
     let newestMiddleModel: String?
     var id: String { backendKey }
 }
-struct MemoryMac: Codable, Sendable, Equatable, Identifiable {
-    let machineId: String
-    let name: String
-    let isAway: Bool
-    var id: String { machineId }
-}
+/// The one iMessage connection of a Mac gives both. Each has its own right in macOS and its own switch.
 enum MemoryMacSource: String, Sendable, CaseIterable, Identifiable {
     case imessage, contacts
     var id: String { rawValue }
     var name: String { self == .imessage ? "iMessage" : "Apple Contacts" }
-}
-struct MemoryMacSources: Codable, Sendable, Equatable {
-    struct Chosen: Codable, Sendable, Equatable {
-        struct State: Codable, Sendable, Equatable { let kind: String; let reason: String? }
-        let machineId: String
-        let machineName: String
-        var on: Bool
-        let state: State
-    }
-    var imessage: Chosen?
-    var contacts: Chosen?
-    subscript(source: MemoryMacSource) -> Chosen? {
-        get { source == .imessage ? imessage : contacts }
-        set { if source == .imessage { imessage = newValue } else { contacts = newValue } }
-    }
+    func learns(_ account: MemoryAccount) -> Bool { self == .imessage ? account.learns : account.mac?.learnsContacts == true }
+    func change(_ account: String, _ learns: Bool) -> MemoryChange { self == .imessage ? .learn(account: account, learns) : .learnContacts(account: account, learns) }
+    var right: MessagesRight { self == .imessage ? .disk : .contacts }
 }
 struct MemoryLearning: Codable, Sendable, Equatable {
     let setAside: Int
@@ -128,6 +108,7 @@ struct MemoryAccount: Codable, Sendable, Equatable, Identifiable {
     let failedItems: Failed?
     /// Nil for a service without channels.
     let channels: Int?
+    var mac: ConnectedMac?
     var id: String { accountId }
     var label: String { name.map { "\(serviceName), \($0)" } ?? serviceName }
 
@@ -261,7 +242,7 @@ extension MemoryView {
     func learnsFrom(_ sources: MemorySources?) -> String? {
         var names: [String] = []
         for account in sources?.accounts ?? [] where account.learns && !names.contains(account.serviceName) { names.append(account.serviceName) }
-        names += MemoryMacSource.allCases.filter { macSources?[$0]?.on == true }.map(\.name)
+        if sources?.accounts.contains(where: { $0.mac?.learnsContacts == true }) == true { names.append(MemoryMacSource.contacts.name) }
         if sources?.links.isEmpty == false { names.append("public links") }
         return names.isEmpty ? nil : names.joined(separator: ", ")
     }

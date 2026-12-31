@@ -1,7 +1,7 @@
 // The newest trusted desktop release: a home, or the machine code of a home
 // elsewhere. The desktop build cannot import the server's check,
 // server/environments/release/published_releases.ts, so this file repeats it.
-// release.test.cjs runs the cases that the server and scripts/panels_install.py also run.
+// release.test.cjs runs the cases that the server and scripts/regular_staff_install.py also run.
 import { words } from './system';
 
 export const REPOSITORY = 'regularstaff/regular-staff';
@@ -204,7 +204,7 @@ async function publishedReleases(read: ReadGitHub, revision?: string): Promise<J
  */
 export async function findRelease(read: ReadGitHub, wanted: SetupPackage, revision?: string): Promise<SetupRelease> {
   for (const release of await publishedReleases(read, revision)) {
-    const proof = assets(release).find((asset) => asset.name === 'publication.json');
+    const proof = assets(release).find((asset) => asset.name === 'publication.json' || asset.name === 'release.json');
     if (!proof) continue;
     const publication = await read(`releases/assets/${String(proof.id)}`, 'application/octet-stream');
     const trusted = trustedRelease(release, publication, wanted);

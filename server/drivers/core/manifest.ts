@@ -84,7 +84,7 @@ export interface DriverManifest {
   readonly executable: {
     readonly name: string;
     readonly override_environment_name?: string;
-    /** An override naming this path under PLAN_APP_ROOT is ignored: a retired bundled copy. */
+    /** An override naming this path under REGULAR_STAFF_APP_ROOT is ignored: a retired bundled copy. */
     readonly ignored_override_path?: string;
   };
   readonly home?: {

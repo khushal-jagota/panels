@@ -1,4 +1,4 @@
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery } from "../createQuery";
 import { queries } from "../queryCatalogue";
 import type { SetupFacts } from "./setupSteps";
 

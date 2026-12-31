@@ -74,7 +74,7 @@ async function find_local_machine(
     found.find(({ saved }) => saved.server_id === server_id);
   if (machine === undefined)
     throw new Error(
-      'Nothing changed. The machine code of this home was not found on this computer. Run this command in the account that runs Regular Staff. If the data of the machine code is in another folder, set PLAN_EXECUTOR_ROOT to that folder first.',
+      'Nothing changed. The machine code of this home was not found on this computer. Run this command in the account that runs Regular Staff. If the data of the machine code is in another folder, set REGULAR_STAFF_EXECUTOR_ROOT to that folder first.',
     );
   return machine;
 }

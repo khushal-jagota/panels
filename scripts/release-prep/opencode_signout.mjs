@@ -16,7 +16,7 @@ for (const checkout of process.argv.slice(2)) {
     const environment = {
       HOME: home,
       PATH: process.env.PATH,
-      PLAN_EXECUTOR_ROOT: join(home, 'executor'),
+      REGULAR_STAFF_EXECUTOR_ROOT: join(home, 'executor'),
       OPENCODE_CONFIG_DIR: provider,
       XDG_DATA_HOME: join(home, 'data'),
     };

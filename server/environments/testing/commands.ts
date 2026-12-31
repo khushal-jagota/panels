@@ -28,7 +28,7 @@ interface Call {
   validator_failure?: 'os' | 'value' | 'runtime' | 'unexpected';
 }
 async function snapshot_only_refusals(root: string): Promise<unknown> {
-  const keys = ['PLAN_TEST_MODE', 'VITEST', 'PYTEST_CURRENT_TEST'] as const;
+  const keys = ['REGULAR_STAFF_TEST_MODE', 'VITEST', 'PYTEST_CURRENT_TEST'] as const;
   const original = keys.map((key) => process.env[key]);
   const outside = '/refused-operator-snapshot-path';
   const home = join(root, 'snapshot-home'),
@@ -44,14 +44,14 @@ async function snapshot_only_refusals(root: string): Promise<unknown> {
     return canonical;
   };
   try {
-    process.env.PLAN_TEST_MODE = '0';
+    process.env.REGULAR_STAFF_TEST_MODE = '0';
     delete process.env.VITEST;
     delete process.env.PYTEST_CURRENT_TEST;
     assert.deepEqual(
       keys.map((key) => process.env[key]),
       ['0', undefined, undefined],
     );
-    const snapshot = { ...process.env, HOME: home, PLAN_TEST_MODE: '1' };
+    const snapshot = { ...process.env, HOME: home, REGULAR_STAFF_TEST_MODE: '1' };
     const remove = await create_production_operator_dependencies('remove', undefined, snapshot);
     remove.admit_path = record(remove.admit_path);
     await assert.rejects(
@@ -155,7 +155,7 @@ async function interrupted_status(root: string): Promise<unknown> {
   try {
     const deps = await create_production_operator_dependencies('status', undefined, {
       ...process.env,
-      PLAN_APP_ROOT: join(root, 'app'),
+      REGULAR_STAFF_APP_ROOT: join(root, 'app'),
     });
     const resources = deps.with_resources.bind(deps);
     deps.with_resources = (action) =>
@@ -197,7 +197,7 @@ async function interrupted_status(root: string): Promise<unknown> {
   };
 }
 async function operator_probe(root: string): Promise<unknown> {
-  const environment = { ...process.env, HOME: root, PLAN_TEST_MODE: '1' };
+  const environment = { ...process.env, HOME: root, REGULAR_STAFF_TEST_MODE: '1' };
   const paths = await create_production_operator_dependencies('backup', undefined, environment);
   environment.HOME = root + '/mutated';
   assert.equal(paths.expand_path('~'), root);
@@ -255,7 +255,7 @@ async function operator_probe(root: string): Promise<unknown> {
   };
   const watchdog = await create_production_operator_dependencies('watchdog', undefined, {
     ...process.env,
-    PLAN_TEST_MODE: '0',
+    REGULAR_STAFF_TEST_MODE: '0',
   });
   await assert.rejects(
     operator_commands.watchdog.handler(watchdog_args, watchdog),
@@ -281,14 +281,14 @@ export async function command_probe(
   const host = await create_production_operator_dependencies('cleanup', undefined, process.env);
   const paths = await create_production_operator_dependencies('backup', undefined, process.env);
   const config = loadConfig(join(root, 'config.yaml'), {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: database,
-    PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_LOGS_DIR: join(root, 'logs'),
-    PLAN_APP_ROOT: join(root, 'app'),
-    PLAN_APP_SHA: 'a'.repeat(40),
-    PLAN_TICKET_SCRATCH_ROOT: join(root, 'git/panels'),
-    PLAN_TICKET_SCRATCH_DATABASE: database,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: database,
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+    REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+    REGULAR_STAFF_APP_ROOT: join(root, 'app'),
+    REGULAR_STAFF_APP_SHA: 'a'.repeat(40),
+    REGULAR_STAFF_TICKET_SCRATCH_ROOT: join(root, 'git/panels'),
+    REGULAR_STAFF_TICKET_SCRATCH_DATABASE: database,
   });
   const deps: HostEnvironmentCommandDependencies = {
     ...host,

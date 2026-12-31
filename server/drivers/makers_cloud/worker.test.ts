@@ -13,7 +13,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 const ask = (number: number, ...commands: string[]) =>
-  '```panels\n' +
+  '```staff\n' +
   JSON.stringify({
     reply_to: number,
     calls: commands.map((command) => ({ command, text: 'Words.' })),
@@ -95,7 +95,7 @@ function world(answers: Record<number, string>) {
           signal.throwIfAborted();
         },
         async run(_program, args, { environment } = {}) {
-          const id = environment!.PANELS_WRITE_ID!;
+          const id = environment!.REGULAR_STAFF_WRITE_ID!;
           if (!seen.has(id)) state.writes.push(args[0]!);
           seen.add(id);
           state.on_write();

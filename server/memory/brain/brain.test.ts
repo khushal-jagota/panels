@@ -195,7 +195,7 @@ function home() {
         folder,
         gbrain_version,
         programs: shipped_programs(folder, undefined, {
-          PLAN_APP_ROOT: await app(gbrain_version),
+          REGULAR_STAFF_APP_ROOT: await app(gbrain_version),
         }),
         children: new ChildProcesses(),
         home_environment: { PATH: process.env.PATH },

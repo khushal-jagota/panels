@@ -47,7 +47,10 @@ export function headlines_json(sql: ReadSql, now: Date): HeadlinesResponse {
     const block = headline_block(holder.page)!;
     let status = checklist_headline_status(holder.page, today);
     if (block.type === 'chart') {
-      const readings = document_readings_json(sql, headline_subject(holder), now);
+      // The status reads the whole period only, so the other ranges are not built.
+      const readings = document_readings_json(sql, headline_subject(holder), now, {
+        show: new Map([[block.id, new Set(['all'] as const)]]),
+      });
       status = readings.status as HolderHeadline['status'];
       next_refresh_at = Math.min(next_refresh_at, readings.next_refresh_at as number);
     }

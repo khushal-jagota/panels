@@ -40,7 +40,10 @@ describe("Mac app restart handoff", () => {
     };
     const first = await launch();
     const earlier = JSON.stringify({ id: "before", words: "Before reload", files: [] });
-    sessionStorage.setItem("panels.pending-draft:owner:manager:team", earlier);
+    // A later version saved this one under its new name. The home then went back to this version.
+    sessionStorage.setItem("regularstaff.pending-draft:owner:manager:team", earlier);
+    const { bringEntriesBack } = await import("../src/lib/savedEntries");
+    bringEntriesBack(sessionStorage);
     sessionStorage.setItem("panels.pending-draft:owner:chief", earlier);
     await first.prepareUpdateScreenReplacement(false);
     const key = "owner:chief";

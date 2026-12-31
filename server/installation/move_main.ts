@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { pathToFileURL } from 'node:url';
 import { is_record } from '../core/records.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';

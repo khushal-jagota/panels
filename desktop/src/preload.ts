@@ -1,7 +1,7 @@
 // The preload script. It runs in the sandbox, where `require` reaches only Electron's
 // own modules, so it imports nothing from this package but types.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CaptureRequest, DesktopWindowState, RegularStaffBridge, ServerSetupView, ThisMacSetupView } from './bridge';
+import type { CaptureKeysView, CaptureRequest, DesktopWindowState, RegularStaffBridge, ServerSetupView, ThisMacSetupView } from './bridge';
 
 // The same name as `WINDOW_STATE_CHANNEL` in bridge.ts, which the sandbox cannot load.
 const WINDOW_STATE_CHANNEL = 'regular-staff:window-state';
@@ -11,7 +11,7 @@ const SERVER_SETUP_CHANNEL = 'regular-staff:server-setup';
 const SCROLL_END_CHANNEL = 'regular-staff:scroll-end';
 
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
-function call<Method extends Exclude<keyof RegularStaffBridge, 'onResume' | 'onThisMacSetup' | 'onServerSetup' | 'onScrollEnd'>>(
+function call<Method extends Exclude<keyof RegularStaffBridge, 'onResume' | 'onCaptureKeys' | 'onThisMacSetup' | 'onServerSetup' | 'onScrollEnd'>>(
   method: Method,
   ...args: Parameters<NonNullable<RegularStaffBridge[Method]>>
 ): ReturnType<NonNullable<RegularStaffBridge[Method]>> {
@@ -75,19 +75,21 @@ const bridge: RegularStaffBridge = {
 };
 
 // An artifact can call parent.regularStaff. Only a trusted press in the top document
-// (or a shortcut from the native side) authorizes one picture of the preview.
+// (or a shortcut from the native side) authorizes one picture of the window.
 if (location.protocol === 'regularstaff:' && location.host === 'app' && process.isMainFrame) {
   let allowedUntil = 0;
   let listening = false;
+  let keys = { code: 'KeyS', alt: true, shift: true, control: false, command: false };
   const allow = () => { allowedUntil = performance.now() + 500; };
   window.addEventListener('click', event => {
     if (event.isTrusted && event.target instanceof Element && event.target.closest('[data-point-preview]')) allow();
   }, true);
   window.addEventListener('keydown', event => {
-    if (event.isTrusted && event.code === 'KeyS' && event.altKey && event.shiftKey && !event.repeat) allow();
+    if (event.isTrusted && event.code === keys.code && event.altKey === keys.alt && event.shiftKey === keys.shift &&
+      event.ctrlKey === keys.control && event.metaKey === keys.command && !event.repeat) allow();
   }, true);
   bridge.capturePreview = bounds => {
-    if (!allowedUntil || performance.now() > allowedUntil) return Promise.reject(new Error('Press Point at preview.'));
+    if (!allowedUntil || performance.now() > allowedUntil) return Promise.reject(new Error('Press Point at something.'));
     allowedUntil = 0;
     return call('capturePreview', bounds);
   };
@@ -102,6 +104,18 @@ if (location.protocol === 'regularstaff:' && location.host === 'app' && process.
     ipcRenderer.on('regular-staff:capture-request', receive);
     return () => { listening = false; ipcRenderer.removeListener('regular-staff:capture-request', receive); };
   };
+  if (process.platform === 'darwin') {
+    const now = ipcRenderer.invoke('regular-staff:capture-keys-now') as Promise<CaptureKeysView>;
+    now.then(view => { keys = view.keys; }, () => {});
+    ipcRenderer.on('regular-staff:capture-keys', (_event, view: CaptureKeysView) => { keys = view.keys; });
+    bridge.onCaptureKeys = listener => {
+      const receive = (_event: Electron.IpcRendererEvent, view: CaptureKeysView) => listener(view);
+      ipcRenderer.on('regular-staff:capture-keys', receive);
+      now.then(listener, () => {});
+      return () => { ipcRenderer.removeListener('regular-staff:capture-keys', receive); };
+    };
+    bridge.changeCaptureKeys = () => call('changeCaptureKeys');
+  }
 }
 contextBridge.exposeInMainWorld('regularStaff', bridge);
 // The screens of an older home know only this name.

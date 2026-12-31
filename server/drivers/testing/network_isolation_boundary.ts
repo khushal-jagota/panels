@@ -43,7 +43,7 @@ export const SUPERVISION_ROOT = '/run/panels';
  * The payload's process-supervision root. The helper sets it to the private {@link SUPERVISION_ROOT}
  * inside the sandbox; a caller cannot override it, because it is not a listed synthetic input.
  */
-export const WORKER_PROCESS_ROOT_VARIABLE = 'PLAN_WORKER_PROCESS_ROOT';
+export const WORKER_PROCESS_ROOT_VARIABLE = 'REGULAR_STAFF_WORKER_PROCESS_ROOT';
 
 /**
  * Whether this helper is certified to run a real adapter, not only a synthetic payload. It is

@@ -12,9 +12,9 @@ export const oh_my_pi_driver: AgentDriver<null> = {
     accent_color: '#0d8278',
   },
   manifest: {
-    executable: { name: 'omp', override_environment_name: 'PLAN_OMP_EXECUTABLE' },
+    executable: { name: 'omp', override_environment_name: 'REGULAR_STAFF_OMP_EXECUTABLE' },
     home: {
-      environment_name: 'PLAN_OMP_HOME',
+      environment_name: 'REGULAR_STAFF_OMP_HOME',
       default_path: '~/.omp/agent',
       isolated_directory_name: 'omp',
       skills: { directory: 'skills', form: 'links' },
@@ -31,7 +31,7 @@ export const oh_my_pi_driver: AgentDriver<null> = {
     },
     // The login is in `agent.db`. For an added account, no key of the keychain encrypts it.
     accounts: 'several',
-    launcher_environment_names: ['PLAN_OMP_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_OMP_EXECUTABLE'],
     reserved_environment_prefixes: ['OMP_'],
     account_install: {
       kind: 'script',
@@ -44,7 +44,7 @@ export const oh_my_pi_driver: AgentDriver<null> = {
     status_recipe: {
       executable_name: 'omp',
       missing_binary_diagnosis:
-        'Install Oh My Pi and put `omp` on PATH or set PLAN_OMP_EXECUTABLE.',
+        'Install Oh My Pi and put `omp` on PATH or set REGULAR_STAFF_OMP_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
       registry_package_name: '@oh-my-pi/pi-coding-agent',

@@ -9,6 +9,7 @@ import {
   MAC_RUNTIME_LAUNCHER_APP,
   mac_installation_paths,
 } from '../../../executor/machine/platform.ts';
+import { mac_launcher_program } from '../../../installation/service_definition.ts';
 import { digest_machine_build } from '../machine_identity.ts';
 
 const execute = promisify(execFile);
@@ -32,7 +33,7 @@ async function inspect(app: string) {
     app,
   ]);
   const { stderr } = await run('/usr/bin/codesign', ['-dv', '--verbose=4', app]);
-  const binary = join(app, 'Contents/MacOS/Panels');
+  const binary = mac_launcher_program(app);
   // otool prints section contents without addresses or headers when run with -X.
   const { stdout } = await run('/usr/bin/otool', ['-X', '-s', '__TEXT', '__text', binary]);
   const bytes = stdout
@@ -56,8 +57,10 @@ type Signature = Awaited<ReturnType<typeof inspect>>;
 
 export async function installed_mac_launcher(
   base: string,
-  paths: ReturnType<typeof mac_installation_paths>,
+  /** An update can give the app and the program folder new names. */
+  installed: () => ReturnType<typeof mac_installation_paths>,
 ) {
+  const paths = installed();
   assert.equal(process.platform, 'darwin');
   assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
   const runner_temp = process.env.RUNNER_TEMP!;
@@ -75,7 +78,7 @@ export async function installed_mac_launcher(
   const original = await inspect(paths.app);
   assert.equal(
     original.bundle_sha256,
-    await digest_machine_build(join(paths.supervisor, MAC_RUNTIME_LAUNCHER_APP)),
+    await digest_machine_build(join(paths.supervisor, 'launcher', basename(paths.app))),
   );
   if (mode === 'developer-id' || inputs.mode === 'public predecessor release gate') {
     await developer_id(paths.app);
@@ -115,11 +118,12 @@ export async function installed_mac_launcher(
   await save();
   return {
     async verify_rollback() {
-      evidence.after_home_rollback = await inspect(paths.app);
+      evidence.after_home_rollback = await inspect(installed().app);
       assert.deepEqual(evidence.after_home_rollback, joined);
       await save();
     },
     async verify_current() {
+      const paths = installed();
       let runtime = paths.supervisor;
       try {
         runtime = JSON.parse(

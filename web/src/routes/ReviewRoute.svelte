@@ -3,7 +3,8 @@
   import { onDestroy, tick, untrack, setContext } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { is_brief_field } from "../../../server/shared/workflow";
-  import { createQueries, createQuery } from "@tanstack/svelte-query";
+  import { createQueries } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import type { ViewerTarget } from "../lib/filePreview";
   import { offerLeftDrag } from "../lib/phone/leftDrag";
   import { keepLayer } from "../lib/pageMove/travel.svelte";
@@ -25,6 +26,7 @@
   import ReviewMessageCard from "../components/ReviewMessageCard.svelte";
   import ReviewPersonCard from "../components/ReviewPersonCard.svelte";
   import ReviewClaimsCard from "../components/ReviewClaimsCard.svelte";
+  import ReviewWorkingTextCard from "../components/ReviewWorkingTextCard.svelte";
   import ReviewAskCard from "../components/ReviewAskCard.svelte";
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
   import ReviewProposalRead from "../components/ReviewProposalRead.svelte";
@@ -46,7 +48,7 @@
   import { moveNote } from "../lib/review/proposalState";
   import { takenHere } from "../lib/review/ownActs";
   import { leavingManagers } from "../lib/managers/archive.svelte";
-  import { skipClaims } from "../lib/memory/memory";
+  import { skipClaims, skipWorkingText } from "../lib/memory/memory";
   import { shownReadError } from "../lib/connectionSign";
   import { installedOnPhone } from "../lib/phone/isInstalled";
   import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
@@ -187,11 +189,12 @@
   }
 
   function readAhead(item: ReviewItem): Promise<unknown> {
-    const { proposals, messages, questions, claims } = cardReads(item);
+    const { proposals, messages, questions, workingText, claims } = cardReads(item);
     return Promise.allSettled([
       ...proposals.filter(({ queryKey }) => !holdsProposal(item, queryClient.getQueryData(queryKey)?.body)).map((read) => queryClient.fetchQuery(read)),
       ...messages.map((read) => queryClient.fetchQuery(read)),
       ...questions.map((read) => queryClient.fetchQuery(read)),
+      ...workingText.map((read) => queryClient.fetchQuery(read)),
       ...claims.map((read) => queryClient.fetchQuery(read)),
     ]);
   }
@@ -221,9 +224,8 @@
   const partsActedOn = new SvelteSet<string>();
   /** The messages that their cards showed. */
   const messagesShown = new SvelteSet<string>();
-  function actedOn({ id, ask, proposal, message, claims }: PagePart): boolean {
-    // After their end the claims have nothing to read, so the next card comes.
-    if (partsActedOn.has(id) || claims) return true;
+  function actedOn({ id, ask, proposal, message, single }: PagePart): boolean {
+    if (partsActedOn.has(id) || single) return true;
     if (proposal) return isDecidedHere(decisionIdentity(proposal.ticket_id, proposal.proposal_id)) || takenHere(`proposal:${proposal.ticket_id}`) || takenHere(`ticket:${proposal.ticket_id}`);
     // Finished on another device before it showed here again.
     if (message && kept?.messages.some((each) => each.id === id) && !keptOpen?.messages.some((each) => each.id === id) && !messagesShown.has(id)) return true;
@@ -260,7 +262,7 @@
     const key = visitKey, start = visitStart;
     if (!key || start == null) return;
     const owner = untrack(() => currentItem);
-    if (!owner || owner.review_item_type === "claims") return;
+    if (!owner || owner.review_item_type !== "page") return;
     const controller = new AbortController();
     const { signal } = controller;
     // Start before paint. A late answer belongs only to this visible visit.
@@ -518,6 +520,7 @@
     void afterTheFile(() => {
       if (skipScope !== null && target) skipCard(skipScope, target);
       // If this fails, the card stays new.
+      if (item.review_item_type === 'working_text') void skipWorkingText(item.text).catch(() => undefined);
       if (item.review_item_type === 'claims') void skipClaims(item.newest).catch(() => undefined);
       trail = [...trail.filter((each) => each !== key), key];
       trailLength = trail.length;
@@ -906,7 +909,7 @@
       }),
       registerShortcut({
         id: "openTicket",
-        available: () => !showFinal && !landing && currentItem !== null && currentItem.review_item_type !== 'claims' && !keysHeld(),
+        available: () => !showFinal && !landing && currentItem?.review_item_type === 'page' && !keysHeld(),
         run: () => { if (currentItem) openTicket(currentItem); },
       }),
     ];
@@ -919,7 +922,7 @@
 </script>
 
 {#snippet messageKeys()}<HandHints kind="message" canGoBack={cardBefore !== undefined} />{/snippet}
-{#snippet claimsKeys()}<HandHints kind="other" canGoBack={cardBefore !== undefined} />{/snippet}
+{#snippet memoryKeys()}<HandHints kind="other" canGoBack={cardBefore !== undefined} />{/snippet}
 {#snippet askKeys()}<HandHints kind="other" canGoBack={cardBefore !== undefined} />{/snippet}
 {#snippet proposalKeys(field: string)}{#if field}<HandHints kind="proposal" canGoBack={cardBefore !== undefined} />{/if}{/snippet}
 
@@ -994,7 +997,7 @@
                     <div data-deck-part={part.id} out:deckPartOut={{ deck, joins: () => joins(part) }}>
                       {#if part.ask}
                         {@render askCard(part, part.ask)}
-                      {:else if !part.claims}
+                      {:else if !part.single}
                         {@render messageCard(part, false, false)}
                       {/if}
                     </div>
@@ -1002,9 +1005,12 @@
                   {#if topPart}{@render partKeys(topPart)}{/if}
                 </ReviewPersonCard>
               {/key}
+            {:else if currentItem.review_item_type === "working_text"}
+              {@const words = currentItem}
+              <ReviewWorkingTextCard item={words} onSkip={()=>skip(words)} onDone={()=>chooseNext(itemKey(words))} footer={memoryKeys}/>
             {:else if currentItem.review_item_type === "claims"}
               {@const claims = currentItem}
-              <ReviewClaimsCard item={claims} onSkip={()=>skip(claims)} onDone={()=>chooseNext(itemKey(claims))} footer={claimsKeys}/>
+              <ReviewClaimsCard item={claims} onSkip={()=>skip(claims)} onDone={()=>chooseNext(itemKey(claims))} footer={memoryKeys}/>
             {:else}
               {@const ticket = currentItem}
               {#key ticket.owner_id}
@@ -1015,7 +1021,7 @@
                         {@render askCard(part, part.ask)}
                       {:else if part.proposal}
                         {@render proposalCard(part, part.proposal, false)}
-                      {:else if !part.claims}
+                      {:else if !part.single}
                         {@render messageCard(part, true, false)}
                       {/if}
                       {#if topPart && part.id === keysBelow && part !== cardParts.at(-1)}{@render partKeys(topPart)}{/if}

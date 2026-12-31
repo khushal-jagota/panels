@@ -4,7 +4,8 @@
   import { IMESSAGE, PERSONAL_WHATSAPP, message_service } from "../../../../server/shared/message_replies";
   import { renderSVG } from "uqr";
   import { onDestroy, tick } from "svelte";
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField, SetupStep } from "../../../../server/shared/connections";
   import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
@@ -61,7 +62,7 @@
     : request?.service === IMESSAGE && (connectedAccount || again) ? "iMessage"
     : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
   const line = $derived(other ? `${accounts.data?.accounts.find(item => item.account_id === other)?.name ?? "Another account"} is connected now. ${request?.account?.name ?? "The first one"} still needs a sign-in.`
-    : request?.service === IMESSAGE ? "Choose what agents can do on your Mac."
+    : request?.service === IMESSAGE ? "All your agents can read what you allow, also what other people wrote to you."
     : phase === "done" && message_service(request?.service ?? "") ? "Ask an agent to read a chat or write a reply. Your permissions in Connections control when agents ask before sending."
     : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
@@ -276,7 +277,7 @@
         {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>
       {:else if request.service === IMESSAGE}
-        {#key request}<MessagesSetup account={request.account} {close} connected={id => { connectedAccount = id; }} />{/key}
+        {#key request}<MessagesSetup {request} {close} connected={id => { connectedAccount = id; request?.onconnected?.(); }} />{/key}
       {:else if phase === "reading"}
         <RowSkeletons rows={1} label="Loading…" />
       {:else if unread}

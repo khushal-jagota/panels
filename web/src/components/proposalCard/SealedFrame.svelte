@@ -9,6 +9,7 @@
   import { regularStaffOrigin } from "../../lib/appPreview";
   import { forgetPage, pageTarget, pressOpensPage, type OpenPage } from "../../lib/proposalCard/openPages.svelte";
   import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, SMALL_PAGE_CSS, frameDocument, frameFont, frameLink, frameStart, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
+  import { frameSays, frameWord } from "../../lib/proposalCard/frameWords";
   import { guessedHeight } from "../../lib/proposalCard/guessedHeight";
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
@@ -105,9 +106,9 @@
     && (!scrolls || (height ?? 0) <= Math.min(PART_HEIGHT, (windowHeight.current ?? 0) * 0.7)));
   const themeCss = (theme: "light" | "dark") => frameThemeCss(theme, wholePage, small ? place : undefined)
     + (small ? SMALL_PAGE_CSS : "")
-    + (fits ? "@layer panels{html{scrollbar-width:none}}" : "")
+    + (fits ? "@layer regular-staff{html{scrollbar-width:none}}" : "")
     // Cut HTML would take the wheel from the text around it.
-    + (cut && !full ? "@layer panels{html{overflow:hidden!important}}" : "");
+    + (cut && !full ? "@layer regular-staff{html{overflow:hidden!important}}" : "");
   /** The place before the page has its height. */
   const expected = untrack(() => {
     if (!part) return (heightKey ? lastHeight(heightKey) : null) ?? (pictures ? PICTURE_HEIGHT + 80 : 120);
@@ -294,14 +295,14 @@
   const say = (message: object) => frame?.contentWindow?.postMessage(message, "*");
   $effect(() => {
     const css = themeCss(appearance.theme);
-    untrack(() => say({ panels: "theme", css }));
+    untrack(() => say(frameSays("theme", { css })));
   });
 
   let locked = false;
-  const lock = () => say({ panels: "fill", fields: answers, lock: true });
+  const lock = () => say(frameSays("fill", { fields: answers, lock: true }));
   $effect(() => {
     if (answers) lock();
-    else if (locked) say({ panels: "fill", lock: false });
+    else if (locked) say(frameSays("fill", { lock: false }));
     locked = answers !== null;
   });
 
@@ -315,10 +316,10 @@
     // Only a proposal that waits for a decision has somewhere to send answers.
     const scope = answersScope();
     if (scope && hearAnswers(scope, id, name, event.data, say, closedPage !== null)) return;
-    if (closedPage && event.data?.panels === "waits") return say({ panels: "page", ...closedPage });
+    if (closedPage && frameWord(event.data) === "waits") return say(frameSays("page", { ...closedPage }));
     // A closed page ended itself, and the page around it opens it again without its scripts.
-    if (closedPage && event.data?.panels === "height") above = Number(event.data.top) || 0;
-    if (closedPage && event.data?.panels === "again") { presses?.close(); presses = null; return; }
+    if (closedPage && frameWord(event.data) === "height") above = Number(event.data.top) || 0;
+    if (closedPage && frameWord(event.data) === "again") { presses?.close(); presses = null; return; }
     const message = readFrameMessage(event.data);
     if (!message) return onsay?.(event, say);
     if (message.kind === "start") {
@@ -366,7 +367,10 @@
     } else if (message.kind === "ready") {
       answered = true;
       settleHeight();
-      void frameFont().then((bytes) => { if (bytes) say({ panels: "font", bytes }); });
+      void frameFont().then((bytes) => { if (bytes) say(frameSays("font", { bytes })); });
+    } else if (message.kind === "field") {
+      // The conversation keeps this field above its message box.
+      frame.dataset.fieldEnd = String(message.end && message.end + above);
     } else if (inside === undefined) {
       const over = message.height - (frame.clientHeight || expected);
       // A page as high as its own window and a little more would grow with every answer.
@@ -530,7 +534,7 @@
         </div>
       {/if}
     {/if}
-    {#if cut && !full}<button type="button" class="sp-more" onclick={() => { whole = true; }}>Show all</button>{/if}
+    {#if cut && !full}<button type="button" class="sp-more" onclick={() => { whole = true; pressedAt = performance.now(); frame?.focus({ preventScroll: true }); }}>Show all</button>{/if}
     <!-- svelte-ignore a11y_consider_explicit_label, a11y_missing_attribute -->
     <a bind:this={link} hidden rel="noopener noreferrer"></a>
   </div>

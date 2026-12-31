@@ -14,7 +14,7 @@ export function compose_review_prompt(ticket: Ticket): string {
   const before = stage_before(workflow, stage.id);
   const last = last_round(workflow, stage);
   const supervisor = supervisor_with_id(ticket.manager_id);
-  const show = `panels ticket show ${id}`;
+  const show = `staff ticket show ${id}`;
   const number = `--proposal-id ${ticket.proposal_id}`;
   return [
     `Review the ${stage.label} of Ticket \`${id}\` (${ticket.title}). Its proposal waits for your decision.`,
@@ -42,13 +42,13 @@ export function compose_review_prompt(ticket: Ticket): string {
             `- The proposal has parts, and the text above can leave out its HTML: \`${show} ${proposal.field}\`.`,
           ]
         : []),
-      '- The code, the pages and the files that the proposal names. `panels file get <link>` opens a link.',
+      '- The code, the pages and the files that the proposal names. `staff file get <link>` opens a link.',
     ].join('\n'),
     [
       'Then do exactly one of these:',
-      `- Approve it: \`panels ticket approve ${id} ${number}\`. Add \`--note "<text>"\` only if the Worker must know something for the next stage.`,
-      `- Send it back: \`panels ticket send-back ${id} ${number} --message "<text>"\`. Say what is wrong and what the Worker must change.`,
-      `- Move the review to someone else, with what they must look at: \`panels ticket move-review ${id} --to owner --message "<text>"\`. ` +
+      `- Approve it: \`staff ticket approve ${id} ${number}\`. Add \`--note "<text>"\` only if the Worker must know something for the next stage.`,
+      `- Send it back: \`staff ticket send-back ${id} ${number} --message "<text>"\`. Say what is wrong and what the Worker must change.`,
+      `- Move the review to someone else, with what they must look at: \`staff ticket move-review ${id} --to owner --message "<text>"\`. ` +
         `Use owner for the User, or ${supervisor.kind === 'chief' ? 'chief for The Boss' : `${supervisor.id} for the Manager`}.`,
     ].join('\n'),
   ].join('\n\n');

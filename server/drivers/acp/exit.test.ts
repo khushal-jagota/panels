@@ -46,7 +46,7 @@ test('request timeout and cancellation keep the same child until its ordered fin
       {
         argv: [process.execPath, '-e', program],
         environment: acp_child_environment(
-          [['PLAN_WORKER_PROCESS_ROOT', join(home, 'worker-processes')]],
+          [['REGULAR_STAFF_WORKER_PROCESS_ROOT', join(home, 'worker-processes')]],
           resolved,
         ),
       },

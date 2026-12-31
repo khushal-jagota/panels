@@ -1,6 +1,6 @@
 // Set up Regular Staff on this computer with no terminal.
 //
-// This does what scripts/panels_install.py does for `home`: find the newest trusted
+// This does what scripts/regular_staff_install.py does for `home`: find the newest trusted
 // release, download it, check its checksum and unpack it. Then the release's own Node runs its
 // own installer, server/installation/home_main.ts, which does the real install and starts the
 // home under the system service manager. The home keeps running when the app quits.
@@ -272,7 +272,7 @@ export class ThisMacSetup {
     });
   }
 
-  /** What scripts/panels_install.py does for `join` on a Mac. The release's own code does the join. */
+  /** What scripts/regular_staff_install.py does for `join` on a Mac. The release's own code does the join. */
   private async joinHome(home: HomeToJoin): Promise<Partial<ThisMacSetupView>> {
     system.check();
     if (!canJoinHome()) throw new Error(`This ${words.computer} already has Regular Staff. One ${words.account} account can serve one home.`);
@@ -302,7 +302,7 @@ export class ThisMacSetup {
 /**
  * The numbers of the folders that a server got when it moved back to this Mac, such as PanelsHome-2,
  * the newest first. The real server can be there while PanelsHome is gone.
- * `scripts/panels_install.py` has the same rule.
+ * `scripts/regular_staff_install.py` has the same rule.
  */
 function serverNumbers(root: string): number[] {
   let names: string[];

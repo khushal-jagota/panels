@@ -45,8 +45,6 @@ export const BACKEND_CONTROL_LIMIT_SECONDS = 60;
 /** The Ticket's machine fetches the request, finds the listener and opens the relay. This
  * stays under the CLI's 30-second limits, so the Chief hears the outcome. */
 export const PREVIEW_REGISTRATION_LIMIT_SECONDS = 20;
-/** The first request installs and starts the helper on the Mac. */
-export const MAC_SOURCES_LIMIT_SECONDS = 45;
 /** A usage read has no limit of its own. The home checks this often that its machine is still there. */
 export const USAGE_SUMMARY_PRESENCE_CHECK_SECONDS = 30;
 export const CATALOG_CLEANUP_SECONDS = 2;

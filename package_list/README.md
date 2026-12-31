@@ -12,7 +12,7 @@ It is a Cloudflare Worker with one D1 database, in the Cloudflare account that a
 
 ## First setup
 
-The public list is the default outside test mode. Set `PLAN_PACKAGE_LIST_URL` to use a private copy or set it to an empty string to disable the list and Publish.
+The public list is the default outside test mode. Set `REGULAR_STAFF_PACKAGE_LIST_URL` to use a private copy or set it to an empty string to disable the list and Publish.
 
 Use the newest green `staging`. Run the private check below before going live. Wait for the User to approve launch with the website. Run these commands in `package_list/` on VPS 1.
 
@@ -41,18 +41,18 @@ npx wrangler deploy
 
 If Wrangler asks to replace an existing record, stop. The deploy creates the address, certificate and daily cleanup.
 
-4. Run the check below. Start a private home with `PLAN_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Packages and check that the list has no error.
+4. Run the check below. Start a private home with `REGULAR_STAFF_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Packages and check that the list has no error.
 
 ## Check the list
 
 This publishes one temporary package. For a private copy, replace the address on the first line with `http://127.0.0.1:PORT`. Run from `package_list/`. The check removes the package even if a later step fails. It keeps the publishing key in memory.
 
 ```sh
-PLAN_PACKAGE_LIST_URL=https://packages.regularstaff.com node --input-type=module <<'JS'
+REGULAR_STAFF_PACKAGE_LIST_URL=https://packages.regularstaff.com node --input-type=module <<'JS'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-const base = process.env.PLAN_PACKAGE_LIST_URL
+const base = process.env.REGULAR_STAFF_PACKAGE_LIST_URL
 const list = base + '/packages'
 const id = randomBytes(12).toString('hex')
 const url = list + '/' + id
@@ -100,4 +100,4 @@ npx wrangler d1 execute regularstaff-packages --local --file schema.sql
 npx wrangler dev --port PORT
 ```
 
-Start Panels with `PLAN_PACKAGE_LIST_URL=http://127.0.0.1:PORT`.
+Start Panels with `REGULAR_STAFF_PACKAGE_LIST_URL=http://127.0.0.1:PORT`.

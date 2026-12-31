@@ -105,7 +105,7 @@ export class MastraChild implements BackendChild {
       host.environment,
       options.resolved_start.role_materials,
     );
-    this.environment.PLAN_SERVER_URL = host.panels_server_url;
+    this.environment.REGULAR_STAFF_SERVER_URL = host.panels_server_url;
     const home =
       this.environment.MASTRA_APP_DATA_DIR ||
       join(this.environment.HOME ?? homedir(), '.local', 'share', 'mastracode');

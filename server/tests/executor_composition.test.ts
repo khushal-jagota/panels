@@ -108,13 +108,13 @@ function retained_fixture() {
   );
   database.close();
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: path,
-    PLAN_PORT: '0',
-    PLAN_TEST_MODE: '1',
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_LOGS_DIR: join(root, 'logs'),
-    PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
   }))
     vi.stubEnv(key, value);
   return { path, start, materials, root };
@@ -434,7 +434,7 @@ async function prompt_acknowledgement_shutdown(
 test('production constructs its real executor and reconciles that executor inventory', async () => {
   const { root } = retained_fixture();
   const revision = 'a'.repeat(40);
-  vi.stubEnv('PLAN_APP_SHA', revision);
+  vi.stubEnv('REGULAR_STAFF_APP_SHA', revision);
   const inventory = vi.spyOn(HomeExecutorRegistry.prototype, 'open_runs');
   const local = vi.fn<BackendChildFactory>(() => {
     throw new Error('local constructor selected');
@@ -594,6 +594,10 @@ test("a non-Ticket conversation's child runs on its recorded machine, which its 
     const store = new ConversationStore(database, { integer_now: () => 100 });
     store.create_conversation(chief, ORIGINAL_MAC_MACHINE_ID);
     store.create_conversation(generic, ORIGINAL_MAC_MACHINE_ID);
+    for (const token of ['PLAN_LAUNCH_TOKEN', 'REGULAR_STAFF_LAUNCH_TOKEN'])
+      expect(() => store.create_conversation(start('with-a-token', [[token, 'invented']]))).toThrow(
+        'launch tokens',
+      );
     database.write((tx) => {
       tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES ('manager_chief',?)", [
         chief.conversation_id,

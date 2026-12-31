@@ -23,7 +23,7 @@ const after_options = (words: string[], name: RegExp): string[] | null => {
   while (words[at]?.startsWith('-')) at += name.test(words[at + 1] ?? '-') ? 1 : 2;
   return name.test(words[at] ?? '') ? words.slice(at + 1) : null;
 };
-/** `panels preview prepare` or `register`, also with a full path, in another command or as a list. */
+/** `staff preview prepare` or `register`, also with a full path, in another command or as a list. */
 function opens_a_preview(text: string, depth = 0): boolean {
   if (depth > 5) return false;
   const list = words_of_list(text);

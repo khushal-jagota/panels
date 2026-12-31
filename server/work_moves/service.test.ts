@@ -787,8 +787,8 @@ test('bulk moves require a completed server move and preserve individual refusal
 test('move authority follows a handoff, including work queued before it', async () => {
   const services = setup();
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(services.database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(services.database),
   });
   const app = Fastify();
   app.decorate('executor_registry', services.registry as unknown as HomeExecutorRegistry);
@@ -885,8 +885,8 @@ test('browser operation returns before the move, survives reread, rejects duplic
     return send(...args);
   });
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(services.database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(services.database),
   });
   const app = Fastify();
   app.decorate('executor_registry', services.registry as unknown as HomeExecutorRegistry);
@@ -1038,8 +1038,8 @@ test('server interruption settles unfinished items with their actual destination
   ).toEqual([1, 2, 3].map(() => ({ recipient_id: ticket.id })));
   const app = Fastify();
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: fixture_path(database),
-    PLAN_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
   });
   app.decorate('executor_registry', registry as never);
   registerArea(
