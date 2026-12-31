@@ -43,6 +43,12 @@ function release(id: string): void {
   const file = restored.get(id);
   if (file?.previewUrl) URL.revokeObjectURL(file.previewUrl);
   if (file?.localVideoUrl) URL.revokeObjectURL(file.localVideoUrl);
+  letGoOfSentFile(id);
+}
+
+/** The home has the bytes of a file that was sent, so this window lets go of them. The picture in the
+ *  message keeps its address until the stored one takes its place (localSentMedia). */
+export function letGoOfSentFile(id: string): void {
   known.delete(id); savedFiles.delete(id); restored.delete(id); safe.delete(id);
 }
 

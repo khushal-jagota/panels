@@ -129,6 +129,8 @@
   }
 </script>
 
+<!-- In a box of its own: a new child of the app's root makes the browser style the whole app again. -->
+<div class="link-hover-place">
 {#if row && shown}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="link-hover popover-panel" class:enters popover="manual" out:popoverOut role={enters ? undefined : "tooltip"} bind:this={panel} data-link-hover
@@ -140,8 +142,10 @@
 {#if holder}
   <LinkHolderPreview {...holder} line={holderLine} instant={shown?.switched ?? false} onenter={enter} {ongone} {press} />
 {/if}
+</div>
 
 <style>
+  .link-hover-place { display: contents; }
   .link-hover {
     position: fixed;
     inset: auto;
