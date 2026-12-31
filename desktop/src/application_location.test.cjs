@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
-const { lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } = require('node:fs');
+const { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } = require('node:fs');
 const { hostname, tmpdir } = require('node:os');
 const Module = require('node:module');
 
@@ -84,42 +84,71 @@ test('a new name moves the previous install and its data once, respects an exist
   });
 
   // The data folder gets the product name as well. Each case lists the files before and after.
-  const machine = 'Panels/executor-typescript/data';
   const saved = ['Panels/server.json', 'Panels/Local Storage/text'];
   const moved = ['Regular Staff/Local Storage/text', 'Regular Staff/server.json'];
+  const note = 'Regular Staff/moving-data-folder.json';
+  const others = ['Panels/executor-typescript/data', 'Panels/executor/data', 'Panels/notes.txt', 'Panels/sample.json', 'Panels/work/.git'];
   const electron = ['Regular Staff/Cookies-journal', 'Regular Staff/Local State', 'Regular Staff/Local Storage/other'];
+  const hash = 'a1'.repeat(32);
+  const earlierNames = ['.updaterId', 'DIPS-wal', 'capture-keys.json', 'capture-permission.json', `confirmed-update-${hash}.json`,
+    'desktop-update-aB3_x9/update.zip', `failures-${hash}.json`, `handled-update-${hash}.json`, 'screens/state.json', 'window.json.next'];
   const cases = {
     'a new computer': { before: [], after: [] },
     'the new folder exists and is empty': { before: saved, empty: 'Regular Staff', after: moved },
-    'the new folder has only files of Electron': {
-      before: [...saved, 'Panels/Cookies', ...electron], after: ['Regular Staff/Cookies', electron[1], ...moved] },
+    'the new folder has only files of Electron': { before: [...saved, 'Panels/Cookies', ...electron], after: ['Regular Staff/Cookies', ...moved] },
+    'the new folder has a file that Electron did not make': {
+      before: [...saved, 'Regular Staff/notes.txt'], after: [...moved, 'Regular Staff/notes.txt'] },
     'an installed copy': { before: [...saved, 'Panels/.DS_Store'], after: moved },
-    'machine code of an earlier join': { before: [...saved, machine], after: [machine, ...moved] },
-    'only machine code': { before: [machine], after: [machine] },
+    'names of every version': { before: earlierNames.map(name => `Panels/${name}`), after: earlierNames.map(name => `Regular Staff/${name}`) },
+    'files that the app did not make': { before: [...saved, ...others], after: [...others, ...moved] },
+    'only files that the app did not make': { before: others, after: others },
     'an old folder with no files of the app': { before: [...moved, 'Panels/.DS_Store'], after: moved },
-    'a power cut': { before: [saved[0], moved[0], 'Regular Staff/moving-data-folder.json'], after: moved },
-    'a power cut after the last file': { before: [...moved, 'Regular Staff/moving-data-folder.json'], after: moved },
+    'a power cut': { before: [saved[0], moved[0], note], after: moved },
+    'a power cut after the last file': { before: [...moved, note], after: moved },
     'an older copy that started again': { before: ['Panels/server.json', ...moved], after: ['Panels/server.json', ...moved] },
-    'an older copy that runs': { before: saved, after: [...saved].sort(), runs: true },
+    'another start that finishes first': { before: saved, after: moved, otherStart: true },
+    'an older copy that runs': { before: saved, after: saved, runs: true },
+    'a file that cannot move at first': {
+      before: [...saved, 'Panels/Session Storage/text'], after: ['Panels/Cookies-journal', 'Panels/Local Storage/other', ...moved, 'Regular Staff/Session Storage/text'],
+      blocked: 'Panels/Session Storage', madeLater: ['Panels/Cookies-journal', 'Panels/Local Storage/other'] },
   };
-  for (const [name, { before, after, empty = '', runs = false }] of Object.entries(cases)) {
+  for (const [name, { before, after, empty = '', runs = false, otherStart = false, blocked, madeLater = [] }] of Object.entries(cases)) {
     const home = mkdtempSync(join(folder, 'home-'));
     const support = join(home, 'Library/Application Support');
     mkdirSync(join(support, empty), { recursive: true });
-    for (const file of before) {
+    const make = file => {
       mkdirSync(join(support, file, '..'), { recursive: true });
-      writeFileSync(join(support, file), '');
-    }
+      writeFileSync(join(support, file), file === note ? JSON.stringify(['Local Storage', 'server.json']) : '');
+    };
+    before.forEach(make);
     let used, locked = 0;
     const app = {
+      getPath: () => used,
       setPath: (_name, path) => { used = path; },
-      requestSingleInstanceLock: () => !runs && Boolean(++locked),
+      requestSingleInstanceLock: () => {
+        if (otherStart) for (const entry of ['server.json', 'Local Storage']) {
+          mkdirSync(join(support, 'Regular Staff'), { recursive: true });
+          renameSync(join(support, 'Panels', entry), join(support, 'Regular Staff', entry));
+        }
+        return !runs && Boolean(++locked);
+      },
       releaseSingleInstanceLock: () => { locked--; },
     };
-    assert.equal(loadBuilt('data_folder.js', { app }).moveDataFolder(home), !runs, name);
+    const { moveDataFolder } = loadBuilt('data_folder.js', { app });
+    if (blocked) {
+      // The system refuses to move a folder that the account cannot write.
+      chmodSync(join(support, blocked), 0o500);
+      assert.throws(() => moveDataFolder(home), { code: 'EACCES' }, name);
+      assert.equal(locked, 0, name);
+      assert(!used.startsWith(support), 'Electron must write in neither folder while the app shows the error.');
+      rmSync(used, { recursive: true });
+      chmodSync(join(support, blocked), 0o700);
+      madeLater.forEach(make);
+    }
+    assert.equal(moveDataFolder(home), !runs, name);
     const files = readdirSync(support, { recursive: true, withFileTypes: true })
       .filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(support.length + 1));
-    assert.deepEqual(files.sort(), after, name);
+    assert.deepEqual(files.sort(), [...after].sort(), name);
     assert.equal(used, join(support, runs ? 'Panels' : 'Regular Staff'), name);
     assert.equal(locked, 0, name);
   }
