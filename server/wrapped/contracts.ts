@@ -122,6 +122,8 @@ export interface WrappedMonth {
   type: string | null;
   /** About how many tokens the month needs. Null for a finished month, and without an agent. */
   tokens: number | null;
+  /** The home still counts it. If there is too little to tell, the month goes after that. */
+  counting: boolean;
 }
 export interface WrappedView {
   /** The agent that gets the words of the person. Null when it was not needed or not found. */

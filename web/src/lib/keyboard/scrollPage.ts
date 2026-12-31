@@ -10,8 +10,10 @@ function surface(): HTMLElement | null {
   return best;
 }
 const LINE = 80;
-export function scrollPage(key: string): boolean {
-  const page = surface();
+/** A held key scrolls what its first press found. A search looks at each element of the page. */
+let found: HTMLElement | null = null;
+export function scrollPage(key: string, held = false): boolean {
+  const page = found = held && found?.isConnected ? found : surface();
   if (!page) return false;
   const screen = page.clientHeight * 0.85;
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;

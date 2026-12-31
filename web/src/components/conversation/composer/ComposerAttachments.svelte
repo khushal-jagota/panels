@@ -66,7 +66,7 @@
             aria-valuemin="0"
             aria-valuemax="100"
             aria-valuenow={Math.floor(item.receivedBytes / Math.max(1, item.byteCount) * 100)}
-            style:--chat-att-progress={`${Math.min(100, item.receivedBytes / Math.max(1, item.byteCount) * 100)}%`}
+            style:--chat-att-progress={Math.min(1, item.receivedBytes / Math.max(1, item.byteCount))}
           ></span>
         {/if}
         <button
@@ -118,7 +118,7 @@
   .chat-att-notice { margin: 0; padding: 0 var(--cv-s3) var(--cv-s2); color: var(--cv-t2); font-family: var(--cv-font); font-size: var(--cv-type-control); line-height: var(--cv-leading-control); overflow-wrap: anywhere; user-select: text; }
   .chat-att-again { flex: none; margin-inline-start: auto; }
   .chat-att-progress { position: absolute; inset: auto var(--cv-s2) 4px var(--cv-s2); height: 2px; border-radius: 1px; background: rgb(var(--lift-rgb) / 10%); overflow: hidden; }
-  .chat-att-progress::after { content: ""; display: block; width: var(--chat-att-progress, 0%); height: 100%; background: var(--cv-t2); transition: width var(--cv-dur-base) linear; }
+  .chat-att-progress::after { content: ""; display: block; height: 100%; background: var(--cv-t2); transform: scaleX(var(--chat-att-progress, 0)); transform-origin: left; transition: transform var(--cv-dur-base) linear; }
   .chat-att-x {
     top: 6px;
     right: 6px;
