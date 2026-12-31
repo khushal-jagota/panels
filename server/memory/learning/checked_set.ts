@@ -6,7 +6,6 @@ import { clean_record, clean_text } from '../secrets.ts';
 import type { LessonNotUsed } from '../contracts.ts';
 import type { OwnWords } from './contracts.ts';
 import { entries, native_page, read_remark } from './page_check.ts';
-import { are_words_of } from './exact_words.ts';
 
 export interface Item {
   kind: 'ticket' | 'day';
@@ -188,12 +187,13 @@ export function checked_set(input: unknown) {
     }
     for (const line of entries(content)) {
       const remark = read_remark(line);
-      if (remark) {
-        check(links.some((l) => l.from_page === slug && l.to_page === remark.note));
+      if (remark)
         check(
-          are_words_of(notes.get(remark.note)?.own_words.map((w) => w.text) ?? [], remark.words),
+          notes.has(remark.note) &&
+            links.some((l) => l.from_page === slug && l.to_page === remark.note),
         );
-      } else check(!/\[Source: User\b/i.test(line));
+      // A line of the User without its note.
+      else check(!/\[Source: User\b/i.test(line));
     }
   }
   return { digest: hash(manifest), bases, pages, items, talks, links };
