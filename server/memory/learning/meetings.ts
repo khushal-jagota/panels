@@ -446,6 +446,8 @@ Phase 6. File the verified draft and its certain entities automatically. Put eac
         // The timeline check can wait for GBrain. After this, the journal expects the write.
         require_learning();
         const { request_id: ignored, ...args } = input;
+        // GBrain stores raw data by slug and source without a request_id, so repeating it is safe.
+        if (op === 'put_raw_data') return this.#memory.use_for_learning(op, args);
         const request_id = 'mi-' + digest(JSON.stringify([id, revision, op, args])).slice(0, 32);
         let effect = journal.effects.find((e) => e.request_id === request_id);
         if (journal.effects.some((other) => other !== effect && other.state === 'pending'))
@@ -463,18 +465,12 @@ Phase 6. File the verified draft and its certain entities automatically. Put eac
         }
         const response = await this.#memory.use_for_learning(op, {
           ...args,
-          ...(op === 'put_raw_data' ? {} : { request_id }),
+          request_id,
           ...(op === 'put_page' ? { content_origin: 'tool_output' } : {}),
         });
-        // GBrain add_link returns only status after it awaits the mutation; put_raw_data has no request_id.
-        const committed =
-          op === 'put_raw_data'
-            ? !response.is_error
-            : !response.is_error &&
-              (op === 'add_link'
-                ? json_answer(response.text).status === 'ok'
-                : json_answer(response.text).state === 'committed');
-        if (committed) {
+        // GBrain add_link returns only status after it awaits the mutation.
+        const receipt = response.is_error ? null : json_answer(response.text);
+        if (op === 'add_link' ? receipt?.status === 'ok' : receipt?.state === 'committed') {
           effect.state = 'committed';
           atomic_write_json(path, { ...journal });
         }
@@ -503,9 +499,7 @@ Phase 6. File the verified draft and its certain entities automatically. Put eac
       if (
         !page ||
         (!draft.existing_meeting &&
-          !journal.effects.some(
-            (e) => e.slug === slug && e.op !== 'add_link' && e.op !== 'put_raw_data',
-          ))
+          !journal.effects.some((e) => e.slug === slug && e.op !== 'add_link'))
       )
         throw new Error('Missing meeting update.');
       if (draft.recording_id && slug.startsWith('meetings/')) {
