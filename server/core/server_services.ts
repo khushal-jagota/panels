@@ -926,7 +926,8 @@ export class ServerServices {
         }
         this.assert_startup_open();
         this.memory.value?.start();
-        this.memory_sources.value?.start(() => this.memory.value?.front.reading() ?? null);
+        const memory = this.memory.value?.front;
+        this.memory_sources.value?.start(() => memory?.reading() ?? null, memory?.old_macs);
         normal_started = true;
       });
       return normal_starting;

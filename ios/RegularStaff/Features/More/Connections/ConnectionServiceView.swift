@@ -30,7 +30,7 @@ struct ConnectionServiceView: View {
                 Section {
                     ForEach(accounts) { account in
                         NavigationLink(value: AppRoute.settingsPage(.connectionAccount(service: service, account: account.accountId))) {
-                            SettingsRow(account.label, detail: account.isStopped ? "Signed out" : ConnectionPermission(rawValue: account.permission)?.label) {
+                            SettingsRow(account.label, detail: account.isStopped ? "Signed out" : account.mac?.line ?? ConnectionPermission(rawValue: account.permission)?.label) {
                                 if account.isStopped { SignInAgainKey(name: account.label) { connecting = .again(account, in: listed) } }
                             }
                         }.accessibilityIdentifier("connection-account.\(account.accountId)")
@@ -93,6 +93,13 @@ private struct ConnectionAccountSections: View {
     var body: some View {
         if account.isStopped {
             Section { SettingsRow("Signed out") { SignInAgainKey(name: account.label, action: signInAgain) } }.listRowBackground(RegularStaffTheme.raised)
+        }
+        if let mac = account.mac, !account.isStopped {
+            Section {
+                SettingsRow(mac.line, detail: mac.lacksAccess(.imessage) ? "No access" : nil) {
+                    Button("Mac permissions", action: signInAgain).buttonStyle(ConnectionKeyStyle())
+                }
+            }.listRowBackground(RegularStaffTheme.raised)
         }
         Section {
             VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {

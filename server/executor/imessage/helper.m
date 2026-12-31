@@ -9,6 +9,9 @@
 #import <errno.h>
 #import <CoreServices/CoreServices.h>
 
+// In memory.swift.
+extern NSDictionary *answerMemory(NSString *path);
+
 static NSString *resource(NSString *name) {
     return [NSString stringWithContentsOfFile:[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:name]
                                     encoding:NSUTF8StringEncoding error:nil];
@@ -187,6 +190,11 @@ static NSDictionary *handle(NSDictionary *request, NSData *bytes, NSData **outpu
     NSString *database = [base stringByAppendingPathComponent:@"chat.db"];
     if ([action isEqual:@"preflight"]) return preflight(database);
     if ([@[@"disk",@"contacts",@"automation",@"status"] containsObject:action]) return setupAccess(database,action);
+    if ([action isEqual:@"memory"]) {
+        NSDictionary *answer = answerMemory(request[@"path"]);
+        *output = answer[@"body"];
+        return @{@"result":@{@"status":answer[@"status"]}};
+    }
 
     BOOL writing = [action isEqual:@"target"] || [action isEqual:@"send"];
     if (writing) {

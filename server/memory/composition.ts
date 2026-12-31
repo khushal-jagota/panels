@@ -23,7 +23,7 @@ import { MemoryFolder } from './folder.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import { Learning } from './learning/learning.ts';
 import { create_connection_link_reader } from './learning/links.ts';
-import { MacSources } from './mac/home.ts';
+import { MacDoor } from './mac/door.ts';
 import { Memory } from './memory.ts';
 import { PINNED } from './release_files.ts';
 import { MemorySearch } from './search/search.ts';
@@ -78,16 +78,7 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
     ),
     agent_tokens: new AgentTokens(database),
     search: new MemorySearch({ refused_changed: context.announce }),
-    mac: new MacSources({
-      folder,
-      macs: () =>
-        database.read(list_machines).flatMap(({ machine_id, name }) => {
-          const presence = executor?.mac_sources_presence(machine_id) ?? null;
-          return presence === null ? [] : [{ machine_id, name, is_away: presence === 'away' }];
-        }),
-      ask: async (...request) => (await executor?.ask_mac_sources(...request)) ?? null,
-    }),
-    has_mac_helper: PINNED.gbrain.files.helper !== undefined,
+    mac: new MacDoor(folder),
     agents_work: () => context.core?.any_turn_runs() ?? false,
     works_without: ({ kind, id }) =>
       kind === 'ticket' &&

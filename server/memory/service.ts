@@ -4,9 +4,8 @@ import { file_inside } from '../files/logic/paths.ts';
 import { LearnedPages } from './learning/pages.ts';
 import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
-import { existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -18,15 +17,9 @@ import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/prog
 import { TooLittleRam } from './brain/ram.ts';
 import { Claims } from './claims.ts';
 import {
-  MAC_SOURCES,
   type BroughtPages,
   type FoundClaim,
   type FrontState,
-  type MacChoice,
-  type MacSource,
-  type MacSourceChoices,
-  type MacSourceState,
-  type MacSourceView,
   type MemoryChoices,
   type MemoryCommandAnswer,
   type MemoryCommandDescription,
@@ -41,7 +34,7 @@ import {
   type WaitingClaim,
 } from './contracts.ts';
 import type { MemoryFolder } from './folder.ts';
-import type { MacSources } from './mac/home.ts';
+import type { MacDoor } from './mac/door.ts';
 import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
 import { MeetingIngestion } from './learning/meetings.ts';
@@ -49,10 +42,6 @@ import { problem_words } from './problem_words.ts';
 
 const CHECK_SECONDS = 60;
 const LONGEST_DOWNLOAD_WAIT_SECONDS = 60 * 60;
-const READ_SECONDS = 15 * 60;
-/** While the person can be at the Mac to allow it. */
-const WATCH_SECONDS = 5 * 60;
-const WATCH_AGAIN_SECONDS = 3;
 /** GBrain's own hooks give up after these times. */
 const MESSAGE_LIMIT_MS = 800;
 const START_LIMIT_MS = 1500;
@@ -63,8 +52,7 @@ export interface MemoryServiceOptions {
   readonly agents: Pick<MemoryAgents, keyof MemoryAgents>;
   readonly agent_tokens: Pick<AgentTokens, keyof AgentTokens>;
   readonly search: Pick<MemorySearch, keyof MemorySearch>;
-  readonly mac: Pick<MacSources, keyof MacSources>;
-  readonly has_mac_helper: boolean;
+  readonly mac: Pick<MacDoor, keyof MacDoor>;
   agents_work(): boolean;
   /** The User can let one Ticket work without the memory. */
   works_without(caller: Principal): boolean;
@@ -164,13 +152,7 @@ export class MemoryService {
   #closed = false;
   /** Ends the agents that work for the memory when it stops. */
   #working = new AbortController();
-  readonly #source_states = new Map<MacSource, MacSourceState>();
-  /** When a source was last read, or only looked at while the memory is off. */
-  readonly #looked_at = new Map<MacSource, number>();
   readonly #writes = new Set<Promise<unknown>>();
-  readonly #looks = new Map<MacSource, Promise<void>>();
-  /** The last wish for each source. An older one stops. */
-  readonly #watches = new Map<MacSource, object>();
   readonly meetings: MeetingIngestion;
   constructor(options: MemoryServiceOptions) {
     this.meetings = new MeetingIngestion(this, options.folder, options.now);
@@ -182,9 +164,8 @@ export class MemoryService {
   }
 
   async view(): Promise<MemoryView> {
-    const { brain, agents, search, mac } = this.#options;
+    const { brain, agents, search } = this.#options;
     const choices = this.#choices;
-    const macs = brain.available ? mac.macs() : [];
     const [options, problem] = await Promise.all([
       brain.available ? agents.options() : [],
       this.#problem(choices),
@@ -202,13 +183,8 @@ export class MemoryService {
       last_night: state?.last_night ?? null,
       problem: problem && choices && { ...problem, ...problem_words(problem, choices) },
       agents: options,
-      macs,
-      mac_sources: this.#options.has_mac_helper
-        ? {
-            imessage: this.#source_view('imessage', macs),
-            contacts: this.#source_view('contacts', macs),
-          }
-        : null,
+      macs: [],
+      mac_sources: null,
     };
   }
   importing = false;
@@ -264,7 +240,6 @@ export class MemoryService {
         ? {}
         : { on_since: choices.enabled ? this.#now : null }),
     });
-    this.#looked_at.clear();
     if (before?.suggests_claims && !(choices.enabled && choices.suggests_claims))
       this.#claims.hide();
     announce();
@@ -278,28 +253,6 @@ export class MemoryService {
   judge(claims: readonly number[], accepted: boolean): void {
     this.#require_writable();
     this.#claims.judge(claims, accepted);
-  }
-  /** A source comes from one Mac. Null turns it off, and what the memory has stays. */
-  connect(source: MacSource, machine_id: string | null): void {
-    const { folder, mac, announce } = this.#options;
-    const choices = folder.read_mac_sources();
-    if (machine_id !== null && !mac.macs().some((one) => one.machine_id === machine_id))
-      throw new PlannerError('invalid', 'This machine cannot give messages and contacts');
-    const machine = machine_id ?? choices[source]?.machine_id;
-    if (machine === undefined) return;
-    const on = machine_id !== null;
-    folder.write_mac_sources({ ...choices, [source]: { machine_id: machine, on } });
-    this.#source_states.delete(source);
-    this.#looked_at.delete(source);
-    announce();
-    // The page said that macOS asks next. For messages, the person opens the settings.
-    if (on) return void this.#watch(source, 'not_asked');
-    this.#watches.delete(source);
-    void mac.settle();
-  }
-  /** Opens the place on the Mac where the person allows it. */
-  allow(source: MacSource): void {
-    void this.#watch(source, 'no_access');
   }
   /** The person says that the cause is gone. */
   try_again(): void {
@@ -423,7 +376,7 @@ export class MemoryService {
   }
   /** An outside source writes to memory when it finishes reading. */
   reading(): MemoryReading | null {
-    const { brain } = this.#options;
+    const { brain, mac } = this.#options;
     const choices = this.#choices;
     if (this.importing || this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
     return {
@@ -433,8 +386,6 @@ export class MemoryService {
         list: () => brain.registered_sources(),
         change: async (id, archive) => {
           this.#require_writable();
-          if (archive && (id === 'contacts-mac' || id === 'messages'))
-            this.connect(id === 'messages' ? 'imessage' : 'contacts', null);
           await this.#track_write(brain.archive(id, archive));
           this.#read_claims();
           this.#options.announce();
@@ -450,6 +401,12 @@ export class MemoryService {
           (source.still_learns?.() ?? true);
         if (/^(fireflies|circleback)-/.test(source.id))
           await this.#track_write(this.meetings.after_sync(source.id, still_learns));
+      },
+      read_mac: async (source, read) => {
+        this.#require_writable();
+        await this.#track_write(
+          mac.open(source, read, (address) => brain.read_mac(source, address, choices.time_zone)),
+        );
       },
     };
   }
@@ -533,6 +490,11 @@ export class MemoryService {
     return answer;
   }
 
+  /** From the time when GBrain Helper read the Mac. */
+  readonly old_macs = {
+    read: () => this.#options.folder.read_mac_sources(),
+    forget: () => rmSync(this.#options.folder.mac_sources_file, { force: true }),
+  };
   /** False when the package has no programs of the memory. */
   get available(): boolean {
     return this.#options.brain.available;
@@ -541,7 +503,6 @@ export class MemoryService {
     this.#adopt_copy_choices();
     if (!this.available) return;
     if (this.#choices?.enabled) this.#apply();
-    this.#check_sources();
     this.#timer = setInterval(() => {
       try {
         this.meetings.expire();
@@ -549,7 +510,6 @@ export class MemoryService {
         console.warn('Could not clear expired meeting drafts.');
       }
       this.#check();
-      this.#check_sources();
     }, CHECK_SECONDS * 1000);
     this.#timer.unref();
   }
@@ -557,19 +517,18 @@ export class MemoryService {
     this.#closed = true;
     this.#working.abort(new Error('Regular Staff stops'));
     clearInterval(this.#timer);
-    this.#watches.clear();
     this.#claims.drop_answers();
     const { brain, agents, search, mac } = this.#options;
     mac.close();
     await Promise.all([brain.stop(stop), agents.stop(), search.stop()]);
     await this.#night;
-    await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
+    await Promise.all([this.#claims_read, this.#claims.settled()]);
   }
   async settled(): Promise<void> {
     await this.#work;
     await Promise.allSettled(this.#writes);
     await this.#night;
-    await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
+    await Promise.all([this.#claims_read, this.#claims.settled()]);
   }
 
   get #now(): number {
@@ -846,106 +805,12 @@ export class MemoryService {
     });
   }
 
-  #source_view(source: MacSource, macs: readonly MacChoice[]): MacSourceView | null {
-    const choice = this.#options.folder.read_mac_sources()[source];
-    const mac = macs.find(({ machine_id }) => machine_id === choice?.machine_id);
-    if (choice === undefined || mac === undefined) return null;
-    return {
-      ...choice,
-      machine_name: mac.name,
-      state: mac.is_away
-        ? { kind: 'away' }
-        : (this.#source_states.get(source) ?? { kind: 'checking' }),
-    };
-  }
-  /**
-   * Follows a source until the person allowed it. It opens the question of macOS once, and after
-   * a refusal the settings, if the person asked for them.
-   */
-  async #watch(source: MacSource, show_at: 'not_asked' | 'no_access'): Promise<void> {
-    const watch = {};
-    this.#watches.set(source, watch);
-    const until = this.#options.now().getTime() + WATCH_SECONDS * 1000;
-    let shown = false;
-    await this.#options.mac.settle();
-    // Turning the source off can still end a read that ran before.
-    await this.#looks.get(source);
-    while (this.#watches.get(source) === watch && this.#options.now().getTime() < until) {
-      await this.#look(source);
-      const kind = this.#source_states.get(source)?.kind;
-      if (kind === 'ready' || kind === 'failed') return;
-      if (!shown && (kind === 'not_asked' || kind === show_at)) {
-        shown = true;
-        await this.#options.mac.show(source).catch((error: unknown) => {
-          console.error(`The memory could not reach ${source}`, error);
-        });
-      }
-      await new Promise((resolve) => setTimeout(resolve, WATCH_AGAIN_SECONDS * 1000).unref());
-    }
-  }
-  #check_sources(): void {
-    const { folder, mac, now } = this.#options;
-    void mac.settle();
-    const choices = folder.read_mac_sources();
-    const away = new Set(mac.macs().flatMap((one) => (one.is_away ? [one.machine_id] : [])));
-    for (const source of MAC_SOURCES) {
-      const choice = choices[source];
-      if (!choice?.on || away.has(choice.machine_id)) continue;
-      if (now().getTime() - (this.#looked_at.get(source) ?? 0) >= READ_SECONDS * 1000)
-        void this.#look(source);
-    }
-  }
-  /** Asks if the Mac allows it, and reads what is new only while the memory is on. */
-  #look(source: MacSource): Promise<void> {
-    const running = this.#looks.get(source);
-    if (running !== undefined) return running;
-    const look = this.#look_once(source)
-      .catch((error: unknown) => {
-        if (this.#closed) return;
-        console.error(`The memory could not read ${source}`, error);
-        this.#set_source_state(source, { kind: 'failed', reason: 'It could not be read.' });
-      })
-      .finally(() => this.#looks.delete(source));
-    this.#looks.set(source, look);
-    return look;
-  }
-  async #look_once(source: MacSource): Promise<void> {
-    const { folder, mac, brain, now } = this.#options;
-    const is_on = () => !this.#closed && folder.read_mac_sources()[source]?.on === true;
-    if (!is_on()) return;
-    const state = await mac.state(source);
-    if (!is_on()) return;
-    this.#set_source_state(source, state);
-    const choices = this.#choices;
-    if (this.importing || state.kind === 'away' || (choices?.enabled && brain.activity !== 'on'))
-      return;
-    this.#looked_at.set(source, now().getTime());
-    if (state.kind !== 'ready' || !choices?.enabled) return;
-    try {
-      const address = await mac.address(source);
-      if (this.importing) return;
-      await brain.read_mac(source, address, choices.time_zone);
-    } catch (error) {
-      // The Mac can go away, or lose its access, during a long read.
-      if (!is_on()) return;
-      const after = await mac.state(source);
-      if (after.kind === 'ready') throw error;
-      this.#set_source_state(source, after);
-      if (after.kind === 'away') this.#looked_at.delete(source);
-    }
-  }
-  #set_source_state(source: MacSource, state: MacSourceState): void {
-    if (isDeepStrictEqual(state, this.#source_states.get(source))) return;
-    this.#source_states.set(source, state);
-    this.#options.announce();
-  }
-
   /** A restored or moved home has the choices only in the copy. */
   #adopt_copy_choices(): void {
     const { folder } = this.#options;
     const sources = join(folder.copy, 'mac-sources.json');
     if (existsSync(sources) && (this.#choices === null || existsSync(folder.load_copy_mark)))
-      folder.write_mac_sources(JSON.parse(readFileSync(sources, 'utf8')) as MacSourceChoices);
+      copyFileSync(sources, folder.mac_sources_file);
     const copied = join(folder.copy, 'choices.json');
     if (!existsSync(copied)) return;
     if (this.#choices === null || existsSync(folder.load_copy_mark))

@@ -3,13 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi, type Mock } from 'vitest';
 import { CHIEF } from '../core/contracts.ts';
-import type {
-  MacSourceState,
-  MemoryActivity,
-  MemoryChoices,
-  MemoryProblem,
-  Talk,
-} from './contracts.ts';
+import type { MemoryActivity, MemoryChoices, MemoryProblem, Talk } from './contracts.ts';
 import { SilentModel, type BrainSettings } from './brain/brain.ts';
 import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/programs.ts';
 import { TooLittleRam } from './brain/ram.ts';
@@ -75,7 +69,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       stop: async () => {},
     },
     search: { refused: false, stop: async () => {} },
-    mac: { settle: async () => {}, macs: () => [], close: () => {} },
+    mac: { close: () => {} },
     agents_work: () => agents_work,
     works_without: () => false,
     now: () => new Date(now),
@@ -187,8 +181,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
       start: async () => ({ service: 'voyage', key: 'pass', address: '' }),
       stop: async () => {},
     },
-    mac: { settle: async () => {}, macs: () => [], close: () => {} },
-    has_mac_helper: false,
+    mac: { close: () => {} },
     agents_work: () => true,
     now: () => new Date(),
     announce: () => {},
@@ -422,7 +415,7 @@ test('the page names the day of a copy that is old or does not load, also when t
       stop: async () => {},
     },
     search: { refused: false, stop: async () => {} },
-    mac: { settle: async () => {}, macs: () => [], close: () => {} },
+    mac: { close: () => {} },
     agents_work: () => false,
     now: () => new Date(),
     announce: () => {},
@@ -469,12 +462,10 @@ test('the page names the day of a copy that is old or does not load, also when t
   }
 });
 
-/** A front with one Mac, which counts what it is asked. */
-async function with_mac(
+/** A front with a clock that the test moves. */
+async function with_clock(
   use: (given: {
     readonly memory: MemoryService;
-    readonly state: ReturnType<typeof vi.fn>;
-    readonly read: ReturnType<typeof vi.fn>;
     readonly run: Mock<(settings: BrainSettings) => Promise<void>>;
     minutes(count: number): Promise<void>;
   }) => Promise<void>,
@@ -482,8 +473,6 @@ async function with_mac(
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   vi.useFakeTimers();
   let activity: MemoryActivity = 'off';
-  const state = vi.fn(async (): Promise<MacSourceState> => ({ kind: 'ready' }));
-  const read = vi.fn(async () => {});
   const run = vi.fn(async (_settings: BrainSettings) => void (activity = 'on'));
   const memory = new MemoryService({
     folder: new MemoryFolder(join(root, 'planner.db')),
@@ -496,7 +485,6 @@ async function with_mac(
       run,
       stop: async () => void (activity = 'off'),
       try_again: async () => {},
-      read_mac: read,
     },
     agents: {
       options: async () => [{ backend_key: 'first' }],
@@ -506,15 +494,7 @@ async function with_mac(
       stop: async () => {},
     },
     search: { refused: false, stop: async () => {} },
-    mac: {
-      macs: () => [{ machine_id: 'mac', name: 'Mac', is_away: false }],
-      settle: async () => {},
-      state,
-      show: async () => {},
-      address: async () => ({ port: 1, key: '' }),
-      close: () => {},
-    },
-    has_mac_helper: true,
+    mac: { close: () => {} },
     agents_work: () => true,
     works_without: () => false,
     now: () => new Date(),
@@ -524,8 +504,6 @@ async function with_mac(
     memory.start();
     await use({
       memory,
-      state,
-      read,
       run,
       minutes: async (count) => {
         await vi.advanceTimersByTimeAsync(count * 60_000);
@@ -539,39 +517,12 @@ async function with_mac(
   }
 }
 
-// Risk: the setup reads the messages of a person who did not turn the memory on.
-// Risk: the Mac still gives its messages after the person turned the source off.
-// Risk: a Mac that sleeps during a read looks broken, and its messages wait although it is back.
 // Risk: a home without a connection asks GitHub each minute, a damaged file comes again and again, or
 // a memory that is off goes on with its download.
-test('a Mac is read only while the memory and its source are on, and one that sleeps is only away', () =>
-  with_mac(async ({ memory, state, read, run, minutes }) => {
-    await memory.change({ ...CHOICES, enabled: false, setup_step: 'search' });
-    memory.connect('imessage', 'mac');
-    await minutes(40);
-    expect(state).toHaveBeenCalled();
-    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'ready' });
-    expect(read).not.toHaveBeenCalled();
+test('a download that fails is tried again later each time, and a damaged file is not', () =>
+  with_clock(async ({ memory, run, minutes }) => {
     await memory.change({ ...CHOICES, setup_step: 'on' });
     await minutes(1);
-    expect(read).toHaveBeenCalledTimes(1);
-    await minutes(30);
-    expect(read.mock.calls.length).toBeGreaterThan(1);
-    // The Mac sleeps in the middle of a read, and comes back.
-    read.mockImplementationOnce(async () => {
-      state.mockResolvedValueOnce({ kind: 'away' });
-      throw new Error('The Mac went away');
-    });
-    await minutes(15);
-    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'away' });
-    await minutes(1);
-    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'ready' });
-    memory.connect('imessage', null);
-    state.mockClear();
-    read.mockClear();
-    await minutes(60);
-    expect(state).not.toHaveBeenCalled();
-    expect(read).not.toHaveBeenCalled();
     expect((await memory.view()).activity).toBe('on');
 
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});

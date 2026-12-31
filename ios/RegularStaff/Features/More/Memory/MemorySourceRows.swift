@@ -2,9 +2,7 @@ import SwiftUI
 
 /// The sheets of the list of sources. The page or the step that shows the list owns it, because the rows come and go.
 @MainActor @Observable final class MemorySourceSheets {
-    struct Mac: Identifiable { let source: MemoryMacSource; let isChosen: Bool; var id: String { source.id } }
     var connecting: ConnectRequest?
-    var mac: Mac?
     var channels: MemoryAccount?
 }
 
@@ -27,9 +25,11 @@ struct MemorySourceRows: View {
         if let sources = memory.sources, let catalog {
             let offered = MemoryWords.offered.compactMap { catalog.byID[$0] }
             let missing = { (service: ConnectionService) in !sources.accounts.contains { $0.service == service.service } }
-            ForEach(sources.accounts) { account($0) }
+            let macs = sources.accounts.filter { $0.service == "imessage" }
+            ForEach(sources.accounts.filter { $0.service != "imessage" }) { account($0) }
             ForEach(offered.prefix(MemoryWords.firstOffered).filter(missing)) { connect($0) }
-            if let macs = memory.view?.macSources { ForEach(MemoryMacSource.allCases) { mac($0, macs[$0]) } }
+            if macs.isEmpty { ForEach(MemoryMacSource.allCases) { mac($0, nil) } }
+            ForEach(macs) { account in ForEach(MemoryMacSource.allCases) { mac($0, account) } }
             if !isSetup || more {
                 ForEach(offered.dropFirst(MemoryWords.firstOffered).filter(missing)) { connect($0) }
                 linkForm
@@ -90,18 +90,21 @@ struct MemorySourceRows: View {
 
     // MARK: Mac
 
-    @ViewBuilder private func mac(_ source: MemoryMacSource, _ chosen: MemoryMacSources.Chosen?) -> some View {
-        if let chosen, !chosen.on || !["not_asked", "no_access", "failed"].contains(chosen.state.kind) {
-            MemorySwitchRow(title: source.name, description: chosen.machineName + (chosen.on && chosen.state.kind == "away" ? ", away" : ""),
+    @ViewBuilder private func mac(_ source: MemoryMacSource, _ account: MemoryAccount?) -> some View {
+        if let account, let mac = account.mac, account.state == "active", !mac.lacksAccess(source) {
+            MemorySwitchRow(title: source.name, description: [mac.line, source == .imessage ? account.notes : nil].compactMap { $0 }.joined(separator: "\n"),
                             lead: AnyView(MemoryMacIcon(source: source).frame(minWidth: 24)),
-                            isOn: chosen.on, identifier: "memory.learn.\(source.id)") { .mac(source, machineID: $0 ? chosen.machineId : nil) }
+                            isOn: source.learns(account), identifier: "memory.learn.\(source.id)") { source.change(account.accountId, $0) }
         } else {
-            let stopped = chosen?.state.kind == "failed"
-            SettingsRow(title: source.name, detail: chosen.map { "\($0.machineName), " + (stopped ? "stopped" : "no access") },
-                        lead: { MemoryMacIcon(source: source).frame(minWidth: 24) }) {
-                Button(chosen == nil ? "Connect" : stopped ? "Try again" : "Allow") { sheets.mac = .init(source: source, isChosen: chosen != nil) }
-                    .buttonStyle(ConnectionKeyStyle()).accessibilityLabel((chosen == nil ? "Connect " : stopped ? "Try again: " : "Allow ") + source.name)
-                    .accessibilityIdentifier("memory.connect.\(source.id)")
+            let mac = account?.state == "active" ? account?.mac : nil
+            SettingsRow(title: source.name, detail: mac.map { "\($0.line), no access" }, lead: { MemoryMacIcon(source: source).frame(minWidth: 24) }) {
+                Button(mac == nil ? "Connect" : "Allow") {
+                    var request = account.map(signInAgain) ?? .init(service: "imessage", name: MemoryMacSource.imessage.name)
+                    request.source = source
+                    sheets.connecting = request
+                }
+                .buttonStyle(ConnectionKeyStyle()).accessibilityLabel((mac == nil ? "Connect " : "Allow ") + source.name)
+                .accessibilityIdentifier("memory.connect.\(source.id)")
             }
         }
     }
@@ -154,9 +157,8 @@ private struct MemorySourceSheetViews: ViewModifier {
             .resourceDemand(store.resources.handle(ConnectionResources.accounts))
             .task(id: store.baseURL) { await store.connectionCatalog.load(using: store.client) }
             .sheet(item: $sheets.connecting) { request in
-                ConnectSheet(request, store: store, ending: { AnyView(MemoryNowLearns(account: $0, hasChannels: request.service == "slack", isSetup: isSetup)) })
+                ConnectSheet(request, store: store, ending: { AnyView(MemoryNowLearns(account: $0, source: request.source, hasChannels: request.service == "slack", isSetup: isSetup)) })
             }
-            .sheet(item: $sheets.mac) { MemoryMacSheet(source: $0.source, isChosen: $0.isChosen) }
             .sheet(item: $sheets.channels) { account in
                 NavigationStack {
                     MemoryChannelsPage(account: account.accountId).toolbar {
@@ -170,6 +172,8 @@ private struct MemorySourceSheetViews: ViewModifier {
 /// The end of the connect sheet, when a screen of the memory opened it. The person connected the account for the memory, so its switch goes on here.
 private struct MemoryNowLearns: View {
     let account: String
+    /// Apple Contacts has a switch of its own. Every other account has one switch.
+    let source: MemoryMacSource
     let hasChannels: Bool
     let isSetup: Bool
     @Environment(AppStore.self) private var store
@@ -185,7 +189,7 @@ private struct MemoryNowLearns: View {
             }
         }
         .task {
-            do { try await store.memory.change(.learn(account: account, true)); isOn = true }
+            do { try await store.memory.change(source.change(account, true)); isOn = true }
             catch { failure = ServerActionFailure.message(error) }
         }
     }
@@ -309,9 +313,16 @@ struct LearnFromAccountSection: View {
             Section {
                 let about = source.needsSignIn ? "It cannot, because the account is connected with a key."
                     : (choices.enabled ? "Self-improving staff only reads it." : "Reads nothing now, because self-improving staff is off.") + " All your agents can use what it learns."
-                MemorySwitchRow(title: "Learn from this account",
-                                description: [about, MemoryWords.cost(of: account.service), "The permissions above do not change this."].compactMap { $0 }.joined(separator: " "),
-                                isOn: source.learns, identifier: "connection.learn") { .learn(account: account.accountId, $0) }
+                if let mac = source.mac {
+                    ForEach(MemoryMacSource.allCases) { part in
+                        MemorySwitchRow(title: "Learn from \(part.name)", description: mac.lacksAccess(part) ? "No access. Allow it in Mac permissions." : about,
+                                        isOn: part.learns(source), identifier: "connection.learn.\(part.id)") { part.change(account.accountId, $0) }
+                    }
+                } else {
+                    MemorySwitchRow(title: "Learn from this account",
+                                    description: [about, MemoryWords.cost(of: account.service), "The permissions above do not change this."].compactMap { $0 }.joined(separator: " "),
+                                    isOn: source.learns, identifier: "connection.learn") { .learn(account: account.accountId, $0) }
+                }
                 if source.channels != nil, source.learns, source.state == "active" { MemoryChannelsRow(account: source) }
             }.listRowBackground(RegularStaffTheme.raised)
         }

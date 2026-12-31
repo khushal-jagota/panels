@@ -10,7 +10,10 @@ struct ConnectRequest: Identifiable, Sendable, Equatable {
     var ways: [String] = []
     /// The page that asks cannot use an account with a pasted key.
     var withoutKey = false
-    var id: String { (service ?? "mcp") + "|" + (account?.accountId ?? "") }
+    /// What the page of the memory waits for on the Mac.
+    var source = MemoryMacSource.imessage
+    var id: String { (service ?? "mcp") + "|" + (account?.accountId ?? "") + "|" + source.id }
+    var isMessages: Bool { service == "imessage" }
     var title: String { service == nil ? "Something else" : name }
 
     static let address = ConnectRequest(service: nil, name: "the service")

@@ -43,16 +43,9 @@ tar --transform 's,.*,gbrain,' -cJf gbrain-darwin-arm64.tar.xz bin/gbrain-darwin
 
 If `build:flag-registry` changes a file, commit it. For a new Postgres, get both files of [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries/releases) and pack each one with `server/memory/repack_postgres.sh`. Read its list of removed libraries against the new file. Stay on Postgres 17. A new main version needs a change in our code, because it cannot read the old database folder.
 
-## Sign GBrain Helper
+## The reader on a Mac
 
-A Mac reads messages and contacts with GBrain Helper. macOS ties the access of the person to its signature, so we sign it once for each GBrain version. **Ask the owner first.** The file is public and carries their signature. The certificate stays in this repository and never goes to `khushal-jagota/gbrain`.
-
-1. Write the new GBrain commit in `server/memory/release.json` on a branch, and push it.
-2. Run `gh workflow run desktop.yml --ref <branch> -f gbrain_helper=true`. It builds the helper of that commit without a change, signs it and lets Apple check it.
-3. Download `gbrain-helper` from the run. Put `gbrain-helper-darwin-arm64.zip` with the files of step 4.
-4. Write its address and sum as `gbrain.files.helper` in `release.json`.
-
-`server/memory/mac/build_helper.sh` builds the same app on a Mac. `-` as the identity gives a test signature, for a try on your own machine only.
+Regular Staff Messages Helper reads messages and contacts for the memory with GBrain's own code, `apple/helper/Sources/HelperCore`. The build takes it from GBrain's source at the commit in `server/memory/release.json` and compiles it in unchanged. Each GBrain version must have the sum of that folder there as `gbrain.helper_core`, made like the sum under `skills`. The build stops at another sum and prints the right one. "Messages helper on a clean Mac" checks the reading on a pull request. The signature of our helper stays, so macOS asks the person for nothing new.
 
 ## 4. Publish the files
 

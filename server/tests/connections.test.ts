@@ -2290,8 +2290,9 @@ async function check_imessage(
   const fields = {
     service: 'imessage',
     auth_type: 'custom_credential',
-    fields: { machine_id: 'mac' },
+    fields: { machine_id: 'mac', sending: 'true' },
   };
+  const read_only = { ...fields, fields: { machine_id: 'mac' } };
   expect((await agent('/keys', fields)).statusCode).toBeGreaterThanOrEqual(400);
   const permit = async (action: string) =>
     (await call('POST', '/imessage/setup', { machine_id: 'mac', action })).json().access;
@@ -2406,14 +2407,27 @@ async function check_imessage(
   expect(mac.sent).toHaveLength(3);
   await call('DELETE', '/accounts/' + account);
   mac.access.automation = mac.access.contacts = false;
-  const reading = (await call('POST', '/keys', fields)).json();
+  // macOS can still allow the sending from an earlier time. Only the press of the person counts.
+  mac.access.automation = true;
+  const reading = (await call('POST', '/keys', read_only)).json();
   account = reading.account_id;
+  expect(reading.mac).toEqual({
+    ...{ machine_id: 'mac', name: 'Mac', is_away: false, sending: false },
+    access: { disk: true, contacts: false },
+  });
+  await call('PATCH', '/accounts/' + account + '/permissions', {
+    choices: { write_answer: 'allow' },
+  });
   const machines = async () => (await call('GET', '/imessage/macs?account_id=' + account)).json();
   expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: false }]);
   expect((await run('read_chat', { chat })).result.next).toBe(50);
   await permit('automation');
-  const upgraded = (await call('POST', '/keys', { ...fields, account_id: account })).json();
+  // One Mac is one account, from each page, and what the person chose for it stays.
+  const upgraded = (await call('POST', '/keys', fields)).json();
   expect(upgraded.account_id, upgraded.error?.message).toBe(account);
+  expect(upgraded.permission).toBe('custom');
+  const again = (await call('POST', '/keys', read_only)).json();
+  expect(again).toMatchObject({ account_id: account, mac: { sending: true } });
   expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: true }]);
   mac.sleep();
   expect((await run('read_chat', { chat })).message).toContain('away');

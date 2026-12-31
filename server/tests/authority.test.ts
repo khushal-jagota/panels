@@ -220,15 +220,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       claims: async () => [],
       judge: async () => true,
     },
-    mac: {
-      macs: () => [],
-      settle: async () => {},
-      state: async () => ({ kind: 'away' }),
-      show: async () => {},
-      address: async () => ({ port: 0, key: '' }),
-      close: () => {},
-    },
-    has_mac_helper: false,
+    mac: { close: () => {}, open: (_source, _read, work) => work({ port: 1, key: '' }) },
     agents: {
       options: async () =>
         memory_agent_is_there
