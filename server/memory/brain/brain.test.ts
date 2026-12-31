@@ -54,6 +54,7 @@ case "$name $1" in
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null},{"id":"github-2","local_path":null,"archived":true}]}' ;;
   "gbrain sync") if [ "$3" = fireflies-full ] && [ -e "$MARKS/no-transcript" ]; then echo connector_access_denied >&2; exit 1; fi
+    if [ "$3" = messages ]; then echo "Garden Shop: not found" >&2; echo "Sync PARTIAL [connector_item_failures]: 1 connector item(s) failed to import; 63 page(s) written."; exit 1; fi
     if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
   "gbrain providers") [ "$6" != litellm:silent ] ;;
@@ -451,9 +452,13 @@ test('a reading adds its source once, and a stop ends it', async () => {
     calls().filter((call) => call === 'gbrain sources set-sync fireflies-old off'),
   ).toHaveLength(1);
   expect(calls()).not.toContain('gbrain sources archive fireflies-old');
+  // The log says why and how many, and never which chat.
+  await expect(brain.read_mac('imessage', { port: 1, key: 'k' }, 'UTC')).rejects.toThrow(
+    /^connector_item_failures, 1$/,
+  );
   writeFileSync(reads_for_hours, '');
   const reading = expect(read('three')).rejects.toThrow();
-  await vi.waitFor(() => expect(syncs()).toHaveLength(11));
+  await vi.waitFor(() => expect(syncs()).toHaveLength(12));
   await brain.stop();
   await reading;
   expect(brain.activity).toBe('off');
