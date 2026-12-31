@@ -799,21 +799,8 @@ async function thread_starts_with_its_effort(cursor: string | null, method: stri
     expect(err.message).not.toBe(RESUME_OPTION_UNSUPPORTED_REASON);
   }
 }
-// Codex pins a thread's starting effort, so an effort not set at thread start reaches the model
-// only as a later "Juice" note.
-test('Codex starts with the chosen effort or default and resumes the verified thread across accounts', async () => {
-  for (const [name, cursor, method] of [
-    ['a new thread', null, 'thread/start'],
-    ['a resumed thread', 'thread', 'thread/resume'],
-  ] as const)
-    await thread_starts_with_its_effort(cursor, method).catch((cause: unknown) => {
-      throw new Error(`${name} failed`, { cause });
-    });
-});
-
-// Codex keeps the thread's pinned effort for every later turn, so an effort change needs a fresh
-// child.
-test('Codex starts without the old copies, also if the person changed one since the last look', async () => {
+/** Also if the person changed one of them since the last look. */
+async function starts_without_the_old_copies(): Promise<void> {
   const old_copies_off = [
     { name: 'linear', kind: 'local' as const },
     { name: 'my tasks/v1.2', kind: 'remote' as const },
@@ -834,8 +821,22 @@ test('Codex starts without the old copies, also if the person changed one since 
   const never = (servers: object) =>
     'my tasks/v1.2' in servers ? refusal('"my tasks/v1.2"') : undefined;
   expect(await sent(never)).toBeUndefined();
+}
+// Codex pins a thread's starting effort, so an effort not set at thread start reaches the model
+// only as a later "Juice" note.
+test('Codex starts with the chosen effort and without the old copies, and resumes the verified thread across accounts', async () => {
+  for (const [name, cursor, method] of [
+    ['a new thread', null, 'thread/start'],
+    ['a resumed thread', 'thread', 'thread/resume'],
+  ] as const)
+    await thread_starts_with_its_effort(cursor, method).catch((cause: unknown) => {
+      throw new Error(`${name} failed`, { cause });
+    });
+  await starts_without_the_old_copies();
 });
 
+// Codex keeps the thread's pinned effort for every later turn, so an effort change needs a fresh
+// child.
 test('an effort change needs a fresh Codex child, and a model change does not', () => {
   const plan = (target: { model: string; reasoning_effort: string | null }) =>
     codex_selection_transition({
