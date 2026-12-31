@@ -878,7 +878,9 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       await sync();
       expect(agent).toHaveBeenCalledTimes(step === 'prepare' ? 1 : 2);
       expect(draft() === undefined).toBe(step === 'prepare');
-      expect([...entries.values()]).toEqual(step === 'prepare' ? [] : ['people/mira']);
+      expect([...entries.values()]).toEqual(
+        step === 'prepare' ? [] : ['people/mira', 'people/sam'],
+      );
       learns = true;
       resumes = step === 'timeline';
       await sync();

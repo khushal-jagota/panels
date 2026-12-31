@@ -614,7 +614,9 @@ await until(() => is_on(m), 90);
 const { commands } = await send(m, 'GET', '/memory/commands', undefined, m.worker_pass);
 note(
   'The commands and skills of GBrain',
-  commands.length === AGENT_COMMANDS.length &&
+  // episode_query is there too. GBrain's own login does not list it.
+  commands.length === AGENT_COMMANDS.length + 1 &&
+    !(await use(m, 'episode_query', { view: 'timeline' })).is_error &&
     commands.some(({ name }: { name: string }) => name === 'search_by_image') &&
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,

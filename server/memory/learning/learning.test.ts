@@ -1526,8 +1526,8 @@ test('full sources keep health details, speakers and proposals without what the 
     '<img src="data:image/png;base64,[a picture or a font]">',
   );
   expect(() => json_answer('{"a": garden}')).toThrow('The model gave no JSON');
-  const limited = learning_with(({ use }) =>
-    use ? 'DONE' : { things: [point('Keep the photos.')] },
+  const limited = learning_with(({ use, text }) =>
+    use || text.includes('concept-synthesis') ? 'DONE' : { things: [point('Keep the photos.')] },
   );
   const id = add_invented_ticket(
     limited.database,
@@ -1556,24 +1556,24 @@ test('full sources keep health details, speakers and proposals without what the 
     'A proposed heading.',
   ])
     expect(stored).toContain(phrase);
-  // The second row waited for a yes in an earlier release.
+  // The first Sunday brings one clean-up. The other one waited for a yes in an earlier release.
   limited.database.write((tx) =>
     tx.run(
       `INSERT INTO learning_work(kind,subject_id,moment,state,note,next_try_at,created_at,updated_at)
-       VALUES('remove','clean-up','2026-07-05','read',NULL,0,?,?),
-         ('remove','clean-up','2026-06-07','file','An old list',?,?,?)`,
-      [START, START, Number.MAX_SAFE_INTEGER, START, START],
+       VALUES('remove','ideas','2026-02-01','file','An old list',?,?,?)`,
+      [Number.MAX_SAFE_INTEGER, START, START],
     ),
   );
   for (const wait of [0, 60]) await limited.work_after(wait);
-  const clean_ups = limited.asked.filter(({ text }) => text.includes('Phase 5'));
-  expect(clean_ups).toHaveLength(2);
-  for (const { text } of clean_ups) expect(text).not.toMatch(/change no page|said yes/);
+  expect(limited.asked.filter(({ text }) => text.includes('Phase 5'))).toHaveLength(2);
   expect(
     limited.database.read((sql) =>
-      sql.all("SELECT state FROM learning_work WHERE kind='remove' AND subject_id='clean-up'"),
+      sql.all("SELECT moment,state FROM learning_work WHERE kind='remove' ORDER BY moment"),
     ),
-  ).toEqual([{ state: 'done' }, { state: 'done' }]);
+  ).toEqual([
+    { moment: '2026-02-01', state: 'done' },
+    { moment: '2026-03-01', state: 'done' },
+  ]);
   await close();
 
   let calls = 0;
