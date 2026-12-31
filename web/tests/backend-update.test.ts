@@ -18,9 +18,17 @@ it("updates only the selected machine even for current and unknown versions", as
     { machine_id: "mac", name: "Studio", is_home: false, available: true }
   ];
   const writes: string[] = [];
+  const program = { backend_key: "claude", name: "Claude", state: "failed", result: "Could not update", step: "The disk is full.", retry_id: "one" };
+  const homeStatus = (change: object) => ({ attempt: { attempt_id: "attempt" },
+    agent_programs: [{ machine_id: "home", name: "Home", state: "done", programs: [{ ...program, ...change }] }] });
+  let status = homeStatus({});
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const url = new URL(path, "https://panels.test");
     if (url.pathname === "/api/machines") return Response.json({ machines });
+    if (url.pathname.startsWith("/api/updates")) {
+      if (init?.method === "POST") writes.push(`POST ${path}`);
+      return Response.json(status);
+    }
     if (url.pathname === "/api/agent-accounts") return Response.json({ accounts: [], removed_accounts: [] });
     const id = url.searchParams.get("machine_id");
     if (init?.method && init.method !== "GET") {
@@ -49,7 +57,16 @@ it("updates only the selected machine even for current and unknown versions", as
   try {
     await expect.poll(() => button("Update Codex on Home")?.disabled).toBe(false);
     expect(document.body.textContent).toContain("up to date");
-    expect(button("Update Claude on Home")?.disabled).toBe(false);
+    // Risk: a failed update of the home has no reason here, or its new try goes to another place.
+    await expect.poll(() => document.body.textContent).toContain("Claude update failed on Home. The disk is full.");
+    button("Try the Claude update again on Home")!.click();
+    flushSync();
+    await expect.poll(() => button("Update Claude on Home")?.disabled).toBe(true);
+    expect(document.body.textContent).not.toContain("The disk is full.");
+    expect(writes.splice(0)).toEqual(["POST /api/updates/attempts/attempt/programs/one/retry"]);
+    status = homeStatus({ state: "updated", step: undefined, retry_id: undefined });
+    await client.refetchQueries({ queryKey: ["updates"] });
+    await expect.poll(() => button("Update Claude on Home")?.disabled).toBe(false);
     button("Update Codex on Home")!.click();
     flushSync();
     expect(button("Update Codex on Home")?.disabled).toBe(true);

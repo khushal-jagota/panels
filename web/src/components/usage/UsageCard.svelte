@@ -6,6 +6,7 @@
    *  Its title is the link to that section. */
   import KeyCaps from "../keyboard/KeyCaps.svelte";
   import { createQuery } from "@tanstack/svelte-query";
+  import AccountName from "../AccountName.svelte";
   import RefreshIcon from "../RefreshIcon.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { onMount } from "svelte";
@@ -54,7 +55,7 @@
         <div class="usage-card-name">
           {#if icon}<img class="usage-card-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
           <span class="usage-card-provider">{usageSourceLabel(account.backend_key, drivers.data?.drivers)}</span>
-          {#if name}<span class="usage-card-who" title={name}>{name}{#if email}<span class="email" title={email}>{email}</span>{/if}</span>{/if}
+          {#if name}<span class="usage-card-who"><AccountName {name} {email} /></span>{/if}
         </div>
         {#if failure}
           <p class="usage-card-note is-failed">{failure}</p>
@@ -105,8 +106,7 @@
   .usage-card-name { display:flex; align-items:center; gap:var(--space-2); min-width:0; min-height:28px; white-space:nowrap; }
   .usage-card-mark { flex:none; display:block; width:16px; height:16px; margin-right:2px; }
   .usage-card-provider { flex:none; font-size:var(--type-row); font-weight:var(--weight-title); color:var(--tone-strong); }
-  .email { display:block; font-size:var(--type-small); overflow:hidden; text-overflow:ellipsis; }
-  .usage-card-who { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:var(--type-small); color:var(--tone-tertiary); }
+  .usage-card-who { flex:0 1 auto; min-width:0; font-size:var(--type-small); color:var(--tone-tertiary); }
   .usage-card-scope { margin:var(--space-2) 0 2px; font-size:var(--rail-heading-size); font-weight:var(--rail-heading-weight); letter-spacing:var(--rail-heading-tracking); line-height:var(--rail-heading-line); text-transform:uppercase; color:var(--rail-tone-heading); overflow-wrap:anywhere; }
   .usage-card-window { display:grid; grid-template-columns:58px minmax(0,1fr) minmax(62px,auto); align-items:center; gap:10px; height:24px; font-size:var(--type-small); color:var(--tone-secondary); }
   .usage-card-label { white-space:nowrap; }

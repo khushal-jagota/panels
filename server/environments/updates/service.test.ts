@@ -1,3 +1,4 @@
+import { claude_cloud_driver } from '../../drivers/claude_cloud/driver.ts';
 import { AgentProgramUpdates, program_targets } from './agent_programs.ts';
 import type { BackendHttpRuntime } from '../../conversation/snapshot/contracts.ts';
 import type { BackendRequest } from '../../executor/wire.generated.ts';
@@ -461,8 +462,8 @@ async function check_programs(attempts: FileUpdateAttemptStore, machines: Machin
     refreshed: string[] = [];
   const runtime = {
     database: { read: () => [] },
-    backend_ids: ['first', 'second', 'missing'],
-    driver_of: () => null,
+    backend_ids: ['first', 'second', 'missing', 'claude_cloud'],
+    driver_of: (key: string) => (key === 'claude_cloud' ? claude_cloud_driver : null),
     machine_catalog: (id: string) => ({
       async snapshot(key: string, options: { after_change?: boolean }) {
         if (options.after_change) refreshed.push(id + key);
@@ -484,7 +485,8 @@ async function check_programs(attempts: FileUpdateAttemptStore, machines: Machin
         calls.push(name);
         return {
           outcome: fail ? 'failed' : 'succeeded',
-          detail: '',
+          detail: 'The disk is full.',
+          ...(fail ? {} : { person_copy: 'The terminal copy is old.' }),
           output_tail: 'private output',
         };
       },
@@ -513,12 +515,17 @@ async function check_programs(attempts: FileUpdateAttemptStore, machines: Machin
   await Promise.all(work);
   const report = updates.report(attempts.read(), machines);
   expect(report.map((m) => m.state)).toEqual(['done', 'away']);
-  expect(report[0].programs.map((p) => p.state)).toEqual(['failed', 'updated']);
+  // Risk: the reason is lost, or an agent without its own program looks like a program to update.
+  expect(report[0].programs.map((p) => [p.backend_key, p.state, p.step])).toEqual([
+    ['first', 'failed', 'The disk is full.'],
+    ['second', 'updated', 'The terminal copy is old.'],
+  ]);
   expect(JSON.stringify(report)).not.toContain('private output');
   const id = machines[0].machine_id;
   expect(refreshed).toEqual([id + 'second']);
   const retry = report[0].programs[0].retry_id!;
   updates.retry(accepted.attempt_id, retry);
+  expect(JSON.stringify(attempts.read())).not.toContain('The disk is full.');
   expect(() => updates.retry(accepted.attempt_id, retry)).toThrow();
   check();
   await Promise.all(work);

@@ -31,7 +31,8 @@ export type StripItem = ViewedMedia & {
 /** What the view moves between, and the one that it shows. */
 type Viewed = { items: readonly ViewedItem[]; at: number };
 
-export const mediaViewer = $state<{ viewed: Viewed | null }>({ viewed: null });
+/** `drawn` stays true while a closed view fades out. */
+export const mediaViewer = $state<{ viewed: Viewed | null; drawn: boolean }>({ viewed: null, drawn: false });
 
 let opener: HTMLElement | null = null;
 let host: Element | null = null;

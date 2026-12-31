@@ -62,7 +62,7 @@
       <ReviewFinalDots reach={0.12 + 0.88 * progress} faint={view.phase === "failed"} />
       <div class="scroll"><div class="column">
         <div role={view.phase === "failed" ? "alert" : "status"} aria-live={view.phase === "failed" ? "assertive" : "polite"}>
-          <h1><UpdateFlip class="lead" text={view.title} /><UpdateFlip class="detail" text={view.lead} /></h1>
+          <h1 class:pending={view.pendingLead}><UpdateFlip class="lead" text={view.title} /><UpdateFlip class="detail" text={view.lead} /></h1>
           {#if running}
             <p class="now">
               <span class="spinner" aria-hidden="true"></span>
@@ -77,10 +77,11 @@
         </div>
         {#if view.retry || view.continue}
           <div class="actions">
-            {#if view.retry}<Button variant="secondary" class="button--main" onclick={onretry}>{view.retry}</Button>{/if}
+            {#if view.retry}<Button variant="secondary" class="button--main" disabled={!!view.retryUntil} onclick={onretry}>{view.retry}</Button>{/if}
             {#if view.continue}<Button variant="primary" class="button--main" onclick={oncontinue}>{view.continue}</Button>{/if}
           </div>
         {/if}
+        {#if view.retry && view.retryUntil}<p class="reason" role="status">Try again is ready in a moment.</p>{/if}
         {#if error && view.phase === "failed"}<p class="reason" role="alert">{error}</p>{/if}
       </div></div>
     </div>
@@ -99,6 +100,8 @@
   .column { width: min(var(--page-measure), 100%); margin: 0 auto; padding: 30cqh var(--page-gutter) var(--space-6); box-sizing: border-box; }
   h1 { margin: 0; font-size: var(--type-review-hero); line-height: 1.1; letter-spacing: var(--tracking-review-hero); }
   h1 :global(.lead) { color: var(--tone-strong); font-weight: 700; }
+  /* Reserve the second line until the home confirms recovery. */
+  h1.pending :global(.detail) { visibility: hidden; }
   h1 :global(.detail) { color: var(--tone-tertiary); font-weight: 600; }
   .now { display: flex; align-items: center; gap: var(--space-2); min-height: 18px; margin: 22px 0 0; font-size: var(--type-small); line-height: 18px; color: var(--tone-tertiary); font-variant-numeric: tabular-nums; }
   .now :global(.what) { flex: 1; min-width: 0; }

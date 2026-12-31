@@ -3,10 +3,12 @@ import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { local_action } from './contracts.ts';
 import { update_advisory, updates_beside_active_files } from './advisory.ts';
 import { BackendLaunchGuard } from '../../executor/machine/runner/backend_launch_guard.ts';
-import { install_bundled } from './bundled.ts';
+import { install_bundled, person_program } from './bundled.ts';
 import { RecordingBackendProbeEnvironment } from './recording_environment.ts';
 import {
   existsSync,
+  realpathSync,
+  symlinkSync,
   rmSync,
   readFileSync,
   readdirSync,
@@ -19,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { create } from 'tar';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { backend_executable_path } from './environment.ts';
 
@@ -151,6 +153,12 @@ test('finds nvm (the newest version), fnm, volta, bun and a custom npm prefix an
     },
   });
   expect(updates_beside_active_files(await read(npm))).toBe(true);
+  // An npm copy of the account itself also stays as it is, because open agents read its files.
+  environment.writable_prefixes.add(prefix);
+  environment.registry_versions.set('@anthropic-ai/claude-code', '2.0.0');
+  const beside = await read(npm);
+  expect(updates_beside_active_files(beside)).toBe(true);
+  expect(beside).toMatchObject({ latest_version: '2.0.0', update_available: true });
   expect(environment.commands).toEqual([]);
 });
 
@@ -219,6 +227,26 @@ test('PATH wins over the folder scan and only a verified upgrade replaces a bund
     await vi.waitFor(() => expect(existsSync(active)).toBe(false));
     expect(readFileSync(executable(), 'utf8')).toBe('3.0.0');
     expect(readFileSync(original, 'utf8')).toBe('#!/bin/sh\n');
+    // A copy made in place of the person's npm install serves until the person passes it.
+    const packaged = (folder: string, value: string) => {
+      const files = join(folder, 'lib/node_modules/test-tool');
+      mkdirSync(files, { recursive: true });
+      writeFileSync(join(files, 'package.json'), JSON.stringify({ version: value }));
+      writeFileSync(join(files, 'cli'), '', { mode: 0o755 });
+      mkdirSync(join(folder, 'bin'), { recursive: true });
+      rmSync(join(folder, 'bin/claude'), { force: true });
+      symlinkSync('../lib/node_modules/test-tool/cli', join(folder, 'bin/claude'));
+      return join(folder, 'bin/claude');
+    };
+    const own = packaged(join(home, 'node'), '3.0.0');
+    const copy = packaged(dirname(dirname(executable())), '4.0.0');
+    writeFileSync(join(dirname(dirname(copy)), 'source'), JSON.stringify([own, realpathSync(own)]));
+    const found = () =>
+      backend_executable_path('claude', { HOME: home, PATH: join(home, 'node/bin') });
+    expect(found()).toBe(copy);
+    expect(await person_program(copy)).toBe(own);
+    packaged(join(home, 'node'), '4.0.1');
+    expect(found()).toBe(own);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

@@ -79,6 +79,7 @@ export async function start_production_server(
         changes: context.changes,
         media_signal: context.media_signal,
         application_revision: context.config.app_sha ?? 'unknown',
+        program_wait: context.program_wait,
       });
     },
     createCloudComputers: (home) =>
