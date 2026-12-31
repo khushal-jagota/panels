@@ -44,6 +44,8 @@ The number at work at the same moment leaves out the time in which an agent wait
 
 A month has a page if it has ended and has five facts or more. With less, there is no card. The day starts at midnight where the User is. Settings, Wrapped shows each finished page, and the months of the last year that can still be made.
 
+A first count can take a minute, so no view waits for one. A month that is not counted has the mark `counting`, and the screen asks again every two seconds. The counts run one after the other, the newest month first, on a reader of their own. So no other page waits for them. The reader also measures the questions for the estimate. A month with too little to tell goes when its count ends. The home keeps the counts in memory, so they start again after a restart.
+
 ## Which agent, and what it costs
 
 The Boss's own agent and model write the page. If that agent is signed out or cannot answer without tools, the next one that can takes its place. The card names the agent that gets the words, and no other one gets them after the press. If no agent can write, the card says which ones must be signed in. In the first seconds after a start, the home does not know yet, and the card says that it looks. After a minute without an answer of an agent, the next agent takes its place. If there is none, the card names the agent that does not answer. The question has at most 60 titles and 60 lines of the User, so a home with 5,000 Tickets costs the same as one with 80. The card shows an estimate from the length of the question. `tokens_beside_question` in the manifest of a driver holds what one question costs beside its own text.
