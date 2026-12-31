@@ -343,19 +343,24 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(other).toBeVisible();
       const list = page.locator('.active-work-scroll');
       const positions = () => list.locator('[data-manager]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-manager')));
+      const onScreen = () => list.locator('[data-manager]').evaluateAll(nodes => nodes
+        .map(node => ({ id: node.getAttribute('data-manager'), top: node.getBoundingClientRect().top }))
+        .sort((a, b) => a.top - b.top).map(({ id }) => id));
       const drag = async () => {
         const start = (await other.boundingBox())!;
         const end = (await head.boundingBox())!;
         await page.mouse.move(start.x + 50, start.y + 20);
         await page.mouse.down();
         await page.mouse.move(end.x + 50, end.y + 10, { steps: 6 });
-        await expect.poll(positions).toEqual([neighbor.id, item.id]);
+        await expect.poll(onScreen).toEqual([neighbor.id, item.id]);
+        // A new order in the page lays out every card, so it waits for the drop.
+        expect(await positions()).toEqual([item.id, neighbor.id]);
       };
       const place = page.url();
       await drag();
       await page.keyboard.press('Escape');
       await page.mouse.up();
-      await expect.poll(positions).toEqual([item.id, neighbor.id]);
+      await expect.poll(onScreen).toEqual([item.id, neighbor.id]);
       await drag();
       const saved = page.waitForResponse(r => r.url().endsWith(`/managers/${neighbor.id}/order`) && r.ok());
       await page.mouse.up();
