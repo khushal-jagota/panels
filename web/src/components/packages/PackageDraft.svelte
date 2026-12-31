@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { ManagerPackageResponse } from "../../../../server/packages/contracts";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";

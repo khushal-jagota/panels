@@ -26,7 +26,7 @@
   import { recallDraftUploads } from "../lib/conversation/attachmentUploads/localSends";
   import ConnectionCard from "./connections/ConnectionCard.svelte";
   import KeyRequestCard from "./connections/KeyRequestCard.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
   import { machineName } from "../lib/ticketMachines";

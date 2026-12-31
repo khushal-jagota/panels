@@ -10,14 +10,47 @@ function standardHeight(height: number): boolean {
   return height === SIDE || height === STACKED;
 }
 
-export function printScene(art: HTMLElement, character: AvatarCharacter | undefined) {
+const pending: (() => void)[] = [];
+
+function whenIdle(work: () => void): void {
+  if ("requestIdleCallback" in window) requestIdleCallback(work, { timeout: 100 }); else setTimeout(work, 50);
+}
+function workOn(): void {
+  for (const work of pending.splice(0, 2)) work();
+  if (pending.length) whenIdle(workOn);
+}
+
+/** Runs the work of two cards in each quiet moment, so that no frame waits for all cards. */
+export function inQuietMoment(work: () => void): () => void {
+  if (pending.push(work) === 1) whenIdle(workOn);
+  return () => {
+    const at = pending.indexOf(work);
+    if (at >= 0) pending.splice(at, 1);
+  };
+}
+
+/** Runs the work after the next frame is drawn. */
+export function afterNextFrame(work: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const frame = requestAnimationFrame(() => { timer = setTimeout(work); });
+  return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+}
+
+export function printScene(art: HTMLElement, { character, shown }: { character: AvatarCharacter | undefined; shown: boolean }) {
   let height = 0;
   const header = art.closest(".identity");
   let prepared = false;
+  let drawn = "";
   function draw() {
-    prepared = !!header && !matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && standardHeight(height);
+    // A picture that comes into view keeps its drawing until its height is known.
+    if (shown && !height && drawn) return;
+    // A hidden picture has no height yet, and almost every card takes one of the common ones.
+    prepared = !!header && !matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && (!shown || standardHeight(height));
+    const next = !character || (!prepared && !height) ? "" : prepared ? character : `${character} ${height} ${!!header?.hasAttribute("data-stacked")}`;
+    if (next === drawn) return;
+    drawn = next;
     art.style.width = prepared ? RAIL_MAX_WIDTH + "px" : "";
-    if (!character || !height) {
+    if (!character || !next) {
       art.replaceChildren();
       return;
     }
@@ -35,15 +68,22 @@ export function printScene(art: HTMLElement, character: AvatarCharacter | undefi
 
   const size = new ResizeObserver(([entry]) => {
     const next = Math.round(entry.contentRect.height);
-    if (next === height) return;
+    if (next === height || !shown) return;
     height = next;
-    if (!prepared || !standardHeight(height)) draw();
+    draw();
   });
   size.observe(art);
   return {
-    update(next: AvatarCharacter | undefined) {
-      character = next;
-      draw();
+    update(next: { character: AvatarCharacter | undefined; shown: boolean }) {
+      const showing = next.shown && !shown, changed = next.character !== character;
+      ({ character, shown } = next);
+      if (showing) {
+        // The observer is silent for a size that it saw before, but the drawing can be another one now.
+        height = 0;
+        size.unobserve(art);
+        size.observe(art);
+      }
+      if (changed) draw();
     },
     destroy() {
       size.disconnect();

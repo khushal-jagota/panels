@@ -5,7 +5,7 @@
   import { onDestroy, setContext, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import HolderDocument from './pageKit/HolderDocument.svelte';
   import {holderPageQuery} from '../lib/pageKit/holderEditing';
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";

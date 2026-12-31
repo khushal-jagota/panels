@@ -2,7 +2,7 @@
   import { kept } from "../../lib/keptPage.svelte";
   import LinkedText from "../LinkedText.svelte";
   import { shownReadError } from "../../lib/connectionSign";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import Button from "../Button.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
   import SettingsMarkdownWell from "./SettingsMarkdownWell.svelte";

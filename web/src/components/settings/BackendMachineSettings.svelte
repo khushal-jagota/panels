@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { onMount, untrack } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { copyToClipboard } from "../../lib/clipboard";
   import Button from "../Button.svelte";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";

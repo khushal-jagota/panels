@@ -1,7 +1,8 @@
 <script lang="ts">
   import { replaceAddress } from "../../lib/pageMove/visit";
   /** The first setup of self-improving staff, in the right pane. The server keeps the step and the choices, so the person can leave. */
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { untrack } from "svelte";
   import { askForSignIn } from "../../lib/conversation/signInRequest";
   import { modelDisplayName } from "../../lib/conversation/composer";

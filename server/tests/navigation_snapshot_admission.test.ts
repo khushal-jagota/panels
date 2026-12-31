@@ -44,6 +44,7 @@ import {
 import { register_device } from '../notifications/apns_data.ts';
 import { read_review_cards } from '../notifications/live_activity.ts';
 import type { ReviewSkipEntry } from '../review_skips/contracts.ts';
+import { skip_working_text_card, WorkingTextStore } from '../memory/working_text/store.ts';
 import { skip_claims_card, write_claims_card } from '../review_skips/claims.ts';
 import { move_review_cards } from '../review_skips/move.ts';
 import { order_review_cards } from '../review_skips/order.ts';
@@ -494,6 +495,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       total: 0,
       skipped: 0,
       cards: [],
+      working_text: null,
       claims: null,
     });
     expect(fixture().read(review_body)).toEqual({
@@ -501,6 +503,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       total: null,
       skipped: null,
       cards: [],
+      working_text: null,
       claims: null,
     });
     expect(fixture().read(read_review_queue)).toEqual({
@@ -509,6 +512,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       scope: null,
       counts: null,
       entries: [],
+      working_text: null,
       claims: null,
     });
   } finally {
@@ -690,6 +694,7 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
       total: 0,
       skipped: 0,
       cards: [],
+      working_text: null,
       claims: null,
     });
     const flag = (id: string, type: string) =>
@@ -1419,6 +1424,7 @@ test('settling a Manager drops child Ticket proposals, messages and asks from Re
 // Risk: clients previously loaded only a 60-card Review window and guessed counts for skipped
 // entries beyond 60.
 // Risk: claims stand among the entries, where an installed iPhone app stops reading Review.
+// Risk: the first text on how to work with the User is hidden in Settings, or comes back after a skip.
 // Risk: a skipped card of claims stays away when a night finds more, or comes back without a new one.
 test('server-evaluated skips stay exact beyond 60 Review entries when an item past 60 changes', async () => {
   const f = await setup(false);
@@ -1499,6 +1505,29 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
       skipped: false,
     });
     expect(claims_after([])).toBe(null);
+
+    const texts = new WorkingTextStore(f.database, () => new Date(5000));
+    const card = () => f.database.read(read_review_queue).working_text;
+    const writes = (text: string) => texts.save_learned(texts.read(), { text, reason: 'New.' });
+    writes('Write short.');
+    expect(card()).toEqual({ text: 'Write short.', waiting_since: 5, skipped: false });
+    expect(f.database.read(review_body)).toMatchObject({ total: 65, working_text: card() });
+    const skip_words = (text: string) => f.database.write((tx) => skip_working_text_card(tx, text));
+    skip_words('Older.');
+    expect(card()?.skipped).toBe(false);
+    skip_words('Write short.');
+    writes('Write short.');
+    texts.use_free();
+    expect(card()?.skipped).toBe(true);
+    writes('Write shorter.');
+    expect(card()).toMatchObject({ text: 'Write shorter.', skipped: false });
+    texts.change({ locked: true });
+    expect(card()).toBeNull();
+    texts.change({ locked: false });
+    texts.change({ use: texts.read().waiting! });
+    writes('Write long.');
+    expect(card()).toBeNull();
+    expect(texts.read()).toMatchObject({ text: 'Write long.', waiting: null });
   } finally {
     await f.app.close();
     f.navigation.close();
