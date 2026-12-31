@@ -101,10 +101,27 @@ extension APIClient {
     /// No number stands for a whole unread run.
     private var sequences: [Int?] { members.isEmpty ? [item?.messageSequence] : members.map(\.messageSequence) }
     var holdsDraft: Bool { waits(after: []) }
-    /// Its box must stay as it is until this is done.
-    var replyAtWork: Bool {
-        composer.refreshPendingVoice()
-        return composer.sending || composer.hasPendingVoice || composer.preparingPhoto || pages.recording
+    /// The own boxes that messages of this box had, by message, while something in them is not done.
+    @ObservationIgnored private var joined: [Int: ReviewMessageDecision] = [:]
+    func join(_ own: ReviewMessageDecision, of item: ReviewItem) {
+        if together, !own.together, let sequence = item.messageSequence { joined[sequence] = own }
+    }
+    /// A reply or a file is still on its way out of one of the boxes, or into it.
+    var movesDrafts: Bool {
+        composer.sending || joined.values.contains { $0.composer.sending || $0.composer.importsInFlight > 0 }
+    }
+    /// What the own boxes of the messages still hold comes into this box.
+    func gather() {
+        guard together, !composer.sending, !accepted else { return }
+        for sequence in sequences.compactMap({ $0 }).sorted() {
+            if let own = joined[sequence] {
+                // The words go with that reply. If it cannot be saved, they come here with the reason.
+                if own.composer.sending || own.accepted { continue }
+                if let problem = own.sendError { sendError = problem }
+                if own.composer.importsInFlight == 0 { joined[sequence] = nil }
+            }
+            composer.take(Self.draftID(item?.conversationId, sequence))
+        }
     }
     private func waits(after answers: [AnsweredPage], typedReply: Bool = false) -> Bool {
         sequences.contains { waits($0, after: answers, typedReply: typedReply) }
@@ -269,6 +286,8 @@ extension APIClient {
     }
     private func finishesAll(_ reply: PendingWork) -> Bool { finished(by: reply).isSuperset(of: sequences.compactMap { $0 }) }
     private var markedRead: Set<Int>?
+    /// This box has its own reply or read mark.
+    var hasFinished: Bool { markedRead != nil || accepted }
     /// Whether the read mark or the saved reply of this box finishes the message.
     func finishes(_ item: ReviewItem) -> Bool {
         guard let sequence = item.messageSequence else { return true }
@@ -360,8 +379,8 @@ extension APIClient {
         let sequences = Set(members.compactMap(\.messageSequence))
         if messages.contains(where: { !sequences.contains($0.sequence) }) { messages.removeAll { !sequences.contains($0.sequence) } }
         composer.restore(owner: owner, api: api, draftID: draftID)
-        guard !composer.sending, !accepted else { return }
-        for sequence in sequences.sorted() { composer.take(Self.draftID(first.conversationId, sequence)) }
+        joined = joined.filter { sequences.contains($0.key) }
+        gather()
     }
     private func settled() async {
         while loading {

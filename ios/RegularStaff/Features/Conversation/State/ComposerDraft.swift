@@ -35,9 +35,11 @@ import UniformTypeIdentifiers
     var draftKey: String { customDraftID ?? Self.messageBox(of: persistenceOwner) }
     private static func messageBox(of owner: ConversationOwner?) -> String { "conversation:" + (owner?.savedName ?? "") }
     func moveToMessageBox(of owner: ConversationOwner) { move(to: Self.messageBox(of: owner)) }
-    /// The words and files of another saved draft come into this one.
+    /// The words, files and voice notes of another saved draft come into this one.
     func take(_ draftID: String) {
         guard let api = persistenceAPI, let owner = persistenceOwner, draftID != draftKey else { return }
+        do { try store.outgoing.moveVoice(server: LocalStore.server(api.baseURL), from: draftID, to: draftKey) }
+        catch { sendError = error.localizedDescription }
         let other = ComposerDraft(store: store)
         other.restore(owner: owner, api: api, draftID: draftID)
         other.move(to: draftKey)

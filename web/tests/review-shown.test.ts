@@ -134,8 +134,7 @@ it("lets the queue only add parts or mark them as ended, the owner take them awa
   // Risk: each waiting message stands in a box of its own, as five boxes from one sender.
   {
     const boxes = (page: ReviewPage | null) => cardsOnPage(page).flat().map((box) => messagesOf(box).length ? messagesOf(box).map(({ id }) => id).join(" ") : box.id);
-    const open = (names: string[], before: ReviewPage | null, since: number | null, busy?: (part: PagePart) => boolean) =>
-      withNews(before, card(names), () => false, () => true, since, undefined, busy);
+    const open = (names: string[], before: ReviewPage | null, since: number | null) => withNews(before, card(names), () => false, () => true, since);
     let page = open(["a1", "a2", "v1", "a3", "?1", "a4", "a5"], null, 0);
     expect(boxes(page)).toEqual(["a1 a2 a3 a4 a5", "v1", "?1"]);
 
@@ -145,10 +144,9 @@ it("lets the queue only add parts or mark them as ended, the owner take them awa
     expect(boxes(page)).toEqual(["a1 a2 a3 a4 a5", "v1", "?1", "a6"]);
     expect(cardsOnPage(page).flat().map(({ late }) => late)).toEqual([false, false, false, true]);
     const [one, , , own] = cardsOnPage(page).flat();
-    // The return joins them, from a hidden window and from any other place. A box that still sends or records waits.
+    // The return joins them, from a hidden window and from any other place.
     expect(boxes(open(all, page, 9))).toEqual(["a1 a2 a3 a4 a5 a6", "v1", "?1"]);
     expect(boxes(open(all, page, null))).toEqual(["a1 a2 a3 a4 a5 a6", "v1", "?1"]);
-    expect(boxes(open(all, page, 9, ({ id }) => id === "a6"))).toEqual(["a1 a2 a3 a4 a5", "v1", "?1", "a6"]);
     // The one box keeps its element, and a message that joins from its own box alone gets a new one.
     expect(cardsOnPage(open(all, page, 9)).flat()[0]!.id).toBe(one!.id);
     const alone = finishParts(page!, ["a1", "a2", "a3", "a4", "a5"]);

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, REVIEW_FRONT as FRONT, restartServer, reviewFront, settleAnimations, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
+import { keepHttpRequests } from './support/live_socket.ts';
 
 const CARD = `${FRONT} [data-review-ticket-card]`;
 const TOP_LINE = '[data-stage-top-line]';
@@ -208,7 +209,9 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'unseen.md'), '# Unseen proof');
   await connectedMessage(server, conversation, ticketPrincipal(ticket), `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md).`);
-  const page = await openReviewPass(await newContext(), server, '[data-review-card][data-review-loaded="true"]');
+  const context = await newContext();
+  await keepHttpRequests(context);
+  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   const final = reviewFront(page).locator('[data-review-final-status]');
 
@@ -260,14 +263,35 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await arrivesWhileOpen(page, server, conversation, ticket, 'Seen in view?');
   await cards.filter({ hasText: 'Seen in view?' }).locator('[data-review-reply]').fill('And more');
   await expect(heading).toHaveCount(1);
-  await page.evaluate(() => {
+  const hideAndReturn = () => page.evaluate(() => {
     for (const hidden of [true, false]) {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
       document.dispatchEvent(new Event('visibilitychange'));
     }
   });
+  await hideAndReturn();
   await inOneCard('Unseen question one?', 'Seen in view?');
   await expect(older.locator('[data-review-reply]')).toHaveValue('Half a reply\n\nAnd more');
+  // Risk: a new message stays in its own box at the return because its reply is on its way, or that reply is lost.
+  await arrivesWhileOpen(page, server, conversation, ticket, 'Answered in view?');
+  let letGo!: () => void;
+  const held = new Promise<void>((resolve) => { letGo = resolve; });
+  const sends = `**/api/tickets/${ticket}/conversation/send`;
+  await page.route(sends, async (route) => { await held; await route.continue(); });
+  const answered = cards.filter({ hasText: 'Answered in view?' });
+  await answered.locator('[data-review-reply]').fill('On its way.');
+  await answered.locator('[data-review-send]').click();
+  await expect(answered.locator('[data-review-send]')).toHaveAttribute('aria-busy', 'true');
+  await hideAndReturn();
+  await inOneCard('Unseen question one?', 'Seen in view?', 'Answered in view?');
+  await expect(cards.locator('[data-review-sent-line]')).toContainText('On its way.');
+  await expect(older.locator('[data-review-reply]')).toHaveValue('Half a reply\n\nAnd more');
+  letGo();
+  await expect(messages).toHaveCount(2);
+  await inOneCard('Unseen question one?', 'Seen in view?');
+  await expect(cards.locator('[data-review-sent-line]')).toHaveCount(0);
+  await expect(older.locator('[data-review-reply]')).toHaveValue('Half a reply\n\nAnd more');
+  await page.unroute(sends);
   await older.locator('[data-review-reply]').fill('');
   expect(await readThrough()).toBeLessThan(Number(await messages.first().getAttribute('data-review-message-sequence')));
   await page.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();

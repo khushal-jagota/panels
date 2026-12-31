@@ -121,8 +121,6 @@ export function withNews(
   before: ReviewPage | null, news: WebReviewCard | null | undefined,
   actedOn: (part: PagePart) => boolean, loaded: (part: PagePart) => boolean,
   visibleSince: number | null, readStartedAt?: number,
-  /** A reply or a recording still goes on in this box. */
-  busy: (part: PagePart) => boolean = () => false,
 ): ReviewPage | null {
   if (!before && !news) return null;
   const card = news ?? before!.card;
@@ -140,13 +138,10 @@ export function withNews(
   if (same && !gone.size && !neverLoaded.size) return before;
   const known = new Set(stood.map(({ id }) => id));
   const added = [...waiting.values()].filter(({ id }) => !known.has(id));
-  // A box with work in it stays on its own until the next visit.
-  const works = (part: PagePart) => part.late && busy(part);
-  const groups: PagePart[][] = (continued ? before.groups : [stood.filter((part) => !works(part)), stood.filter(works)]).map((group) =>
+  const groups: PagePart[][] = (continued ? before.groups : [stood]).map((group) =>
     group.filter(({ id }) => !gone.has(id) && !neverLoaded.has(id)).map((part) => {
       const now = waiting.get(part.id);
-      const late = continued ? part.late : works(part);
-      return { ...(now ?? part), late, pending: continued && part.pending, ended: !now };
+      return { ...(now ?? part), late: continued && part.late, pending: continued && part.pending, ended: !now };
     })
   ).filter((group) => group.length > 0);
   addWaiting(groups, added.filter(part => !part.late && !part.pending));

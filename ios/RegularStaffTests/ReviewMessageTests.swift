@@ -429,6 +429,61 @@ import XCTest
         XCTAssertEqual(body["owner_read_through_sequence"] as? Int, 0)
     }
 
+    /// Risk: a new message stays in its own box at the return because its reply or voice note is not done,
+    /// or that reply or voice note goes away with the box.
+    func testAReplyAndAVoiceNoteAtWorkArriveAfterTheirBoxJoins() async throws {
+        let api = makeAPI(), stub = ReviewMessageProtocol.state, server = LocalStore.server(api.baseURL)
+        stub.reset()
+        defer { clean(api) }
+        let store = AppStore(baseURL: api.baseURL), savedWork = ReviewSavedWork(), session = ReviewSession()
+        let messages = message([5, 7, 9])
+        func show(_ items: [ReviewItem]) {
+            session.update(review: ReviewResponse(items: items), store: store, savedWork: savedWork, connected: false)
+            if session.queue.summary { session.startPass(.new); session.beginVisit() }
+            session.confirmVisit(ReviewResponse(items: items))
+        }
+        func read() async { await session.messageDecisions.load(session.boxes, savedWork: savedWork, api: api, shownAt: .now) }
+        func sequences() -> [[Int?]] { session.boxes.map { $0.items.map(\.messageSequence) } }
+        show([messages[0]]); await read()
+        show(messages); await read()
+        XCTAssertEqual(sequences(), [[5], [7], [9]])
+        let one = try XCTUnwrap(session.messageDecisions.loaded(messages[0].id))
+        let speaking = try XCTUnwrap(session.messageDecisions.loaded(messages[1].id))
+        let sending = try XCTUnwrap(session.messageDecisions.loaded(messages[2].id)), sendingBox = session.boxes[2]
+        one.composer.draft = "Half a reply"
+        speaking.composer.draft = "Typed"
+        try Outbox.shared.save(PendingWork(id: "joins-voice", created: .now, kind: .voice, state: .recording, audioFile: "joins.m4a",
+                                           draftID: speaking.composer.draftKey), server: server)
+        sending.composer.draft = "On its way"
+        let sent = sending.send { through in
+            let finished = session.finished(in: sendingBox)
+            XCTAssertEqual(finished, [messages[2]], "The reply finishes its own message alone")
+            session.resolve(finished[0], coverage: .messages(through: through)); session.finishExit(finished[0])
+            sending.clearAcceptedDraft()
+        }
+        XCTAssertTrue(sending.composer.sending)
+
+        session.beginVisit()
+        XCTAssertEqual(sequences(), [[5, 7, 9]], "The return joins every box")
+        await read()
+        let saved = await sent?.value
+        XCTAssertEqual(saved, true)
+        await read()
+        XCTAssertFalse(one.movesDrafts)
+        one.gather()
+        XCTAssertEqual(sequences(), [[5, 7]])
+        XCTAssertTrue(one === session.messageDecisions.loaded(messages[0].id), "The one box stays as it is")
+        XCTAssertEqual(one.composer.draft, "Half a reply\n\nTyped", "The sent words do not come back")
+        XCTAssertTrue(one.composer.hasPendingVoice)
+        let words = try XCTUnwrap(LocalStore.shared.outgoing.finishVoice(server: server, id: "joins-voice", transcript: "and spoken"))
+        XCTAssertEqual(words.draftID, one.composer.draftKey)
+        XCTAssertEqual(words.text, "Half a reply\n\nTyped and spoken")
+        XCTAssertFalse(one.composer.hasPendingVoice)
+        try await waitForReply(sending, state: .sent, api: api)
+        let body = try XCTUnwrap(stub.bodies.first { $0["sender_message_id"] != nil })
+        XCTAssertEqual(body["owner_finished_sequences"] as? [Int], [9])
+    }
+
     func testMarkReadOnTheOneBoxLeavesTheMessageThatArrivedInView() async throws {
         let api = makeAPI(), stub = ReviewMessageProtocol.state
         stub.reset()

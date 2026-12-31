@@ -58,6 +58,7 @@ struct ReviewMessageCard: View {
         }
         .environment(\.pageReply, .review(item, isActive, decision, actions, onResolve))
         .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))
+        .onChange(of: decision.movesDrafts) { _, moves in if !moves { decision.gather() } }
         .onChange(of: isActive && decision.loaded ? decision.messages.last?.sequence : nil, initial: true) { _, through in
             if let through, through > 0 { decision.present(through: through) }
         }

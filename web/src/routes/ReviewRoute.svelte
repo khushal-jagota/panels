@@ -237,7 +237,7 @@
     const since = visibleSince === null ? null : Math.max(opened ?? Date.now(), visibleSince);
     // What ended while the owner was on another page is not on the way back.
     return withNews(before, queueAvailable ? cardsByKey.get(at.key) ?? null : undefined, before === returned ? () => true : actedOn,
-      ({ id, proposal }) => !proposal || id in proposalTexts, since, reviewQueueQuery.data?.readStartedAt, ({ id }) => Boolean(busyParts[id]));
+      ({ id, proposal }) => !proposal || id in proposalTexts, since, reviewQueueQuery.data?.readStartedAt);
   }
   // The next card comes in the same step. A step with no card would put an empty page on the deck.
   // Under a file the card stays until the file goes (see afterTheFile).

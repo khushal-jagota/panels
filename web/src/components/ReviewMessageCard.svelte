@@ -106,10 +106,15 @@
     if (!loaded) return;
     const { through, finished = [] } = composer.accepted ?? {};
     // The next message can share the box, and with it the receipt of the reply to an earlier one.
-    const atHome = ({ sequence }: ReviewMessageItem) => finished.includes(sequence) || through !== undefined && through >= sequence;
+    const atHome = ({ sequence }: ReviewMessageItem) => finished.includes(sequence) || composer.finishedByLateBoxes.includes(sequence) || through !== undefined && through >= sequence;
     const accepted = items.some(atHome) && waiting.every(atHome);
     if (!accepted && !finishedBefore || !composer.ready || busy || answers.text || hasDraft || composer.hasUnsettled) return;
     resolve(items, true);
+  });
+  // A message can join while the reply from its own box is on its way. It leaves with that reply.
+  $effect(() => {
+    const answered = waiting.filter(({ sequence }) => composer.finishedByLateBoxes.includes(sequence));
+    if (loaded && answered.length && answered.length < waiting.length) untrack(() => onResolved(answered, true));
   });
   // What was finished elsewhere before it showed here has nothing to read. The others stay.
   $effect(() => {
@@ -187,7 +192,7 @@
             {#each shown as message (message.sequence)}<div class="review-message-said" data-review-message-sequence={message.sequence} data-artifact-origin={items.find(({ sequence }) => sequence === message.sequence)?.id}><MessagePieces content={messageContentOf(message)} {conversationId} pages={{ sequence: message.sequence, review: composer.work, places: message.pages ?? [], answered: place => message.answered_pages?.includes(place) ?? false }}/></div>{/each}
           </div>{/if}
         {/if}
-        <ReviewSentLine {composer} />
+        <ReviewSentLine {composer} sequences={ownBox ? [] : items.map(({ sequence }) => sequence)} />
         <div style:visibility={replyStays ? undefined : 'hidden'}>
         <ReviewReplyInput {answers} bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:text={composer.text}

@@ -99,11 +99,7 @@ struct ReviewSummary: Equatable, Sendable {
 /// The queue can change behind a conversation or while the phone shows a saved list.
 struct ReviewVisit {
     let started = Date()
-    /// Messages that keep a box of their own, because their reply is still at work.
-    private let alone: Set<String>
     private var waiting: Set<String>?
-
-    init(alone: Set<String> = []) { self.alone = alone }
 
     mutating func confirm(_ review: ReviewResponse, on page: [ReviewItem]) {
         guard waiting == nil, let first = page.first else { return }
@@ -113,7 +109,7 @@ struct ReviewVisit {
     }
 
     func arrived(_ item: ReviewItem) -> Bool {
-        alone.contains(item.id) || waiting?.contains(item.id) == false
+        waiting?.contains(item.id) == false
     }
 }
 
@@ -414,11 +410,8 @@ private extension ReviewItem {
 
     private(set) var exits = 0 { didSet { visit = ReviewVisit() } }
     private(set) var visit = ReviewVisit()
-    /// The User opens the page or returns to it. A box whose reply is still at work stays as it is.
-    func beginVisit() {
-        let atWork = boxes.filter { $0.arrived && messageDecisions.loaded($0.items[0].id)?.replyAtWork == true }
-        visit = ReviewVisit(alone: Set(atWork.map { $0.items[0].id }))
-    }
+    /// The User opens the page or returns to it.
+    func beginVisit() { visit = ReviewVisit() }
     func confirmVisit(_ review: ReviewResponse) { visit.confirm(review, on: page) }
     var boxes: [ReviewBox] { ReviewBox.boxes(of: page, arrived: visit.arrived) }
     func box(with id: String) -> ReviewBox? { boxes.first { $0.items.contains { $0.id == id } } }
@@ -641,8 +634,11 @@ private extension ReviewItem {
     }
 
     /// What leaves with a reply or a read mark: the messages that it finishes, and those that ended before.
-    func finished(in box: ReviewBox) -> [ReviewItem] {
-        guard box.together, let decision = messageDecisions.loaded(box.items[0].id) else { return box.items }
+    /// The reply of a late box can be saved after the box joined the others, and finishes its own message alone.
+    func finished(in shown: ReviewBox) -> [ReviewItem] {
+        guard shown.together, let decision = messageDecisions.loaded(shown.items[0].id) else { return shown.items }
+        // The rows can change behind an open menu, so the box is read again.
+        let box = self.box(with: shown.items[0].id) ?? shown
         let done = box.items.filter { decision.finishes($0) || queue.notices[$0.id] != nil }
         return done.isEmpty ? [lead(of: box)] : done
     }
@@ -665,7 +661,7 @@ private extension ReviewItem {
 
     func finishExit(_ item: ReviewItem) {
         guard queue.leaving?.id == item.id else { return }
-        if item.isMessage { messageDecisions.drop(item.id) }
+        if item.isMessage { messageDecisions.finish(item) }
         queue.finishExit(item)
         if page.isEmpty { exits += 1 }
         reconcile()
@@ -805,7 +801,10 @@ private extension ReviewItem {
     func decision(for box: ReviewBox, savedWork: ReviewSavedWork) -> ReviewMessageDecision {
         let held = box.items.compactMap { decisions[$0.id] }.first { $0.together == box.together }
         let decision = held ?? ReviewMessageDecision(together: box.together, refreshSavedWork: savedWork.refresh)
-        for item in box.items where decisions[item.id] !== decision { decisions[item.id] = decision }
+        for item in box.items where decisions[item.id] !== decision {
+            if let own = decisions[item.id] { decision.join(own, of: item) }
+            decisions[item.id] = decision
+        }
         return decision
     }
     func load(_ boxes: [ReviewBox], savedWork: ReviewSavedWork, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
@@ -819,6 +818,11 @@ private extension ReviewItem {
     func loaded(_ id: String) -> ReviewMessageDecision? { decisions[id] }
     func refreshAttempts() { for decision in decisions.values { decision.refreshAttempt() } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }
+    /// A message can leave the one box with the reply of its own earlier box. The one box then stays as it is.
+    func finish(_ item: ReviewItem) {
+        if let box = decisions[item.id], box.together, !box.hasFinished { decisions[item.id] = nil }
+        else { drop(item.id) }
+    }
     func drop(_ id: String) {
         guard let decision = decisions[id] else { return }
         decisions = decisions.filter { $0.value !== decision }

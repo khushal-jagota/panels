@@ -400,8 +400,6 @@ private struct ReviewPageScreen<Bar: View>: View {
     }
 
     private func resolve(_ box: ReviewBox, _ afterExit: (() -> Void)?, coverage: ReviewQueue.Coverage) {
-        // The rows can change behind an open menu, so the box is read again.
-        let box = session.box(with: box.items[0].id) ?? box
         let finished = session.finished(in: box)
         resolve(finished, afterExit) {
             if box.together { session.resolve(together: finished) } else { session.resolve(finished[0], coverage: coverage) }
