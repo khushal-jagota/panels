@@ -1226,6 +1226,27 @@ test('the commands of the memory send only what The Boss changes', async () => {
       ['POST', '/api/memory/search-key', { json_body: { service: 'voyage', key } }],
       ['PUT', '/api/memory', { json_body: { suggests_claims: true } }],
     ]);
+    request.mockReset();
+    request.mockImplementation(async (_inv, method) =>
+      method === 'GET'
+        ? { chat_exports: { mapping: { format: 'chatgpt' } } }
+        : { pages: 1, unchanged: 0, secrets: 0, unreadable: [0], slug: 'voice-notes/blue' },
+    );
+    const chats = ['Kites', 'Lanterns'].map((title) => ({ title, mapping: {} }));
+    const checked = await run(['memory', 'chats', '-', '--chat', '2'], SERVER, async () =>
+      Buffer.from(JSON.stringify(chats)),
+    );
+    expect(checked.stdout).toContain('2: Lanterns (not readable)');
+    expect(checked.stdout).not.toContain('Kites');
+    const noted = await run(['memory', 'voice', '--message', 'Blue.'], SERVER);
+    expect(noted.stdout).toBe('Saved in voice-notes/blue.\n');
+    expect(request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+      ['GET', '/api/memory'],
+      ['POST', '/api/memory/parts'],
+      ['POST', '/api/memory/parts'],
+    ]);
+    request.mockReset();
+    request.mockResolvedValue(page);
     const lock = { stage: 'needs_work', locked: false };
     expect(await memory('guidance coding lock', lock)).toEqual([
       'PUT',

@@ -1280,6 +1280,38 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
   );
   command(
+    'memory voice',
+    for_the_boss('Save the words of a voice note. All staff can read them.'),
+    [
+      ...text_input(),
+      option('audio', '--audio <FILE>', readable_file, {
+        description: 'Keep this recording too: a .webm, .m4a, .ogg or .wav file.',
+      }),
+      option('note_id', '--note-id <UUID>', uuid, {
+        description: 'The ID of a note that you send again.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory chats',
+    for_the_boss('Check the chats of a ChatGPT or Claude export, or import them with --save.'),
+    [
+      argument('file', '<FILE>', readable_file, {
+        description: 'The conversations.json of the export. Unpack a ZIP first.',
+      }),
+      option('chats', '--chat <NUMBER>', integer(1), {
+        repeat: true,
+        description: 'Take only this chat, by its number in the check. Repeat for more.',
+      }),
+      option('save', '--save', boolean, {
+        default: false,
+        description: 'Import the chats. Without it, nothing is saved.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
     'memory working-text',
     for_the_boss('Show or change the text on how The Boss and Managers work with the User.'),
     [

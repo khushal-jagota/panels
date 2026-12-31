@@ -3,6 +3,7 @@ import { emit, fail_validation, json, send } from '../../cli/http.ts';
 import { read_json_input, read_text_file } from '../../cli/input.ts';
 import { MEMORY_SEARCH_KEY_PATH } from '../../executor/service_calls.ts';
 import type { MemoryPage } from '../contracts.ts';
+import { import_old_chats, save_voice_note } from './saving.ts';
 
 /** `claude` is the newest model of its family. `claude/NAME` is one exact model. */
 function model_of(text: string) {
@@ -80,6 +81,10 @@ export async function run_memory_setting(inv: Invocation): Promise<CommandResult
         : (with_key ?? (await call('GET', '')));
       return emit(page, as_json, page_text(page));
     }
+    case 'voice':
+      return save_voice_note(inv);
+    case 'chats':
+      return import_old_chats(inv);
     case 'try-again':
       return show(await call('POST', values.only_lessons ? '/learning/try-again' : '/try-again'));
     case 'allow-removal':

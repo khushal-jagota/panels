@@ -1,9 +1,12 @@
+import { CHAT_EXPORTS } from '../drivers/built_in.ts';
+import type { ChatSelection } from './chats.ts';
+import type { VoiceNote } from './voice.ts';
 import { file_part, requested_part } from '../files/routes.ts';
 import { sendFile } from '../core/http/static.ts';
 import { Transfers } from './transfers.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { require_user_or_chief } from '../core/contracts.ts';
+import { PlannerError, require_user_or_chief } from '../core/contracts.ts';
 import {
   MAC_SOURCES,
   NIGHT_INTERVALS,
@@ -62,6 +65,39 @@ const MACHINE_SCHEMA = {
   required: ['machine_id'],
   properties: { machine_id: { type: ['string', 'null'] } },
 } as const;
+const CHATS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['format', 'chats'],
+  properties: {
+    format: { enum: Object.values(CHAT_EXPORTS).map(({ format }) => format) },
+    chats: {
+      type: 'array',
+      minItems: 1,
+      items: { type: 'object', additionalProperties: true },
+    },
+    save: { type: 'boolean' },
+  },
+} as const;
+const VOICE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'transcript'],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    transcript: { type: 'string' },
+    recording: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['audio', 'original', 'media_type'],
+      properties: {
+        audio: { type: 'string' },
+        original: { type: 'string' },
+        media_type: { type: 'string' },
+      },
+    },
+  },
+} as const;
 const JUDGE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -112,12 +148,50 @@ export function create_memory_routes({
     const view = async () => ({
       ...(await memory.view()),
       learning: learning.view(),
+      chat_exports: CHAT_EXPORTS,
       past: past?.view(),
     });
     app.get('/memory', view);
     app.get('/memory/past-work/:id', async (request) =>
       past!.report(caller(request), (request.params as { id: string }).id),
     );
+    app.post(
+      '/memory/chats',
+      {
+        schema: {
+          body: CHATS_SCHEMA,
+        },
+      },
+      async (request) => {
+        user_or_chief(request);
+        return memory.chats(request.body as ChatSelection);
+      },
+    );
+    app.post(
+      '/memory/voice',
+      {
+        schema: {
+          body: VOICE_SCHEMA,
+        },
+      },
+      async (request) => {
+        user_or_chief(request);
+        return memory.voice(request.body as VoiceNote);
+      },
+    );
+    const parts_of_commands = new Transfers();
+    app.post('/memory/parts', async (request) => {
+      user_or_chief(request);
+      const whole = parts_of_commands.receive(caller(request), request.body);
+      if (!whole) return { received: true };
+      const { voice, chats } = whole.files as { voice?: string; chats?: string };
+      const body: unknown = JSON.parse(voice ?? chats ?? 'null');
+      if (!request.validateInput(body, voice === undefined ? CHATS_SCHEMA : VOICE_SCHEMA))
+        throw new PlannerError('validation', 'Send one voice note, or the chats of one export.');
+      return voice === undefined
+        ? memory.chats(body as ChatSelection)
+        : memory.voice(body as VoiceNote);
+    });
     const transfers = new Transfers();
     app.post('/memory/past-work', async (request) => {
       const actor = caller(request);
