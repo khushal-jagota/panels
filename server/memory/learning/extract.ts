@@ -54,8 +54,11 @@ export async function extract(
   const first: Omit<Thing, 'n'>[] = [];
 
   const allowed = new Map(candidates.map((file) => [file.id, file.name]));
+  /** The messages of the User that each question shows. */
+  const heard: number[][] = [];
   const read = await Promise.all(
     reading_questions(found, pieces, PULL, '{"unsaved":', 16_000, (part, parts) => {
+      heard.push(parts[part]!.flatMap(({ message }) => message ?? []));
       const files = candidates.filter(({ at }) => parts_with(at, parts).includes(part));
       if (!files.length) return null;
       const list = files.map(({ at: _, ...file }) => JSON.stringify(file)).join('\n');
@@ -63,7 +66,9 @@ export async function extract(
     }).map((question) => ask('small', question)),
   );
   const left_out: LeftOut[] = [];
-  for (const answer of read) {
+  for (const [part, answer] of read.entries()) {
+    // A short answer such as "yes" stands in many messages. The reader knows only these.
+    const messages = heard[part]!;
     const { things: list, unsaved } = json_answer(answer);
     left_out.push(
       ...(await find_left_out(unsaved, found, pieces, time_zone, (text) => ask('middle', text))),
@@ -80,8 +85,8 @@ export async function extract(
         let at = -1;
         let exact: string | null = null;
         const start = next_message.get(words) ?? 0;
-        for (let step = 0; step < own.length; step++) {
-          const index = (start + step) % own.length;
+        const after = messages.filter((index) => index >= start);
+        for (const index of new Set([...after, ...messages])) {
           const text = own[index]!;
           exact = exact_words([text], words);
           if (exact !== null) {

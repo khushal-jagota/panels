@@ -12,13 +12,13 @@ test('a picture goes only with the part that shows or reviews it', async () => {
   const lines: Line[] = [
     said(100, 'This page is a goldmine.'),
     ...long_work(200),
-    said(300, 'Make the gate green.'),
+    said(300, 'Right, make the gate green.'),
     ...long_work(400),
     { at: 500, by: 'worker', text: 'Here is the new shed.' },
     ...long_work(600),
     said(700, 'I like this one.'),
     ...long_work(800),
-    said(900, 'Water the beans.'),
+    said(900, 'Right.'),
   ];
   const own = lines.filter(({ by }) => by === 'user');
   const work: Work = {
@@ -62,8 +62,11 @@ test('a picture goes only with the part that shows or reviews it', async () => {
   ]);
   expect(shown).toEqual([
     ['This page is a goldmine.', ['page.png']],
-    ['Make the gate green.', undefined],
+    ['Right, make the gate green.', undefined],
     ['I like this one.', ['shed.png']],
-    ['Water the beans.', undefined],
+    ['Right.', undefined],
   ]);
+  // Risk: a short answer gets the source of another message with the same word.
+  const sources = points.map((one) => /^Where: message (\d+)/m.exec(one)?.[1]);
+  expect(sources).toEqual(['1', '2', '3', '4']);
 });

@@ -29,6 +29,8 @@ export interface PartLine {
   readonly text: string;
   /** The User wrote a part of it themselves. */
   readonly has_own_words: boolean;
+  /** The place in `said`, for a message of the User. */
+  readonly message: number | null;
 }
 /** What only some parts of long work get. */
 export interface PartExtra {
@@ -47,16 +49,18 @@ export function reading_questions(
   part_characters = PART_CHARACTERS,
   extra: (part: number, parts: readonly (readonly PartLine[])[]) => PartExtra | null = () => null,
 ): string[] {
-  const messages = said_pieces.values();
+  let messages = 0;
   const lines = work.lines.map((line): PartLine => {
     const is_said = line.by === 'user' && line.text.trim();
-    const pieces = is_said ? joined(messages.next().value ?? []) : [];
+    const message = is_said ? messages++ : null;
+    const pieces = message === null ? [] : joined(said_pieces[message] ?? []);
     const text = is_said
       ? pieces.map(({ text, by }) => (by === 'person' ? text.trim() : LEFT_OUT[by])).join('\n')
       : cut(line.text, AGENT_TEXT);
     return {
       at: line.at,
       text: `### ${NAMES[line.by]}${line.about ? ` (${line.about})` : ''}\n${text}`,
+      message,
       has_own_words: pieces.some(({ text, by }) => by === 'person' && text.trim()),
     };
   });
