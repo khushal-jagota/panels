@@ -61,6 +61,7 @@ import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersS
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, withOpeningPage, type EarlyWindow } from './window_activation';
 import { neverHadAddress, noteFirstStart } from './first_start';
+import { moveDataFolder } from './data_folder';
 import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
@@ -88,20 +89,20 @@ import { isScreensDocument, observeScreenStart } from './screens/observer';
 import { reporter, startWorkspace, workspace } from './failures/report';
 import { endNetLog, selectFailureLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
-// The package supplies the visible name. Keep the original data folder across renames.
 const packagedLinux = app.isPackaged && linux;
 const packagedMac = app.isPackaged && process.platform === 'darwin';
-if (packagedMac) app.setPath('userData', join(app.getPath('appData'), 'Panels'));
-
+let folderProblem: unknown = null;
 // Tests give each run its own data folder, so runs share no stored address or window place.
-if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PANELS_DESKTOP_USER_DATA);
-noteFirstStart();
+if (process.env.REGULAR_STAFF_DESKTOP_USER_DATA) app.setPath('userData', process.env.REGULAR_STAFF_DESKTOP_USER_DATA);
+else if (packagedMac) try {
+  if (!moveDataFolder()) app.exit(0);
+} catch (error) { folderProblem = error; }
+if (!folderProblem) noteFirstStart();
 
 // The lock and the confirmation belong to the same user data directory.
 // Direct launches can bypass macOS's normal single-instance behavior.
 if (packagedMac && !app.requestSingleInstanceLock()) app.exit(0);
 
-let folderProblem: unknown = null;
 if (linux) try {
   if (!claimLinuxDataFolder()) app.exit(0);
 } catch (error) { folderProblem = error; }
