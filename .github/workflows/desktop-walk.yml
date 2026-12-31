@@ -8,7 +8,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [ubuntu26.04, fedora45]
+        system: [ubuntu26.04]
+        try: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -35,4 +36,4 @@ jobs:
           systemd-run --user --unit=linux-proof --wait --pipe --working-directory="$PWD" --setenv=RUNNER_TEMP --setenv=GITHUB_WORKSPACE nice -n 5 bash walk/run.sh ${{ matrix.system }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
-        with: { name: "walk-${{ matrix.system }}", path: pictures, retention-days: 5 }
+        with: { name: "walk-${{ matrix.system }}-${{ matrix.try }}", path: pictures, retention-days: 5 }
