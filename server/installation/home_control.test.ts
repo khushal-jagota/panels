@@ -36,6 +36,7 @@ import {
   ask_way_back,
   home_move_folder,
   planned_home_move,
+  read_home_move,
   run_home_move,
   write_home_move,
 } from './home_move.ts';
@@ -429,6 +430,9 @@ function change_records(path: string, action: (records: DatabaseSync) => void): 
   action(records);
   records.close();
 }
+const claude_name = (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-');
+const memory_folder = (account: string, path: string) =>
+  join(account, '.claude/projects', claude_name(path), 'memory');
 const A_KEY = 'a-key-that-stays-in-its-file';
 /** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
 async function home_moves(system: System): Promise<void> {
@@ -450,6 +454,10 @@ async function home_moves(system: System): Promise<void> {
     );
     f.file(join(f.account, '.codex/config.toml'), `[projects."${f.usual}/x"]\nkey = "${A_KEY}"\n`);
     mkdirSync(join(f.account, '.claude/skills'), { recursive: true });
+    // Claude Code names the folder with the memory of an agent after its path.
+    for (const path of [f.usual + '/data/files/managers/m', f.usual + '-other/x'])
+      f.file(join(memory_folder(f.account, path), 'MEMORY.md'), 'What the agent knows.\n');
+    mkdirSync(f.usual + '-other');
     symlinkSync(join(f.usual, 'data/skills/x'), join(f.account, '.claude/skills/x'));
     change_records(join(f.usual, 'data/planner.db'), (records) => {
       records.exec('CREATE TABLE conversations(workspace_folder)');
@@ -545,6 +553,10 @@ async function home_moves(system: System): Promise<void> {
   );
   assert.deepEqual(held, []);
   assert.match(readFileSync(join(to, 'data/files/managers/m/note.md'), 'utf8'), /Panels\.$/m);
+  assert.deepEqual(
+    readdirSync(join(f.account, '.claude/projects')).sort(),
+    [to + '/data/files/managers/m', from + '-other/x'].map(claude_name).sort(),
+  );
   assert.equal(planned_home_move(to, 'com.regularstaff.home', 'r1', f.deps.host), null);
   const after = files_in(f.account);
   assert.equal(await run(), 'moved');
@@ -603,6 +615,8 @@ async function home_moves(system: System): Promise<void> {
     t.f.file(join(now, 'data/files/managers/m/later.md'), `See ${now}/data.\n`);
     ask_way_back(t.list, system);
     assert.equal(await t.run(), 'went back');
+    // The old texts of the services can hold a key.
+    assert.equal(read_home_move(t.list)!.start_files, null);
     assert.deepEqual(t.programs(), first);
     assert.deepEqual(t.f.snapshot(), { running: before.running, login: before.login });
     assert.equal(

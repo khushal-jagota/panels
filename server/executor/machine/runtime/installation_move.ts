@@ -21,6 +21,7 @@ import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { replace_existing_text } from '../../../environments/updates/attempts.ts';
 import {
   change_checkouts,
+  change_claude_projects,
   change_codex_records,
   change_links,
   change_notes,
@@ -164,6 +165,11 @@ export function change_machine_paths(
   step('the settings of Claude Code and Codex', () =>
     change_program_files(account_home, changes, programs),
   );
+  for (const login of [
+    process.env.CLAUDE_CONFIG_DIR || join(account_home, '.claude'),
+    ...accounts.filter(({ program }) => program === 'claude').map(({ folder }) => folder),
+  ])
+    step('the memory of the Claude agents', () => change_claude_projects(login, changes));
   for (const codex of [
     process.env.CODEX_HOME || join(account_home, '.codex'),
     ...accounts.filter(({ program }) => program === 'codex').map(({ folder }) => folder),

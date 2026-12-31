@@ -80,7 +80,7 @@ type HomeMoveRecord = {
   readonly units: Readonly<Record<string, UnitState>>;
   /** The data folders of the machine code, at their place before the move. */
   readonly machine_roots: readonly string[];
-  /** The start files as they were, by path. */
+  /** The start files as they were, by path. A person can write a key there, so they go after a way back. */
   readonly start_files: Readonly<Record<string, string>> | null;
   /** The keychain entries that got a copy. */
   readonly copied_logins: readonly string[];
@@ -215,7 +215,7 @@ export async function run_home_move(
     }
   report('Regular Staff goes back to its old place.');
   await go_back(record, folder, deps, report);
-  save({ result: 'went back' });
+  save({ result: 'went back', start_files: null });
   report('Regular Staff works at its old place, with its old names.');
   return 'went back';
 }
@@ -284,11 +284,7 @@ async function go(
   remove_claude_logins(record.copied_logins);
   if (host.system === 'linux')
     await deps.other_units.forget(service_changes(plan, host).map(({ from }) => from));
-  // An update makes the unit of its installer again, with a name from the new path.
-  if (host.system === 'linux')
-    rmSync(join(plan.root.to, 'data', home_update_unit(join(plan.root.from, 'data'))), {
-      force: true,
-    });
+  forget_update_unit(plan.root.from, plan.root.to, host);
 }
 
 async function go_back(
@@ -314,9 +310,18 @@ async function go_back(
   if (host.system === 'darwin')
     for (const from of record.machine_roots)
       if (record.copied_logins.length) remove_claude_logins(new_claude_logins(from, plan.root));
+  forget_update_unit(plan.root.to, plan.root.from, host);
   await services.forget_files();
   await turn('on', plan.root.from, deps);
   for (const [name, was] of Object.entries(record.units)) await deps.other_units.start(name, was);
+}
+
+/** An update makes the unit of its installer again, with a name from the path of the home then. */
+function forget_update_unit(old: string, now: string, { system, account_home }: Host): void {
+  if (system !== 'linux') return;
+  const name = home_update_unit(join(old, 'data'));
+  for (const folder of [join(now, 'data'), unit_directory(account_home)])
+    rmSync(join(folder, name), { force: true });
 }
 
 // --- The start files -------------------------------------------------------------------------

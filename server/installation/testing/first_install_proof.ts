@@ -446,14 +446,13 @@ async function installed_names(ticket: string, conversation: string, file: strin
     const newest = join(home, newest_folder.newest);
     if (place_taken) assert.deepEqual(await readdir(newest), []);
     else await absent(newest);
-    await absent(
-      join(
-        home,
-        linux
-          ? '.local/share/regular-staff-machine'
-          : 'Library/Application Support/RegularStaffMachine',
-      ),
-    );
+    // A joined computer takes its new folder in its own update. The old name still leads there.
+    const folder = linux
+      ? INSTALLED_NAMES.linux_joined_machine_folder
+      : INSTALLED_NAMES.mac_joined_machine_data_folder;
+    const at = (name: string) => join(home, linux ? '.local/share' : '', name);
+    if (joined === joined_job) await absent(at(folder.newest));
+    else assert.equal(await realpath(at(folder.earlier[0]!)), await realpath(at(folder.newest)));
     assert.deepEqual(
       (await readdir(directory)).filter(
         (name) => name.startsWith('com.regularstaff.') || name === 'regular-staff-machine.service',
