@@ -81,8 +81,7 @@ export function invented(
     files: Object.fromEntries(
       Object.entries(data).map(([path, value]) => [path, Buffer.from(value).toString('base64')]),
     ),
-    digest: sha(data['manifest.json']),
-    report: '/files/chief/orchard.md',
+    offer: true,
   };
 }
 /** The same set with another text in one file, and a manifest that fits it. */
