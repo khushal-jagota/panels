@@ -127,12 +127,18 @@ export function keep_versions(
   change?: GuidanceChange,
 ): void {
   const { worker_type } = saved;
+  // Each edit of another stage moves the date of the type, so only its first edit knows the date of the first texts.
+  const first_text_at =
+    tx.get<{ saved_at: number | null }>(
+      'SELECT MIN(saved_at) AS saved_at FROM stage_versions WHERE worker_type=?',
+      [worker_type],
+    )!.saved_at ?? stored_at;
   for (const stage of saved.stages) {
     const before = stored.stages.find(({ id }) => id === stage.id);
     if (before === undefined || isDeepStrictEqual(text_of(before), text_of(stage))) continue;
     const present = before.version ?? 1;
     const version = stage.version ?? 1;
-    add_version(tx, worker_type, stage.id, present, stored_at, text_of(before));
+    add_version(tx, worker_type, stage.id, present, first_text_at, text_of(before));
     if (version === present)
       tx.run(
         'UPDATE stage_versions SET text_json=?,saved_at=? WHERE worker_type=? AND stage_id=? AND version=?',

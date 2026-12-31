@@ -1573,13 +1573,13 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
       .stages.find(({ id }) => id === 'needs_what_changes')!;
   const learned = () =>
     database.read((sql) => read_worker_type_learning(sql, 'coding')).stages.needs_what_changes!;
-  const edit = (change: object, by: { kind: string; id: string } = OWNER) => {
+  const edit = (change: object, by: { kind: string; id: string } = OWNER, id = stage().id) => {
     const stored = database.read((sql) => read_definition(sql, 'coding'));
     save_worker_type_definition(
       database,
       {
         ...stored,
-        stages: stored.stages.map((one) => (one.id === stage().id ? { ...one, ...change } : one)),
+        stages: stored.stages.map((one) => (one.id === id ? { ...one, ...change } : one)),
       },
       null,
       { ...options(), author: OWNER, change: { by } },
@@ -1954,6 +1954,12 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
     review_questions: ['My own question?'],
   });
   expect(learned().versions.some((one) => one.learned.endsWith('Keep it small.'))).toBe(true);
+  // The first text of a stage keeps its date when another stage changed before it.
+  edit({ learned: 'Try it.' }, OWNER, 'needs_implementation');
+  const { needs_implementation } = database.read((sql) =>
+    read_worker_type_learning(sql, 'coding'),
+  ).stages;
+  expect(needs_implementation!.versions.at(-1)).toMatchObject({ saved_at: START - DAY });
   // Two lines of the User without a period stay two lines, and so they stay the User's.
   edit({ learned: 'Show cost\nList risks' });
   edit({ learned: 'Show cost\nList risks\nAdd more' }, { kind: 'chief', id: 'chief' });
