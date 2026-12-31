@@ -121,10 +121,10 @@ export function change_claude_projects(login: string, changes: readonly NameChan
       .map((name) => join(dirname(from), name))
       .filter((path) => path !== from && path !== to && named(path).startsWith(named(from) + '-'))
       .map(named);
-    const within = (name: string, folder: string) =>
+    const is_at = (name: string, folder: string) =>
       name === folder || name.startsWith(folder + '-');
     for (const name of readdirSync(projects)) {
-      if (!within(name, named(from)) || others.some((other) => within(name, other))) continue;
+      if (!is_at(name, named(from)) || others.some((other) => is_at(name, other))) continue;
       const old = join(projects, name);
       const now = join(projects, named(to) + name.slice(named(from).length));
       if (!lstatSync(old).isDirectory()) continue;
