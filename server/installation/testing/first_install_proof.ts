@@ -372,7 +372,8 @@ const url = `http://127.0.0.1:${port}`;
 const place = { base, url };
 const node = () => join(new_place, 'app/node/bin/node');
 async function home_answers(until = performance.now() + 120_000) {
-  while (!(await fetch(url + '/api/health').catch(() => null))?.ok) {
+  const health = `${url}/api/health?expected_sha=${process.env.GITHUB_SHA}`;
+  while (!(await fetch(health).catch(() => null))?.ok) {
     assert.ok(performance.now() < until, 'The home does not answer');
     await delay(500);
   }
@@ -408,6 +409,7 @@ async function home_moves_in_its_update() {
     assert.equal(await update_work!.starts(), 1, 'The agent began again before the home moved'),
   );
   report.home_move = text;
+  await writeFile(join(evidence, 'update-page.json'), JSON.stringify(page_states, null, 2));
   assert.equal(result, 'moved', text);
   moved = true;
   await home_answers();
@@ -417,7 +419,6 @@ async function home_moves_in_its_update() {
   const begun = Date.parse(text.split(' ')[0]!);
   const ended = Date.parse(text.trim().split('\n').at(-1)!.split(' ')[0]!);
   report.home_move_seconds = (ended - begun) / 1000;
-  await writeFile(join(evidence, 'update-page.json'), JSON.stringify(page_states, null, 2));
   // From the press to the end of the move, a person sees one update.
   const wrong = page_states.filter(
     ({ at, cover, card }) =>
