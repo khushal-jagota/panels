@@ -4,8 +4,10 @@
  * user's crontab does. launchd belongs to the system on a Mac, so a Mac needs none of this.
  */
 import { spawnSync } from 'node:child_process';
-import { userInfo } from 'node:os';
+import { closeSync, openSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
 import { shell_quote } from '../../../conversation/worker_unit/logic.ts';
+import { flock } from '../../../core/locks/flock.ts';
 import { every_form, INSTALLED_NAMES } from '../../../installation/names.ts';
 import { installed_machine_service } from './machine_service.ts';
 
@@ -56,6 +58,17 @@ function crontab(argument: '-l' | '-', input?: string) {
 }
 /** An unreadable crontab stays as it is, because a write replaces all its lines. */
 function write_line(unit: string, line: string | null): void {
+  // A home and a joined machine start at the same moment, and each one writes the whole crontab.
+  const lock = openSync(homedir(), 'r');
+  try {
+    const failure = flock(lock, 'exclusive');
+    if (failure !== 0) throw new Error(`flock failed: errno ${failure}`);
+    replace_line(unit, line);
+  } finally {
+    closeSync(lock);
+  }
+}
+function replace_line(unit: string, line: string | null): void {
   const read = crontab('-l');
   if (read.status !== 0 && !/^no crontab for /m.test(read.stderr))
     throw new Error(`crontab -l: ${read.stderr.trim()}`);
