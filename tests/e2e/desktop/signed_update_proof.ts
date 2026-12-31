@@ -297,7 +297,7 @@ try {
       log('Unsent words, an unsent picture and a half-filled form are in the old app.');
     }
     checkKeychain('after the old app was used');
-    const dialog = (await openOffer(page)).getByRole('dialog', { name: 'Update Regular Staff?' });
+    const dialog = (await openOffer(page, evidence, log)).getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.getByRole('button', { name: 'Update', exact: true }).click();
     if (scenario === 'move-locked') {
       const enclosed = join(bundle, 'Contents', 'Helpers', productName + '.app', 'Contents', 'MacOS', productName);
@@ -468,7 +468,7 @@ try {
       }, log);
       log('Slow checks, Cancel, Escape, stalled opening and failed draft protection kept the workspace and draft.');
     }
-    page = await openOffer(workspace);
+    page = await openOffer(workspace, evidence, log);
     const dialog = page.getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.waitFor();
     if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
