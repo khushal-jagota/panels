@@ -13,6 +13,7 @@ export const antigravity_manifest: DriverManifest = {
   },
   mcp_config: {
     program_name: 'Antigravity',
+    old_copy: 'stays',
     files: ['config/mcp_config.json'],
     format: 'json',
     server_paths: ['mcpServers'],

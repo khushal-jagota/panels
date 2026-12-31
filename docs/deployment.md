@@ -129,7 +129,7 @@ Publication never changes Tailscale Serve. If the private route is lost, run the
 - `.github/workflows/publish-typescript-release.yml`: publication. `desktop.yml`: the desktop app, with its Apple secrets in [signing](../ops/desktop/signing.md). `desktop-staging.yml`: its nightly staging build.
 - `server/environments/release/`: building, sealing and admission.
 - `server/environments/updates/`: discovery, the press, the attempt record and the card ([update API](../server/environments/updates/README.md)). Its `installer/`, `machine/` and `darwin/` folders hold the installer, external machine updates and Mac home updates.
-- `web/src/lib/updates/`, `ios/Panels/Features/More/Updates/`, `desktop/server_update_page/`: the clients.
+- `web/src/lib/updates/`, `ios/RegularStaff/Features/More/Updates/`, `desktop/server_update_page/`: the clients.
 - `server/installation/service_definition.ts`: every service of a home and of a joined machine, and the list of their files.
 - `ops/panels-environments/`: the other user units of the VPS.
 - `scripts/dev`: the npm launcher for development. Development state stays separate from the installed app.

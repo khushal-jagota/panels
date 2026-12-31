@@ -31,6 +31,7 @@ import {
 import type { ConnectorField } from './connector/client.ts';
 import type { CardAnswer } from './contracts.ts';
 import type { FoundMarks } from './found_marks.ts';
+import { keep_old_copies } from './old_copies.ts';
 import { action_request, invalid, optional_text, text } from './request.ts';
 import type { ConnectionOperations } from './service.ts';
 import { setup_steps } from './setup_steps.ts';
@@ -287,6 +288,18 @@ export function createConnectionRoutes(
         ...(marks ? { found_marks: marks } : {}),
       });
     });
+    app.put<{ Params: { service: string } }>(
+      '/connections/old-copies/:service',
+      async (request) => {
+        require_owner(request, 'Only the User can turn on an old copy.');
+        const { on } = body_of(request);
+        if (typeof on !== 'boolean') throw invalid('on is true or false.');
+        const { service } = request.params;
+        if (!services.database.write((tx) => keep_old_copies(tx, service, on)))
+          throw new PlannerError('not_found', 'This service is not connected.');
+        return { service, on };
+      },
+    );
     app.delete<{ Params: { account_id: string } }>(
       '/connections/accounts/:account_id',
       async (request) => {

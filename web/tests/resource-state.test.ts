@@ -9,7 +9,7 @@ const children = createRawSnippet(() => ({
 }));
 
 const failure = { code: "http_500", message: "The server failed." };
-const noAnswer = { code: "network", message: "network error" };
+const noAnswer = { code: "network", message: "The server did not answer." };
 const noAnswerInTime = { code: "timeout", message: "The server did not answer in time." };
 
 function body(props: Record<string, unknown>): string {

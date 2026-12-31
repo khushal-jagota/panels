@@ -82,7 +82,7 @@ def main() -> int:
             for group in devices["devices"].values()
             for d in group
         )
-    base_ticket = json.loads((ROOT / "ios/PanelsTests/Fixtures/ticket-full.json").read_text())
+    base_ticket = json.loads((ROOT / "ios/RegularStaffTests/Fixtures/ticket-full.json").read_text())
     tickets = {}
     for index in range(1, 4):
         ticket = copy.deepcopy(base_ticket)
@@ -1730,7 +1730,7 @@ def main() -> int:
                     return
                 if record and path.endswith("/workspace"):
                     manager = json.loads(
-                        (ROOT / "ios/PanelsTests/Fixtures/manager.json").read_text()
+                        (ROOT / "ios/RegularStaffTests/Fixtures/manager.json").read_text()
                     )
                     manager.update(
                         id=identity,
@@ -1788,7 +1788,7 @@ def main() -> int:
                     state["artifact_reads"]["photo" if photo else "text"] += 1
                 content = (
                     (
-                        ROOT / "ios/Panels/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+                        ROOT / "ios/RegularStaff/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
                     ).read_bytes()
                     if photo
                     else b"Migration verification body must appear only after a tap."
@@ -1855,7 +1855,7 @@ def main() -> int:
             elif (path == "/files/tickets/offline-1/shots/proof-shot.png" and REVIEW_MESSAGES) or (
                 state.get("copy_walk") and path == "/api/conversation/conversations/stub/files/photo"
             ):
-                content = (ROOT / "ios/Panels/Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()
+                content = (ROOT / "ios/RegularStaff/Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
                 self.send_header("Content-Length", str(len(content)))
@@ -1931,10 +1931,10 @@ def main() -> int:
                     ]
                 }
             elif path == "/api/managers/review-manager/workspace-content":
-                manager = json.loads((ROOT / "ios/PanelsTests/Fixtures/manager.json").read_text())
+                manager = json.loads((ROOT / "ios/RegularStaffTests/Fixtures/manager.json").read_text())
                 value = {"recap": manager["recap"]}
             elif path == "/api/managers/review-manager/workspace":
-                value = json.loads((ROOT / "ios/PanelsTests/Fixtures/manager.json").read_text())
+                value = json.loads((ROOT / "ios/RegularStaffTests/Fixtures/manager.json").read_text())
                 value.update(
                     id="review-manager", title="Review orchestrator", tickets=[], artifacts=[]
                 )
@@ -2335,9 +2335,9 @@ def main() -> int:
             [
                 "xcodebuild",
                 "-project",
-                str(ROOT / "ios/Panels.xcodeproj"),
+                str(ROOT / "ios/RegularStaff.xcodeproj"),
                 "-scheme",
-                "PanelsReview" if review else "PanelsNotifications",
+                "RegularStaffReview" if review else "RegularStaffNotifications",
                 "-configuration",
                 "Debug",
                 "-destination",
@@ -2355,9 +2355,9 @@ def main() -> int:
                 "PANELS_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
                 "CODE_SIGNING_ALLOWED=NO",
                 (
-                    "-only-testing:PanelsReviewUITests/"
+                    "-only-testing:RegularStaffReviewUITests/"
                     if review
-                    else "-only-testing:PanelsNotificationUITests/"
+                    else "-only-testing:RegularStaffNotificationUITests/"
                 )
                 + (
                     os.environ.get("REGULAR_STAFF_OFFLINE_TEST")

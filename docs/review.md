@@ -182,6 +182,6 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 - `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, `messages.ts` keeps the shared message queue, and `sender.ts` schedules sends. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
 - `web/src/components/reviewPage/` and `web/src/lib/reviewPage/`: the final page of The Boss. `insidePage.js` runs in the frame. `ReviewPageCharts.svelte` draws the charts, and `web/src/lib/pageKit/pageReadings.svelte.ts` reads the numbers for this page and for Manager pages. `server/managers/review_final_page.ts` saves the page, and `server/managers/review_page_cli/` holds its commands, its guide and the standard page to start from.
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
-- `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
+- `ios/RegularStaff/Features/Review/`: the native pass and its saved-work snapshot.
 
 _Last verified: 2026-12-27._

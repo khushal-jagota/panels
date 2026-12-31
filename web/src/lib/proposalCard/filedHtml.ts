@@ -1,4 +1,5 @@
 /** The HTML of a part, a text or a design. Its address never gets other content, so one read is enough. */
+import { isProxyAnswer } from "../repeatedReads";
 import { base64ToBytes } from "../encoding";
 import { clientFetch } from "../clientIdentity";
 import { fetchJson } from "../api";
@@ -112,7 +113,7 @@ export async function filedHtml(address: string): Promise<string> {
 export async function pictureData(address: string, signal: AbortSignal): Promise<string> {
   if (address.startsWith("data:")) return address;
   const answer = await clientFetch(address, { signal });
-  if (!answer.ok) throw new Error(`file fetch failed: ${answer.status}`);
+  if (!answer.ok) throw Object.assign(new Error(`file fetch failed: ${answer.status}`), isProxyAnswer(answer.status) && { code: "network" });
   return blobData(await answer.blob());
 }
 

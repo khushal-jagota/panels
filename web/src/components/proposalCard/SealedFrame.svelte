@@ -1,6 +1,7 @@
 <script lang="ts">
   /** HTML of an agent or an author, live on the card and sealed from Regular Staff.
    *  lib/proposalCard/frame.ts says what it can send. */
+  import { repeatOnReturn } from "../../lib/repeatedReads";
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { innerHeight as windowHeight } from "svelte/reactivity/window";
   import type { VirtualElement } from "@floating-ui/dom";
@@ -191,7 +192,10 @@
     turn = queueHtml({ address: html === undefined ? address : `data:text/html,${encodeURIComponent(html)}`, element: () => place, show: put, fail });
     if (full) turn.first();
   }
-  function fail(error: unknown): void { failure = error; }
+  function fail(error: unknown): void {
+    failure = error;
+    repeatOnReturn(error, () => { if (!gone && failure === error) run(); });
+  }
   async function put(html: string | null): Promise<void> {
     endRun = markRunning(id);
     await new Promise((resolve) => setTimeout(resolve, MARK_MS));

@@ -21,6 +21,7 @@ export const mastracode_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Mastra Code',
+      old_copy: 'not_loaded',
       files: [],
       account_home_files: ['.mastracode/mcp.json'],
       format: 'json',

@@ -6,10 +6,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import type { OldCopyOff } from '../../../conversation/contracts.ts';
 import { url_needs_sealing } from '../../../connections/address_fingerprint.ts';
 import { found_items, prepare_copy, scan_servers } from '../connections/discovery.ts';
 import type { ExtractedServer, ScanRequest } from '../connections/discovery.ts';
 import { ConnectionReader } from '../connections/reader.ts';
+import { OldCopies } from '../connections/old_copies.ts';
 import {
   clear_observed_runtime_tools,
   list_observed_runtime_tools,
@@ -107,6 +109,102 @@ export async function check_waiting_read(): Promise<void> {
   } finally {
     clearInterval(beat);
     reader.stop();
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Gap: a run gets a name that is not an old copy, or misses one that the person added later. A file
+ * that changed must never stop a run, so a name that no program accepts stays out.
+ */
+export async function check_old_copies(): Promise<void> {
+  const home = mkdtempSync(join(tmpdir(), 'rs-old-copies-'));
+  const file = join(home, 'state/old-copies.json');
+  mkdirSync(dirname(file));
+  const linear = { url: 'https://mcp.linear.app/mcp' };
+  const with_key = { ...linear, headers: { Authorization: 'Bearer INVENTED_OLD_COPY_KEY' } };
+  const shed = { url: 'https://shed.invented.example/mcp' };
+  const settings = (servers: object, projects = {}) =>
+    put(home, '.claude.json', JSON.stringify({ mcpServers: servers, projects }));
+  settings({ linear, 'my tasks/v1.2': with_key, 'a,b': linear, shed });
+  put(home, '.codex/config.toml', '[mcp_servers.Linear]\ncommand = "linear-mcp"\n');
+  put(home, '.grok/config.toml', '');
+  const runs: { backend_key: string; folder: string; old_copies_off: OldCopyOff[] }[] = [];
+  const keeping: string[] = [];
+  const open = () =>
+    new OldCopies({
+      ...{ file, account_home: home, reader: new ConnectionReader(home, {}) },
+      ...{ keeping_programs: async () => keeping, runs: () => runs },
+    });
+  const connected = {
+    ...{ machine_id: 'here', accounts: [{ service: 'linear', copied_from: [] }] },
+  };
+  const project = join(home, 'code/garden');
+  const names = (copies: OldCopies, backend: string, folder = home, at_home = connected) =>
+    copies.off_for(backend, folder, at_home).map(({ name }) => name);
+  try {
+    let copies = open();
+    expect(names(copies, 'claude')).toEqual([]);
+    // The first run starts with the old copy. The look after it is enough for the second one.
+    copies.started('claude', project);
+    await copies.settled();
+    expect(names(copies, 'claude', project)).toEqual(['linear', 'my tasks/v1.2']);
+    expect(names(copies, 'codex')).toEqual([]);
+    const { servers } = await copies.look();
+    expect(copies.off_for('codex', home, connected)).toEqual([{ name: 'Linear', kind: 'local' }]);
+    expect(names(copies, 'claude', home, { ...connected, accounts: [] })).toEqual([]);
+
+    // The page: a name that no rule can hold, and a run that started before the connection.
+    runs.push({ backend_key: 'claude', folder: project, old_copies_off: [] });
+    const row = async (name: string, program = 'Claude Code') =>
+      (await copies.describe(found_items(servers, []))).find(
+        (item) => item.name === name && item.program === program,
+      )!;
+    expect(await row('linear')).toMatchObject({ old_copy: 'off', in_a_run: true });
+    expect(await row('a,b')).toMatchObject({ old_copy: 'stays' });
+    expect((await row('Linear', 'Codex')).in_a_run).toBeUndefined();
+    runs[0]!.old_copies_off.push({ name: 'linear', kind: 'remote' });
+    expect((await row('linear')).in_a_run).toBeUndefined();
+    // Another program of this kind also loads the file of Claude Code.
+    expect(await row('linear', 'Grok Build')).toMatchObject({
+      ...{ borrowed: true, old_copy: 'tools_refused' },
+    });
+    keeping.push('Codex');
+    expect(await row('Linear', 'Codex')).toMatchObject({ old_copy: 'stays' });
+
+    // The service of the computer starts again. Then the person moves the server to one project.
+    await copies.settled();
+    copies = open();
+    expect(names(copies, 'claude')).toEqual(['linear', 'my tasks/v1.2']);
+    settings({ shed });
+    put(project, '.mcp.json', JSON.stringify({ mcpServers: { tasks: linear, shed: linear } }));
+    copies.started('claude', join(project, 'src'));
+    copies.started('claude', join(project, 'src'));
+    await copies.settled();
+    expect(names(copies, 'claude', join(project, 'src'))).toEqual(['shed', 'tasks']);
+    expect(names(copies, 'claude')).toEqual([]);
+    expect(names(copies, 'codex')).toEqual(['Linear']);
+
+    // A run can work outside the home folder, for example on another disk.
+    const disk = mkdtempSync(join(tmpdir(), 'rs-old-copies-disk-'));
+    put(disk, '.mcp.json', JSON.stringify({ mcpServers: { 'Linear 2': shed, Linear: linear } }));
+    copies.started('claude', join(disk, 'src'));
+    await copies.settled();
+    expect(names(copies, 'claude', join(disk, 'src'))).toEqual(['Linear']);
+    rmSync(disk, { recursive: true, force: true });
+
+    // A file that does not open keeps its names, and a file without the server gives them back.
+    put(home, '.codex/config.toml', 'not valid === [ toml');
+    copies.started('codex', home);
+    await copies.settled();
+    expect(names(copies, 'codex')).toEqual(['Linear']);
+    put(home, '.codex/config.toml', '');
+    await copies.look();
+    expect(names(copies, 'codex')).toEqual([]);
+    expect(names(copies, 'claude', project)).toEqual(['shed', 'tasks']);
+    await copies.settled();
+    expect(readFileSync(file, 'utf8')).not.toContain('INVENTED_OLD_COPY_KEY');
+  } finally {
     rmSync(home, { recursive: true, force: true });
   }
 }

@@ -324,11 +324,17 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         // Never hold the machine-wide workspace lock while a backend update finishes.
         this.assert_start(entry);
         entry.preparation = new AbortController();
+        let held = false;
         try {
           release_launch = await this.options.backend_launch_guard.begin_launch(
             backend,
             entry.preparation.signal,
+            () => {
+              if (!held) report_setup('waiting_for_program');
+              held = true;
+            },
           );
+          if (held) report_setup('preparing_workspace');
         } catch (error) {
           this.assert_start(entry);
           throw error;
@@ -510,6 +516,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           }
         }
       });
+      this.options.old_copies?.started(backend, child.localized_start.workspace_folder);
       return child;
     } catch (error) {
       if (entry.child !== null) {

@@ -25,6 +25,19 @@ const catalog: AcpCatalog = {
 
 export const { executor, create_instance } = acp_runtime(
   catalog,
-  { label: vibe_driver.client.label, requires_sign_in: sign_in_error },
+  {
+    label: vibe_driver.client.label,
+    requires_sign_in: sign_in_error,
+    // Vibe puts this list over its own by name, and takes only a complete entry.
+    switch_off(copies) {
+      const servers = copies.map(({ name, kind }) => ({
+        ...{ name, disabled: true },
+        ...(kind === 'local'
+          ? { transport: 'stdio', command: 'true' }
+          : { transport: 'streamable-http', url: 'http://127.0.0.1:9/off' }),
+      }));
+      return { environment: [['VIBE_MCP_SERVERS', JSON.stringify(servers)]] };
+    },
+  },
   configuration,
 );

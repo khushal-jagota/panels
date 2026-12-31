@@ -5,6 +5,7 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { AVATAR_CHARACTERS, AVATAR_EYES, CHARACTERS_SHOWN, EYES_SHOWN, MANAGER_COLOURS, type Avatar, type AvatarColour } from "../../../../server/managers/logic/avatar";
   import { queries } from "../../lib/queryCatalogue";
+  import { repeatOnReturn } from "../../lib/repeatedReads";
   import { clearDraft, ownerKey, sameAvatar, saveAvatar, savedEntry, setDraft, shownAvatar, type AvatarOwner } from "../../lib/avatars/avatars.svelte";
   import { AVATAR_COLOUR_NAMES, avatarLabel, BRIGHT_COLOURS } from "../../lib/avatars/labels";
   import { characterTone } from "../../lib/avatars/tone";
@@ -186,6 +187,16 @@
   const narrowQuery = matchMedia(COMPACT_LAYOUT_MEDIA_QUERY), motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
   const onNarrow = () => { narrow = narrowQuery.matches; void tick().then(place); };
   const onMotionPreference = () => { reducedMotion = motionQuery.matches; };
+  async function loadArtwork(): Promise<void> {
+    try { await Promise.all(AVATAR_CHARACTERS.map((character) => loadFelt(character))); artReady = true; } catch (failure) {
+      error = failure;
+      repeatOnReturn(failure, () => {
+        if (!pop) return;
+        if (error === failure) error = null;
+        void loadArtwork();
+      });
+    }
+  }
   onMount(() => {
     if (!pop) return;
     pop.showPopover();
@@ -197,7 +208,7 @@
         { duration: parseFloat(style.getPropertyValue("--motion-base")) || 150, easing: style.getPropertyValue("--motion-ease").trim() || "ease-out" });
     }
     pop.focus({ preventScroll: true });
-    void Promise.all(AVATAR_CHARACTERS.map((character) => loadFelt(character))).then(() => { artReady = true; }, (failure) => { error = failure; });
+    void loadArtwork();
     document.addEventListener("pointerdown", onDocumentPointerDown, true);
     document.addEventListener("click", onDocumentClick, true);
     document.addEventListener("keydown", onDocumentKey, true);

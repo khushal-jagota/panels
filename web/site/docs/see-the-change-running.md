@@ -28,6 +28,8 @@ You see things in use that no plan shows. On your phone, the keyboard covers the
 
 > On my phone, the keyboard covers the Pay button when I type my address. Keep the button in view, and give me a link to try it again.
 
+You can also mark the place in a picture: see [[Show a Worker your screen]].
+
 The Worker repairs it, and the next result has a link too. You try the same steps again.
 
 ## When it is right

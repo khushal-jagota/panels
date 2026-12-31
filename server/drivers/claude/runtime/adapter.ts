@@ -344,15 +344,24 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       ...(resume !== null ? { resume } : {}),
       ...(sessionId !== null ? { sessionId } : {}),
       env: environment,
-      ...(access.asks_first
+      ...(access.asks_first || start.old_copies_off
         ? {
             settings: {
               ...(key_settings.settings as Settings | undefined),
-              ...asks_first_settings(
-                access.has_sandbox,
-                start.workspace_folder,
-                access.staff_command,
-              ),
+              ...(access.asks_first
+                ? asks_first_settings(
+                    access.has_sandbox,
+                    start.workspace_folder,
+                    access.staff_command,
+                  )
+                : {}),
+              ...(start.old_copies_off
+                ? {
+                    deniedMcpServers: start.old_copies_off.map(({ name }) => ({
+                      serverName: name,
+                    })),
+                  }
+                : {}),
             },
           }
         : key_settings),
@@ -960,6 +969,15 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
             kind: 'plugin_server',
           });
         }
+      }
+      // Claude does not name a server that this run switched off, but its plugin is still there.
+      const plugins = new Set(
+        (Array.isArray(message.plugins) ? message.plugins : []).map(({ name }) => name),
+      );
+      for (const { name } of this.resolved_start.old_copies_off ?? []) {
+        const plugin = /^plugin:([^:]+):/.exec(name)?.[1];
+        if (plugin && plugins.has(plugin) && !observed.some((tool) => tool.name === name))
+          observed.push({ program: 'Claude Code', name, kind: 'plugin_server' });
       }
       record_observed_runtime_tools('Claude Code', observed);
     }

@@ -66,6 +66,17 @@ export const opencode_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'OpenCode',
+      old_copy: 'off',
+      project_dir_files: {
+        files: [
+          'opencode.json',
+          'opencode.jsonc',
+          '.opencode/opencode.json',
+          '.opencode/opencode.jsonc',
+        ],
+        format: 'jsonc',
+        server_paths: ['mcp.servers', 'mcp'],
+      },
       files: ['opencode.json', 'opencode.jsonc'],
       format: 'jsonc',
       server_paths: ['mcp.servers', 'mcp'],

@@ -348,15 +348,14 @@
         {@const { signIn: needs, nowhere, menu } = rowActions(backend)}
         {@const icon = driverFor(backend.key, drivers.data?.drivers)?.icon}
         {@const left = backend.account === null ? null : leftText(snapshot)}
-        <SettingsRow label={backend.label} tag={backend.account === null ? undefined : `${backend.account.name}${backend.account.is_default ? ", default" : ""}`}
+        {@const login = backend.account && snapshot?.readiness.login.state === "signed_in" ? snapshot.identity?.account_label : null}
+        {@const email = backend.account ? accountEmail(login, [backend.account.name]) : undefined}
+        <SettingsRow label={backend.label} tagDetail={email} tag={backend.account === null ? undefined : `${backend.account.name}${backend.account.is_default ? ", default" : ""}`}
           rowId={`backends:${backend.id}`} value={left === null ? undefined : { text: left }}
           error={failed ? `${backend.label} ${snapshot?.installed === false ? "install" : "update"} failed on ${machineName}. ${result?.detail}` : accountErrors[backend.id] ?? null}>
           {#snippet lead()}{#if icon}<img class="backend-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}{/snippet}
           {#snippet description()}
-            {@const login = backend.account && snapshot?.readiness.login.state === "signed_in" ? snapshot.identity?.account_label : null}
-            {@const email = backend.account && accountEmail(login, [backend.account.name])}
             {@const logins = loginLine(backend, login?.includes("@") ? login : undefined)}
-            {#if email}<div class="account-email" title={email}>{email}</div>{/if}
             {#if backend.first}<div><LinkedText text={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} standalone /></div>{/if}
             {#if backend.first && snapshot?.installed === false && !snapshot.readiness.models.loading && !updating[backend.key]}
               {@const note = snapshot.install_note ?? (backendCanBeInstalled(snapshot) ? null : snapshot.diagnoses[0])}
@@ -381,7 +380,7 @@
               {#if snapshot?.readiness.models.reason}<div role="status">{readWarning(snapshot.readiness.models)}</div>{/if}
             {/if}
             {#if pending?.workers}
-              <div role="status">{pending.detail}. New starts wait. Cancel to let them start without the update.</div>
+              <div role="status">{pending.detail}. New work can start in the meantime.</div>
             {:else if backend.first && result && !failed}<div role="status">{result.detail}</div>{/if}
           {/snippet}
           {#snippet actions()}
@@ -417,7 +416,6 @@
 <RemoveAccountSheet bind:this={removeSheet} onRemoved={() => void readCards()} />
 
 <style>
-  .account-email { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .backend-refresh-error { margin-bottom:var(--page-block-gap); }
   .backend-mark { display:block; width:18px; height:18px; }
   .backend-note code { font-family:var(--font-mono); overflow-wrap:anywhere; color:var(--tone-secondary); }

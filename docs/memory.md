@@ -306,7 +306,7 @@ A start needs much more RAM than the memory uses later. On a server with 2 GB an
 
 ## The iPhone app
 
-It has the same setup, page and rows as the web, in `ios/Panels/Features/More/Memory`. `StaffMemory` is its one entry point: each screen reads the memory there, and changes it with `change`.
+It has the same setup, page and rows as the web, in `ios/RegularStaff/Features/More/Memory`. `StaffMemory` is its one entry point: each screen reads the memory there, and changes it with `change`.
 
 - The app shows the feature only if `/api/meta` says that it is shown. A home without this field hides it too.
 - The app reads the words for a reason why learning stopped from the home (`title`, `text` and `setup_text`), so it can also show a reason that it does not know. With a home that does not send them, the app says only "Learning has stopped.". Only the reasons that the app knows have the button "Try again".

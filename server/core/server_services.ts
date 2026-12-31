@@ -335,6 +335,8 @@ export class ServerServices {
         media_signal: media_lifetime.signal,
         one_shot_children,
         child_processes,
+        program_wait: (conversation_id, waiting) =>
+          areas.getRuntime().live_tail.set_waiting_for_program(conversation_id, waiting),
       }) ?? null;
     this.executor.own(executor ?? undefined);
     database.read((sql) => executor?.load(sql));

@@ -10,7 +10,7 @@ import json
 import re
 import subprocess
 
-project = Path('Panels.xcodeproj/project.pbxproj')
+project = Path('RegularStaff.xcodeproj/project.pbxproj')
 data = json.loads(subprocess.check_output(['plutil', '-convert', 'json', '-o', '-', str(project)]))
 attributes = data['objects'][data['rootObject']]['attributes']['TargetAttributes']
 value = next(item['SystemCapabilities'] for item in attributes.values() if 'SystemCapabilities' in item)

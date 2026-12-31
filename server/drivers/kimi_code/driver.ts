@@ -21,6 +21,12 @@ export const kimi_code_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Kimi Code',
+      old_copy: 'off',
+      project_dir_files: {
+        files: ['.kimi-code/mcp.json'],
+        format: 'json',
+        server_paths: ['mcpServers'],
+      },
       files: ['mcp.json'],
       format: 'json',
       server_paths: ['mcpServers'],

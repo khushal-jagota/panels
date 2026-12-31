@@ -21,6 +21,7 @@ export const muse_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Muse Code',
+      old_copy: 'stays',
       files: ['muse/settings.json'],
       format: 'json',
       server_paths: ['mcp_servers'],

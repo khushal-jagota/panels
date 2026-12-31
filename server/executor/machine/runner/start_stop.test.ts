@@ -151,7 +151,6 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
         }),
         event_sink: () => ({ async report() {} }),
         async report_worker_setup(child, step) {
-          expect(child).toEqual(reference);
           setup_reports.push(step);
         },
       });
@@ -203,20 +202,48 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           writing.resolve();
           await finish.promise;
         });
-        const resumed = vi.fn();
-        const blocked = guard.begin_launch('claude', signal).then((release) => {
-          resumed();
-          release();
+        const during_wait = await guard.begin_launch('claude', signal, () => {
+          throw new Error('A waiting update held a start');
         });
+        await expect(guard.write_when_idle('claude', signal, write)).rejects.toThrow(
+          'already has an update',
+        );
         await guard.write_when_idle('other', signal, write);
-        expect(resumed).not.toHaveBeenCalled();
-        expect(writing.settled).toBe(false);
         recovered_process.emit('close', 0);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(writing.settled).toBe(false);
+        // The moment comes when the last of them ends, the ones that started meanwhile too.
+        during_wait();
         await writing.promise;
-        expect(resumed).not.toHaveBeenCalled();
+        const blocked = {
+          ...reference,
+          child_id: 'blocked',
+          conversation_id: 'blocked',
+        };
+        setup_reports.length = 0;
+        const held = owner.start(
+          blocked,
+          {
+            ...input,
+            resolved_start: {
+              ...input.resolved_start,
+              conversation_id: 'blocked',
+              role_materials: {
+                role_text: '',
+                identity_environment_variables: [['PLAN_TICKET_ID', 't_two']],
+              },
+            },
+          },
+          () => {},
+        );
+        await vi.waitFor(() =>
+          expect(setup_reports).toEqual(['preparing_workspace', 'waiting_for_program']),
+        );
+        expect(launches).toHaveLength(attempts);
         finish.resolve();
-        await Promise.all([update, blocked]);
-        expect(resumed).toHaveBeenCalledOnce();
+        await Promise.all([update, held]);
+        expect(setup_reports.slice(2)).toEqual(['preparing_workspace', 'starting_worker']);
+        recovered_process.emit('close', 0);
         const active = await guard.begin_launch('claude', signal);
         const stale = guard.write_when_idle('claude', signal, write);
         guard.register('claude', () => '/another/installation');

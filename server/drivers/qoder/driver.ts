@@ -21,6 +21,12 @@ export const qoder_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Qoder',
+      old_copy: 'off',
+      project_dir_files: {
+        files: ['.qoder/settings.json', '.qoder/settings.local.json'],
+        format: 'jsonc',
+        server_paths: ['mcpServers'],
+      },
       files: ['settings.json'],
       format: 'jsonc',
       server_paths: ['mcpServers'],

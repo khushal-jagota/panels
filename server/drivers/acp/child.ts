@@ -282,7 +282,7 @@ export class AcpBackendChild implements BackendChild {
       const notice = options.notice;
       const session = {
         cwd: resolved_start.workspace_folder,
-        mcpServers: [],
+        mcpServers: launch.mcp_servers ?? [],
         ...(notice && initialized.agentCapabilities?.sessionCapabilities?.systemPrompt
           ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text: notice.text }] } }
           : {}),

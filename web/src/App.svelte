@@ -58,6 +58,7 @@
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
   import { movedServerCard, updateCard, updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
+  import { updateActionErrorText, updateActionPlace, updateErrorStays, type UpdateActionError, type UpdateActionPlace } from "./lib/updates/logic/actionError";
   import { performUpdateAction, settleUpdateStarting, updateAccepted, updatePressedAt, updateStarting } from "./lib/updates/api";
   import { readUpdateSession, saveUpdateSession, startingUpdateProgress, updateCoverView } from "./lib/updates/cover";
   import type { UpdateStatus } from "./lib/updates/contracts";
@@ -235,48 +236,54 @@
     typeof (desktopBridge() as { desktopUpdatePage?: unknown } | undefined)?.desktopUpdatePage === "function";
   /** In the desktop app, the bundled update page confirms and runs the update. False in a browser. */
   async function openUpdatePage(): Promise<boolean> {
+    const place = updatePlace;
     updateError = null;
     const route = await updateRoute(desktopBridge());
     // A failed bridge call stays in the desktop app. Pressing Update again asks the bridge again.
     if (route === "bridge_failed") {
-      updateError = `Regular Staff could not open the ${computer} update. Try again.`;
+      showUpdateError(place, `Regular Staff could not open the ${computer} update. Try again.`);
       return true;
     }
     if (route === "web") return false;
     // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
     // the picture. An older shell expects them saved before the page leaves.
     if (!shellKeepsPicture() && await window.__panelsPrepareScreenReplacement?.() === false) {
-      updateError = "Regular Staff could not save the current screen for the update. Try again.";
+      showUpdateError(place, "Regular Staff could not save the current screen for the update. Try again.");
       return true;
     }
     location.assign("panels://update/");
     return true;
   }
   async function openUpdate(): Promise<void> {
+    const place = updatePlace;
     if (await openUpdatePage() || !updates.data) return;
-    confirmAction = "install";
+    confirmed = { action: "install", place };
     void confirmDialog.open(updates.data);
   }
   /** Install opens the confirm. So does Try again on the card, and it then retries. In the Mac
    *  app the update page confirms it, when the shell's update page can retry a failed update. */
-  let confirmAction: "install" | "retry" = "install";
+  let confirmed: { action: "install" | "retry"; place: UpdateActionPlace | null } = { action: "install", place: null };
   async function retryFromCard(action: "retry" | "retry_machines"): Promise<void> {
+    const place = updatePlace;
     if (action !== "retry") return void runUpdate(action);
     if (shellKeepsPicture() && await openUpdatePage()) return;
     if (!updates.data) return;
-    confirmAction = "retry";
+    confirmed = { action: "retry", place };
     void confirmDialog.open(updates.data);
   }
   // The Mac app's own version, for the Updated card. A browser has none to name.
   let desktopVersion = $state<string | null>(null);
   void Promise.resolve(desktopBridge()?.liveConnection?.() ?? null)
     .then(connection => { desktopVersion = connection?.identity.version ?? null; }).catch(() => {});
-  let updateError = $state<string | null>(null);
-  async function runUpdate(action: "install" | "retry" | "retry_machines", status = updates.data): Promise<void> {
+  let updateError = $state.raw<UpdateActionError | null>(null);
+  function showUpdateError(place: UpdateActionPlace | null, text: string | null): void {
+    updateError = place && text ? { ...place, text } : null;
+  }
+  async function runUpdate(action: "install" | "retry" | "retry_machines", status = updates.data, place = updatePlace): Promise<void> {
     if (!status) return;
     updateError = null;
     try { await performUpdateAction(status, { action }); }
-    catch (cause) { updateError = cause instanceof Error ? cause.message : "The update action failed."; }
+    catch (cause) { showUpdateError(place, updateActionErrorText(cause)); }
   }
   function continueAfterFailure(): void {
     updateError = null;
@@ -285,6 +292,10 @@
   const update = $derived(updatePresentation({ status: updates.data, connection: $shownConnection,
     pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
     macAvailable, appTooOld: $appTooOld, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
+  const updatePlace = $derived(updateActionPlace(updates.data, update.state, !!cover || coverOnScreen));
+  $effect(() => { if (updateError && !updateErrorStays(updateError, updatePlace)) updateError = null; });
+  const isConnected = $derived($connectionStatus === "connected");
+  $effect(() => { if (isConnected) updateError = null; });
   const sidebar = sidebarQueue();
   onDestroy(sidebar.destroy);
   let iPhoneOffered = $state(false);
@@ -458,7 +469,7 @@
       // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
     });
-    const updateFailed = () => { updateError = `Regular Staff could not open the ${computer} update. Try again.`; };
+    const updateFailed = () => { showUpdateError(updatePlace, `Regular Staff could not open the ${computer} update. Try again.`); };
     window.addEventListener("panels-update-open-failed", updateFailed);
     startChangeStream();
     startReleaseMonitor();
@@ -494,8 +505,8 @@
 {#if openMonth.month !== null}{#key openMonth.month}{#await import("./components/WrappedMonth.svelte") then page}<page.default month={openMonth.month} />{/await}{/key}{/if}
 {#if installSteps.open}<InstallSteps onclose={() => installSteps.open = false} />{/if}
 <OutsideLinkDialog />
-<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
-<UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
+<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmed.action, status, confirmed.place); }} />
+<UpdateCover view={cover} boot={coverBoot} error={updateError?.card === "cover" ? updateError.text : null} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />
 {#if startRead}<ReviewAhead count={presented?.globalCounts?.review ?? null} />{/if}
 <LinkHover />

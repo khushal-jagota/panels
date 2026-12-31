@@ -34,5 +34,5 @@ it('ends a request with no answer at its limit, as no answer and not as a refusa
   const caller = new AbortController();
   const abandoned = failure(fetchJson('/api/slow', { signal: caller.signal }));
   caller.abort();
-  expect(await abandoned).toMatchObject({ code: 'network' });
+  expect(await abandoned).toMatchObject({ code: 'network', message: 'The server did not answer.' });
 });

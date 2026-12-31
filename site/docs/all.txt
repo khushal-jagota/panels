@@ -8,6 +8,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. The Boss runs them, and only what needs you comes to you.
 - Connections (https://regularstaff.com/docs/connections): One place for all your accounts. Connect each one once, choose how it is used, and every agent has it.
 - What you can connect (https://regularstaff.com/docs/what-you-can-connect): More than 1,700 services that your staff can use, from Gmail and WhatsApp to Shopify, and what you need to connect each one.
+- WhatsApp and iMessage (https://regularstaff.com/docs/whatsapp-and-imessage): Your agents find a chat, read what was said and write the reply. You see it before it goes out.
 - You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out and ask when only you know, or you tell them exactly how.
 - How Regular Staff reduces cognitive load (https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load): Your attention goes to the right place, at the right level, for the right problem.
 - How Regular Staff writes to you (https://regularstaff.com/docs/how-regular-staff-writes-to-you): An agent first answers you and says what it recommends. How it got there comes later.
@@ -24,6 +25,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Reviewers (https://regularstaff.com/docs/reviewers): Choose which results come to you, and who takes care of the rest.
 - Review (https://regularstaff.com/docs/review): What matters comes to you here, when you are needed. All else goes on without you.
 - See the change running (https://regularstaff.com/docs/see-the-change-running): Open the changed app from a link and use it yourself, before the change goes into your code.
+- Show a Worker your screen (https://regularstaff.com/docs/show-a-worker-your-screen): Click on what you mean, write one line, and the Worker gets the picture.
 - Talk to an agent (https://regularstaff.com/docs/talk-to-an-agent): Write to any agent at any time, also while it works.
 - Speak your messages (https://regularstaff.com/docs/speak-your-messages): Talk, and your words stand in the message box as text, ready to send.
 - Answer with a press (https://regularstaff.com/docs/answer-with-a-press): You see the choices and press the one you want, and the agent goes on with it.
@@ -436,12 +438,12 @@ The list has 1,773 services today. To find yours, search this page. In the app, 
 
 Press **Connect**, and the app shows you what the service needs. Often it is a sign-in or a key, and you do it once for all your agents.
 
-- **A sign-in.** You can sign in to 16 services, including Airtable, Cloudflare, Confluence, iMessage, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow, WhatsApp. For iMessage, choose a Mac that has joined Regular Staff and is signed in to Messages. Start with **Allow sending** for text to an exact iMessage address or **Allow reading** for history. Add **Allow names** to use Contacts. For personal WhatsApp, choose **Scan a code** and scan it from Linked devices on your phone. WhatsApp Business Cloud API uses a key. For GitHub, you type a short code on its page.
+- **A sign-in.** You can sign in to 16 services, including Airtable, Cloudflare, Confluence, iMessage, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow, WhatsApp. For your own WhatsApp, you scan a code with your phone, and for iMessage, you choose your Mac: see WhatsApp and iMessage. For GitHub, you type a short code on its page.
 - **A sign-in at Google.** The first time, you make a small project at Google, in four steps that the app shows. After that, you only sign in. This is for Gmail, Google Ads, Google Analytics, Google BigQuery, Google Calendar, Google Chat, Google Docs, Google Drive, Google Forms, Google Meet, Google Photos, Google Search Console, Google Sheets, Google Slides, Google Tasks, YouTube.
 - **A key from the service.** A key is a long password that a service makes for a program. You make it in your account there and paste it into the app. 1,676 services work this way: all those that the other lines here do not name. Some also ask for one more thing, such as the address of your shop, and some give a key only to a business account or on a paid plan.
 - **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. At work, your administrator can do this for you. It is for 64 services: Amazon Selling Partner API, apaleo, Baidu Netdisk, Bilibili, Bitbucket, Bling, Box, Cal.com, Canva, Canva China, ClickUp MCP, ClosedLoop AI, Conta Azul, Dida365, Discord, Dropbox, eBay, Etsy, Excel, Feishu, Futunn, Helium 10, Help Scout, HubSpot, Indeed, Lark, Lazada, Linear MCP, LinkedIn, LinkedIn Community Management, Linkhut, Longbridge, Mendeley, Microsoft Teams, Microsoft To Do, Miro, Notion MCP, Nuvemshop, Olist Tiny, OneDrive, OpenAlex MCP, ORCID, Oura, Outlook, Outlook Calendar, QuickBooks Online, Reddit, Salesforce, Shopee, Slack Bot, Spotify, Strava, Sunsama MCP, Tencent Docs, TikTok for Business MCP, TikTok Shop, Vimeo, Webex, Withings, Workday, Xero, Zeplin, Zoho Mail, Zoom.
 
-WhatsApp is an example. With a WhatsApp Business account at Meta and a key from there, your staff sends messages from your business number. What comes in, and the chats on your phone, you read in WhatsApp yourself.
+WhatsApp is there two times. With your own account, your staff reads your chats and writes the replies. With WhatsApp Business Cloud API and a key from Meta, it sends messages from your business number.
 
 Each service decides what a program can do with it. Telegram Bot, for example, writes as a bot. To send messages on Discord, choose Discord Bot. When an account is connected, choose **Custom** to see each thing that an agent can do with it.
 
@@ -516,6 +518,58 @@ Many services have an MCP server, which is a door for AI agents. Look for "MCP" 
 If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar.
 
 For your calendar, connect Google Calendar or Outlook Calendar. The iCloud calendar is not in the list.
+
+---
+
+# WhatsApp and iMessage
+
+Address: https://regularstaff.com/docs/whatsapp-and-imessage
+
+Your agents can work in your own WhatsApp and iMessage. They find a chat, read what was said and write the reply. At first, every message waits for your yes, and you see who gets it and the exact words.
+
+Say you plan a dinner for ten people, and the answers are in five different chats. You tell The Boss:
+
+> Who has said yes to Friday? Ask everybody who has not answered yet if they can come.
+
+An agent reads the five chats and tells you who comes. For the others, it writes each message, and you allow them one by one.
+
+## Connect WhatsApp
+
+1. Open **Settings**, then **Skills and connections**, and find WhatsApp.
+2. Press **Scan a code**.
+3. On your phone, open WhatsApp, then **Linked devices**, then **Link a device**, and scan the code.
+
+This links your whole account, with its chats and groups. WhatsApp decides how much of your older history comes along. WhatsApp can restrict an account that uses other apps than its own, so use it as you would yourself: for real answers to people that you know.
+
+For messages from a business number, connect WhatsApp Business Cloud API with a key from Meta.
+
+## Connect iMessage
+
+You need a Mac that is linked to Regular Staff. Keep it awake, with Messages open and signed in.
+
+1. Open **Settings**, then **Skills and connections**, and find iMessage.
+2. Choose the Mac.
+3. Choose what your agents can do there:
+
+| You press | Your agents can |
+| --- | --- |
+| **Allow sending** | Send a message to an exact number or email address. |
+| **Allow reading** | Read your chats, and send files. macOS calls this Full Disk Access, and it covers the other files on that Mac too. |
+| **Allow names** | See the names from your Contacts next to the numbers. |
+
+With sending and reading together, an agent can reply in a chat that you have already, also when that chat uses SMS or RCS.
+
+## What your agents can do there
+
+- **Find a chat,** or search for a word in all of them.
+- **Read both sides,** with photos and documents.
+- **Reply,** also with a file. In WhatsApp, an agent can quote the message that it answers.
+
+## You choose what asks
+
+Both follow the same rules as your other accounts. Reading goes ahead, and each message asks you first, in the chat and in Review. You can also let your agents send by themselves, or turn sending off. Connections shows how.
+
+If you disconnect WhatsApp, Regular Staff deletes the history that it kept for it. For iMessage, it keeps no history of its own.
 
 ---
 
@@ -891,7 +945,7 @@ Download the app, press **Set up**, and say what you want done. Your agents star
 
 [Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg)
 
-The app downloads about 150 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
+The app downloads about 160 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
 
 It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. The file is called Panels.
 
@@ -922,7 +976,7 @@ It prints a sign-in address. Open it and sign in to Tailscale, or make a free ac
 
 ## Updates
 
-When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it.
+When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it. The same press updates your agents, such as Claude Code and Codex, on all your computers. A few agents you update yourself.
 
 After an update, a card at the bottom left says **What has changed**. Press it to see what is new. You find the same page later in **Settings**, **Devices**.
 
@@ -1356,7 +1410,7 @@ When you open Review, you see how many cards are new and how many you skipped. *
 - **One card for each Worker.** If a Worker has a result and a message for you, they are on the same card. The iPhone app shows them as separate cards.
 - **Skipped cards still count.** They stay in the number in the sidebar. **Review skipped** shows them. A skipped card is new again when something on it changes.
 - **The same on each device.** A card that you decide or skip on your phone is also gone on your computer.
-- **Keys.** On a Mac, ⌘ Return approves, ⇧⌘ Return sends back, S skips and O opens the Worker. On other computers, use Ctrl for ⌘. Shortcuts has all the keys.
+- **Keys.** On a Mac, ⌘ Return approves, ⇧⌘ Return sends back, → goes to the next card and ⌘O opens the Worker. On other computers, use Ctrl for ⌘. Shortcuts has all the keys.
 
 ## When you want fewer cards
 
@@ -1395,6 +1449,8 @@ You see things in use that no plan shows. On your phone, the keyboard covers the
 
 > On my phone, the keyboard covers the Pay button when I type my address. Keep the button in view, and give me a link to try it again.
 
+You can also mark the place in a picture: see Show a Worker your screen.
+
 The Worker repairs it, and the next result has a link too. You try the same steps again.
 
 ## When it is right
@@ -1416,6 +1472,35 @@ If you always want to try what your customers will see, say it one time:
 > For every change that customers can see, give me a link to try it before I approve.
 
 The Boss writes it down and tells each new Worker. For the faults that a computer can find, let your tests run first: see Tests that run and get repaired.
+
+---
+
+# Show a Worker your screen
+
+Address: https://regularstaff.com/docs/show-a-worker-your-screen
+
+Click on what you mean, write one line, and send it. The Worker gets a picture with your mark on it, so you do not have to describe where the problem is.
+
+Say a Worker built a new checkout, and the **Pay** button is too close to the price. In words, that takes a paragraph. With a picture, you mark the button and write: "More room here."
+
+## In a preview
+
+1. Open the preview that the Worker gave you. See the change running shows how to get one.
+2. Press **+** in the message box, and choose **Point at preview**. You can also press **⌥⇧S** (Option, Shift and S).
+3. Click a detail, or drag around an area.
+4. Write what you want, and send it.
+
+The Worker sees the whole view with your mark. To send only the part that you marked, choose **Selection only**.
+
+In the browser, you first choose the tab to share, and the sharing ends after one picture. Not every browser can do this. The Mac app always can.
+
+## In any other app on your Mac
+
+With the Mac app, press **⌥⇧S** in any other app, for example in a design program or on a website. Mark what you mean, choose the Worker, write your line and send it.
+
+The first time, macOS asks if Regular Staff can record the screen. It takes one picture of the window in front, only when you press the keys, and nothing goes out before you send it.
+
+If another app needs these keys, open the Regular Staff menu at the top of the screen and turn off **Use ⌥⇧S in Other Apps**.
 
 ---
 
@@ -2852,7 +2937,7 @@ Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. You can 
 
 ## What you need
 
-Your code is on GitHub, and GitHub is connected in Regular Staff. Projects and code shows how. Then, for the one that you use:
+Your code is on GitHub, and GitHub is connected in Regular Staff. Projects and code shows how. For a task without code, Codex Cloud needs no project on GitHub. Then, for the one that you use:
 
 | | Claude's cloud | Codex Cloud |
 | --- | --- | --- |
@@ -3024,6 +3109,8 @@ Address: https://regularstaff.com/docs/shortcuts
 
 Press **⌘K** and type where you want to go: Review, The Boss, Settings, or the name of a Manager or an open Worker. The same menu can run what the screen in front of you can do. It is the one key to learn first.
 
+For the rest, do what your hands expect: the arrows move, Return does the main thing, and Esc goes back. If you start to type, your words go into the message box.
+
 ## Keys for Review
 
 With these you can clear your morning's cards without the mouse. **⌘I** takes you to Review, and back.
@@ -3031,13 +3118,13 @@ With these you can clear your morning's cards without the mouse. **⌘I** takes 
 | Key | What it does |
 | --- | --- |
 | **⌘ Return** | Approve. On a message, send your reply. |
-| **⇧⌘ Return** | Send back. If your note is empty, the cursor goes there first. |
-| **S** | Skip the card. |
-| **O** | Open the Worker or the conversation behind the card. |
-| **N** | Review the new cards, when that button shows. |
-| **⇧S** | Review the skipped cards, when that button shows. |
+| **⇧⌘ Return** | Send back. |
+| **→** | Go to the next card. |
+| **←** | Go to the card before. |
+| **Return** | Show the choice. Press it again to do it. |
+| **⌘O** | Open the Worker behind the card. |
 
-After **⌘ Return**, a list can open that asks about the next review. Choose with the arrow keys and Return.
+If you wrote a note, **⌘ Return** first shows **Approve**, and approves when you press it again.
 
 ## All other keys
 
@@ -3046,21 +3133,21 @@ After **⌘ Return**, a list can open that asks about the next review. Choose wi
 | **⌘K** | Find a place or an action |
 | **⌘U** | Usage |
 | **⌘,** | Settings, and back |
-| **⌃⌘S** | Show or hide the sidebar |
-| **⇧F** | Change what the sidebar lists: Managers only, Focus or All |
-| **/** | Type in the box on the page |
-| **Esc** | Leave a box, or close what is open |
-| **?** or **⌘/** | Show all keys |
-| **⌘J** | Open or close the conversation |
-| **F** | Change the conversation between Focus and Full |
-| **Return** | Send your message |
+| **⌘B** | Show or hide the sidebar |
+| **←** and **→** | Go to the sidebar, and into the page |
+| **↑** and **↓** | Move on the side where you are |
+| **Tab** | Go to the message box |
+| **Esc** | Close what is open, or go back |
+| **Return** | Open the conversation, or send your message |
 | **⇧ Return** | Start a new line in your message |
+| **⌥⇧S** | Show a Worker your screen |
+| **?** or **⌘/** | Show all keys |
 
 ## Good to know
 
-- **A key only types a letter?** Your cursor is in a text box. The ⌘ keys still work there. For a single-letter key, press Esc first.
-- **You do not need this page open.** Review shows keys under each card, a button shows its key when you point at it, and **?** shows the list.
-- **On other computers,** use Ctrl for ⌘. For the sidebar, press Ctrl+Shift+S.
+- **Hold ⌘,** and each button that has such a key shows it.
+- **You do not need this page open.** A line under each card in Review says what the keys do there, and **?** shows the list.
+- **On other computers,** use Ctrl for ⌘.
 - **The keys work in the Mac app and in the browser.** The iPhone app has none.
 
 ---
@@ -3275,7 +3362,7 @@ The same menu has **Sign in with another account**. That one replaces the login 
 
 ## See how much is left
 
-Each account has its own row, such as **Claude Work**. The sign-in email appears below the name when available. In the web and desktop message box, a ring shows how much is left. Point at the row or ring to see the percentage. If an account has several limits, the number is the lowest one. So before you give out a large piece of work, you can see which account has room for it. Costs and limits says what a limit is.
+Each account has its own row, such as **Claude Work**. The sign-in email appears beside the name when available, or below it in a narrow list. In the web and desktop message box, a ring shows how much is left. Point at the row or ring to see the percentage. If an account has several limits, the number is the lowest one. So before you give out a large piece of work, you can see which account has room for it. Costs and limits says what a limit is.
 
 ## Choose the account
 
@@ -4946,13 +5033,17 @@ Address: https://regularstaff.com/docs/what-is-new
 
 What you can do now, with the newest first.
 
-## 30 December 2026
+## 31 December 2026
 
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See Cloud computers.
 - **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See Claude's cloud and Codex Cloud.
 - **Give every agent your skills.** Add a skill once, from your computer, a file or GitHub, and every agent on every computer has it. See Your skills.
+- **Let your agents answer on WhatsApp and iMessage.** They read the chat and write the reply, and you see it before it goes out. See WhatsApp and iMessage.
+- **Show a Worker your screen.** Click on what you mean, write one line and send it. See Show a Worker your screen.
 - **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See Answer with a press.
 - **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See Talk to an agent.
+- **Update everything with one press.** **Update** now also updates your agents, such as Claude Code and Codex, on all your computers. See Install it.
+- **Work with fewer keys to learn.** The arrows move, Return does the main thing, and if you type, your words go into the message box. See Shortcuts.
 - **See what is new after each update.** A card at the bottom left opens **What has changed**. See Install it.
 
 ## 27 December 2026

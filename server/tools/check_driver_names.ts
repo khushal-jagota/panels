@@ -65,7 +65,7 @@ export interface DriverNameReport {
 }
 type DriverFacts = Pick<AnyAgentDriver, 'driver_kind' | 'manifest'>;
 
-const SCANNED_ROOTS = ['server/', 'web/src/', 'ios/Panels/'];
+const SCANNED_ROOTS = ['server/', 'web/src/', 'ios/RegularStaff/'];
 const EXEMPT_FILES = new Set([
   'server/drivers/built_in.ts',
   'server/tools/driver_name_allowances.ts',
