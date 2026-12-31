@@ -2,7 +2,8 @@
   import { visit } from "../../lib/pageMove/visit";
   /** The setup that a new home opens in. docs/home-setup.md says how a home knows that it is new. */
   import { onDestroy, onMount, untrack } from "svelte";
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { HomeSetup, HomeSetupStep } from "../../../../server/home_setup/contracts";
   import { desktopBridge } from "../../desktop/bridge";
   import { bossLooksDifferent, clearDraft } from "../../lib/avatars/avatars.svelte";

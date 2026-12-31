@@ -60,7 +60,7 @@ A handoff acts on the Ticket under its current supervisor. Its Manager can hand 
 
 ## The Boss has the rights of the User
 
-`server/core/authority/user_rights.ts` holds the one check. A route that a Manager and a Worker cannot use calls it, and it lets the User and The Boss in. The routes of Dangerous mode, of the modes of the agent programs and of the answers to approvals do not use it. They take the User alone.
+`server/core/authority/user_rights.ts` holds the one check. A route that a Manager and a Worker cannot use calls it, and it lets the User and The Boss in. The routes of Dangerous mode, of the modes of the agent programs and of the answers to approvals do not use it. They take the User alone. So do the routes of the memory that choose [what goes in and what counts](memory.md#what-the-boss-can-do).
 
 The record says who did it. Each successful change of The Boss goes into `chief_changes` with its time, method and path, unless the thing keeps its own author. The row holds no query and no body, because both can hold a key. `staff chief changes` prints the list. A pause of The Boss does not lock out the Manager. A pause of the User does.
 

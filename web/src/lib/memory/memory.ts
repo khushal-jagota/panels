@@ -1,5 +1,5 @@
 import { visit } from "../pageMove/visit";
-import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim } from "../../../../server/memory/contracts";
+import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim, type WorkingText, type WorkingTextChange } from "../../../../server/memory/contracts";
 import { PlannerFetchError } from "../api";
 import { mutateJson } from "../mutate";
 import { saveFailureText } from "../settings/saveFailure";
@@ -38,7 +38,7 @@ export function chosenModel(view: MemoryView, use: ModelUse): ModelChoice | null
   const middle = view.choices?.memory_model;
   if (middle && (use === "deep" || use === "subagent")) {
     const agent = agentOf(agents, middle.backend_key);
-    if (use === "deep" && agent?.newest_deep_model) return { backend_key: middle.backend_key, model_id: null };
+    if (use === "deep") return { ...middle, model_id: agent?.newest_middle_model ?? middle.model_id };
     return { ...middle, model_id: middle.model_id ?? agent?.newest_middle_model ?? null };
   }
   const agent = agents.find(one => !one.signed_out && newest(one, use)) ?? agents.find(one => !one.signed_out) ?? agents[0];
@@ -50,8 +50,10 @@ export function modelIdOf(agents: readonly MemoryAgentOption[], chosen: ModelCho
   if (!chosen || !agent) return null;
   return chosen.model_id ?? newest(agent, use);
 }
-export function pickModel(agents: readonly MemoryAgentOption[], use: ModelUse, backend_key: string, model_id: string): ModelChoice {
-  const agent = agentOf(agents, backend_key)!;
+/** Null is the start of Writing, so that a newer model of that family takes over by itself. */
+export function pickModel(view: MemoryView, use: ModelUse, backend_key: string, model_id: string): ModelChoice | null {
+  const agent = agentOf(view.agents, backend_key)!;
+  if (use === "deep" && backend_key === view.choices?.memory_model?.backend_key && model_id === agent.newest_middle_model) return null;
   return { backend_key: agent.backend_key, model_id: newest(agent, use) === model_id ? null : model_id };
 }
 /** Each selected agent that must sign in first. */
@@ -95,6 +97,11 @@ export const judgeClaims = (claims: readonly number[], accepted: boolean) => mut
 /** A claim that is newer than this one brings the card back. */
 export const skipClaims = (newest: number) => mutateJson("/api/review-skips/claims", { method: "POST", body: { newest } });
 /** Who believes it, and how sure they are. */
+export const WORKING_TEXT_NAME = "How your staff works with you";
+export const changeWorkingText = (body: WorkingTextChange) => mutateJson<WorkingText>("/api/memory/working-text", { method: "PUT", body });
+/** Other words bring the card back. */
+export const skipWorkingText = (text: string) => mutateJson("/api/review-skips/working-text", { method: "POST", body: { text } });
+
 export function claimHolder({ holder, weight }: WaitingClaim): string {
   const name = holder === "brain" ? "Your staff" : holder === "world" ? "Common knowledge"
     : holder.slice(holder.lastIndexOf("/") + 1).split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");

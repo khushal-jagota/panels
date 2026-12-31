@@ -1,13 +1,13 @@
 <script lang="ts">
   /** One of the models of the memory, with the usual picker. Only an agent of the home machine can answer. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { resolveModelPicker } from "../../lib/conversation/modelPicker";
   import { chosenModel, modelIdOf, pickModel, type ModelChoice, type MemoryView, type ModelUse } from "../../lib/memory/memory";
   import { queries } from "../../lib/queryCatalogue";
   import UnifiedModelPicker from "../conversation/UnifiedModelPicker.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
 
-  let { use, view, error = null, onchoose }: { use: ModelUse; view: MemoryView; error?: string | null; onchoose: (chosen: ModelChoice) => void } = $props();
+  let { use, view, error = null, onchoose }: { use: ModelUse; view: MemoryView; error?: string | null; onchoose: (chosen: ModelChoice | null) => void } = $props();
   const label = $derived(({ notes: "Notes", memory: "Memory", deep: "Writing", subagent: "Helpers" })[use]);
   const description = $derived(({
     notes: "Reads finished work and picks out what you said.",
@@ -35,7 +35,7 @@
       <UnifiedModelPicker view={face(shown, shown === chosen?.backend_key ? model : null)} triggerView={face(chosen?.backend_key ?? null, model)} snapshots={cards}
         models={cards.find(card => card.backend_key === shown)?.available_models ?? []} backendEffortOptions={[]}
         label={`${label} model`} chevron="drawn" below align="right" onClose={() => { browsing = null; }} onRetry={async () => { await backends.refetch(); }}
-        onChooseBackend={key => { browsing = key; }} onChooseModel={id => { onchoose(pickModel(view.agents, use, shown!, id)); browsing = null; }} />
+        onChooseBackend={key => { browsing = key; }} onChooseModel={id => { onchoose(pickModel(view, use, shown!, id)); browsing = null; }} />
     </div>
   {/snippet}
 </SettingsRow>

@@ -7,6 +7,7 @@ Review shows everything that waits on the owner. Each person has one page: a Wor
 - **Needs your review.** Only the current proposal and its Reviewer determine where it appears. The User, The Boss and the current Manager can decide it. A proposal that waits for [an agent](tickets.md#an-agent-as-reviewer) is not here. See [Ticket lifecycle](tickets.md).
 - **Unread messages to the owner** from a Ticket’s current conversation, a Manager, or Chief.
 - **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](connections.md#saved-keys) can outlast it.
+- **The first text on how to work with the owner.** See [below](#the-first-text-on-how-to-work-with-the-owner).
 - **The claims of the night**, if the owner turned them on. See [below](#the-claims-of-the-night).
 
 Review uses the same current conversation as replies. After a Worker restart, reset or machine move, old messages and asks stay in **Earlier conversations**, read-only. Only the original conversation can receive a key request’s outcome. The new Worker must ask again if needed. Proposals stay with the Ticket.
@@ -117,6 +118,12 @@ A skip also remembers whether it covered everything on its page. Older iPhone bu
 
 The queue comes whole, with no windows and no tail reads, so the counts are exact however many cards are skipped. A skipped card that changed is new again on the next read, and the count moves with it.
 
+## The first text on how to work with the owner
+
+[The memory](memory.md) writes one text for The Boss and all Managers. The first one waits here, and nobody gets it before. The card shows what it is, the text, Yes and "Change it". A skip holds until the memory writes other words. It counts as one card in the browser, the desktop app and `staff review`, after the pages of all people and before the claims. A locked text has no card. After the yes, later texts start by themselves and do not come here.
+
+The queue read gives the card in its own part, `working_text`, for the same reason as the claims. The iPhone and the Live Activity do not show or count it.
+
 ## The claims of the night
 
 All claims that [the memory](memory.md#the-claims-of-the-night) suggests wait on one card. It counts as one card in the browser, the desktop app and `staff review`, and it is always the last one, also after the cards that The Boss placed. Accept and Reject take a claim away at once. "Reject the rest" rejects only the claims that the page showed. A skip holds until a night finds a newer claim.
@@ -178,7 +185,8 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 
 - `server/navigation/`: the index and Review membership (`views/review.ts`). `views/review_cards.ts` builds the one Review queue read: the page of each person, its cards, order, skips, marks and counts.
 - `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `web/src/lib/review/shown.ts` owns what is shown, a card or the final page. `ReviewAskCard.svelte` draws and answers an ask.
-- `server/review_skips/claims.ts`: the row of the claims card. `web/src/components/ReviewClaimsCard.svelte` draws it, and `web/src/lib/review/claimsCards.ts` adds it to the counts.
+- `server/memory/working_text/store.ts`: `read_working_text_card` and `skip_working_text_card` give and skip the first text. `web/src/components/ReviewWorkingTextCard.svelte` draws it.
+- `server/review_skips/claims.ts`: the row of the claims card. `web/src/components/ReviewClaimsCard.svelte` draws it, and `web/src/lib/review/memoryCards.ts` adds both cards to the counts.
 - `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, `messages.ts` keeps the shared message queue, and `sender.ts` schedules sends. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
 - `web/src/components/reviewPage/` and `web/src/lib/reviewPage/`: the final page of The Boss. `insidePage.js` runs in the frame. `ReviewPageCharts.svelte` draws the charts, and `web/src/lib/pageKit/pageReadings.svelte.ts` reads the numbers for this page and for Manager pages. `server/managers/review_final_page.ts` saves the page, and `server/managers/review_page_cli/` holds its commands, its guide and the standard page to start from.
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.

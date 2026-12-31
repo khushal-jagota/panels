@@ -36,6 +36,7 @@ import {
   write_definition,
   delete_definition,
   find_definition,
+  read_definitions,
 } from '../worker_types/store.ts';
 import {
   read_type_learning,
@@ -45,11 +46,7 @@ import {
   write_waiting_guidance,
   type GuidanceChange,
 } from '../worker_types/versions.ts';
-import {
-  back_at_version,
-  type WaitingGuidance,
-  type WorkerTypeLearning,
-} from '../shared/workflow.ts';
+import { needs_a_yes, type WaitingGuidance, type WorkerTypeLearning } from '../shared/workflow.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { render_workflow_guide } from '../worker_types/guidance.ts';
@@ -349,10 +346,9 @@ export interface SeenStage {
   readonly locked_questions: readonly string[];
 }
 /**
- * The memory wrote this text for a stage. The first one waits until the User lets the stage use it.
- * A later one is a version at once, and the answer is its number, except when it only waits or when
- * the User went back to an older version. Nothing is saved when somebody changed the stage or a
- * lock while the model wrote.
+ * The memory wrote this text for a stage. It is a version at once, and the answer is its number,
+ * except when it needs a yes or when a lock keeps the first one out. Nothing is saved when somebody
+ * changed the stage or a lock while the model wrote.
  */
 export function save_learned_guidance(
   database: Database,
@@ -361,7 +357,6 @@ export function save_learned_guidance(
   written: WaitingGuidance,
   seen: SeenStage,
   options: SaveOptions,
-  only_waits = false,
 ): number | 'waits' | 'changed_meanwhile' {
   const { stage, locks } = database.read((sql) => {
     const definition = find_definition(sql, worker_type);
@@ -378,7 +373,7 @@ export function save_learned_guidance(
     !isDeepStrictEqual(locks.locked_questions, seen.locked_questions)
   )
     return 'changed_meanwhile';
-  if (stage.learned && !only_waits && back_at_version(locks.versions) === null)
+  if ((stage.learned || !locks.guidance_locked) && !needs_a_yes(written.reason, locks.versions))
     return put_into_use(database, worker_type, stage_id, written, options);
   database.write((tx) => write_waiting_guidance(tx, worker_type, stage_id, written));
   return 'waits';
@@ -453,6 +448,25 @@ export function use_learned_guidance(
       throw new PlannerError('revision_conflict', 'The memory wrote a newer text');
   for (const [id, text] of Object.entries(read))
     put_into_use(database, worker_type, id, text, options);
+}
+/** Waiting texts of the memory go into use as soon as neither a lock nor the User holds them. */
+export function use_free_guidance(database: Database, options: SaveOptions): void {
+  const free = database.read((sql) =>
+    read_definitions(sql).flatMap((definition) =>
+      Object.entries(read_type_learning(sql, definition).stages).flatMap(
+        ([id, { waiting, guidance_locked, versions }]) =>
+          waiting && !guidance_locked && !needs_a_yes(waiting.reason, versions)
+            ? [{ type: definition.worker_type, read: { [id]: waiting } }]
+            : [],
+      ),
+    ),
+  );
+  for (const { type, read } of free)
+    try {
+      use_learned_guidance(database, type, read, options);
+    } catch (error) {
+      console.error(`A waiting text of ${type} could not go into use`, error);
+    }
 }
 /**
  * The User takes the newer texts of one stage back. What they locked stays. Open Tickets that have

@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Packages are added at Continue, so a second press on Add takes the choice back. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";

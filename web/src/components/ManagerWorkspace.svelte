@@ -4,7 +4,7 @@
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { onMount, onDestroy, setContext, untrack } from "svelte";
   import { readPage } from "../lib/pageReads";
   import { createPageBody } from "../lib/pageMove/pageBody.svelte";

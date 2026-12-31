@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { getContext, untrack } from "svelte";
   import type { ConnectionCardRowBody } from "../../../../server/shared/conversationView";
   import { FILE_ACCEPTED } from "../../../../server/shared/message_replies";

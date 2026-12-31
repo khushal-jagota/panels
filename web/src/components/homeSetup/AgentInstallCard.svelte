@@ -1,7 +1,8 @@
 <script lang="ts">
   import { visit } from "../../lib/pageMove/visit";
   /** An agent of the setup that did not install shows as a problem in the sidebar. */
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
   import { officeLater } from "../../lib/homeSetup/officeLater.svelte";
   import { onTheirWay } from "../../lib/homeSetup/startedAgent";

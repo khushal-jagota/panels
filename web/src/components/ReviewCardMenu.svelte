@@ -4,7 +4,7 @@
    * Keep the card's controls mounted for the move dialog and for an action's outcome after the
    * menu closes.
    */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
   import type { NavigationReviewPageItem } from "../lib/navigation/contracts";

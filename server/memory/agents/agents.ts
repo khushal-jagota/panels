@@ -125,7 +125,7 @@ export class MemoryAgents {
         small: route(small),
         middle: route(middle),
         deep: route(
-          deep ?? { ...middle, model_id: middle.option.newest_deep_model ?? middle.model_id },
+          deep ?? { ...middle, model_id: middle.option.newest_middle_model ?? middle.model_id },
         ),
         subagent: route(subagent ?? middle),
         small_model_takes_facts:
@@ -197,7 +197,7 @@ export class MemoryAgents {
     const found = await this.#find(chosen, newest);
     const model =
       large && !choices.deep
-        ? (found?.option.newest_deep_model ?? found?.model_id)
+        ? (found?.option.newest_middle_model ?? found?.model_id)
         : found?.model_id;
     if (!found || !model) throw new AgentAnswerRefused('failed', 'The model is not there');
     const { question_folder: folder } = this.#options;

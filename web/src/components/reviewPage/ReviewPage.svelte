@@ -2,7 +2,7 @@
   import { visit } from "../../lib/pageMove/visit";
   /** The final page that The Boss made, with its live facts and what a press on it does. */
   import { setContext } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { VirtualElement } from "@floating-ui/dom";
   import { REVIEW_PAGE_NAMES, type ReviewFinalPage } from "../../../../server/shared/reviewFinalPage";
   import { BUTTON_HOLDER, type ButtonHolder } from "../../lib/actionButtons/holder";

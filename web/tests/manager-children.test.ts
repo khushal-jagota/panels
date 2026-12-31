@@ -3,15 +3,16 @@ import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import type { ViewFrame, ViewRequest, ViewWindow, ViewWindowRequest } from "../src/lib/navigation/contracts";
 import { viewWindow } from "../src/lib/navigation/views/owner";
+import { readPage } from "../src/lib/pageReads";
 import ManagerChildrenInApp from "./fixtures/ManagerChildrenInApp.svelte";
 import { authority, continuity } from "./support/navigation/fixtures";
 
-const server = vi.hoisted(() => ({ totals: {} as Record<string, number>, firstTicket: 0, working: [] as { id: string; parent_id: string; group: string }[], publish: () => {} }));
+const server = vi.hoisted(() => ({ totals: {} as Record<string, number>, firstTicket: 0, working: [] as { id: string; parent_id: string; group: string }[], publish: () => {}, held: false }));
 vi.mock("../src/lib/navigation/views/transport", () => ({
   createViewTransport: () => ({
     connect(request: ViewRequest, callbacks: { frame: (frame: ViewFrame) => void }) {
       server.publish = () => callbacks.frame(answer(request));
-      queueMicrotask(server.publish);
+      queueMicrotask(() => { if (!server.held) callbacks.frame(answer(request)); });
       return () => {};
     },
   }),
@@ -40,7 +41,7 @@ function answer(request: ViewRequest): ViewFrame {
     content: { records, windows, counts: { running_conversations: 0, out_claims: 0, review: 0, unread: 0, settled: 0 }, working_tickets: server.working.map(ticket => ({ ...ticket, parent_kind: "manager", machine_id: "home", locale: "vps" })) } } as unknown as ViewFrame;
 }
 
-it("lets the reader reach every Worker of an open group while Settled takes a share of the rows, keeps each group as it was left, and sees the sidebar's mark on each heading", async () => {
+it("lets the reader reach every Worker of an open group while Settled takes a share of the rows, keeps each group as it was left, and sees the sidebar's mark on each heading, with the rows of Done after an early read", async () => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   server.totals = { agent: 30, backlogged: 50, done: 60 };
   const target = document.body.appendChild(document.createElement("div"));
@@ -127,4 +128,68 @@ it("lets the reader reach every Worker of an open group while Settled takes a sh
     await unmount(app);
     target.remove();
   }
+  await stopsTheReadWhenTheListTakesOver();
+  await keepsDoneWhenAReadStartsBesideTheList();
 });
+
+/** The list of one Manager, with Done closed, and the early read that a press on its name starts. */
+async function pageWithDone(id: string) {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  server.totals = { done: 60 };
+  server.working = [];
+  server.held = false;
+  // The early read also starts reads of the page from the server. There is none here.
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const target = document.body.appendChild(document.createElement("div"));
+  const app = mount(ManagerChildrenInApp, { target, props: { id } });
+  const settle = async () => { for (let turn = 0; turn < 20; turn++) { await Promise.resolve(); flushSync(); } };
+  await settle();
+  return {
+    app, settle,
+    press: () => readPage({ markedTicketId: null, openManagerId: id, chiefMarked: false }, app.app()),
+    openDone: () => target.querySelector<HTMLButtonElement>('[data-workspace-group="done"] .group-head')!.click(),
+    doneRows: () => target.querySelectorAll('[data-workspace-group="done"] [data-ticket-id]').length,
+    asked: () => app.owner().getRequest().windows.filter((window: ViewWindowRequest) => window.section === "children" && window.owner?.id === id),
+    close: async () => { await unmount(app); target.remove(); },
+  };
+}
+
+// A Worker waits for the User now, and the server did not send its row yet. An early read is then still open.
+const somethingNew = () => { server.held = true; server.totals.assigned = 5; server.publish(); };
+const answerNow = () => { server.held = false; server.publish(); };
+
+async function stopsTheReadWhenTheListTakesOver() {
+  const page = await pageWithDone("takes-over");
+  try {
+    page.app.show(false);
+    somethingNew();
+    await page.settle();
+    page.press();
+    page.app.show(true);
+    await page.settle();
+    server.totals.awaiting_answer = 2;
+    answerNow();
+    await page.settle();
+    page.openDone();
+    await page.settle();
+    expect(page.doneRows()).toBe(60);
+    // Nothing of the early read stays when the page goes.
+    page.app.show(false);
+    await page.settle();
+    expect(page.asked()).toEqual([]);
+  } finally { await page.close(); }
+}
+
+async function keepsDoneWhenAReadStartsBesideTheList() {
+  const page = await pageWithDone("on-screen");
+  try {
+    somethingNew();
+    await page.settle();
+    page.press();
+    answerNow();
+    await page.settle();
+    page.openDone();
+    await page.settle();
+    expect(page.doneRows()).toBe(60);
+  } finally { await page.close(); }
+}

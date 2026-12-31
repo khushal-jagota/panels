@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CHIEF_LABEL } from "../../../../server/shared/identity";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import AgentProgramList from "./AgentProgramList.svelte";
   import ConnectionDangerousMode from "../connections/ConnectionDangerousMode.svelte";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
