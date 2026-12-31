@@ -23,7 +23,8 @@ export function enclosedPackage(): PackageUpdater {
     }),
     install: async () => { /* The program of the package does it after this app has closed. */ },
     restart: () => {
-      app.relaunch({ execPath: resolve(process.execPath, '../../../../../MacOS/Panels'), args: ['--ask-again'] });
+      // Only an app that macOS opens itself gets the keyboard for its password question.
+      app.relaunch({ execPath: '/usr/bin/open', args: [resolve(process.execPath, '../../../../../..'), '--args', '--ask-again'] });
       app.quit();
     },
   };
