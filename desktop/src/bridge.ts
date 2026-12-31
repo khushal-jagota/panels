@@ -151,14 +151,41 @@ export type CaptureSend = { worker: CaptureWorker; note: string; png: string };
 export type CaptureReceipt = { status: 'sent' | 'queued' | 'check' } | { status: 'error'; reason: string };
 export type CaptureRequest = { kind: 'point' } | { kind: 'workers' } | { kind: 'send'; send: CaptureSend };
 export type CaptureAnswer = CaptureWorker[] | CaptureReceipt | null;
+/** The keys that show a window to the staff. `code` is a letter or a digit, as in `KeyboardEvent.code`. */
+export type CaptureKeys = { code: string; alt: boolean; shift: boolean; control: boolean; command: boolean };
+/** `taken`: another app has the keys. */
+export type CaptureKeysView = { keys: CaptureKeys; taken: boolean };
+/** A small window of ours over another app. */
+export type CaptureNotice =
+  | { kind: 'sheet'; title: string; text: string; yes: string; no?: string; window?: boolean }
+  | { kind: 'guide'; title: string; text: string; demo?: 'switch' | 'plus'; action?: string; stop?: boolean }
+  | { kind: 'pill'; text: string; busy?: boolean }
+  | { kind: 'keys'; over: boolean };
+export type CapturePicture = {
+  kind: 'picture'; png: string; workers: CaptureWorker[];
+  /** Where the real window stands in the panel. */
+  from: { x: number; y: number; w: number; h: number };
+};
 export interface CapturePanel {
-  read(): Promise<{ png: string; workers: CaptureWorker[] }>;
+  read(): Promise<CapturePicture | CaptureNotice>;
+  /** The guide goes on to its next step. */
+  onChange(listener: (view: CaptureNotice) => void): void;
+  /** The first frame is there, and the notice has this size. The window shows now. */
+  ready(size?: { width: number; height: number }): Promise<void>;
   send(send: CaptureSend): Promise<CaptureReceipt>;
+  answer(yes: boolean): Promise<void>;
+  /** False: another app has these keys. */
+  keysAreFree(keys: CaptureKeys): Promise<boolean>;
+  useKeys(keys: CaptureKeys): Promise<void>;
 }
 
 export interface RegularStaffBridge {
   capturePreview?(bounds: { x: number; y: number; width: number; height: number }): Promise<string>;
   onCapture?(listener: (request: CaptureRequest) => Promise<CaptureAnswer>): () => void;
+  /** Mac only, from bridge 10. The listener gets the keys now and after each change. */
+  onCaptureKeys?(listener: (view: CaptureKeysView) => void): () => void;
+  /** Opens the sheet where the person presses the keys that they want. */
+  changeCaptureKeys?(): Promise<void>;
   /** The sidebar can show an offer, including when the server has no update. */
   macUpdateAvailable(): Promise<boolean>;
   /** The shell supports a fresh Mac release check when Update opens. */
