@@ -45,12 +45,16 @@ export interface MachineUpdateCompositionContext {
   readonly child_processes: OwnedChildProcesses;
   readonly signal: AbortSignal;
   ready_release(): PublishedUpdate | null;
+  /** The home stops soon, so no machine begins its update now. */
+  readonly home_moves?: () => boolean;
   emit_change(): void;
 }
 export interface MachineUpdateServiceContract {
   for_machine(machine_id: string): MachineUpdateServiceContract;
   settled(): Promise<void>;
   machine_states(release?: PublishedUpdate | null): MachineUpdateState[];
+  /** For the move of the home: `never` if the machine code beside it did not take this update. */
+  home_may_stop(): 'now' | 'wait' | 'never';
   retry_machine(machine_id: string, attempt_id: string): void;
   prepare(release: PublishedUpdate): Promise<void>;
   check(): MacUpdateCheck;

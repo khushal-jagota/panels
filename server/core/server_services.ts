@@ -864,7 +864,9 @@ export class ServerServices {
     }
     core?.start_admission.configure_destinations(
       // Scripted test hosts have no executor. Normal production always needs a present machine.
-      (destination) => executor?.is_present(destination) ?? config.test_mode,
+      (destination) =>
+        !this.write_admission.holds_computer(destination) &&
+        (executor?.is_present(destination) ?? config.test_mode),
     );
     const routes_ready = begin_startup_phase('HTTP routes');
     await app.ready();

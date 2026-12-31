@@ -137,6 +137,11 @@ export function read_home_move(folder: string): HomeMoveRecord | null {
   return value as unknown as HomeMoveRecord;
 }
 const ended = (record: HomeMoveRecord) => record.result !== null;
+/** Also for a home at its new place. */
+export function home_move_is_unfinished(root: string): boolean {
+  const last = read_home_move(home_move_folder(root));
+  return last !== null && !ended(last);
+}
 
 const MOST_TRIES = 2;
 /** For the log of the home, at each start. Null if the last move worked, or if there was none. */

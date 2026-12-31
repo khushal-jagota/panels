@@ -30,6 +30,7 @@ export function create_test_environment_operations(
       service: mac_context.signal.aborted
         ? {
             machine_states: () => [],
+            home_may_stop: unavailable,
             retry_machine: unavailable,
             for_machine: unavailable,
             settled: () => Promise.resolve(),

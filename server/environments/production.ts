@@ -103,25 +103,30 @@ export const create_production_environment_operations: ProductionEnvironmentFact
         ),
       );
     },
-    async move_to_newest_names(root, unit, revision) {
-      const { home_move_problem, planned_home_move } = await import('../installation/home_move.ts');
+    async folder_move(root, unit, revision) {
+      const { home_move_is_unfinished, home_move_problem, planned_home_move } =
+        await import('../installation/home_move.ts');
       const { start_home_move } = await import('../installation/home_move_service.ts');
       const { production_home_dependencies } = await import('../installation/production.ts');
       const execution = { child_processes: context.child_processes, signal, deadline: null };
       const host = await production_home_dependencies(execution, environment);
       const service = unit.replace(/^gui\/\d+\//, '').replace(/\.service$/, '');
       const plan = planned_home_move(root, service, revision, host);
-      if (plan === null) {
-        const problem = home_move_problem(root);
-        if (problem) console.warn(problem);
-        return;
-      }
-      // A home from an earlier installer has jobs that name no app, and the job of the move is like them.
-      const job = join(root, 'agents', service + '.plist');
-      const names_app =
-        host.system === 'darwin' &&
-        (await readFile(job, 'utf8')).includes('<key>AssociatedBundleIdentifiers</key>');
-      await start_home_move(plan, revision, host, execution, names_app);
+      const problem = plan === null ? home_move_problem(root) : null;
+      if (problem) console.warn(problem);
+      return {
+        unfinished: () => home_move_is_unfinished(root),
+        start:
+          plan &&
+          (async () => {
+            // A home from an earlier installer has jobs that name no app, and the job of the move is like them.
+            const job = join(root, 'agents', service + '.plist');
+            const names_app =
+              host.system === 'darwin' &&
+              (await readFile(job, 'utf8')).includes('<key>AssociatedBundleIdentifiers</key>');
+            await start_home_move(plan, revision, host, execution, names_app);
+          }),
+      };
     },
     provider: () =>
       repository === null

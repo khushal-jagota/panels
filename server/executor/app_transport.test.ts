@@ -164,6 +164,7 @@ test('the first requests of the version before change no credential, and its sav
   };
   const service: MachineUpdateServiceContract = {
     machine_states: () => [],
+    home_may_stop: unexpected,
     retry_machine: unexpected,
     for_machine: () => service,
     prepare: async () => unexpected(),

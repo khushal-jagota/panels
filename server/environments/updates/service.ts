@@ -99,6 +99,8 @@ export interface UpdateServiceOptions {
   machine_updates: MachineUpdateOperations;
   write_admission?: WriteAdmission;
   install_refusal?: () => string | null;
+  /** The end of an installed update can still have work. Until then it is not done, in milliseconds. */
+  unfinished_until?: () => number | null;
   /** Tells the owner about a failed update. It must not throw. */
   notify_failure?: (attempt: UpdateAttempt) => void;
   now?: () => number;
@@ -516,7 +518,10 @@ export class UpdateService {
   }
   status(): UpdateStatus {
     this.refresh_available();
-    const attempt = this.attempts.read();
+    let attempt = this.attempts.read();
+    const until = this.options.unfinished_until?.() ?? null;
+    if (attempt?.state === 'done' && until !== null)
+      attempt = { ...attempt, state: 'installing', deadline_at: timestamp(until / 1000) };
     const available = this.ready_release();
     const machines = this.options.machine_updates.machine_states();
     const available_machines =
@@ -705,6 +710,7 @@ export class UpdateService {
       if (
         !this.programs ||
         this.now() < next_program_check ||
+        this.options.unfinished_until?.() != null ||
         this.options.write_admission?.writes_admitted === false
       )
         return;
@@ -757,7 +763,7 @@ export class UpdateService {
       this.last_state = status.state;
       this.options.changes.emit();
     }
-    const attempt = status.attempt;
+    const attempt = this.attempts.read();
     return attempt !== null && states('preparing', 'installing').has(attempt.state);
   }
   private launch(): void {

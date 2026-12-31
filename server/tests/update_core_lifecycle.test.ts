@@ -47,6 +47,8 @@ import {
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { ScriptedBackendRegistry } from '../conversation/testing/scripted_registry.ts';
 import type { ScriptedChild } from '../conversation/testing/scripted_child.ts';
+import type { FolderMoveOperations } from '../environments/folder_move.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { createEnvironmentRuntime } from '../environments/runtime.ts';
 import type { ComposedEnvironmentRuntime } from '../environments/runtime.ts';
 import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
@@ -163,6 +165,7 @@ async function owned_server(
     configure_environment?(environment: ComposedEnvironmentRuntime): void;
     worker_readiness?: boolean;
     reader_threads?: boolean;
+    folder_move?: FolderMoveOperations;
   },
 ) {
   const published = release();
@@ -289,6 +292,7 @@ async function owned_server(
             mac_inert = ready_release.mock.calls.length === 0;
             return mac_composition;
           },
+          ...(startup?.folder_move && { folder_move: async () => startup.folder_move! }),
           // The status collector is real and is never requested by these proofs.
         });
         startup?.configure_environment?.(environment);
@@ -877,7 +881,77 @@ test('a retained installer keeps startup health-only and orphan recovery retries
     if (installer_lock !== undefined) closeSync(installer_lock);
     await owned.close();
   }
-}, 15000);
+
+  // The first start after an Update goes to the new folder, and the person still sees one Update.
+  // A start in the middle of that move, for example after a loss of power, holds the same work.
+  for (const interrupted of [false, true]) {
+    let unfinished = interrupted;
+    const start = vi.fn(async () => {
+      unfinished = true;
+    });
+    const attempt_id = 'folder';
+    const attempt = saved_attempt({
+      attempt_id,
+      from_sha: '9'.repeat(40),
+      to_sha: 'a'.repeat(40),
+      ...(interrupted && { state: 'done' }),
+    });
+    const files = (root: string) => ({
+      attempt: join(root, 'data/update-attempt.json'),
+      barrier: join(root, 'data/update-barrier.json'),
+    });
+    const moving = await owned_server(undefined, {
+      folder_move: { unfinished: () => unfinished, start: interrupted ? null : start },
+      before_start(root) {
+        writeFileSync(files(root).attempt, JSON.stringify(attempt));
+        if (interrupted) return;
+        writeFileSync(files(root).barrier, attempt_id);
+        installer_lock = openSync(join(root, 'data/update-installer.lock'), 'a+');
+        expect(flock(installer_lock, 'try-exclusive')).toBe(0);
+      },
+    });
+    try {
+      const { write_admission } = moving.context;
+      const may_stop = vi.spyOn(moving.mac_composition.service, 'home_may_stop');
+      may_stop.mockReturnValue('wait');
+      const held = () => write_admission.holds_computer(HOME_MACHINE_ID);
+      expect(held()).toBe(true);
+      if (!interrupted) {
+        expect((await moving.status()).state).toBe('updating');
+        // The installer accepts the new home. For a person the Update still goes on.
+        writeFileSync(
+          files(moving.root).attempt,
+          JSON.stringify({ ...attempt, state: 'done', steps: { done: attempt.updated_at } }),
+        );
+        rmSync(files(moving.root).barrier);
+        await vi.waitFor(() => expect(write_admission.writes_closed).toBe(false));
+        may_stop.mockReturnValue('now');
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        // The installer still holds its lock, so the old folder still has a user.
+        expect(start).not.toHaveBeenCalled();
+        closeSync(installer_lock!);
+        installer_lock = undefined;
+        await vi.waitFor(() => expect(start).toHaveBeenCalledOnce(), { timeout: 3500 });
+      }
+      const during = await moving.status();
+      expect(during).toMatchObject({ state: 'updating', attempt: { state: 'installing' } });
+      expect(Date.parse(during.deadline_at)).toBeGreaterThan(Date.now() + 10 * 60_000);
+      const press = await moving.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
+      expect(press.status).toBe(409);
+      expect(await press.text()).toContain('still finishes the last update');
+      expect(held()).toBe(true);
+      // The move ended, here or at the new place, or it went back.
+      unfinished = false;
+      await vi.waitFor(() => expect(held()).toBe(false), { timeout: 3500 });
+      expect(await moving.status()).toMatchObject({ attempt: { state: 'done' } });
+      expect(start).toHaveBeenCalledTimes(interrupted ? 0 : 1);
+    } finally {
+      if (installer_lock !== undefined) closeSync(installer_lock);
+      installer_lock = undefined;
+      await moving.close();
+    }
+  }
+}, 30000);
 
 test('admitted startup notices finish and a stale observer cannot reopen a replacement attempt', async () => {
   // The existing host proves frozen startup. This case closes start admission

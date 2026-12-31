@@ -418,6 +418,19 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     service.save_preparation(attempt.release, null);
     service.prepare_again(attempt.release);
   }
+  home_may_stop(): 'now' | 'wait' | 'never' {
+    const machines = this.context.machines();
+    const works = machines.some(
+      ({ machine_id }) =>
+        (this.for_machine(machine_id) as MachineUpdateService).active_trial() !== null,
+    );
+    const home = machines.find((machine) => machine.is_home);
+    const state = this.machine_states().find(
+      ({ machine_id }) => machine_id === home?.machine_id,
+    )?.state;
+    if (state === 'failed' || state === 'unavailable') return 'never';
+    return !works && home?.present === true && state === 'current' ? 'now' : 'wait';
+  }
   machine_states(release: PublishedUpdate | null = null): MachineUpdateState[] {
     return this.context.machines().map((machine) => {
       const service = this.for_machine(machine.machine_id) as MachineUpdateService;
@@ -969,6 +982,8 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       throw new UpdateConflict('This machine already has an active trial.');
     if (existing !== null && !existing.legacy) return existing.expires_at - Date.now();
 
+    if (existing === null && this.context.home_moves?.())
+      throw new UpdateConflict('The home moves to its new folder first.');
     const attempt = this.selected_attempt();
     const target = this.target(attempt);
     const phase = target === null ? undefined : this.saved_status(target.request_id)?.phase;
@@ -1039,6 +1054,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       const phase = saved?.status.phase;
       const needs_acknowledgment = phase === 'downloading' || phase === 'ready_to_restart';
       if (
+        this.context.home_moves?.() ||
         saved?.trial_expired ||
         (this.unchanged(selected.release)
           ? !needs_acknowledgment
@@ -1220,6 +1236,8 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       target.activate &&
       (leased === null || !trial_candidate(target, leased))
     ) {
+      if (this.context.home_moves?.())
+        throw new UpdateConflict('The home moves to its new folder first.');
       const attempt = this.selected_attempt()!;
       this.save_trial(attempt, target, leased, true);
     }

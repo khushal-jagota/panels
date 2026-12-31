@@ -29,18 +29,18 @@ import { MetricsRuntime } from './vps_metrics/runtime.ts';
 import type { CollectorFactory } from './vps_metrics/sampler/contracts.ts';
 import { create_metrics_routes, machine_event_routes } from './vps_metrics/routes.ts';
 import { create_server_move } from '../server_move/composition.ts';
+import { home_machine_id } from '../machines/home.ts';
+import { FolderMove, type FolderMoveOperations } from './folder_move.ts';
 import type { ServerPackageSource } from '../server_move/packages/cache.ts';
 
-const NAMES_CHECK_MILLISECONDS = 60_000;
-/** A move stops the home, so it starts only soon after a start, and never in the middle of work. */
-const NAMES_CHECKS = 10;
+const FOLDER_MOVE_CHECK_MILLISECONDS = 1000;
 export interface EnvironmentOperations {
   app_root: string;
   service_unit: string | null;
   provider(): UpdateProvider | null;
   ensure_home_machine?(root: string, unit: string, revision: string): Promise<void>;
-  /** Moves a home with the names of an earlier install to the newest ones. It stops this home. */
-  move_to_newest_names?(root: string, unit: string, revision: string): Promise<void>;
+  /** Moves a home with the names of an earlier install to the newest ones. */
+  folder_move?(root: string, unit: string, revision: string): Promise<FolderMoveOperations>;
   staging: ReleaseStaging;
   installer: InstallerOperations;
   create_machine(context: MachineUpdateCompositionContext): MachineUpdateComposition;
@@ -79,6 +79,11 @@ export async function createEnvironmentRuntime(
     )
       await operations.ensure_home_machine(installed, operations.service_unit, attempt.to_sha);
   }
+  const first_attempt = attempts.read();
+  const folder_operations =
+    installed !== null && operations.service_unit && config.app_sha && operations.folder_move
+      ? await operations.folder_move(installed, operations.service_unit, config.app_sha)
+      : null;
   const provider = installed === null ? null : operations.provider();
   const move = create_server_move({
     config,
@@ -100,7 +105,28 @@ export async function createEnvironmentRuntime(
     emit_change: () => changes.emit(),
   });
   let updates: UpdateService;
-  const machine_updates = operations.create_machine({
+  const folder_move =
+    folder_operations &&
+    new FolderMove({
+      operations: folder_operations,
+      after_update:
+        first_attempt?.to_sha === config.app_sha && first_attempt?.state === 'installing',
+      home_machine_id: context.database.read(home_machine_id),
+      write_admission,
+      may_start: () => {
+        const attempt = attempts.read();
+        if (
+          attempt?.state !== 'done' ||
+          write_admission.writes_closed ||
+          move.coordinator.holds_work() ||
+          write_admission.installer_active(attempt.attempt_id)
+        )
+          return 'wait';
+        return machine_updates.service.home_may_stop();
+      },
+      emit_change: () => changes.emit(),
+    });
+  const machine_updates: MachineUpdateComposition = operations.create_machine({
     root: join(data_directory, 'mac-updates'),
     // After a failed update, the previous version reads the records of Mac 1 at this place.
     machine_id: ORIGINAL_MAC_MACHINE_ID,
@@ -134,6 +160,7 @@ export async function createEnvironmentRuntime(
     child_processes: context.child_processes,
     signal: context.one_shot_children.signal,
     ready_release: () => updates.ready_release(),
+    home_moves: () => folder_move?.moves ?? false,
     emit_change: () => changes.emit(),
   });
   updates = new UpdateService({
@@ -156,7 +183,12 @@ export async function createEnvironmentRuntime(
     installer: operations.installer,
     machine_updates: machine_updates.operations,
     write_admission,
-    install_refusal: () => move.coordinator.update_refusal(),
+    install_refusal: () =>
+      move.coordinator.update_refusal() ??
+      (folder_move?.deadline
+        ? 'Regular Staff still finishes the last update. Try again in a few minutes.'
+        : null),
+    unfinished_until: () => folder_move?.deadline ?? null,
     // A test-mode server must never instantiate a provider transport.
     ...(config.test_mode
       ? {}
@@ -167,20 +199,7 @@ export async function createEnvironmentRuntime(
             ),
         }),
   });
-  /** An update that still works on this home or on a machine goes to its end first. */
-  const move_to_newest_names = async () => {
-    const { service_unit, move_to_newest_names: start_move } = operations;
-    if (installed === null || !service_unit || !config.app_sha || !start_move) return;
-    const attempt = attempts.read();
-    const busy =
-      write_admission.writes_closed ||
-      move.coordinator.holds_work() ||
-      attempt?.state === 'preparing' ||
-      attempt?.state === 'installing' ||
-      write_admission.installer_active(attempt?.attempt_id ?? '');
-    if (!busy) await start_move(installed, service_unit, config.app_sha);
-  };
-  let names_timer: NodeJS.Timeout | undefined;
+  let folder_timer: NodeJS.Timeout | undefined;
   let starting: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
   let actual_stop: Promise<void> | undefined;
@@ -227,13 +246,21 @@ export async function createEnvironmentRuntime(
         await metrics.start();
         if (closing) return;
         updates.start();
-        let checks = 0;
-        names_timer = setInterval(() => {
-          if (++checks === NAMES_CHECKS) clearInterval(names_timer);
-          void move_to_newest_names().catch((error: unknown) =>
-            console.error('The home keeps its old folder for now', error),
-          );
-        }, NAMES_CHECK_MILLISECONDS).unref();
+        if (folder_move === null) return;
+        let checking = false;
+        folder_timer = setInterval(() => {
+          if (checking) return;
+          checking = true;
+          void folder_move
+            .advance()
+            .then((goes_on) => {
+              if (!goes_on) clearInterval(folder_timer);
+            })
+            .catch((error: unknown) => console.error('The move of the home was not read', error))
+            .finally(() => {
+              checking = false;
+            });
+        }, FOLDER_MOVE_CHECK_MILLISECONDS).unref();
       });
       return starting;
     },
@@ -269,7 +296,7 @@ export async function createEnvironmentRuntime(
         'Shutdown deadline expired; ownership retained: environment services',
         ['environment services'],
       );
-      clearInterval(names_timer);
+      clearInterval(folder_timer);
       // Fence every producer now, including when setup still owns a continuation.
       for (const stop of [
         () => metrics.stop(options),
