@@ -400,6 +400,9 @@ test.skipIf(!admitted)(
             await capture();
             record.install_seconds = (performance.now() - started) / 1000;
             if (system === 'darwin') {
+              // launchd reports a program that is missing only in its own record.
+              for (const file of plan!.files)
+                if (file.format) await lstat(JSON.parse(file.content).ProgramArguments[0]);
               const identity = JSON.parse(
                 await readFile(join(root, 'data/mac-home-installation.json'), 'utf8'),
               );
