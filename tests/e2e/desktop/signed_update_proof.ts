@@ -9,6 +9,7 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
 import { checkIPhoneDraft, seedIPhoneDraft } from './iphone_draft.ts';
+import { checkUnsentWork, forward, forwardLiveConnection, leaveUnsentWork, startChatWithPage, waitForHomeScreens } from './unsent_work.ts';
 import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
@@ -75,12 +76,27 @@ const receipt = { attempt_id: 'private-proof-attempt', from_sha: from, to_sha: t
     expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     machines: [{ machine_id: machine.machine_id, target_build_id: machine.target_build_id }], minimum_bridge_version: 3,
   } } : {}) };
+// Only `move` has a real home, for the work that a person has not sent. The other runs do not install its packages.
+const fixture = scenario === 'move' ? await import('../support/server.ts') : null;
+const home = await fixture?.startServer({ host: 'test_host' });
 const peer = createServer((request, response) => {
   const send = (value: object) => {
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify(value));
   };
-  switch (new URL(request.url ?? '/', 'http://127.0.0.1').pathname) {
+  const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+  if (path === '/api/meta') {
+    const identity = JSON.parse(String(request.headers['x-panels-client'] ?? '{}'));
+    if (identity.version && !runningVersions.has(identity.version)) {
+      runningVersions.add(identity.version);
+      log(`running Mac reported ${identity.version}`);
+    }
+  }
+  if (home && !['/latest-mac.yml', `/${basename(feed.archive)}`].includes(path)) {
+    forward(home, request, response);
+    return;
+  }
+  switch (path) {
     case '/latest-mac.yml':
       if (scenario === 'combined') response.once('finish', () => log('Mac feed reply sent.'));
       response.setHeader('Cache-Control', 'no-store');
@@ -102,11 +118,6 @@ const peer = createServer((request, response) => {
       break;
     }
     case '/api/meta': {
-      const identity = JSON.parse(String(request.headers['x-panels-client'] ?? '{}'));
-      if (identity.version && !runningVersions.has(identity.version)) {
-        runningVersions.add(identity.version);
-        log(`running Mac reported ${identity.version}`);
-      }
       send({ app_sha: stage === 'done' || stage === 'machine' ? to : from,
         screens: combined || iphone ? { sha256: 'f'.repeat(64) } : undefined,
         compatibility: { desktop_shell: { minimum_bridge_version: 3 } } });
@@ -162,6 +173,10 @@ const peer = createServer((request, response) => {
     default: response.writeHead(404).end('{}');
   }
 });
+
+if (home) forwardLiveConnection(home, peer);
+// Without screens from its home, the app shows a page of its own with a shorter name on the button.
+const updateButton = combined || home ? 'Update Regular Staff' : 'Update';
 
 async function until(predicate: () => boolean | Promise<boolean>, label: string, timeout = 90_000) {
   const deadline = Date.now() + timeout;
@@ -245,6 +260,7 @@ try {
     assert(!output().includes('native install requested'));
   };
   let page = await connect();
+  if (home) await waitForHomeScreens(page, home);
   if (move) {
     const script = (text: string) => execFileSync('/usr/bin/osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
     const screenshot = (name: string) => execFileSync('/usr/sbin/screencapture', ['-x', join(evidence!, name + '.png')]);
@@ -262,7 +278,13 @@ try {
     await page.evaluate(() => localStorage.setItem('proof-unsent-text', 'Kept from the earlier address'));
     await until(() => output().includes(`verified ${feed.version}`), 'the old app accepting the package under its ID', 150_000);
     await page.reload();
-    await page.getByRole('button', { name: 'Update', exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: updateButton, exact: true }).waitFor({ timeout: 30_000 });
+    const ticket = home && await startChatWithPage(home);
+    if (ticket) {
+      await leaveUnsentWork(page, ticket);
+      await page.screenshot({ path: join(evidence, 'unsent-before.png') });
+      log('Unsent words, an unsent picture and a half-filled form are in the old app.');
+    }
     checkKeychain('after the old app was used');
     const dialog = (await openOffer(page)).getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.getByRole('button', { name: 'Update', exact: true }).click();
@@ -311,8 +333,14 @@ try {
     app = launch();
     page = await connect();
     await page.waitForURL('regularstaff://app/**');
+    if (home) await waitForHomeScreens(page, home);
     assert.equal(await page.evaluate(() => localStorage.getItem('proof-unsent-text')), 'Kept from the earlier address');
     assert.deepEqual(await place(), firstPlace);
+    if (ticket) {
+      await checkUnsentWork(page, ticket);
+      await page.screenshot({ path: join(evidence, 'unsent-after.png') });
+      log('The words, the picture and the form are in the new app.');
+    }
     log(`window after: ${firstPlace.join(' ')}`);
     await delay(6_000);
     screenshot('notifications-reason');
@@ -404,7 +432,7 @@ try {
       assert.equal(cachedOffer, false);
     }
     if (scenario === 'combined') await page.evaluate(() => { location.hash = '#/review'; });
-    const update = page.getByRole('button', { name: combined ? 'Update Regular Staff' : 'Update', exact: true });
+    const update = page.getByRole('button', { name: updateButton, exact: true });
     await update.waitFor({ timeout: 30_000 }).catch(async error => {
       await page.screenshot({ path: join(evidence, 'update-card-missing.png') });
       log(`sidebar status: ${await page.locator('[data-shell-status]').evaluateAll(nodes =>
@@ -534,4 +562,5 @@ try {
   for (const pid of processIds()) process.kill(pid, 'SIGTERM');
   peer.close();
   peer.closeAllConnections();
+  if (home) await fixture!.stopServer(home);
 }
