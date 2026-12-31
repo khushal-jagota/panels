@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { run } from './main.ts';
 import * as http from './http.ts';
+import { CHOICES_SCHEMA } from '../memory/routes.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { AGENT_STATUS_WORDS } from '../tickets/logic/agent_status_words.ts';
 
@@ -433,8 +434,105 @@ test('send-message names its message and prints acceptance and older answers', a
   }
 });
 
+// Risk: The Boss has no command for a setting of the memory, or a command sends
+// a choice that nobody passed.
+async function memory_commands_send_only_what_changes() {
+  const page = { choices: { enabled: true }, activity: 'on', problem: null, agents: [] };
+  const request = vi.spyOn(http, 'send').mockResolvedValue(page);
+  const memory = async (args: string) => {
+    const output = await run(['memory', ...args.split(' ')], SERVER);
+    expect(output, args).toMatchObject({ exit_code: 0, stderr: '' });
+    const [, method, path, options] = request.mock.lastCall!;
+    return [method, path.replace('/api/', ''), options?.json_body];
+  };
+  try {
+    expect(await memory('on')).toEqual(['PUT', 'memory', { enabled: true }]);
+    expect(await memory('off')).toEqual(['PUT', 'memory', { enabled: false }]);
+    expect(await memory('choices')).toEqual(['GET', 'memory', undefined]);
+    expect(await memory('choices --suggest-claims false')).toEqual([
+      'PUT',
+      'memory',
+      { suggests_claims: false },
+    ]);
+    const every_choice = {
+      '--notes-model claude': { notes_model: { backend_key: 'claude', model_id: null } },
+      '--memory-model codex/a/b': { memory_model: { backend_key: 'codex', model_id: 'a/b' } },
+      '--writing-model claude/c': { deep_model: { backend_key: 'claude', model_id: 'c' } },
+      '--helpers-model codex': { subagent_model: { backend_key: 'codex', model_id: null } },
+      '--only-my-taste true': { only_my_taste: true },
+      '--save-during-chats true': { saves_during_chat: true },
+      '--pages-at-start false': { brings_at_start: false },
+      '--pages-with-messages false': { brings_with_messages: false },
+      '--suggest-claims false': { suggests_claims: false },
+      '--memory-skills false': { publish_skills: false },
+      '--setup-advice false': { publish_advisor: false },
+      '--days-between-nights 7': { days_between_nights: 7 },
+      '--time-zone Europe/Paris': { time_zone: 'Europe/Paris' },
+      '--remove-search-key': { search_key: null },
+    };
+    const [method, path, sent] = await memory(`choices ${Object.keys(every_choice).join(' ')}`);
+    expect([method, path]).toEqual(['PUT', 'memory']);
+    expect(sent).toEqual(Object.assign({}, ...Object.values(every_choice)));
+    // The page in Settings saves only these fields. `on` and `off` have one, and one is the place in the setup.
+    expect(['enabled', 'setup_step', ...Object.keys(sent as object)].sort()).toEqual(
+      Object.keys(CHOICES_SCHEMA.properties).sort(),
+    );
+    for (const [args, method, path] of [
+      ['try-again', 'POST', 'memory/try-again'],
+      ['try-again --only-lessons', 'POST', 'memory/learning/try-again'],
+    ] as const)
+      expect(await memory(args)).toEqual([method, path, undefined]);
+    // The shared path for writes keeps a copy, so the key goes alone on the path of the services.
+    request.mockClear();
+    const key = 'invented-search-key';
+    const saved = await run(
+      'memory choices --search-service voyage --search-key-file - --suggest-claims true'.split(' '),
+      SERVER,
+      async () => Buffer.from(key + '\n'),
+    );
+    expect(saved.stdout).not.toContain(key);
+    expect(request.mock.calls.map(([, ...sent]) => sent)).toEqual([
+      ['POST', '/api/memory/search-key', { json_body: { service: 'voyage', key } }],
+      ['PUT', '/api/memory', { json_body: { suggests_claims: true } }],
+    ]);
+    request.mockReset();
+    const result = {
+      pages: 1,
+      unchanged: 0,
+      secrets: 0,
+      unreadable: [0],
+      slug: 'voice-notes/blue',
+    };
+    let asked = 0;
+    request.mockImplementation(async (_inv, method, path) => {
+      if (method === 'POST') return { work: 'w' };
+      if (path.endsWith('/w')) return ++asked === 1 ? { running: true } : { result };
+      return { chat_exports: { mapping: { format: 'chatgpt' } } };
+    });
+    const chats = ['Kites', 'Lanterns'].map((title) => ({ title, mapping: {} }));
+    const checked = await run(['memory', 'chats', '-', '--chat', '2'], SERVER, async () =>
+      Buffer.from(JSON.stringify(chats)),
+    );
+    expect(checked.stdout).toContain('2: Lanterns (not readable)');
+    expect(checked.stdout).not.toContain('Kites');
+    const noted = await run(['memory', 'voice', '--message', 'Blue.'], SERVER);
+    expect(noted.stdout).toBe('Saved in voice-notes/blue.\n');
+    expect(request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+      ['GET', '/api/memory'],
+      ['POST', '/api/memory/parts'],
+      ['GET', '/api/memory/parts/w'],
+      ['GET', '/api/memory/parts/w'],
+      ['POST', '/api/memory/parts'],
+      ['GET', '/api/memory/parts/w'],
+    ]);
+  } finally {
+    request.mockRestore();
+  }
+}
+
 // Risk: recap writes another record, or writes the owner's when no identity is present.
-test('recap writes the caller record for each role and refuses without an identity', async () => {
+test('recap writes the caller record for each role and refuses without an identity, and memory commands send only what changes', async () => {
+  await memory_commands_send_only_what_changes();
   const request = vi.spyOn(http, 'send').mockResolvedValue({});
   const stdin = async () => Buffer.from('Done.');
   try {

@@ -7,7 +7,7 @@
   import TicketMark from "./TicketMark.svelte";
   import RailMark from "./RailMark.svelte";
   import { groupMark } from "../lib/railMark";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { colourStep } from "../lib/stage/seams";

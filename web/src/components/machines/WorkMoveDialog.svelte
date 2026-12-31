@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { linkLabels } from "../../lib/markdownLinks";
   import { shownReadError } from "../../lib/connectionSign";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { WorkMoveOwner, WorkMoveOperation } from "../../../../server/work_moves/contracts";
   import { queries } from "../../lib/queryCatalogue";
   import { setUpCloud } from "../../lib/cloud/setup";

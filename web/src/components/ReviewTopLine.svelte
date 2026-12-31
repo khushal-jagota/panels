@@ -84,7 +84,7 @@
       </span>{/if}
       <span class="fixed" bind:offsetWidth={fixedWidth}>
         <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={card.skipDisabled} onclick={card.onSkip}>Skip</Button>
-        {#if card.item.review_item_type !== "claims"}<ReviewCardMenu item={card.item} {lead} bind:error bind:cleanupNote />{/if}
+        {#if card.item.review_item_type === "page"}<ReviewCardMenu item={card.item} {lead} bind:error bind:cleanupNote />{/if}
       </span>
     </div>
   {:else}

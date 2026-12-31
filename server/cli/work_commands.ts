@@ -823,8 +823,8 @@ async function review(inv: Invocation): Promise<CommandResult> {
   }
   if (inv.values.as_json) return emit(data, true, '');
   const cards: Body[] = data.cards;
-  const { claims } = data;
-  if (!cards.length && !claims) return raw('Nothing waits on the User.\n');
+  const { working_text, claims } = data;
+  if (!cards.length && !working_text && !claims) return raw('Nothing waits on the User.\n');
   const label = (card: Body) =>
     card.kind === 'chief'
       ? CHIEF_LABEL
@@ -835,6 +835,13 @@ async function review(inv: Invocation): Promise<CommandResult> {
     (card.waits as string[]).join(', '),
     card.waiting_since == null ? '-' : age_text(card.waiting_since),
   ]);
+  if (working_text)
+    rows.push([
+      'Text on how to work with the User',
+      working_text.skipped ? 'skipped' : 'new',
+      'first text',
+      age_text(working_text.waiting_since),
+    ]);
   if (claims)
     rows.push([
       'Claims',
@@ -847,7 +854,7 @@ async function review(inv: Invocation): Promise<CommandResult> {
   return raw([head, ...table].join('\n') + '\n');
 }
 function review_counts(data: Body): string {
-  const cards: Body[] = data.claims ? [...data.cards, data.claims] : data.cards;
+  const cards: Body[] = [...data.cards, data.working_text, data.claims].filter(Boolean);
   const skipped = cards.filter((card) => card.skipped).length;
   return `${cards.length - skipped} new, ${skipped} skipped`;
 }

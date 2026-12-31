@@ -1,7 +1,8 @@
 <script lang="ts">
   import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
   import { linkLabels } from "../../lib/markdownLinks";
-  import { createQueries, createQuery } from "@tanstack/svelte-query";
+  import { createQueries } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queryClient } from "../../lib/queryClient";
   import { queries } from "../../lib/queryCatalogue";
   import { machineName, measuredContact, machinePresenceLabel, machineTicketActivityLabel, machineVersionDescription, type MachineStatus, type MachineTicketFacts } from "../../lib/ticketMachines";

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { untrack } from "svelte";
   import type { CodePullRequest, TicketCodeRepository } from "../../../server/shared/ticketCode.ts";
   import { mutateJson } from "../lib/mutate";

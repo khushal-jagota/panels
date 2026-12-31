@@ -46,8 +46,7 @@ function only_words(text: string): { words: string; places: number[] } {
     words += letters;
     for (let one = 0; one < letters.length; one++) places.push(place);
   };
-  // A zero stands between two parts of a message that are not one.
-  for (const { 0: word, index } of text.matchAll(/[\p{L}\p{M}\p{N}]+|\0/gu)) {
+  for (const { 0: word, index } of text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
     if (words) add(' ', index);
     for (let at = 0; at < word.length; at++) add(word[at]!.toLowerCase(), index + at);
   }

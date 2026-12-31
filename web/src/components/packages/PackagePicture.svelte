@@ -19,7 +19,7 @@
 
 <span class="picture" data-package-picture={id} data-picture-kind={kind} data-avatar-gaze {@attach travelingPicture(untrack(() => id), untrack(() => kind), isDrawn)}
   style:--art-color={colourStep(look.colour, "light")} style:--art-deep={colourStep(look.colour, "deep")} style:--art-ink={colourStep(look.colour, "fill")} style:--paint={colourStep(look.colour, "lit")}>
-  <span class="scene" use:printScene={look.avatar.character}></span>
+  <span class="scene" use:printScene={{ character: look.avatar.character, shown: true }}></span>
   <FeltAvatar {look} size={200} role="hero" class="picture-character" onMotion={(next) => { motion = next; }} onPaint={(character) => { if (character) drawn(); }} />
 </span>
 

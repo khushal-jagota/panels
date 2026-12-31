@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { ReviewSkipsResponse } from './contracts.ts';
 import { review_body } from '../navigation/views/review_cards.ts';
+import { skip_working_text_card } from '../memory/working_text/store.ts';
 import { skip_claims_card } from './claims.ts';
 import { move_review_cards, parse_review_cards_move } from './move.ts';
 import { order_review_cards, parse_review_cards_order } from './order.ts';
@@ -12,6 +13,13 @@ const CLAIMS_SKIP_SCHEMA = {
   additionalProperties: false,
   required: ['newest'],
   properties: { newest: { type: 'integer' } },
+} as const;
+
+const WORKING_TEXT_SKIP_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['text'],
+  properties: { text: { type: 'string' } },
 } as const;
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -32,6 +40,15 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     services.database.write((tx) => skip_claims_card(tx, newest));
     return { newest };
   });
+  app.post(
+    '/review-skips/working-text',
+    { schema: { body: WORKING_TEXT_SKIP_SCHEMA } },
+    async (request) => {
+      const { text } = request.body as { text: string };
+      services.database.write((tx) => skip_working_text_card(tx, text));
+      return { text };
+    },
+  );
   app.post('/review-skips/move-cards', async (request) => {
     const move = parse_review_cards_move(request.body);
     return services.database.write((tx) => {

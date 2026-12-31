@@ -8,9 +8,9 @@ const ownerOf = ({ owner_kind, owner_id }: Owner) =>
 export const reviewConversationHref = (item: Owner & { conversation_id: string }): string =>
   workspaceAddress(ownerOf(item), undefined, item.conversation_id);
 
-/** The claims have no page of their own. */
+/** The cards of the memory have no page of their own. */
 export function reviewItemHref(item: NavigationReviewItem): string | null {
-  if (item.review_item_type === 'claims') return null;
+  if (item.review_item_type !== 'page') return null;
   const { conversation_id } = item;
   return conversation_id === null ? workspaceAddress(ownerOf(item)) : reviewConversationHref({ ...item, conversation_id });
 }
