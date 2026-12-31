@@ -40,6 +40,7 @@ export function decode_machine_update(value: unknown): BackendUpdateResult {
   return {
     outcome: value.outcome as BackendUpdateResult['outcome'],
     detail: value.detail,
+    ...(typeof value.person_copy === 'string' ? { person_copy: value.person_copy } : {}),
     output_tail: value.output_tail,
   };
 }

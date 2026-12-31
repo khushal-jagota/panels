@@ -14,6 +14,7 @@ import { private_npm, remove_dead_npm_runs } from './npm_tool.ts';
 import { spawnSync } from 'node:child_process';
 import type { AccountInstall } from '../../drivers/core/account_install.ts';
 import { BackendCommands } from './commands.ts';
+import { version_is_newer } from './logic/versions.ts';
 import { cli_search_folders } from './cli_locations.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
 import { home_path } from '../../drivers/core/paths.ts';
@@ -89,8 +90,20 @@ function executable_file(path: string): boolean {
     return false;
   }
 }
+/** The version in the package.json of the npm package that holds the file. */
+function npm_version(real: string): string | null {
+  const root = /^.*\/node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(real)?.[0];
+  if (root === undefined) return null;
+  try {
+    const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+    return typeof version === 'string' ? version : null;
+  } catch {
+    return null;
+  }
+}
 // Follow the managed link only in place of its original package. A different native tool
-// on PATH still wins. Return a release path so later link swaps cannot redirect a launch.
+// on PATH still wins, and so does the original after a person updates it past the copy.
+// Return a release path so later link swaps cannot redirect a launch.
 export function selected_executable(
   name: string,
   path: string,
@@ -107,7 +120,10 @@ export function selected_executable(
       original_installation(path, realpathSync(path))
     )
       return path;
-    return join(prefix, 'bin', name);
+    const copy = join(prefix, 'bin', name);
+    const [own, copied] = [npm_version(realpathSync(path)), npm_version(realpathSync(copy))];
+    if (own !== null && copied !== null && version_is_newer(own, copied)) return path;
+    return copy;
   } catch {
     return path;
   }

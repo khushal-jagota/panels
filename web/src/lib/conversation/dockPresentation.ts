@@ -83,6 +83,7 @@ export type ConversationStateFacts = {
   workerSetup: boolean;
   firstCopy?: boolean;
   waitingForSkills?: boolean;
+  waitingForProgram?: boolean;
   /** The Ticket's stage runs its command, and the Worker has no part in it. */
   runningCommand?: boolean;
   elapsed: string | null;
@@ -91,6 +92,7 @@ export type ConversationStateFacts = {
 };
 
 export const WAITING_FOR_CHECKS = 'Waiting for GitHub checks';
+export const WAITING_FOR_PROGRAM = 'Waiting for a program update';
 export const FIRST_COPY = 'Getting the code for the first time';
 
 /** Precedence: waiting > failed / not delivered > working > running command > setting up > interrupted > idle.
@@ -106,7 +108,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.activity === 'background' && facts.waitingForChecks) return { state: 'working', text: WAITING_FOR_CHECKS, mark: 'spinner' };
   if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
   if (facts.runningCommand) return { state: 'running-command', text: 'Running command', mark: 'spinner' };
-  if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: facts.waitingForSkills ? 'Waiting for skills' : facts.firstCopy ? FIRST_COPY : 'Setting up', mark: 'spinner' };
+  if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: facts.waitingForProgram ? WAITING_FOR_PROGRAM : facts.waitingForSkills ? 'Waiting for skills' : facts.firstCopy ? FIRST_COPY : 'Setting up', mark: 'spinner' };
   if (facts.interrupted) return { state: 'interrupted', text: 'Stopped', mark: 'stop' };
   return { state: 'idle', text: '', mark: null };
 }
@@ -149,7 +151,7 @@ export type DockStatus =
   | { kind: 'waiting'; waitingFor: AskWaitingFor; clock: null }
   | { kind: 'first-copy'; clock: string | null }
   | { kind: 'cloud'; line: CloudStatusLine; clock: string | null }
-  | { kind: 'running-command' | 'setting-up' | 'idle' | 'offline'; clock: null };
+  | { kind: 'running-command' | 'setting-up' | 'waiting-for-program' | 'idle' | 'offline'; clock: null };
 export function dockStatusFrom(facts: {
   conversation: ConversationStateFacts;
   offline: boolean;
@@ -166,6 +168,7 @@ export function dockStatusFrom(facts: {
   const failure = state === 'working' && activity.failure ? { failure: conversationState(activity).text } : {};
   if (text === WAITING_FOR_CHECKS) return { kind: 'waiting-for-checks', clock: null, ...failure };
   if (state === 'waiting') return { kind: 'waiting', waitingFor: facts.conversation.waitingFor ?? null, clock: null };
+  if (text === WAITING_FOR_PROGRAM) return { kind: 'waiting-for-program', clock: null };
   if (text === FIRST_COPY) return { kind: 'first-copy', clock: facts.setupClock ?? null };
   if (state === 'setting-up' || state === 'running-command') return { kind: state, clock: null };
   if (state === 'working') return { kind: 'working', clock: facts.turnClock, ...failure };
