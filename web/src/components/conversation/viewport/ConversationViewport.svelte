@@ -135,7 +135,7 @@
         ? { kind: 'kept', nowAt: afterTop, wantedAt: anchorTop } : { kind: 'stood', scrollTop: plan.top };
       const wanted = resolveTarget(thread, target);
       if (owner === retirementOwner && wanted >= 0 && wanted <= thread.scrollHeight - thread.clientHeight + .01) place(thread, target);
-    } finally { correctingRetirement = false; controller.wrote(thread.scrollTop); }
+    } finally { correctingRetirement = false; wrote(thread); }
   }
   let newestLineOutOfSight = $state(false);
   let newestLineBelowTheView = $state(false);
@@ -157,8 +157,11 @@
   let stateHasBeenDrawn = false;
   let threadPlacedState: 'unplaced' | 'provisional' | 'recovering' | 'placed' = 'unplaced';
   function setThreadPlacedState(state: typeof threadPlacedState): void {
+    const wasReady = placementReady;
     threadPlacedState = state;
     placementReady = state === 'provisional' || state === 'placed';
+    if (!placementReady) controller.forgetPlace();
+    else if (!wasReady && threadElement) wrote(threadElement);
   }
   function opening(): boolean { return threadPlacedState === 'unplaced' || threadPlacedState === 'provisional'; }
   function placed(): boolean { return threadPlacedState === 'placed'; }
@@ -279,6 +282,8 @@
       const messageKey = target.closest<HTMLElement>('[data-conversation-view-key]')?.dataset.conversationViewKey ?? target.closest<HTMLElement>('[data-conversation-source-key]')?.dataset.conversationSourceKey ?? null;
       const stream = target.closest<HTMLElement>('.c2-streaming');
       const streaming = stream !== null && stream.dataset.conversationStreamArrival !== 'false';
+      // The words are not written yet, so a move up to here is a person's.
+      if (streaming && threadElement !== null && canMeasure()) readPlace(threadElement);
       const following = streaming ? !opening() && controller.atEnd
         : messageKey !== null && arrivingMessages.has(messageKey);
       if (streaming && following && controller.question === null && liveArrivalPixels === 0 && threadElement !== null && !conversationMotion(threadElement).active(positionMotion)) {
@@ -343,6 +348,7 @@
     if (!canMeasure() || !placed()) return;
     const geometry = threadGeometry(thread, reservedSpaceElement);
     if (!geometry.hasShape()) return;
+    if (readPlace(thread)) requestReconciliation();
     keepDistanceFromNewest(thread);
     if (controller.history) retireReplySpace(thread);
     takeTheReading(geometry.read(reservedSpacePixels));
@@ -401,6 +407,7 @@
   }
 
   export function composed(messageId: string): void {
+    leavePage();
     cancelTravel();
     cancelTextRestoration();
     viewAnchor = null;
@@ -422,13 +429,46 @@
     pendingFullMessageKey = null;
   }
 
-  function readGesture(thread: HTMLDivElement): boolean {
-    if (!controller.hasGesture) return false;
+  function wrote(thread: HTMLDivElement): void { controller.wrote(thread.scrollTop, thread.scrollHeight - thread.clientHeight); }
+
+  function onContentChange(): void {
+    if (threadElement) place(threadElement);
+    requestReconciliation();
+  }
+  let contentObserver: MutationObserver | null = null;
+  let shortened = false;
+  /** Rows that leave, and a message box that goes back to one line, can make the thread shorter for a
+   *  moment. The browser lowers the view then, and nobody moved it. Text that grows cannot do that. */
+  function noteContentChange(changes: MutationRecord[]): void {
+    shortened ||= changes.some(change => change.removedNodes.length > 0 || change.attributeName === 'data-composer-shape');
+  }
+
+  function pageInUse(thread: HTMLDivElement): boolean {
+    const focus = document.activeElement;
+    return focus instanceof HTMLIFrameElement && thread.contains(focus);
+  }
+  /** Latest and a send ask for the end. The button of Latest does not take the focus itself. */
+  function leavePage(): void {
+    if (threadElement && pageInUse(threadElement)) threadElement.focus({ preventScroll: true });
+  }
+
+  function readPlace(thread: HTMLDivElement): boolean {
+    if (!placementReady) return false;
+    // A read in the middle of an update comes before the observer's own turn.
+    const changes = contentObserver?.takeRecords() ?? [];
+    if (changes.length > 0) {
+      noteContentChange(changes);
+      queueMicrotask(onContentChange);
+    }
     const before = controller.history;
     const geometry = threadGeometry(thread, reservedSpaceElement);
     const end = geometry.newestLineScrollTop(geometry.read(reservedSpacePixels).newestLineBottomPixels);
-    controller.scroll(thread.scrollTop, thread.scrollHeight - thread.clientHeight,
-      reservedSpacePixels === 0 && actualNewestIsHeld() && Math.abs(thread.scrollTop - Math.max(0, end)) <= 1);
+    controller.read(thread.scrollTop, thread.scrollHeight - thread.clientHeight, {
+      atEnd: reservedSpacePixels === 0 && actualNewestIsHeld() && Math.abs(thread.scrollTop - Math.max(0, end)) <= 1,
+      inPage: pageInUse(thread),
+      shortened,
+    });
+    shortened = false;
     if (controller.history === before) return false;
     cancelTravel();
     cancelTextRestoration();
@@ -452,7 +492,6 @@
       flushSync();
       place(threadElement);
     }
-    controller.startGesture(direction, threadElement.scrollTop);
     if (direction !== 'down') reader?.readOn('older');
     if (direction !== 'up') reader?.readOn('newer');
   }
@@ -523,7 +562,7 @@
   }
 
   function moveTheThread(thread: HTMLDivElement, wanted: number): void {
-    if (readGesture(thread)) {
+    if (readPlace(thread)) {
       requestReconciliation();
       return;
     }
@@ -531,7 +570,7 @@
     if (Math.abs(thread.scrollTop - clamped) >= 0.5) {
       const before = thread.scrollTop;
       thread.scrollTop = clamped;
-      if (!correctingRetirement) controller.wrote(thread.scrollTop);
+      if (!correctingRetirement) wrote(thread);
       positionWritesPixels += thread.scrollTop - before;
       followed.distance -= thread.scrollTop - before;
       followed.top = thread.scrollTop;
@@ -585,7 +624,7 @@
   function onThreadScroll(): void {
     const thread = threadElement;
     if (thread === null || correctingRetirement || !canMeasure() || !placed() || latestIntent?.cause === 'restoration-fallback') return;
-    readGesture(thread);
+    readPlace(thread);
     if (conversationMotion(thread).active(positionMotion)) return;
     const geometry = threadGeometry(thread, reservedSpaceElement);
     if (!geometry.hasShape()) return;
@@ -614,6 +653,7 @@
       pendingPresentationTarget = null;
       reservedSpacePixels = 0;
     } else {
+      leavePage();
       setThreadPlacedState('placed');
       entryPresentationPending = false;
     }
@@ -711,13 +751,11 @@
     const thread = threadElement;
     if (!thread || reader?.entryPhase !== 'complete' || !placementReady ||
         conversationState === 'rest' || initialRows === Infinity) return;
-    let yieldedToInput = false;
     const extend = () => {
       // Read the native wheel delta before a prepend changes scrollTop. If the
       // browser has not applied it yet, give it a frame to do so.
-      if (controller.hasGesture) readGesture(thread);
-      if (!controller.history && (dockIsOpening(thread) || (controller.hasGesture && !yieldedToInput))) {
-        yieldedToInput = controller.hasGesture;
+      readPlace(thread);
+      if (!controller.history && dockIsOpening(thread)) {
         frame = requestAnimationFrame(extend);
         return;
       }
@@ -811,6 +849,7 @@
           return;
         }
         dirty = false;
+        if (readPlace(thread)) { dirty = true; continue; }
         measureScrollbarGutter(thread);
         keepDistanceFromNewest(thread);
 
@@ -1132,6 +1171,8 @@
     outgoingMessages;
     threadElement;
     untrack(() => {
+      // The new rows are not written yet, so any move up to here is a person's.
+      if (threadElement && canMeasure()) readPlace(threadElement);
       if (reader && controller.history && placed() && canMeasure() && threadElement)
         void keepTopRow(threadElement);
       noteMessageArrivals();
@@ -1201,14 +1242,16 @@
       place(thread);
       requestReconciliation();
     });
-    const acceptanceObserver = new MutationObserver(() => {
-      place(thread);
-      requestReconciliation();
+    contentObserver = new MutationObserver((changes) => {
+      noteContentChange(changes);
+      onContentChange();
     });
-    acceptanceObserver.observe(content, {subtree:true, childList:true, attributes:true, attributeFilter:["data-conversation-accepted", "data-conversation-sending", "aria-busy", "data-markdown-rendering", "data-visible-content-state", "data-visible-content-restoring"]});
+    contentObserver.observe(content, {subtree:true, childList:true, attributes:true, attributeFilter:["data-conversation-accepted", "data-conversation-sending", "aria-busy", "data-markdown-rendering", "data-visible-content-state", "data-visible-content-restoring"]});
+    const pane = thread.closest('[data-conversation-pane]');
+    if (pane) contentObserver.observe(pane, {subtree:true, attributes:true, attributeFilter:["data-composer-shape"]});
     observer.observe(thread);
     observer.observe(content);
-    return () => { window.removeEventListener('keydown', onFind); thread.removeEventListener('conversation-text-presentation', onTextPresentation); window.removeEventListener(DOCK_TRANSITION_END, onDockTransitionEnd); observer.disconnect(); acceptanceObserver.disconnect(); stopFollowing(); conversationMotion(thread).cancel(positionMotion); };
+    return () => { window.removeEventListener('keydown', onFind); thread.removeEventListener('conversation-text-presentation', onTextPresentation); window.removeEventListener(DOCK_TRANSITION_END, onDockTransitionEnd); observer.disconnect(); contentObserver?.disconnect(); contentObserver = null; stopFollowing(); conversationMotion(thread).cancel(positionMotion); };
   });
 
   onMount(() => {
@@ -1218,6 +1261,8 @@
     };
     document.addEventListener("visibilitychange", onVisible);
     document.addEventListener("focusin", onFocusIn);
+    // The window gets the focus back when a person leaves a page in the thread.
+    window.addEventListener("focus", requestReconciliation);
     return () => {
       disposed = true;
       resetEntryWait();
@@ -1227,6 +1272,7 @@
       generation += 1;
       document.removeEventListener("visibilitychange", onVisible);
       document.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("focus", requestReconciliation);
     };
   });
 
@@ -1275,7 +1321,6 @@
     bind:this={threadElement}
     onloadcapture={requestReconciliation}
     onscroll={(event) => { atTheTop = event.currentTarget.scrollTop <= 0.5; onThreadScroll(); }}
-    onscrollend={() => controller.scrollEnd()}
     onwheel={(event) => { if (event.deltaY) beginNavigation(event.deltaY < 0 ? 'up' : 'down', false); }}
     ontouchmove={() => beginNavigation('either', false)}
     onpointermove={(event) => {
