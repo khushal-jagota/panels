@@ -44,10 +44,10 @@ export function desktopIdentity(): DesktopClientIdentity {
     // The server stores the identity with its fields in this order.
     version: app.getVersion(),
     name: computerName(),
+    address_scheme: APP_SCHEME,
     bridge_version: DESKTOP_BRIDGE_VERSION,
     failure_records_version: 1,
     closed_pages: 1,
-    address_scheme: APP_SCHEME,
   };
 }
 

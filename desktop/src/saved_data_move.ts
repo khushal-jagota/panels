@@ -97,12 +97,17 @@ async function copySavedData(): Promise<void> {
   await delay(1_000);
 }
 
+/** Call before the app is ready, because Chromium then makes these folders on every computer. */
+export function noteSavedData(): void {
+  const folder = app.getPath('userData');
+  if (['Local Storage', 'IndexedDB'].some(name => existsSync(join(folder, name)))) return;
+  try { writeJson(STATE, 'moved'); } catch { /* Then the start copies an empty storage. */ }
+}
+
 /** Call before the first screen opens. */
 export async function moveSavedData(): Promise<void> {
   let state = readJson<'copied' | 'moved'>(STATE);
   if (state === 'moved') return;
-  const folder = app.getPath('userData');
-  if (!['Local Storage', 'IndexedDB'].some(name => existsSync(join(folder, name)))) return writeJson(STATE, 'moved');
   while (state !== 'copied') try {
     await copySavedData();
     writeJson(STATE, state = 'copied');

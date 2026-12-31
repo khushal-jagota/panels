@@ -4,7 +4,7 @@
 // their requests to that server. It also shows the server's notifications through macOS.
 // The pages run in the sandbox with context isolation and no Node. They reach the native
 // side only through the bridge in bridge.ts.
-import { moveSavedData } from './saved_data_move';
+import { moveSavedData, noteSavedData } from './saved_data_move';
 import { APP_PROTOCOL } from './app_address';
 import { linuxDesktop as linux } from './this_computer/platform';
 import { TAILSCALE_APP } from './this_computer/mac';
@@ -100,7 +100,10 @@ if (process.env.REGULAR_STAFF_DESKTOP_USER_DATA) app.setPath('userData', process
 else if (packagedMac) try {
   if (!moveDataFolder()) app.exit(0);
 } catch (error) { folderProblem = error; }
-if (!folderProblem) noteFirstStart();
+if (!folderProblem) {
+  noteFirstStart();
+  noteSavedData();
+}
 
 // The lock and the confirmation belong to the same user data directory.
 // Direct launches can bypass macOS's normal single-instance behavior.

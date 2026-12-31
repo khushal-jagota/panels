@@ -550,7 +550,7 @@ test('the screens reach the server through the app, and links leave it', async (
         return JSON.parse(request.identity!);
       });
       const nativeIdentity = identities[0];
-      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 9, device_id: expect.any(String) });
+      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 10, address_scheme: 'regularstaff', device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
       expect(await page.evaluate(() => (window as unknown as { regularStaff: { liveConnection(): Promise<unknown> } }).regularStaff.liveConnection()))
         .toEqual({ address: server.base, identity: nativeIdentity });
@@ -662,15 +662,66 @@ test('setup works offline, and the app keeps an address and window place', async
     await captureSuccess(page, 'desktop-workspace.png');
 
     await first.app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0]!.setBounds(bounds), place);
+    // Risk: an app from before the new address keeps unsent text and files under the earlier one.
+    await first.app.evaluate(async ({ BrowserWindow, session }) => {
+      const earlier = new BrowserWindow({ show: false });
+      await earlier.loadURL('panels://app/saved-data-move');
+      await earlier.webContents.executeJavaScript(`(async () => {
+        localStorage.setItem('unsent', 'Keep the café open ☕');
+        const opening = indexedDB.open('unsent-files', 3);
+        opening.onupgradeneeded = () => {
+          opening.result.createObjectStore('by-name').put({ file: new File(['a'.repeat(3e6)], 'film.mp4', { type: 'video/mp4' }), at: new Date(5) }, 'one');
+          opening.result.createObjectStore('by-id', { keyPath: 'id', autoIncrement: true }).createIndex('kind', 'kind');
+        };
+        await new Promise((done, fail) => { opening.onsuccess = done; opening.onerror = fail; });
+        const change = opening.result.transaction('by-id', 'readwrite', { durability: 'strict' });
+        change.objectStore('by-id').put({ kind: 'draft' });
+        await new Promise(done => { change.oncomplete = done; });
+        opening.result.close();
+      })()`);
+      session.defaultSession.flushStorageData();
+      await new Promise(done => setTimeout(done, 1_000));
+      earlier.destroy();
+    });
   } finally {
     await first.app.close();
   }
+  rmSync(join(first.userData, 'saved-data-move.json'));
 
   const second = await launchDesktopApp({ localServerAddress: nothing, userData: first.userData });
   try {
     await waitForScreens(second.window, WORKSPACE);
     const bounds = await second.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBounds());
     expect(bounds).toEqual(place);
+    const saved = await second.app.evaluate(async ({ BrowserWindow }) => {
+      const page = new BrowserWindow({ show: false });
+      const read = async (address: string) => {
+        await page.loadURL(address);
+        return page.webContents.executeJavaScript(`(async () => {
+          const names = (await indexedDB.databases()).map(({ name }) => name);
+          if (!names.includes('unsent-files')) return { text: localStorage.getItem('unsent'), names };
+          const opening = indexedDB.open('unsent-files');
+          await new Promise(done => { opening.onsuccess = done; });
+          const get = (store, key) => new Promise(done => {
+            const request = opening.result.transaction(store).objectStore(store).get(key);
+            request.onsuccess = () => done(request.result);
+          });
+          const { file, at } = await get('by-name', 'one');
+          const draft = await get('by-id', 1);
+          const indexes = [...opening.result.transaction('by-id').objectStore('by-id').indexNames];
+          const version = opening.result.version;
+          opening.result.close();
+          return { text: localStorage.getItem('unsent'), version, file: [file.name, file.type, (await file.text()).length], at: at.getTime(), draft, indexes };
+        })()`);
+      };
+      const result = [await read('regularstaff://app/assets/tokens.css'), await read('panels://app/saved-data-move')];
+      page.destroy();
+      return result;
+    });
+    expect(saved).toEqual([
+      { text: 'Keep the café open ☕', version: 3, file: ['film.mp4', 'video/mp4', 3e6], at: 5, draft: { kind: 'draft', id: 1 }, indexes: ['kind'] },
+      { text: null, names: [] },
+    ]);
   } finally {
     await second.app.close();
   }
