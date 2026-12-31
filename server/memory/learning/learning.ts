@@ -614,7 +614,8 @@ export class Learning {
     const { kind, moment, note } = work;
     const newer = kind === 'ticket' ? (this.#queue.ticket_before(work).read_until ?? 0) : 0;
     const source = this.#inputs(work, time_zone, [])?.source;
-    const words = note ? this.#queue.own_words(note) : [];
+    // The filter of today reads these words too.
+    const words = note ? clean_record(this.#queue.own_words(note)) : [];
     // The Ticket ended again meanwhile, and that reading covered all of it.
     if (newer >= Number(moment)) this.#queue.done(work, this.#now);
     else if (source && (source.said.length || !words.length)) return false;

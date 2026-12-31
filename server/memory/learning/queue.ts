@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
+import { clean_text } from '../secrets.ts';
 import { place_of } from './exact_words.ts';
 import type { LeftOut } from './left_out.ts';
 import type { OwnWords } from './contracts.ts';
@@ -189,7 +190,10 @@ export class LearningQueue {
       ),
     );
     return (
-      works.length > 0 && !this.own_words(note).some(({ text }) => place_of(text, words) !== null)
+      works.length > 0 &&
+      !this.own_words(note).some(
+        ({ text }) => place_of(clean_text(text), clean_text(words)) !== null,
+      )
     );
   }
   leave_out(subject_id: string, left_out: readonly LeftOut[], now: number): void {

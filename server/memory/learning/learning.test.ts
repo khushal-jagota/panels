@@ -443,7 +443,9 @@ async function earlier_work_is_filed_again() {
     );
     tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
       'sources/notes/2026-01-01-t-gone',
-      JSON.stringify([{ text: 'Keep the seeds.', at: START, answers: '', answered: null }]),
+      JSON.stringify([
+        { text: 'Keep the seeds. **Password:** Meadow89', at: START, answers: '', answered: null },
+      ]),
     ]);
   });
   // The User asked not to keep these words, so they do not come back.
@@ -483,6 +485,8 @@ async function earlier_work_is_filed_again() {
   expect(filings()).toHaveLength(7);
   expect(filing_of('Keep the pots.')).toHaveLength(1);
   expect(filing_of('Keep the seeds.')).toHaveLength(1);
+  expect(JSON.stringify(asked)).not.toContain('Meadow89');
+  expect(queue.own_words('sources/notes/2026-01-01-t-gone')[0]!.text).toContain('[secret removed]');
   expect(filing_of('without words')[0]!.text).toContain('Pages that name this source: []');
   expect(filing_of(today)[0]!.text).not.toContain('An earlier version filed');
   // Nothing on an old page is lost, no remark stands there two times, and a change by hand stays.
@@ -3247,8 +3251,12 @@ async function fetches_user_links_and_uploads_raw() {
       `- **2026-03-02** | [[${note}]] (version 1) — "${words}" [Source: User]\n\n`;
     const other = remark(waiting_note, 'Keep green icons.');
     const gone = remark(work!.note, 'Review whole-gone.');
-    item.pages.set('concepts/icons', top);
-    queue.page_before(work!.note, { slug: 'concepts/icons', content: top + other + gone });
+    const with_secret = remark('sources/notes/2026-03-02-pots', 'Use this. **Password:** Meadow89');
+    item.pages.set('concepts/icons', top + clean_text(with_secret));
+    queue.page_before(work!.note, {
+      slug: 'concepts/icons',
+      content: top + with_secret + other + gone,
+    });
     const { words, points } = queue.pending(work!.note);
     queue.file(work!, START + 215, work!.note, words, points!);
     new LearningQueue(item.database).leave_out(
@@ -3262,6 +3270,7 @@ async function fetches_user_links_and_uploads_raw() {
     expect(item.state(whole_ticket)).toMatchObject({ state: 'done' });
     expect(item.pages.get('concepts/icons')).toContain(other.trim());
     expect(item.pages.get('concepts/icons')).not.toContain('whole-gone');
+    expect(item.pages.get('concepts/icons')!.match(/Use this\./g)).toHaveLength(1);
     expect([...item.pages.keys()].join()).not.toContain(whole_ticket.replaceAll('_', '-'));
   }
 }

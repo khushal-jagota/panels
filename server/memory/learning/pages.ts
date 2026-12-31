@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';
+import { clean_text } from '../secrets.ts';
 import type { MemoryService } from '../service.ts';
 import { entries, read_remark } from './page_check.ts';
 import { TIMELINE } from './page_parts.ts';
@@ -216,7 +217,8 @@ export class LearnedPages {
     before: readonly LearnedPage[],
     is_left_out: (remark: { readonly note: string; readonly words: string }) => boolean,
   ): Promise<void> {
-    const remarks = (content: string) => entries(content).filter(read_remark);
+    // A page that is written now goes through the filter of today, so both sides do.
+    const remarks = (content: string) => entries(clean_text(content)).filter(read_remark);
     for (const { slug, content } of before) {
       const present = await this.current(slug);
       const there = new Set(remarks(present?.content ?? '').map(key_of));
