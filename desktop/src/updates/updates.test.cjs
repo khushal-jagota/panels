@@ -1907,26 +1907,35 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
         assets: ['Panels-mac-arm64.zip', 'latest-mac.yml', 'Regular-Staff.dmg'].map(name => uploaded(name)) }];
       let id = 1;
       const failures = [], steps = [];
+      // The list shows these as they were, until the next wait.
+      const late = new Map();
       const shown = pattern => all.some(release => !release.draft && pattern.test(release.tag_name));
-      const step = (name, work) => {
+      const step = (name, work, changed) => {
         steps.push(name);
         const [failing, moment] = failures[0] ?? [];
         const fails = failing === name;
         if (fails) failures.shift();
+        if (fails && moment === 'late') late.set(changed.id, JSON.stringify(changed));
         if (!fails || moment !== 'before') work(fails && moment === 'short');
         assert(!shown(/^mac-v/) || shown(/^desktop-v0\.0\.(?!11433$)/), 'mac-v must not be public alone');
         if (fails && moment !== 'short') throw new Error(`HTTP 500 at ${name}`);
       };
       const remove = number => all.splice(all.findIndex(release => release.id === number), 1);
       const gh = args => {
-        if (args.includes('--paginate')) return all.map(release => JSON.stringify(release)).join('\n');
+        if (args.includes('--paginate')) return [...all.filter(release => !late.has(release.id)).map(release => JSON.stringify(release)), ...late.values()].join('\n');
         const last = Number(args.find(arg => arg.startsWith('repos/'))?.split('/').at(-1));
-        if (args.includes('DELETE')) step('delete', () => remove(last));
-        else if (args.includes('PATCH')) step(`publish ${all.find(release => release.id === last).tag_name.split('-')[0]}`, () => {
+        const release = all.find(one => one.id === last);
+        if (args.length === 2) {
+          step('read', () => {});
+          if (!release) throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)\n' });
+          return JSON.stringify(release);
+        }
+        if (args.includes('DELETE')) step('delete', () => { assert(release.draft, 'a public release stays'); remove(last); }, release);
+        else if (args.includes('PATCH')) step(`publish ${release.tag_name.split('-')[0]}`, () => {
           assert(args.includes('draft=false'));
-          assert(args.includes(`make_latest=${all.find(release => release.id === last).tag_name.startsWith('mac-v')}`));
-          all.find(release => release.id === last).draft = false;
-        });
+          assert(args.includes(`make_latest=${release.tag_name.startsWith('mac-v')}`));
+          release.draft = false;
+        }, release);
         else {
           assert.deepEqual(args.slice(0, 2), ['release', 'create']); assert(args.includes('--draft'));
           const tag = args[2], files = args.slice(3, args.indexOf('--repo')), kind = tag.split('-')[0];
@@ -1939,10 +1948,10 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
         }
         return '';
       };
-      return { all, failures, steps, gh, shown };
+      return { all, failures, steps, gh, shown, wait: async () => late.clear() };
     };
     const attempt = async (site, version, withOld) => {
-      try { await publish(site.gh, join(folder, withOld ? 'with-old' : 'plain'), version, 'commit', async () => {}); return true; }
+      try { await publish(site.gh, join(folder, withOld ? 'with-old' : 'plain'), version, 'commit', site.wait); return true; }
       catch (error) { assert.match(String(error), /HTTP 500|GitHub shows no|No mac-v release is made/); return false; }
     };
     try {
@@ -1961,12 +1970,14 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
       const site = github();
       assert.equal(await attempt(site, '0.0.12000', false), false, 'without the package for the old ID, nothing is public');
       assert.equal(site.steps.length, 0);
-      for (const name of clean.steps) for (const moment of ['before', 'after', ...name.startsWith('upload') ? ['short'] : []]) for (const removal of [null, 'before', 'after'])
+      for (const name of clean.steps) for (const moment of ['before', 'after', ...name.startsWith('upload') ? ['short'] : [], ...name.startsWith('publish') ? ['late'] : []])
+        for (const removal of [null, ['delete', 'before'], ['delete', 'after'], ['delete', 'late'], ['read', 'before']])
         for (const nextRun of [false, true]) {
-          const site = github(), label = `${name} ${moment}, delete ${removal}, ${nextRun ? 'a newer run' : 'the same run'}`;
+          const site = github(), label = `${name} ${moment}, then ${removal}, ${nextRun ? 'a newer run' : 'the same run'}`;
           site.failures.push([name, moment]);
-          if (removal) site.failures.push(['delete', removal]);
+          if (removal) site.failures.push(removal);
           assert.equal(await attempt(site, '0.0.12000', true), false, label);
+          const publicBefore = site.all.filter(release => !release.draft).map(release => release.id);
           let withOld = true, version = '0.0.12000', done = false;
           for (let turn = 0; turn < 3 && !done; turn++) {
             if (nextRun) { withOld = movePackageNeeded(site.gh); version = `0.0.${12003 + turn * 3}`; }
@@ -1974,6 +1985,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
           }
           assert(done && site.shown(/^mac-v/), label);
           assert.equal(movePackageNeeded(site.gh), false, label);
+          assert(publicBefore.every(id => site.all.some(release => release.id === id)), label);
           if (!nextRun) assert.deepEqual(site.all.map(release => [release.tag_name, release.draft]),
             [['desktop-v0.0.11433', false], ['desktop-v0.0.12000', false], ['mac-v0.0.12000', false]], label);
         }
