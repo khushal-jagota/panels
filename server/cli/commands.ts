@@ -1153,7 +1153,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: 'The middle model that writes the pages. Without MODEL, the newest one.',
       }),
       option('only_my_taste', '--only-my-taste <BOOLEAN>', boolean, {
-        description: 'Learn only how the User judges work.',
+        description:
+          'Make no lessons about jobs and do not change the guidance. Notes of finished work stay.',
       }),
       option('saves_during_chat', '--save-during-chats <BOOLEAN>', boolean, {
         description: 'Let agents save facts and decisions while they talk.',
