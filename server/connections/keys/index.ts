@@ -23,6 +23,7 @@ export type {
   CredentialResolver,
   CredentialSecret,
 } from './contracts.ts';
+export type { CredentialRequestOperations } from './requests/service.ts';
 export type { HomeKeyName };
 export { secret_values };
 
@@ -33,7 +34,7 @@ export class SavedKeys implements CredentialResolver {
   private readonly database: Database;
   private readonly settings: Settings;
   private readonly now: () => number;
-  private readonly vault: Vault;
+  readonly vault: Vault;
   private readonly old_files = new Set<string>();
   constructor(database: Database, settings: Settings, now: () => number) {
     this.database = database;

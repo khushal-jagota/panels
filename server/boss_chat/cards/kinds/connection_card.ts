@@ -1,5 +1,5 @@
 /** A card of Connections: an action, a script, a command, a sub-agent, a sign-in or a changed permission. */
-import { connection_cards } from '../../../connections/cards/data.ts';
+import { connection_card } from '../../../connections/waiting.ts';
 import {
   cardAnswers,
   requestLines,
@@ -29,7 +29,7 @@ export function connection_card_kind({
   return {
     async view({ id, conversation_id }) {
       return database.read((sql) => {
-        const body = connection_cards.read(sql, id);
+        const body = connection_card(sql, id)!;
         const needs_the_app = body.card.type === 'sign_in' || body.card.type === 'cloud_setup';
         return {
           text: card_text(asker(sql, conversation_id, origin), body, origin),
@@ -46,9 +46,9 @@ export function connection_card_kind({
       });
     },
     result(sql, { id }) {
-      const row = sql.get('SELECT 1 FROM connection_cards WHERE card_id=?', [id]);
-      if (!row) return NOT_WAITING;
-      const { card, words, state, delivery } = connection_cards.read(sql, id);
+      const body = connection_card(sql, id);
+      if (!body) return NOT_WAITING;
+      const { card, words, state, delivery } = body;
       if (words.settled === null) return null;
       // A card that was allowed can still say later what came of it.
       const goes_on =

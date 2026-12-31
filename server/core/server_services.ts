@@ -636,41 +636,44 @@ export class ServerServices {
     const origin = config.trusted_ingress_canonical_origin;
     const { db_path } = config;
     const app = this.boss_chat_app(context, parts.core);
-    const chat = new BossChat({ ...parts, app, database, db_path, clock, changes, origin }, [
-      {
-        id: 'slack',
-        name: 'Slack',
-        command_prefix: '/boss ',
-        make: (saved) => {
-          const slack = new SlackPlace({
-            saved,
-            saved_keys,
-            changes,
-            now: () => clock.nowUnix(),
-            home_address: origin,
-            slack_address: this.options.slack_address,
-          });
-          this.areas.bind_boss_chat_settings(slack_routes(slack));
-          return slack;
+    const chat = new BossChat(
+      { ...parts, saved_keys, app, database, db_path, clock, changes, origin },
+      [
+        {
+          id: 'slack',
+          name: 'Slack',
+          command_prefix: '/boss ',
+          make: (saved) => {
+            const slack = new SlackPlace({
+              saved,
+              saved_keys,
+              changes,
+              now: () => clock.nowUnix(),
+              home_address: origin,
+              slack_address: this.options.slack_address,
+            });
+            this.areas.bind_boss_chat_settings(slack_routes(slack));
+            return slack;
+          },
         },
-      },
-      {
-        id: 'telegram',
-        name: 'Telegram',
-        command_prefix: '/',
-        make: (saved) => {
-          const telegram = new TelegramPlace({
-            saved,
-            saved_keys,
-            now: () => clock.nowUnix(),
-            home_address: origin,
-            telegram_address: this.options.telegram_address,
-          });
-          this.areas.bind_boss_chat_settings(telegram_routes(telegram));
-          return telegram;
+        {
+          id: 'telegram',
+          name: 'Telegram',
+          command_prefix: '/',
+          make: (saved) => {
+            const telegram = new TelegramPlace({
+              saved,
+              saved_keys,
+              now: () => clock.nowUnix(),
+              home_address: origin,
+              telegram_address: this.options.telegram_address,
+            });
+            this.areas.bind_boss_chat_settings(telegram_routes(telegram));
+            return telegram;
+          },
         },
-      },
-    ]);
+      ],
+    );
     return {
       // Connections clears the mark of a restore at the end of its first check, which starts later.
       start: () => chat.start(unsettled_restore_of_home(config.db_path)),

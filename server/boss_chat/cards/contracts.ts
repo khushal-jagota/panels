@@ -1,6 +1,6 @@
 import type { Clock } from '../../core/clock.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
-import type { CredentialRequestOperations } from '../../connections/keys/requests/service.ts';
+import type { CredentialRequestOperations, SavedKeys } from '../../connections/keys/index.ts';
 import type { ConnectionOperations } from '../../connections/service.ts';
 import type { SqliteProcessConversationSystem } from '../../conversation/system.ts';
 import type { AppControls } from '../app.ts';
@@ -78,6 +78,7 @@ export interface CardServices {
   readonly core: SqliteProcessConversationSystem;
   readonly connections: ConnectionOperations;
   readonly keys: CredentialRequestOperations;
+  readonly saved_keys: SavedKeys;
   readonly app: AppControls;
 }
 export const DECLINE: CardButton = { id: 'decline', label: 'Decline', look: 'no' };

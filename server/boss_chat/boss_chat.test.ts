@@ -150,7 +150,7 @@ function home(options: { restart_of?: Database; restored_at?: number } = {}) {
     {
       ...{ database, core, changes, clock: clock as never },
       ...{ db_path: fixture_path(database), origin: 'https://home.test' },
-      ...{ connections: {} as never, keys: {} as never, app: APP },
+      ...{ connections: {} as never, keys: {} as never, saved_keys: {} as never, app: APP },
     },
     [
       {

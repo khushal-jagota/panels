@@ -1,6 +1,5 @@
 /** A card that asks for a key. The key goes to the store of saved keys and to no other place. */
-import { connection_key_requests } from '../../../connections/keys/requests/data.ts';
-import { Vault } from '../../../connections/vault.ts';
+import { key_request } from '../../../connections/waiting.ts';
 import { OWNER, PlannerError } from '../../../core/contracts.ts';
 import { visible } from '../../../shared/connection_answers.ts';
 import type { CredentialRequestRowBody } from '../../../shared/conversationView.ts';
@@ -27,16 +26,14 @@ const SETTLED = {
 
 export function key_kind({
   database,
-  db_path,
-  clock,
   origin,
   keys,
+  saved_keys,
 }: CardServices): CardKind<SourceOf<'credential_request'>> {
-  const vault = new Vault(database, db_path, () => clock.nowUnix());
   return {
     async view({ id, conversation_id }) {
       return database.read((sql) => {
-        const request = connection_key_requests.read(sql, id);
+        const request = key_request(sql, id)!;
         return {
           text: paragraphs(
             `**Needs a key** ${asker(sql, conversation_id, origin)}`,
@@ -60,9 +57,9 @@ export function key_kind({
       });
     },
     result(sql, { id }) {
-      if (!sql.get('SELECT 1 FROM connection_key_requests WHERE request_id=?', [id]))
-        return NOT_WAITING;
-      const { state, name, credential, delivery } = connection_key_requests.read(sql, id);
+      const request = key_request(sql, id);
+      if (!request) return NOT_WAITING;
+      const { state, name, credential, delivery } = request;
       if (state === 'pending') return null;
       const text = `${credential?.reference.name ?? name}: ${SETTLED[state]}.`;
       return delivery?.status === 'refused'
@@ -78,7 +75,7 @@ export function key_kind({
         await keys.retry(id, OWNER);
         return 'done';
       }
-      const request = database.read((sql) => connection_key_requests.read(sql, id));
+      const request = database.read((sql) => key_request(sql, id)!);
       if (!values)
         return { form: { title: 'Give the key', submit: 'Save key', fields: fields_of(request) } };
       const value = await value_of(request, values);
@@ -92,7 +89,7 @@ export function key_kind({
             value,
             expected_revision: request.replacement?.revision ?? null,
           },
-          vault,
+          saved_keys.vault,
         );
         return 'done';
       } catch (error) {
