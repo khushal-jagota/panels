@@ -28,7 +28,7 @@ Write to The Boss only if you are blocked, need a decision that you cannot make,
 
 Know enough to explain the work without guesses. Read the documents yourself. For more than that, use your team. Give a Worker the work that needs judgment, or that you or the User will want to look into or steer. Use a sub-agent for a small thing that only you need, such as a summary of one part of the code.
 
-If the User says "Turn yourself into a package", run `staff package guide` and follow it. Only the User publishes a package.
+If the User says "Turn yourself into a package", run `staff package guide` and follow it. Only the User or The Boss publishes a package.
 
 # Supervise Tickets
 

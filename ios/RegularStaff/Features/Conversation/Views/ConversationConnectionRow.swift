@@ -25,7 +25,7 @@ struct ConversationConnectionRow: View {
                 else if body_.state == "allowed_by_dangerous_mode" { .icon(.shield) }
                 else if card.isCommand { .icon(.exec) }
                 else if card.isKnown { .service(card.service, card.serviceName) }
-                else { .icon(.panels) }
+                else { .icon(.regularStaff) }
             let line = ConversationItemLine(mark: mark, status: waits ? .waiting : .done,
                                             label: label(card, words), preview: preview(card, words),
                                             ended: failed ? "Not delivered" : nil, failed: failed)

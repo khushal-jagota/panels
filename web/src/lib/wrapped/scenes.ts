@@ -1,5 +1,5 @@
 import type { Look, MonthLook } from "./looks";
-import { blinks, both, box, chance, clamp, cloth, comes, disc, fitted, goes, headline, inkOn, mix, out, part, person, staff, stitch, TAU, words, type Pen, type Pose, type Who } from "./draw";
+import { blinks, both, box, chance, clamp, cloth, comes, disc, fitted, goes, headline, inkOn, mix, out, part, person, staff, stitch, TAU, words, type Pen, type Pose, type Who, stirs } from "./draw";
 
 export type Room = { w: number; h: number; foot: number; wide: boolean; art: { x: number; y: number; w: number; h: number }; at: (selector: string) => { x: number; y: number; w: number; h: number } };
 /** `t` is the time since the words came, and `life` never stops, so that eyes can blink. */
@@ -98,7 +98,7 @@ export const SCENES: Record<string, Scene> = {
         p.save(); p.translate(cx, foot - hop); p.rotate(tilt); p.translate(off * w * .5, -bh - lh / 2 - up); p.rotate(off * 2.2); p.scale(2 - squash, squash);
         box(p, -lw / 2, -lh / 2, lw, lh, 9, paper, 6); p.fillStyle = "rgba(255,255,255,.06)"; p.beginPath(); p.roundRect(-lw / 2, -lh / 2, lw, lh, 9); p.fill(); stitch(p, -lw / 2, -lh / 2, lw, lh, 9, look.stitch, 7, 1.6);
         box(p, -band / 2, -lh / 2 - 1, band, lh + 2, 2, ribbon, 3); p.save(); p.beginPath(); p.rect(-band, -lh / 2, band * 2, lh); p.clip(); stitch(p, -band / 2, -lh / 2 - 20, band, lh + 40, 2, month.edge, 5, 1.3); p.restore(); p.translate(0, -lh / 2 - bw * .02); bow(p, bw * .2 * (1 + .12 * sin(part(t, 1.1, .3) * PI)), -.32, ribbon);
-        const tag = bw * .4, swing = .5 + tilt * 5 + sin(life * 2.4) * .03 + off * 2; p.rotate(swing); p.strokeStyle = ribbon; p.lineWidth = 1.6; p.beginPath(); p.moveTo(0, 0); p.lineTo(tag * .34, 0); p.stroke();
+        const tag = bw * .4, swing = .5 + tilt * 5 + sin(stirs(life) * 2.4) * .03 + off * 2; p.rotate(swing); p.strokeStyle = ribbon; p.lineWidth = 1.6; p.beginPath(); p.moveTo(0, 0); p.lineTo(tag * .34, 0); p.stroke();
         p.fillStyle = "rgba(8,4,12,.28)"; const shape = (by: number) => { p.beginPath(); p.moveTo(tag * .3, by); p.lineTo(tag * .48, by - tag * .2); p.lineTo(tag * 1.42, by - tag * .2); p.lineTo(tag * 1.42, by + tag * .2); p.lineTo(tag * .48, by + tag * .2); p.closePath(); p.fill(); }; shape(4); p.fillStyle = cloth(p, card); shape(0); disc(p, tag * .43, 0, 2.6, look.ledge); fitted(p, draws.name, tag * .95, 0, tag * .78, tag * .26, inkOn(card)); p.restore();
       }
       p.save(); p.beginPath(); p.rect(0, 0, w, foot); p.clip();
@@ -158,7 +158,7 @@ export const SCENES: Record<string, Scene> = {
       const { art, foot, wide } = room, titles: string[] = draws.titles, w = min(art.w * (wide ? .94 : .88), 560), h = w * (wide ? .3 : .27), size = min(art.w * .8, wide ? art.h * .56 : (art.h - h - 30) * 1.04, 400), x = art.x + art.w / 2, bar = wide ? -20 : art.y + 4;
       const come = comes(t, .35, .8), y = (wide ? max(art.y + h, foot - size * .98 - h * .95) : bar + 24 + h / 2) - (1 - come) * (art.h * .9 + h), step = min(.95, 4.4 / max(1, titles.length - 1));
       let turned = 0, turn = 0; for (let i = 1; i < titles.length; i++) { const v = goes(t, 1.2 + (i - 1) * step, .42); turned += v > .5 ? 1 : 0; if (v > 0 && v < 1) turn = v; }
-      p.save(); p.beginPath(); p.rect(0, max(0, bar), room.w, room.h); p.clip(); p.translate(x, y - art.h); p.rotate(sin(life * 1.1) * .01); p.translate(0, art.h); p.strokeStyle = look.ledge; p.lineWidth = 4;
+      p.save(); p.beginPath(); p.rect(0, max(0, bar), room.w, room.h); p.clip(); p.translate(x, y - art.h); p.rotate(sin(stirs(life) * 1.1) * .01); p.translate(0, art.h); p.strokeStyle = look.ledge; p.lineWidth = 4;
       for (const at of [-.36, .36]) { p.beginPath(); p.moveTo(w * at, -h / 2); p.lineTo(w * at, -art.h * 2.4); p.stroke(); }
       p.scale(1, max(.03, abs(cos(turn * PI)))); const dark = turned % 2 === 1; box(p, -w / 2, -h / 2, w, h, 14, dark ? look.b : look.a, 7); stitch(p, -w / 2, -h / 2, w, h, 14, dark ? "#b98f56" : look.stitch, 8, 2);
       fitted(p, titles[turned], 0, 0, w * .84, h * .66, inkOn(dark ? look.b : look.a)); p.restore();
@@ -219,7 +219,7 @@ export const SCENES: Record<string, Scene> = {
       const { art, foot, wide } = room, size = min(art.w * .4, art.h * .42, 240), high = clamp(size * .42, 44, 84), h = art.h - size - high * .7 - 10, { size: side, columns } = tiles(draws.people, art.w - 40, h, 16), rows = ceil(draws.people / columns), x = art.x + (art.w - columns * side) / 2, y = art.y + max(0, (h - rows * side) / 2) + 2;
       const known = new Set(Array.from({ length: draws.others }, (_, i) => floor(chance(i * 7 + 13) * draws.people))), seen = floor(draws.people * part(t, .3, 1.5)), lit = comes(t, 3, .35);
       p.fillStyle = look.fg; p.globalAlpha = .42; p.beginPath(); for (let i = 0; i < seen; i++) { const cx = x + (i % columns + .5) * side, cy = y + (floor(i / columns) + .5) * side; p.moveTo(cx + side * .36, cy); p.arc(cx, cy, side * .36, 0, TAU); } p.fill(); p.globalAlpha = 1;
-      if (lit > 0) for (const i of known) { const cx = x + (i % columns + .5) * side, cy = y + (floor(i / columns) + .5) * side; p.strokeStyle = look.hi; p.lineWidth = 3; p.globalAlpha = lit; p.beginPath(); p.arc(cx, cy, 9 + 16 * lit + 3 * sin(life * 3), 0, TAU); p.stroke(); p.globalAlpha = 1; disc(p, cx, cy, side * .36 + lit * 8, look.hi, 3); }
+      if (lit > 0) for (const i of known) { const cx = x + (i % columns + .5) * side, cy = y + (floor(i / columns) + .5) * side; p.strokeStyle = look.hi; p.lineWidth = 3; p.globalAlpha = lit; p.beginPath(); p.arc(cx, cy, 9 + 16 * lit + 3 * sin(stirs(life) * 3), 0, TAU); p.stroke(); p.globalAlpha = 1; disc(p, cx, cy, side * .36 + lit * 8, look.hi, 3); }
       const me = art.x + art.w * (wide ? .56 : .6), says = comes(t, 1.9, .4); person(p, me, foot + (1 - comes(t, .1, .7)) * size, size, { gy: -.7 * (1 - comes(t, 3.8, .4)), blink: blinks(life, 3) });
       staff(p, lead, art.x + art.w * (wide ? .24 : .19), foot + (1 - comes(t, .3, .7)) * size, size * .8, { gx: t < 1.9 ? -.2 : .9 * (1 - comes(t, 4, .4)), gy: t < 3 ? 0 : -.8 * (1 - comes(t, 4, .4)), blink: blinks(life, 8), hit: sin(part(t, 2, .4) * PI) * .4 });
       if (says > 0) { const w = min(art.w * .8, 380), cx = clamp(me, art.x + w / 2 + 12, art.x + art.w - w / 2 - 12), cy = foot - size - high * .42; p.save(); p.translate(me, foot - size * .96); p.scale(says, says); p.translate(cx - me, cy - (foot - size * .96)); p.fillStyle = "#fff8ea"; p.beginPath(); p.moveTo(me - cx - 12, high * .4); p.lineTo(me - cx + 12, high * .4); p.lineTo(me - cx, high * .5 + 13); p.fill(); box(p, -w / 2, -high / 2, w, high, 14, "#fff8ea", 5); fitted(p, `“${draws.phrase}”`, 0, 0, w * .88, high * .74, "#17120d"); p.restore(); }
@@ -229,7 +229,7 @@ export const SCENES: Record<string, Scene> = {
   gone: {
     ends: 5,
     draw(p, room, { t, life }, look, { draws, lead }) {
-      const { art, foot, wide } = room, letters = [...String(draws.word)], n = letters.length, side = min(66, (art.w - 36) / n), size = min(art.w * .56, art.h * .5, 330), x = art.x + art.w / 2, line = art.y + max(wide ? 70 : 62, (art.h - size) * .42), flip = goes(t, 2.2, .4), late = flip > .5, w = min(210, art.w * .6);
+      const { art, foot, wide } = room, letters = [...String(draws.word)], n = letters.length, side = min(66, (art.w - 36) / n), size = min(art.w * .56, art.h * .5, 330), x = art.x + art.w / 2, line = art.y + max(wide ? 70 : 62, (art.h - size) * .42), flip = goes(t, 2.2, .4), late = flip > .5, w = min(210, art.w * .6); stirs(life, (floor(t * 3) + 1) / 3 - t);
       p.save(); p.translate(x, line - 42); p.scale(1, max(.04, abs(cos(flip * PI)))); box(p, -w / 2, -21, w, 42, 9, late ? look.a : look.b, 4); stitch(p, -w / 2, -21, w, 42, 9, look.stitch, 5, 1.4); fitted(p, late ? draws.now : draws.then, 0, 0, w * .8, 29, inkOn(late ? look.a : look.b)); p.restore();
       p.strokeStyle = look.ledge; p.lineWidth = 3; p.beginPath(); p.moveTo(art.x + 10, line - 4); p.quadraticCurveTo(x, line + 13, art.x + art.w - 10, line - 4); p.stroke();
       staff(p, lead, x, foot + (1 - comes(t, .1, .7)) * size, size, { gy: t < 2.6 ? -.9 : .8 * (1 - comes(t, 4.4, .4)), gx: (chance(floor(t * 3)) - .5) * (t > 2.6 && t < 4.2 ? 1.2 : .3), blink: blinks(life, 4), hit: t > 2.7 && t < 4 ? max(0, sin(t * 13)) * .3 : 0 });
@@ -337,7 +337,7 @@ export const SCENES: Record<string, Scene> = {
       for (let i = 0; i < cells; i++) {
         const k = lit.get(i), s = side * .8, cx = left + (i % columns + .5) * side, cy = top + rise + 22 + (floor(i / columns) + .5) * side, on = k == null ? 0 : comes(t, .9 + k * 2.4 / n, .16);
         box(p, cx - s / 2, cy - s / 2, s, s, 4, "#3a2f5c", 0); if (on <= 0) continue;
-        p.globalAlpha = on; box(p, cx - s / 2, cy - s / 2, s, s, 4, "#ffcf6a", 0); p.save(); p.beginPath(); p.roundRect(cx - s / 2, cy - s / 2, s, s, 4); p.clip(); staff(p, cast[k! % cast.length], cx, cy + s / 2 + (1 - on) * s * .4, s * .82, { shadow: false, gx: sin(life * .9 + k!) * .5, gy: .35, blink: blinks(life, k! + 60) }); p.restore(); p.globalAlpha = 1;
+        p.globalAlpha = on; box(p, cx - s / 2, cy - s / 2, s, s, 4, "#ffcf6a", 0); p.save(); p.beginPath(); p.roundRect(cx - s / 2, cy - s / 2, s, s, 4); p.clip(); staff(p, cast[k! % cast.length], cx, cy + s / 2 + (1 - on) * s * .4, s * .82, { shadow: false, gx: sin(stirs(life) * .9 + k!) * .5, gy: .35, blink: blinks(life, k! + 60) }); p.restore(); p.globalAlpha = 1;
       }
     }
   },

@@ -12,16 +12,25 @@ export function between(a: Point, b: Point, width: number, height: number): Box 
 
 /** Find small connected contours, including spaces between adjacent letters. Use the
  * same pixels for an iframe, a photograph and a native window. No DOM access or OCR. */
-export function contours({ width, height, data }: ImageData): Box[] {
+export async function contours({ width, height, data }: ImageData): Promise<Box[]> {
+  // A large picture takes a tenth of a second or more. The page answers between two parts of it.
+  let turn = performance.now();
+  const others = async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    turn = performance.now();
+  };
+  const due = () => performance.now() - turn > 8;
   const mask = new Uint8Array(width * height);
   const queue = new Int32Array(mask.length);
   const differs = (a: number, b: number) => Math.max(Math.abs(data[a] - data[b]),
     Math.abs(data[a+1] - data[b+1]), Math.abs(data[a+2] - data[b+2])) > 43;
   for (let i = width + 1; i < mask.length; i++) {
+    if (i % width === 0 && due()) await others();
     if (i % width && (differs(i*4, i*4-4) || differs(i*4, (i-width)*4))) mask[i] = 1;
   }
   const found: Box[] = [];
   for (let i = 0; i < mask.length; i++) {
+    if (i % width === 0 && due()) await others();
     if (!mask[i]) continue;
     let left = width, right = 0, top = height, bottom = 0, count = 1;
     queue[0] = i;
@@ -54,7 +63,7 @@ export function contours({ width, height, data }: ImageData): Box[] {
   return found.filter(b => b.w > 3).sort((a,b) => a.w*a.h - b.w*b.h);
 }
 
-export function detector(image: HTMLImageElement) {
+export async function detector(image: HTMLImageElement) {
   const scan = document.createElement("canvas");
   const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight),
     image.clientWidth / image.naturalWidth);
@@ -62,7 +71,7 @@ export function detector(image: HTMLImageElement) {
   scan.height = Math.max(1, Math.round(image.naturalHeight * scale));
   const ctx = scan.getContext("2d")!;
   ctx.drawImage(image, 0, 0, scan.width, scan.height);
-  const targets = contours(ctx.getImageData(0, 0, scan.width, scan.height));
+  const targets = await contours(ctx.getImageData(0, 0, scan.width, scan.height));
   return (p: Point) => {
     const x = p.x * scale, y = p.y * scale;
     const r = targets.find(b => x >= b.x-4 && y >= b.y-4 && x <= b.x+b.w+4 && y <= b.y+b.h+4)

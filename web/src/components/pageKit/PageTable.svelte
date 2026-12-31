@@ -641,7 +641,7 @@
     tbody tr:hover td {
       --cell-fill: color-mix(in srgb, var(--text-strong) 3%, var(--cell-base));
     }
-    tbody tr:has(.empty):hover td { --cell-fill: var(--cell-base); }
+    tbody tr:hover .empty { --cell-fill: var(--cell-base); }
     th[aria-sort="none"] .sort:hover { color: var(--text-strong); }
     th[aria-sort="none"] .sort:hover .sort-hint { opacity: 0.6; }
   }

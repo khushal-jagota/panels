@@ -5,6 +5,7 @@ import UIKit
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
+        EarlierNames.moveSettings()
         NativeClientIdentity.readAgain()
         overrideUserInterfaceStyle = switch RegularStaffAppearance.shared {
         case .system: .unspecified

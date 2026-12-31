@@ -34,7 +34,12 @@
   let inspect = $state(false);
   let leaving = $state(false);
   let drag = $state<{ id: number; anchor: Point; resize: boolean }>();
-  let suggest: ReturnType<typeof detector> | undefined;
+  let suggest: Awaited<ReturnType<typeof detector>> | undefined;
+  async function search() {
+    suggest = undefined;
+    const shown = src, found = await detector(image);
+    if (src === shown) suggest = found;
+  }
   const outline = $derived(hover ?? selection);
   // Never larger than the window itself.
   const scale = $derived(natural.w ? Math.min(room.w / natural.w, (room.h - 8) / natural.h, from ? from.w / natural.w : 1 / devicePixelRatio) : 0);
@@ -67,7 +72,7 @@
     if (start) fly(picture, start, "move", { from: start });
     await ready?.();
     if (start) fly(picture, { x: 0, y: 0, scale: 1 }, "move");
-    requestAnimationFrame(() => { suggest = detector(image); });
+    requestAnimationFrame(() => void search());
   }
   /** The picture goes back to the real window. */
   export async function leave(): Promise<void> {

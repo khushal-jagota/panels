@@ -3,6 +3,7 @@ import { EARLIEST_APP_SCHEME, type AppScheme } from '../shared/appAddress.ts';
 import { IMESSAGE, message_service } from '../shared/message_replies.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { has_user_rights, require_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { NotTaken } from '../core/http/not_taken.ts';
@@ -92,10 +93,13 @@ export function createConnectionRoutes(
       services.config.trusted_ingress_canonical_origin ?? requestOrigin(request);
     const public_origin = (request: FastifyRequest): string =>
       home_origin(request) + CONNECTOR_MOUNT_PATH;
+    /** Dangerous mode and the answer to a card belong to the User alone. */
     const require_owner = (request: FastifyRequest, message: string): void => {
       if (services.identity(request).principal.kind !== 'owner')
         throw new PlannerError('agent_forbidden', message);
     };
+    const require_rights = (request: FastifyRequest, message: string): void =>
+      void require_user_rights(services, request, message);
     /** The service and, for a service that a person adds, its address. */
     const wanted = (body: Record<string, unknown>) => {
       const mcp_address = optional_text(body, 'mcp_address');
@@ -118,7 +122,7 @@ export function createConnectionRoutes(
     app.get('/connections', async (request) => {
       const { accounts, copies } = active();
       const listed = accounts.list();
-      return services.identity(request).principal.kind === 'owner'
+      return has_user_rights(services.identity(request).principal)
         ? { accounts: copies.with_disconnect_notes(listed), cloud_accounts: accounts.cloud() }
         : { accounts: listed, cloud_accounts: [] };
     });
@@ -179,7 +183,7 @@ export function createConnectionRoutes(
     app.post<{ Params: { account: string } }>(
       '/connections/accounts/:account/check',
       async (request) => {
-        require_owner(request, 'Only the User can check an account.');
+        require_rights(request, 'Only the User or The Boss can check an account.');
         return await active().cards.shield_operation(() =>
           active().accounts.retry_google_api(request.params.account),
         );
@@ -222,7 +226,7 @@ export function createConnectionRoutes(
         ? { service: own, mcp_address: null, account_id: optional_text(body, 'account_id') }
         : wanted(body);
       if (own || message_service(target.service))
-        require_owner(request, 'Only the User can connect this service.');
+        require_rights(request, 'Only the User or The Boss can connect this service.');
       return await active().accounts.start_sign_in(
         {
           ...target,
@@ -243,12 +247,12 @@ export function createConnectionRoutes(
       async (request) => await active().accounts.attempt(request.params.attempt_id),
     );
     app.get<{ Querystring: { account_id?: string } }>('/connections/imessage/macs', (request) => {
-      require_owner(request, 'Only the User can choose a Mac.');
+      require_rights(request, 'Only the User or The Boss can choose a Mac.');
       const id = request.query.account_id;
       return active().imessage.list(id ? active().accounts.read(id) : undefined);
     });
     app.post('/connections/imessage/setup', async (request) => {
-      require_owner(request, 'Only the User can set up iMessage.');
+      require_rights(request, 'Only the User or The Boss can set up iMessage.');
       const body = body_of(request);
       const action = one_of(['status', 'disk', 'contacts', 'automation'], body.action, 'action');
       const { access, helper } = await active().imessage.setup(text(body, 'machine_id'), action);
@@ -258,7 +262,7 @@ export function createConnectionRoutes(
       const body = body_of(request);
       const target = wanted(body);
       if (target.service === IMESSAGE)
-        require_owner(request, 'Only the User can connect iMessage.');
+        require_rights(request, 'Only the User or The Boss can connect iMessage.');
       const entered = fields(body.fields);
       const header_name = optional_text(body, 'header_name');
       const mcp_headers =
@@ -297,7 +301,7 @@ export function createConnectionRoutes(
     app.put<{ Params: { service: string } }>(
       '/connections/old-copies/:service',
       async (request) => {
-        require_owner(request, 'Only the User can turn on an old copy.');
+        require_rights(request, 'Only the User or The Boss can turn on an old copy.');
         const { on } = body_of(request);
         if (typeof on !== 'boolean') throw invalid('on is true or false.');
         const { service } = request.params;
@@ -312,7 +316,7 @@ export function createConnectionRoutes(
         const { account_id } = request.params;
         const { accounts } = active();
         if (active().only_for_the_home(accounts.read(account_id).service))
-          require_owner(request, 'Only the User can disconnect this account.');
+          require_rights(request, 'Only the User or The Boss can disconnect this account.');
         const { ended } = await accounts.disconnect(account_id);
         return { disconnected: true, ended };
       },
@@ -338,7 +342,7 @@ export function createConnectionRoutes(
     app.delete<{ Params: { account_id: string; approval_id: string } }>(
       '/connections/accounts/:account_id/scripts/:approval_id',
       async (request) => {
-        require_owner(request, 'Only the User can take back an approval.');
+        require_rights(request, 'Only the User or The Boss can take back an approval.');
         const { account_id, approval_id } = request.params;
         await active().permissions.take_back(account_id, approval_id);
         return active().accounts.show(account_id);

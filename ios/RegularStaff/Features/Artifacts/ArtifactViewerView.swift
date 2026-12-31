@@ -288,8 +288,9 @@ struct ArtifactViewerView: View {
         let access = await PageAccess.shared.last(LocalStore.server(store.baseURL))
         guard pageSource == nil, let remote = try? store.client.artifactURL(target),
               let source = ArtifactPageSource(client: store.client, target: target, isClosed: access?.asksFirst != false),
-              await ArtifactCopies.shared.open(server: LocalStore.server(store.baseURL), id: target.id) != nil,
-              pageSource == nil else { return false }
+              await ArtifactCopies.shared.open(server: LocalStore.server(store.baseURL), id: target.id) != nil else { return false }
+        if !source.isClosed { await EarlierPageStorage.move(host: source.pageURL.host()!) }
+        guard pageSource == nil else { return false }
         pageSource = source; htmlURL = remote; currentHTMLURL = remote
         wait.start(); webReady = false; pageDrawn = false; renderVersion += 1
         return true

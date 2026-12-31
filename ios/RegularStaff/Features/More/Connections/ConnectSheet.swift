@@ -119,8 +119,10 @@ struct ConnectSheet: View {
     }
 
     private func window(_ page: URL) async -> ConnectRun.WindowEnd {
+        // The window ends at one scheme only, and the home chooses it by its level.
+        if store.homeCompatibility.level == nil { try? await store.client.readHomeLevel(store.homeCompatibility, session: store.client.session) }
         do {
-            _ = try await webAuthenticationSession.authenticate(using: page, callback: .customScheme("panels"), additionalHeaderFields: [:])
+            _ = try await webAuthenticationSession.authenticate(using: page, callback: .customScheme(AppLink.signInReturn(homeLevel: store.homeCompatibility.level)), additionalHeaderFields: [:])
             return .returned
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin { return .closed }
         catch { return .failed }

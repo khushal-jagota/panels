@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { require_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
@@ -55,11 +56,11 @@ export function personal_skill_routes(
       }
     }
     app.addHook('preHandler', async (request) => {
-      if (identity(request).principal.kind !== 'owner')
-        throw new PlannerError(
-          'agent_forbidden',
-          'Only the person in Settings can read or copy personal skills.',
-        );
+      require_user_rights(
+        { identity },
+        request,
+        'Only the User or The Boss can read or copy personal skills.',
+      );
     });
     const ask = async (machine_id: string, request: DiscoveryRequest) => {
       try {

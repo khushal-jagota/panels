@@ -7,6 +7,6 @@
     "sound": "default",
     "thread-id": "panels-ticket"
   },
-  "server_url": "https://panels.example.com",
+  "server_url": "https://home.example.com",
   "route": "/#/workspace/notify-ticket"
 }

@@ -768,8 +768,6 @@
     .workspace-rail:global([data-covered]) { content-visibility:hidden; }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
   }
-  :global(:root[data-artifact-viewer-swap]) .workspace-rail,
-  :global(:root[data-artifact-viewer-swap]) .workspace-rail :global(:is(*, *::before, *::after)) { transition:none !important; }
   @media(prefers-reduced-motion:reduce) {
     .rail-grip::after { transition:none; }
     /* The ends' fades follow the scroll, not time, so they stay under reduced motion, where the
