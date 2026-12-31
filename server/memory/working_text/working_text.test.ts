@@ -31,8 +31,7 @@ test('a text for Managers waits for one yes, then goes live by itself, keeps the
     database,
     store,
     pages: {
-      list: async (_type: string, folder: string) =>
-        [...all.keys()].filter((slug) => slug.startsWith(folder)),
+      list: async (folder: string) => [...all.keys()].filter((slug) => slug.startsWith(folder)),
       read: async (slugs: string[]) => slugs.map((slug) => ({ slug, content: all.get(slug)! })),
     } as unknown as LearnedPages,
     ask: async (question: string) => {

@@ -29,7 +29,7 @@ export function invented(
       '\nfacts_backstop: "off"\n';
     data['pages/' + slug + '.md'] =
       '---\ntype: ' +
-      (lesson ? 'lesson' : 'taste') +
+      (lesson ? 'lesson' : 'concept') +
       '\ntitle: Apples ' +
       n +
       '\n---\n\nFresh apples.\n\n<!-- timeline -->\n\n- **2026-11-01** | [[' +

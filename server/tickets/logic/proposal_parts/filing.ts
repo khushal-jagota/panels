@@ -323,8 +323,8 @@ export function part_instructions(structure: ProposalStructure): string {
 /** What the agent reads before it writes. */
 export function filing_instructions(structure: ProposalStructure): string {
   if (is_one_text(structure))
-    return `File this stage with staff ticket propose, as one text on stdin. ${part_rule(structure[0]!)} ${structure[0]!.guidance}`.trim();
-  return `File this stage with staff ticket propose, as one text on stdin. ${part_instructions(structure)}`;
+    return `File this stage with staff ticket propose, as one text on stdin. The text for staff recap goes on stdin too. ${part_rule(structure[0]!)} ${structure[0]!.guidance}`.trim();
+  return `File this stage with staff ticket propose, as one text on stdin. The text for staff recap goes on stdin too. ${part_instructions(structure)}`;
 }
 
 /** What the Worker reads on a stage where it designs the card itself. */
