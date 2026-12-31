@@ -26,15 +26,23 @@ export function createComposerTextareaMeasurement(input: HTMLTextAreaElement) {
     + "min-height:0;max-height:none;resize:none;"
     + "transition:none;animation:none;";
   input.after(mirror);
+  const copied = new Map<string, string>();
+  /** One key press asks twice, before and after the text is written. The second answer is the first. */
+  let answer: { text: string; size: ReturnType<typeof calculateComposerTextareaHeight> & { growth: number } } | null = null;
 
   return {
     input,
     measure(style: CSSStyleDeclaration, text: string = input.value) {
-      mirror.className = input.className;
-      mirror.wrap = input.wrap;
+      if (mirror.className !== input.className) { mirror.className = input.className; answer = null; }
+      if (mirror.wrap !== input.wrap) { mirror.wrap = input.wrap; answer = null; }
       for (const property of measurementProperties) {
-        mirror.style.setProperty(property, style.getPropertyValue(property));
+        const value = style.getPropertyValue(property);
+        if (copied.get(property) === value) continue;
+        copied.set(property, value);
+        mirror.style.setProperty(property, value);
+        answer = null;
       }
+      if (answer?.text === text) return answer.size;
       // A native textarea counts trailing newlines itself, and a sentinel character would change
       // wrapping at a full line's right edge.
       mirror.value = text;
@@ -44,13 +52,10 @@ export function createComposerTextareaMeasurement(input: HTMLTextAreaElement) {
       const verticalBorder = Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth);
       const chrome = verticalPadding + verticalBorder;
       const contentBox = style.boxSizing !== "border-box";
-      const calculate = () => calculateComposerTextareaHeight({
-        lineHeight: Number.parseFloat(style.lineHeight),
-        scrollHeight: mirror.scrollHeight, verticalPadding, verticalBorder
+      const calculate = (scrollHeight = mirror.scrollHeight) => calculateComposerTextareaHeight({
+        lineHeight: Number.parseFloat(style.lineHeight), scrollHeight, verticalPadding, verticalBorder
       });
-      mirror.value = "";
-      const baseline = calculate().height;
-      mirror.value = text;
+      const oneLine = calculate(0).height;
       let size = calculate();
       if (size.overflowY === "auto") {
         // A capped textarea gains a scrollbar that narrows its wrap, so its final width is read
@@ -59,7 +64,10 @@ export function createComposerTextareaMeasurement(input: HTMLTextAreaElement) {
         mirror.style.overflowY = "auto";
         size = calculate();
       }
-      return { ...size, growth: Math.max(0, size.height - baseline), height: size.height - (contentBox ? chrome : 0) };
+      answer = { text, size: { ...size, growth: Math.max(0, size.height - oneLine), height: size.height - (contentBox ? chrome : 0) } };
+      // Only for this one update: a font that loads later can change the answer.
+      queueMicrotask(() => { answer = null; });
+      return answer.size;
     },
     dispose() {
       mirror.remove();

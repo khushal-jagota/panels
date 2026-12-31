@@ -73,15 +73,17 @@ test('search commands print usable numbers and follow-up commands', async () => 
 
     request.mockResolvedValueOnce(
       parse_numeric_json(
-        JSON.stringify([
-          {
-            name: 'Dropbox',
-            service: 'dropbox',
-            accounts: [],
-            more: 12,
-            tools: [{ tool: 'list_folder', description: 'List files.' }],
-          },
-        ]),
+        JSON.stringify({
+          services: [
+            {
+              name: 'Dropbox',
+              service: 'dropbox',
+              accounts: [],
+              more: 12,
+              tools: [{ tool: 'list_folder', description: 'List files.' }],
+            },
+          ],
+        }),
       ),
     );
     const result = await run(['service', 'search', 'list files'], SERVER);
