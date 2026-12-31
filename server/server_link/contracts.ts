@@ -4,9 +4,9 @@ export interface MachineServerRecord {
   readonly server_id: string | null;
   readonly highest_move_number: number;
 }
-export const SERVER_LOCATION_HEADER = 'x-panels-server-location';
-export const SERVER_ID_HEADER = 'x-panels-server-id';
-export const MOVE_NUMBER_HEADER = 'x-panels-move-number';
+export const SERVER_LOCATION_HEADER = 'x-regular-staff-server-location';
+export const SERVER_ID_HEADER = 'x-regular-staff-server-id';
+export const MOVE_NUMBER_HEADER = 'x-regular-staff-move-number';
 export const SERVER_LOCATION_PATH = '/api/server-link';
 export interface ServerLinkAdmission {
   readonly current_url: string;

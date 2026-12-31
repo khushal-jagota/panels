@@ -50,7 +50,7 @@ describe("reading a managed file", () => {
     const fresh = readManagedFile(href, reader().signal, {...options, fresh: true});
     const otherRoot = readManagedFile(href, reader().signal, {artifactRootHref:'/files/tickets/t_1/index.html'});
     expect(calls).toHaveLength(3);
-    expect(calls[0].init).toMatchObject({headers:{'X-Panels-Artifact-Root':options.artifactRootHref},redirect:'error'});
+    expect(calls[0].init).toMatchObject({headers:{'X-Regular-Staff-Artifact-Root':options.artifactRootHref},redirect:'error'});
     expect(calls[1].init).toMatchObject({cache:'no-store'});
     leaving.abort();
     expect(calls[0].signal.aborted).toBe(false);

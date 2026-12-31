@@ -30,7 +30,7 @@ export async function check_sign_in_faults(): Promise<void> {
   } as never);
   const start = async (): Promise<string> => {
     const request = { service: 'invented', account_id: null, mcp_address: null, client: null };
-    const wanted = { ...request, setup_of: null, from_iphone: false };
+    const wanted = { ...request, setup_of: null, iphone_scheme: null };
     return (await accounts.start_sign_in(wanted, 'https://home.example')).attempt_id;
   };
   const fails = async (): Promise<never> => Promise.reject(new Error('one look failed'));

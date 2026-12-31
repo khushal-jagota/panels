@@ -1,3 +1,4 @@
+import { isAppProtocol } from "../../../../server/shared/appAddress";
 import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing, wasSharingFor } from "../../desktop/homeSharing";
 import type { DevicesView } from "../../../../server/devices/contracts";
 import { fetchJson } from "../api";
@@ -58,7 +59,7 @@ const show = (next: SidebarCard) => sidebarRequests.update((requests) => ({ ...r
 
 /** The Mac app offers the iPhone while this home knows none. */
 export async function offerIPhone(): Promise<void> {
-  if (location.protocol !== "panels:") return;
+  if (!isAppProtocol(location.protocol)) return;
   const iphones = await readIPhones().catch(() => null);
   if (iphones?.length === 0) show(card);
 }

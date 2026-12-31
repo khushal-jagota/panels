@@ -81,7 +81,7 @@ test('counts normal, preflushed, and hijacked responses and releases on finish o
     return reply.send(new Readable({ read() {} }));
   });
   const headers = {
-    'X-Panels-Client': JSON.stringify({ device_id: 'one', kind: 'browser', version: '1' }),
+    'X-Regular-Staff-Client': JSON.stringify({ device_id: 'one', kind: 'browser', version: '1' }),
   };
   const responses: Promise<unknown>[] = [];
   try {

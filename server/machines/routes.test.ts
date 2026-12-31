@@ -333,9 +333,9 @@ test('the home identity gets a credential that the server accepts, and a new one
       method: 'GET',
       url: '/sign-in',
       headers: {
-        'x-panels-executor-id': HOME_MACHINE_ID,
-        'x-panels-executor-credential': credential,
-        'x-panels-executor-platform': platform,
+        'x-regular-staff-executor-id': HOME_MACHINE_ID,
+        'x-regular-staff-executor-credential': credential,
+        'x-regular-staff-executor-platform': platform,
       },
     });
   try {

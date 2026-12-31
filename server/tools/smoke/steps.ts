@@ -68,7 +68,7 @@ function client(base: string) {
         path === '/api/conversation/conversations' &&
         response.status === 503 &&
         (output === '{"detail":"Owner update in progress."}' ||
-          response.headers.get('x-panels-write-admitted') === 'false')
+          response.headers.get('x-regular-staff-write-admitted') === 'false')
       ) {
         await delay(250);
         continue;

@@ -1,3 +1,4 @@
+import { bothNames } from "../../../../server/shared/renamedHeaders";
 import { isProxyAnswer } from "../repeatedReads";
 import { serverError } from "../serverError";
 import { clientFetch } from "../clientIdentity";
@@ -60,7 +61,7 @@ async function postUpdate(status: UpdateStatus, request: UpdateActionRequest): P
   try {
     response = await clientFetch(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Panels-App-SHA": status.app_sha },
+      headers: bothNames({ "Content-Type": "application/json", "X-Regular-Staff-App-SHA": status.app_sha }),
       body: body === undefined ? undefined : JSON.stringify(body)
     });
     if (!response.ok) refusal = await response.text();
