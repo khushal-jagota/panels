@@ -12,7 +12,9 @@ export type TelegramFault =
   | { too_many_for_seconds: number }
   /** The connection breaks, before or after Telegram did the work. */
   | 'cut_before'
-  | 'cut_after';
+  | 'cut_after'
+  /** Telegram did the work, and its answer does not come before the home stops. */
+  | 'no_answer';
 export const STAND_IN_TOKEN = '4242:invented_key';
 export const STAND_IN_ACCOUNT = 7001;
 
@@ -62,13 +64,13 @@ export async function start_telegram_stand_in() {
     buttons: (post: StandInPost): string[] =>
       (post.reply_markup?.inline_keyboard ?? []).flat().map(({ text }) => text),
     press(post: StandInPost, label: string, account = STAND_IN_ACCOUNT) {
-      const { message_id, reply_markup } = post;
+      const { message_id, reply_markup, text } = post;
       const key = reply_markup!.inline_keyboard!.flat().find(({ text }) => text === label)!;
       const callback_query = {
         id: `press-${++count}`,
         from: { id: account },
         data: key.callback_data,
-        message: { message_id },
+        message: { message_id, text },
       };
       telegram.waiting.push({ update_id: 500 + count, callback_query });
     },
@@ -205,6 +207,7 @@ export async function start_telegram_stand_in() {
     const result = await methods[method](input);
     if (result instanceof Refusal) return refuse(400, { description: result.message });
     if (fault === 'cut_after') return request.socket.destroy();
+    if (fault === 'no_answer') return;
     response.end(JSON.stringify({ ok: true, result }));
   });
   server.listen(0, '127.0.0.1');

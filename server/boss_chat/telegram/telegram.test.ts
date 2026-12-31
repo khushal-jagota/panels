@@ -233,11 +233,13 @@ test('a card with files, its form, its result and the commands work in Telegram'
   );
   const { message_id } = telegram.card('Question b');
   const reply_to_message = { message_id };
+  telegram.fail_next('sendMessage', 'cut_before');
   const reply = telegram.write('first words', { reply_to_message });
   await until(() => expect(telegram.buttons(telegram.card('Question c'))).toContain('Keep'));
   // An answer can be a key, so no saved text shows it and The Boss gets no later form of it.
   expect(world.kept.text).not.toContain('first words');
   const said = (line: string) => telegram.posted().filter((text) => text.startsWith(line)).length;
+  telegram.fail_next('sendMessage', 'no_answer');
   telegram.change(reply, 'changed words');
   await until(() => expect(said('I use the new answer.')).toBe(1));
   await restart();
@@ -245,6 +247,7 @@ test('a card with files, its form, its result and the commands work in Telegram'
   await until(() => expect(said('I use the new answer.')).toBe(2));
   telegram.press(telegram.card('Question c'), 'Keep');
   await until(() => expect(press).toHaveBeenCalledTimes(3));
+  expect(said('I use the new answer.')).toBe(2);
   expect(press.mock.lastCall![0]).toEqual({
     ...{ card_id: 'c123456789ab', button_id: 'form' },
     values: {
@@ -263,8 +266,12 @@ test('a card with files, its form, its result and the commands work in Telegram'
   telegram.press(card, 'Answer');
   await until(() => expect(said('Reply to this question')).toBe(2));
   const lost = telegram.card('Question d');
-  telegram.write('late words', { reply_to_message: { message_id: lost.message_id } });
-  await until(() => expect(said('I do not wait for this answer any more.')).toBe(3));
+  telegram.write('found words', { reply_to_message: { message_id: lost.message_id } });
+  await until(() => expect(press).toHaveBeenCalledTimes(5));
+  expect(press.mock.lastCall![0].values).toEqual({
+    d: { chosen: [], words: 'found words', files: [] },
+  });
+  expect(said('I do not wait for this answer any more.')).toBe(2);
   expect(world.texts()).toEqual([]);
 
   await world.place.change(handle!, 'You answered: Blue', []);
@@ -273,10 +280,13 @@ test('a card with files, its form, its result and the commands work in Telegram'
 
   expect(telegram.commands.map((one) => one.command)).toContain('stop');
   command.mockResolvedValueOnce({ notice: 'Stopped.' });
+  telegram.fail_next('sendRichMessage', 'no_answer');
   telegram.write('/stop');
   await until(() => expect(telegram.posted().at(-1)).toBe('Stopped.'));
+  await restart();
   telegram.write('/compact');
   await until(() => expect(world.texts()).toEqual(['/compact']));
+  expect(command.mock.calls.map(([{ name }]) => name)).toEqual(['stop', 'compact']);
 });
 
 // Risk: a stranger who finds the bot becomes the person whose words The Boss follows.
