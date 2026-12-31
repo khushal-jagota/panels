@@ -88,7 +88,9 @@ async function write_facts(folder: MemoryFolder, next: string, copied_at: Date):
       recursive: true,
       filter: async (path) =>
         (await lstat(path)).isDirectory() ||
-        /^[a-f0-9]{64}\.(?:png|jpe?g|gif|webp|pdf|docx|xlsx|pptx)$/.test(basename(path)),
+        /^[a-f0-9]{64}\.(?:png|jpe?g|gif|webp|pdf|docx|xlsx|pptx|webm|m4a|ogg|wav)$/.test(
+          basename(path),
+        ),
     });
   await cp(folder.choices_file, join(next, 'choices.json'));
   if (existsSync(folder.mac_sources_file))

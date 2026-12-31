@@ -260,7 +260,7 @@ export type VoiceCapture = {
 export function createVoiceCapture(
   options: {
     onState: (state: VoiceCaptureState) => void;
-    onTranscript: (transcript: string) => void;
+    onTranscript: (transcript: string, recording: VoiceRecording) => void;
     /** The recording ended, and its sound now waits for its words. */
     onRecorded?: (recording: VoiceRecording) => void;
   },
@@ -416,7 +416,7 @@ export function createVoiceCapture(
       abort = null;
       kept = null;
       setState({ phase: "idle" });
-      options.onTranscript(words);
+      options.onTranscript(words, holding);
     } catch (error) {
       if (controller.signal.aborted) return;
       abort = null;
