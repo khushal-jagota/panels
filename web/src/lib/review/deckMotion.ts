@@ -2,10 +2,11 @@ import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../pageMove/artifactViewer.svelte";
 import { tick } from "svelte";
 import type { Moved } from "../phone/drag";
-import { move, release, valueNow } from "../motion/engine";
+import { move, release, runningMove, valueNow } from "../motion/engine";
 import { untilMoved } from "../motion/presence";
 import { HIDDEN_EXIT_MS, MAKE_ROOM_MS, TIMINGS } from "../motion/timings";
 import { depth } from "../pageSwipe/logic/depth";
+import { keepControlsStill, slidesIn } from "./pressAim";
 
 export const DECK_CONTEXT = Symbol("review-deck");
 
@@ -135,11 +136,20 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
   return goUnder(node, place);
 }
 
+/** A card slides to its place. `mover` is the card or its place. */
+function slideIn(card: HTMLElement, mover: HTMLElement, from: number): TransitionConfig {
+  const { duration } = move(mover, { x: 0 }, "move", { from: { x: from } });
+  slidesIn(card, { x: from });
+  const running = runningMove(mover);
+  if (running) keepControlsStill(card, from, running);
+  return { duration };
+}
+
 export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
   if (reducedMotion()) return { duration: readDeckTokens(node).fade, css: (t) => `opacity:${t}` };
   if (deck.swiped !== null) {
     const place = placeOf(node);
-    return { duration: move(place, { x: 0 }, "move", { from: { x: place.clientWidth - deck.swiped } }).duration };
+    return slideIn(node, place, place.clientWidth - deck.swiped);
   }
   if (deck.back) {
     const start = depth(1, node.clientWidth);
@@ -147,12 +157,12 @@ export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionC
     shade.className = "page-swipe-shade";
     node.append(shade);
     void move(shade, { opacity: 0 }, "move", { from: { opacity: start.shade }, hold: true }).finished.then(() => shade.remove());
-    return { duration: move(node, { x: 0 }, "move", { from: { x: start.under } }).duration };
+    return slideIn(node, node, start.under);
   }
   // The owner's name passes the actions that keep still, so it shows once it is clear of them.
   const place = node.querySelector("[data-review-place]");
   if (place) move(place, { opacity: 1 }, "state", { from: { opacity: 0 }, delay: MAKE_ROOM_MS });
-  return { duration: move(node, { x: 0 }, "move", { from: { x: depth(0, node.clientWidth).front } }).duration };
+  return slideIn(node, node, depth(0, node.clientWidth).front);
 }
 
 /** The keys for the parts of one card. A part that comes back while it still leaves must get a new
@@ -186,7 +196,11 @@ export function deckPartOut(node: HTMLElement, { deck, joins }: DeckParams & { j
   pin(node);
   const closed = before - (followers[0]?.getBoundingClientRect().top ?? 0);
   if (closed !== 0) {
-    for (const follower of followers) move(follower, { y: 0 }, "move", { from: { y: closed + valueNow(follower, "y") }, delay: GAP_DELAY_MS });
+    for (const follower of followers) {
+      const from = closed + valueNow(follower, "y");
+      move(follower, { y: 0 }, "move", { from: { y: from }, delay: GAP_DELAY_MS });
+      slidesIn(follower, { y: from }, GAP_DELAY_MS);
+    }
   }
   return untilMoved(node, move(node, { x: -tokens.distance, opacity: 0 }, "move", { hold: true }));
 }

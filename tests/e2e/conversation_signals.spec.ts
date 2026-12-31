@@ -437,6 +437,8 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     },
     { times: 1 },
   );
+  // A press in the first moment of a card does nothing.
+  await settleAnimations(page);
   const readResponse = page.waitForResponse((response) =>
     response.url().endsWith(`/conversations/${conversation}/owner-read`),
   );
