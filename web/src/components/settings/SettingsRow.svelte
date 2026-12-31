@@ -8,9 +8,10 @@
      A row with `href` is a link with a chevron. A row with `openHref` is a link too, and its
      controls stand above that link. `rowId` names the row for a test.
      A `danger` row names a setting that removes a safeguard: its title is in the error color. */
-  let { label, tag, description, value, actions, control, lead, leadSize = "icon", after, error = null, href, openHref, rowId, role, stack = false, danger = false }: {
+  let { label, tag, tagDetail, description, value, actions, control, lead, leadSize = "icon", after, error = null, href, openHref, rowId, role, stack = false, danger = false }: {
     label: string;
     tag?: string;
+    tagDetail?: string;
     description?: string | Snippet;
     value?: { text?: string; quiet?: string; detail?: string | null; failed?: boolean };
     actions?: Snippet;
@@ -33,7 +34,7 @@
   {#if openHref}<a class="settings-row-open" href={openHref} aria-label={`Open ${linkLabels(label)}`}></a>{/if}
   {#if lead}<span class="settings-row-lead">{@render lead()}</span>{/if}
   <div class="settings-row-label">
-    <div class="settings-row-title" class:settings-row-title--danger={danger}>{linkLabels(label)}{#if tag}<span class="settings-row-tag">{tag}</span>{/if}</div>
+    <div class="settings-row-title" class:settings-row-title--danger={danger}>{linkLabels(label)}{#if tag}<span class="settings-row-tag">{tag}</span>{/if}{#if tagDetail}<span class="settings-row-tag settings-row-tag-detail" title={tagDetail}>{tagDetail}</span>{/if}</div>
     {#if typeof description === "string"}<div class="settings-row-description">{#if href}{linkLabels(description)}{:else}<LinkedText text={description} standalone />{/if}</div>
     {:else if description}<div class="settings-row-description">{@render description()}</div>{/if}
   </div>
@@ -78,6 +79,9 @@
   .settings-row-title { display:flex; align-items:baseline; gap:var(--space-2); font-size:var(--type-body); line-height:1.4; color:var(--tone-primary); overflow-wrap:anywhere; }
   .settings-row-title--danger { color:var(--accent-error); }
   .settings-row-tag { color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); }
+  /* On a narrow screen the detail goes below the name, where more of it can be read. */
+  .settings-row-title:has(.settings-row-tag-detail) { row-gap:0; }
+  .settings-row-tag-detail { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .settings-row-description { margin-top:2px; max-width:62ch; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); overflow-wrap:anywhere; text-wrap:pretty; }
   .settings-row-value { flex:0 1 auto; max-width:60%; color:var(--tone-secondary); font-size:var(--type-row); font-variant-numeric:tabular-nums; text-align:right; overflow-wrap:anywhere; }
   .settings-row-quiet { color:var(--tone-tertiary); }

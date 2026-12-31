@@ -44,12 +44,12 @@ describe("Usage card limit rows", () => {
     expect(body).toMatch(/data-usage-card-reset[^>]*>44m<\/b>/);
     expect(body).toContain('aria-valuetext="60% left, resets in 44m"');
     expect(body).not.toContain("% left</b>");
-    // A shared login belongs below all its names, once in each view.
+    // A shared login belongs beside all its names, once in each view.
     for (const html of [body, render(UsageLedger, { props: { drivers: undefined, now: NOW, accounts } }).body]) {
       const text = html.replace(/<[^>]*>/g, " ");
       expect(text).toMatch(/OG and Work\s+og@example[.]org/);
       expect(text.match(/new@example[.]org/g)).toHaveLength(1);
-      expect(html).toContain('title="og@example.org"');
+      expect(html).toContain('title="OG and Work · og@example.org"');
     }
   });
 
