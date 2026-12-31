@@ -971,6 +971,16 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
+  ts_20270307_boss_chat_places() {
+    // The Boss talks with the User only in the app until the User links a place.
+    return {
+      read: (sql) =>
+        sql.get(
+          'SELECT (SELECT count(*) FROM boss_chat_places) AS places,(SELECT count(*) FROM boss_chat_cards) AS cards',
+        ),
+      expected: { places: 0, cards: 0 },
+    };
+  },
   ts_20270216_learning(tx) {
     // A finished Ticket and a Worker type from before the update stay as they were.
     tx.run(

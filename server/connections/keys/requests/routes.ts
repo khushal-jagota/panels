@@ -24,11 +24,6 @@ export function createCredentialRequestRoutes(
       if (operations === null) throw new HttpError(503, 'the conversation system is unavailable');
       return operations;
     };
-    const origin_for = (current: CredentialRequestOperations, request_id: string): string =>
-      current.runtime.database.read(
-        (sql) => connection_key_requests.row(sql, request_id).conversation_id,
-      );
-
     app.post('/credentials/requests', async (request) => {
       const current = active();
       const ctx = services.identity(request);
@@ -59,74 +54,25 @@ export function createCredentialRequestRoutes(
       '/credentials/requests/:request_id/save',
       async (request) => {
         const current = active();
-        const ctx = services.identity(request);
-        const raw = private_body(request.body, ['name', 'value', 'expected_revision']);
-        const request_id = request.params.request_id;
-        const origin = origin_for(current, request_id);
-        return await current.shield_operation(async () => {
-          const [, attempt] = await current.runtime.core.record_events_transaction(origin, (tx) =>
-            actions.save(tx, request_id, {
-              name: raw.name,
-              value: raw.value,
-              expected_revision: raw.expected_revision,
-              principal: ctx.principal,
-              now: current.runtime.now(),
-              vault,
-            }),
-          );
-          return await current.dispatch(request_id, attempt);
-        });
+        const { principal } = services.identity(request);
+        const { name, value, expected_revision } = private_body(request.body, [
+          'name',
+          'value',
+          'expected_revision',
+        ]);
+        const given = { principal, name, value, expected_revision };
+        return await current.save(request.params.request_id, given, vault);
       },
     );
-    app.post<{ Params: { request_id: string } }>(
-      '/credentials/requests/:request_id/reject',
-      async (request) => {
-        const current = active();
-        const ctx = services.identity(request);
-        const request_id = request.params.request_id;
-        const origin = origin_for(current, request_id);
-        return await current.shield_operation(async () => {
-          const [, attempt] = await current.runtime.core.record_events_transaction(origin, (tx) =>
-            actions.reject(tx, request_id, {
-              principal: ctx.principal,
-              now: current.runtime.now(),
-            }),
-          );
-          return await current.dispatch(request_id, attempt);
-        });
-      },
-    );
-    app.post<{ Params: { request_id: string } }>(
-      '/credentials/requests/:request_id/review',
-      async (request) => {
-        const current = active();
-        const ctx = services.identity(request);
-        const request_id = request.params.request_id;
-        const origin = origin_for(current, request_id);
-        return await current.shield_operation(async () =>
-          current.runtime.core.record_events_transaction(origin, (tx) =>
-            actions.review(tx, request_id, {
-              principal: ctx.principal,
-              now: current.runtime.now(),
-            }),
-          ),
-        );
-      },
-    );
-    app.post<{ Params: { request_id: string } }>(
-      '/credentials/requests/:request_id/retry-delivery',
-      async (request) => {
-        const current = active();
-        const ctx = services.identity(request);
-        const request_id = request.params.request_id;
-        const origin = origin_for(current, request_id);
-        return await current.shield_operation(async () => {
-          const [, attempt] = await current.runtime.core.record_events_transaction(origin, (tx) =>
-            actions.retry(tx, request_id, { principal: ctx.principal, now: current.runtime.now() }),
-          );
-          return await current.dispatch(request_id, attempt);
-        });
-      },
-    );
+    for (const [action, run] of [
+      ['reject', 'reject'],
+      ['review', 'review'],
+      ['retry-delivery', 'retry'],
+    ] as const)
+      app.post<{ Params: { request_id: string } }>(
+        `/credentials/requests/:request_id/${action}`,
+        async (request) =>
+          active()[run](request.params.request_id, services.identity(request).principal),
+      );
   };
 }
