@@ -145,7 +145,7 @@ test('the newest model is found by its version, and each of two agents answers f
     second: { models: ['shared-1'], signed_out: true },
     third: { models: ['other-1'] },
     fourth: { models: ['tiny-4'], answers: true, key: 'secret' },
-    fifth: { models: ['tiny-5'], answers: true, key: null },
+    fifth: { models: ['tiny-5', 'deep-4', 'deep-5'], answers: true, key: null },
   });
   try {
     const { models, problem } = await memory.models({
@@ -177,6 +177,29 @@ test('the newest model is found by its version, and each of two agents answers f
     });
     expect(started?.small).toEqual({ name: 'tiny-4' });
     expect(started?.middle).toEqual({ name: 'tiny-5' });
+    expect(started?.deep).toEqual({ name: 'deep-5' });
+    expect((await ask('deep-5')).body.choices[0].message.content).toBe('from fifth');
+    const custom = await memory.models({
+      small: { backend_key: key('fourth'), model_id: 'tiny-4' },
+      middle: { backend_key: key('fifth'), model_id: 'tiny-5' },
+      deep: { backend_key: key('fifth'), model_id: 'deep-4' },
+      subagent: { backend_key: key('fourth'), model_id: 'tiny-4' },
+    });
+    await memory.run(
+      {
+        small: null,
+        middle: { backend_key: key('fourth'), model_id: 'tiny-4' },
+        deep: { backend_key: key('fifth'), model_id: 'deep-4' },
+      },
+      {
+        size: 'large',
+        uses_memory: false,
+        text: 'Write the page.',
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    expect(asked.at(-1)).toEqual(['fifth', 'deep-4']);
+    expect(custom.models).toMatchObject({ deep: { name: 'deep-4' }, subagent: { name: 'tiny-4' } });
     expect((await ask('tiny-5')).body.choices[0].message.content).toBe('from fifth');
     expect((await ask('tiny-4')).body.choices[0].message.content).toBe('from fourth');
     const checked = (middle: string, model_id: string) =>
@@ -203,8 +226,8 @@ test('the newest model is found by its version, and each of two agents answers f
 // Risk: the agents share one address, and one request changes the answer to the next one.
 test('an agent that works in the memory has only the commands and the skills', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
-  mkdirSync(join(folder, 'skills'));
-  writeFileSync(join(folder, 'skills/ingest.md'), 'How to file.');
+  mkdirSync(join(folder, 'skills/ingest'), { recursive: true });
+  writeFileSync(join(folder, 'skills/ingest/SKILL.md'), 'How to file.');
   writeFileSync(join(folder, 'secret'), 'A secret.');
   const turns: object[] = [];
   let given: AgentQuestion['tools'];
@@ -292,7 +315,9 @@ test('an agent that works in the memory has only the commands and the skills', a
         },
       }),
     ).toEqual(ok('@fern fern@example.org https://example.org/@fern'));
-    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(
+      ok('How to file.'),
+    );
     expect(await call('read_skill', { path: 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' })).toMatchObject(
       ok(expect.stringContaining('Compiled Truth + Timeline')),
     );
@@ -345,7 +370,9 @@ test('an agent that works in the memory has only the commands and the skills', a
     cut.destroy();
     const [answer] = (await once(await send('words', 5), 'data')) as [Buffer];
     expect(answer.toString()).toContain(' 500 ');
-    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(
+      ok('How to file.'),
+    );
     finish.resolve();
     await Promise.all([running, ...batch]);
     expect(peak).toBe(4);

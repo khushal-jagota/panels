@@ -95,6 +95,7 @@ function learning_with(
   const originals = new Map<string, { text?: string }>();
   const stored_files: Array<{ slug: string; name: string; bytes: Buffer }> = [];
   const asked: Asked[] = [];
+  const pictures_out_of_search: string[] = [];
   /** What the writer of the text for Managers says. */
   let working_text = '';
   rmSync(new MemoryFolder(fixture_path(database)).pages_before_agent, { force: true });
@@ -122,6 +123,10 @@ function learning_with(
       if (!path.endsWith('.png')) return { text: text.toString(), pictures: 0 };
       await picture(text);
       return { text: '', pictures: 1 };
+    },
+    remove_picture: async (name: string) => void pictures_out_of_search.push(name),
+    index_picture: async (path: string) => {
+      if (!readFileSync(path).length) throw new Error('Missing picture');
     },
     import_limit: START - DAY,
     settled: async () => {},
@@ -298,6 +303,7 @@ function learning_with(
     heldPages,
     origins,
     asked,
+    pictures_out_of_search,
     texts,
     write_for_managers: (text: string) => void (working_text = text),
     learning,
@@ -1141,6 +1147,7 @@ async function files_of_unwanted_words_stay_out() {
     state,
     go_back_to,
     options,
+    pictures_out_of_search,
   } = learning_with(async ({ size, text, pictures, media, use }) => {
     if (text.startsWith('The User asked an agent not to keep'))
       return {
@@ -1261,6 +1268,7 @@ async function files_of_unwanted_words_stay_out() {
   };
   const restore = async (bring_back: () => void, at: number) => {
     bring_back();
+    pictures_out_of_search.length = 0;
     expect(stored()).toContain('photo of white');
     go_back_to(at);
     // One page cannot be changed at first. The file is gone all the same, and the page follows.
@@ -1291,8 +1299,10 @@ async function files_of_unwanted_words_stay_out() {
     expect(new Set(links).size).toBe(1);
   };
   only_white();
+  expect(new Set(pictures_out_of_search).size).toBe(1);
   await restore(bring_back, START + 2 * DAY);
   only_white();
+  expect(new Set(pictures_out_of_search).size).toBe(1);
   expect(pages.get('projects/garden-beds')).toContain('The original was removed');
   expect(pages.get('projects/garden-beds')).toContain('(/files/memory/projects/garden-beds/');
   bring_back = copied();
@@ -1306,6 +1316,7 @@ async function files_of_unwanted_words_stay_out() {
   nothing();
   await restore(bring_back, START + 2 * DAY);
   nothing();
+  expect(new Set(pictures_out_of_search).size).toBe(2);
 }
 
 async function unwanted_words_stay_out() {

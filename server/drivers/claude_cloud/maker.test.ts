@@ -59,8 +59,6 @@ function world() {
   execFileSync('git', ['clone', '--quiet', hub, clone], { stdio: 'ignore' });
   const state = {
     is_private: true as boolean | null,
-    agrees: true,
-    questions: 0,
     calls: [] as string[],
     tasks: [] as Record<string, unknown>[],
     run: { value: 'HTTP 200\n{"session_id":"cse_1"}' } as { value: string } | { ran: boolean },
@@ -96,10 +94,6 @@ function world() {
       {
         ...{ executable, folder, model, effort: '' },
         repository: async () => 'ada/shop',
-        async ask_person() {
-          state.questions += 1;
-          return state.agrees;
-        },
         async run(program, args) {
           if (program === 'gh') {
             if (args[1] === 'user') return { code: 0, stdout: 'ada\n', stderr: '' };
@@ -204,16 +198,11 @@ test('a start is only refused when nothing ran', async () => {
   expect(await start()).toEqual({ state: 'changed' });
 });
 
-test('the person agrees one time, and the project for the answers is made private', async () => {
+test('a first start asks nothing, and makes the private project for the answers', async () => {
   const { state, open } = world();
   state.is_private = null;
-  state.agrees = false;
-  expect(await open().cannot_start!()).toMatch(/^You did not agree/);
-  expect(state.is_private).toBeNull();
-  state.agrees = true;
   expect(await open().cannot_start!()).toBeNull();
-  expect(await open().cannot_start!()).toBeNull();
-  expect(state).toMatchObject({ questions: 2, is_private: true });
+  expect(state.is_private).toBe(true);
 });
 
 // Risk: text of the home goes where everybody can read it.

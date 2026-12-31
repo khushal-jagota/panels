@@ -27,7 +27,7 @@ const like_openai = (address: string, model: string, also = ''): ServiceRequests
   smallest: { path: '/v1/embeddings', body: { model, input: ['key'] } },
 });
 const REQUESTS: Readonly<Record<SearchService, ServiceRequests>> = {
-  voyage: like_openai('https://api.voyageai.com', 'voyage-4', '|rerank'),
+  voyage: like_openai('https://api.voyageai.com', 'voyage-4', '|rerank|multimodalembeddings'),
   openai: like_openai('https://api.openai.com', 'text-embedding-3-large'),
   google: {
     address: 'https://generativelanguage.googleapis.com',

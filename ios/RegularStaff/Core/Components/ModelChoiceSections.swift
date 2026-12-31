@@ -88,14 +88,18 @@ struct ModelChoiceSections: View {
                 let detail = (refused ?? entry.account?.cachedUsage?.leftText()).map {
                     Text($0).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 }
-                VStack(alignment: .leading, spacing: 2) {
+                let words = ViewThatFits(in: .horizontal) {
+                    HStack { name.lineLimit(1); Spacer(); detail?.lineLimit(1) }
+                    VStack(alignment: .leading, spacing: 2) { name; detail }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let signIn = entry.signInEmail {
+                    let email = Text(signIn).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted).lineLimit(1)
                     ViewThatFits(in: .horizontal) {
-                        HStack { name.lineLimit(1); Spacer(); detail?.lineLimit(1) }
-                        VStack(alignment: .leading, spacing: 2) { name; detail }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if let email = entry.signInEmail {
-                        Text(email).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted).lineLimit(1).help(email)
-                    }
+                        HStack(alignment: .firstTextBaseline) { name.lineLimit(1).layoutPriority(1); email.emailBesideName(); detail?.lineLimit(1).layoutPriority(1) }
+                        VStack(alignment: .leading, spacing: 2) { words; email }
+                    }.help(signIn)
+                } else {
+                    words
                 }
                 Image(systemName: "checkmark").foregroundStyle(RegularStaffTheme.accent).opacity(entry.id == picks.backend ? 1 : 0).accessibilityHidden(true)
             }.contentShape(Rectangle())
@@ -198,4 +202,9 @@ struct ModelListLoading: ViewModifier {
             .onChange(of: picks.model) { _, _ in picks.dropMissingEffort(in: backends) }
             .onChange(of: picks.efforts(in: backends.first { $0.id == picks.backend })) { _, _ in picks.dropMissingEffort(in: backends) }
     }
+}
+
+extension View {
+    /// In `ViewThatFits`, an email shares the line with a name only where its first 120 points fit. Then its end is cut.
+    func emailBesideName() -> some View { frame(minWidth: 0, idealWidth: 120, maxWidth: .infinity, alignment: .leading) }
 }

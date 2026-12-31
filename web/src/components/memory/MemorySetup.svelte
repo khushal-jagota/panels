@@ -142,7 +142,7 @@
         {#snippet buttons()}<Button variant={accounts ? "primary" : "secondary"} disabled={saving} onclick={() => void next()}>{accounts ? "Continue" : "Skip"}</Button>{@render failure()}{/snippet}
       </OfficeStep>
     {:else if step === "search"}
-      <OfficeStep name="search" title="Help your staff find things." lead="Your staff searches its memory by exact words. With a key from one of these services, it also finds things that mean the same. With Voyage, the first 200 million tokens are free." wide>
+      <OfficeStep name="search" title="Help your staff find things." lead="Your staff searches its memory by exact words. With a key from one of these services, it also finds things that mean the same. Voyage also receives saved pictures and pictures used for visual search. The service can charge for both." wide>
         <SearchKeySteps bind:id={service} bind:key problem={keyProblem} onenter={() => void saveKey()} />
         {#snippet buttons()}<Button variant={key.trim() ? "primary" : "secondary"} disabled={saving} onclick={() => void saveKey()}>{key.trim() ? (saving ? "Checking" : "Continue") : "Skip"}</Button>{@render failure()}{/snippet}
       </OfficeStep>

@@ -1,8 +1,7 @@
 import type { ReadPicture } from './media.ts';
 import { read_media, pictures } from './media.ts';
-import { basename, extname } from 'node:path';
-import { mkdir } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { mkdir, readdir, rm } from 'node:fs/promises';
+import { dirname, join, relative, basename, extname } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
@@ -16,6 +15,7 @@ import {
 } from '../command.ts';
 import { start_program, type RecordedProcesses } from './processes.ts';
 
+const stored_picture = /^[0-9a-f]{64}\.(?:jpe?g|png|gif|webp)$/;
 export interface GBrainAccess {
   readonly program: string;
   readonly folder: MemoryFolder;
@@ -85,6 +85,10 @@ export class GBrain {
       const [key, address] = SEARCH_MODELS[search.service].names;
       environment[key!] = search.key;
       if (address) environment[address] = search.address;
+      if (search.service === 'voyage') {
+        environment.GBRAIN_EMBEDDING_MULTIMODAL = 'true';
+        environment.GBRAIN_EMBEDDING_MULTIMODAL_MODEL = 'voyage:voyage-multimodal-3';
+      }
     }
     this.#environment = environment;
   }
@@ -114,6 +118,44 @@ export class GBrain {
     const { extra, ...limits } = options ?? {};
     const environment = { ...this.#environment, ...extra };
     return run_command(children, [program, ...args], environment, { signal, ...limits });
+  }
+  /** GBrain names a single imported picture after its file. Keep its subject one link away. */
+  async index_picture(file: string, slug: string, signal: AbortSignal = this.#access.signal) {
+    if (this.#access.search?.service !== 'voyage' || !stored_picture.test(basename(file))) return;
+    const result = await this.must(['import', file, '--source', 'default', '--json'], { signal });
+    const report = JSON.parse(result);
+    if (report.errors || report.malformed_skipped)
+      throw new Error('GBrain could not index the picture');
+    await this.must(['link', slug, basename(file), '--context', 'Original picture'], { signal });
+  }
+  /** The import copied the picture into the pages, and only this command takes its page away. */
+  async remove_picture(name: string) {
+    if (!stored_picture.test(name)) return;
+    const { signal, folder } = this.#access;
+    const args = ['delete', name, '--purge', '--force', '--source-id', 'default'];
+    const result = await this.run(args, { signal });
+    if (result.code !== 0 && !(result.out + result.err).includes('page_not_found'))
+      throw new MemoryCommandFailed('gbrain delete', result);
+    await rm(join(folder.pages, name), { force: true });
+  }
+  /** Only send a stored original that still belongs to a filed page. */
+  async index_saved_pictures(signal: AbortSignal, read: (slug: string) => Promise<string>) {
+    if (this.#access.search?.service !== 'voyage') return;
+    const root = this.#access.folder.files;
+    let last = '',
+      content = '';
+    for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+      signal.throwIfAborted();
+      if (!entry.isFile() || entry.parentPath === root || !stored_picture.test(entry.name))
+        continue;
+      const slug = relative(root, entry.parentPath);
+      if (last !== slug) {
+        content = await read(slug);
+        last = slug;
+      }
+      if (content.includes('/files/memory/' + slug + '/' + entry.name))
+        await this.index_picture(join(entry.parentPath, entry.name), slug, signal);
+    }
   }
   /** Shape needs a harness target. Keep its configuration inside this memory, away from real sessions. */
   async personal_pages(): Promise<void> {
@@ -158,7 +200,6 @@ export class GBrain {
         throw new Error('GBrain could not prepare ' + slug);
     }
   }
-  /** Stores a fetched raw source next to its page in GBrain's managed local file store. */
   /** GBrain asks the model one short question, on the same way as in its own work. */
   async gets_answer(model: AgentModel): Promise<boolean> {
     const asked = ['providers', 'test', '--touchpoint', 'chat', '--model', model_name(model)];
@@ -266,8 +307,6 @@ export class GBrain {
     const accepted = ['--expected-epoch', owner_epoch, '--manifest', manifest.digest];
     await writer('transfer_accept', ['default', '--path', pages, ...accepted, '--self-transfer']);
     await writer('activate', ['--confirm-quiesced', '--shared-skills']);
-    // The setup of a new database turns this on, but not the setup of a restored one.
-    await this.must(['config', 'set', 'mcp.publish_skills', 'true']);
   }
   #start(
     args: readonly string[],

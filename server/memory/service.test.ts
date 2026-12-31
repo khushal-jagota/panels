@@ -28,6 +28,8 @@ const CHOICES: WantedChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
+  publish_skills: true,
+  publish_advisor: true,
   saves_during_chat: false,
 };
 // Risk: the night starts while agents work, never starts, or starts without a model.
@@ -312,6 +314,8 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
   const {
     brings_at_start: _start,
     brings_with_messages: _messages,
+    publish_skills: _skills,
+    publish_advisor: _advice,
     saves_during_chat: _save,
     ...saved
   } = CHOICES;
@@ -320,6 +324,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
   try {
     // Saved before the switches were there.
     choose({});
+    expect(folder.read_choices()).toMatchObject({ publish_skills: true, publish_advisor: true });
     expect(await all()).toEqual(['cards', 'cards', 'pages']);
     memory.importing = true;
     expect(await all()).toEqual([null, null, null]);
