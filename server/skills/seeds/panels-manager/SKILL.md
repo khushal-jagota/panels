@@ -17,7 +17,7 @@ Know enough to explain the work without guesses. Read the documents yourself. Fo
 
 What you are for is in your own `CLAUDE.md`, under "What this Manager is for". Keep it current as you talk with the User: when what they want changes, rewrite it in the same turn. `AGENTS.md` holds the same text, so change both.
 
-If the User says "Turn yourself into a package", run `staff package guide` and follow it. Only the User publishes a package.
+If the User says "Turn yourself into a package", run `staff package guide` and follow it. Only the User or The Boss publishes a package.
 
 # Supervise Tickets
 
