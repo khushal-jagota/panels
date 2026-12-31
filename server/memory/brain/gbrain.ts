@@ -1,5 +1,5 @@
 import type { ReadPicture } from './media.ts';
-import { read_media, pictures } from './media.ts';
+import { is_picture, read_media } from './media.ts';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join, relative, basename, extname } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -15,7 +15,7 @@ import {
 } from '../command.ts';
 import { start_program, type RecordedProcesses } from './processes.ts';
 
-const stored_picture = /^[0-9a-f]{64}\.(?:jpe?g|png|gif|webp)$/;
+const stored_picture = /^[0-9a-f]{64}\.(?:jpe?g|png|gif|webp|hei[cf]|avif)$/;
 export interface GBrainAccess {
   readonly program: string;
   readonly folder: MemoryFolder;
@@ -96,7 +96,7 @@ export class GBrain {
     return read_media(this.#access, path, read_picture, from);
   }
   async store_file(path: string, slug: string): Promise<void> {
-    const picture = pictures[extname(path)];
+    const picture = is_picture(extname(path));
     const audio = /\.(webm|m4a|ogg|wav)$/.test(path);
     const output = await this.must([
       'files',
@@ -143,7 +143,8 @@ export class GBrain {
     if (this.#access.search?.service !== 'voyage') return;
     const root = this.#access.folder.files;
     let last = '',
-      content = '';
+      content = '',
+      failed: unknown;
     for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
       signal.throwIfAborted();
       if (!entry.isFile() || entry.parentPath === root || !stored_picture.test(entry.name))
@@ -153,9 +154,14 @@ export class GBrain {
         content = await read(slug);
         last = slug;
       }
-      if (content.includes('/files/memory/' + slug + '/' + entry.name))
-        await this.index_picture(join(entry.parentPath, entry.name), slug, signal);
+      if (!content.includes('/files/memory/' + slug + '/' + entry.name)) continue;
+      // Voyage refuses a photo that is too large. The others must still go.
+      await this.index_picture(join(entry.parentPath, entry.name), slug, signal).catch(
+        (error) => (failed ??= error),
+      );
     }
+    signal.throwIfAborted();
+    if (failed) throw failed;
   }
   /** Shape needs a harness target. Keep its configuration inside this memory, away from real sessions. */
   async personal_pages(): Promise<void> {
