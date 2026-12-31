@@ -591,6 +591,11 @@ import XCTest
             tap.place = CGPoint(x: frame.midX, y: frame.midY)
             _ = thread.view.delegate?.perform(NSSelectorFromString("tapped:"), with: tap)
         }
+        let heard = try XCTUnwrap(thread.view.gestureRecognizers?.first { $0.delegate === thread.view.delegate && $0 is UITapGestureRecognizer })
+        let taken = UITapGestureRecognizer()
+        let page = WKWebView()
+        page.scrollView.addGestureRecognizer(taken)
+        XCTAssertEqual(heard.delegate?.gestureRecognizer?(heard, shouldRecognizeSimultaneouslyWith: taken), true, "The page does not keep the tap for itself")
         touch("page")
         let top = thread.top("page")
         thread.rows.rows.append(Row(id: "new", height: 80))
