@@ -118,8 +118,14 @@ export async function openPage(
 export const REVIEW_FRONT = '[data-deck-item]:not([data-deck-leaving])';
 export const reviewFront = (page: Page) => page.locator(REVIEW_FRONT);
 
+/** Review ignores a press in the first 150 ms of a card. Call this when the card shows, before the press. */
+export const reviewTakesPresses = (page: Page) => page.waitForTimeout(200);
+
 export async function startReviewNew(page: Page): Promise<void> {
-  await reviewFront(page).locator('[data-review-return="new"]').click({ timeout: WAIT_MS });
+  const start = reviewFront(page).locator('[data-review-return="new"]');
+  await start.waitFor({ timeout: WAIT_MS });
+  await reviewTakesPresses(page);
+  await start.click({ timeout: WAIT_MS });
   await page.locator('[data-review-empty]').waitFor({ state: 'detached', timeout: WAIT_MS });
 }
 

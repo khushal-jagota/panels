@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, REVIEW_FRONT as FRONT, restartServer, reviewFront, settleAnimations, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, reviewTakesPresses, REVIEW_FRONT as FRONT, restartServer, reviewFront, settleAnimations, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 import { keepHttpRequests } from './support/live_socket.ts';
 
@@ -41,7 +41,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await page.setViewportSize({ width: 1280, height: 800 });
   const title = () => page.locator(`${CARD} .review-ticket-title`).first();
   const shot = async (name: string) => { if (SHOTS) await page.waitForTimeout(1200); if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
-  const skip = async () => { const was = await title().textContent(); await page.keyboard.press('ArrowRight'); await expect(title()).not.toHaveText(was ?? ''); };
+  const skip = async () => { const was = await title().textContent(); await reviewTakesPresses(page); await page.keyboard.press('ArrowRight'); await expect(title()).not.toHaveText(was ?? ''); };
 
   const text = async () => ((await title().textContent()) ?? '').trim();
   const first = await text();
@@ -67,6 +67,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(2);
   await startReviewNew(page);
   await expect(title()).toHaveText(third);
+  await reviewTakesPresses(page);
   await page.keyboard.press('ArrowRight');
   await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toBeVisible();
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('3 skipped');
@@ -76,6 +77,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
 
   await page.reload();
   await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toBeVisible();
+  await reviewTakesPresses(page);
   await reviewFront(page).locator('[data-review-return="skipped"]').click();
   await expect(title()).toBeVisible();
   await expect(page.locator('[data-review-pass]')).toHaveCount(0);
@@ -320,6 +322,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await skipUnderFile();
   await expect(final).toHaveText('1 skipped. Nothing new.');
   // And a message that came in behind the file stays new.
+  await reviewTakesPresses(page);
   await reviewFront(page).locator('[data-review-return="skipped"]').click();
   await inOneCard('Unseen question one?', 'Seen in view?', 'again.', 'once more.');
   await skipUnderFile('Unseen question three?');
