@@ -1,4 +1,3 @@
-import type { AppScheme } from '../shared/appAddress.ts';
 export type ClientKind = 'ios' | 'desktop' | 'browser' | 'machine' | 'cli';
 export interface ClientIdentity {
   kind: ClientKind;
@@ -7,7 +6,7 @@ export interface ClientIdentity {
   /** What the Devices list calls this installation, such as "iPhone 15 Pro". */
   name?: string;
   /** Absent in apps from before the scheme `regularstaff`. */
-  address_scheme?: AppScheme;
+  address_scheme?: 'regularstaff' | 'panels';
   build?: number;
   bridge_version?: number;
   protocol_version?: number;
