@@ -222,16 +222,27 @@ def walk():
     time.sleep(45); shot('reply-later', 'The app 45 seconds later')
     print('  first open:', words(lines(frame()[1]))[:900], flush=True)
 def again():
-    key('alt-f4', 1); until_fact('app', lambda v: v == '', 40)
+    for _ in range(4):
+        rows = lines(frame()[1])
+        if find(rows, 'Report problem') or find(rows, 'program problem detected'): shot('system-problem', 'The system says that a program had a problem'); print('  crash:', fact('crash'), flush=True); key('esc', 2); continue
+        key('alt-f4', 6)
+        if fact('app') == '': break
+    until_fact('app', lambda v: v == '', 40)
     print('  app closed, home:', fact('home'), flush=True); time.sleep(3)
-    open_app('again', 'The app opened again', ['the test agent'], 120)
+    began = time.time()
+    while fact('lookups').isdigit() and int(fact('lookups')) < 8 and time.time() - began < 3000: move(640 + int(time.time()) % 9, 790); time.sleep(20)
+    print('  lookups left at GitHub:', fact('lookups'), 'waited', round(time.time() - began), flush=True)
+    p, hits, _, _ = open_app('again', 'The app opened again', ['the test agent', 'Ask for an update'], 120)
+    if p == 'Ask for an update': step('again-open', 'The conversation after Open', lambda: press('Open', alone=False, pick=-1), ['the test agent'], 30)
     for wait in (30, 60):
         time.sleep(wait); at, im = frame(); rows = lines(im); shot(f'again-{wait}', f'The app after {wait} more seconds', im=im)
         text = plain(words(rows))
         for wrong in ("can't check", 'cannot check', 'could not check', 'cannot reach'):
             if plain(wrong) in text: raise RuntimeError('The app says: ' + wrong)
+    print('  lookups left at GitHub:', fact('lookups'), flush=True)
     click((until(['File'], 20, alone=False)[1])[0]); time.sleep(1.5); shot('menu-file', 'The File menu')
-    step('update-check', 'Check for Updates', lambda: press('Check for Updates', alone=False), ['No update available', 'could not check', 'cannot check', 'Update'], 90, settle=5)
+    step('update-check', 'Check for Updates', lambda: press('Check for Updates', alone=False), ['No update available', 'could not check', 'cannot check', "Can't check"], 90, settle=3)
+    print('  lookups left at GitHub:', fact('lookups'), flush=True)
     if not find(lines(frame()[1]), 'No update available'): raise RuntimeError('The check by hand did not say: No update available')
 failed = None
 try:
