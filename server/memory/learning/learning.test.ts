@@ -132,6 +132,10 @@ function learning_with(
       await picture(text);
       return { text: '', pictures: 1 };
     },
+    remove_picture: async () => {},
+    index_picture: async (path: string) => {
+      if (!readFileSync(path).length) throw new Error('Missing picture');
+    },
     import_limit: START - DAY,
     settled: async () => {},
     get enabled() {

@@ -32,8 +32,8 @@ export const FENCE =
 const SOURCE = 'default';
 /** The pages that Regular Staff itself reads and writes in GBrain, through its normal commands. */
 export class LearnedPages {
-  readonly #memory: MemoryService;
-  constructor(memory: MemoryService) {
+  readonly #memory: Pick<MemoryService, 'use_for_learning'>;
+  constructor(memory: Pick<MemoryService, 'use_for_learning'>) {
     this.#memory = memory;
   }
   async #ask(name: string, input: unknown): Promise<unknown> {
