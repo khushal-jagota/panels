@@ -1,6 +1,6 @@
 import { WAIT_MS, captureSuccess, expect, test } from './support/fixtures.ts';
 import { createTicketConversation, openTicketConversation, post } from './support/conversation.ts';
-import { mostRestyled } from './support/styles.ts';
+import { mostRestyled, settled } from './support/styles.ts';
 
 const MESSAGE = [
   'Made: the video Ticket. It finds the video and proves the cause.',
@@ -61,6 +61,7 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
     // One key lays the hidden measure of the message field out once.
     const field = page.locator('textarea.chat-ta').first();
     await field.fill('Water');
+    await settled(page);
     await page.locator('[data-composer-measurement]').first().evaluate((measure) => {
       const height = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')!;
       Object.defineProperty(measure, 'scrollHeight', { get() {
