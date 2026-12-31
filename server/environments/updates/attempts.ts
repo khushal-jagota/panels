@@ -92,13 +92,22 @@ export function replace_existing_json(path: string, payload: Record<string, unkn
  * The file keeps its mode, for example that of a program. A new one is only for its owner. With
  * `expected`, it changes nothing and gives false if another program wrote the file since.
  */
-export function replace_existing_text(path: string, text: string, expected?: string): boolean {
+export function replace_existing_text(
+  path: string,
+  text: string | Buffer,
+  expected?: string,
+): boolean {
   const mode = statSync(path, { throwIfNoEntry: false })?.mode ?? RECORD_MODE;
   return replace_file(path, text, mode & 0o777, expected);
 }
-function replace_file(path: string, text: string, mode: number, expected?: string): boolean {
+function replace_file(
+  path: string,
+  text: string | Buffer,
+  mode: number,
+  expected?: string,
+): boolean {
   const parent = dirname(path);
-  const encoded = Buffer.from(text);
+  const encoded = Buffer.from(text as string);
   const temporary = join(parent, `.${basename(path)}.${randomUUID()}.tmp`);
   let descriptor: number | undefined;
   try {

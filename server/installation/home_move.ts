@@ -38,6 +38,7 @@ import {
   keychain_logins_to_copy,
   remove_copied_keychain_logins,
   return_keychain_logins,
+  settings_in,
 } from '../executor/machine/runtime/moved_paths.ts';
 import { HOME_COMMAND } from './configuration.ts';
 import type { HomeInstallHost } from './contracts.ts';
@@ -61,9 +62,12 @@ import {
 import {
   addition_with_newest_names,
   home_job_file,
+  home_update_job,
+  home_update_label,
   home_service_names,
   home_units,
   home_update_unit,
+  login_link,
   MACHINE_SUFFIX,
   unit_directory,
 } from './service_definition.ts';
@@ -263,7 +267,9 @@ export async function run_home_move(
       deps.control.execution.signal.throwIfAborted();
       const reason = refusal_words(error);
       report(`The move did not work, so it goes back. ${reason}`);
-      save({ way: 'back to the old names', reason });
+      // Before its first change it was no try.
+      const tries = record.start_files === null ? record.tries - 1 : record.tries;
+      save({ way: 'back to the old names', reason, tries });
     }
   report('Regular Staff goes back to its old place.');
   await go_back(record, folder, deps, save, report);
@@ -301,11 +307,13 @@ async function go(
 ): Promise<void> {
   const { plan } = record;
   const { host, services } = deps.control;
-  const moved =
-    lstatSync(plan.folders[0]!.from, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  // The old path is a link then, or missing if the power went between the move and the link.
+  const moved = !lstatSync(plan.folders[0]!.from, { throwIfNoEntry: false })?.isDirectory();
   if (record.start_files === null) {
     const units: Record<string, UnitState> = {};
     for (const { from } of plan.other_units) units[from] = await deps.other_units.state(from);
+    // Nothing changed yet, so a refusal here leaves the home on.
+    await refuse_busy_home(plan.root.from, deps.control);
     const home = await home_at(plan.root.from, deps);
     save({
       units,
@@ -318,6 +326,7 @@ async function go(
     for (const { from } of plan.other_units) await deps.other_units.stop(from);
     if (!moved) await turn('off', plan.root.from, deps);
     report('Regular Staff is off.');
+    forget_update_job(moved ? plan.root.to : plan.root.from, plan.service.from, host);
   }
   const machines = record.machine_roots.map((from) => ({
     from,
@@ -334,7 +343,8 @@ async function go(
   move_folders(plan.folders);
   report('The folder is at its new place.');
   write_start_files(plan, record.start_files!, host);
-  change_saved(plan, record.machine_roots, plan.folders, folder, host, report);
+  change_saved(plan, record, plan.folders, folder, host, report);
+  change_job_names(plan, 'to', host);
   await services.forget_files();
   await turn('on', plan.root.to, deps);
   for (const { from, to } of plan.other_units)
@@ -362,6 +372,7 @@ async function go_back(
     // Without its new start file, nothing of the home can run from there.
     if (existsSync(new_start_file(plan, host))) {
       await turn('off', plan.root.to, deps);
+      forget_update_job(plan.root.to, plan.service.to, host);
       // An update after the move can change these files, and add machine code with its own.
       const now = await home_at(plan.root.to, deps);
       const added = now.machine_roots.map((root) =>
@@ -376,11 +387,12 @@ async function go_back(
       });
       record = read_home_move(folder)!;
     }
-    change_saved(plan, record.machine_roots, backwards(plan.folders), folder, host, report);
+    change_saved(plan, record, backwards(plan.folders), folder, host, report);
   }
   remove_new_start_files(plan, record.start_files!, host);
   move_folders_back(plan.folders);
   for (const [path, file] of Object.entries(record.start_files!)) write_start_file(path, file);
+  change_job_names(plan, 'from', host);
   return_keychain_logins(record.copied_logins);
   forget_update_unit(plan.root.to, plan.root.from, host);
   await services.forget_files();
@@ -396,6 +408,16 @@ function forget_update_unit(old: string, now: string, { system, account_home }: 
   const name = home_update_unit(join(old, 'data'));
   for (const folder of [join(now, 'data'), unit_directory(account_home)])
     rmSync(join(folder, name), { force: true });
+}
+
+/**
+ * On a Mac the installer of an update stays as a job with the name of the home then. It has nothing
+ * to do any more, and a home with another name does not turn on beside it.
+ */
+function forget_update_job(root: string, service: string, { system, account_home }: Host): void {
+  if (system !== 'darwin') return;
+  rmSync(login_link(account_home, home_update_label(service)), { force: true });
+  rmSync(home_update_job(root), { force: true });
 }
 
 // --- The start files -------------------------------------------------------------------------
@@ -549,12 +571,29 @@ function remove_new_start_files(plan: HomeMovePlan, files: StartFiles, host: Hos
 // --- The saved paths -------------------------------------------------------------------------
 
 /**
+ * The control of a home on a Mac finds the home only with the names of its jobs in this file, so an
+ * error ends this try, and the next one does it again. The home is at its place `at` already.
+ */
+function change_job_names(plan: HomeMovePlan, at: 'from' | 'to', host: Host): void {
+  if (host.system !== 'darwin') return;
+  const root = plan.root[at];
+  const jobs = service_changes(plan, host).flatMap(({ from, to }) => [
+    { from: home_job_file(root, from), to: home_job_file(root, to) },
+    { from, to },
+  ]);
+  const changes = at === 'to' ? plan.folders : backwards(plan.folders);
+  change_text_file(join(root, 'data/mac-home-installation.json'), [
+    ...changes,
+    ...(at === 'to' ? jobs : backwards(jobs)),
+  ]);
+}
+/**
  * Both names lead to the folder, so a path that cannot change now still works. It goes into the
  * report, and the version that takes the link away changes it first.
  */
 function change_saved(
   plan: HomeMovePlan,
-  machine_roots: readonly string[],
+  { machine_roots, start_files }: Pick<HomeMoveRecord, 'machine_roots' | 'start_files'>,
   changes: readonly NameChange[],
   folder: string,
   host: Host,
@@ -564,19 +603,10 @@ function change_saved(
   const data = join(root, 'data');
   const home = host.account_home;
   const machines = machine_roots.map((from) => with_exact_paths(from, plan.folders));
-  const names = service_changes(plan, host);
   const forward = changes === plan.folders;
   const step = each_apart((what, error) =>
     report(`Some old paths are still in ${what}. They work. ${refusal_words(error)}`),
   );
-  /** The control of a home on a Mac reads the names of its jobs there. */
-  const change_job_names = () => {
-    const jobs = names.flatMap(({ from, to }) => [
-      { from: home_job_file(root, from), to: home_job_file(root, to) },
-      { from, to },
-    ]);
-    change_text_file(join(data, 'mac-home-installation.json'), forward ? jobs : backwards(jobs));
-  };
   /** The files of the machine code are changed below. The address is at the new place in both ways. */
   const change_addresses = (changes: readonly NameChange[]) =>
     step('the address of the home', () => {
@@ -584,7 +614,6 @@ function change_saved(
     });
   if (!forward) change_addresses(backwards([address_change(plan)]));
   step('the files of the home', () => {
-    if (!forward) change_job_names();
     for (const path of [
       join(data, 'config.yaml'),
       ...json_files(data),
@@ -593,7 +622,6 @@ function change_saved(
       ...machines.flatMap((machine) => json_files(join(machine, 'updates'))),
     ])
       change_text_file(path, changes);
-    if (forward) change_job_names();
   });
   step('the files of settings', () => {
     for (const from of plan.by_hand?.settings_files ?? []) {
@@ -622,6 +650,10 @@ function change_saved(
     changes,
     { list: join(folder, CHANGED_PATHS), back: !forward },
     step,
+    settings_in(
+      Object.values(start_files!).map(({ content }) => content),
+      home,
+    ),
   );
   if (forward) change_addresses([address_change(plan)]);
   step('the records of the home', () => change_home_records(join(data, 'planner.db'), changes));

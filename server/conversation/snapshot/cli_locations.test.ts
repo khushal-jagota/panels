@@ -2,6 +2,7 @@ import type { ArchiveAccountInstall } from '../../drivers/core/account_install.t
 import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { local_action } from './contracts.ts';
 import { update_advisory, updates_beside_active_files } from './advisory.ts';
+import { executor_link_socket_path } from '../../core/http/executor_link.ts';
 import { BackendLaunchGuard } from '../../executor/machine/runner/backend_launch_guard.ts';
 import {
   move_agent_programs,
@@ -332,14 +333,30 @@ test('a first install is the last choice, only a right program counts as found, 
       join(home, mac ? 'Library/Application Support' : '.local/share', name);
     const homes = mac ? ['RegularStaff', 'PanelsHome'] : ['regular-staff-home', 'panels-home'];
     const [now, before] = homes.map((name) => join(usual(name), 'machine/data'));
-    expect(moves_agent_programs(join(home, 'try/machine/data'), home)).toBe(false);
-    expect(moves_agent_programs(now!, home)).toBe(true);
-    expect(moves_agent_programs(before!, home)).toBe(true);
+    expect(moves_agent_programs(join(home, 'try/machine/data'), home, 'https://home.example')).toBe(
+      false,
+    );
+    expect(moves_agent_programs(now!, home, 'https://home.example')).toBe(true);
+    expect(moves_agent_programs(before!, home, 'https://home.example')).toBe(true);
     mkdirSync(before!, { recursive: true });
-    expect(moves_agent_programs(before!, home)).toBe(true);
-    expect(moves_agent_programs(now!, home)).toBe(false);
+    expect(moves_agent_programs(before!, home, 'https://home.example')).toBe(true);
+    expect(moves_agent_programs(now!, home, 'https://home.example')).toBe(false);
+    if (!mac) {
+      // A joined machine beside a home in a chosen folder moves nothing before that home does.
+      const joined = join(home, '.local/share/regular-staff-machine/data');
+      const works_for = (root: string) =>
+        moves_agent_programs(
+          joined,
+          home,
+          executor_link_socket_path(join(home, root, 'data/planner.db')),
+        );
+      rmSync(usual(homes[1]!), { recursive: true });
+      expect(works_for('Deployments/Panels/current')).toBe(false);
+      expect(works_for('.local/share/regular-staff-home')).toBe(true);
+      mkdirSync(before!, { recursive: true });
+    }
     mkdirSync(join(dirname(before!), 'providers'));
-    expect(moves_agent_programs(before!, home)).toBe(false);
+    expect(moves_agent_programs(before!, home, 'https://home.example')).toBe(false);
     rmSync(usual(homes[1]!), { recursive: true });
     // An agent that runs during the move keeps its program also after an update of it.
     const used = join(earlier, 'claude/release-used00');

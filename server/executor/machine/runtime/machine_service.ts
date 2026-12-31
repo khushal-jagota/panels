@@ -43,10 +43,7 @@ import {
   with_new_names,
   type NameChange,
 } from './installation_move.ts';
-import { executor_link_data_folder } from '../../../core/http/executor_link.ts';
-import { local_server_address } from '../../../server_link/logic.ts';
-import { MachineServerLink } from '../../../server_link/machine.ts';
-import { usual_server_roots } from '../server_move/logic.ts';
+import { waits_for_its_home } from './chosen_home.ts';
 const linux_control = '/usr/bin/systemctl';
 const mac_control = '/bin/launchctl';
 const domain = () => 'gui/' + process.getuid!();
@@ -87,19 +84,6 @@ export async function machine_service_command(argv: string[], allow_nonzero = fa
     children.seal();
     await children.settled();
   }
-}
-
-/**
- * True for a joined machine that works for a home of the same account, in a folder that a person
- * chose. That home moves only when the person starts it, and the machine moves with it.
- */
-function waits_for_its_home(root: string, args: readonly string[]): boolean {
-  const first_address = args[args.indexOf('--panels-server-url') + 1]!;
-  const address = local_server_address(new MachineServerLink(root, first_address).current_url);
-  if (address === null) return false;
-  // A server that moved back to this computer has a number after the name of its folder.
-  const home = dirname(executor_link_data_folder(address)).replace(/-\d+$/, '');
-  return !usual_server_roots('linux', userInfo().homedir).includes(home);
 }
 
 export async function installed_machine_service(
@@ -146,7 +130,11 @@ export async function installed_machine_service(
         ...{ label, path, previous },
         candidate: home_machine_unit(dirname(dirname(root)), start, environment),
       };
-    const move = waits_for_its_home(root, args)
+    const move = waits_for_its_home(
+      root,
+      args[args.indexOf('--panels-server-url') + 1]!,
+      userInfo().homedir,
+    )
       ? undefined
       : move_to(INSTALLED_NAMES.linux_joined_machine_service.newest, label, path, root);
     const candidate = with_new_names(

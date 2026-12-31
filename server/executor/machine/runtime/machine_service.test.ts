@@ -138,7 +138,8 @@ async function update_of(home_folder: string, address?: string) {
     ).toBe('works --help\n');
   const [service] = running;
   const unit = readFileSync(join(units, service!), 'utf8');
-  expect(unit).toContain(join(runtime, 'node/bin/node'));
+  // The data folder has its new name too, except beside a home in a chosen folder.
+  expect(unit).toContain(join(realpathSync(updates), 'releases/next/node/bin/node'));
   // Each setting has both names, so each version reads it.
   for (const text of [unit, readFileSync(join(units, service! + '.d/mine.conf'), 'utf8')])
     expect([/PLAN_/.test(text), /REGULAR_STAFF_/.test(text)]).toEqual([true, true]);

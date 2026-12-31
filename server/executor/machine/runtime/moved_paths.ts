@@ -1,7 +1,7 @@
 /** The paths and logins of a folder that moved, in the files of the machine code and of its agents. */
 import { spawnSync } from 'node:child_process';
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
 import {
   change_checkouts,
@@ -9,10 +9,12 @@ import {
   change_notes,
   change_program_files,
   change_text_file,
+  with_exact_paths,
   json_files,
   type ChangedPaths,
   type NameChange,
 } from '../../../installation/saved_paths.ts';
+import { plist_environment, unit_environment } from '../../../installation/service_definition.ts';
 import { account_folders, LOGIN_FOLDERS, SAVED_SESSIONS } from '../login_folders/index.ts';
 import { with_new_names } from './installation_move.ts';
 
@@ -25,6 +27,23 @@ const PROGRAMS = (
 const first_login = (account_home: string, { default_path }: (typeof HOMES)[number]['home']) =>
   join(account_home, default_path.slice('~/'.length));
 
+/** What the start files of the machine code set for each agent program, for example its login folder. */
+export function settings_in(
+  start_files: readonly string[],
+  account_home: string,
+): Map<string, Set<string>> {
+  const found = new Map<string, Set<string>>();
+  for (const text of start_files) {
+    const values = text.includes('<plist')
+      ? plist_environment(text)
+      : unit_environment(text, account_home);
+    for (const { home } of HOMES) {
+      const name = home.environment_name;
+      if (values[name]) found.set(name, (found.get(name) ?? new Set()).add(values[name]));
+    }
+  }
+  return found;
+}
 type Step = (what: string, change: () => unknown) => void;
 /** Both names lead to the folder, so one place that cannot change now does not stop the others. */
 export const each_apart =
@@ -43,7 +62,15 @@ export function change_machine_paths(
   changes: readonly NameChange[],
   programs: ChangedPaths,
   step: Step,
+  settings: ReadonlyMap<string, ReadonlySet<string>>,
 ): void {
+  /** The folders of the first login: the usual one, and one that a start file names. */
+  const first_logins = (home: (typeof HOMES)[number]['home']) => [
+    first_login(account_home, home),
+    ...[...(settings.get(home.environment_name) ?? [])].map((path) =>
+      with_exact_paths(path, changes),
+    ),
+  ];
   const accounts = roots
     .flatMap((root) =>
       [LOGIN_FOLDERS, SAVED_SESSIONS].flatMap((name) => account_folders(join(root, name))),
@@ -72,14 +99,22 @@ export function change_machine_paths(
   step('the settings of the agent programs', () =>
     change_program_files(
       account_home,
-      PROGRAMS.flatMap(({ saved }) => saved.account_files),
+      PROGRAMS.flatMap(({ saved, home }) => [
+        ...saved.account_files,
+        // With a folder of its own, the program keeps this file there.
+        ...first_logins(home)
+          .slice(1)
+          .flatMap((login) =>
+            saved.account_files.map((file) => relative(account_home, join(login, basename(file)))),
+          ),
+      ]),
       changes,
       programs,
     ),
   );
   for (const { kind, home, saved } of PROGRAMS)
     for (const login of [
-      process.env[home.environment_name] || first_login(account_home, home),
+      ...first_logins(home),
       ...accounts.filter(({ program }) => program === kind).map(({ folder }) => folder),
     ])
       step(saved.in_login.what, () => saved.in_login.change(login, changes));

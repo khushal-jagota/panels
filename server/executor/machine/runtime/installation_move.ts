@@ -5,6 +5,8 @@
 import {
   existsSync,
   lstatSync,
+  mkdirSync,
+  mkdtempSync,
   readFileSync,
   readlinkSync,
   renameSync,
@@ -47,13 +49,35 @@ export function folders_to_move(root: string, account_home: string): NameChange[
       });
   return unmoved_folders(moves);
 }
+/** A machine must start after a stop at any point, so it moves only where a rename leaves no gap. */
 export const unmoved_folders = (moves: readonly NameChange[]) =>
-  moves.filter(({ from, to }) => is_folder(from) && !taken(to));
+  moves.filter(({ from, to }) => is_folder(from) && !taken(to) && can_exchange(dirname(from)));
 
-/** Both names always lead to the folder, so a stop at any point leaves a machine that can start. */
+function can_exchange(parent: string): boolean {
+  const probe = mkdtempSync(join(parent, '.exchange-'));
+  try {
+    const [left, right] = [join(probe, 'left'), join(probe, 'right')];
+    mkdirSync(left);
+    symlinkSync(left, right);
+    exchange_names(left, right);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(probe, { recursive: true });
+  }
+}
+
+/** Both names always lead to the folder, if the file system can exchange two names. */
 export function move_folders(moves: readonly NameChange[]): void {
   for (const { from, to } of moves) {
     if (is_link(from)) continue;
+    if (!taken(from) && is_folder(to)) {
+      // A home was stopped between the two steps below. Its move goes on from its own copy.
+      symlinkSync(to, from);
+      fsync_directory_sync(dirname(from));
+      continue;
+    }
     if (!is_link(to)) symlinkSync(to, to);
     try {
       // The link that leads to its own name becomes the link at the old name.

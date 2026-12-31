@@ -54,6 +54,7 @@ import {
   keychain_logins_to_copy,
   remove_copied_keychain_logins,
   return_keychain_logins,
+  settings_in,
 } from './moved_paths.ts';
 
 type Launcher = {
@@ -247,6 +248,10 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       way === 'new' ? move.folders : backwards(move.folders),
       { list: join(move.root, CHANGED_PATHS_FILE), back: way === 'back' },
       each_apart((what, error) => console.error(`Some old paths are still in ${what}.`, error)),
+      settings_in(
+        [service.previous, ...trial!.additions.map(({ written }) => written)],
+        userInfo().homedir,
+      ),
     );
 
   async function move_to_new_names(move: MachineMove) {
@@ -293,7 +298,8 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     if (move.app) await rm(move.app.to, { force: true, recursive: true });
     return_keychain_logins(trial!.copied_logins ?? []);
     const account_home = userInfo().homedir;
-    if (moves_agent_programs(joined_root, account_home))
+    // A machine that waits for its home has no move, and so none that goes back.
+    if (moves_agent_programs(joined_root, account_home, null))
       move_agent_programs_back(join(account_home, '.local'));
     replace_existing_text(service.path, service.previous);
     if (service.path !== move.path) await remove_record(move.path);

@@ -3,10 +3,12 @@ import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmodSync,
+  closeSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -31,6 +33,8 @@ import { mac_installation_paths, plist } from '../executor/machine/platform.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { MachineServerLink } from '../server_link/machine.ts';
+import { MACHINE_SERVICE_TRIAL_FILE } from '../executor/machine/configuration.ts';
+import { flock } from '../core/locks/flock.ts';
 import { free_loopback_port } from '../testing/free_port.ts';
 import { INSTALLED_NAMES } from './names.ts';
 import type { HomeInstallHost } from './contracts.ts';
@@ -50,6 +54,7 @@ import { count_running_agents, type HomeWorkPart } from './home_work.ts';
 import { home_command_wrapper } from './logic/home.ts';
 import { create_linux_home_service, linux_home_control } from './linux.ts';
 import {
+  home_job_file,
   home_update_unit,
   joined_machine_job,
   joined_machine_unit,
@@ -450,10 +455,42 @@ async function home_moves(system: System): Promise<void> {
   // An agent that runs this test has its own folder there.
   vi.stubEnv('CLAUDE_CONFIG_DIR', '');
   onTestFinished(() => void vi.unstubAllEnvs());
+  const installer = (service: string) => join('Library/LaunchAgents', service + '.installer.plist');
   const prepare = async () => {
     const f = fixture(system);
     const programs = ['.claude.json', '.codex/config.toml'].map((name) => join(f.account, name));
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+    // A person gave the machine code of this home a login folder of its own.
+    const machine_file =
+      system === 'linux'
+        ? join(f.login, 'com.panels.home.machine.service')
+        : home_job_file(f.usual, 'com.panels.home.machine');
+    const own_login = join(f.account, 'own & claude');
+    const [place, setting] =
+      system === 'linux'
+        ? [/(?=^Environment=)/m, `Environment="CLAUDE_CONFIG_DIR=${own_login}"\n`]
+        : [
+            /(?<=<key>EnvironmentVariables<\/key>\s*<dict>)/,
+            `<key>CLAUDE_CONFIG_DIR</key><string>${own_login.replace('&', '&amp;')}</string>`,
+          ];
+    f.file(
+      machine_file,
+      readFileSync(machine_file, 'utf8').replace(place, () => setting),
+    );
+    assert.match(readFileSync(machine_file, 'utf8'), /CLAUDE_CONFIG_DIR/);
+    f.file(join(own_login, '.claude.json'), JSON.stringify({ projects: { [f.usual]: {} } }));
+    f.file(
+      join(own_login, 'projects', claude_name(f.usual + '/x'), 'memory/MEMORY.md'),
+      'What the agent knows.\n',
+    );
+    if (system === 'darwin') {
+      // An update from inside the app leaves the job of its installer.
+      const label = 'com.panels.home.update-u1';
+      const stored = join(f.usual, 'data/update-agent/installer.plist');
+      f.file(stored, plist({ Label: label, WorkingDirectory: join(f.usual, 'data') }));
+      symlinkSync(stored, join(f.account, installer('com.panels.home')));
+      f.running.set(label, stored);
+    }
     f.file(join(f.usual, 'data/config.yaml'), `db: ${f.usual}/data/planner.db\n`);
     const server_url = earlier_executor_link_socket_path(join(f.usual, 'data/planner.db'));
     f.file(
@@ -461,6 +498,8 @@ async function home_moves(system: System): Promise<void> {
       JSON.stringify({ server_id: 's', highest_move_number: 1, server_url }),
     );
     f.file(join(f.usual, 'data/files/managers/m/note.md'), `See ${f.usual}/data. Panels.\n`);
+    const latin = join(f.usual, 'data/files/managers/m/latin.md');
+    writeFileSync(latin, Buffer.from(`Caf\xe9 ${f.usual}/x`, 'latin1'));
     f.file(join(f.account, '.local/bin/panels'), home_command_wrapper(f.usual));
     if (system === 'linux')
       f.file(
@@ -491,6 +530,7 @@ async function home_moves(system: System): Promise<void> {
     const plan = planned_home_move(f.usual, 'com.panels.home', 'r1', f.deps.host)!;
     const list = write_home_move(plan, 'r1');
     let works = true;
+    let went_wrong = false;
     // Claude Code or Codex can be open, and then it writes into its file during the move.
     let writes = false;
     const lines: string[] = [];
@@ -499,6 +539,7 @@ async function home_moves(system: System): Promise<void> {
         ...f.deps,
         answers: async (root: string) => {
           if (works || root === plan.root.from) return true;
+          went_wrong = true;
           throw new Error('The home does not answer.');
         },
         now_ms: () => {
@@ -524,6 +565,7 @@ async function home_moves(system: System): Promise<void> {
       list,
       run: () => run_home_move(list, deps),
       break_it: () => (works = false),
+      went_wrong: () => went_wrong,
       write_during_it: () => (writes = true),
       /** The files of the programs without the lines that came during the move. */
       programs: () =>
@@ -537,12 +579,18 @@ async function home_moves(system: System): Promise<void> {
         }),
     };
   };
+  const from_of = (t: Awaited<ReturnType<typeof prepare>>) => t.plan.root.from;
   const { f, plan, run } = await prepare();
   const note = 'data/files/managers/m/note.md';
   const written = new Date(NOW - 86_400_000);
   chmodSync(join(f.usual, note), 0o755);
   utimesSync(join(f.usual, note), written, written);
-  const before = { ...f.snapshot(), files: files_in(f.account) };
+  // The installer of the last update has nothing to do any more, so it does not come along.
+  const without_installer = ({ running, login }: ReturnType<typeof f.snapshot>) => ({
+    running: running.filter((name) => !name.includes('.update-')),
+    login: login.filter((name) => !name.includes('.installer')),
+  });
+  const before = without_installer(f.snapshot());
   assert.equal(await run(), 'moved');
   const { from, to } = plan.root;
   assert.equal(readlinkSync(from), to);
@@ -580,6 +628,8 @@ async function home_moves(system: System): Promise<void> {
     executor_link_socket_path(join(to, 'data/planner.db')),
   );
   assert.match(readFileSync(join(to, note), 'utf8'), /Panels\.$/m);
+  assert.equal(readFileSync(join(to, dirname(note), 'latin.md'), 'latin1'), `Caf\xe9 ${to}/x`);
+  assert.deepEqual(readdirSync(join(f.account, 'own & claude/projects')), [claude_name(to + '/x')]);
   const { mode, mtimeMs } = lstatSync(join(to, note));
   assert.deepEqual([mode & 0o777, mtimeMs], [0o755, written.getTime()]);
   assert.deepEqual(
@@ -620,7 +670,8 @@ async function home_moves(system: System): Promise<void> {
         );
         for (const all of [now, clean])
           for (const path of Object.keys(all))
-            if (/planner\.db|\.sqlite|update-admission|\.lock/.test(path)) delete all[path];
+            if (/planner\.db|\.sqlite|update-admission|\.lock|installer\.plist/.test(path))
+              delete all[path];
         assert.deepEqual(now, clean, `${at}`);
         assert.equal(planned_home_move(t.f.usual, 'com.panels.home', 'r1', t.f.deps.host), null);
         const again = planned_home_move(t.f.usual, 'com.panels.home', 'r2', t.f.deps.host)!;
@@ -639,6 +690,60 @@ async function home_moves(system: System): Promise<void> {
       if (!(first instanceof Error)) break;
     }
     assert(at > 10, `${at} steps`);
+  }
+  // The machine code installs its own update now. The home stays on, and this was no try.
+  const busy = await prepare();
+  const lock = openSync(
+    join(busy.f.usual, 'machine/data/updates', MACHINE_SERVICE_TRIAL_FILE + '.lock'),
+    'a+',
+  );
+  assert.equal(flock(lock, 'try-exclusive'), 0);
+  const as_it_was = busy.f.snapshot();
+  assert.equal(await busy.run(), 'went back');
+  closeSync(lock);
+  assert.deepEqual([busy.f.snapshot(), busy.f.changes], [as_it_was, []]);
+  assert.equal(read_home_move(busy.list)!.tries, 0);
+  // Without an exchange of names, the power can go between the move of the folder and the link.
+  const gap = await prepare();
+  gap.f.each_step(() => {
+    if (gap.f.running.size === 0) gap.f.crash(0);
+  });
+  await assert.rejects(gap.run(), /crash/);
+  gap.f.each_step(() => {});
+  gap.f.crash(Infinity);
+  rmSync(from_of(gap));
+  const { service } = gap.plan;
+  const written_later =
+    system === 'linux' ? gap.f.login : dirname(home_job_file(gap.plan.root.to, service.to));
+  for (const name of readdirSync(written_later))
+    if (name.startsWith(service.to)) rmSync(join(written_later, name), { recursive: true });
+  assert.equal(await gap.run(), 'moved');
+  assert.deepEqual(gap.f.snapshot(), f.snapshot());
+  assert.equal(readlinkSync(from_of(gap)), gap.plan.root.to);
+  // Codex refuses a file with the same entry two times.
+  const twice = await prepare();
+  const config = join(twice.f.account, '.codex/config.toml');
+  const entry = (root: string) => `[projects."${root}/x"]\n`;
+  const both = entry(from_of(twice)) + entry(twice.plan.root.to);
+  twice.f.file(config, both);
+  assert.equal(await twice.run(), 'moved');
+  assert.equal(readFileSync(config, 'utf8'), both);
+  if (system === 'darwin') {
+    // The names of the jobs cannot be written in the way back. The next start does it again.
+    const full = await prepare();
+    full.break_it();
+    const data = () => {
+      const { from, to } = full.plan.root;
+      return join(lstatSync(from).isDirectory() ? from : to, 'data');
+    };
+    full.f.each_step(() => {
+      if (full.went_wrong() && full.f.running.size <= 1) chmodSync(data(), 0o500);
+    });
+    await assert.rejects(full.run(), /permission|EACCES/i);
+    full.f.each_step(() => {});
+    chmodSync(data(), 0o700);
+    assert.equal(await full.run(), 'went back');
+    assert.deepEqual(full.f.snapshot(), before);
   }
   // Another program writes into its file, and later a person wants the old names again.
   const t = await prepare();

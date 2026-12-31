@@ -63,8 +63,11 @@ export function change_program_files(
         (result, { from, to }) =>
           result.replace(
             new RegExp(exact_path(from).source + '[^\\s"\'`\\\\,;:()<>\\[\\]{}]*', 'g'),
-            (whole) => {
+            (whole, at: number) => {
               const now = to + whole.slice(from.length);
+              // A second entry for the new path makes a TOML file invalid. The old one can stay.
+              const end = /^["'](\]|:)/.exec(result.slice(at + whole.length))?.[0];
+              if (end !== undefined && result.includes(result[at - 1] + now + end)) return whole;
               if (back) return listed.has(`${name}\t${whole}`) ? now : whole;
               found.add(`${name}\t${now}`);
               return now;
@@ -85,9 +88,14 @@ export function change_program_files(
 /** A text file that is missing, or has no such path, stays as it is. */
 export function change_text_file(path: string, changes: readonly NameChange[]): boolean {
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return false;
-  const text = readFileSync(path, 'utf8');
-  const changed = with_exact_paths(text, changes);
-  if (changed !== text) replace_existing_text(path, changed);
+  // Each byte is one letter here, so a file in another encoding keeps all its other bytes.
+  const bytes = (value: string) => Buffer.from(value).toString('latin1');
+  const text = readFileSync(path, 'latin1');
+  const changed = with_exact_paths(
+    text,
+    changes.map(({ from, to }) => ({ from: bytes(from), to: bytes(to) })),
+  );
+  if (changed !== text) replace_existing_text(path, Buffer.from(changed, 'latin1'));
   return changed !== text;
 }
 

@@ -1,6 +1,7 @@
 /** The programs of agents that Regular Staff installed in the machine account. */
 import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { waits_for_its_home } from '../../executor/machine/runtime/chosen_home.ts';
 import {
   move_folders,
   move_folders_back,
@@ -33,7 +34,11 @@ const is_folder = (path: string) => !!lstatSync(path, { throwIfNoEntry: false })
  * usual place moves them, and never a test home. An earlier version beside it does not know the newest
  * names, so the move waits for it. `root` is the data folder of the machine code.
  */
-export function moves_agent_programs(root: string, account_home: string): boolean {
+export function moves_agent_programs(
+  root: string,
+  account_home: string,
+  server_url: string | null,
+): boolean {
   const mac = process.platform === 'darwin';
   const homes = mac ? INSTALLED_NAMES.mac_home_folder : INSTALLED_NAMES.linux_home_folder;
   const joined = mac
@@ -47,6 +52,8 @@ export function moves_agent_programs(root: string, account_home: string): boolea
     mac ? joined_at(name) : joined_at(name) + '/data',
   );
   if (!is_home && !joins.includes(root)) return false;
+  if (!is_home && server_url !== null && waits_for_its_home(root, server_url, account_home))
+    return false;
   // Only an installation with its own logins for the agents has this folder.
   if (is_folder(join(dirname(root), 'providers'))) return false;
   const earlier = [...homes.earlier.map(at), ...joined.earlier.map(joined_at)];

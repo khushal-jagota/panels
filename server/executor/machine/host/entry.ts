@@ -34,7 +34,8 @@ export function production_bindings(
     staff_command: commands?.staff_command,
     adapters: (owners) => {
       const account_home = environment.HOME ?? homedir();
-      if (moves_agent_programs(configuration.paths.root, account_home))
+      const { paths, panels_server_url } = configuration;
+      if (moves_agent_programs(paths.root, account_home, panels_server_url))
         move_agent_programs(join(account_home, '.local'));
       return create_machine_adapter_host({
         shell_commands: commands,
