@@ -55,6 +55,9 @@ function newest_first(lines: readonly string[], own_words: OwnWordsOf): Remark[]
         b.place - a.place,
     );
 }
+/** The words must stand in a message of the User, because an agent writes the pages. */
+export const has_words_of_the_user = (content: string, own_words: OwnWordsOf): boolean =>
+  newest_first(entries(without_blocks(content)), own_words).some(({ message }) => message !== null);
 /** The remarks with the User's words, the newest first, and all that an agent wrote around them. */
 export function remarks_and_summary(
   content: string,

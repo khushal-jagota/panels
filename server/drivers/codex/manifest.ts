@@ -55,6 +55,7 @@ export const codex_manifest: DriverManifest = {
   account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
   reports_compaction: true,
   memory: {
+    personal_setup_target: 'codex',
     small_model_family: 'luna',
     middle_model_family: 'sol',
     deep_model_family: 'astra',
