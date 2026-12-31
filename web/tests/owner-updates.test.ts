@@ -89,16 +89,17 @@ describe("the update cover and sidebar", () => {
     expect(kept("one", true)).toBeNull();
     expect(kept("two", false)!.line).toContain("You need to do nothing.");
     const lost = (...names: string[]) => lostSignInCard({ attempt: { attempt_id: "a1" }, lost_sign_ins: names.map(name =>
-      ({ name, machine: "Desk", machine_id: "desk", backend_key: "claude", account_id: name })) } as UpdateStatus);
+      ({ agent: "Claude", name, machine: "Desk", machine_id: "desk", backend_key: "claude", account_id: name })) } as UpdateStatus);
     expect(lost()).toBeNull();
-    expect(lost("Work")).toMatchObject({ title: "An account is signed out", line: "Work on Desk", action: "Sign in again" });
+    expect(lost("Work")).toMatchObject({ title: "An account is signed out", line: 'Claude account "Work" on Desk', action: "Sign in again" });
     lost("Work")!.close!();
     expect(lost("Work")).toBeNull();
-    expect(lost("Work", "Home", "Third")).toMatchObject({ title: "3 accounts are signed out", line: "Work on Desk, and 2 more" });
+    expect(lost("Work", "Home", "Third")).toMatchObject({ title: "3 accounts are signed out", line: 'Claude account "Work" on Desk, and 2 more' });
     const away = updateCard("unreachable", undefined);
     expect(movingHomeCard(away)).toBe(away);
     homeMove.now = { state: "moves" };
-    expect(movingHomeCard(away).title).toBe("Regular Staff moves to its new folder");
+    expect(movingHomeCard(away)).toMatchObject({ title: "Regular Staff is updating", picture: "update" });
+    expect(movingHomeCard(away).action).toBeUndefined();
     homeMove.now = { state: "stopped", report: "/report.txt" };
     expect(movingHomeCard(away).title).toBe("Regular Staff is off on this computer");
     homeMove.now = null;

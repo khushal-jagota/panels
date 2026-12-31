@@ -30,8 +30,9 @@ export function watchHomeMove(): () => void {
 export function movingHomeCard(card: SidebarCard): SidebarCard {
   if (!homeMove.now) return card;
   return homeMove.now.state === "moves"
-    ? { ...card, title: "Regular Staff moves to its new folder", action: "More", line: "It is back in about a minute. Your work goes on after that." }
-    : { ...card, title: "Regular Staff is off on this computer", action: "What to do", line: "Its move did not end. All your work is still here." };
+    ? { id: card.id, kind: "version", size: "medium", picture: "update", done: card.done,
+      title: "Regular Staff is updating", line: "It is back in about a minute. Your work goes on after that." }
+    : { ...card, title: "Regular Staff is off on this computer", action: "What to do", line: "Its move did not finish. All your work is still here." };
 }
 
 /** The move of the home to its new folder went back. */
@@ -49,12 +50,12 @@ export function keptFolderCard(status?: UpdateStatus): SidebarCard | null {
 export function lostSignInCard(status?: UpdateStatus): SidebarCard | null {
   const lost = status?.lost_sign_ins ?? [];
   const id = `${status?.attempt?.attempt_id} ${lost.map(({ machine_id, account_id }) => machine_id + account_id).join(" ")}`;
-  const [first, second] = lost;
+  const [first] = lost;
   if (!first || closed("sign-ins") === id) return null;
-  const place = ({ name, machine }: typeof first) => `${name} on ${machine}`;
+  const { agent, name, machine } = first;
   return { id: "lost-sign-ins", kind: "problem", size: "medium", picture: "connection-stopped",
-    title: second ? `${lost.length} accounts are signed out` : "An account is signed out",
-    line: !second ? place(first) : lost.length === 2 ? `${place(first)}, ${place(second)}` : `${place(first)}, and ${lost.length - 1} more`,
+    title: lost.length > 1 ? `${lost.length} accounts are signed out` : "An account is signed out",
+    line: `${agent} account "${name}" on ${machine}${lost.length > 1 ? `, and ${lost.length - 1} more` : ""}`,
     action: "Sign in again", close: () => close("sign-ins", id),
     press: () => {
       const href = settingsHref("backends", first.machine_id);

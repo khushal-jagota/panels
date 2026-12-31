@@ -31,7 +31,7 @@
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { offerWrapped, openMonth } from "./lib/wrapped/month.svelte";
   import { agentProgramCard } from "./lib/updates/agentPrograms.svelte";
-  import { keptFolderCard, lostSignInCard, movingHomeCard, watchHomeMove } from "./lib/updates/movedFolder.svelte";
+  import { homeMove, keptFolderCard, lostSignInCard, movingHomeCard, watchHomeMove } from "./lib/updates/movedFolder.svelte";
   import { releasePageCard } from "./lib/updates/releasePage.svelte";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ConnectionLine from "./components/phone/ConnectionLine.svelte";
@@ -384,7 +384,7 @@
       connectionCard = movingHomeCard(updateCard(state, updates.data));
       const address = $movedAddress;
       if (address && state === "unreachable") connectionCard = movedServerCard(() => openMovedServer(address), $waitingDecisions.length ? leftBehindLine($waitingDecisions) : null);
-      else if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
+      else if ($waitingDecisions.length && !homeMove.now) connectionCard.line = waitingLine($waitingDecisions);
       decisions.dropped($waitingDecisions);
     } else if (shellBlocked || (state && state !== "check_unavailable")) {
       connectionCard = null;

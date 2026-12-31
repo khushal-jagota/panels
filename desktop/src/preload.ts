@@ -29,6 +29,8 @@ const bridge: RegularStaffBridge = {
   returnToServer: () => call('returnToServer'),
   storedServerAddress: () => call('storedServerAddress'),
   homeMove: () => call('homeMove'),
+  continueHomeMove: () => call('continueHomeMove'),
+  showHomeMoveReport: () => call('showHomeMoveReport'),
   liveConnection: () => call('liveConnection'),
   onResume: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, resumedAt: number) => listener(resumedAt);

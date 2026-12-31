@@ -47,7 +47,7 @@ import { readMacTailscale } from './mac_tailscale';
 import { readSetupScript } from './server_setup';
 import { ServerSetupRun } from './server_setup_run';
 import { NewServerWatch, SETUP_SCRIPT_URL, terminalCommand } from './server_setup_terminal';
-import { homeMoveHere } from './this_computer/home_move';
+import { continueHomeMove, homeMoveHere } from './this_computer/home_move';
 import { ThisMacQuestion, type KeptQuestion, type OpenQuestion } from './this_computer/question';
 import { canJoinHome, removeSetupLeftovers, SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_computer/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
@@ -882,6 +882,16 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('homeMove'), (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can read the state of the home.');
     return homeMoveHere();
+  });
+  ipcMain.handle(bridgeChannel('continueHomeMove'), async (event) => {
+    if (!fromAppOrAddressPage(event)) throw new Error('Only the app can start the move of the home.');
+    if (!userJustActed(lastUserAction.get(event.sender) ?? 0, Date.now())) throw new Error('Only a click can start the move of the home.');
+    if (homeMoveHere()?.state === 'stopped') await continueHomeMove();
+  });
+  ipcMain.handle(bridgeChannel('showHomeMoveReport'), (event) => {
+    if (!fromAppOrAddressPage(event)) throw new Error('Only the app can show the report of the move.');
+    const move = homeMoveHere();
+    if (move?.state === 'stopped') shell.showItemInFolder(move.report);
   });
   ipcMain.handle(bridgeChannel('swipeBetweenPages'), (event) =>
     fromAppOrAddressPage(event) && process.platform === 'darwin' && systemPreferences.isSwipeTrackingFromScrollEventsEnabled());

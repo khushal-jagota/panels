@@ -985,7 +985,9 @@ test('a retained installer keeps startup health-only and orphan recovery retries
       moving.context.database.write((tx) => sign_in(tx, 'unauthenticated'));
       // Only an account that this Update found signed in is a loss of this Update.
       expect((await moving.status()).lost_sign_ins).toMatchObject(
-        interrupted ? [] : [{ machine_id: HOME_MACHINE_ID, account_id, name: 'Work' }],
+        interrupted
+          ? []
+          : [{ machine_id: HOME_MACHINE_ID, agent: 'Claude', account_id, name: 'Work' }],
       );
       expect(start).toHaveBeenCalledTimes(interrupted ? 0 : 1);
     } finally {

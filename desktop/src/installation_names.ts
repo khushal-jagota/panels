@@ -25,6 +25,7 @@ export const INSTALLED_NAMES = {
   linux_app: { newest: 'regular-staff', earlier: [] },
   linux_home_folder: { newest: '.local/share/regular-staff-home', earlier: ['.local/share/panels-home'] },
   home_service: { newest: 'com.regularstaff.home', earlier: ['com.panels.home'] },
+  home_move_service: { newest: 'com.regularstaff.home-move', earlier: [] },
   command: { newest: '.local/bin/panels', earlier: [] },
   machine_update_job_prefix: { newest: 'panels-machine-update-', earlier: [] },
   mac_joined_machine_data_folder: { newest: 'Library/Application Support/RegularStaffMachine', earlier: ['Library/Application Support/Panels/executor-typescript'] },

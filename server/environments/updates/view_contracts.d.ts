@@ -132,6 +132,8 @@ export interface LostSignIn {
   machine_id: string;
   machine: string;
   backend_key: string;
+  /** The name of the agent, as `Claude`. */
+  agent: string;
   account_id: string;
   name: string;
 }

@@ -204,7 +204,11 @@ export class UpdateService {
     if (options.backends?.machine_backends)
       this.programs = new AgentProgramUpdates(options.attempts, options.backends);
     this.attempts = options.attempts;
-    this.sign_ins = new LostSignIns(options.attempts, options.runtime.database);
+    this.sign_ins = new LostSignIns(
+      options.attempts,
+      options.runtime.database,
+      (key) => options.backends?.driver_of(key)?.client.label ?? key,
+    );
     this.current_app_sha = options.current_app_sha;
     this.now = options.now ?? (() => Date.now() / 1000);
     this.record_now = options.record_now ?? utc_now;

@@ -15,11 +15,17 @@ const same = (a: Account, b: Account) =>
 export class LostSignIns {
   private readonly store: FileUpdateAttemptStore;
   private readonly database: Database;
+  private readonly agent_of: (backend_key: string) => string;
   /** Null when nothing waits for the end of the Update. */
   private before: { attempt_id: string; accounts: Account[] } | null = null;
 
-  constructor(store: FileUpdateAttemptStore, database: Database) {
+  constructor(
+    store: FileUpdateAttemptStore,
+    database: Database,
+    agent_of: (backend_key: string) => string,
+  ) {
     this.store = store;
+    this.agent_of = agent_of;
     this.database = database;
     const attempt = store.read();
     // The first start of the new version. No machine moved a folder yet.
@@ -54,12 +60,21 @@ export class LostSignIns {
   report(attempt: UpdateAttempt | null): LostSignIn[] {
     const before = attempt?.state === 'done' ? (attempt.extra[FIELD] as Account[] | undefined) : [];
     if (!before?.length) return [];
-    const out = this.accounts('unauthenticated').filter((now) => before.some((was) => same(was, now)));
+    const out = this.accounts('unauthenticated').filter((now) =>
+      before.some((was) => same(was, now)),
+    );
     return this.database.read((sql) =>
       out.flatMap((account) => {
         const { name } = find_account(sql, account.account_id) ?? {};
         return name
-          ? [{ ...account, name, machine: read_machine(sql, account.machine_id).name }]
+          ? [
+              {
+                ...account,
+                agent: this.agent_of(account.backend_key),
+                name,
+                machine: read_machine(sql, account.machine_id).name,
+              },
+            ]
           : [];
       }),
     );

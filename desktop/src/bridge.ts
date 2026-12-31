@@ -208,6 +208,10 @@ export interface RegularStaffBridge {
   returnToServer(): Promise<void>;
   /** A home on this computer that is off because of its move to a new folder. Null when there is none. */
   homeMove(): Promise<HomeMoveState | null>;
+  /** Starts a stopped move again. It goes on where it stopped. */
+  continueHomeMove(): Promise<void>;
+  /** Shows the report of a stopped move in its folder. */
+  showHomeMoveReport(): Promise<void>;
   /** The server address the app holds, or null before the first one. Read-only in the app and setup. */
   storedServerAddress(): Promise<string | null>;
   /**
