@@ -107,12 +107,15 @@ export class Media {
       name: clean_text(name),
       where: clean_text(where),
       words: clean_text(cut(proposal_text(words), 360)),
+      /** The moment of the message or the review that shows it. */
+      at: Number(/.* at (\d+)(?= in |$)/s.exec(where)?.[1] ?? 0),
     }));
   }
   async collect(database: Database, db: string, work: Work, from: number) {
     const store = new ConversationMessageFiles(db);
-    for (const { at, conversation_id, stored_file_id, name, packed, where, words } of this
+    for (const { at, conversation_id, stored_file_id, name, packed, words, ...message } of this
       .messages) {
+      const where = message.where + ' at ' + at;
       if (at < from || (!packed && !media_file(name))) continue;
       this.newest = Math.max(this.newest, at);
       try {
