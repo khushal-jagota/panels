@@ -404,13 +404,18 @@ def moved_away(root: Path) -> bool:
     )
 
 
+def leads_to_new_name(path: Path, other: Path) -> bool:
+    """A folder that moved to its new name leaves a link at the old one."""
+    return path != other and path.is_symlink() and path.resolve() == other.resolve()
+
+
 def check_other_names(args: argparse.Namespace, target: str) -> None:
     mac = target == "darwin"
     if args.command == "join":
         parent = Path.home() if mac else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
         for folder in every_form("mac_joined_machine_data_folder" if mac else "linux_joined_machine_folder"):
             path = parent / folder
-            if path != args.root and os.path.lexists(path):
+            if path != args.root and os.path.lexists(path) and not leads_to_new_name(path, args.root):
                 raise ValueError(f"Check the existing machine folder at {path} before joining again.")
         return
     folders = every_form("mac_home_folder" if mac else "linux_home_folder")
@@ -432,7 +437,7 @@ def check_other_names(args: argparse.Namespace, target: str) -> None:
         if numbers:
             suffix = f"-{max(numbers)}"
             candidates.append((Path(str(path) + suffix), service + suffix))
-        elif os.path.lexists(path):
+        elif os.path.lexists(path) and not any(leads_to_new_name(path, other) for other in defaults):
             candidates.append((path, args.service if path == args.root else service))
     homes = [(path, label) for path, label in candidates if (path / "data/planner.db").is_file()]
     if len(homes) > 1:
