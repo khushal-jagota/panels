@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 const keys=[0,1].map(()=>generateKeyPairSync('ed25519'));
 writeFileSync('desktop/src/updates/linux_public_keys.json',JSON.stringify(keys.map(k=>k.publicKey.export({format:'der',type:'spki'}).toString('base64'))));
 const temp=process.env.RUNNER_TEMP;
-for(const n of [1,2,3]){
+for(const n of [1,2]){
  const out=n===1?temp+'/packages':temp+'/feed/'+n;
  execFileSync(process.execPath,['desktop/scripts/build_linux.mjs','0.0.'+n,out],{stdio:'inherit'});
  if(n>1){

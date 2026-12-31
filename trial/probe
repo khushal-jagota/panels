@@ -15,12 +15,19 @@ if(trialVersion==='0.0.2' && !trialRollback){
 void started.then(async()=>{
  const win=mainWindow!;
  const first=trialVersion==='0.0.1';
- if(first){win.unmaximize();await delay(600);win.setBounds({x:44,y:53,width:870,height:640});}
  await delay(2500);
- const place=JSON.stringify(win.getNormalBounds());
+ if(first){win.unmaximize();await delay(1200);win.setBounds({x:44,y:53,width:1000,height:620});}
+ await delay(2500);
+ const bounds=win.getNormalBounds();
+ const place=JSON.stringify({bounds,maximized:win.isMaximized()});
  trialLog('bounds '+place);
  if(first)trialFs.writeFileSync('/home/tester/place',place);
- else if(place!==trialFs.readFileSync('/home/tester/place','utf8'))throw Error('window changed');
+ else {
+   const saved=savedWindowBounds();
+   trialLog('saved '+JSON.stringify(saved));
+   if(JSON.stringify(saved)!==trialFs.readFileSync('/home/tester/place','utf8'))throw Error('saved window changed');
+   if(bounds.x!==saved.bounds.x || bounds.y!==saved.bounds.y || win.isMaximized()!==saved.maximized) throw Error('position changed');
+ }
  if(trialRollback){
    const screen=await win.webContents.executeJavaScript('document.body.innerText');
    trialLog('screen '+JSON.stringify(screen).slice(0,350));
@@ -35,7 +42,7 @@ void started.then(async()=>{
   const text=await win.webContents.executeJavaScript('window.trialDraft('+first+')');
   if(text!=='send tomorrow')throw Error('draft lost');
   trialLog((first?'wrote ':trialRollback?'recovered ':'read ')+text+' pid '+process.pid+' visible '+win.isVisible());
-  if(trialRollback)return;
+  if(!first)return;
   for(let j=0;j<120&&!shellUpdates?.available();j++)await delay(500);
   trialLog('offer '+shellUpdates?.available());
   await openUpdatePage();

@@ -81,7 +81,7 @@ echo MENU1
 measure package /opt/regular-staff
 until_log '0.0.1 button'
 until_log '0.0.2 entered'
-ln -sfn /opt/feed/3 /opt/latest
+
 touch /opt/next
 measure restart "$dir"
 until_log '0.0.2 read send tomorrow'
