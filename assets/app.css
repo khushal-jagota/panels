@@ -253,6 +253,10 @@ strong {
 .focus-switch[data-fresh] .focus-switch-track { transition:background var(--pulse-in) ease-out, box-shadow var(--pulse-in) ease-out; }
 .focus-switch[data-fresh] .focus-switch-knob { transition:transform var(--motion-base) var(--motion-ease), background var(--pulse-in) ease-out; }
 .focus-switch[data-fresh] .focus-switch-stop::before { transition:inset var(--motion-fast) var(--motion-ease), background var(--pulse-in) ease-out; }
+@media (hover:hover) and (pointer:fine) {
+  .focus-switch[data-fresh]:hover .focus-switch-knob { transition:transform var(--timing-move-duration) var(--timing-ease), background var(--pulse-in) ease-out; }
+  .focus-switch[data-fresh]:hover .focus-switch-stop::before { transition:inset var(--timing-state-duration) var(--timing-ease), background var(--pulse-in) ease-out; }
+}
 .focus-switch[data-fresh] .focus-switch-track { background:var(--switch-track); box-shadow:inset 0 0 0 var(--border-hairline) var(--border-color); }
 .focus-switch[data-fresh] .focus-switch-knob { background:var(--switch-ink); }
 .focus-switch[data-fresh] .focus-switch-stop::before { background:var(--switch-marks); }

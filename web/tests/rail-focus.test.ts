@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 import { focusVisibleGroups, setRailFocus } from "../src/lib/railFocus.svelte";
+import { workspaceRailWash } from "../src/lib/workspaceRailWash";
 import WorkspaceRailCard from "./fixtures/RailCardWithQueryClient.svelte";
 
 const card = (id: string, group: string, message: boolean) => ({ id, group, conversation_signal: { message_for_owner: message } });
@@ -79,4 +80,28 @@ it("keeps each card's picture through a change, and measures no card again", asy
   expect(reads).toBe(0);
   expect(pictures().every((picture, index) => picture === drawn[index])).toBe(true);
   for (const card of cards) void unmount(card);
+});
+
+// The wash searched the sidebar in each frame of a hover, and the pictures on the cards made each search slow.
+it("marks an open row that arrives later, and searches the sidebar only after a row came or went", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  let frame: (() => void) | undefined;
+  vi.stubGlobal("requestAnimationFrame", (work: () => void) => { frame = work; return 1; });
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 300, 24)] as unknown as DOMRectList);
+  const nextFrame = async () => { await new Promise((done) => setTimeout(done)); const work = frame; frame = undefined; work?.(); };
+  const root = document.createElement("div");
+  root.innerHTML = '<div class="manager-card"></div>';
+  document.body.append(root);
+  const wash = workspaceRailWash(root), card = root.firstElementChild!;
+  await nextFrame();
+  card.insertAdjacentHTML("beforeend", '<a class="worker-row" href="#a" aria-current="page"></a>');
+  await nextFrame();
+  expect(card.querySelector<HTMLElement>(".rail-wash--item")!.hidden).toBe(false);
+  await nextFrame();
+  const search = vi.spyOn(root, "querySelectorAll");
+  card.querySelector(".worker-row")!.classList.add("lit");
+  await nextFrame();
+  expect(search).not.toHaveBeenCalled();
+  wash.destroy();
+  root.remove();
 });

@@ -18,6 +18,8 @@ export function workspaceRailWash(root: HTMLElement) {
   let followUntil = 0;
   let disposed = false;
   const observed = new Set<Element>();
+  let shownMarks: HTMLElement[] = [];
+  let rowsChanged = true;
   const tokens = new Map<string, string>();
   const css = (name: string) => {
     let value = tokens.get(name);
@@ -46,7 +48,11 @@ export function workspaceRailWash(root: HTMLElement) {
     host.prepend(node);
     return node;
   }
+  // The pictures of the cards hold thousands of shapes, so a search in each frame would slow each hover.
   function discover() {
+    if (!rowsChanged) return;
+    rowsChanged = false;
+    shownMarks = [...root.querySelectorAll<HTMLElement>(marks)];
     for (const node of root.querySelectorAll<HTMLElement>('.manager-card, .active-work-scroll, .settled-body')) {
       if (!hosts.has(node)) { hosts.set(node, {node, origin: originOf(node), item:layer(node,'item'), focus:layer(node,'focus')}); resize.observe(node); }
     }
@@ -144,7 +150,7 @@ export function workspaceRailWash(root: HTMLElement) {
     current=next;
   }
   function decorate() {
-    const selected=rowOf(root.querySelector<HTMLElement>(marks.split(', ').map(s=>`${s}[aria-current="page"]`).join(', ')));
+    const selected=rowOf(shownMarks.find(mark=>mark.getAttribute('aria-current')==='page') ?? null);
     select(selected?geometry(selected):null);
     if (current) {
       draw(current.host.item,current.itemBox);current.host.item.node.hidden=false;
@@ -153,7 +159,7 @@ export function workspaceRailWash(root: HTMLElement) {
       const target=geometry(ghost.target);
       if (target) Object.assign(node.style,style(target.itemBox));
     }
-    const focusNode=rowOf(root.querySelector<HTMLElement>(marks.split(', ').map(s=>`${s}:focus-visible`).join(', ')));
+    const focusNode=rowOf(shownMarks.find(mark=>mark===document.activeElement && mark.matches(':focus-visible')) ?? null);
     const focus=focusNode?geometry(focusNode):null;
     for (const host of hosts.values()) {
       if (focus?.host===host) {draw(host.focus,focus.itemBox);host.focus.node.hidden=false;} else hide(host.focus);
@@ -176,6 +182,7 @@ export function workspaceRailWash(root: HTMLElement) {
     update();
   }
   const observer=new MutationObserver(records=>{
+    if(records.some(record=>record.type==='childList'))rowsChanged=true;
     if(records.some(record=>!(record.target instanceof Element && record.target.closest('.rail-wash'))))update();
   });
   observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-current','class','style','data-rail-motion-busy']});
