@@ -1,5 +1,5 @@
 import { untrack, type Snippet } from "svelte";
-import { MediaQuery } from "svelte/reactivity";
+import { createSubscriber, MediaQuery } from "svelte/reactivity";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
 import type { PageMenuEntry } from "../pageHeader/contracts";
 
@@ -10,6 +10,19 @@ export function isDesktopWindow(): boolean {
 
 const compactLayout = new MediaQuery(COMPACT_LAYOUT_MEDIA_QUERY, false);
 export const wideLayout = { get current(): boolean { return !compactLayout.current; } };
+
+const windowMark = createSubscriber((update) => {
+  const observer = new MutationObserver(update);
+  observer.observe(document.documentElement, { attributeFilter: ["data-window-inactive"] });
+  return () => observer.disconnect();
+});
+/** Another app has the focus. The native window marks the page root. The top lines carry a
+ *  mark of their own, with its own name: a rule from the root's mark to all that stands in a line
+ *  restyles the whole page. */
+export const windowInactive = { get current(): boolean {
+  windowMark();
+  return typeof document !== "undefined" && document.documentElement.hasAttribute("data-window-inactive");
+} };
 
 export const stageSidebar = $state({ hidden: false });
 
