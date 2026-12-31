@@ -454,8 +454,8 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   await captureSuccess(page, 'latest-focus.png');
 
   // A page in a message takes the wheel and the keys, so the thread gets no event of them.
-  await reply('Please check the plan.\n\n<div>' + Array.from({ length: 5 }, (_, number) =>
-    `<p>Part ${number + 1}</p><textarea style="display:block;width:100%;height:60px"></textarea>`).join('') + '</div>');
+  await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Latest', text: 'Please check the plan.\n\n<div>' + Array.from({ length: 5 }, (_, number) =>
+    `<p>Part ${number + 1}</p><textarea style="display:block;width:100%;height:60px"></textarea>`).join('') + '</div>' });
   const plan = thread.locator('iframe.sp-frame');
   await expect(plan).toBeVisible({ timeout: WAIT_MS });
   await settleAnimations(page);
