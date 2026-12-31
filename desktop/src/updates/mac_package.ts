@@ -15,7 +15,6 @@ import type { VerifiedDesktopUpdate } from './contracts';
 import { reporter } from '../failures/report';
 import { UpdateFault, refused } from './failures';
 import { updateFeed } from './feed';
-import { insideEarlierApp } from '../earlier_app';
 import { DOWNLOAD_FOLDER_PREFIX } from './old_downloads';
 
 const run = promisify(execFile);
@@ -123,8 +122,6 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
 }
 
 export async function prepareNativeInstall(candidate: VerifiedDesktopUpdate): Promise<void> {
-  // A change inside the package under the old ID breaks its signature.
-  if (insideEarlierApp) throw new UpdateFault('refused', 'macOS did not accept the Mac update. Quit Regular Staff, open it again and enter an administrator password.');
   const file = await open(candidate.file, 'r');
   const token = randomBytes(32).toString('hex');
   let rejectDownload: (error: Error) => void = () => {};

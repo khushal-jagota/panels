@@ -67,6 +67,15 @@ static BOOL runAsAdministrator(AuthorizationRef authorization, NSString *step, N
     return good;
 }
 
+// macOS asks for the password one time. After that, only the Update button brings the question back.
+static BOOL mayAsk(BOOL pressed) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    BOOL asked = [defaults boolForKey:@"AskedForPassword"];
+    [defaults setBool:YES forKey:@"AskedForPassword"];
+    [defaults synchronize];
+    return pressed || !asked;
+}
+
 static BOOL openApp(NSURL *app) {
     dispatch_semaphore_t opened = dispatch_semaphore_create(0);
     __block BOOL good = NO;
@@ -110,9 +119,10 @@ int main(int argc, char **argv) {
         AuthorizationRef authorization = NULL;
         BOOL swapped = NO;
         if (access(outer.URLByDeletingLastPathComponent.fileSystemRepresentation, W_OK) == 0) swapped = swapApps();
-        else if (AuthorizationCreate(NULL, kAuthorizationEmptyEnvironment, kAuthorizationFlagDefaults, &authorization) == errAuthorizationSuccess)
+        else if (mayAsk(argc > 1 && strcmp(argv[1], "--ask-again") == 0) &&
+                 AuthorizationCreate(NULL, kAuthorizationEmptyEnvironment, kAuthorizationFlagDefaults, &authorization) == errAuthorizationSuccess)
             swapped = runAsAdministrator(authorization, @"--swap", bundle.executablePath);
-        // The app inside works too. The next start tries the swap again.
+        // The app inside works too. Its Update button starts this program with --ask-again.
         if (!swapped) return openApp(nested) ? 0 : 1;
 
         if (old) {

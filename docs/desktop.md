@@ -280,7 +280,7 @@ The app ID is `com.regularstaff.desktop`. It was `com.khushaljagota.panels.deskt
 2. It copies the new app beside itself, and swaps the two in one step. An app stands at the installed path at every moment.
 3. It moves the Login Item and the Dock pin to the new app, opens it and deletes the old bundle.
 
-If the account cannot write to the folder, macOS asks for an administrator password, as it does for an update. If the person cancels, the new app opens from inside the package. It takes no update there, and the next start asks again. After a power cut, the app deletes the hidden copy that the swap can leave.
+If the account cannot write to the folder, macOS asks for an administrator password, as it does for an update. If the person cancels, the new app opens from inside the package. macOS asks only one time by itself. The app inside takes no newer version, and offers the move as its update (`desktop/src/updates/enclosed_package.ts`). It says that the update needs an administrator password, and macOS asks again only after a press on Update. After a power cut, the app deletes the hidden copy that the swap can leave.
 
 macOS gives permissions to an app ID and has no way to move them. `desktop/src/earlier_app.ts` therefore says why macOS asks again: for notifications at the first start, and for the microphone and Screen Recording at the next use. It says so only to a person who had allowed them. That release must stay on GitHub for good. See [the release steps](../ops/desktop/signing.md#never-delete-the-last-desktop-v-release).
 
