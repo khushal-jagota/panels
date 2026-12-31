@@ -1,8 +1,17 @@
 name: Check Linux desktop packages
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      artifact:
+        description: Checked Linux files for this push
+        value: ${{ jobs.packages.outputs.artifact }}
 permissions: { contents: read }
 jobs:
   packages:
+    continue-on-error: ${{ github.event_name == 'push' }}
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -11,13 +20,15 @@ jobs:
         with: { node-version-file: .node-version }
       - name: Build both packages without publishing
         run: |
+          version="0.0.$((GITHUB_RUN_NUMBER * 3))"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
           sudo sed -i '/^XDG_CONFIG_HOME=/d; /^XDG_RUNTIME_DIR=/d' /etc/environment
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends imagemagick rpm desktop-file-utils libgtk-3-0t64 libasound2t64 libnss3 libgbm1
           npm ci --prefix web
           npm ci --prefix desktop
           nice -n 15 npm --prefix web run build
-          nice -n 15 node desktop/scripts/build_linux.mjs 0.0.1 "$RUNNER_TEMP/packages"
+          nice -n 15 node desktop/scripts/build_linux.mjs "$version" "$RUNNER_TEMP/packages"
       - name: Compare the installed files
         run: |
           cd "$RUNNER_TEMP/packages"
@@ -38,11 +49,30 @@ jobs:
           const { readFileSync } = require('node:fs');
           const { unpackLinuxArchive } = require('../compiled/updates/linux_archive.js');
           const list = readFileSync('latest-linux.yml', 'utf8');
-          const match = /^version: 0\.0\.1\npath: regular-staff\.tar\.gz\nsha512: (\S+)\n$/.exec(list);
-          unpackLinuxArchive('regular-staff.tar.gz', match[1], 'archive').catch(error => {
+          const match = /^version: ([0-9.]+)\npath: regular-staff\.tar\.gz\nsha512: (\S+)\n$/.exec(list);
+          if (match?.[1] !== process.env.VERSION) throw Error('Wrong package version');
+          unpackLinuxArchive('regular-staff.tar.gz', match[2], 'archive').catch(error => {
             console.error(error);
             process.exitCode = 1;
           });
           CHECK
           diff -qr deb/opt/regular-staff archive
           test -x archive/regular-staff
+          mv ./*.deb Regular-Staff.deb
+          mv ./*.rpm Regular-Staff.rpm
+      - name: Require both Linux update keys
+        if: github.event_name == 'push'
+        run: node scripts/linux-release.mjs keys
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push'
+        id: upload
+        with:
+          name: linux-packages
+          path: |
+            ${{ runner.temp }}/packages/Regular-Staff.deb
+            ${{ runner.temp }}/packages/Regular-Staff.rpm
+            ${{ runner.temp }}/packages/regular-staff.tar.gz
+            ${{ runner.temp }}/packages/latest-linux.yml
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1

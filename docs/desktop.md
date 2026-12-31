@@ -2,7 +2,7 @@
 
 The Regular Staff app runs on the Mac. It uses Electron to show the screens from one Regular Staff server. It can also set up that server on the same Mac, with no terminal. launchd then runs the server, not the app.
 
-## Linux packages for desktop testing
+## Linux desktop packages
 
 Build on x86_64 Ubuntu 24.04 with the repository build tools, ImageMagick, rpm and dpkg. From the repository root, use a fresh output folder.
 
@@ -16,6 +16,10 @@ node desktop/scripts/build_linux.mjs 0.0.1 desktop/dist/linux
 The command takes the app version, output directory and an optional minimum package version. It builds one Electron app with the web screens. It checks Node mode and `process.execve` in the packaged executable. It puts the same files in an unsigned DEB, RPM and `regular-staff.tar.gz`. The manual **Check Linux desktop packages** job compares all three and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
 
 The build also writes `latest-linux.yml`. See [Linux update signatures](../ops/runbooks/linux-update-signing.md) for signing and verification. Both package formats use the same archive. The archive contains only ordinary files and directories under `./`. The reader verifies the download as it arrives, then reads it back and verifies the bytes that it lists and unpacks into a new directory. The empty public key list keeps Linux app updates off.
+
+The Desktop app workflow calls that same package job on main when the Linux publication switch is on. Linux uses the Mac version number for that run. It has its own draft and its own publication job. The Mac and home releases have no dependency on Linux. Check the individual publication jobs for their results. A Linux failure does not fail the Mac run.
+
+Linux checks every page for the highest numeric public `linux-v` version, excluding prereleases. The signed version must match the tag. A missing Linux release gives no app offer. Mac apps still read only `desktop-v` tags. The home and its installers use `server-` tags.
 
 The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, unzip, tar, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app updates the home independently.
 

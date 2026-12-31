@@ -1,6 +1,7 @@
+import { signingKey, checkFiles, publish } from './linux-release.mjs';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -15,7 +16,7 @@ export async function checkLinuxUpdates(build) {
   const { saveLinuxArchive, unpackLinuxArchive } = load(join(build, 'linux_archive.js'));
   const keys = Array.from({ length: 3 }, () => generateKeyPairSync('ed25519'));
   const published = keys.slice(0, 2).map(pair => pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'));
-  const empty = JSON.parse(readFileSync(join(folder, '../desktop/src/updates/linux_public_keys.json')));
+  const shipping = JSON.parse(readFileSync(join(folder, '../desktop/src/updates/linux_public_keys.json')));
   const archive = process.platform === 'linux' ? execFileSync('tar', ['-czf', '-', './linux-key-checks.mjs'], { cwd: folder }) : Buffer.from('archive');
   const hash = createHash('sha512').update(archive).digest('base64');
   const name = 'regular-staff.tar.gz';
@@ -26,14 +27,31 @@ export async function checkLinuxUpdates(build) {
   try {
     const file = join(directory, 'latest-linux.yml');
     writeFileSync(file, first);
+    const missing = spawnSync(process.execPath, [join(folder, 'sign-linux-update.mjs'), file], { input: '' });
+    assert.notEqual(missing.status, 0);
+    assert.equal(missing.stdout.length, 0);
     const signature = execFileSync(process.execPath, [join(folder, 'sign-linux-update.mjs'), file], {
       input: keys[0].privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
     });
     const signed = bytes => sign(null, bytes, keys[0].privateKey);
     const check = (bytes, sig = signed(bytes)) => verify(published, '1.0.9', bytes, sig);
     assert.equal(check(first, signature).sha512, hash);
+    assert.throws(() => verify(published, '1.0.9', first, signature, '1.0.11'), /Invalid Linux update list/);
+    assert.throws(() => signingKey([]));
+    const key = signingKey(published);
+    writeFileSync(join(directory, name), archive);
+    for (const suffix of ['deb', 'rpm']) writeFileSync(join(directory, 'Regular-Staff.' + suffix), suffix);
+    assert.throws(() => checkFiles(directory, '1.0.10', key), /ENOENT/);
+    writeFileSync(file + '.sig', sign(null, first, keys[1].privateKey));
+    assert.throws(() => checkFiles(directory, '1.0.10', key), /do not match/);
+    writeFileSync(file + '.sig', signature);
+    assert.throws(() => checkFiles(directory, '1.0.11', key), /do not match/);
+    checkFiles(directory, '1.0.10', key);
+    await checkDraft(directory);
+    rmSync(join(directory, name));
     assert.equal(verify(published, '1.0.10', next, sign(null, next, keys[1].privateKey)).version, '1.1.0');
-    for (const trusted of [empty, [], [published[0], published[0]]])
+    if (shipping.length) signingKey(shipping);
+    for (const trusted of [[], [published[0], published[0]]])
       assert.throws(() => verify(trusted, '1.0.9', first, signature), /signature/);
     assert.throws(() => verify(published, '1.0.9', first, undefined), /signature/);
     assert.throws(() => check(first, sign(null, first, keys[2].privateKey)), /signature/);
@@ -80,5 +98,46 @@ export async function checkLinuxUpdates(build) {
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+async function checkDraft(directory) {
+  for (const damaged of [true, false]) {
+    const uploads = new Map();
+    const downloads = [];
+    let latest = 'desktop-v0.0.11433';
+    let visible = false;
+    const run = publish(directory, '1.0.10', 'commit', async (url, { method, body }) => {
+      assert.equal(visible, false);
+      if (url.endsWith('/releases')) {
+        const draft = JSON.parse(body);
+        assert.equal(draft.tag_name, 'linux-v1.0.10');
+        assert.equal(draft.target_commitish, 'commit');
+        assert.equal(draft.draft, true);
+        return Response.json({ id: 8, draft: true });
+      }
+      if (method === 'POST') {
+        const name = new URL(url).searchParams.get('name');
+        const id = uploads.size + 1;
+        uploads.set(id, { name, body });
+        return Response.json({ id, name });
+      }
+      if (method === 'PATCH') {
+        assert.ok(url.endsWith('/releases/8'));
+        assert.deepEqual(downloads.sort(), ['Regular-Staff.deb', 'Regular-Staff.rpm', 'latest-linux.yml',
+          'latest-linux.yml.sig', 'regular-staff.tar.gz']);
+        const change = JSON.parse(body);
+        if (change.make_latest !== 'false') latest = 'linux-v1.0.10';
+        visible = !change.draft;
+        return Response.json({ ...change, tag_name: 'linux-v1.0.10' });
+      }
+      const asset = uploads.get(Number(url.split('/').pop()));
+      downloads.push(asset.name);
+      return new Response(damaged && downloads.length === 5 ? 'damaged' : asset.body);
+    });
+    if (damaged) await assert.rejects(run, /Draft differs/);
+    else await run;
+    assert.equal(visible, !damaged);
+    assert.equal(latest, 'desktop-v0.0.11433');
   }
 }

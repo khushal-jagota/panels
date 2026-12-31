@@ -45,3 +45,17 @@ Before publishing the list, signature and archive, verify the signature against 
 ## Disposable checks
 
 Run `npm --prefix desktop run test:updates` and `python3 scripts/linux-key-terminal.py`. The latter runs a private copy with fake GitHub and clipboard processes. Only on a dedicated disposable hosted Mac, `--mac-trial` uses that machine’s clipboard and a pseudo-terminal. It does not open Passwords.
+
+## Enable and check a release
+
+After key setup and User approval, use a separate pull request to remove the leading `false &&` from the Linux publication switch in `.github/workflows/desktop.yml`. Keep the main push conditions. When switching to the reserve, change `activeKey` in `scripts/linux-release.mjs` to 1 in the reviewed change. The manual Linux package workflow checks the same build without signing or publishing.
+
+Check each job in **Desktop app**. **Publish the Mac app as a GitHub Release** reports Mac publication. Linux build, signing and publication can fail independently of Mac. Without both public keys the build supplies no artifact to start signing. Without a verified signature the publisher cannot start.
+
+The publisher waits for the app checks and verified files. It reads back both packages, the archive, the list and the signature from the draft. It publishes only after all five match. Linux never requests latest. For version V, link to `https://github.com/regularstaff/regular-staff/releases/download/linux-vV/Regular-Staff.deb` and the matching `Regular-Staff.rpm`.
+
+## Withdraw a bad version
+
+Return that Linux release to draft in one edit. Leave the tag and Mac release alone. Replace the download links with the previous version and ship a higher fixed version. Leave a failed upload private and use a new run for the next version.
+
+A fresh check sees the previous public Linux release. If neither the app nor the home has an update, the screen says “No update available”. A check already reading withdrawn files can fail and need a retry. Withdrawal cannot remove downloaded files. The launcher recovers after two failed starts of a trial update. An accepted version stays installed until a higher version replaces it. If the app cannot start, install the higher package.

@@ -311,3 +311,58 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Regular Staff for Mac $DESKTOP_VERSION" \
             --notes "The Regular Staff desktop app for Apple silicon Macs, signed and notarized. Built from $GITHUB_SHA."
+
+  linux-build:
+    # Linux publication switch. Enable in a separate reviewed change.
+    if: false && github.repository == 'regularstaff/regular-staff' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/linux-packages.yml
+
+  linux-sign:
+    needs: linux-build
+    if: github.repository == 'regularstaff/regular-staff' && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.linux-build.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    environment: linux-update-signing
+    permissions: { contents: read }
+    outputs:
+      signature: ${{ steps.signature.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.linux-build.outputs.artifact }}
+          merge-multiple: true
+          path: packages
+      - name: Sign the checked list
+        env:
+          LINUX_UPDATE_SIGNING_KEY: ${{ secrets.LINUX_UPDATE_SIGNING_KEY }}
+        run: |
+          printf '%s' "$LINUX_UPDATE_SIGNING_KEY" | node scripts/sign-linux-update.mjs packages/latest-linux.yml > packages/latest-linux.yml.sig
+      - run: node scripts/linux-release.mjs verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: signature
+        with:
+          name: linux-signature
+          path: packages/latest-linux.yml.sig
+          if-no-files-found: error
+          retention-days: 1
+
+  linux-publish:
+    needs: [app-checks, linux-build, linux-sign]
+    if: needs.linux-sign.outputs.signature != '' && needs.linux-build.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.linux-build.outputs.artifact }},${{ needs.linux-sign.outputs.signature }}
+          merge-multiple: true
+          path: packages
+      - name: Verify the draft and publish Linux
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/linux-release.mjs publish
