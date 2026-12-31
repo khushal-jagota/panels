@@ -112,6 +112,7 @@ expected = [
     ("restore", 'echo "Your folder is in place, and Regular Staff is still stopped."'),
     ("explain-takeover", " --live-stopped\n"), ("confirm-takeover", " --live-stopped --yes\n"),
     ("start", start), ("go-back", 'echo "The folder from before is back."'),
+    ("stop-again", "sudo systemctl --user -M $NAME@ stop "),
 ]
 assert len(blocks) == len(expected), f"The page has {len(blocks)} command blocks, not {len(expected)}"
 for block, (name, text) in zip(blocks, expected):
@@ -124,7 +125,7 @@ in_window() {
   local folder=$1 block commands=
   shift
   for block; do commands+=$(cat "$guide/$block")$'\n'; done
-  docker exec --user person --workdir "$folder" "$server" bash -c "$commands" 2>&1
+  docker exec --user person --workdir "$folder" "$server" bash -ec "$commands" 2>&1
 }
 window_refuses() {
   local expected=$1
@@ -259,16 +260,20 @@ test -z "$(on_server find "$old" ! -user panels -print -quit)"
 units_are 'inactive|failed'
 window_refuses "$not_in_place" /home/person/damaged names copy restore
 units_are 'inactive|failed'
-database=$(on_server sha256sum "$old/data/planner.db")
-window_refuses 'Nothing changed. This makes the home in this folder the one that its machines accept.' \
-  /home/person names explain-takeover
-test "$(on_server sha256sum "$old/data/planner.db")" = "$database"
 # The watchdog timer runs every 30 seconds, so a timer that was left on shows here.
 sleep 35
 units_are 'inactive|failed'
-window_completes 'This is the home now' /home/person names confirm-takeover
-units_are 'inactive|failed'
-in_window /home/person names start
+take_over_and_start() {
+  local database
+  database=$(on_server sha256sum "$old/data/planner.db")
+  window_refuses 'Nothing changed. This makes the home in this folder the one that its machines accept.' \
+    /home/person names explain-takeover
+  test "$(on_server sha256sum "$old/data/planner.db")" = "$database"
+  window_completes 'This is the home now' /home/person names confirm-takeover
+  units_are 'inactive|failed'
+  in_window /home/person names start
+}
+take_over_and_start
 
 check_restore() {
   check_project "$project" 'Before the move'
@@ -287,10 +292,13 @@ later_project=$(create_project 'After the move')
 on_server runuser -u person -- sh -euc 'cd; gunzip -c "$1" >regular-staff.tar' sh "$backup"
 window_completes 'This uses the file regular-staff.tar.' /home/person names earlier-copy restore
 units_are 'inactive|failed'
-in_window /home/person names start
+take_over_and_start
 check_restore
 if on_server curl -fsS "$projects?detail=full&id=$later_project" | grep -F 'After the move'; then exit 1; fi
 window_completes 'The folder from before is back.' /home/person names go-back
+in_window /home/person names stop-again
+units_are 'inactive|failed'
+take_over_and_start
 check_restore
 check_project "$later_project" 'After the move'
 echo 'Everything passed.'
