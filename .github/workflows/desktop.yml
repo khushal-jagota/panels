@@ -101,6 +101,8 @@ jobs:
           export APPLE_API_KEY="$RUNNER_TEMP/notary-key.p8"
           umask 077
           printf '%s\n' "$APPLE_NOTARY_API_KEY_P8" > "$APPLE_API_KEY"
+          # Only the key is private. The app takes these rights, and every account must be able to open it.
+          umask 022
           node desktop/scripts/build_signed.mjs "$DESKTOP_VERSION" "$RUNNER_TEMP/desktop" "$PRIVATE_FEED_URL"
           dmg=$(ls "$RUNNER_TEMP"/desktop/dist/*.dmg)
           xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json > "$RUNNER_TEMP/dmg-notarization.json"
@@ -116,6 +118,7 @@ jobs:
           mkdir "$check"
           ditto -x -k "$zip" "$check"
           app="$check/${PRODUCT_NAME}.app"
+          desktop/scripts/check_app_rights.sh "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv --verbose=2 "$app" 2>&1 | tee "$RUNNER_TEMP/codesign.txt"
           grep -q '^Authority=Developer ID Application: ' "$RUNNER_TEMP/codesign.txt"
@@ -149,6 +152,7 @@ jobs:
           test -d "$mount/${PRODUCT_NAME}.app"
           test "$(readlink "$mount/Applications")" = /Applications
           app="$mount/${PRODUCT_NAME}.app"
+          desktop/scripts/check_app_rights.sh "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app"
@@ -228,6 +232,8 @@ jobs:
           spctl --assess --type execute --verbose=4 "$app"
           node desktop/scripts/write_old_app_manifest.mjs "$dist/old-app" "$dist/latest-mac.yml"
           node desktop/scripts/check_update_artifacts.mjs "$dist/old-app" "$DESKTOP_VERSION"
+          ditto -x -k "$dist/old-app/Panels-mac-arm64.zip" "$RUNNER_TEMP/old-app-check"
+          desktop/scripts/check_app_rights.sh "$RUNNER_TEMP/old-app-check/Panels.app"
       - name: Upload the signed app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
