@@ -47,6 +47,7 @@ export interface AgentWork {
   readonly use?: MemoryTools['use'];
   readonly commands?: readonly string[];
   readonly pictures?: readonly Picture[];
+  readonly on_viewed?: (numbers: ReadonlySet<number>) => void;
   readonly media?: true;
   readonly signal: AbortSignal;
 }
@@ -194,7 +195,8 @@ export class MemoryAgents {
         ...question,
         tools: { address: answers.tools_address, pass: session.pass },
       });
-      if (work.pictures && !session.viewed())
+      if (work.on_viewed) work.on_viewed(session.viewed);
+      else if (work.pictures && session.viewed.size !== work.pictures.length)
         throw new Error('The model did not open the picture.');
       return answer;
     } finally {

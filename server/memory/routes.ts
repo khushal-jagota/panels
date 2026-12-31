@@ -38,6 +38,7 @@ const CHOICES_SCHEMA = {
     brings_at_start: { type: 'boolean' },
     brings_with_messages: { type: 'boolean' },
     suggests_claims: { type: 'boolean' },
+    saves_during_chat: { type: 'boolean' },
     setup_step: { enum: [...SETUP_STEPS, null] },
     /** Absent keeps the saved key. Null removes it. */
     search_key: {

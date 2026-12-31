@@ -15,8 +15,10 @@ import {
   GITHUB_REQUEST_HEADER,
   read_request,
 } from '../github/relay/contracts.ts';
+import { CONNECTION_COPY_PATH, SERVICE_CALL_PATH } from './service_calls.ts';
+import type { ConnectionCopyInbox } from '../connections/copy_inbox.ts';
+import type { ConnectionCopySecretPayload } from '../connections/found_contracts.ts';
 import { skill_downloads } from './skill_transfers.ts';
-import { SERVICE_CALL_PATH } from './service_calls.ts';
 import { CONNECTIONS_COPY_PATH, DONE_ALONE_PATH } from '../connections/configuration.ts';
 import type { ConnectionCopies } from '../connections/copies.ts';
 import type { DoneAlone } from '../connections/replica/contracts.ts';
@@ -103,6 +105,7 @@ export interface ExecutorHttpServices {
   readonly uploads?: AttachmentUploadService;
   readonly github?: Pick<HomeGitHubAccess, 'serve' | 'commit_author'>;
   readonly copies?: Pick<ConnectionCopies, 'take' | 'log_done'>;
+  readonly connection_copy_inbox?: ConnectionCopyInbox;
 }
 function header_map(request: IncomingMessage): Map<string, string[]> {
   const headers = new Map<string, string[]>();
@@ -927,6 +930,31 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           decode(await body(request, MAX_ENVELOPE_BYTES), 'ServiceCall', MAX_ENVELOPE_BYTES),
         );
         return reply.type('application/json').send(JSON.stringify(value));
+      }),
+    );
+    app.post(
+      CONNECTION_COPY_PATH,
+      work(async (request, reply) => {
+        const { endpoint } = await current_for(request);
+        if (!services.connection_copy_inbox) return reply.code(404).send();
+        const raw = await body(request, MAX_ENVELOPE_BYTES);
+        let parsed: ConnectionCopySecretPayload;
+        try {
+          parsed = JSON.parse(raw.toString('utf8')) as ConnectionCopySecretPayload;
+        } catch {
+          return reply.code(400).send();
+        }
+        const ok =
+          parsed &&
+          typeof parsed.copy_token === 'string' &&
+          typeof parsed.id === 'string' &&
+          typeof parsed.revision === 'string' &&
+          typeof parsed.endpoint === 'string' &&
+          typeof parsed.key_hash === 'string' &&
+          typeof parsed.found_hash === 'string' &&
+          Array.isArray(parsed.headers) &&
+          services.connection_copy_inbox.deliver(endpoint.machine_id, parsed);
+        return reply.code(ok ? 204 : 409).send();
       }),
     );
     app.get('/api/executor/update', { config: { uncompressed: true } }, async (request, reply) => {

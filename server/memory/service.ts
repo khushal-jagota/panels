@@ -1,7 +1,7 @@
 import { selected_chats, type ChatSelection } from './chats.ts';
-import { LearnedPages } from './learning/pages.ts';
 import { file_voice, type VoiceNote } from './voice.ts';
 import { file_inside } from '../files/logic/paths.ts';
+import { LearnedPages } from './learning/pages.ts';
 import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -87,6 +87,11 @@ export type WantedChoices = Partial<Omit<MemoryChoices, 'notes_model' | 'memory_
   readonly notes_model?: WantedModel | null;
   readonly memory_model?: WantedModel | null;
 };
+const MEMORY_ACTIONS =
+  'Use panels memory use get_skill with {"name":"brain-ops"} for explicit saves. Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"}, trace copies and use correct for a stated rule, remember with replaces for a fact alone or forget for withdrawal. Report the receipt and relay next.user_message to the User for approval. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back. Regular Staff also reads each chat after the day or the Ticket ends and files what the User said, but not what they want unsaved. When you say that you did not save something, say this too. If the User asks not to save a chat that the memory has already, take back the pages that came from it and what was written about its pictures and documents, or say what stays.';
+const SAVE_DURING_CHAT =
+  'Save during chats. Read panels memory use get_memory_settings with {} and follow its current rule_text on substantive User messages. Use get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. If the User says that something stays between you, is off the record or must not reach somebody, save nothing of it, also not as a private fact, because all agents share this memory. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
+
 const FIRST_CHOICES: MemoryChoices = {
   enabled: false,
   only_my_taste: false,
@@ -97,6 +102,7 @@ const FIRST_CHOICES: MemoryChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
+  saves_during_chat: false,
   setup_step: 'memory',
 };
 const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoices => ({
@@ -324,7 +330,7 @@ export class MemoryService {
     if (
       (this.importing && !this.import_read_only) ||
       !choices?.enabled ||
-      !(choices.brings_at_start || choices.brings_with_messages)
+      !(choices.brings_at_start || choices.brings_with_messages || choices.saves_during_chat)
     )
       return null;
     // A slow or broken GBrain does not hold back the text about how to work with the User.
@@ -348,9 +354,23 @@ export class MemoryService {
       };
       if (this.#options.brain.activity !== 'on') return with_text(null);
       const opens = talk.moment !== 'message' && choices.brings_at_start;
-      if (!opens && !choices.brings_with_messages) return with_text(null);
+      const lookup = opens || choices.brings_with_messages;
       const limit = AbortSignal.timeout(opens ? START_LIMIT_MS : MESSAGE_LIMIT_MS);
-      return with_text(await this.#options.brain.bring(talk, opens, limit));
+      const found = lookup ? await this.#options.brain.bring(talk, opens, limit) : null;
+      const now = this.#choices;
+      if (!now?.enabled || this.importing) return with_text(found);
+      if (!now.saves_during_chat && !lookup) return with_text(null);
+      if (!talk.user_message) return with_text(found);
+      return with_text({
+        pages: found?.pages ?? 0,
+        text: [
+          found?.text,
+          MEMORY_ACTIONS,
+          now.saves_during_chat ? SAVE_DURING_CHAT : 'Automatic saving during the chat is off.',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      });
     } catch (error) {
       console.error(`The memory brought no pages for a message: ${String(error)}`);
       return with_text(null);
@@ -437,11 +457,11 @@ export class MemoryService {
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
   }
-  read_media(path: string, read_picture: ReadPicture) {
-    return this.#options.brain.read_media(path, read_picture);
+  read_media(path: string, read_picture: ReadPicture, from: number) {
+    return this.#options.brain.read_media(path, read_picture, from);
   }
-  store_media(path: string, slug: string) {
-    return this.#options.brain.store_media(path, slug);
+  store_file(path: string, slug: string) {
+    return this.#options.brain.store_file(path, slug);
   }
   async original(caller: Principal, name: string) {
     const id =
@@ -452,8 +472,10 @@ export class MemoryService {
       const slug = id;
       const page = await this.use(caller, 'get_page', { source_id: 'default', slug });
       if (!page.is_error && JSON.parse(page.text).slug === slug) {
+        // The caller can get a part of a long page. A withheld original has no link.
+        const whole = await new LearnedPages(this).current(slug);
         const path = file_inside(this.#options.folder.files, name);
-        if (path) return path;
+        if (path && whole?.content.includes('(/files/memory/' + name + ')')) return path;
       }
     }
     throw new PlannerError('not_found', 'This original is not available.');
@@ -740,6 +762,7 @@ export class MemoryService {
       search: key === null ? null : await search.start(key),
       answers: await agents.start(),
       suggests_claims: choices.suggests_claims,
+      saves_during_chat: choices.saves_during_chat,
       asks_models: choices.setup_step !== null,
       getting_programs,
     });

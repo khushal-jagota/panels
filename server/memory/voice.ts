@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { with_media_file } from './brain/media.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { LearnedPages } from './learning/pages.ts';
@@ -37,11 +37,16 @@ Transcript as a JSON string: ${JSON.stringify(transcript)}`,
   };
   if (result.problem) return { problem: clean_text(result.problem) };
   if (result.slug) {
-    const page = await new LearnedPages(memory).current(result.slug);
+    const pages = new LearnedPages(memory);
+    const page = await pages.current(result.slug);
     // An editor can write an empty line of a quote as ">" or "> ".
-    const lines = (text: string) => '\n' + text.replace(/[ \t]+$/gm, '') + '\n';
-    const quote = transcript.trim().replace(/^/gm, '> ');
-    if (page?.content.includes(source) && lines(page.content).includes(lines(quote))) {
+    const quote = transcript
+      .trim()
+      .split('\n')
+      .map((line) => ('> ' + line).trimEnd().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+      .join('[ \\t]*\\n');
+    const found = page && new RegExp('^' + quote + '[ \\t]*$', 'm').exec(page.content);
+    if (found && page.content.includes(source)) {
       const slug = result.slug;
       const saved = { slug };
       const recording = note.recording;
@@ -63,11 +68,23 @@ Transcript as a JSON string: ${JSON.stringify(transcript)}`,
         return { ...saved, audioMessage: 'The recording format was not recognized.' };
       const name = createHash('sha256').update(bytes).digest('hex') + '.' + ext;
       try {
-        await with_media_file(temporary, name, bytes, (path) => memory.store_media(path, slug));
-        return {
-          ...saved,
-          audioPath: '/files/memory/' + slug + '/' + name,
-        };
+        await with_media_file(temporary, name, bytes, (path) => memory.store_file(path, slug));
+        const audioPath = '/files/memory/' + slug + '/' + name;
+        // A recording opens only while its page links it. The skill puts the link below the words.
+        const link = '[Original](' + audioPath + ')';
+        if (!page.content.includes(link)) {
+          const old_text = page.content.slice(0, found.index + found[0].length);
+          const edit = await memory.use_for_learning('edit_page', {
+            slug,
+            source_id: 'default',
+            expected_revision: page.revision,
+            request_id: randomUUID(),
+            edits: [{ old_text, new_text: old_text + '\n\n' + link }],
+          });
+          if (edit.is_error || !(await pages.current(slug))?.content.includes(link))
+            throw new Error('Missing link to the recording');
+        }
+        return { ...saved, audioPath };
       } catch {
         return {
           ...saved,

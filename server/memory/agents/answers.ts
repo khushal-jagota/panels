@@ -52,7 +52,7 @@ export class MemoryAnswers {
     });
     return {
       pass,
-      viewed: () => viewed.size === pictures?.length,
+      viewed,
       close: () => this.#sessions.delete(pass),
     };
   }

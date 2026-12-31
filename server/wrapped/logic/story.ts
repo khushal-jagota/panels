@@ -1,5 +1,5 @@
 import type { Line, MonthFacts, Screen, Story, WrappedPage } from '../contracts.ts';
-import { name_pattern } from './names.ts';
+import { name_pattern, without_names } from './names.ts';
 import { whole } from './wording.ts';
 import { LIMITS, screens_for } from '../recipe.ts';
 
@@ -20,7 +20,7 @@ const straight = (text: string) =>
     .trim();
 
 /** Puts in the values that the words name. */
-export function fill(text: string, { facts }: MonthFacts): string {
+export function fill(text: string, { facts }: Pick<MonthFacts, 'facts'>): string {
   return (
     text
       .replace(
@@ -30,6 +30,11 @@ export function fill(text: string, { facts }: MonthFacts): string {
       // The value of a title brings its own marks.
       .replace(/[“"]“([^“”]*)”[”"]/g, '“$1”')
   );
+}
+/** The same words for the agent that writes, without the names of the home. */
+function fill_for_writer(text: string, facts: MonthFacts): string {
+  const seen = facts.facts.map((fact) => ({ ...fact, values: { ...fact.values, ...fact.hidden } }));
+  return without_names(fill(text, { facts: seen }), facts);
 }
 
 const words = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
@@ -92,19 +97,21 @@ export function faults_of(story: Story, facts: MonthFacts): Fault[] {
     const wrong = (says: string) => faults.push({ at, says: `${place} ${says}` });
     if (!text) return void wrong('is empty.');
     const full = fill(text, facts);
-    if (/[{}]/.test(full)) wrong(`names a value that does not exist: ${text}`);
-    if (full.length > most) wrong(`has ${full.length} characters. The most is ${most}: ${full}`);
+    const seen = without_names(text, facts);
+    if (/[{}]/.test(full)) wrong(`names a value that does not exist: ${seen}`);
+    if (full.length > most)
+      wrong(`has ${full.length} characters. The most is ${most}: ${fill_for_writer(text, facts)}`);
     let rest = text.replace(/\{[^}]*\}/g, ' ');
     for (const [quote, inside] of rest.matchAll(/[“"]([^”"]+)[”"]/g)) {
       if (inside!.trim() && !known.has(straight(inside!)))
-        wrong(`quotes words that are not in the facts: ${quote}`);
+        wrong(`quotes words that are not in the facts: ${without_names(quote, facts)}`);
       rest = rest.replace(quote, ' ');
     }
     for (const date of dates) rest = rest.replaceAll(date, ' ');
     if (/\d/.test(rest) || NUMBER_WORD.test(rest))
-      wrong(`writes a number itself. Use a value by name: ${text}`);
+      wrong(`writes a number itself. Use a value by name: ${seen}`);
     if (/[!—–]|\p{Extended_Pictographic}/u.test(rest))
-      wrong(`has an exclamation mark, a dash or an emoji: ${text}`);
+      wrong(`has an exclamation mark, a dash or an emoji: ${seen}`);
   };
   if (story.opening) check('opening', 'opening', story.opening, LIMITS.opening);
   const character = facts.facts.find(({ id }) => id === 'character')?.values.character;
@@ -140,7 +147,9 @@ export function faults_of(story: Story, facts: MonthFacts): Fault[] {
     const counted = /“([^/”][^”]*)”/.exec(fact.tile[1])?.[1];
     const title = straight(fill(lines.find(({ size }) => size === 'title')?.text ?? '', facts));
     if (counted && /[“"]/.test(title) && !title.includes(straight(counted)))
-      wrong(`has a title that quotes other words than the ones it counts: “${counted}”.`);
+      wrong(
+        `has a title that quotes other words than the ones it counts: “${without_names(counted, facts)}”.`,
+      );
     if (scene !== 'hits') continue;
     if (remarks?.length !== 5) wrong('needs five remarks.');
     for (const remark of remarks ?? []) check(id, `${id}, remark`, remark, LIMITS.remark);
@@ -190,7 +199,7 @@ export function without_faults(story: Story, facts: MonthFacts): Story | null {
 
 /** The story as a person reads it, for the second writer. */
 export function as_read(story: Story, facts: MonthFacts): string {
-  const say = (text: string) => fill(text, facts);
+  const say = (text: string) => fill_for_writer(text, facts);
   return [
     `Cover: ${say(story.opening) || 'no line'}`,
     ...story.screens.map(({ fact, scene, lines, remarks }) => {

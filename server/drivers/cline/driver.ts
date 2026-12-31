@@ -22,6 +22,15 @@ export const cline_driver: AgentDriver<null> = {
       skills: { directory: 'skills', form: 'links' },
       driver_folders: ['panels-local-models'],
     },
+    mcp_config: {
+      program_name: 'Cline',
+      files: ['data/settings/cline_mcp_settings.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      env_syntax: 'unproven',
+      strip_login_keys: ['oauth'],
+      nested_transport: true,
+    },
     // Cline ends its own accounts on 15 January 2027.
     accounts: 'one',
     launcher_environment_names: ['PLAN_CLINE_EXECUTABLE'],

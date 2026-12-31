@@ -4,8 +4,16 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, extname, basename } from 'node:path';
 import type { GBrainAccess } from './gbrain.ts';
 import { run_command } from '../command.ts';
+import { read_pdf } from '../pdf/pdf.ts';
 
 import type { Picture } from '../agents/tools.ts';
+/** So many pictures of one file go into one question. */
+export const PICTURES_AT_ONCE = 16;
+export interface Document {
+  readonly text: string;
+  /** All pictures of the file, also those that were not read now. */
+  readonly pictures: number;
+}
 export type ReadPicture = (picture: Picture) => Promise<void>;
 export const pictures: Record<string, string> = {
   '.png': 'image/png',
@@ -21,14 +29,36 @@ export const media_file = (name: string) => {
 
 /** No credential, upload or shared database until the converted text has passed the secret check. */
 export async function read_media(
-  { children, program, signal, folder, home_environment }: GBrainAccess,
+  {
+    children,
+    program,
+    signal,
+    folder,
+    home_environment,
+  }: Pick<GBrainAccess, 'children' | 'program' | 'signal' | 'folder' | 'home_environment'>,
   path: string,
   read_picture: ReadPicture,
-): Promise<string> {
+  from = 0,
+): Promise<Document> {
+  let count = 0;
+  const is_shown = () => {
+    const index = count++;
+    return index >= from && index < from + PICTURES_AT_ONCE;
+  };
   const ext = extname(path);
   if (pictures[ext]) {
     await read_picture({ mimeType: pictures[ext], data: await readFile(path, 'base64') });
-    return '';
+    return { text: '', pictures: 1 };
+  }
+  if (ext === '.pdf') {
+    const { shown, ...document } = await read_pdf(
+      { children, signal, temporary: folder.temporary },
+      path,
+      { from, most: PICTURES_AT_ONCE },
+    );
+    for (const data of shown)
+      await read_picture({ mimeType: 'image/png', data: data.toString('base64') });
+    return document;
   }
   const home = await mkdtemp(join(folder.temporary, 'document-'));
   try {
@@ -49,35 +79,6 @@ export async function read_media(
         throw new Error('Could not read the document with ' + basename(args[0]!));
       return result.out;
     };
-    if (ext === '.pdf') {
-      const text = await run(['pdftotext', '-layout', path, '-']);
-
-      const pages = text.split('\f');
-      // A scan can have selectable page numbers or a footer.
-      if (pages.at(-1) === '') pages.pop();
-      for (const index of pages.keys()) {
-        if (pages[index]!.replace(/\s/g, '').length >= 40) continue;
-        const n = String(index + 1);
-        await run([
-          'pdftoppm',
-          '-png',
-          '-scale-to',
-          '1600',
-          '-singlefile',
-          '-f',
-          n,
-          '-l',
-          n,
-          path,
-          join(home, 'scan'),
-        ]);
-        await read_picture({
-          mimeType: 'image/png',
-          data: await readFile(join(home, 'scan.png'), 'base64'),
-        });
-      }
-      return text;
-    }
     // capture writes its conversion. Use a disposable offline brain to read it before filing.
     const root = join(home, 'pages');
     await run([
@@ -97,7 +98,7 @@ export async function read_media(
       for await (const entry of zip.eachEntry()) {
         if (!/^(?:word|ppt|xl)\/media\//.test(entry.fileName)) continue;
         const mimeType = pictures[extname(entry.fileName).toLowerCase()];
-        if (mimeType)
+        if (mimeType && is_shown())
           await read_picture({
             mimeType,
             data: (await buffer(await zip.openReadStreamPromise(entry))).toString('base64'),
@@ -106,7 +107,7 @@ export async function read_media(
     } finally {
       zip.close();
     }
-    return converted.replace(/^---\n[\s\S]*?\n---\n/, '');
+    return { text: converted.replace(/^---\n[\s\S]*?\n---\n/, ''), pictures: count };
   } finally {
     await rm(home, { recursive: true, force: true });
   }

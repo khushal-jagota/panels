@@ -19,6 +19,13 @@ export const grok_build_driver: AgentDriver<null> = {
       isolated_directory_name: 'grok',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Grok Build',
+      files: ['config.toml'],
+      format: 'toml',
+      server_paths: ['mcp_servers'],
+      env_syntax: 'dollar_brace',
+    },
     // The login is in `auth.json`.
     accounts: 'several',
     launcher_environment_names: ['PLAN_GROK_EXECUTABLE'],

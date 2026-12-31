@@ -8,9 +8,9 @@ import {
   issue_launch_token,
   revoke_launch_tokens,
 } from '../agent_identity/data.ts';
-import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import Fastify from 'fastify';
@@ -167,22 +167,40 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
             notices: [],
           };
         }
+        if (target?.startsWith('media/'))
+          return {
+            is_error: false,
+            text: JSON.stringify({
+              ...{ slug: target, revision: 'r' },
+              content: `[Original](/files/memory/${target}/${'a'.repeat(64)}.png) Withheld: ${'c'.repeat(64)}.png`,
+            }),
+            notices: [],
+          };
+        if (name === 'edit_page') {
+          const [edit] = (input as { edits: { old_text: string; new_text: string }[] }).edits;
+          saved = saved.replace(edit!.old_text, () => edit!.new_text);
+        }
         return {
           is_error: false,
-          text: name === 'get_page' && saved ? JSON.stringify({ content: saved, slug }) : name,
+          text:
+            target === slug && saved
+              ? JSON.stringify({ content: saved, slug, revision: 'r' })
+              : name,
           notices: [],
         };
       },
-      read_media: async () => '',
-      store_media: async (path, target) => {
+      read_media: async () => ({ text: '', pictures: 0 }),
+      store_file: async (path, target) => {
         expect(saved).toContain('voice-' + voice.id);
         expect(target).toBe(slug);
         stored.push(readFileSync(path, 'utf8'));
+        mkdirSync(join(memory_folder.files, target), { recursive: true });
+        copyFileSync(path, join(memory_folder.files, target, basename(path)));
       },
       use: async (name, input) =>
-        name === 'get_page' && String((input as { slug: string }).slug).startsWith('media/')
+        name === 'get_page' && /^(?:media|voice-notes)\//.test((input as { slug: string }).slug)
           ? {
-              is_error: (input as { slug: string }).slug !== 'media/' + 'a'.repeat(64),
+              is_error: (input as { slug: string }).slug === 'media/' + 'b'.repeat(64),
               text: JSON.stringify(input),
               notices: [],
             }
@@ -450,8 +468,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     expect((await save_recording(voice.transcript, clean)).audioMessage).toContain('password');
     expect((await save_recording(clean, voice.transcript)).audioMessage).toContain('password');
     expect(stored).toEqual([]);
-    expect((await save_recording(clean, clean)).audioPath).toMatch(/\.webm$/);
+    const { audioPath } = await save_recording(clean, clean);
+    expect(audioPath).toMatch(/\.webm$/);
     expect(stored).toEqual(['pretend sound']);
+    // Risk: the page does not link the recording, and then nobody can open it.
+    expect((await app.inject(audioPath)).body).toBe('pretend sound');
     const chats = async (payload: object) =>
       app.inject({ method: 'POST', url: '/api/memory/chats', payload });
     // Risk: one damaged or empty chat stops the others, or the page names the wrong one.
@@ -482,7 +503,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     expect((await chats({ ...export_body, chats: [canvas] })).json().secrets).toBe(1);
     expect(canvases).toEqual(
       Array(3).fill(
-        'Plan\nPassword is [secret removed]\nThe password is [secret removed]\nThe "last" line',
+        'Plan\nPassword is [secret removed]\nThe password is "[secret removed]"\nThe "last" line',
       ),
     );
     // Risk: a value loses the key that marks it as a secret.
@@ -536,6 +557,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(Buffer.from(file.json().base64, 'base64').toString()).toBe('red umbrella');
       } else expect(file.statusCode).toBe(404);
     }
+    // The page is there, and it names this file, but it does not link it.
+    const withheld = 'media/' + 'a'.repeat(64) + '/' + 'c'.repeat(64) + '.png';
+    writeFileSync(join(memory_folder.files, withheld), 'a password');
+    const unlinked = await app.inject({ url: '/files/memory/' + withheld, headers: workerHeaders });
+    expect(unlinked.statusCode).toBe(404);
     memory_agent_is_there = false;
     expect(await change_memory({ only_my_taste: true })).toMatchObject({
       statusCode: 200,
