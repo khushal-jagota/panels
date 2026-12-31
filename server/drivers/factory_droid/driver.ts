@@ -21,6 +21,12 @@ export const factory_droid_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Factory Droid',
+      old_copy: 'refused',
+      project_dir_files: {
+        files: ['.factory/mcp.json'],
+        format: 'json',
+        server_paths: ['mcpServers'],
+      },
       files: ['.factory/mcp.json'],
       format: 'json',
       server_paths: ['mcpServers'],

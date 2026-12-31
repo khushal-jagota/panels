@@ -19,6 +19,7 @@ export const claude_manifest: DriverManifest = {
   },
   mcp_config: {
     program_name: 'Claude Code',
+    old_copy: 'off',
     files: ['.claude.json'],
     account_home_files: ['.claude.json'],
     format: 'json',

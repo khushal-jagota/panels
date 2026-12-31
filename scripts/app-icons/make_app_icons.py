@@ -25,8 +25,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOp
 
 ROOT = Path(__file__).resolve().parents[2]
 MASTERS = Path(__file__).resolve().parent
-APP_ICON_SET = ROOT / "ios/Panels/Assets.xcassets/AppIcon.appiconset"
-UPDATE_ICON = ROOT / "ios/Panels/Assets.xcassets/update-app-icon.imageset/icon-192.png"
+APP_ICON_SET = ROOT / "ios/RegularStaff/Assets.xcassets/AppIcon.appiconset"
+UPDATE_ICON = ROOT / "ios/RegularStaff/Assets.xcassets/update-app-icon.imageset/icon-192.png"
 DESKTOP = ROOT / "desktop/resources"
 STATIC = ROOT / "static"
 SITE = ROOT / "site/index.html"

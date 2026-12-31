@@ -155,6 +155,11 @@ export class ConversationStartRequest {
         : values.workspace_path_policy;
   }
 }
+/** A server in the files of the person that this run must not use. `kind` can be old. */
+export interface OldCopyOff {
+  readonly name: string;
+  readonly kind: 'local' | 'remote';
+}
 export class ResolvedConversationStart {
   readonly conversation_id: string;
   readonly backend_key: BackendInstanceId;
@@ -176,6 +181,8 @@ export class ResolvedConversationStart {
   readonly mode?: string;
   /** Original shared skills shadowed by a personal copy on this machine. */
   readonly shared_skill_originals?: readonly string[];
+  /** Only the machine adds these. Each one also has a connection in Regular Staff. */
+  readonly old_copies_off?: readonly OldCopyOff[];
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
@@ -191,6 +198,7 @@ export class ResolvedConversationStart {
     asks_first?: boolean;
     mode?: string;
     shared_skill_originals?: readonly string[];
+    old_copies_off?: readonly OldCopyOff[];
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
@@ -211,6 +219,7 @@ export class ResolvedConversationStart {
     if (values.mode !== undefined) this.mode = values.mode;
     if (values.shared_skill_originals?.length)
       this.shared_skill_originals = values.shared_skill_originals;
+    if (values.old_copies_off?.length) this.old_copies_off = values.old_copies_off;
   }
 }
 export class DeploymentRecoveryReference {

@@ -73,6 +73,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent',
   },
   {
+    path: 'server/drivers/grok_build/driver.ts',
+    driver_kind: 'claude',
+    reason: 'Grok Build also loads the servers in the file of Claude Code.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/drivers/oh_my_pi/driver.ts',
     driver_kind: 'pi_coding_agent',
     reason: 'Oh My Pi publishes its own npm package as @oh-my-pi/pi-coding-agent.',

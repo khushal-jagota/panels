@@ -23,6 +23,7 @@ export const letta_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Letta Code',
+      old_copy: 'not_loaded',
       files: ['settings.json'],
       format: 'json',
       server_paths: [],

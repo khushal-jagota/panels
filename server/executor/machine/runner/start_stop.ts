@@ -510,6 +510,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           }
         }
       });
+      this.options.old_copies?.started(backend, child.localized_start.workspace_folder);
       return child;
     } catch (error) {
       if (entry.child !== null) {
