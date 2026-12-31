@@ -1,3 +1,4 @@
+import { APP_SCHEME } from './app_address';
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, screen, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { readJson, writeJson } from './stored_json';
 import { serverScope } from './server_address';
 import { screenRecordingReason } from './earlier_app';
 
-const panelUrl = 'panels://capture/';
+const panelUrl = `${APP_SCHEME}://capture/`;
 const shortcut = 'Alt+Shift+S';
 const preference = 'capture-shortcut.json';
 let register: (() => boolean) | undefined;
@@ -79,15 +80,15 @@ export function installCapture(current: () => BrowserWindow | null) {
       const id = ++nextId;
       function finish(answer: CaptureAnswer) {
         clearTimeout(timer);
-        ipcMain.removeListener('panels:capture-answer', receive);
+        ipcMain.removeListener('regular-staff:capture-answer', receive);
         resolve(answer);
       }
       function receive(event: Electron.IpcMainEvent, reply: number, answer: CaptureAnswer) {
         if (id === reply && trusted(event, home)) finish(answer);
       }
       const timer = setTimeout(() => finish(null), request.kind === 'send' ? 15000 : 4000);
-      ipcMain.on('panels:capture-answer', receive);
-      home.webContents.send('panels:capture-request', id, request);
+      ipcMain.on('regular-staff:capture-answer', receive);
+      home.webContents.send('regular-staff:capture-request', id, request);
     });
   }
   function active(event: Electron.IpcMainInvokeEvent) {
@@ -95,11 +96,11 @@ export function installCapture(current: () => BrowserWindow | null) {
         session.home !== screens() || session.scope !== serverScope()) throw new Error('Capture expired.');
     return session;
   }
-  ipcMain.handle('panels:capture-read', event => {
+  ipcMain.handle('regular-staff:capture-read', event => {
     const { png, workers } = active(event);
     return { png, workers };
   });
-  ipcMain.handle('panels:capture-send', async (event, send: CaptureSend) => {
+  ipcMain.handle('regular-staff:capture-send', async (event, send: CaptureSend) => {
     const view = active(event);
     const worker = view.workers.find(item => item.id === send.worker.id && item.conversation === send.worker.conversation);
     if (view.sending || !worker || !send.png.startsWith('data:image/png;base64,')) throw new Error('Invalid capture.');

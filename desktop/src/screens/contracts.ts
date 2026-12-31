@@ -33,7 +33,7 @@ export interface ScreenMeta {
 export type ScreenFailure =
   | { event: 'did-fail-load'; code: number }
   | { event: 'render-process-gone'; reason: string }
-  | { event: 'timeout'; reason: 'panelsReady' };
+  | { event: 'timeout'; reason: 'regularStaffReady' };
 
 export type ScreenAction = 'select' | 'reload' | 'navigate';
 

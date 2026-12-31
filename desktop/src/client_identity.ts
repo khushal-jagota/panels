@@ -1,3 +1,4 @@
+import { APP_SCHEME } from './app_address';
 import { words } from './this_computer/system';
 import { app } from 'electron';
 import { randomUUID } from 'node:crypto';
@@ -46,6 +47,7 @@ export function desktopIdentity(): DesktopClientIdentity {
     bridge_version: DESKTOP_BRIDGE_VERSION,
     failure_records_version: 1,
     closed_pages: 1,
+    address_scheme: APP_SCHEME,
   };
 }
 
@@ -54,5 +56,6 @@ export function desktopIdentityHeaders(): Record<string, string> {
   // HTTP needs ASCII here. JSON escapes each UTF-16 code unit, including both halves of an emoji.
   const value = JSON.stringify(desktopIdentity()).replace(/[^ -~]/g, unit =>
     '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0'));
-  return { 'X-Panels-Client': value };
+  // A home from before the new name reads only the second one.
+  return { 'X-Regular-Staff-Client': value, 'X-Panels-Client': value };
 }

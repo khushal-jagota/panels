@@ -289,7 +289,7 @@ try {
       await page.locator('[data-update-cover][open]').waitFor();
       await page.screenshot({ path: join(evidence, 'offline.png') });
       const restored = await page.evaluate(() =>
-        (window as unknown as { panels: { desktopUpdate(action: 'status'): Promise<unknown> } }).panels.desktopUpdate('status'));
+        (window as unknown as { regularStaff: { desktopUpdate(action: 'status'): Promise<unknown> } }).regularStaff.desktopUpdate('status'));
       log(`offline view: ${JSON.stringify(restored)}`);
       const { startedAt: _started, ...shown } = restored as { startedAt?: number };
       assert.deepEqual(shown, { phase: 'running', status: null, step: 'server', serverAnswers: false });
@@ -319,15 +319,15 @@ try {
     stage = 'server';
     log(`the iPhone confirmed ${to} and ${feed.version} is published`);
     await delay(35_000);
-    assert(page.url().startsWith('panels://app/'), 'The Mac app must wait for the server and machine.');
+    assert(page.url().startsWith('regularstaff://app/'), 'The Mac app must wait for the server and machine.');
     assertStillA();
     stage = 'machine';
     log('server completed, machine still updates');
     await delay(20_000);
-    assert(page.url().startsWith('panels://app/'), 'The Mac app must wait for the selected machine.');
+    assert(page.url().startsWith('regularstaff://app/'), 'The Mac app must wait for the selected machine.');
     stage = 'done';
     log('machine completed selected build');
-    await until(() => page.url().startsWith('panels://update/'), 'the Mac app taking the confirmation', 60_000);
+    await until(() => page.url().startsWith('regularstaff://update/'), 'the Mac app taking the confirmation', 60_000);
     await page.screenshot({ path: join(evidence, 'iphone-adopted.png') });
   } else if (combined) {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
@@ -342,7 +342,7 @@ try {
     if (combined) {
       await page.locator('html[data-panels-ready]').waitFor();
       const cachedOffer = await page.evaluate(() =>
-        (window as unknown as { panels: { macUpdateAvailable(): Promise<boolean> } }).panels.macUpdateAvailable());
+        (window as unknown as { regularStaff: { macUpdateAvailable(): Promise<boolean> } }).regularStaff.macUpdateAvailable());
       assert.equal(cachedOffer, false);
     }
     if (scenario === 'combined') await page.evaluate(() => { location.hash = '#/review'; });
@@ -466,7 +466,7 @@ try {
     await until(() => processIds().length === 0, 'full exit of C');
     launch();
     page = await connect();
-    await page.waitForURL('panels://app/**');
+    await page.waitForURL('regularstaff://app/**');
     await checkIPhoneDraft(page, 'after restart');
     log('Exact iPhone draft verified after restart in C.');
   }

@@ -4,18 +4,18 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { CaptureRequest, DesktopWindowState, RegularStaffBridge, ServerSetupView, ThisMacSetupView } from './bridge';
 
 // The same name as `WINDOW_STATE_CHANNEL` in bridge.ts, which the sandbox cannot load.
-const WINDOW_STATE_CHANNEL = 'panels:window-state';
-const RESUME_CHANNEL = 'panels:resume';
-const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
-const SERVER_SETUP_CHANNEL = 'panels:server-setup';
-const SCROLL_END_CHANNEL = 'panels:scroll-end';
+const WINDOW_STATE_CHANNEL = 'regular-staff:window-state';
+const RESUME_CHANNEL = 'regular-staff:resume';
+const THIS_MAC_SETUP_CHANNEL = 'regular-staff:this-mac-setup';
+const SERVER_SETUP_CHANNEL = 'regular-staff:server-setup';
+const SCROLL_END_CHANNEL = 'regular-staff:scroll-end';
 
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
 function call<Method extends Exclude<keyof RegularStaffBridge, 'onResume' | 'onThisMacSetup' | 'onServerSetup' | 'onScrollEnd'>>(
   method: Method,
   ...args: Parameters<NonNullable<RegularStaffBridge[Method]>>
 ): ReturnType<NonNullable<RegularStaffBridge[Method]>> {
-  return ipcRenderer.invoke(`panels:${method}`, ...args) as ReturnType<NonNullable<RegularStaffBridge[Method]>>;
+  return ipcRenderer.invoke(`regular-staff:${method}`, ...args) as ReturnType<NonNullable<RegularStaffBridge[Method]>>;
 }
 
 const bridge: RegularStaffBridge = {
@@ -74,9 +74,9 @@ const bridge: RegularStaffBridge = {
   findNewServer: (notMine) => call('findNewServer', notMine),
 };
 
-// An artifact can call parent.panels. Only a trusted press in the top document
+// An artifact can call parent.regularStaff. Only a trusted press in the top document
 // (or a shortcut from the native side) authorizes one picture of the preview.
-if (location.protocol === 'panels:' && location.host === 'app' && process.isMainFrame) {
+if (location.protocol === 'regularstaff:' && location.host === 'app' && process.isMainFrame) {
   let allowedUntil = 0;
   let listening = false;
   const allow = () => { allowedUntil = performance.now() + 500; };
@@ -96,13 +96,15 @@ if (location.protocol === 'panels:' && location.host === 'app' && process.isMain
     listening = true;
     const receive = async (_event: Electron.IpcRendererEvent, id: number, request: CaptureRequest) => {
       if (request.kind === 'point') allow();
-      try { ipcRenderer.send('panels:capture-answer', id, await listener(request)); }
-      catch { ipcRenderer.send('panels:capture-answer', id, null); }
+      try { ipcRenderer.send('regular-staff:capture-answer', id, await listener(request)); }
+      catch { ipcRenderer.send('regular-staff:capture-answer', id, null); }
     };
-    ipcRenderer.on('panels:capture-request', receive);
-    return () => { listening = false; ipcRenderer.removeListener('panels:capture-request', receive); };
+    ipcRenderer.on('regular-staff:capture-request', receive);
+    return () => { listening = false; ipcRenderer.removeListener('regular-staff:capture-request', receive); };
   };
 }
+contextBridge.exposeInMainWorld('regularStaff', bridge);
+// The screens of an older home know only this name.
 contextBridge.exposeInMainWorld('panels', bridge);
 
 // The window's own state, as attributes on the page root. The page styles the top row from

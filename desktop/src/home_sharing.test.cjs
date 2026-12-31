@@ -42,7 +42,7 @@ const electron = {
   session: { defaultSession: {
     clearCache: () => clearFiles(),
     clearStorageData: async (options) => { cleared.push(options); },
-    webRequest: { onBeforeRequest() {}, onCompleted() {}, onErrorOccurred() {} },
+    webRequest: { onBeforeRequest() {}, onBeforeSendHeaders() {}, onCompleted() {}, onErrorOccurred() {} },
   } },
 };
 const load = Module._load;
@@ -185,7 +185,7 @@ test('a screen request carries the Mac name through HTTP with the last emoji int
   const mac = await home({ id: 'home' });
   handleAppScheme({ compare: () => compareServer(host), lost: serverLost });
   await switchServer(mac.address, host);
-  const url = new URL('panels://app/api/devices');
+  const url = new URL('regularstaff://app/api/devices');
   const response = await forward(new Request(url), url);
   assert.equal((await response.json()).name, macName);
 });
@@ -409,7 +409,7 @@ test('a new home that takes over the address gets no session, and a home that is
 
 test('a message never goes to a server that took over the address or did not say who it is', async () => {
   handleAppScheme({ compare: () => compareServer(host), lost: serverLost });
-  const url = new URL('panels://app/api/messages');
+  const url = new URL('regularstaff://app/api/messages');
   const read = () => forward(new Request(url), url);
   const send = (body) => forward(new Request(url, { method: 'POST', body, duplex: 'half' }), url);
   // Tailscale still answers for a home that is down, so no request fails.
@@ -479,7 +479,7 @@ test('a message never goes to a server that took over the address or did not say
   // A server that answers without its identity can be another one. Reads still show its answer.
   // One that needs a newer app (426) refuses the live connection itself, which shows the update
   // prompt, and it decides on each update action. The stand-in home has none, so it answers 404.
-  const update = new URL('panels://app/api/updates/attempts/one/machines/two/retry');
+  const update = new URL('regularstaff://app/api/updates/attempts/one/machines/two/retry');
   const silent = await home({ id: 'another home' });
   tailnet.set(SHARED, silent.address);
   for (const [status, live, action] of [[500, null, 0], [426, SHARED, 404]]) {
@@ -525,7 +525,7 @@ test('a message never goes to a server that took over the address or did not say
 test('only a file of a home that says who it is may come from a copy', async () => {
   handleAppScheme({ compare: () => compareServer(host), lost: serverLost });
   const read = async (path, init) => {
-    const url = new URL(`panels://app${path}`);
+    const url = new URL(`regularstaff://app${path}`);
     await forward(new Request(url, init), url);
     return copies.at(-1);
   };
