@@ -18,8 +18,8 @@ export function writeJson(name: string, value: unknown): void {
   renameSync(`${path}.next`, path);
 }
 
-export function jsonNames(): string[] {
-  return readdirSync(app.getPath('userData')).filter((name) => name.endsWith('.json'));
+export function jsonNames(folder = app.getPath('userData')): string[] {
+  return readdirSync(folder).filter((name) => name.endsWith('.json'));
 }
 
 export function removeJson(name: string): void {
