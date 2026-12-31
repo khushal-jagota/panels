@@ -45,7 +45,7 @@ function applied_decision(
   sql: ReadSql,
   ticket: Ticket,
   condition: string,
-  value: string,
+  value: string | number,
 ): Decision | null {
   const row = sql.get<{
     operation_id: string;
@@ -82,6 +82,14 @@ function applied_decision(
 
 export function read_decision(sql: ReadSql, ticket: Ticket, operation_id: string): Decision | null {
   return applied_decision(sql, ticket, 'operation_id', operation_id);
+}
+
+export function decision_on_proposal(
+  sql: ReadSql,
+  ticket: Ticket,
+  proposal_id: number,
+): Decision | null {
+  return applied_decision(sql, ticket, "json_extract(command_json,'$.proposal_id')", proposal_id);
 }
 
 /** The newest decision that left the Ticket at its present Stage. */

@@ -36,6 +36,8 @@ const registry = new ScriptedBackendRegistry();
 const ticket_choice_fault = new ScriptedTicketChoiceFault();
 
 await startServer({
+  slack_address: process.env.REGULAR_STAFF_TEST_SLACK_ADDRESS,
+  telegram_address: process.env.REGULAR_STAFF_TEST_TELEGRAM_ADDRESS,
   // The home's machine code reads its recorded usage. Here one reader without transcripts does it.
   createUsageControls({ config, clock }) {
     const usage = new UsageEngine(dirname(config.db_path), [], {
