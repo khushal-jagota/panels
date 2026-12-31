@@ -28,6 +28,7 @@ import { mac_installation_paths, plist } from '../executor/machine/platform.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { free_loopback_port } from '../testing/free_port.ts';
+import { INSTALLED_NAMES } from './names.ts';
 import type { HomeInstallHost } from './contracts.ts';
 import { create_darwin_home_service, darwin_home_control } from './darwin.ts';
 import { control_home } from './home_control.ts';
@@ -217,10 +218,13 @@ function fixture(system: System, future_home = false) {
     return root;
   }
   /** The machine code of a join. It works for the server at `server_url`. */
-  function joined(server_url: string, current = false): string {
+  /** An update gives the job of a Mac its newest name before the data folder gets one. */
+  function joined(server_url: string, current: boolean | 'only the job' = false): string {
     const paths = mac_installation_paths(
       account,
-      current ? undefined : join(account, 'Library/Application Support/Panels/executor-typescript'),
+      current === true
+        ? undefined
+        : join(account, 'Library/Application Support/Panels/executor-typescript'),
     );
     const state =
       system === 'darwin'
@@ -237,11 +241,13 @@ function fixture(system: System, future_home = false) {
     );
     const label =
       system === 'darwin'
-        ? paths.job
+        ? current
+          ? INSTALLED_NAMES.mac_joined_machine_job.newest
+          : paths.job
         : current
           ? 'regular-staff-machine.service'
           : 'panels-executor-typescript.service';
-    const path = system === 'darwin' ? paths.plist : join(login, label);
+    const path = join(login, system === 'darwin' ? label + '.plist' : label);
     const environment = { PLAN_EXECUTOR_ROOT: state };
     file(
       path,
@@ -765,7 +771,7 @@ for (const system of ['linux', 'darwin'] as const) {
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true, true);
     const back = await f.home(f.usual + '-2', 'com.panels.home-2', BACK_PORT, false);
     const address = executor_link_socket_path(join(back, 'data/planner.db'));
-    const joined = f.joined(address, true);
+    const joined = f.joined(address, system === 'darwin' ? 'only the job' : true);
     const all = f.snapshot();
     const removal = await f.ask('remove', back);
     assert(removal.answer === 'refused' && removal.reason.includes('is in another folder'));
