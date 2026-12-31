@@ -1,0 +1,123 @@
+/** The service that moves a home. It is not a part of the home, so the stop of the home does not end it. */
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { ReleaseExecution } from '../environments/release/contracts.ts';
+import { replace_existing_text } from '../environments/updates/attempts.ts';
+import { plist } from '../executor/machine/platform.ts';
+import {
+  HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
+  HOME_SERVICE_STOP_TIMEOUT_SECONDS,
+} from './configuration.ts';
+import type { HomeInstallHost } from './contracts.ts';
+import type { HomeMoveDependencies, HomeMovePlan } from './home_move.ts';
+import { write_home_move } from './home_move.ts';
+import { INSTALLED_NAMES } from './names.ts';
+import { login_link, mac_job_start, unit_command, unit_directory } from './service_definition.ts';
+
+type Host = Pick<HomeInstallHost, 'system' | 'account_home'>;
+export function home_move_service({ system, account_home }: Host): { name: string; path: string } {
+  const { newest } = INSTALLED_NAMES.home_move_service;
+  return system === 'darwin'
+    ? { name: newest, path: login_link(account_home, newest) }
+    : { name: newest + '.service', path: join(unit_directory(account_home), newest + '.service') };
+}
+/** The program is in the home, and the home is at one of two places while it moves. */
+const command = ({ root }: HomeMovePlan, folder: string) => [
+  '/bin/sh',
+  '-c',
+  'for root in "$1" "$2"; do node="$root/app/node/bin/node"; ' +
+    '[ -x "$node" ] && exec "$node" "$root/app/server/installation/home_move_main.ts" "$3"; done; exit 1',
+  'regular-staff-home-move',
+  root.to,
+  root.from,
+  folder,
+];
+export function home_move_definition(
+  plan: HomeMovePlan,
+  folder: string,
+  { system }: Host,
+  names_app = false,
+): string {
+  const { newest } = INSTALLED_NAMES.home_move_service;
+  if (system === 'darwin')
+    return plist({
+      Label: newest,
+      ...mac_job_start(join(plan.root.from, 'app'), command(plan, folder), names_app),
+      LimitLoadToSessionType: 'Aqua',
+      RunAtLoad: true,
+      // It ends without a failure only when a home works.
+      KeepAlive: { SuccessfulExit: false },
+      ThrottleInterval: 10,
+      StandardOutPath: join(folder, 'program.log'),
+      StandardErrorPath: join(folder, 'program.log'),
+    });
+  return [
+    '[Unit]',
+    'Description=Regular Staff moves its home to its new folder',
+    'StartLimitIntervalSec=0',
+    '',
+    '[Service]',
+    'Type=simple',
+    'UnsetEnvironment=NODE_OPTIONS NODE_PATH LD_PRELOAD LD_LIBRARY_PATH',
+    'ExecStart=' + unit_command(command(plan, folder)),
+    // It ends without a failure only when a home works.
+    'Restart=on-failure',
+    'RestartSec=10',
+    '',
+    '[Install]',
+    'WantedBy=default.target',
+    '',
+  ].join('\n');
+}
+export async function start_home_move(
+  plan: HomeMovePlan,
+  revision: string,
+  host: HomeInstallHost,
+  execution: ReleaseExecution,
+  names_app = false,
+): Promise<void> {
+  const folder = write_home_move(plan, revision);
+  const { name, path } = home_move_service(host);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  replace_existing_text(path, home_move_definition(plan, folder, host, names_app));
+  const run = (...argv: string[]) =>
+    host.command(argv, execution, HOME_SERVICE_COMMAND_TIMEOUT_SECONDS);
+  if (host.system === 'darwin') {
+    await run('/bin/launchctl', 'bootstrap', `gui/${host.uid}`, path);
+    return;
+  }
+  await run('systemctl', '--user', 'daemon-reload');
+  await run('systemctl', '--user', 'enable', name);
+  await run('systemctl', '--user', 'start', '--no-block', name);
+}
+
+/** Units that a person made beside a home. A Mac has none. */
+export function unit_control(
+  host: HomeInstallHost,
+  execution: ReleaseExecution,
+): HomeMoveDependencies['other_units'] & { disable(name: string): Promise<void> } {
+  const run = (args: readonly string[], seconds = HOME_SERVICE_COMMAND_TIMEOUT_SECONDS) =>
+    host.command(['systemctl', '--user', ...args], execution, seconds, true);
+  const must = async (args: readonly string[], seconds?: number) => {
+    const { code, stderr } = await run(args, seconds);
+    if (code !== 0) throw new Error(stderr.trim() || `systemctl ${args.join(' ')} failed.`);
+  };
+  const enabled = async (name: string) =>
+    (await run(['is-enabled', name])).stdout.trim() === 'enabled';
+  const runs = async (name: string) =>
+    ['active', 'activating', 'reloading'].includes((await run(['is-active', name])).stdout.trim());
+  return {
+    async state(name) {
+      return { enabled: await enabled(name), runs: await runs(name) };
+    },
+    async stop(name) {
+      if (await enabled(name)) await must(['disable', name]);
+      if (await runs(name)) await must(['stop', name], HOME_SERVICE_STOP_TIMEOUT_SECONDS);
+    },
+    async start(name, was) {
+      if (was.enabled) await must(['enable', name]);
+      if (was.runs) await must(['start', name]);
+    },
+    disable: (name) => must(['disable', name]),
+  };
+}

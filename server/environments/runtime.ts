@@ -31,11 +31,14 @@ import { create_metrics_routes, machine_event_routes } from './vps_metrics/route
 import { create_server_move } from '../server_move/composition.ts';
 import type { ServerPackageSource } from '../server_move/packages/cache.ts';
 
+const NAMES_CHECK_MILLISECONDS = 60_000;
 export interface EnvironmentOperations {
   app_root: string;
   service_unit: string | null;
   provider(): UpdateProvider | null;
   ensure_home_machine?(root: string, unit: string, revision: string): Promise<void>;
+  /** Moves a home with the names of an earlier install to the newest ones. It stops this home. */
+  move_to_newest_names?(root: string, unit: string, revision: string): Promise<void>;
   staging: ReleaseStaging;
   installer: InstallerOperations;
   create_machine(context: MachineUpdateCompositionContext): MachineUpdateComposition;
@@ -162,6 +165,20 @@ export async function createEnvironmentRuntime(
             ),
         }),
   });
+  /** An update that still works on this home or on a machine goes to its end first. */
+  const move_to_newest_names = async () => {
+    const { service_unit, move_to_newest_names: start_move } = operations;
+    if (installed === null || !service_unit || !config.app_sha || !start_move) return;
+    const attempt = attempts.read();
+    const busy =
+      write_admission.writes_closed ||
+      move.coordinator.holds_work() ||
+      attempt?.state === 'preparing' ||
+      attempt?.state === 'installing' ||
+      write_admission.installer_active(attempt?.attempt_id ?? '');
+    if (!busy) await start_move(installed, service_unit, config.app_sha);
+  };
+  let names_timer: NodeJS.Timeout | undefined;
   let starting: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
   let actual_stop: Promise<void> | undefined;
@@ -206,7 +223,15 @@ export async function createEnvironmentRuntime(
       starting = Promise.resolve().then(async () => {
         if (closing) return;
         await metrics.start();
-        if (!closing) updates.start();
+        if (closing) return;
+        updates.start();
+        names_timer = setInterval(
+          () =>
+            void move_to_newest_names().catch((error: unknown) =>
+              console.error('The home keeps its old folder for now', error),
+            ),
+          NAMES_CHECK_MILLISECONDS,
+        ).unref();
       });
       return starting;
     },
@@ -242,6 +267,7 @@ export async function createEnvironmentRuntime(
         'Shutdown deadline expired; ownership retained: environment services',
         ['environment services'],
       );
+      clearInterval(names_timer);
       // Fence every producer now, including when setup still owns a continuation.
       for (const stop of [
         () => metrics.stop(options),

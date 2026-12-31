@@ -75,8 +75,8 @@ type HomeMoveRecord = {
   /** The release that tried it. A home that went back tries again only with another release. */
   readonly revision: string;
   readonly reason: string | null;
-  /** What ran before the move, of the other units. */
-  readonly ran: readonly string[] | null;
+  /** The other units before the move, by their old names. */
+  readonly units: Readonly<Record<string, UnitState>>;
   /** The data folders of the machine code, at their place before the move. */
   readonly machine_roots: readonly string[];
   /** The start files as they were, by path. */
@@ -84,13 +84,17 @@ type HomeMoveRecord = {
   /** The keychain entries that got a copy. */
   readonly copied_logins: readonly string[];
 };
+interface UnitState {
+  readonly enabled: boolean;
+  readonly runs: boolean;
+}
 export interface HomeMoveDependencies {
   readonly control: HomeControlDependencies;
   /** `systemctl --user` for the units that are not in the control of a home. */
   readonly other_units: {
-    running_or_enabled(name: string): Promise<boolean>;
+    state(name: string): Promise<UnitState>;
     stop(name: string): Promise<void>;
-    start(name: string): Promise<void>;
+    start(name: string, was: UnitState): Promise<void>;
   };
 }
 
@@ -142,7 +146,7 @@ export function write_home_move(plan: HomeMovePlan, revision: string): string {
     result: null,
     revision,
     reason: null,
-    ran: null,
+    units: {},
     machine_roots: [],
     start_files: null,
     copied_logins: [],
@@ -215,15 +219,14 @@ async function go(
   const { host, services } = deps.control;
   const moved = lstatSync(plan.root.from, { throwIfNoEntry: false })?.isSymbolicLink() === true;
   if (record.start_files === null) {
-    const ran: string[] = [];
-    for (const { from } of plan.other_units)
-      if (await deps.other_units.running_or_enabled(from)) ran.push(from);
+    const units: Record<string, UnitState> = {};
+    for (const { from } of plan.other_units) units[from] = await deps.other_units.state(from);
     const listed = await control_home({ command: 'list' }, deps.control);
     const home =
       listed.answer === 'homes' && listed.homes.find(({ root }) => root === plan.root.from);
     if (!home) throw new Error(`There is no Regular Staff home in ${plan.root.from}.`);
     save({
-      ran,
+      units,
       machine_roots: home.machine_roots,
       start_files: read_start_files(plan, host),
     });
@@ -251,7 +254,7 @@ async function go(
   await services.forget_files();
   await turn('on', plan.root.to, deps);
   for (const { from, to } of plan.other_units)
-    if (record.ran!.includes(from)) await deps.other_units.start(to);
+    await deps.other_units.start(to, record.units[from]!);
   remove_claude_logins(record.copied_logins);
   // An update makes the unit of its installer again, with a name from the new path.
   if (host.system === 'linux')
@@ -288,7 +291,7 @@ async function go_back(
       if (record.copied_logins.length) remove_claude_logins(new_claude_logins(from, plan.root));
   await services.forget_files();
   await turn('on', plan.root.from, deps);
-  for (const name of record.ran ?? []) await deps.other_units.start(name);
+  for (const [name, was] of Object.entries(record.units)) await deps.other_units.start(name, was);
 }
 
 // --- The start files -------------------------------------------------------------------------

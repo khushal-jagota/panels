@@ -24,6 +24,8 @@ export const INSTALLED_NAMES = {
     earlier: ['.local/share/panels-home'],
   },
   home_service: { newest: 'com.regularstaff.home', earlier: ['com.panels.home'] },
+  /** It moves a home from the earlier names to the newest ones, and then it goes. */
+  home_move_service: { newest: 'com.regularstaff.home-move', earlier: [] },
   command: { newest: '.local/bin/panels', earlier: [] },
   staff_command: { newest: '.local/bin/staff', earlier: [] },
   linux_home_update_service_prefix: { newest: 'panels-home-update-', earlier: [] },
