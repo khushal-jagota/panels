@@ -55,7 +55,10 @@ const form_key = (text: string, id: string, style?: string): Key => ({
   callback_data: `${FORM}:${id}`,
   ...(style ? { style } : {}),
 });
-export const empty_value = (): SavedValue => ({ chosen: [], words: '', files: [] });
+/** Each question for words starts so, also one that the home does not know that it posted. */
+const REPLY_HERE = 'Reply to this question';
+export const asks_for_words = (text: string): boolean => text.startsWith(REPLY_HERE);
+const empty_value = (): SavedValue => ({ chosen: [], words: '', files: [] });
 
 /** The next question of a form. Null at its end. */
 export function first_question(form: OpenForm['form'], field: number): OpenForm['asks'] | null {
@@ -84,7 +87,7 @@ export function question(open: Omit<OpenForm, 'message_id'>): {
   const title = `${name}${count}`;
   if (asks === 'words')
     return {
-      text: files && !choices.length ? `${title}\n\nReply with words, or with files.` : title,
+      text: `${REPLY_HERE}${files && !choices.length ? ' with words, or with files' : ''}:\n\n${title}`,
       reply_markup: { force_reply: true },
     };
   if (asks === 'maybe_words')
@@ -146,15 +149,24 @@ export function press_in_form(open: OpenForm, data: string): Step {
     : [...value.chosen, choice];
   return { open: with_value({ chosen }), then: 'same' };
 }
-export function reply_in_form(
+export const reply_in_form = (
   open: OpenForm,
-  words: string,
-  files: OpenForm['values'][string]['files'],
-): Step {
-  const field = open.form.fields[open.field]!;
-  const value = open.values[field.id] ?? empty_value();
-  return to_next_field({
+  { words, files }: Answer,
+  replies: readonly number[],
+): Step =>
+  to_next_field(with_answer(open, open.form.fields[open.field]!.id, { words, files }, replies));
+export type Answer = Pick<SavedValue, 'words' | 'files'>;
+export function with_answer(
+  open: OpenForm,
+  field: string,
+  answer: Partial<Answer>,
+  replies: readonly number[],
+): OpenForm {
+  const value = { ...(open.values[field] ?? empty_value()), ...answer };
+  const messages = Object.fromEntries(replies.map((reply) => [reply, field]));
+  return {
     ...open,
-    values: { ...open.values, [field.id]: { ...value, words, files } },
-  });
+    values: { ...open.values, [field]: value },
+    messages: { ...open.messages, ...messages },
+  };
 }

@@ -87,6 +87,16 @@ export async function start_telegram_stand_in() {
         text,
         ...marks,
       };
+      const replied = telegram.posts.find(
+        (post) => post.message_id === marks.reply_to_message?.message_id,
+      );
+      if (replied) {
+        const from_the_bot = {
+          from: { id: Number(telegram.token.split(':')[0]) },
+          text: replied.text,
+        };
+        message.reply_to_message = { message_id: replied.message_id, ...from_the_bot };
+      }
       telegram.waiting.push({ update_id: 500 + count, message });
       return message;
     },

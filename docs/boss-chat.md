@@ -77,7 +77,7 @@ An answer goes to the place that the last message of the User before that answer
 
 - **Files.** A bot in Telegram can load at most 20 MB for each file. It can send at most 50 MB, and 10 MB as a picture, so a larger picture comes as a file. Slack has the limits of its workspace.
 - **An app in Slack from before files and cards does not have their rights.** Then a line in the chat says so. Disconnect it in Settings, create the app again and connect that one.
-- **In a form of Telegram, the User must reply to the question.** A message that is no reply goes to The Boss.
+- **In a form of Telegram, the User must reply to the question.** A message that is no reply goes to The Boss. A reply to a question, and a later change of that reply, belong to the form and never go to The Boss. While the form is open, the newest answer counts. After its end, a line says that it is over. The home keeps the answers of an open form sealed.
 - **A form of Slack and Telegram asks for the reasoning beside the model.** If the model does not take that reasoning, a line says which ones it takes.
 - **Telegram keeps a message for at most 24 hours.** If the home is off for longer, the message is lost and gets no 👀.
 - **An answer can rarely be in Telegram two times.** A bot cannot read its chat, so after an unknown result the home posts again.

@@ -25,3 +25,4 @@ export const ALBUM_MS = 1000;
 export const LONGEST_NOTICE = 200;
 /** Forms that the User left. Without an end, the saved text only grows. */
 export const MOST_OPEN_FORMS = 20;
+export const MOST_FORM_MESSAGES = 1000;

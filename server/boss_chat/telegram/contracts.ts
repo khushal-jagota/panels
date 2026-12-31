@@ -14,8 +14,10 @@ export interface TelegramLink {
   bot_name: string;
   /** The number of the User's account. It is also the number of the private chat with the bot. */
   account: number;
-  /** The forms that the User did not end, oldest first. A restart must not lose an answer. */
-  forms?: OpenForm[];
+  /** The forms that the User did not end, oldest first, sealed because an answer can be a key. */
+  sealed_forms?: string;
+  /** The questions of forms and the replies to them, also of forms that are over. */
+  form_messages?: number[];
 }
 /** Telegram has no forms, so the bot asks one thing after the other. */
 export interface OpenForm {
@@ -27,6 +29,8 @@ export interface OpenForm {
   field: number;
   asks: 'choice' | 'words' | 'maybe_words';
   values: Record<string, SavedValue>;
+  /** Each question of this form and each reply to it, with its field. */
+  messages: Record<number, string>;
 }
 export interface SavedValue {
   chosen: string[];
@@ -55,7 +59,7 @@ export interface TelegramMessage {
   text?: string;
   caption?: string;
   forward_origin?: unknown;
-  reply_to_message?: { message_id: number };
+  reply_to_message?: { message_id: number; from?: { id: number }; text?: string };
   /** Several files that the User sends at once come as messages with the same ID here. */
   media_group_id?: string;
   /** The same picture in several sizes, smallest first. */

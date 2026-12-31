@@ -86,6 +86,14 @@ export class SavedKeys implements CredentialResolver {
         );
     });
   }
+  /** For words that can hold a key and must last over a restart. */
+  seal(text: string): string {
+    return this.database.write((tx) => this.vault.seal(tx, text));
+  }
+  /** Null when the key of the vault is another one now. */
+  unseal(sealed: string): string | null {
+    return this.vault.unseal(sealed);
+  }
   replace_value(
     id: string,
     value: { name: string; value: string },

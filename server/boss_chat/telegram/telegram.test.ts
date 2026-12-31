@@ -232,8 +232,17 @@ test('a card with files, its form, its result and the commands work in Telegram'
     expect(telegram.card('Question b').reply_markup).toEqual({ force_reply: true }),
   );
   const { message_id } = telegram.card('Question b');
-  telegram.write('my words', { reply_to_message: { message_id } });
+  const reply_to_message = { message_id };
+  const reply = telegram.write('first words', { reply_to_message });
   await until(() => expect(telegram.buttons(telegram.card('Question c'))).toContain('Keep'));
+  // An answer can be a key, so no saved text shows it and The Boss gets no later form of it.
+  expect(world.kept.text).not.toContain('first words');
+  const said = (line: string) => telegram.posted().filter((text) => text.startsWith(line)).length;
+  telegram.change(reply, 'changed words');
+  await until(() => expect(said('I use the new answer.')).toBe(1));
+  await restart();
+  telegram.write('my words', { reply_to_message });
+  await until(() => expect(said('I use the new answer.')).toBe(2));
   telegram.press(telegram.card('Question c'), 'Keep');
   await until(() => expect(press).toHaveBeenCalledTimes(3));
   expect(press.mock.lastCall![0]).toEqual({
@@ -244,6 +253,18 @@ test('a card with files, its form, its result and the commands work in Telegram'
       c: { chosen: [], words: 'Name', files: [] },
     },
   });
+  telegram.change(reply, 'late words');
+  telegram.write('late words', { reply_to_message });
+  await until(() => expect(said('I do not wait for this answer any more.')).toBe(2));
+
+  // Telegram posted this question, but the home does not know it.
+  press.mockResolvedValueOnce({ form: { ...FORM, fields: [field('d', {})] } });
+  telegram.fail_next('sendMessage', 'cut_after');
+  telegram.press(card, 'Answer');
+  await until(() => expect(said('Reply to this question')).toBe(2));
+  const lost = telegram.card('Question d');
+  telegram.write('late words', { reply_to_message: { message_id: lost.message_id } });
+  await until(() => expect(said('I do not wait for this answer any more.')).toBe(3));
   expect(world.texts()).toEqual([]);
 
   await world.place.change(handle!, 'You answered: Blue', []);
