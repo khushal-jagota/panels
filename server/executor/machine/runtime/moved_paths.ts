@@ -94,13 +94,14 @@ function entry_changes(root: string, move: NameChange): NameChange[] {
     return (names?.(folder) ?? []).map((from, index) => ({ from, to: now[index]! }));
   });
 }
+type KeychainWay = 'stay' | 'copy';
 /**
  * The one place that chooses what happens to the login of an added account on a Mac, whose entry in
  * the keychain has the path of its folder in its name.
  * - `stay`: nothing reads or changes the entry. The person signs in to that account once again.
  * - `copy`: the entry gets a copy under its new name, and the old one goes when all works.
  */
-export const KEYCHAIN_LOGINS: 'stay' | 'copy' = 'stay';
+export const KEYCHAIN_LOGINS: KeychainWay = 'stay';
 /** `security -i` cuts a longer line. */
 const MAX_KEYCHAIN_LINE_BYTES = 4000;
 /** `security` made these entries, so it reads them without a question. The login is in no file. */
@@ -130,7 +131,7 @@ function copy_entry(from: string, to: string): boolean {
 export const copy_keychain_logins = (
   root: string,
   move: NameChange,
-  way: typeof KEYCHAIN_LOGINS = KEYCHAIN_LOGINS,
+  way: KeychainWay = KEYCHAIN_LOGINS,
 ): string[] =>
   way === 'stay'
     ? []
