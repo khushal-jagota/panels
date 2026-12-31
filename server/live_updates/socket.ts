@@ -371,7 +371,7 @@ const FORBIDDEN = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length
 
 /**
  * Accepts upgrades at `LIVE_SOCKET_PATH`. A present Origin must be the server's own address or
- * `panels://app`. A socket with no Origin is a native client. With trusted ingress, the upgrade
+ * an address of the Mac app. A socket with no Origin is a native client. With trusted ingress, the upgrade
  * also needs the Tailscale login. Raw upgrades skip the request hooks, so this runs the same
  * check itself.
  */

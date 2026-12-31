@@ -1,3 +1,4 @@
+import { isAppProtocol } from "../../../../server/shared/appAddress";
 import type { SavedDecision } from "../review/contracts";
 import type { Draft } from "./drafts";
 import type { Entry } from "./messages";
@@ -36,7 +37,7 @@ export function deleteUnusedFiles(keys: string[], confirmed?: string): Promise<S
 // Only the Mac app has a single window by construction. The browser asks its
 // service worker after restore, so a missing or older worker never blocks sends.
 async function onlyWindow(): Promise<boolean> {
-  if (location.protocol === "panels:") return true;
+  if (isAppProtocol(location.protocol)) return true;
   if (!navigator.serviceWorker) return false;
   const { active } = await navigator.serviceWorker.ready;
   if (!active) return false;

@@ -37,7 +37,7 @@ test('CLI reports a response read timeout distinctly from an unavailable server 
   const identities: unknown[] = [];
   await with_server(
     (req, res) => {
-      const identity = JSON.parse(String(req.headers['x-panels-client']));
+      const identity = JSON.parse(String(req.headers['x-regular-staff-client']));
       expect(identity).toMatchObject({
         kind: 'cli',
         device_id: expect.any(String),

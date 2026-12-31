@@ -1,4 +1,5 @@
-import type { HomeSharingPurpose, RegularStaffBridge } from "../../../desktop/src/bridge";
+import type { HomeSharingPurpose } from "../../../desktop/src/bridge";
+import { appBridge } from "./bridge";
 
 /* The workspace's way into sharing the home on this Mac. Setup runs the steps, at its own
    origin, so the workspace only checks whether the Mac app can, and sends the person there.
@@ -8,7 +9,7 @@ const REOPEN_KEY = "panels:after-home-sharing";
 
 /** Whether this is the Mac app, at bridge version 7 or later, holding a home on this Mac. */
 export async function canShareHomeHere(): Promise<boolean> {
-  const bridge = (globalThis as { panels?: RegularStaffBridge }).panels;
+  const bridge = appBridge();
   if (typeof bridge?.openHomeSharing !== "function") return false;
   try {
     const address = await bridge.storedServerAddress();
@@ -26,7 +27,7 @@ export function wasSharingFor(purpose: HomeSharingPurpose): boolean {
 /** Open setup's sharing steps, and open `purpose` again once the workspace returns. False when
  *  the app refused, as it does without a recent click. */
 export async function startHomeSharing(purpose: HomeSharingPurpose): Promise<boolean> {
-  const bridge = (globalThis as { panels?: RegularStaffBridge }).panels;
+  const bridge = appBridge();
   sessionStorage.setItem(REOPEN_KEY, purpose);
   if (await bridge?.openHomeSharing?.(purpose).catch(() => false)) return true;
   sessionStorage.removeItem(REOPEN_KEY);

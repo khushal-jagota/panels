@@ -77,7 +77,9 @@ Use `panels schedule guide` for [scheduled scripts](watches.md). Save a check wi
 
 Use `panels schedule list` for reminders, Worker starts, scripts and chart times. If names match, use `--kind` or the `--id` from `list --json`. Use `off` to pause, `on` to resume and `edit` to change the time. For a chart, give one daily time with `--at HH:MM`. Edit the source and its outputs in Measures.
 
-A Manager writes its own [package](managers.md#packages) with `package guide` and `package draft`. `package list`, `show` and `add` read and add the packages of other people. Only the User can publish, so no command does it.
+A Manager writes its own [package](managers.md#packages) with `package guide` and `package draft`. `package list`, `show` and `add` read and add the packages of other people. The User publishes a draft in the app, and The Boss can do it with `package publish`.
+
+`server/cli/user_commands.ts` holds the commands for the things that the User does with a button in the app, such as `account add`, `agent-program update`, `service connect`, `machine remove` or `notification set`. Each one is one request. The server accepts most of them only from the User or The Boss. A key never goes on the command line: it comes from stdin or from a file. There is no command for Dangerous mode, for the mode of an agent program, for an answer to an approval or for an update of Regular Staff itself. `schedule` and `watch list` take `--all`, and The Boss then sees and controls the schedules of all agents.
 
 ## One way to pass input
 
@@ -85,7 +87,7 @@ Text comes from stdin, from `--message TEXT`, or from `--body-file FILE`, where 
 
 ## Help for the caller
 
-Every command declares who it is for: a Worker on its own Ticket, a supervisor, everyone, data, configuration, or the host. `panels --help` in an agent conversation prints a short card for that role, grouped by job, and names the other groups. With no agent role it prints every group. Each description is one line that says what the command does. `api` stays hidden.
+Every command declares who it is for: a Worker on its own Ticket, a supervisor, everyone, data, configuration, The Boss, or the host. `panels --help` in an agent conversation prints a short card for that role, grouped by job, and names the other groups. With no agent role it prints every group. Each description is one line that says what the command does. `api` stays hidden.
 
 ## Removed names fail with their replacement
 

@@ -57,7 +57,7 @@ describe("update write admission", () => {
 
   it("requires explicit middleware proof rather than replaying domain or unrelated refusals", async () => {
     const response = (code: string, status: number, proved = false) => new Response(JSON.stringify({ error: { code } }), {
-      status, headers: proved ? { "X-Panels-Write-Admitted": "false" } : {}
+      status, headers: proved ? { "X-Regular-Staff-Write-Admitted": "false" } : {}
     });
     expect(await updateRefusal(response("update_in_progress", 503))).toBeNull();
     expect(await updateRefusal(response("validation", 409, true))).toBeNull();
@@ -74,7 +74,7 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   vi.stubGlobal("document", { querySelector: () => ({ content: "old" }) });
   const body = new Blob(["file data"]);
   const request = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }), { status: 503, headers: { "X-Panels-Write-Admitted": "false" } }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }), { status: 503, headers: { "X-Regular-Staff-Write-Admitted": "false" } }))
     .mockRejectedValueOnce(new Error("connection lost"));
   vi.stubGlobal("fetch", request);
   const pending = clientFetch("/api/uploads", { method: "POST", body });
@@ -90,7 +90,7 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   // A destructive confirmation cannot survive the same refusal or a later screen replacement.
   vi.mocked(retainRefusedWrite).mockClear();
   request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
-    { status: 503, headers: { "X-Panels-Write-Admitted": "false" } }));
+    { status: 503, headers: { "X-Regular-Staff-Write-Admitted": "false" } }));
   const remove = () => clientFetch("/api/tickets/sample?confirmation=sample&force=true", { method: "DELETE" });
   expect((await remove()).status).toBe(503);
   expect((await remove()).status).toBe(503);
@@ -103,7 +103,7 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   for (const [method, path] of [["DELETE", signIn], ["POST", signIn], ["POST", `${signIn}/s1/return-url`]] as const) {
     request.mockClear();
     request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "screens_outdated" } }),
-      { status: 409, headers: { "X-Panels-Write-Admitted": "false" } }));
+      { status: 409, headers: { "X-Regular-Staff-Write-Admitted": "false" } }));
     const send = () => clientFetch(`${path}?machine_id=mac`, { method });
     for (const answer of [await send(), await send()])
       expect((await answer.json()).error.message).toBe("Wait for the update to finish, then try again.");
@@ -114,7 +114,7 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   // Risk: a decision kept here too has two senders, and a second one with no answer shows as a problem.
   request.mockClear();
   request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
-    { status: 503, headers: { "X-Panels-Write-Admitted": "false" } })).mockResolvedValueOnce(new Response("{}"));
+    { status: 503, headers: { "X-Regular-Staff-Write-Admitted": "false" } })).mockResolvedValueOnce(new Response("{}"));
   // All that the outbox holds says so on the request.
   const { fetchJson } = await import("../src/lib/api");
   const kept = fetchJson("/api/tickets/sample/decision-operations/one", { method: "POST", body: {}, keptInOutbox: true });
@@ -133,7 +133,7 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   ]) {
     request.mockClear();
     request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
-      { status: 503, headers: { "X-Panels-Write-Admitted": "false" } })).mockResolvedValueOnce(new Response("{}"));
+      { status: 503, headers: { "X-Regular-Staff-Write-Admitted": "false" } })).mockResolvedValueOnce(new Response("{}"));
     const pending = submit();
     await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
     observeUpdateAdmission(status(), false);

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { require_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
@@ -32,8 +33,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       `${path}/buttons/:name/press`,
       async (request, reply) => {
         const presser = services.identity(request);
-        if (presser.principal.kind !== 'owner')
-          throw new PlannerError('agent_forbidden', 'Only the User can press a button on a page.');
+        require_user_rights(
+          services,
+          request,
+          'Only the User or The Boss can press a button on a page.',
+        );
         if (!dictionaryBody(request.body, reply)) return;
         const { press_id, answer = '', action: seen, ...rest } = request.body;
         if (typeof press_id !== 'string' || !press_id.trim() || press_id.length > 100)

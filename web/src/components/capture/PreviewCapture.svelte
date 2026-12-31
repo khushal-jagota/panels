@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../../server/shared/appAddress";
   import { tick } from "svelte";
   import { pictureFile } from "../../lib/capture/picture";
   import { pointShortcut, previewPicture } from "../../lib/capture/preview.svelte";
@@ -49,7 +50,7 @@
       if (pending === request) src = result;
     } catch (error) {
       if (pending === request && !(error instanceof DOMException && error.name === "NotAllowedError")) {
-        problem = location.protocol === "panels:" ? "Cannot capture this preview. Try again."
+        problem = isAppProtocol(location.protocol) ? "Cannot capture this preview. Try again."
           : "Choose this tab to capture the preview.";
       }
     } finally {
