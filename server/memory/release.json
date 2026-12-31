@@ -23,6 +23,7 @@
       "source": "https://codeload.github.com/garrytan/gbrain/tar.gz",
       "sha256": "854624ff985a1f0b00704152dabb6ae46496fe0343cb540855f1221745791aca"
     },
+    "helper_core": "5b17ba34cf45cb3fbd4a989b0d8ef024bf2af42e6e69d713c87f6006f6ef28f6",
     "files": {
       "linux": {
         "name": "gbrain-linux-x64.tar.xz",
@@ -31,10 +32,6 @@
       "darwin": {
         "name": "gbrain-darwin-arm64.tar.xz",
         "sha256": "18bfe33ca032a2882efad76d941d7ec27de25beb6f5650c0bd4c0708ecd28a91"
-      },
-      "helper": {
-        "name": "gbrain-helper-darwin-arm64.zip",
-        "sha256": "cae92bba6a4ef1a5d326b6af94bc53c0ce0afa579737507be640be4a784c3d07"
       }
     }
   },

@@ -41,7 +41,7 @@ import {
 import { absent, names_in, own_scratch_folders } from '../executor/machine/removal/owned.ts';
 import { account_driver_folders } from '../executor/machine/skills/legacy_server_links.ts';
 import { resolve_server_lifecycle_lease_path } from '../lifecycle/lease.ts';
-import { HELPER_APP_NAME } from '../memory/mac/helper_app.ts';
+import { GBRAIN_HELPER } from '../executor/imessage/gbrain_helper.ts';
 import { copied_skill_source } from '../skills/native_publication.ts';
 import { checkouts } from '../ticket_workspaces/filesystem/shared.ts';
 import { SCRATCH_ROOT_NAME } from '../worker_supervision/config.ts';
@@ -657,8 +657,8 @@ async function stays_for_others(host: HomeInstallHost, port: number): Promise<Le
   ];
   if (host.system === 'darwin')
     known.push([
-      at_home('Applications', HELPER_APP_NAME),
-      'It reads Messages and Contacts for Regular Staff, and another program can use it too. The key of this home is gone. If you do not need it, turn it off in System Settings, under Login Items, and move it to the Trash.',
+      at_home('Applications', GBRAIN_HELPER),
+      'An older Regular Staff can have put it there to read Messages and Contacts, and another program can use it too. If you do not need it, turn it off in System Settings, under Login Items, and move it to the Trash.',
     ]);
   else {
     for (const prefix of every_form(INSTALLED_NAMES.linux_comeback_file_prefix))

@@ -1,9 +1,16 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../../../server/shared/appAddress";
+  import { captureKeys, changeCaptureKeys, keysText } from "../../../lib/capture/keys.svelte";
+  import { canPoint } from "../../../lib/capture/window";
+  import { isMacPlatform, keyCap } from "../../../lib/keyboard/shortcuts";
+  import { wideLayout } from "../../../lib/stage/frame.svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";
   import { floatingPanel } from "../../../lib/floatingPanel";
   import { moveMenuFocus } from "../../../lib/menuKeys";
   import { POP_AWAY } from "../../../lib/motion/presence";
   import { popoverIn, popoverOut } from "../../../lib/motion/popover";
+
+  const MAC_APP = "https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg";
 
   let { open = $bindable(false), root = $bindable(null), disabled, fileCount, onFile, onPoint, onCommand }: {
     open?: boolean;
@@ -14,6 +21,11 @@
     onFile: () => void;
     onCommand?: () => void;
   } = $props();
+  /** A phone has no window to point at. An older desktop app cannot take the picture. */
+  const pointRow = $derived(onPoint !== undefined && wideLayout.current && (canPoint() || !isAppProtocol(location.protocol)));
+  /** The note for a browser that cannot take the picture. */
+  let explained = $state(false);
+  let noteElement = $state<HTMLElement>();
   let point = $state<MenuPoint | null>(null);
   let trigger = $state<HTMLButtonElement | null>(null);
 
@@ -23,6 +35,10 @@
   }
 </script>
 
+<svelte:window
+  onpointerdowncapture={(event) => { if (explained && !noteElement?.contains(event.target as Node)) explained = false; }}
+  onpaste={() => { explained = false; }}
+  onkeydowncapture={(event) => { if (explained && event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); explained = false; } }} />
 <div class="chat-add" role="presentation" bind:this={root} {onkeydown}>
   <button
     type="button"
@@ -59,13 +75,18 @@
         {#if fileCount > 0}<span class="chat-add-count">{fileCount}</span>{/if}
       </button>
 
-      {#if onPoint}
+      {#if pointRow}
+        <div class="chat-add-row" role="presentation">
         <button type="button" class="chat-add-item" role="menuitem" data-point-preview {disabled}
-          onclick={() => { open = false; onPoint?.(); }}>
+          onclick={() => { open = false; if (canPoint()) onPoint?.(); else explained = true; }}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M9 12h6m-3-3v6" /></svg>
-          <span>Point at preview</span>
-          <span class="chat-add-count">⌥⇧S</span>
+          <span>Point at something</span>
+          {#if canPoint() && !captureKeys.taken}<span class="chat-add-count">{keyCap(keysText(captureKeys.keys))}</span>{/if}
         </button>
+        {#if captureKeys.taken}
+          <button type="button" class="chat-add-item chat-add-keys" role="menuitem" title={`Another app uses ${keysText(captureKeys.keys)}`} onclick={() => { open = false; changeCaptureKeys(); }}>Set keys</button>
+        {/if}
+        </div>
       {/if}
       {#if onCommand}
       <button
@@ -83,9 +104,17 @@
       {/if}
     </div>
   {/if}
+  {#if explained}
+    <div bind:this={noteElement} class="point-note popover-panel" role="status" popover="manual" data-point-note {@attach floatingPanel(trigger, "top-start")} in:popoverIn out:popoverOut>
+      <p>Pointing works in Chrome, Edge and the Mac app. {isMacPlatform() ? "Here, press ⌃⇧⌘4 and paste the picture." : "Take a screenshot and paste it here."}</p>
+      {#if isMacPlatform()}<a class="button button--secondary" href={MAC_APP}>Get the Mac app</a>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>
+  .point-note { display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; width: min(520px, calc(100vw - 32px)); padding: 10px 10px 10px 16px; font-size: var(--type-row); color: var(--tone-primary); }
+  .point-note p { flex: 1; margin: 0; }
   .chat-add { display: inline-flex; }
   .chat-add-menu {
     min-width: 220px;
@@ -115,6 +144,10 @@
     text-align: left;
     cursor: pointer;
   }
+  .chat-add-row { display: flex; }
+  .chat-add-row .chat-add-item { flex: 1; white-space: nowrap; }
+  /* The shared menu rule in app.css wins with width 100%, so a max-width holds this button to its words. */
+  .chat-add-item.chat-add-keys { flex: none; max-width: max-content; padding-inline: 10px; font-size: var(--cv-type-caption); color: var(--cv-t3); }
   .chat-add-item:focus-visible { color: var(--cv-ink); background: var(--cv-control); }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-add-item:hover:not(:disabled) { color: var(--cv-ink); background: var(--cv-control); } }
   .chat-add-item:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }

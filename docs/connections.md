@@ -270,13 +270,13 @@ The shared tools, history and draft checks live in `server/connections/messages`
 
 ## iMessage
 
-Choose a joined Mac in Connections. Keep it awake with Messages open and signed in. Choose **Allow sending** or **Allow reading** first. Return to **Mac permissions** to add access later. Regular Staff Messages Helper checks each permission on that Mac.
+Choose a joined Mac in Connections, or on the page of self-improving staff. It is one connection, and both pages show the same state. Keep the Mac awake, and to send also keep Messages open and signed in. Choose **Allow reading**, **Allow names** or **Allow sending** first. Return to **Mac permissions** to add access later. Regular Staff Messages Helper checks each permission on that Mac.
 
-- **Allow sending** asks for Automation to control Messages. This alone lets an agent send text to an exact iMessage address.
+- **Allow sending** asks for Automation to control Messages. This alone lets an agent send text to an exact iMessage address. Agents can send only after this press, also if macOS allowed it before.
 - **Allow reading** uses Full Disk Access for history, chat recipients and files. This permission also covers other files. Without Automation the connection reads the Mac’s local history and cannot send.
 - **Allow names** asks for Contacts. Without it, you see addresses and group titles.
 
-[Memory](memory.md#imessage-and-apple-contacts) uses a separate reader with separate access. Disconnecting either leaves the other one alone. The person can remove the app’s permissions in Privacy & Security.
+[Memory](memory.md#imessage-and-apple-contacts) learns from the same connection when the person turns that on. The person can remove the app’s permissions in Privacy & Security.
 
 Agents use the same permission choices and Review card as WhatsApp. Each call reads a page from the Mac. The home keeps no separate history. What an agent reads can stay in its conversation.
 

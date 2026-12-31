@@ -52,6 +52,8 @@ export async function invented_mac() {
   let expire = false;
   const access = { automation: false, disk: false, contacts: false };
   let sender = 'mac@example.test';
+  /** What the memory asked, in the words of GBrain's helper. */
+  const asked: string[] = [];
   server.on('connection', (socket) => {
     new MachineRelay(socket, async (stream) => {
       void answer_messages(stream, async (request, bytes) => {
@@ -61,6 +63,12 @@ export async function invented_mac() {
           return {
             body: { access, helper: 'Test helper', account: access.automation ? sender : '' },
           };
+        if (request.action === 'memory') {
+          asked.push(request.path!);
+          const right = request.path!.startsWith('/v1/contacts/') ? 'contacts' : 'disk';
+          const [status, data] = access[right] ? [200, { data: [] }] : [403, { code: 'no_access' }];
+          return { body: { result: { status } }, bytes: Buffer.from(JSON.stringify(data)) };
+        }
         if (
           ['target', 'send'].includes(request.action) &&
           (!access.automation || request.account !== sender)
@@ -109,6 +117,7 @@ export async function invented_mac() {
     token,
     db,
     access,
+    asked,
     switchAccount(value: string) {
       sender = value;
     },
@@ -117,6 +126,9 @@ export async function invented_mac() {
     },
     sleep() {
       away = true;
+    },
+    wake() {
+      away = false;
     },
     close() {
       db.close();

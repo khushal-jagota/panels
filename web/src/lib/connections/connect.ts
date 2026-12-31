@@ -31,6 +31,8 @@ export type ConnectRequest = {
   onconnected?: () => void;
   /** Says why the person must do something here. */
   note?: string;
+  /** The right on the Mac that `connected` waits for. Only for iMessage. */
+  right?: "disk" | "contacts";
   /** Stands above Done when the service is connected, and gets the ID of its account. */
   connected?: Snippet<[string]>;
 };

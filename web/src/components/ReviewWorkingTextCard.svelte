@@ -1,7 +1,7 @@
 <script lang="ts">
   /** The first text on how the person wants The Boss and all Managers to work with them. Nobody gets it before their yes. */
   import type { Snippet } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import type { WorkingTextChange } from "../../../server/memory/contracts";
   import { changeWorkingText } from "../lib/memory/memory";
   import type { NavigationReviewWorkingTextItem } from "../lib/types";

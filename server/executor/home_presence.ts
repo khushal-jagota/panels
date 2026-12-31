@@ -567,9 +567,6 @@ export class MachinePresenceService {
   supports_messages(): boolean {
     return this.get_record()?.lease?.messages === true;
   }
-  supports_mac_sources(): boolean {
-    return this.get_record()?.lease?.mac_sources === true;
-  }
   /** Machine code from before command runs leaves this out of its lease. */
   supports_command_runs(): boolean {
     return this.get_record()?.lease?.command_runs === true;
