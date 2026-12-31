@@ -98,7 +98,7 @@ The [desktop app](desktop.md#app-updates) keeps its own update sequence.
 
 The same press covers [installed agent programs](conversations.md#update-a-backend) on the home and every registered computer. The home must pass its health check and accept writes first. Each computer starts as soon as its machine code is current. A computer that needs no new machine code still checks its programs. An offline computer catches up when it reconnects.
 
-A failed program leaves the home and the other updates intact. The sidebar links to the results under Settings → Devices → Agent programs. On iPhone, open Updates. Each computer lists the programs that changed, stayed the same or need attention. **Try again** retries just that item. If only the model list failed, Regular Staff reads it again without another program update.
+A failed program leaves the home and the other updates intact. The sidebar shows one card, only if a program did not update. The card opens Settings → Backends for that computer, where the agent shows the reason. A waiting update shows there too. On iPhone, open Updates. **Try again** retries just that item. The agents in the clouds of their makers have nothing to update on a computer, so no list names them. If only the model list failed, Regular Staff reads it again without another program update.
 
 A first install on a Mac home follows the [Mac procedure](../ops/mac-home/installation.md).
 

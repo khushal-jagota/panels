@@ -90,6 +90,8 @@ export interface HomeExecutorOptions {
   readonly machine_id: string;
   /** One for all machines, because a home passes between two of them. */
   readonly moving_homes?: MovingHomes;
+  /** The start of this conversation's agent waits for a program update, or no longer waits. */
+  readonly program_wait?: (conversation_id: string, waiting: boolean) => void;
 }
 /** The supplied database and every child-process owner belong to the server invocation. */
 export class HomeExecutor {
@@ -107,6 +109,7 @@ export class HomeExecutor {
   readonly message_files: ConversationMessageFiles;
   readonly files: HomeFiles;
   private readonly moving_homes: MovingHomes;
+  private readonly program_wait: HomeExecutorOptions['program_wait'];
   app!: FastifyInstance;
   updates: MachineUpdateServiceContract | null = null;
   write_admission: WriteAdmission | undefined;
@@ -125,6 +128,7 @@ export class HomeExecutor {
     this.machine_id = options.machine_id;
     this.db_path = options.db_path;
     this.application_revision = options.application_revision ?? 'unknown';
+    this.program_wait = options.program_wait;
     this.mailbox = new SqliteCommandMailbox(database, { machine_id: this.machine_id });
     this.presence = new MachinePresenceService(database, this.mailbox, {
       changes: options.changes,
@@ -472,7 +476,8 @@ export class HomeExecutor {
             report.step,
             this.clock.now().getTime(),
           );
-          if (assignment[0] === 'ticket')
+          this.program_wait?.(report.child.conversation_id, report.step === 'waiting_for_program');
+          if (assignment[0] === 'ticket' && report.step !== 'waiting_for_program')
             apply(tx, 'worker_setup_declared', assignment[1], {
               conversation_id: report.child.conversation_id,
               machine_id: this.machine_id,

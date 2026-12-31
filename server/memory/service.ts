@@ -1,3 +1,6 @@
+import { file_inside } from '../files/logic/paths.ts';
+import { LearnedPages } from './learning/pages.ts';
+import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -54,9 +57,7 @@ const START_LIMIT_MS = 1500;
 
 export interface MemoryServiceOptions {
   readonly folder: MemoryFolder;
-  readonly brain: Omit<Brain, 'save_copy' | 'extract_links' | 'store_file'> & {
-    store_file?(path: string, slug: string): Promise<void>;
-  };
+  readonly brain: Omit<Brain, 'save_copy' | 'extract_links'>;
   readonly agents: Pick<MemoryAgents, keyof MemoryAgents>;
   readonly agent_tokens: Pick<AgentTokens, keyof AgentTokens>;
   readonly search: Pick<MemorySearch, keyof MemorySearch>;
@@ -454,9 +455,28 @@ export class MemoryService {
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
   }
-  store_file(path: string, slug: string): Promise<void> {
-    if (!this.#options.brain.store_file) throw new Error('File storage is not available');
+  read_media(path: string, read_picture: ReadPicture, from: number) {
+    return this.#options.brain.read_media(path, read_picture, from);
+  }
+  store_file(path: string, slug: string) {
     return this.#options.brain.store_file(path, slug);
+  }
+  async original(caller: Principal, name: string) {
+    const id =
+      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx)$/u.exec(
+        name,
+      )?.[1];
+    if (id) {
+      const slug = id;
+      const page = await this.use(caller, 'get_page', { source_id: 'default', slug });
+      if (!page.is_error && JSON.parse(page.text).slug === slug) {
+        // The caller can get a part of a long page. A withheld original has no link.
+        const whole = await new LearnedPages(this).current(slug);
+        const path = file_inside(this.#options.folder.files, name);
+        if (path && whole?.content.includes('(/files/memory/' + name + ')')) return path;
+      }
+    }
+    throw new PlannerError('not_found', 'This original is not available.');
   }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
