@@ -1437,14 +1437,6 @@ export function with_user_link_context(
   return next_points;
 }
 
-export interface EnrichedBatch {
-  readonly points: readonly string[];
-  readonly raw_by_thing: ReadonlyMap<
-    number,
-    readonly { readonly url: string; readonly raw: RawLinkSource }[]
-  >;
-}
-
 export interface EnrichedPoint {
   readonly point: string;
   readonly thing_n: number;
@@ -1775,27 +1767,6 @@ export async function expand_point_with_links(
     }
   }
   return expanded;
-}
-
-/** Fetches every unique User URL in a batch and appends fetched data blocks for the filing agent. */
-export async function enrich_batch_with_links(
-  batch: readonly string[],
-  fetch_one: LinkFetcher,
-  cache: Map<string, LinkFetchOutcome> = new Map(),
-): Promise<EnrichedBatch> {
-  const raw_by_thing = new Map<number, { url: string; raw: RawLinkSource }[]>();
-  const points: string[] = [];
-  for (const point of batch) {
-    for (const part of await expand_point_with_links(point, fetch_one, cache)) {
-      points.push(part.point);
-      if (part.raws.length && Number.isInteger(part.thing_n)) {
-        const list = raw_by_thing.get(part.thing_n) ?? [];
-        list.push(...part.raws);
-        raw_by_thing.set(part.thing_n, list);
-      }
-    }
-  }
-  return { points, raw_by_thing };
 }
 
 /** Writes a secret-clean raw link source to a temp file and uploads it next to the page in GBrain. */

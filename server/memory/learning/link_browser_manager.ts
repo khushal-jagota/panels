@@ -196,6 +196,8 @@ export interface MemoryBrowserManagerOptions {
   readonly announce?: () => void;
   readonly on_ready?: () => void;
   readonly log?: (line: string) => void;
+  readonly now?: () => number;
+  readonly download_retry_delays_ms?: readonly number[];
   /** Test hook: override candidate discovery. */
   readonly discover_candidates?: () => readonly BrowserCandidate[];
   /** Test hook: override closed-network probe. */
@@ -560,8 +562,9 @@ export function discover_browser_candidates(options: {
  * Probes one candidate browser in a real closed-network sandboxed session:
  * - Launches with `chromiumSandbox: true`, `host: '127.0.0.1'`, clean env, empty folder, no window.
  * - Verifies `--no-sandbox` is absent on the real launched process command line.
- * - Verifies 0 arrivals on a counting local TCP listener when the probe page tries direct IP and
- *   by-name connections, and confirms the routed page renders cleanly.
+ * - Loads a probe page via `setContent` with NO `context.route` handler so every request hits
+ *   Chromium's real network stack and proves the network flags (`--host-resolver-rules`,
+ *   `--proxy-server`, `--proxy-bypass-list=<-loopback>`) produce 0 arrivals on a local listener.
  */
 export async function probe_browser_candidate(
   candidate: BrowserCandidate,
@@ -692,45 +695,48 @@ export async function probe_browser_candidate(
     if (page === 'deadline') {
       return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
     }
-    const routed = await until_abort(
-      context.route('**/*', async (route) => {
-        if (limit_signal.aborted) {
-          await route.abort('blockedbyclient');
-          return;
-        }
-        if (route.request().url() === 'http://probe.example.test/check') {
-          await route.fulfill({
-            status: 200,
-            headers: { 'content-type': 'text/html; charset=utf-8' },
-            body: `<!doctype html><html><body>
-            <div id="out"></div>
-            <img src="http://127.0.0.1:${probe_port}/img.png" />
-            <script>
-              (async () => {
-                try { await fetch('http://127.0.0.1:${probe_port}/direct'); } catch {}
-                try { await fetch('http://localhost:${probe_port}/by-name'); } catch {}
-                try { await fetch('http://probe-leak.invalid:${probe_port}/dns'); } catch {}
-                document.getElementById('out').textContent = 'closed-ok';
-              })();
-            </script>
-          </body></html>`,
-          });
-          return;
-        }
-        await route.abort('blockedbyclient');
-      }),
+    // Load the probe HTML directly without `context.route` so image and fetch requests hit
+    // Chromium's network stack and prove the proxy and host-resolver flags block local access.
+    const loaded = await until_abort(
+      page.setContent(
+        `<!doctype html><html><body>
+          <div id="out"></div>
+          <img src="http://127.0.0.1:${probe_port}/img.png" />
+          <script>
+            (async () => {
+              let leaked = 0;
+              for (const url of [
+                'http://127.0.0.1:${probe_port}/direct',
+                'http://localhost:${probe_port}/by-name',
+                'http://probe-leak.invalid:${probe_port}/dns',
+              ]) {
+                try {
+                  await fetch(url);
+                  leaked++;
+                } catch {}
+              }
+              document.getElementById('out').textContent = leaked === 0 ? 'closed-ok' : 'leaked';
+            })();
+          </script>
+        </body></html>`,
+        { waitUntil: 'load', timeout: PROBE_TIMEOUT_MS },
+      ),
     );
-    if (routed === 'deadline') {
+    if (loaded === 'deadline') {
       return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
     }
-
-    const navigated = await until_abort(
-      page.goto('http://probe.example.test/check', {
-        waitUntil: 'networkidle',
-        timeout: PROBE_TIMEOUT_MS,
-      }),
+    const waited = await until_abort(
+      page
+        .waitForFunction(
+          () => {
+            const el = document.getElementById('out');
+            return !!el?.textContent;
+          },
+          { timeout: PROBE_TIMEOUT_MS },
+        )
+        .catch(() => null),
     );
-    if (navigated === 'deadline') {
+    if (waited === 'deadline') {
       return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
     }
     const text = await until_abort(page.textContent('#out').catch(() => ''));
@@ -831,17 +837,36 @@ function diagnose_launch_failure(
   };
 }
 
+const DEFAULT_DOWNLOAD_RETRY_DELAYS_MS = [
+  5 * 60_000,
+  30 * 60_000,
+  2 * 60 * 60_000,
+  12 * 60 * 60_000,
+] as const;
+
+class ChecksumMismatchError extends Error {
+  constructor(expected: string, actual: string) {
+    super(`checksum mismatch (expected ${expected.slice(0, 12)}, got ${actual.slice(0, 12)})`);
+  }
+}
+
 /**
  * Coordinates browser discovery, closed-network probing, single-flight checksum-verified download
- * into `<memory>/browser/`, Settings > Memory status, and cleanup when memory is deleted.
+ * into `<memory>/browser/`, and Settings > Memory status. Because the download lives inside
+ * `<memory>/browser/`, deleting the memory folder removes it automatically without touching
+ * system browsers or shared Playwright caches.
  */
 export class MemoryBrowserManager {
   readonly #options: MemoryBrowserManagerOptions;
   readonly #probe_cache = new Map<string, CachedProbe>();
   readonly #stopping = new AbortController();
+  readonly #checksum_failed_urls = new Set<string>();
   #download_promise: Promise<void> | null = null;
   #download_progress: { readonly total_bytes: number; readonly downloaded_bytes: number } | null =
     null;
+  #download_failures = 0;
+  #download_next_try_at = 0;
+  #download_failure_reason: string | null = null;
   #state: MemoryBrowserView['state'] = 'none';
   #last_reason: string | null = null;
   #last_install_command: string | null = null;
@@ -867,7 +892,9 @@ export class MemoryBrowserManager {
         ? 'unavailable'
         : downloaded
           ? 'ready'
-          : this.#state;
+          : this.#state === 'ready'
+            ? 'none'
+            : this.#state;
     return {
       downloaded,
       bytes,
@@ -884,27 +911,10 @@ export class MemoryBrowserManager {
   }
 
   /**
-   * Deletes ONLY Regular Staff's own downloaded browser inside `<memory>/browser/`.
-   * Never touches any system browser or shared Playwright cache.
-   */
-  async remove_downloaded(): Promise<void> {
-    this.#stopping.abort(new Error('The memory is deleted'));
-    await this.#download_promise?.catch(() => {});
-    this.#download_promise = null;
-    this.#download_progress = null;
-    this.#cached_downloaded_bytes = 0;
-    this.#probe_cache.clear();
-    this.#state = 'none';
-    this.#last_reason = null;
-    this.#last_install_command = null;
-    await rm(this.#options.folder.browser, { recursive: true, force: true });
-    this.#options.announce?.();
-  }
-
-  /**
    * Returns a probed, closed-network browser if one works on this machine.
-   * Otherwise starts ONE background download into `<memory>/browser/` (if not already downloaded)
-   * and returns immediately so the rest of filing does not wait.
+   * Otherwise starts ONE background download into `<memory>/browser/` (if not already downloaded,
+   * not blocked by a checksum mismatch in this run, and not in download retry backoff) and returns
+   * immediately so the rest of filing does not wait.
    */
   async acquire_browser(): Promise<BrowserAcquireResult> {
     if (this.#download_promise) {
@@ -970,6 +980,32 @@ export class MemoryBrowserManager {
         status: 'unavailable',
         reason,
         install_command: last_failure?.install_command ?? null,
+        retryable: true,
+      };
+    }
+
+    // Never re-download an archive whose checksum failed in this server run.
+    if (this.#checksum_failed_urls.has(spec.url)) {
+      const reason =
+        this.#download_failure_reason ??
+        'Some web pages cannot be read yet. The browser download failed: checksum mismatch.';
+      this.#set_unavailable(reason, null);
+      return {
+        status: 'unavailable',
+        reason,
+        install_command: null,
+        retryable: false,
+      };
+    }
+
+    // Respect growing backoff after an earlier network or unpack failure.
+    const now = (this.#options.now ?? Date.now)();
+    if (this.#download_next_try_at > now && this.#download_failure_reason) {
+      this.#set_unavailable(this.#download_failure_reason, null);
+      return {
+        status: 'unavailable',
+        reason: this.#download_failure_reason,
+        install_command: null,
         retryable: true,
       };
     }
@@ -1082,10 +1118,22 @@ export class MemoryBrowserManager {
       .catch((error: unknown) => {
         if (this.#stopping.signal.aborted) return;
         const msg = error instanceof Error ? error.message : String(error);
-        this.#set_unavailable(
-          `Some web pages cannot be read yet. The browser download failed: ${msg}`,
-          null,
-        );
+        const reason = `Some web pages cannot be read yet. The browser download failed: ${msg}`;
+        this.#download_failure_reason = reason;
+        if (error instanceof ChecksumMismatchError) {
+          this.#checksum_failed_urls.add(spec.url);
+          this.#download_next_try_at = Number.MAX_SAFE_INTEGER;
+        } else {
+          const delays = this.#options.download_retry_delays_ms ?? DEFAULT_DOWNLOAD_RETRY_DELAYS_MS;
+          const delay =
+            delays[Math.min(this.#download_failures, Math.max(0, delays.length - 1))] ??
+            12 * 60 * 60_000;
+          this.#download_failures++;
+          this.#download_next_try_at = (this.#options.now ?? Date.now)() + delay;
+        }
+        this.#download_promise = null;
+        this.#download_progress = null;
+        this.#set_unavailable(reason, null);
         const log = this.#options.log ?? ((line: string) => console.warn(line));
         log(`[memory-browser] download failed: ${msg}`);
       })
@@ -1146,9 +1194,7 @@ export class MemoryBrowserManager {
 
       const actual_sha256 = digest_buf.toString('hex').toLowerCase();
       if (actual_sha256 !== spec.sha256.toLowerCase()) {
-        throw new Error(
-          `checksum mismatch (expected ${spec.sha256.slice(0, 12)}, got ${actual_sha256.slice(0, 12)})`,
-        );
+        throw new ChecksumMismatchError(spec.sha256, actual_sha256);
       }
 
       await extract_zip_safely(archive_path, unpack_dir);
@@ -1177,6 +1223,9 @@ export class MemoryBrowserManager {
       await rm(final_dir, { recursive: true, force: true });
       await rename(unpack_dir, final_dir);
       this.#cached_downloaded_bytes = bytes;
+      this.#download_failures = 0;
+      this.#download_next_try_at = 0;
+      this.#download_failure_reason = null;
 
       // Remove any older revision directories left in `<memory>/browser/`.
       for (const name of await readdir(browser_root).catch(() => [])) {

@@ -3,7 +3,6 @@ import { LearnedPages } from './learning/pages.ts';
 import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -64,7 +63,7 @@ export interface MemoryServiceOptions {
   readonly agent_tokens: Pick<AgentTokens, keyof AgentTokens>;
   readonly search: Pick<MemorySearch, keyof MemorySearch>;
   readonly mac: Pick<MacSources, keyof MacSources>;
-  readonly browser?: Pick<MemoryBrowserManager, 'view' | 'close' | 'remove_downloaded'>;
+  readonly browser?: Pick<MemoryBrowserManager, 'view' | 'close'>;
   readonly has_mac_helper: boolean;
   agents_work(): boolean;
   /** The User can let one Ticket work without the memory. */
@@ -525,26 +524,6 @@ export class MemoryService {
     await Promise.all([brain.stop(stop), agents.stop(), search.stop()]);
     await this.#night;
     await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
-  }
-  /** Permanently deletes the memory folder, including any browser Regular Staff downloaded into it. Never touches external browsers. */
-  async delete_memory(): Promise<void> {
-    this.#working.abort(new Error('The memory was deleted'));
-    this.#working = new AbortController();
-    this.#getting_programs.abort(new Error('The memory was deleted'));
-    this.#watches.clear();
-    this.#claims.drop_answers();
-    const { brain, agents, search, mac, browser, folder, announce } = this.#options;
-    mac.close();
-    await Promise.all([
-      brain.stop(),
-      agents.stop(),
-      search.stop(),
-      browser?.remove_downloaded() ?? Promise.resolve(),
-    ]);
-    await rm(folder.root, { recursive: true, force: true });
-    this.#start_problem = null;
-    this.#setup_problem = null;
-    announce();
   }
   async settled(): Promise<void> {
     await this.#work;
