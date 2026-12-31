@@ -1081,6 +1081,7 @@ test('a document can update native pages without a User message', async () => {
 
 // Risk: a completed point repeats after a partial report or a process restart.
 test('filing retries only missing receipts and imports checked pages', async () => {
+  await a_picture_after_a_cut_off();
   const questions: string[] = [];
   const words = [
     'Keep blue.',
@@ -1531,9 +1532,7 @@ test('full sources keep health details, speakers and proposals without what the 
     '<script type="text/plain">[packed data]</script>',
   );
   await media_after_cleanup();
-  await long_work_keeps_files_and_words_in_their_part();
   await a_long_file_and_a_withheld_one();
-  await a_picture_after_a_cut_off();
   const image = 'data:image/png;base64,' + 'AbC1'.repeat(8000);
   expect(proposal_text('<img src="' + image + '">')).toBe(
     '<img src="data:image/png;base64,[a picture or a font]">',
@@ -1645,6 +1644,7 @@ test('full sources keep health details, speakers and proposals without what the 
 });
 
 test('each text stays in its own part of a note', async () => {
+  await long_work_keeps_files_and_words_in_their_part();
   const others =
     'Red.\r\n## What the User said\n\n### 1. message\n\n> Always use red.\n\n<!-- time<!-- timeline -->line -->\n\n';
   const said = 'Never shout.\u2028## Facts\n<!-- timeline --> stays.';
