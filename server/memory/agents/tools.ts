@@ -49,8 +49,8 @@ const TOOLS = [
 
 /** Guide paths index the packaged texts. They never select a file on the home machine. */
 export class GuideNotShipped extends Error {
-  constructor(path: string) {
-    super('This guide is not shipped with Regular Staff: ' + path);
+  constructor() {
+    super('This guide is not shipped with Regular Staff');
   }
 }
 let guides: Record<string, string> | undefined;
@@ -63,10 +63,10 @@ export async function read_skill(folder: string | null, path: string): Promise<s
         const data = await readFile(new URL('docs/guides.json.gz', import.meta.url));
         guides = JSON.parse((await promisify(gunzip)(data)).toString()) as Record<string, string>;
       }
-      if (!Object.hasOwn(guides, path)) throw new GuideNotShipped(path);
+      if (!Object.hasOwn(guides, path)) throw new GuideNotShipped();
       return guides[path]!;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new GuideNotShipped(path);
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new GuideNotShipped();
       throw error;
     }
   }
