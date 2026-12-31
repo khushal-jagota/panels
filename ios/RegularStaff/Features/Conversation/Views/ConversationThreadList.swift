@@ -115,6 +115,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         view.allowsSelection = false
         let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped))
         tap.cancelsTouchesInView = false
+        tap.delegate = coordinator
         view.addGestureRecognizer(tap)
         coordinator.attach(view, layout: layout)
         if let place {
@@ -162,7 +163,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         if let place = coordinator.place, place.reader === coordinator.layout { place.left = coordinator.layout.readerRow }
     }
 
-    @MainActor final class Coordinator: NSObject, UICollectionViewDelegate, ConversationThreadListControl {
+    @MainActor final class Coordinator: NSObject, UICollectionViewDelegate, UIGestureRecognizerDelegate, ConversationThreadListControl {
         private(set) var view: ConversationThreadCollectionView!
         private(set) var layout: ConversationThreadListLayout!
         var scroll: ConversationThreadScroll?
@@ -570,14 +571,17 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 
         @objc func tapped(_ tap: UITapGestureRecognizer) {
             // A tap in a live page can open the keyboard for a field of the page.
-            var touched = view.hitTest(tap.location(in: view), with: nil)
-            while let current = touched, !(current is WKWebView) { touched = current.superview }
-            if touched == nil {
+            if view.hitTest(tap.location(in: view), with: nil)?.isInPage == true {
+                scroll?.update { $0.enterPage() }
+            } else {
                 endEditing()
                 leavePage()
-            } else {
-                scroll?.update { $0.enterPage() }
             }
+        }
+
+        /// A page takes a tap for itself, and the thread would not hear of it.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other.view?.isInPage == true
         }
 
         /// A field of the app, such as the message box, takes the keyboard. A field of a page is not one of these.
@@ -666,6 +670,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 }
 
 private extension UIView {
+    var isInPage: Bool { self is WKWebView || superview?.isInPage == true }
     var typesInPage: Bool { self is WKWebView ? holdsKeyboard : subviews.contains(where: \.typesInPage) }
     private var holdsKeyboard: Bool { isFirstResponder || subviews.contains(where: \.holdsKeyboard) }
     /// A field of several lines is a `UITextView`. So is text that only a selection can hold.
