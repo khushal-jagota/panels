@@ -119,6 +119,8 @@ function rewriteGroup(tx: TransactionSql, group: OrderedGroup): void {
   }
 }
 export interface OrderedRows {
+  /** Reads these rows in one query, so that `row` finds them. */
+  load(start: number, count: number): void;
   row(index: number): WindowPosition;
   seek(boundary: WindowPosition, after: boolean): number;
   index(row: WindowPosition): number;
@@ -127,6 +129,19 @@ export function orderedRows(sql: ReadSql, group: OrderedGroup, total: number): O
   const { first } = positionRange(sql, group);
   const cache = new Map<number, WindowPosition>();
   const indexes = new Map<string, number>();
+  function keep(index: number, member: OrderedMember): WindowPosition {
+    const position: WindowPosition = tuple(member);
+    cache.set(index, position);
+    indexes.set(compact([member.kind, member.id]), index);
+    return position;
+  }
+  function load(start: number, count: number): void {
+    const members = sql.all<OrderedMember>(
+      'SELECT position,kind,id,rank,title_key,id_key FROM navigation_view_ordered WHERE section_key=? AND profile=? AND locale=? AND position BETWEEN ? AND ?',
+      [...group, first + start, first + start + count - 1],
+    );
+    for (const member of members) keep(member.position - first, member);
+  }
   function row(index: number): WindowPosition {
     const old = cache.get(index);
     if (old) return old;
@@ -135,12 +150,10 @@ export function orderedRows(sql: ReadSql, group: OrderedGroup, total: number): O
       [...group, first + index],
     );
     if (!member) throw new NavigationUnavailable('navigation ordered projection is incomplete');
-    const position: WindowPosition = tuple(member);
-    cache.set(index, position);
-    indexes.set(compact([member.kind, member.id]), index);
-    return position;
+    return keep(index, member);
   }
   return {
+    load,
     row,
     seek(boundary, after) {
       let low = 0,

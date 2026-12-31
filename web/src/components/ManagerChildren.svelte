@@ -7,6 +7,7 @@
   import TicketMark from "./TicketMark.svelte";
   import RailMark from "./RailMark.svelte";
   import { groupMark } from "../lib/railMark";
+  import { titleWhenCut } from "../lib/titleWhenCut";
   import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
@@ -14,7 +15,7 @@
   import { getPageWorkerPreview } from "../lib/navigation/views/holderPreview.svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { LIST_WINDOW_ROWS, TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardGroups, ticketsCardWindow, type TicketsCardGroup } from "../lib/ticketsCard";
-  import { workItemTicketOrder, type WorkItemTicketFacts } from "../lib/workItemPresentation";
+  import { workItemTicketOrder, type WorkItemTicketFacts, type WorkItemTicketGroupKey } from "../lib/workItemPresentation";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import type { ManagerPrincipal } from "../lib/types";
   import type { ViewWindow } from "../lib/navigation/contracts";
@@ -22,6 +23,8 @@
   import { choicesOn } from "../lib/keptPage.svelte";
   import { groupsLeft, seeUserGroups } from "../lib/groupsLeft";
   import LongList from "./LongList.svelte";
+  import { createHeldRows, DRAWN_PAGES, type DrawnRows, type HeldRows } from "../lib/longList/heldRows";
+  import { nextStart, type RowRange } from "../lib/longList/longList";
   let { principal }: { principal: ManagerPrincipal } = $props();
   /** `--cv-s6`, the height of a row in a long group. */
   const TICKET_ROW_HEIGHT = 32;
@@ -114,14 +117,61 @@
   const groupLoading = (group: Group, open: boolean) => open && !answered(group.window);
   const SKELETON_WIDTHS = ["58%", "44%", "66%", "51%"];
 
-  function ask(group: Group, start: number): void {
-    starts[group.key] = start;
-    navigation?.owner.prioritizeWindow(requests.get(group.key));
+  /** The rows that each group in a scroll area has read. */
+  const held = new Map<string, HeldRows<WorkItemTicketFacts>>();
+  let drawn = $state.raw<Record<string, DrawnRows<WorkItemTicketFacts>>>({});
+  function heldFor(group: Group): HeldRows<WorkItemTicketFacts> {
+    let rows = held.get(group.key);
+    if (rows) return rows;
+    const { key } = group;
+    rows = createHeldRows<WorkItemTicketFacts>({
+      pageRows: LIST_WINDOW_ROWS,
+      key: (ticket) => ticket.id,
+      async read(start, signal) {
+        const view = await navigation!.owner.readWindow(ticketsCardWindow(owner, key as WorkItemTicketGroupKey, LIST_WINDOW_ROWS, true, start), signal);
+        const presentation = view && navigation!.presentationFor(view);
+        const window = presentation?.viewWindows[0];
+        return window && { first: window.first_position, total: window.total, revision: view!.publication.continuity.revision,
+          rows: window.members.flatMap(({ id }) => { const row = presentation!.ticketsById.get(id); return row ? [row] : []; }) };
+      },
+      draw(next) { drawn = { ...drawn, [key]: next }; },
+      onrest: (seen) => follow(key, seen),
+    });
+    held.set(key, rows);
+    return rows;
   }
+  function forget(key: string): void {
+    held.get(key)?.destroy();
+    held.delete(key);
+    const { [key]: _, ...others } = drawn;
+    drawn = others;
+  }
+  onDestroy(() => { for (const rows of held.values()) rows.destroy(); });
+  $effect(() => {
+    const revision = effective?.publication.continuity.revision;
+    const current = effective?.runtimeCurrent === true;
+    for (const group of groups) {
+      const { key, window, tickets } = group;
+      if (!scrolls(window) || !isShown(key)) { if (held.has(key)) untrack(() => forget(key)); continue; }
+      if (!window || revision === undefined || !tickets.length) continue;
+      untrack(() => { heldFor(group).live({ first: window.first_position, total: window.total, rows: tickets, revision }, current); });
+    }
+  });
+  /** The live request moves only when the scroll rests. Each move makes the server read the whole sidebar again. */
+  function follow(key: string, seen: RowRange): void {
+    const window = groups.find((group) => group.key === key)?.window;
+    if (!window) return;
+    const start = nextStart(seen, { first: window.first_position, count: window.members.length, limit: LIST_WINDOW_ROWS, total: window.total });
+    if (start === window.first_position) return;
+    starts[key] = start;
+    navigation?.owner.prioritizeWindow(requests.get(key));
+  }
+  const drawnOf = (group: Group): DrawnRows<WorkItemTicketFacts> => drawn[group.key]
+    ?? { first: group.window?.first_position ?? 0, total: group.total, rows: group.tickets, answered: group.window?.request.start ?? 0 };
 </script>
 
 {#snippet ticketRow(ticket: WorkItemTicketFacts)}
-  <a use:pageWorkerPreview={ticket.id} class="page-line ticket" href={ticketHref(ticket)} data-ticket-id={ticket.id}
+  <a use:pageWorkerPreview={ticket.id} use:titleWhenCut={linkLabels(ticket.title)} class="page-line ticket" href={ticketHref(ticket)} data-ticket-id={ticket.id}
     data-terminal={ticket.terminal} data-machine-id={ticket.machine_id} data-locale={ticket.locale}
     data-unread={ticket.conversation_signal?.message_for_owner === true}>
     <span class="page-name">{linkLabels(ticket.title)}</span>
@@ -147,11 +197,12 @@
             <span class="page-name">{group.label}</span>
             <span class="page-meta" data-group-count>{group.total}</span>
           </button>
-          <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`} use:fold={{ open, onclosed: () => { closing[group.key] = false; starts[group.key] = 0; tops[group.key] = 0; } }}>
+          <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`} use:fold={{ open, onclosed: () => { closing[group.key] = false; forget(group.key); starts[group.key] = 0; tops[group.key] = 0; } }}>
             {#if scrolls(group.window) && isShown(group.key)}
-              <LongList class="group-body group-area" style={`--given-rows:${areaHeight}px`} aria-label={group.label} role="group" rows={group.tickets} first={group.window?.first_position ?? 0} total={group.total}
-                limit={LIST_WINDOW_ROWS} answered={group.window?.request.start ?? 0} rowHeight={TICKET_ROW_HEIGHT} failed={navigation?.selectors.unavailable}
-                key={(ticket) => ticket.id} row={ticketRow} ask={(start) => ask(group, start)} top={tops[group.key]} onmoved={(top) => { tops[group.key] = top; }} onretry={() => navigation?.retry()} />
+              {@const shown = drawnOf(group)}
+              <LongList class="group-body group-area" style={`--given-rows:${areaHeight}px`} aria-label={group.label} role="group" rows={shown.rows} first={shown.first} total={shown.total}
+                limit={DRAWN_PAGES * LIST_WINDOW_ROWS} answered={shown.answered} rowHeight={TICKET_ROW_HEIGHT} failed={navigation?.selectors.unavailable}
+                key={(ticket) => ticket.id} row={ticketRow} ask={(start) => heldFor(group).ask(start)} onseen={(seen) => heldFor(group).see(seen)} top={tops[group.key]} onmoved={(top) => { tops[group.key] = top; }} onretry={() => navigation?.retry()} />
             {:else}
               <div class="group-body">
                 {#if groupLoading(group, open)}
@@ -188,6 +239,8 @@
   .ticket:last-child { margin-bottom:calc(-1 * var(--row-pad)); }
   .manager-children :global(.group-area) { max-height:min(60dvh, 640px, var(--given-rows)); padding-block:var(--space-1); }
   .manager-children :global(.long-list-row > .page-line.ticket) { height:100%; margin-block:0; }
+  /* Every row of a long group has one height, so a second line would stand on the next row. */
+  .manager-children :global(.long-list-row .page-name) { overflow-x:clip; white-space:nowrap; text-overflow:ellipsis; }
   .manager-workspace-empty { padding:var(--space-1) var(--space-3) var(--space-2); color:var(--tone-tertiary); font-size:var(--type-small); line-height:20px; }
   .skeleton { -webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 96%); mask-image:linear-gradient(to bottom,#000 40%,transparent 96%);
     animation:skeleton-in calc(var(--skeleton-fade) * .6) var(--timing-ease) var(--skeleton-delay) both; }
