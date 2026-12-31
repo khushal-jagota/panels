@@ -105,7 +105,7 @@ At a first start, steps 3 and 4 run while the person still reads setup, and noth
 
 It starts only when nothing of Regular Staff can be on this Mac:
 
-- The app never had a server address. The file `no-address-yet.json` in its data folder says so. The app writes it only when that folder does not exist yet, and deletes it before it saves the first address. An older app has no such file, so it counts as one that had an address.
+- The app never had a server address. The file `no-address-yet.json` in its data folder says so. The app writes it only when that folder holds no saved JSON file of the app, and deletes it before it saves the first address. An older app has no such file, so it counts as one that had an address.
 - `canHoldRegularStaff` in `src/this_computer/mac.ts` finds no home, no removal that did not end, no `panels` command and no machine code. It searches the login start files of the account for our names, also in binary files. If it may not read something, nothing starts. It does not see a home that is off, in a folder that the person chose, with no `panels` command.
 - The system refuses a connection to the local address. A timeout is not a refusal.
 - The Mac can run a home, and the disk has the space.
@@ -284,7 +284,7 @@ If the account cannot write to the folder, macOS asks for an administrator passw
 
 macOS gives permissions to an app ID and has no way to move them. `desktop/src/earlier_app.ts` therefore says why macOS asks again: for notifications at the first start, and for the microphone and Screen Recording at the next use. It says so only to a person who had allowed them. That release must stay on GitHub for good. See [the release steps](../ops/desktop/signing.md#never-delete-the-last-desktop-v-release).
 
-The data folder is `~/Library/Application Support/Regular Staff`. Older versions used `Panels` there. The first start moves the files one by one before anything opens them (`desktop/src/data_folder.ts`). It takes the lock of the old folder first, so an older copy that runs comes to the front instead. If the power fails, the next start moves the rest. The app leaves `Panels/executor-typescript` alone, because the machine code there runs without the app and moves with its own update. After that, the next start deletes the empty old folder.
+The data folder is `~/Library/Application Support/Regular Staff`. Older versions used `Panels` there. The first start moves the files one by one before anything opens them (`desktop/src/data_folder.ts`). It takes the lock of the old folder first, so an older copy that runs comes to the front instead. Electron can make the new folder before the app runs, because it has the product name. So the new folder counts as used only when it holds a saved JSON file of the app. Otherwise the files move, and they replace files of Electron with the same name. If the power fails, the next start moves the rest. The app leaves `Panels/executor-typescript` alone, because the machine code there runs without the app and moves with its own update. After that, the next start deletes the empty old folder.
 
 If the old app has a Login Item, the move transfers that entry. If the Dock has a pin for that copy, the app updates the pin in place and the Dock briefly restarts. The app leaves custom filenames and an existing destination alone.
 
