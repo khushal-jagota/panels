@@ -252,7 +252,7 @@ ${n.guidance}`;return`=== ${n.id}${o}
 ${a}`});return[`It has ${e.length} part${e.length===1?"":"s, in this order"}.
 Start each part with its === line. Write only that part's content below it.`,...t].join(`
 
-`)}function Aa(e){return va(e)?`File this stage with panels ticket propose, as one text on stdin. ${it(e[0])} ${e[0].guidance}`.trim():`File this stage with panels ticket propose, as one text on stdin. ${La(e)}`}function qa(e,t){const n=[];for(const s of e)if(n.push(`${s.id} — ${s.label}`),s.kind==="items")for(const i of s.parts)n.push(`${s.id}.${i.id} — ${i.label}`);const o=[];function a(s){typeof s!="string"&&s.label&&o.push(`${s.part} — ${s.label}`)}if(t&&"layout"in t)for(const s of t.layout)if(typeof s!="string"&&"columns"in s)for(const i of s.columns)[i].flat().forEach(a);else typeof s!="string"&&"fold"in s?(o.push(s.fold),s.parts.forEach(a)):a(s);return[Aa(e),`Part labels
+`)}function Aa(e){return va(e)?`File this stage with panels ticket propose, as one text on stdin. The text for panels recap goes on stdin too. ${it(e[0])} ${e[0].guidance}`.trim():`File this stage with panels ticket propose, as one text on stdin. The text for panels recap goes on stdin too. ${La(e)}`}function qa(e,t){const n=[];for(const s of e)if(n.push(`${s.id} — ${s.label}`),s.kind==="items")for(const i of s.parts)n.push(`${s.id}.${i.id} — ${i.label}`);const o=[];function a(s){typeof s!="string"&&s.label&&o.push(`${s.part} — ${s.label}`)}if(t&&"layout"in t)for(const s of t.layout)if(typeof s!="string"&&"columns"in s)for(const i of s.columns)[i].flat().forEach(a);else typeof s!="string"&&"fold"in s?(o.push(s.fold),s.parts.forEach(a)):a(s);return[Aa(e),`Part labels
 `+n.join(`
 `),...o.length?[`Card labels
 `+o.join(`
