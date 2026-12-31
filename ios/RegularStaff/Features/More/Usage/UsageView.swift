@@ -309,16 +309,16 @@ struct UsageLedgerAccount: View {
             } else {
                 HStack(spacing: RegularStaffTheme.Space.sm) {
                     ConversationBackendMark(backend: account.backendKey)
-                    Text(backend).font(titleFont).lineLimit(1)
+                    Text(backend).font(titleFont).lineLimit(1).layoutPriority(1)
                     if let label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(label).font(rowFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).truncationMode(.middle)
+                        HStack(alignment: .firstTextBaseline, spacing: RegularStaffTheme.Space.sm) {
+                            Text(label).font(rowFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                             if let email = account.email(below: label) {
                                 Text(email).font(noteFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).help(email)
                             }
                         }
                     }
-                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1) }
+                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).layoutPriority(1) }
                     Spacer(minLength: RegularStaffTheme.Space.sm)
                     accountStatus
                 }
