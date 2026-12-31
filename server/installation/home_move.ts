@@ -106,6 +106,8 @@ export const home_move_folder = ({ folders }: Pick<HomeMovePlan, 'folders'>) =>
   folders[0]!.to + '.move';
 const RECORD = 'move.json';
 export const HOME_MOVE_REPORT = 'report.txt';
+/** The paths that the move changed in the files of Claude Code and Codex. */
+const CHANGED_PATHS = 'changed-paths.txt';
 
 export function read_home_move(folder: string): HomeMoveRecord | null {
   const path = join(folder, RECORD);
@@ -146,6 +148,7 @@ export function write_home_move(plan: HomeMovePlan, revision: string): string {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const last = read_home_move(folder);
   if (last !== null && !ended(last)) return folder;
+  rmSync(join(folder, CHANGED_PATHS), { force: true });
   atomic_write_json(join(folder, RECORD), {
     plan,
     way: 'to the new names',
@@ -158,6 +161,21 @@ export function write_home_move(plan: HomeMovePlan, revision: string): string {
     copied_logins: [],
   } satisfies HomeMoveRecord);
   return folder;
+}
+
+/** A person wants the old names again, after a move that worked. Work since then stays. */
+export function ask_way_back(folder: string, system: HomeInstallHost['system']): HomeMovePlan {
+  const record = read_home_move(folder);
+  if (record?.result !== 'moved') throw new Error(`No home moved with the list in ${folder}.`);
+  // The keychain of a Mac has the logins only under their new names then.
+  if (system === 'darwin') throw new Error('This works only on Linux.');
+  atomic_write_json(join(folder, RECORD), {
+    ...record,
+    way: 'back to the old names',
+    result: null,
+    reason: 'A person asked for it.',
+  } satisfies HomeMoveRecord);
+  return record.plan;
 }
 
 /** Ends with a home that works: at its new place, or at its old one. */
@@ -195,6 +213,7 @@ export async function run_home_move(
       report(`The move did not work, so it goes back. ${reason}`);
       save({ way: 'back to the old names', reason });
     }
+  report('Regular Staff goes back to its old place.');
   await go_back(record, folder, deps, report);
   save({ result: 'went back' });
   report('Regular Staff works at its old place, with its old names.');
@@ -475,6 +494,12 @@ function change_saved(
   step('the notes', () => {
     for (const name of ['chief', 'managers']) change_notes(join(data, 'files', name), changes);
   });
-  change_machine_paths(machines, home, changes, join(folder, 'changed-files'), step);
+  change_machine_paths(
+    machines,
+    home,
+    changes,
+    { list: join(folder, CHANGED_PATHS), back: !forward },
+    step,
+  );
   step('the records of the home', () => change_home_records(join(data, 'planner.db'), changes));
 }

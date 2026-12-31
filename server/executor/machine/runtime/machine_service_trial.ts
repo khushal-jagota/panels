@@ -68,8 +68,8 @@ type ServiceTrial = {
   copied_logins?: string[];
 };
 
-/** The first copy of each file of another program that the move changed. */
-const CHANGED_FILES_FOLDER = 'changed-files';
+/** The paths that the move changed in the files of other programs. */
+const CHANGED_PATHS_FILE = 'changed-paths.txt';
 
 const service_trial_path = (updates: string) => join(updates, MACHINE_SERVICE_TRIAL_FILE);
 
@@ -233,12 +233,12 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     for (const { to } of move?.folders ?? []) rewrite_file(join(to, 'bin/panels'), names);
   };
 
-  const change_saved_paths = (move: MachineMove, names: readonly NameChange[]) =>
+  const change_saved_paths = (move: MachineMove, way: 'new' | 'back') =>
     change_machine_paths(
       [move.root],
       userInfo().homedir,
-      names,
-      join(move.root, CHANGED_FILES_FOLDER),
+      way === 'new' ? move.folders : backwards(move.folders),
+      { list: join(move.root, CHANGED_PATHS_FILE), back: way === 'back' },
       each_apart((what, error) => console.error(`Some old paths are still in ${what}.`, error)),
     );
 
@@ -255,7 +255,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     move_folders(move.folders);
     atomic_write_json(join(move.root, MOVED_FOLDERS_FILE), { folders: move.folders });
     console_script(changes);
-    change_saved_paths(move, move.folders);
+    change_saved_paths(move, 'new');
     if (move.app && !existsSync(move.app.to)) {
       await rename(launcher!.staged, move.app.to);
       await fsync_path(dirname(move.app.to));
@@ -277,8 +277,8 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       await rm(additions(move.path), { force: true, recursive: true });
     }
     console_script(backwards(changes));
-    if (existsSync(move.root)) change_saved_paths(move, backwards(move.folders));
-    await rm(join(move.root, CHANGED_FILES_FOLDER), { force: true, recursive: true });
+    if (existsSync(move.root)) change_saved_paths(move, 'back');
+    await rm(join(move.root, CHANGED_PATHS_FILE), { force: true });
     if (existsSync(join(move.root, MOVED_FOLDERS_FILE)))
       await remove_record(join(move.root, MOVED_FOLDERS_FILE));
     move_folders_back(move.folders);

@@ -33,6 +33,7 @@ import { create_darwin_home_service, darwin_home_control } from './darwin.ts';
 import { control_home } from './home_control.ts';
 import type { HomeControlDependencies, HomeControlRequest } from './home_control.ts';
 import {
+  ask_way_back,
   home_move_folder,
   planned_home_move,
   run_home_move,
@@ -428,10 +429,12 @@ function change_records(path: string, action: (records: DatabaseSync) => void): 
   action(records);
   records.close();
 }
+const A_KEY = 'a-key-that-stays-in-its-file';
 /** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
 async function home_moves(system: System): Promise<void> {
   const prepare = async () => {
     const f = fixture(system);
+    const programs = ['.claude.json', '.codex/config.toml'].map((name) => join(f.account, name));
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
     f.file(join(f.usual, 'data/config.yaml'), `db: ${f.usual}/data/planner.db\n`);
     f.file(join(f.usual, 'data/files/managers/m/note.md'), `See ${f.usual}/data. Panels.\n`);
@@ -441,7 +444,11 @@ async function home_moves(system: System): Promise<void> {
         join(f.login, 'com.panels.home.service.d/mine.conf'),
         `[Service]\nEnvironment="A=${f.usual}/x"\n`,
       );
-    f.file(join(f.account, '.claude.json'), JSON.stringify({ projects: { [f.usual]: {} } }));
+    f.file(
+      join(f.account, '.claude.json'),
+      JSON.stringify({ projects: { [f.usual]: {} }, key: A_KEY }) + '\n',
+    );
+    f.file(join(f.account, '.codex/config.toml'), `[projects."${f.usual}/x"]\nkey = "${A_KEY}"\n`);
     mkdirSync(join(f.account, '.claude/skills'), { recursive: true });
     symlinkSync(join(f.usual, 'data/skills/x'), join(f.account, '.claude/skills/x'));
     change_records(join(f.usual, 'data/planner.db'), (records) => {
@@ -457,6 +464,9 @@ async function home_moves(system: System): Promise<void> {
     const plan = planned_home_move(f.usual, 'com.panels.home', 'r1', f.deps.host)!;
     const list = write_home_move(plan, 'r1');
     let works = true;
+    // Claude Code or Codex can be open, and then it writes into its file during the move.
+    let writes = false;
+    const lines: string[] = [];
     const deps = {
       control: {
         ...f.deps,
@@ -466,6 +476,11 @@ async function home_moves(system: System): Promise<void> {
         },
         now_ms: () => {
           f.deps.execution.signal.throwIfAborted();
+          if (writes) {
+            lines.push(`line ${lines.length} of ${plan.root.to}/other`);
+            for (const path of programs)
+              f.file(path, readFileSync(path, 'utf8') + lines.at(-1) + '\n');
+          }
           return NOW;
         },
       },
@@ -476,7 +491,24 @@ async function home_moves(system: System): Promise<void> {
         start: async () => {},
       },
     };
-    return { f, plan, list, run: () => run_home_move(list, deps), break_it: () => (works = false) };
+    return {
+      f,
+      plan,
+      list,
+      run: () => run_home_move(list, deps),
+      break_it: () => (works = false),
+      write_during_it: () => (writes = true),
+      /** The files of the programs without the lines that came during the move. */
+      programs: () =>
+        programs.map((path) => {
+          const text = readFileSync(path, 'utf8').split('\n');
+          assert.deepEqual(
+            text.filter((line) => line.startsWith('line ')),
+            lines,
+          );
+          return text.filter((line) => !line.startsWith('line ')).join('\n');
+        }),
+    };
   };
   const { f, plan, run } = await prepare();
   const before = { ...f.snapshot(), files: files_in(f.account) };
@@ -550,6 +582,33 @@ async function home_moves(system: System): Promise<void> {
       if (!(first instanceof Error)) break;
     }
     assert(at > 10, `${at} steps`);
+  }
+  // Another program writes into its file, and later a person wants the old names again.
+  const t = await prepare();
+  const first = t.programs();
+  const { from: old, to: now } = t.plan.root;
+  t.write_during_it();
+  assert.equal(await t.run(), 'moved');
+  assert.deepEqual(
+    t.programs(),
+    first.map((text) => text.replaceAll(old, () => now)),
+  );
+  const with_key = Object.entries(files_in(t.f.account)).filter(([, text]) => text.includes(A_KEY));
+  assert.deepEqual(
+    with_key.map(([path]) => path).sort(),
+    ['.claude.json', '.codex/config.toml'].map((name) => join(t.f.account, name)),
+  );
+  if (system === 'darwin') assert.throws(() => ask_way_back(t.list, system), /only on Linux/);
+  else {
+    t.f.file(join(now, 'data/files/managers/m/later.md'), `See ${now}/data.\n`);
+    ask_way_back(t.list, system);
+    assert.equal(await t.run(), 'went back');
+    assert.deepEqual(t.programs(), first);
+    assert.deepEqual(t.f.snapshot(), { running: before.running, login: before.login });
+    assert.equal(
+      readFileSync(join(old, 'data/files/managers/m/later.md'), 'utf8'),
+      `See ${old}/data.\n`,
+    );
   }
 }
 for (const system of ['linux', 'darwin'] as const) {

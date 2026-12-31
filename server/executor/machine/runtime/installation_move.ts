@@ -27,6 +27,7 @@ import {
   change_program_files,
   change_text_file,
   json_files,
+  type ChangedPaths,
   type NameChange,
 } from '../../../installation/saved_paths.ts';
 import { account_folders, LOGIN_FOLDERS, SAVED_SESSIONS } from '../login_folders/index.ts';
@@ -130,12 +131,12 @@ export const each_apart =
       report(what, error);
     }
   };
-/** The paths that the machine code, its agents and their programs saved. `copies` gets the files of others. */
+/** The paths that the machine code, its agents and their programs saved. */
 export function change_machine_paths(
   roots: readonly string[],
   account_home: string,
   changes: readonly NameChange[],
-  copies: string,
+  programs: ChangedPaths,
   step: Step,
 ): void {
   const accounts = roots
@@ -161,7 +162,7 @@ export function change_machine_paths(
     for (const { folder } of accounts) change_links(folder, changes, 1);
   });
   step('the settings of Claude Code and Codex', () =>
-    change_program_files(account_home, changes, copies),
+    change_program_files(account_home, changes, programs),
   );
   for (const codex of [
     process.env.CODEX_HOME || join(account_home, '.codex'),

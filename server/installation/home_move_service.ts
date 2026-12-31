@@ -10,7 +10,7 @@ import {
 } from './configuration.ts';
 import type { HomeInstallHost } from './contracts.ts';
 import type { HomeMoveDependencies, HomeMovePlan } from './home_move.ts';
-import { write_home_move } from './home_move.ts';
+import { ask_way_back, write_home_move } from './home_move.ts';
 import { INSTALLED_NAMES } from './names.ts';
 import { login_link, mac_job_start, unit_command, unit_directory } from './service_definition.ts';
 
@@ -76,7 +76,23 @@ export async function start_home_move(
   execution: ReleaseExecution,
   names_app = false,
 ): Promise<void> {
-  const folder = write_home_move(plan, revision);
+  await start_service(plan, write_home_move(plan, revision), host, execution, names_app);
+}
+/** The way back after a move that worked. */
+export async function start_home_way_back(
+  folder: string,
+  host: HomeInstallHost,
+  execution: ReleaseExecution,
+): Promise<void> {
+  await start_service(ask_way_back(folder, host.system), folder, host, execution, false);
+}
+async function start_service(
+  plan: HomeMovePlan,
+  folder: string,
+  host: HomeInstallHost,
+  execution: ReleaseExecution,
+  names_app: boolean,
+): Promise<void> {
   const { name, path } = home_move_service(host);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   replace_existing_text(path, home_move_definition(plan, folder, host, names_app));

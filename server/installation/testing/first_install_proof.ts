@@ -256,6 +256,8 @@ const newest_folder =
   system === 'linux' ? INSTALLED_NAMES.linux_home_folder : INSTALLED_NAMES.mac_home_folder;
 /** A home from an earlier release moves by itself after its update. */
 let moved = false;
+/** The home does not move while something else has its new place. */
+let place_taken = false;
 const home_job_now = (job: string) =>
   moved ? job.replace(service, () => INSTALLED_NAMES.home_service.newest) : job;
 const start_file = (job: string) =>
@@ -441,12 +443,9 @@ async function installed_names(ticket: string, conversation: string, file: strin
     }),
   );
   if (service === 'com.panels.home') {
-    await absent(
-      join(
-        home,
-        linux ? '.local/share/regular-staff-home' : 'Library/Application Support/RegularStaff',
-      ),
-    );
+    const newest = join(home, newest_folder.newest);
+    if (place_taken) assert.deepEqual(await readdir(newest), []);
+    else await absent(newest);
     await absent(
       join(
         home,
@@ -750,8 +749,10 @@ try {
       current_candidate &&
       root !== join(home, newest_folder.newest) &&
       service !== INSTALLED_NAMES.home_service.newest;
-    // The home does not move while something else has its new place.
-    if (old_names) await mkdir(join(home, newest_folder.newest));
+    if (old_names) {
+      await mkdir(join(home, newest_folder.newest));
+      place_taken = true;
+    }
     let ticket_folder = '';
     let original: Awaited<ReturnType<typeof installed_names>> | undefined;
     await qualify_installed_upgrade({

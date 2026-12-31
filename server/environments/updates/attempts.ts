@@ -84,7 +84,13 @@ export function atomic_write_json(path: string, payload: Record<string, unknown>
 export function replace_existing_json(path: string, payload: Record<string, unknown>): void {
   replace_existing_text(path, JSON.stringify(payload) + '\n');
 }
-export function replace_existing_text(path: string, text: string, mode = 0o600): void {
+/** With `expected`, it changes nothing and gives false if another program wrote the file since. */
+export function replace_existing_text(
+  path: string,
+  text: string,
+  mode = 0o600,
+  expected?: string,
+): boolean {
   const parent = dirname(path);
   const encoded = Buffer.from(text);
   const temporary = join(parent, `.${basename(path)}.${randomUUID()}.tmp`);
@@ -95,6 +101,10 @@ export function replace_existing_text(path: string, text: string, mode = 0o600):
     fsyncSync(descriptor);
     closeSync(descriptor);
     descriptor = undefined;
+    if (expected !== undefined && readFileSync(path, 'utf8') !== expected) {
+      unlinkSync(temporary);
+      return false;
+    }
     renameSync(temporary, path);
   } catch (error) {
     if (descriptor !== undefined) closeSync(descriptor);
@@ -106,6 +116,7 @@ export function replace_existing_text(path: string, text: string, mode = 0o600):
     throw error;
   }
   fsync_directory_sync(parent);
+  return true;
 }
 export class FileUpdateAttemptStore {
   readonly path: string;

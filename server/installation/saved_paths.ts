@@ -3,10 +3,8 @@
  * first the link at the old name still leads there, and a later version takes the link away.
  */
 import {
-  copyFileSync,
   existsSync,
   lstatSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -16,7 +14,7 @@ import {
   statSync,
   symlinkSync,
 } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { newest_setting } from '../core/setting_names.ts';
 import { replace_existing_text } from '../environments/updates/attempts.ts';
@@ -27,18 +25,10 @@ export interface NameChange {
 }
 
 /** Only the whole folder name: `/a/Panels` is not in `/a/PanelsHome` or in `/b/a/Panels`. */
+const exact_path = (path: string) =>
+  new RegExp(`(?<![\\w.~/-])${path.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\w-]|\\.\\w)`, 'g');
 export function with_exact_paths(text: string, changes: readonly NameChange[]): string {
-  return changes.reduce(
-    (result, { from, to }) =>
-      result.replace(
-        new RegExp(
-          `(?<![\\w.~/-])${from.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\w-]|\\.\\w)`,
-          'g',
-        ),
-        () => to,
-      ),
-    text,
-  );
+  return changes.reduce((result, { from, to }) => result.replace(exact_path(from), () => to), text);
 }
 
 /** Codex finds a chat only at the path in this record. Its own files need no change. */
@@ -68,27 +58,52 @@ export function change_codex_records(codex_home: string, changes: readonly NameC
   return changed;
 }
 
-/** What Claude Code and Codex know of a folder, for example that the person trusts it. */
+/**
+ * What Claude Code and Codex know of a folder, for example that the person trusts it. These files can
+ * hold keys, so nothing copies them, and the list has only the paths that changed.
+ */
 const FILES_OF_PROGRAMS = ['.claude.json', '.codex/config.toml'];
-/** Keeps the first copy of each file in `copies`, for the person and for the way back. */
+export interface ChangedPaths {
+  /** A text file with one line for each path: the file that holds it, and its new path. */
+  readonly list: string;
+  /** The way back changes only the paths in the list. */
+  readonly back: boolean;
+}
 export function change_program_files(
   account_home: string,
   changes: readonly NameChange[],
-  copies: string,
-): string[] {
-  return FILES_OF_PROGRAMS.filter((name) => {
-    const path = join(account_home, name);
-    if (!existsSync(path)) return false;
-    const text = readFileSync(path, 'utf8');
-    const changed = with_exact_paths(text, changes);
-    if (changed === text) return false;
-    mkdirSync(copies, { recursive: true, mode: 0o700 });
-    const copy = join(copies, basename(name));
-    if (!existsSync(copy)) copyFileSync(path, copy);
+  { list, back }: ChangedPaths,
+): void {
+  const listed = new Set(existsSync(list) ? readFileSync(list, 'utf8').split('\n') : []);
+  for (const name of FILES_OF_PROGRAMS) {
     // The file can be a link into a folder where the person keeps such files.
-    replace_existing_text(realpathSync(path), changed, statSync(path).mode & 0o777);
-    return true;
-  });
+    const path = join(account_home, name);
+    if (!existsSync(path)) continue;
+    const file = realpathSync(path);
+    for (let written = false; !written;) {
+      const text = readFileSync(file, 'utf8');
+      const found = new Set(listed);
+      const changed = changes.reduce(
+        (result, { from, to }) =>
+          result.replace(
+            new RegExp(exact_path(from).source + '[^\\s"\'`\\\\,;:()<>\\[\\]{}]*', 'g'),
+            (whole) => {
+              const now = to + whole.slice(from.length);
+              if (back) return listed.has(`${name}\t${whole}`) ? now : whole;
+              found.add(`${name}\t${now}`);
+              return now;
+            },
+          ),
+        text,
+      );
+      if (changed === text) break;
+      // First the list, so a loss of power leaves no change that it does not have.
+      if (!back) replace_existing_text(list, [...found].filter(Boolean).join('\n') + '\n');
+      // The person can have the program open, and it writes its file at any time.
+      written = replace_existing_text(file, changed, statSync(file).mode & 0o777, text);
+      if (written) for (const line of found) listed.add(line);
+    }
+  }
 }
 
 /** A text file that is missing, or has no such path, stays as it is. */
