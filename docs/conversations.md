@@ -269,9 +269,13 @@ The web has one composer, `Composer.svelte`. The conversation, a Review reply, t
 
 ## Attachments in composers
 
-With Preview open, choose **+ → Point at preview** or press Option + Shift + S. In a browser that supports Region Capture, choose the current tab. The browser must crop the stream to the Preview before the app reads a frame. The app stops sharing after one frame, on cancellation or on failure. If capture takes more than 15 seconds, the app cancels it and shows a retry message. If the browser returns a stream later, the app stops it without reading it. The [desktop app](desktop.md#show-a-worker) can also take a picture of another Mac app.
+Choose **+ → Point at something**, or press Option + Shift + S on any page. Both freeze the whole Regular Staff window. The keys give the picture its own To and note. From +, the picture goes into that message box after **Attach** or Enter. `web/src/components/capture/PointPanel.svelte` draws the pointing here and in the panel that the [desktop app](desktop.md#show-your-staff) opens over other Mac apps.
 
-Click a detail or drag around an area. Drag a corner to adjust it. The whole visible view goes out with an outline. **Selection only** keeps just the area inside it. Click the thumbnail to inspect the exact PNG. Escape cancels the selection. A conversation or Review reply keeps this picture local until Send. Proposal notes that require completed uploads have an explicit **Attach** step before the decision. A separate Mac capture uses its own draft key so that sending the picture leaves existing drafts and unread messages alone.
+In Chrome and Edge, the User chooses the current tab each time. The browser must crop the stream to this tab before the app reads a frame. The app stops sharing after one frame, on cancellation or on failure. If capture takes more than 15 seconds, the app cancels it and shows a message. If the browser returns a stream later, the app stops it without reading it. Another browser cannot do this, so the row in + shows a note that says how to take and paste a screenshot. At phone width there is no row.
+
+Click a detail or drag around an area. Drag a corner to adjust it. The whole window goes out with an outline. A mark inside an open preview sends the preview alone. **Selection only** keeps just the area inside the mark. Click the thumbnail to inspect the exact PNG. Escape closes the list of names or the large view first, and then cancels.
+
+To holds The Boss, each Manager and the Workers under their Manager, in the order of the sidebar (`web/src/lib/capture/people.ts`). The open Ticket or Manager page is chosen, otherwise The Boss. A picture from + stays local in a conversation or Review reply until Send. A picture with its own To uses its own draft key, so it leaves existing drafts and unread messages alone.
 
 Every web composer accepts files through one picker, file paste, and a drop onto the whole composer. Conversation, Review, approval, and artifact views share one file-size policy. File type does not determine which composer accepts it. Images, videos, and other files use the same streamed upload service.
 

@@ -3,8 +3,7 @@
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { attachmentSurface } from "./composer/attachmentSurface";
   import ComposerAttachments from "./composer/ComposerAttachments.svelte";
-  import PreviewCapture from "../capture/PreviewCapture.svelte";
-  import { viewerFor } from "../../lib/capture/preview.svelte";
+  import { point } from "../../lib/capture/pointing.svelte";
   import ComposerAddMenu from "./composer/ComposerAddMenu.svelte";
   import ComposerSend from "./composer/ComposerSend.svelte";
   import type { ComposerAttachment } from "./composer/attachments";
@@ -387,8 +386,6 @@
     textareaMeasurement = null;
   });
 
-  let viewer = $derived(!addHidden && !asking ? viewerFor(box) : undefined);
-  let capture = $state<PreviewCapture>();
   export function chooseFiles(): void {
     fileInput?.click();
   }
@@ -398,12 +395,6 @@
   }
 </script>
 
-{#if viewer}
-  {#key viewer}
-    <PreviewCapture bind:this={capture} host={viewer.slot} disabled={disabled || attachmentsDisabled}
-      dismissMenu={() => addMenuOpen = false} defer={deferCapture} files={givenAttachments} add={onFiles} remove={onRemoveAttachment} {focus} />
-  {/key}
-{/if}
 <svelte:window
   onkeydowncapture={(event) => { swallowNextClick = false; inputModality(event); }}
   onpointerdowncapture={(event) => {
@@ -525,7 +516,7 @@
       {#if !addHidden}
         <ComposerAddMenu bind:open={addMenuOpen} bind:root={addMenuElement}
           disabled={disabled || attachmentsDisabled} fileCount={attachments.length}
-          onPoint={viewer ? () => { void capture?.start(); } : undefined}
+          onPoint={asking ? undefined : () => { void point({ add: (picture) => onFiles([picture], deferCapture), focus: () => void focus() }); }}
           onFile={() => fileInput?.click()} {onCommand}
         />
         <input bind:this={fileInput} class="chat-image-input" data-conversation-file-input type="file" multiple

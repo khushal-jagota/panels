@@ -86,6 +86,10 @@
   import { computer, linuxDesktop } from "./desktop/computer";
   import { desktopBridge } from "./desktop/bridge";
   import { answerCapture } from "./lib/capture/send";
+  import { capturePeople } from "./lib/capture/people";
+  import { offerPointing } from "./lib/capture/offer";
+  import { blockPointing } from "./lib/capture/pointing.svelte";
+  import PointWindow from "./components/capture/PointWindow.svelte";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
   import { joinedMachine } from "./lib/homeSetup/address";
@@ -331,14 +335,27 @@
   $effect(() => offerMemory(memory.data, memorySetupOpen));
   const wrapped = createQuery(() => ({ ...queries.wrapped(), enabled: iPhoneOffered && !!presented }));
   $effect(() => offerWrapped(wrapped.data));
+  // The last of the offers: it takes the place only after every other card had its turn.
+  const answered = (query: { isSuccess: boolean; failureCount: number }) => query.isSuccess || query.failureCount > 0;
+  let othersAnswered = $state(false);
+  $effect(() => {
+    // The query library reports only the fields that were read before they changed, so read both from the start.
+    const wrap = answered(wrapped), staff = answered(memory);
+    // A failed question that runs again counts as open, and must not take the card away.
+    if (iPhoneOffered && presented && wrap && ($selfImprovingStaffIsShown === false || staff)) othersAnswered = true;
+  });
+  $effect(() => offerPointing(othersAnswered && wideLayout.current));
+  blockPointing(() => shellBlocked || officeOpen);
   onDestroy(startPhoneTravel());
   let route = $state(currentPage());
   let reviewTicket = $state<string | null>(null);
   /** The setup of the memory has the whole pane. */
   const memorySetupOpen = $derived(route.hash === SETUP_HREF);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
+  const avatars = createQuery(() => queries.avatars());
+  const staffToShow = () => capturePeople(presented, route.workspace?.selection ?? null, avatars.data);
   onMount(() => desktopBridge()?.onCapture?.(request =>
-    answerCapture(request, sidebarRead ? presented?.ticketsById.values() ?? [] : [], ticketPage)));
+    answerCapture(request, () => sidebarRead ? staffToShow() : [])));
   let connectionCard: SidebarCard | null = null;
   /** Review shows this Ticket's card. `at` makes each press a new request. */
   let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);
@@ -525,6 +542,7 @@
 <CloudSetupSheet />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
+<PointWindow people={staffToShow} />
 <HeldKeys />
 <Tooltip />
 
