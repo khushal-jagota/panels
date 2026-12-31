@@ -233,6 +233,7 @@ try {
     const script = (text: string) => execFileSync('/usr/bin/osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
     const screenshot = (name: string) => execFileSync('/usr/sbin/screencapture', ['-x', join(evidence!, name + '.png')]);
     script(`tell application "System Events" to make login item at end with properties {path:"${bundle}", hidden:false}`);
+    await page.evaluate(() => localStorage.setItem('proof-unsent-text', 'Kept from the earlier address'));
     await until(() => output().includes(`verified ${feed.version}`), 'the old app accepting the package under its ID', 150_000);
     await page.reload();
     await page.getByRole('button', { name: 'Update', exact: true }).waitFor({ timeout: 30_000 });
@@ -259,6 +260,8 @@ try {
     outputStart = statSync(logPath).size;
     app = launch();
     page = await connect();
+    await page.waitForURL('regularstaff://app/**');
+    assert.equal(await page.evaluate(() => localStorage.getItem('proof-unsent-text')), 'Kept from the earlier address');
     await delay(6_000);
     screenshot('notifications-reason');
     script(`tell application "System Events" to click button "Continue" of sheet 1 of window 1 of (first process whose unix id is ${app.pid})`);
