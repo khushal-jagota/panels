@@ -36,6 +36,15 @@ export function movePackageNeeded(gh) {
   return !(all.some(release => isPublic(release) && release.tag_name.startsWith('mac-v')) && movePackageIsPublic(all));
 }
 
+/** The list can show a change a moment late. The release itself does not. Null: it does not exist any more. */
+function releaseNow(gh, id) {
+  try { return JSON.parse(gh(['api', `${releases}/${id}`])); }
+  catch (error) {
+    if (/\(HTTP 404\)/.test(error.stderr)) return null;
+    throw error;
+  }
+}
+
 /** A failed try can leave a draft. Nobody sees a draft, so only a public release counts, and a draft is made new. */
 async function publishRelease(gh, wait, tag, files, latest, commit, title, notes) {
   const sizes = Object.fromEntries(files.map(file => [file.split('/').at(-1), statSync(file).size]));
@@ -50,8 +59,15 @@ async function publishRelease(gh, wait, tag, files, latest, commit, title, notes
     throw new Error(`${tag}: GitHub shows no ${what} with all files.`);
   };
   const before = withTag();
-  if (!before.some(release => !release.draft)) {
-    for (const { id } of before) gh(['api', '--method', 'DELETE', `${releases}/${id}`]);
+  let published = before.some(release => !release.draft);
+  for (const { id } of published ? [] : before) {
+    const now = releaseNow(gh, id);
+    if (!now) continue;
+    if (!now.draft) { published = true; break; }
+    if (now.tag_name !== tag) throw new Error(`Release ${id} has the tag ${now.tag_name}, not ${tag}. Nothing is deleted.`);
+    gh(['api', '--method', 'DELETE', `${releases}/${id}`]);
+  }
+  if (!published) {
     gh(['release', 'create', tag, ...files, '--repo', process.env.GITHUB_REPOSITORY, '--draft', '--target', commit, '--title', title, '--notes', notes]);
     const { id } = await find('draft', release => release.draft && !before.some(old => old.id === release.id) && holds(release, sizes));
     gh(['api', '--method', 'PATCH', `${releases}/${id}`, '-F', 'draft=false', '-f', `make_latest=${latest}`]);
@@ -75,7 +91,7 @@ export async function publish(gh, folder, version, commit, wait = delay) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const gh = args => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 << 20 });
+  const gh = args => execFileSync('gh', args, { encoding: 'utf8', stdio: 'pipe', maxBuffer: 64 << 20 });
   const [command, ...rest] = process.argv.slice(2);
   if (command === 'needed') console.log(movePackageNeeded(gh));
   else if (command === 'publish' && rest.length === 3) await publish(gh, ...rest);
