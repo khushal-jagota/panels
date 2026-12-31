@@ -68,8 +68,8 @@ export interface ThisMacSetupHost {
 
 /** Tests install a disposable home: their own root and label, private provider folders and no command link. */
 function installTarget(): { root: string; service: string; test: boolean } {
-  const root = process.env.PANELS_THIS_MAC_TEST_ROOT;
-  const service = process.env.PANELS_THIS_MAC_TEST_SERVICE;
+  const root = process.env.REGULAR_STAFF_THIS_MAC_TEST_ROOT;
+  const service = process.env.REGULAR_STAFF_THIS_MAC_TEST_SERVICE;
   if (root && service) return { root, service, test: true };
   return { root: system.root, service: system.service, test: false };
 }
