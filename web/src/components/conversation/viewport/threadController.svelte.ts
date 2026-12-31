@@ -31,7 +31,10 @@ export type Navigation = 'up' | 'down' | 'either';
 export class ThreadController {
   private intent = 0;
   private target = $state.raw<Target>({ kind: 'newest' });
-  private gesture: { direction: Navigation; top: number; moved: boolean } | null = null;
+  /** Where the chat last put or read the view. Null while an open has no place yet. */
+  private stood: { top: number; end: number } | null = null;
+  /** The person works in a page of this thread. */
+  private inPage = false;
   private previous: MessageDisplaySlot[] = [];
   private conversation: string | null = null;
   private revision = $state(0);
@@ -124,7 +127,6 @@ export class ThreadController {
     this.intent++;
     this.latest?.controller?.abort();
     this.target = target;
-    this.gesture = null;
   }
 
   /** A reader can be created by the very send that opened the dock. Only
@@ -226,36 +228,32 @@ export class ThreadController {
     );
   }
 
-  get hasGesture() {
-    return this.gesture !== null;
+  forgetPlace() {
+    this.stood = null;
   }
-  startGesture(direction: Navigation, top: number) {
+  wrote(top: number, end: number) {
+    this.stood = { top, end };
+  }
+  /** Finds out who moved the view since the last place. When the thread gets shorter, the browser
+   * lowers the view. New rows can make the thread tall again before this read, so `rowsLeft` says
+   * that rows went away. */
+  read(top: number, end: number, now: { atEnd: boolean; inPage: boolean; rowsLeft: boolean }) {
+    const before = this.stood;
+    if (!before) return;
+    const shorter = now.rowsLeft || end < before.end - 0.5;
+    const lowered = top < Math.min(before.top, end) - 0.5;
+    const raised = top > before.top + 0.5;
+    // A slow scroll moves less than half a pixel at a time, so a smaller step stays uncounted here.
+    this.stood = { top: lowered || raised || before.top > end ? top : before.top, end };
+    const leftPage = this.inPage && !now.inPage;
+    this.inPage = now.inPage;
+    if (this.history) {
+      const cameDown = raised && end - top < before.end - before.top - 0.5;
+      if (now.inPage || !now.atEnd || !(cameDown || leftPage)) return;
+    } else if (!now.inPage && (!lowered || shorter)) return;
     this.intent++;
-    // A second wheel event can see the new position before the first scroll event.
-    if (this.gesture?.direction === direction) top = this.gesture.top;
-    this.gesture = { direction, top, moved: false };
-  }
-  wrote(top: number) {
-    if (this.gesture) this.gesture.top = top;
-  }
-  scrollEnd() {
-    // A canceled animation can end before the browser applies the next wheel delta.
-    if (this.gesture?.moved) this.gesture = null;
-  }
-  scroll(top: number, max: number, atEnd: boolean) {
-    const gesture = this.gesture;
-    if (!gesture) return;
-    const delta = Math.max(0, top) - Math.min(gesture.top, max);
-    if (
-      Math.abs(delta) < 0.5 ||
-      (delta < 0 && gesture.direction === 'down') ||
-      (delta > 0 && gesture.direction === 'up')
-    )
-      return;
-    gesture.moved = true;
-    gesture.top = top;
     this.latest?.controller?.abort();
-    this.target = delta > 0 && atEnd ? { kind: 'newest' } : { kind: 'history' };
+    this.target = this.history ? { kind: 'newest' } : { kind: 'history' };
   }
   showLatest(unloaded: boolean, distance: number, height: number, clipped: boolean) {
     return (

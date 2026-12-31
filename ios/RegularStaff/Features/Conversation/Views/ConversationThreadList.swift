@@ -193,6 +193,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
                 guard let self, placeBeforeField == nil else { return false }
                 return scroll?.policy.shouldFollowContent ?? true
             }
+            for name in [UITextView.textDidBeginEditingNotification, UITextField.textDidBeginEditingNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(fieldTookKeyboard), name: name, object: nil)
+            }
             view.boundsChanged = { [weak self] in self?.visibleHeightChanged() }
             view.laidOut = { [weak self] in self?.laidOut() }
             let registration = UICollectionView.CellRegistration<ConversationThreadCell, String> { [weak self] cell, _, id in
@@ -569,7 +572,22 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             // A tap in a live page can open the keyboard for a field of the page.
             var touched = view.hitTest(tap.location(in: view), with: nil)
             while let current = touched, !(current is WKWebView) { touched = current.superview }
-            if touched == nil { endEditing() }
+            if touched == nil {
+                endEditing()
+                leavePage()
+            } else {
+                scroll?.update { $0.enterPage() }
+            }
+        }
+
+        /// A field of the app, such as the message box, takes the keyboard. A field of a page is not one of these.
+        @objc func fieldTookKeyboard(_ note: Notification) {
+            if (note.object as? UIView)?.window === view.window { leavePage() }
+        }
+
+        private func leavePage() {
+            guard scroll?.policy.worksInPage == true else { return }
+            scroll?.update { $0.leavePage(distance: distanceFromLatest) }
         }
 
         func setMoving(_ moving: Bool) {
@@ -641,13 +659,15 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             publishEditsField()
             othersMove?.cancel()
             othersMove = nil
-            if scroll?.policy.userScrolling == true { scroll?.update { $0.endGesture(distance: distanceFromLatest) } }
+            if scroll?.policy.userScrolling == true { scroll?.update { $0.endGesture(distance: distanceFromLatest, typesInPage: view.typesInPage) } }
             setMoving(false)
         }
     }
 }
 
 private extension UIView {
+    var typesInPage: Bool { self is WKWebView ? holdsKeyboard : subviews.contains(where: \.typesInPage) }
+    private var holdsKeyboard: Bool { isFirstResponder || subviews.contains(where: \.holdsKeyboard) }
     /// A field of several lines is a `UITextView`. So is text that only a selection can hold.
     var editedField: UIView? {
         if self is UITextField || (self as? UITextView)?.isEditable == true { return isFirstResponder ? self : nil }

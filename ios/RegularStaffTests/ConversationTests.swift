@@ -448,6 +448,37 @@ struct StubUploads {
         XCTAssertFalse(policy.hasNewOutput)
     }
 
+    // Risk: new output moves a page while the person fills it in at the newest line.
+    func testAPageInUseHoldsTheThreadUntilThePersonLeavesItAtTheEnd() {
+        var policy = ConversationScrollPolicy()
+        policy.measure(distance: 0)
+        policy.enterPage()
+        policy.receiveOutput()
+        XCTAssertFalse(policy.shouldFollowContent)
+        XCTAssertTrue(policy.holdsBottomEdgeOnResize, "The keyboard does not cover the field")
+        policy.leavePage(distance: 0)
+        XCTAssertTrue(policy.shouldFollowContent)
+
+        policy.enterPage()
+        policy.measure(distance: 300)
+        XCTAssertTrue(policy.showLatest)
+        policy.leavePage(distance: 300)
+        XCTAssertFalse(policy.shouldFollowContent, "It was not at the end")
+
+        policy.enterPage()
+        policy.beginGesture()
+        policy.endGesture(distance: 0, typesInPage: true)
+        XCTAssertFalse(policy.shouldFollowContent, "The keyboard is still in the page")
+        policy.beginGesture()
+        policy.endGesture(distance: 0)
+        XCTAssertTrue(policy.shouldFollowContent)
+
+        policy.enterPage()
+        policy.returnToLatest()
+        policy.finishReturn()
+        XCTAssertTrue(policy.shouldFollowContent)
+    }
+
     // The thread gaps follow the server's turn, as on the web.
     func testThreadGapsFollowTheServersTurn() throws {
         func text(_ words: String) -> String { #"[{"piece":"text","text":"\#(words)"}]"# }

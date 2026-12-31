@@ -3,20 +3,51 @@ import { ThreadController } from "../src/components/conversation/viewport/thread
 import { transcriptHidden } from "../src/components/conversation/viewport/placement";
 
 describe("where a placed thread belongs", () => {
-  it("keeps a native scroll when the canceled animation ends before the wheel moves", () => {
+  const rest = { atEnd: false, inPage: false, rowsLeft: false };
+  const end = { ...rest, atEnd: true };
+  it("holds a view that a person moved up, and follows again from the end", () => {
     const thread = new ThreadController(() => false);
     const saved = thread.captureIntent();
-    thread.startGesture("up", 599);
+    thread.wrote(599, 599);
+    // New text and the person's scroll arrive in one read.
+    thread.read(500, 640, rest);
     expect(saved()).toBe(false);
-    // The browser has moved before it delivers the first scroll event.
-    thread.startGesture("up", 149);
-    thread.scrollEnd();
-    thread.scroll(149, 599, false);
     expect(thread.layout(false)).toBe("stay");
-    expect(thread.showLatest(false, 450, 600, true)).toBe(true);
-    thread.startGesture("down", 149);
-    thread.scroll(599, 599, true);
+    expect(thread.showLatest(false, 140, 600, true)).toBe(true);
+    // A shorter thread brings the end to the view. The person did not go there.
+    thread.read(500, 500, end);
+    expect(thread.layout(false)).toBe("stay");
+    thread.read(480, 500, rest);
+    thread.read(500, 500, end);
     expect(thread.layout(false)).toBe("newest");
+  });
+  it("adds up a scroll of less than half a pixel at a time", () => {
+    const thread = new ThreadController(() => false);
+    thread.wrote(599, 599);
+    for (const top of [598.7, 598.4]) thread.read(top, 599, rest);
+    expect(thread.layout(false)).toBe("stay");
+  });
+  it("follows when the browser lowers the view because rows left", () => {
+    const thread = new ThreadController(() => false);
+    thread.wrote(2964, 2964);
+    // The status row leaves at the end of a turn. Then the gap of the last row returns.
+    thread.read(2924, 2940, { ...rest, rowsLeft: true });
+    expect(thread.layout(false)).toBe("newest");
+    // The thread gets shorter and stays so.
+    thread.read(2900, 2900, end);
+    expect(thread.layout(false)).toBe("newest");
+  });
+  it("holds while a person works in a page, also at the end", () => {
+    const thread = new ThreadController(() => false);
+    thread.wrote(599, 599);
+    thread.read(599, 599, { ...end, inPage: true });
+    expect(thread.layout(false)).toBe("stay");
+    thread.read(599, 599, end);
+    expect(thread.layout(false)).toBe("newest");
+    thread.read(599, 599, { ...end, inPage: true });
+    thread.read(599, 700, { ...rest, inPage: true });
+    thread.read(599, 700, rest);
+    expect(thread.layout(false)).toBe("stay");
   });
   it("keeps only a fresh send in place while the dock opens", () => {
     const thread = new ThreadController(() => false);
@@ -29,8 +60,8 @@ describe("where a placed thread belongs", () => {
     const thread = new ThreadController(() => true);
     thread.send("question");
     thread.measureQuestion(true, 890, 650, 0, "none");
-    thread.startGesture("either", 0);
-    thread.scroll(0, 100, false);
+    thread.wrote(0, 100);
+    thread.read(0, 100, rest);
     thread.settled(thread.question!);
     thread.measureQuestion(true, 890, 650, 0, "presenting");
     expect(thread.layout(false)).toBe("question");

@@ -452,6 +452,29 @@ test('Latest goes down to the newest line in one move, draining the answer room'
   await thread.press('End');
   await reply('The south trail is shorter. It starts at the same bridge.');
   await captureSuccess(page, 'latest-focus.png');
+
+  // A page in a message takes the wheel and the keys, so the thread gets no event of them.
+  await reply('Please check the plan.\n\n<div>' + Array.from({ length: 5 }, (_, number) =>
+    `<p>Part ${number + 1}</p><textarea style="display:block;width:100%;height:60px"></textarea>`).join('') + '</div>');
+  const plan = thread.locator('iframe.sp-frame');
+  await expect(plan).toBeVisible({ timeout: WAIT_MS });
+  await settleAnimations(page);
+  await atBottom();
+  const staysWhile = async (number: number) => {
+    const before = await offsetInThread(plan);
+    await post(signalServer, `/api/test/signals/${id}/message`, { kind: 'ticket', id: ticket, label: 'Latest', text: `Note ${number}. `.repeat(30) });
+    await expect(thread.getByText(`Note ${number}.`).last()).toBeAttached({ timeout: WAIT_MS });
+    await settleAnimations(page);
+    expect(Math.abs(await offsetInThread(plan) - before), `note ${number}`).toBeLessThanOrEqual(2);
+  };
+  await plan.contentFrame().locator('textarea').last().click();
+  await staysWhile(1);
+  await page.locator('[data-conversation-jump]').click();
+  await atBottom();
+  await plan.hover();
+  await page.mouse.wheel(0, -200);
+  await expect.poll(() => belowTheView(page)).toBeGreaterThan(100);
+  await staysWhile(2);
 });
 
 test('a message taller than the thread settles once at its top (390 px)', async ({ signalServer, newContext }, testInfo) => {
