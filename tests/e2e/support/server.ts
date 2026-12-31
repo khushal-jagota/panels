@@ -47,14 +47,14 @@ export function syntheticHomes(storage: string): Record<string, string> {
 }
 
 /**
- * The CLI runs with this environment, so inherited PLAN_ values would send test commands to a
+ * The CLI runs with this environment, so inherited settings would send test commands to a
  * live server.
  */
 export function privateEnvironment(root: string): Record<string, string> {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] =>
-        entry[1] !== undefined && !/^(PLAN_|REGULAR_STAFF_REAL_)/.test(entry[0]),
+        entry[1] !== undefined && !/^(PLAN_|PANELS_|REGULAR_STAFF_)/.test(entry[0]),
     ),
   );
   const directories = {

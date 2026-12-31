@@ -20,6 +20,11 @@ import {
   check_committed_views,
 } from './large_conversation.ts';
 import { finish_home_setup } from './finish_home_setup.ts';
+import {
+  add_as_a_person,
+  check_what_a_person_added,
+  conversation_goes_on,
+} from './what_a_person_added.ts';
 import { overlap_installed_linux_trial } from './installed_linux_trial.ts';
 import { can_repeat_retry, late_installer_start } from './installed_retry.ts';
 import { installed_update_labels } from './installed_update_labels.ts';
@@ -253,6 +258,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   await verify('before');
   const database = join(o.root, 'data/planner.db');
   seed_tool_result(database, before.conversation_id);
+  const first_job = o.joined_label();
+  const services = () => [o.service + '.service', o.joined_label()];
+  await add_as_a_person(url, database, services());
   await promisify(execFile)('python3', [
     'server/environments/release/testing/configure_feed.py',
     o.base,
@@ -445,6 +453,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
     const preserved = { ...before, model: 'TEST' };
     await verify('rollback');
+    await check_what_a_person_added(url, services(), false);
     const restored_bytes = check_tool_result(database, 'rollback');
     await verify_smoke_history(url, preserved, await history_path());
     const recovered = await turn(true, missingMachine ? 'after-rollback' : undefined);
@@ -796,6 +805,13 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
     await verify('after');
     await verify_smoke_history(url, preserved, await history_path());
+    await check_what_a_person_added(
+      url,
+      services(),
+      true,
+      [first_job].filter((job) => job !== o.joined_label()),
+    );
+    await conversation_goes_on(url, before.conversation_id, DEFAULT_BACKEND_PEER_REPLY);
     const home_setup = await fetch(url + '/api/home-setup', {
       signal: AbortSignal.timeout(10_000),
     });

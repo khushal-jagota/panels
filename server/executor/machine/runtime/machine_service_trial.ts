@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cp, open, readFile, rename, rm } from 'node:fs/promises';
+import { cp, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exchange_names, flock } from '../../../core/locks/flock.ts';
 import { fsync_path } from '../../../core/fsync.ts';
@@ -12,6 +12,7 @@ import {
   replace_existing_text,
 } from '../../../environments/updates/attempts.ts';
 import { INSTALLED_NAMES } from '../../../installation/names.ts';
+import { addition_with_newest_names } from '../../../installation/service_definition.ts';
 import type { MacRuntimeSelection } from '../../wire.generated.ts';
 import {
   MACHINE_SERVICE_TRIAL_FILE,
@@ -198,8 +199,16 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   async function move_to_new_names(move: MachineMove) {
     if (process.platform === 'linux') {
       await machine_unit_at_login(service.label, false);
-      if (service.path !== move.path && existsSync(additions(service.path)))
+      if (service.path !== move.path && existsSync(additions(service.path))) {
         await cp(additions(service.path), additions(move.path), { recursive: true });
+        for (const name of await readdir(additions(move.path))) {
+          if (!name.endsWith('.conf')) continue;
+          const addition = join(additions(move.path), name);
+          const written = await readFile(addition, 'utf8');
+          const renamed = addition_with_newest_names(written);
+          if (renamed !== written) replace_existing_text(addition, renamed);
+        }
+      }
     }
     move_folders(move.folders);
     console_script(changes);
