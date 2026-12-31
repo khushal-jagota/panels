@@ -1,5 +1,6 @@
 import { WAIT_MS, captureSuccess, expect, test } from './support/fixtures.ts';
 import { createTicketConversation, openTicketConversation, post } from './support/conversation.ts';
+import { mostRestyled } from './support/styles.ts';
 
 const MESSAGE = [
   'Made: the video Ticket. It finds the video and proves the cause.',
@@ -47,6 +48,15 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
       shortCellWraps: getComputedStyle(root.querySelector('td.cv-cell-short')!).whiteSpace !== 'nowrap',
     }));
     expect(drawn).toEqual({ linkSentence: 'I recommend the one under the recap: open the design.', lineHeight: '22px', shortCellWraps: false });
+
+    // A new word in a message must not restyle the table cells and the actions of the messages around it.
+    expect(await mostRestyled(page, () => message.evaluate((root) => {
+      const row = root.querySelector('td.cv-cell-short')!.parentElement!;
+      for (let i = 0; i < 100; i++) row.after(row.cloneNode(true));
+      getComputedStyle(root).color;
+    }))).toBeGreaterThan(300);
+    expect(await mostRestyled(page, () => message.evaluate((root) => { root.querySelector('.markdown-block')!.append(document.createElement('span')); }))).toBeLessThan(100);
+    await message.evaluate((root) => { const row = root.querySelector('td.cv-cell-short')!.parentElement!; while (row.nextElementSibling) row.nextElementSibling.remove(); });
 
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
