@@ -346,7 +346,7 @@ final class WorkerScreenTests: XCTestCase {
         config.protocolClasses = [CurrentHomeStub.self, WorkerScreenMockProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        let api = APIClient(baseURL: URL(string: "https://panels.invalid")!, session: session)
+        let api = APIClient(baseURL: URL(string: "https://home.invalid")!, session: session)
         let accepted = try await api.requestRecap(target: Principal(kind: "chief", id: "chief"))
         XCTAssertTrue(accepted.accepted)
         XCTAssertNil(accepted.recapNote)
@@ -363,7 +363,7 @@ final class WorkerScreenTests: XCTestCase {
         config.protocolClasses = [CurrentHomeStub.self, WorkerScreenMockProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        let api = APIClient(baseURL: URL(string: "https://panels.invalid")!, session: session)
+        let api = APIClient(baseURL: URL(string: "https://home.invalid")!, session: session)
         try await api.setManagerSettled("manager", settled: true)
         // The other account of a Manager waits for its next conversation.
         try await api.saveNextConversation(.init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: nil, employeeAccountId: "acc_w"), for: "manager")
@@ -401,7 +401,7 @@ private final class WorkerScreenMockProtocol: URLProtocol, @unchecked Sendable {
     }
     override func startLoading() {
         do {
-            guard let url = request.url, url.host == "panels.invalid" else { throw URLError(.badURL) }
+            guard let url = request.url, url.host == "home.invalid" else { throw URLError(.badURL) }
             let data: Data
             if url.path == "/api/recap-requests" {
                 guard request.httpMethod == "POST", request.value(forHTTPHeaderField: "Content-Type") == "application/json" else { throw URLError(.badServerResponse) }

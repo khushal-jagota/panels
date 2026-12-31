@@ -62,7 +62,8 @@ case "$name $1" in
     if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
   "gbrain providers") [ "$6" != litellm:silent ] ;;
-  "gbrain call") echo '[{"slug":"a","title":"Shop floor"}]' ;;
+  "gbrain call") [ "$2" != episode_query ] || { echo "$3"; exit 0; }
+    echo '[{"slug":"a","title":"Shop floor"}]' ;;
   "gbrain takes") case "$GBRAIN_SOURCE $3 $4" in
     "slack-1 --json --limit") echo '[{"id":7,"source_id":"slack-1","page_slug":"a","claim_text":"Rye sells","holder":"brain","weight":0.8,"proposed_at":"2026-12-25T00:00:10Z"}]' ;;
     *" --json --limit") echo '[]' ;;
@@ -233,7 +234,13 @@ test('a program that ends starts again, and the memory works without a model', a
     'new_in_gbrain',
     'get_skill',
     'list_skills',
+    'episode_query',
   ]);
+  const asked = { source_id: 'default', project: 'personal', view: 'event', event: 'e1' };
+  for (const read of [brain.use.bind(brain), brain.use_for_learning.bind(brain)]) {
+    const episodes = await read('episode_query', { view: 'event', event: 'e1' });
+    expect([episodes.is_error, JSON.parse(episodes.text)]).toEqual([false, asked]);
+  }
   expect((await brain.use('search_by_image', { image_data: 'YWJj' })).text).toContain(
     'client_id=gbrain_agents',
   );

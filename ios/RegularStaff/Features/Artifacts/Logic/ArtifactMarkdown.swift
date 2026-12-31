@@ -32,7 +32,7 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
             if let open = fence {
                 if open.closes(trimmed) {
                     let text = code.joined(separator: "\n")
-                    add(.code, text, chart: open.info == "panels-chart" ? ArtifactChart(source: text) : nil)
+                    add(.code, text, chart: ["regular-staff-chart", "panels-chart"].contains(open.info) ? ArtifactChart(source: text) : nil)
                     code = []; fence = nil
                 } else { code.append(line) }
                 continue

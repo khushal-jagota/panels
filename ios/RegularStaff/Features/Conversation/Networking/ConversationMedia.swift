@@ -42,7 +42,7 @@ extension APIClient {
             try Task.checkCancellation()
             let (data, response) = try await self.data(for: request)
             let http = response as? HTTPURLResponse
-            let representation = http?.value(forHTTPHeaderField: "X-Panels-Chat-Preview")
+            let representation = http?.value(for: .chatPreview)
             if http?.statusCode == 404, representation == "missing" {
                 try await Task.sleep(for: .milliseconds(delay))
                 delay = min(delay * 2, 8000)
@@ -64,7 +64,7 @@ extension APIClient {
             try Task.checkCancellation()
             let ext = fileName.map { ($0 as NSString).pathExtension }.flatMap { $0.isEmpty ? nil : $0 }
                 ?? response.mimeType.flatMap { UTType(mimeType: $0)?.preferredFilenameExtension } ?? "data"
-            let destination = FileManager.default.temporaryDirectory.appendingPathComponent("panels-conversation-\(UUID().uuidString)").appendingPathExtension(ext)
+            let destination = FileManager.default.temporaryDirectory.appendingPathComponent("regular-staff-conversation-\(UUID().uuidString)").appendingPathExtension(ext)
             try FileManager.default.moveItem(at: download, to: destination)
             return ConversationMediaFile(url: destination)
         } catch {

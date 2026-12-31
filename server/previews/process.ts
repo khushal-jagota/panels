@@ -28,6 +28,7 @@ function socketAddress(port: number): string {
 
 export class LinuxProcessInspector {
   readonly proc: string;
+  private next_tcp: Promise<TcpRow[]> | undefined;
 
   constructor(proc = '/proc') {
     this.proc = proc;
@@ -123,7 +124,16 @@ export class LinuxProcessInspector {
     return inodes;
   }
 
-  private async tcp(deadline: number): Promise<TcpRow[]> {
+  /** Several previews ask in the same moment. They share one read, which always starts after they ask. */
+  private tcp(deadline: number): Promise<TcpRow[]> {
+    this.next_tcp ??= new Promise<void>((resolve) => setImmediate(resolve)).then(() => {
+      this.next_tcp = undefined;
+      return this.read_tcp(deadline);
+    });
+    return this.next_tcp;
+  }
+
+  private async read_tcp(deadline: number): Promise<TcpRow[]> {
     const result: TcpRow[] = [];
     for (const name of ['tcp', 'tcp6']) {
       const lines = (await this.read(join(this.proc, 'net', name), deadline)).trimEnd().split('\n');

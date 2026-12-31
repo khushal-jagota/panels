@@ -194,6 +194,20 @@ export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, l
   return true;
 }
 
+const TURN_MS = 8;
+/** Paint many tiles without a pause for the pointer: a new color takes longer than a frame for all
+ *  of them, and a known one is done at once. Returns what stops the rest. */
+export function paintInTurn(tiles: (() => void)[]): () => void {
+  let next = 0, frame = 0;
+  const paint = () => {
+    const end = performance.now() + TURN_MS;
+    while (next < tiles.length) { tiles[next++](); if (performance.now() > end) break; }
+    if (next < tiles.length) frame = requestAnimationFrame(paint);
+  };
+  paint();
+  return () => cancelAnimationFrame(frame);
+}
+
 const SOCKET = [
   [64, 225, 258], [64, 245, 256], [59, 258, 256], [72, 191, 257], [61, 220, 256], [66, 215, 256],
   [56, 224, 274], [56, 224, 254], [56, 224, 235], [57, 219, 276], [57, 219, 254], [57, 219, 240],

@@ -202,6 +202,26 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         await page.mouse.move(list.x, list.y);
         await expect(page.locator('.active-work-scroll:hover')).toBeAttached();
       })).toBeLessThan(100);
+      // While a mark in the list turns, no row changes. The highlight then uses the open row that it knows.
+      expect(await page.locator('.active-work-scroll').evaluate(async (scroll) => {
+        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        const search = Element.prototype.querySelector;
+        let searches = 0;
+        Element.prototype.querySelector = function (this: Element, selector: string) {
+          if (selector.includes('.item-head[aria-current')) searches += 1;
+          return search.call(this, selector);
+        } as typeof search;
+        for (let turn = 0; turn < 10; turn++) {
+          scroll.lastElementChild!.className = `extra-row turn-${turn}`;
+          await frame();
+        }
+        const still = searches;
+        scroll.lastElementChild!.remove();
+        await frame();
+        await frame();
+        Element.prototype.querySelector = search;
+        return { still, afterAChange: searches > still };
+      })).toEqual({ still: 0, afterAChange: true });
       await page.locator('.extra-row').evaluateAll((rows) => rows.forEach((row) => row.remove()));
       await page.mouse.move(-5, -5);
     }
@@ -323,19 +343,24 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(other).toBeVisible();
       const list = page.locator('.active-work-scroll');
       const positions = () => list.locator('[data-manager]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-manager')));
+      const onScreen = () => list.locator('[data-manager]').evaluateAll(nodes => nodes
+        .map(node => ({ id: node.getAttribute('data-manager'), top: node.getBoundingClientRect().top }))
+        .sort((a, b) => a.top - b.top).map(({ id }) => id));
       const drag = async () => {
         const start = (await other.boundingBox())!;
         const end = (await head.boundingBox())!;
         await page.mouse.move(start.x + 50, start.y + 20);
         await page.mouse.down();
         await page.mouse.move(end.x + 50, end.y + 10, { steps: 6 });
-        await expect.poll(positions).toEqual([neighbor.id, item.id]);
+        await expect.poll(onScreen).toEqual([neighbor.id, item.id]);
+        // A new order in the page lays out every card, so it waits for the drop.
+        expect(await positions()).toEqual([item.id, neighbor.id]);
       };
       const place = page.url();
       await drag();
       await page.keyboard.press('Escape');
       await page.mouse.up();
-      await expect.poll(positions).toEqual([item.id, neighbor.id]);
+      await expect.poll(onScreen).toEqual([item.id, neighbor.id]);
       await drag();
       const saved = page.waitForResponse(r => r.url().endsWith(`/managers/${neighbor.id}/order`) && r.ok());
       await page.mouse.up();

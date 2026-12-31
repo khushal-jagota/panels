@@ -141,6 +141,11 @@ function highlightCode(code: HTMLElement, language: string | null): CodeHighligh
     }
     return null;
   };
+  // A pass over every colored range of the page, so once for each kind and not for each token.
+  for (const kind of new Set(tokens.map(token => token.kind))) {
+    const highlight = registry.get(`panels-code-${kind}`);
+    if (highlight) pruneDetached(highlight);
+  }
   const added: { highlight: Highlight; range: Range; from: [Text, number]; to: [Text, number] }[] = [];
   for (const token of tokens) {
     const from = locate(token.start, false);
@@ -150,7 +155,6 @@ function highlightCode(code: HTMLElement, language: string | null): CodeHighligh
     const name = `panels-code-${token.kind}`;
     let highlight = registry.get(name);
     if (!highlight) { highlight = new Highlight(); registry.set(name, highlight); }
-    pruneDetached(highlight);
     added.push({ highlight, range, from, to });
   }
   const place = () => {

@@ -6,7 +6,7 @@ __attribute__((constructor))
 static void prepareTestHome(void) {
     @autoreleasepool {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-        NSString *key = @"panels.baseURL";
+        NSString *key = @"regularstaff.baseURL";
         [defaults setObject:@"http://127.0.0.1:1" forKey:key];
         NSMutableDictionary *arguments = [[defaults volatileDomainForName:NSArgumentDomain] mutableCopy];
         [arguments removeObjectForKey:key];

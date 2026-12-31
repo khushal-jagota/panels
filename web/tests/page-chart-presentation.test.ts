@@ -17,6 +17,13 @@ describe('page charts',()=>{
    expect(calendarDayText(point.key,{year:'numeric'})).toBe(day.toLocaleDateString(undefined,{year:'numeric',timeZone:'UTC'}));
   }
   expect(calendarDayText('unknown')).toBe('unknown');
+  // A chart of 90 days makes one date format, not one for each bar.
+  let made=0;
+  const real=Intl.DateTimeFormat;
+  Intl.DateTimeFormat=class extends real{constructor(...given:ConstructorParameters<typeof Intl.DateTimeFormat>){super(...given);made++;}} as typeof Intl.DateTimeFormat;
+  for(let i=1;i<=90;i++)calendarDayText(`2026-${String(1+i%12).padStart(2,'0')}-${String(1+i%28).padStart(2,'0')}`,{day:'2-digit'});
+  Intl.DateTimeFormat=real;
+  expect(made).toBe(1);
   expect(data.map(d=>d.values.actual)).toEqual([-4.25,-8.5,undefined]);
   expect(data.map(d=>d.values.target)).toEqual([-10,0,10]);
   expect(data.map(d=>d.position)).toEqual([0,.5,1]);
