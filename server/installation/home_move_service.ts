@@ -118,6 +118,9 @@ export function unit_control(
       if (was.enabled) await must(['enable', name]);
       if (was.runs) await must(['start', name]);
     },
+    async forget(names) {
+      for (const name of names) await run(['reset-failed', name]);
+    },
     disable: (name) => must(['disable', name]),
   };
 }

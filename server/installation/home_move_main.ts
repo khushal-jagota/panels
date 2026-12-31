@@ -19,11 +19,14 @@ export async function home_move_main(folder: string): Promise<number> {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   try {
-    const control = await production_home_control_dependencies({
-      child_processes,
-      signal: controller.signal,
-      deadline: null,
-    });
+    const control = {
+      ...(await production_home_control_dependencies({
+        child_processes,
+        signal: controller.signal,
+        deadline: null,
+      })),
+      any_folder: true,
+    };
     const other_units = unit_control(control.host, control.execution);
     const result = await run_home_move(folder, { control, other_units });
     console.log(result);

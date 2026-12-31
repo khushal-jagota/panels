@@ -5,15 +5,7 @@
  * Its list is beside the home's folder and says only which way it goes. Each step can run again, so
  * after a loss of power the next start goes the same way from the beginning.
  */
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { is_record } from '../core/records.ts';
 import {
@@ -22,15 +14,12 @@ import {
   replace_existing_text,
 } from '../environments/updates/attempts.ts';
 import {
-  account_folders,
-  LOGIN_FOLDERS,
-  SAVED_SESSIONS,
-} from '../executor/machine/login_folders/index.ts';
-import {
   backwards,
+  change_machine_paths,
   copy_claude_logins,
   move_folders,
   move_folders_back,
+  each_apart,
   new_claude_logins,
   remove_claude_logins,
   unit_changes,
@@ -42,12 +31,11 @@ import type { HomeControlDependencies } from './home_control.ts';
 import { INSTALLED_NAMES } from './names.ts';
 import { refusal_words } from './refusal_words.ts';
 import {
-  change_checkout,
-  change_codex_records,
+  change_checkouts,
   change_home_records,
-  change_links,
-  change_program_files,
+  change_notes,
   change_text_file,
+  json_files,
   with_exact_paths,
   type NameChange,
 } from './saved_paths.ts';
@@ -95,6 +83,8 @@ export interface HomeMoveDependencies {
     state(name: string): Promise<UnitState>;
     stop(name: string): Promise<void>;
     start(name: string, was: UnitState): Promise<void>;
+    /** systemd shows a unit that failed, also after its file is gone. */
+    forget(names: readonly string[]): Promise<void>;
   };
 }
 
@@ -256,6 +246,8 @@ async function go(
   for (const { from, to } of plan.other_units)
     await deps.other_units.start(to, record.units[from]!);
   remove_claude_logins(record.copied_logins);
+  if (host.system === 'linux')
+    await deps.other_units.forget(service_changes(plan, host).map(({ from }) => from));
   // An update makes the unit of its installer again, with a name from the new path.
   if (host.system === 'linux')
     rmSync(join(plan.root.to, 'data', home_update_unit(join(plan.root.from, 'data'))), {
@@ -401,20 +393,11 @@ function change_saved(
   const data = join(root, 'data');
   const home = host.account_home;
   const machines = machine_roots.map((from) => with_exact_paths(from, [plan.root]));
-  const accounts = machines.flatMap((machine) =>
-    [LOGIN_FOLDERS, SAVED_SESSIONS]
-      .flatMap((name) => account_folders(join(machine, name)))
-      .filter(({ is_link }) => !is_link),
-  );
   const names = service_changes(plan, host);
   const forward = changes[0]!.to === root;
-  const step = (what: string, change: () => unknown) => {
-    try {
-      change();
-    } catch (error) {
-      report(`Some old paths are still in ${what}. They work. ${refusal_words(error)}`);
-    }
-  };
+  const step = each_apart((what, error) =>
+    report(`Some old paths are still in ${what}. They work. ${refusal_words(error)}`),
+  );
   /** The control of a home on a Mac reads the names of its jobs there. */
   const change_job_names = () => {
     const jobs = names.flatMap(({ from, to }) => [
@@ -430,10 +413,7 @@ function change_saved(
       ...json_files(data),
       ...json_files(join(data, 'mac-updates')),
       ...json_files(join(data, 'deployment-attention')),
-      ...machines.flatMap((machine) => [
-        ...json_files(machine),
-        ...json_files(join(machine, 'updates')),
-      ]),
+      ...machines.flatMap((machine) => json_files(join(machine, 'updates'))),
     ])
       change_text_file(path, changes);
     if (forward) change_job_names();
@@ -442,46 +422,12 @@ function change_saved(
     for (const name of [HOME_COMMAND, INSTALLED_NAMES.staff_command.newest])
       change_text_file(join(home, name), changes);
   });
-  step('the checkouts of the Tickets', () => {
-    const tickets = [
-      join(data, 'files/tickets'),
-      ...machines.flatMap((machine) => [join(machine, 'files/tickets'), join(machine, 'tickets')]),
-    ];
-    for (const parent of tickets)
-      if (existsSync(parent))
-        for (const ticket of readdirSync(parent))
-          change_checkout(join(parent, ticket, 'worktree'), changes);
-  });
+  step('the checkouts of the Tickets', () =>
+    change_checkouts(join(data, 'files/tickets'), changes),
+  );
   step('the notes', () => {
     for (const name of ['chief', 'managers']) change_notes(join(data, 'files', name), changes);
   });
-  step('the skills', () => {
-    for (const name of ['.claude/skills', '.codex/skills', '.agents/skills'])
-      change_links(join(home, name), changes);
-    for (const { folder } of accounts) change_links(folder, changes, 1);
-  });
-  step('the settings of Claude Code and Codex', () =>
-    change_program_files(home, changes, join(folder, 'changed-files')),
-  );
-  for (const codex of [
-    join(home, '.codex'),
-    ...accounts.filter(({ program }) => program === 'codex').map(({ folder }) => folder),
-  ])
-    step('the list of the Codex chats', () => change_codex_records(codex, changes));
+  change_machine_paths(machines, home, changes, join(folder, 'changed-files'), step);
   step('the records of the home', () => change_home_records(join(data, 'planner.db'), changes));
-}
-/** Never the file of a sign-in. */
-const json_files = (folder: string) =>
-  existsSync(folder) && statSync(folder).isDirectory()
-    ? readdirSync(folder)
-        .filter((name) => name.endsWith('.json') && !/credential|token|secret/.test(name))
-        .map((name) => join(folder, name))
-    : [];
-function change_notes(folder: string, changes: readonly NameChange[]): void {
-  if (!existsSync(folder)) return;
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) change_notes(path, changes);
-    else if (entry.name.endsWith('.md')) change_text_file(path, changes);
-  }
 }

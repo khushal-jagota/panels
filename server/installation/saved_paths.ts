@@ -166,3 +166,26 @@ export function change_home_records(database: string, changes: readonly NameChan
   }
   return changed;
 }
+
+/** Never the file of a sign-in. */
+export const json_files = (folder: string) =>
+  existsSync(folder) && statSync(folder).isDirectory()
+    ? readdirSync(folder)
+        .filter((name) => name.endsWith('.json') && !/credential|token|secret/.test(name))
+        .map((name) => join(folder, name))
+    : [];
+export function change_notes(folder: string, changes: readonly NameChange[]): void {
+  if (!existsSync(folder)) return;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) change_notes(path, changes);
+    else if (entry.name.endsWith('.md')) change_text_file(path, changes);
+  }
+}
+
+/** Each Ticket of the folder has its checkout below its own name. */
+export function change_checkouts(tickets: string, changes: readonly NameChange[]): void {
+  if (!existsSync(tickets)) return;
+  for (const ticket of readdirSync(tickets))
+    change_checkout(join(tickets, ticket, 'worktree'), changes);
+}

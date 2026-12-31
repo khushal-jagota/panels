@@ -19,8 +19,17 @@ import { fsync_directory_sync } from '../../../core/fsync.ts';
 import { exchange_names } from '../../../core/locks/flock.ts';
 import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { replace_existing_text } from '../../../environments/updates/attempts.ts';
-import type { NameChange } from '../../../installation/saved_paths.ts';
-import { account_folders, LOGIN_FOLDERS } from '../login_folders/index.ts';
+import {
+  change_checkouts,
+  change_codex_records,
+  change_links,
+  change_notes,
+  change_program_files,
+  change_text_file,
+  json_files,
+  type NameChange,
+} from '../../../installation/saved_paths.ts';
+import { account_folders, LOGIN_FOLDERS, SAVED_SESSIONS } from '../login_folders/index.ts';
 
 export type { NameChange };
 /** In the machine's data folder. It says which links to old names exist, and which paths moved. */
@@ -107,6 +116,57 @@ export function rewrite_file(path: string, changes: readonly NameChange[]): void
 }
 export const backwards = (changes: readonly NameChange[]): NameChange[] =>
   [...changes].reverse().map(({ from, to }) => ({ from: to, to: from }));
+
+type Step = (what: string, change: () => unknown) => void;
+/** Both names lead to the folder, so one place that cannot change now does not stop the others. */
+export const each_apart =
+  (report: (what: string, error: unknown) => void): Step =>
+  (what, change) => {
+    try {
+      change();
+    } catch (error) {
+      report(what, error);
+    }
+  };
+/** The paths that the machine code, its agents and their programs saved. `copies` gets the files of others. */
+export function change_machine_paths(
+  roots: readonly string[],
+  account_home: string,
+  changes: readonly NameChange[],
+  copies: string,
+  step: Step,
+): void {
+  const accounts = roots
+    .flatMap((root) =>
+      [LOGIN_FOLDERS, SAVED_SESSIONS].flatMap((name) => account_folders(join(root, name))),
+    )
+    .filter(({ is_link }) => !is_link);
+  for (const root of roots) {
+    step('the files of the machine code', () => {
+      // An update of the machine code writes its own records in `updates`, also the way back.
+      for (const path of json_files(root)) change_text_file(path, changes);
+    });
+    step('the checkouts of the Tickets', () =>
+      change_checkouts(join(root, 'artifacts/tickets'), changes),
+    );
+    step('the notes', () => {
+      for (const name of ['chief', 'managers']) change_notes(join(root, name), changes);
+    });
+  }
+  step('the skills', () => {
+    for (const name of ['.claude/skills', '.codex/skills', '.agents/skills'])
+      change_links(join(account_home, name), changes);
+    for (const { folder } of accounts) change_links(folder, changes, 1);
+  });
+  step('the settings of Claude Code and Codex', () =>
+    change_program_files(account_home, changes, copies),
+  );
+  for (const codex of [
+    process.env.CODEX_HOME || join(account_home, '.codex'),
+    ...accounts.filter(({ program }) => program === 'codex').map(({ folder }) => folder),
+  ])
+    step('the list of the Codex chats', () => change_codex_records(codex, changes));
+}
 
 // --- The keychain of a Mac -------------------------------------------------------------------
 

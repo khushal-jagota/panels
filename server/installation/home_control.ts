@@ -117,6 +117,8 @@ export interface HomeControlDependencies extends HomeRemovalDependencies {
   /** True when the selected release of the home reports that it is ready. */
   readonly answers: (root: string, port: number) => Promise<boolean>;
   readonly now_ms: () => number;
+  /** For the move of a home, which can turn off a home in a folder that a person chose. */
+  readonly any_folder?: boolean;
 }
 
 const LEAVE_ORDER: readonly HomePartRole[] = [
@@ -435,7 +437,7 @@ async function refuse_live_work(
 // --- Off and on ----------------------------------------------------------------------------
 
 function turn_off(home: FoundHome, deps: HomeControlDependencies): Promise<HomeControlAnswer> {
-  if (!home.usual_folder)
+  if (!home.usual_folder && !deps.any_folder)
     throw new Refusal(
       `A person chose the folder ${home.root} for this home, so it cannot be turned off here.`,
     );

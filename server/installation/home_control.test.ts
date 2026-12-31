@@ -452,6 +452,7 @@ async function home_moves(system: System): Promise<void> {
       },
       other_units: {
         state: async () => ({ enabled: false, runs: false }),
+        forget: async () => {},
         stop: async () => {},
         start: async () => {},
       },

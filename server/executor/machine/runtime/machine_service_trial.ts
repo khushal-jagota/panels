@@ -14,7 +14,6 @@ import {
 } from '../../../environments/updates/attempts.ts';
 import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { addition_with_newest_names } from '../../../installation/service_definition.ts';
-import { change_codex_records, change_program_files } from '../../../installation/saved_paths.ts';
 import type { MacRuntimeSelection } from '../../wire.generated.ts';
 import {
   MACHINE_SERVICE_TRIAL_FILE,
@@ -33,11 +32,12 @@ import {
   type MachineMove,
   type MachineService,
 } from './machine_service.ts';
-import { account_folders, LOGIN_FOLDERS, SAVED_SESSIONS } from '../login_folders/index.ts';
 import { remove_service_manager_comeback } from './service_manager_comeback.ts';
 import {
   backwards,
+  change_machine_paths,
   copy_claude_logins,
+  each_apart,
   move_folders,
   move_folders_back,
   MOVED_FOLDERS_FILE,
@@ -221,25 +221,14 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     for (const { to } of move?.folders ?? []) rewrite_file(join(to, 'bin/panels'), names);
   };
 
-  /** The links lead there too, so a file that nobody can change now does not stop the update. */
-  function change_saved_paths(move: MachineMove, names: readonly NameChange[]) {
-    const home = userInfo().homedir;
-    const codex_homes = [LOGIN_FOLDERS, SAVED_SESSIONS]
-      .flatMap((name) => account_folders(join(move.root, name)))
-      .filter(({ program, is_link }) => program === 'codex' && !is_link)
-      .map(({ folder }) => folder);
-    for (const change of [
-      () => change_program_files(home, names, join(move.root, CHANGED_FILES_FOLDER)),
-      ...[process.env.CODEX_HOME || join(home, '.codex'), ...codex_homes].map(
-        (folder) => () => change_codex_records(folder, names),
-      ),
-    ])
-      try {
-        change();
-      } catch (error) {
-        console.error('A saved path keeps the old name for now.', error);
-      }
-  }
+  const change_saved_paths = (move: MachineMove, names: readonly NameChange[]) =>
+    change_machine_paths(
+      [move.root],
+      userInfo().homedir,
+      names,
+      join(move.root, CHANGED_FILES_FOLDER),
+      each_apart((what, error) => console.error(`Some old paths are still in ${what}.`, error)),
+    );
 
   async function move_to_new_names(move: MachineMove) {
     if (data_move && process.platform === 'darwin') {
