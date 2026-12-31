@@ -1,3 +1,4 @@
+import { clean_text } from '../secrets.ts';
 import { search_answer } from './stage_results.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -213,6 +214,10 @@ export class Brain {
   async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
+  }
+  store_file(path: string, slug: string): Promise<void> {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.store_file(path, slug));
   }
   async save_copy() {
     await renew_copy(this.#options.folder, this.#ready().postgres);
@@ -486,7 +491,21 @@ export class Brain {
       }
       await gbrain.must(['apply-migrations', '--yes']);
     }
+    let personal_pages_created = this.#state!.personal_pages_created === true;
+    if (!personal_pages_created || restored || goes_back || version === null) {
+      try {
+        await gbrain.personal_pages();
+        personal_pages_created = true;
+      } catch (error) {
+        personal_pages_created = false;
+        console.error(
+          'Personal pages will be tried again at the next start',
+          clean_text(String(error)),
+        );
+      }
+    }
     this.#update_state({
+      personal_pages_created,
       gbrain_version: shipped,
       database_is_changing: false,
       ...(version === null ? { applied_settings: {} } : {}),
