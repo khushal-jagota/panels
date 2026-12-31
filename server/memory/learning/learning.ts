@@ -318,6 +318,11 @@ export class Learning {
       } else await this.#do(work, ready);
     } catch (error) {
       if (this.#closed || this.#options.memory.ready === null) return;
+      // The next try can be hours away, or never come.
+      if (work.state === 'file' && work.kind !== 'remove')
+        await this.#keep_remarks(work.note!).catch((lost: unknown) =>
+          console.error('The memory could not put remarks back', lost),
+        );
       if (error instanceof AgentAnswerRefused && error.refusal !== 'failed')
         this.#wait_until = this.#now + AGENT_WAIT_SECONDS;
       else if (error instanceof PlannerError && error.code === 'memory_not_ready')
@@ -362,7 +367,9 @@ export class Learning {
     for (const { id, done_at } of this.#read((sql) =>
       sql.all<{ id: string; done_at: number }>(
         `SELECT id,done_at FROM tickets WHERE done_at>=? AND NOT EXISTS (SELECT 1 FROM learning_work
-           WHERE kind='ticket' AND subject_id=tickets.id AND moment=CAST(tickets.done_at AS TEXT)) ORDER BY done_at`,
+           WHERE kind='ticket' AND subject_id=tickets.id AND (moment=CAST(tickets.done_at AS TEXT)
+             -- Earlier work has one row for each Ticket, and it can be of words after Done.
+             OR (again AND CAST(moment AS INTEGER)>tickets.done_at))) ORDER BY done_at`,
         [on_since],
       ),
     ))
@@ -569,14 +576,7 @@ export class Learning {
     const { page, own_words } = existing
       ? { page: existing.content, own_words: this.#queue.own_words(slug) }
       : note_page(found, result.remarks, result.pieces, time_zone);
-    // Somebody changed this note after its first filing, so their text stays.
-    const changed =
-      work.again &&
-      work.note &&
-      !left_out.length &&
-      (await this.#pages.changed_since(slug, work.updated_at))
-        ? await this.#pages.current(slug)
-        : null;
+    const changed = left_out.length ? null : await this.#changed_by_hand(work, slug);
     // Without new words, the links of this work are filed already.
     const user_points = existing
       ? result.points
@@ -599,7 +599,7 @@ export class Learning {
       draft: {
         preserve: !!existing,
         slug,
-        page: changed ? with_facts(changed.content) : page,
+        page: changed ?? page,
         own_words,
         raw,
         files,
@@ -608,6 +608,13 @@ export class Learning {
       },
       silent_files,
     };
+  }
+  /** Somebody changed this note after an earlier version filed it, so their text stays. */
+  async #changed_by_hand(work: QueuedWork, slug: string): Promise<string | null> {
+    const earlier = this.#queue.earlier_filing(work);
+    if (!earlier?.note || !(await this.#pages.changed_since(slug, earlier.updated_at))) return null;
+    const present = await this.#pages.current(slug);
+    return present && with_facts(present.content);
   }
   /** The work or its talk is gone, but its words are here. True when there is nothing else to read. */
   async #file_saved_words(work: QueuedWork, time_zone: string): Promise<boolean> {
@@ -743,7 +750,7 @@ export class Learning {
       before: lines(before),
       after: lines(after),
     });
-    await this.#pages.write(slug, page);
+    await this.#pages.write(slug, (await this.#changed_by_hand(work, slug)) ?? page);
     this.#queue.file(work, this.#now, slug, own_words, own_words.map(saved_point));
   }
 
@@ -788,11 +795,14 @@ export class Learning {
         );
     });
   }
-  #keep_remarks(note: string, removed?: string): Promise<void> {
-    return this.#pages.keep_remarks(
-      this.#queue.pending(note).before ?? [],
+  async #keep_remarks(note: string, removed?: string): Promise<void> {
+    const { before } = this.#queue.pending(note);
+    if (!before) return;
+    await this.#pages.keep_remarks(
+      before,
       (one) => one.note === removed || this.#queue.is_left_out(one),
     );
+    this.#queue.forget_before(note);
   }
   #fetch_one_link(): LinkFetcher {
     if (this.#options.fetch_link) return this.#options.fetch_link;
@@ -839,7 +849,8 @@ export class Learning {
     const remaining: string[] = [];
     let next = last_number(points);
     const projects = this.#projects(work);
-    const earlier = work.again
+    const files_again = this.#queue.earlier_filing(work) !== null;
+    const earlier = files_again
       ? (await this.#pages.read([...new Set(await this.#pages.backlinks(note))])).map(
           ({ slug }) => slug,
         )
@@ -918,7 +929,7 @@ export class Learning {
           earlier,
         ),
         use: async (name, input) => {
-          if (work.again && REWRITES_A_PAGE.includes(name) && is_record(input)) {
+          if (files_again && REWRITES_A_PAGE.includes(name) && is_record(input)) {
             const slug = String(input.slug);
             const page = await this.#pages.current(slug);
             if (page) this.#queue.page_before(note, { slug, content: page.content });

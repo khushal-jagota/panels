@@ -127,7 +127,9 @@ export class LearningQueue {
            -- A filing that stopped in the middle can leave a page without its remarks until its next try.
            AND NOT (again AND kind='guidance' AND EXISTS (
              SELECT 1 FROM learning_work AS older WHERE again AND kind<>'guidance'
-             AND state IN ('read','file') AND NOT (${ONLY_PARTS_WAIT})))
+             AND (state IN ('read','file') AND NOT (${ONLY_PARTS_WAIT}) OR state='set_aside'
+               AND EXISTS (SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
+                 AND json_type(own_words)='object' AND json_type(own_words,'$.before')='array'))))
          ORDER BY again,(kind='guidance'),
            CASE WHEN again THEN coalesce(substr(note,15,10),date(created_at,'unixepoch')) END,
            created_at,rowid LIMIT 4`,
@@ -140,6 +142,19 @@ export class LearningQueue {
       if (!batch.some((one) => one.subject_id === row.subject_id)) batch.push(row);
     }
     return batch;
+  }
+  /**
+   * The filing of this work by an earlier version, which goes again now. New words of a Ticket go
+   * before its earlier work and read the whole Ticket, so they file that note again too.
+   */
+  earlier_filing(work: QueuedWork): QueuedWork | null {
+    if (work.again || work.kind !== 'ticket') return work.again ? work : null;
+    return this.#read((sql) =>
+      sql.get<QueuedWork>(
+        "SELECT * FROM learning_work WHERE kind='ticket' AND subject_id=? AND again AND state='read' AND note IS NOT NULL",
+        [work.subject_id],
+      ),
+    );
   }
   /** The day whose end was the last one that is done. */
   last_day_end(subject_id: string): string | null {
@@ -335,6 +350,15 @@ export class LearningQueue {
          WHERE note=? AND NOT EXISTS (SELECT 1 FROM json_each(own_words,'$.before')
            WHERE json_extract(value,'$.slug')=?)`,
         [JSON.stringify(page), note, page.slug],
+      ),
+    );
+  }
+  /** The remarks of these pages are back. */
+  forget_before(note: string): void {
+    this.#database.write((tx) =>
+      tx.run(
+        "UPDATE learning_notes SET own_words=json_remove(own_words,'$.before') WHERE note=? AND json_type(own_words)='object'",
+        [note],
       ),
     );
   }

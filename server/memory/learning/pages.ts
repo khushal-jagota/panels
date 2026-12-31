@@ -21,6 +21,7 @@ const GUIDING_FOLDERS = [
   'worker-types/',
 ];
 const READS_AT_ONCE = 8;
+const PUT_BACK_TURNS = 5;
 const PENDING_ASKS = 10;
 const PENDING_WAIT_MS = 2000;
 export interface LearnedPage {
@@ -217,35 +218,48 @@ export class LearnedPages {
     before: readonly LearnedPage[],
     is_left_out: (remark: { readonly note: string; readonly words: string }) => boolean,
   ): Promise<void> {
+    for (const page of before)
+      for (let turn = 1; !(await this.#put_back(page, is_left_out)); turn++)
+        if (turn === PUT_BACK_TURNS) throw new Error(`The page ${page.slug} changes all the time`);
+  }
+  /** False when another filing changed the page meanwhile. */
+  async #put_back(
+    { slug, content }: LearnedPage,
+    is_left_out: (remark: { readonly note: string; readonly words: string }) => boolean,
+  ): Promise<boolean> {
     // A page that is written now goes through the filter of today, so both sides do.
     const remarks = (content: string) => entries(clean_text(content)).filter(read_remark);
-    for (const { slug, content } of before) {
-      const present = await this.current(slug);
-      const there = new Set(remarks(present?.content ?? '').map(key_of));
-      const lost: string[] = [];
-      for (const line of remarks(content)) {
-        if (there.has(key_of(line)) || is_left_out(read_remark(line)!)) continue;
-        const pages = await this.read(await this.backlinks(read_remark(line)!.note));
-        if (
-          !pages.some((page) => remarks(page.content).some((one) => key_of(one) === key_of(line)))
-        )
-          lost.push(line);
-      }
-      if (!lost.length) continue;
-      console.warn('The memory put remarks back', lost.length);
-      if (!present && !remarks(content).some((line) => is_left_out(read_remark(line)!))) {
-        await this.bring_back(slug, content);
-        continue;
-      }
-      // An agent wrote the top of a deleted page, and it can repeat what must stay out.
-      const kept = present?.content ?? /^---\n[\s\S]*?\n---\n/.exec(content)?.[0] ?? '';
-      const with_lost =
-        kept.trimEnd() +
-        (kept.includes(TIMELINE) ? '\n\n' : `\n\n${TIMELINE}\n\n`) +
-        lost.join('\n\n') +
-        '\n';
-      await (present ? this.write(slug, with_lost) : this.bring_back(slug, with_lost));
+    const present = await this.current(slug);
+    const is_changed = async () => (await this.current(slug))?.revision !== present?.revision;
+    const there = new Set(remarks(present?.content ?? '').map(key_of));
+    const lost: string[] = [];
+    for (const line of remarks(content)) {
+      if (there.has(key_of(line)) || is_left_out(read_remark(line)!)) continue;
+      const pages = await this.read(await this.backlinks(read_remark(line)!.note));
+      if (!pages.some((page) => remarks(page.content).some((one) => key_of(one) === key_of(line))))
+        lost.push(line);
     }
+    if (!lost.length) return true;
+    if (await is_changed()) return false;
+    console.warn('The memory put remarks back', lost.length);
+    if (!present && !remarks(content).some((line) => is_left_out(read_remark(line)!))) {
+      await this.bring_back(slug, content);
+      return true;
+    }
+    // An agent wrote the top of a deleted page, and it can repeat what must stay out.
+    const kept = present?.content ?? /^---\n[\s\S]*?\n---\n/.exec(content)?.[0] ?? '';
+    const with_lost =
+      kept.trimEnd() +
+      (kept.includes(TIMELINE) ? '\n\n' : `\n\n${TIMELINE}\n\n`) +
+      lost.join('\n\n') +
+      '\n';
+    try {
+      await (present ? this.write(slug, with_lost, {}, present) : this.bring_back(slug, with_lost));
+    } catch (error) {
+      if (await is_changed()) return false;
+      throw error;
+    }
+    return true;
   }
   /** GBrain keeps a deleted page for some days, and until then it refuses a new one in its place. */
   async bring_back(slug: string, content: string): Promise<void> {
@@ -262,8 +276,10 @@ export class LearnedPages {
     slug: string,
     content: string,
     more: { readonly content_origin?: 'tool_output'; readonly drop_timeline?: true } = {},
+    /** The page that the content was made from. */
+    from?: { readonly content: string; readonly revision: string },
   ): Promise<void> {
-    const present = await this.current(slug);
+    const present = from ?? (await this.current(slug));
     if (present?.content === content) return;
     const page = {
       slug,

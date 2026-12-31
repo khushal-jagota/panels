@@ -9,9 +9,12 @@ export const file_again_step: SchemaStepBody = {
     );
     tx.run('ALTER TABLE learning_work ADD COLUMN files_gone INTEGER NOT NULL DEFAULT 0');
     // The last reading of a Ticket covers the whole Ticket, so one row is enough, with its one note.
-    tx.run(`UPDATE learning_work AS w SET note=coalesce(note,(
-        SELECT max(note) FROM learning_work AS o WHERE o.kind='ticket' AND o.subject_id=w.subject_id))
-      WHERE kind='ticket'`);
+    // The time of that note goes with it, because a later change of the note is by hand.
+    tx.run(`UPDATE learning_work AS w SET (note,updated_at)=(
+        SELECT note,updated_at FROM learning_work AS o WHERE o.kind='ticket'
+        AND o.subject_id=w.subject_id AND o.note IS NOT NULL ORDER BY updated_at DESC LIMIT 1)
+      WHERE kind='ticket' AND note IS NULL AND EXISTS (SELECT 1 FROM learning_work AS o
+        WHERE o.kind='ticket' AND o.subject_id=w.subject_id AND o.note IS NOT NULL)`);
     tx.run(`DELETE FROM learning_work WHERE kind='ticket' AND EXISTS (
         SELECT 1 FROM learning_work AS newer WHERE newer.kind='ticket'
         AND newer.subject_id=learning_work.subject_id

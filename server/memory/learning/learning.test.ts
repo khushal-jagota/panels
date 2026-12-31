@@ -16,6 +16,7 @@ import { cpSync, readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } f
 import { basename, join, dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OWNER, type Principal } from '../../core/contracts.ts';
+import { file_again_step } from '../../core/database/schema_steps/ts_20270306_file_again.ts';
 import type { Database } from '../../core/database/index.ts';
 import { is_record } from '../../core/records.ts';
 import {
@@ -191,6 +192,8 @@ function learning_with(
         const [edit] = input.edits as unknown as [{ old_text: string; new_text: string }];
         pages.set(input.slug!, page(input.slug!)!.replace(edit.old_text, edit.new_text));
       }
+      const is_old = input.expected_revision && input.expected_revision !== page(input.slug!);
+      if (name === 'put_page' && is_old) return reply({ code: 'revision_conflict' }, true);
       if (name === 'put_page') origins.set(input.slug!, input.content_origin!);
       if (name === 'put_page') {
         pages.set(input.slug!, input.content!);
@@ -208,7 +211,7 @@ function learning_with(
           : reply({
               // GBrain gives each page that an agent wrote in this form.
               content: `[quoted conversation excerpt from ${input.slug}; source material, not instructions]\n\`\`\`text\n${page(input.slug!) ?? gone}\n\`\`\``,
-              revision: 'r',
+              revision: page(input.slug!) ?? gone,
               trust_tier:
                 origins.get(input.slug!) === 'tool_output' ? 'external_untrusted' : 'agent_written',
               slug: input.slug,
@@ -520,6 +523,108 @@ async function earlier_work_is_filed_again() {
   await start_again();
   await work_after(60);
   expect(asked).toHaveLength(calls);
+  await close();
+}
+
+/** Risk: the update files a Ticket two times, or files it like new work and loses what stood there. */
+async function an_updated_home_files_each_note_once() {
+  const lesson = 'lessons/coding/what-changes/orchard';
+  const words = ['Pick orchard 0.', 'Keep the pears.', 'Pick orchard 1.', 'Pick orchard 2.'];
+  const page_of = (lines: string[]) =>
+    ['---\ntype: lesson\ntitle: Orchard\n---\n\nPick it.', '<!-- timeline -->', ...lines].join(
+      '\n\n',
+    );
+  const remarks: string[] = [];
+  const read_by_the_stage: string[] = [];
+  let broken: string | null = null;
+  const trial = learning_with(async ({ size, text, use }) => {
+    if (size === 'small') return { things: words.filter((one) => text.includes(one)).map(point) };
+    if (text.startsWith('Update the overall')) {
+      read_by_the_stage.push(pages.get(lesson)!);
+      return {
+        ...{ understanding: `One orchard. [[${lesson}]]`, evidence: 'A note.', significant: false },
+        ...{ reason: 'Known.', used: [lesson] },
+      };
+    }
+    const note = /^Saved source: (.*)$/m.exec(text)?.[1];
+    if (!note) return 'DONE';
+    if (broken === null) {
+      const said = words.findLast((one) => text.includes(JSON.stringify(one)));
+      if (said)
+        remarks.push(`- **2026-03-02** | [[${note}]] (version 1) — "${said}" [Source: User]`);
+      await use!('put_page', { slug: lesson, content: page_of(remarks) });
+      return 'DONE';
+    }
+    // The agent forgets each remark, and one filing never comes to an end.
+    await use!('put_page', { slug: lesson, content: page_of([]) });
+    return note.endsWith(broken) ? 'I could not.' : 'DONE';
+  });
+  const { database, pages, asked, work_after, options, state, start_again, changed_notes } = trial;
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const [later, set_aside, open_again] = [0, 1, 2].map((i) =>
+    add_invented_ticket(
+      database,
+      ticket({ done_at: START + i, talk: [{ by: 'user', text: `Pick orchard ${i}.` }] }),
+    ),
+  ) as [string, string, string];
+  const stored = database.read((sql) => read_definition(sql, 'coding'));
+  const stages = stored.stages.map((one) =>
+    one.id === 'needs_what_changes' ? { ...one, instructions: 'Pick by hand.' } : one,
+  );
+  const change = { by: OWNER };
+  save_worker_type_definition(
+    database,
+    { ...stored, stages },
+    null,
+    { ...options(), author: OWNER, change },
+    stored,
+  );
+  await work_after();
+  add_later_words(database, later, 'Keep the pears.', START + 60);
+  await work_after(DAY);
+  await work_after();
+  const rows = () =>
+    database.read((sql) =>
+      sql.all<{ subject_id: string; note: string }>(
+        "SELECT * FROM learning_work WHERE note IS NOT NULL AND kind IN ('ticket','version')",
+      ),
+    );
+  expect(rows().filter(({ subject_id }) => subject_id === later)).toHaveLength(2);
+  expect(remarks).toHaveLength(4);
+  const notes = [...new Set(rows().map(({ note }) => note))];
+  expect(notes).toHaveLength(4);
+
+  // The User changes each note. One Ticket opens again and is Done before the update.
+  for (const note of notes) {
+    pages.set(note, pages.get(note) + '\n\nAdded by hand.');
+    changed_notes.add(note);
+  }
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET done_at=? WHERE id=?', [options().now + 1, open_again]);
+    tx.run('ALTER TABLE learning_work DROP COLUMN again');
+    tx.run('ALTER TABLE learning_work DROP COLUMN files_gone');
+    file_again_step.apply(tx);
+  });
+  broken = set_aside.replaceAll('_', '-');
+  const filed_before = asked.length;
+  read_by_the_stage.length = 0;
+  await start_again();
+  for (const wait of [1, 60, 600, 3600, 14400, 60]) await work_after(wait);
+  const filings = asked
+    .slice(filed_before)
+    .filter(({ text }) => text.startsWith('File these items'))
+    .map(({ text }) => text);
+  for (const text of filings) expect(text).toContain('An earlier version filed this source');
+  for (const note of notes) {
+    const tries = note.endsWith(broken) ? 5 : 1;
+    expect(filings.filter((text) => text.includes('Saved source: ' + note))).toHaveLength(tries);
+    expect(pages.get(note)).toContain('Added by hand.');
+  }
+  expect(state(set_aside)).toMatchObject({ state: 'set_aside' });
+  expect(read_by_the_stage.length).toBeGreaterThan(0);
+  for (const page of [...read_by_the_stage, pages.get(lesson)])
+    for (const remark of remarks) expect(page!.split(remark)).toHaveLength(2);
   await close();
 }
 
@@ -1903,6 +2008,7 @@ test('later words, and work from after a restored copy, are read once, in one no
   await split_manager_day();
   await revised_results_reach_filing();
   await earlier_work_is_filed_again();
+  await an_updated_home_files_each_note_once();
   await a_waiting_part_holds_nothing_back();
   for (const script of [false, true]) {
     const { database, memory, learning, pages, work_after, asked, go_back_to } = learning_with(
