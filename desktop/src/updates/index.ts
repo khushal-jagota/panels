@@ -26,6 +26,8 @@ export function startShellUpdates(
   confirmationOpen: () => boolean,
   setupRunning: () => boolean,
   packages: PackageUpdater = macPackage,
+  /** The screens ask for a newer app themselves. */
+  screensAsk: () => Promise<boolean> = async () => false,
 ): ShellUpdates {
   const source = packages.source();
   let verified: VerifiedDesktopUpdate | null = null;
@@ -45,6 +47,7 @@ export function startShellUpdates(
   let floor = 0;
   let remindAt = 0;
   let dialogOpen = false;
+  let askingScreens = false;
   const logError = (error: unknown): void => console.warn('Desktop update:', error);
   // The first check waits, so its own download folder is never an old one.
   const oldDownloadsRemoved = removeOldDownloads(app.getPath('userData')).catch(logError);
@@ -172,6 +175,11 @@ export function startShellUpdates(
   }
 
   async function offerCompatibility(): Promise<void> {
+    if (askingScreens || floor <= DESKTOP_BRIDGE_VERSION) return;
+    askingScreens = true;
+    // The answer can take as long as the first page, so all checks come after it.
+    try { if (await screensAsk()) return; }
+    finally { askingScreens = false; }
     const address = serverAddress();
     if (stopped || installing || busy() || dialogOpen || checking || floor <= DESKTOP_BRIDGE_VERSION || Date.now() < remindAt) return;
     const canRestart = ready() && verified!.bridgeVersion >= floor;
@@ -197,6 +205,18 @@ export function startShellUpdates(
       if (tryAgain) void check();
       else if (ready()) lifecycle.downloaded();
     }
+  }
+
+  async function installForHome(): Promise<string | null> {
+    if (setupRunning()) return SETUP_RUNNING;
+    try {
+      if (await install(true, false)) return null;
+    } catch (error) {
+      logError(error);
+      if (issue || !verified || verified.bridgeVersion >= floor)
+        return issue?.message ?? `Regular Staff could not install the ${words.computer} update.`;
+    }
+    return 'No newer app is ready yet.';
   }
 
   async function requireBridgeVersion(required: number): Promise<boolean> {
@@ -243,6 +263,7 @@ export function startShellUpdates(
       }
     },
     installForUpdate: (requiredBridge, beforeInstall, requireMachineResume) => install(true, true, requiredBridge, beforeInstall, requireMachineResume),
+    installForHome,
     interceptQuit: () => {
       if (quittingForInstall || quitWithoutInstall) return false;
       if (!installing && (packages.needs || !ready())) return false;

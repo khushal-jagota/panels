@@ -24,7 +24,7 @@ Use the first applicable entry. Break ties in request order.
 7. An offer: the month that ended, or the stickers.
 8. The offer to show your staff what you mean.
 
-A Mac app that is too old for its home shows “Update Regular Staff” in place of a refresh, because it cannot open the newer screens. Update opens the bundled update page.
+A Mac or Linux app that is too old for its home shows no card. The page [One more update](desktop.md#app-updates) covers the window, sidebar included.
 
 A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the app opens again. A width change or a new screen keeps the same choice.
 

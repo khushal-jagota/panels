@@ -196,6 +196,11 @@ export interface RegularStaffBridge {
   macUpdateAvailable(): Promise<boolean>;
   /** The shell supports a fresh Mac release check when Update opens. */
   supportsDesktopUpdate(): Promise<boolean>;
+  /**
+   * For a home that answers only a newer app. `install` takes the newest app and restarts, and only a `problem` comes back.
+   * `needs` says what the person must do for it. Bridge 11 has it, but the first screens of a home can open in an older app.
+   */
+  updateForHome?(install: boolean): Promise<{ needs: string | null; problem: string | null }>;
   /** Read-only outcome for the workspace after the native page closes. */
   desktopUpdateResult(): Promise<DesktopUpdateResult | null>;
   /** Bundled update page only: a picture of the screen behind it, and the Mac app's version. */

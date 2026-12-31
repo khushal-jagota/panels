@@ -94,7 +94,7 @@ function machineFailureCard(status: UpdateStatus | undefined) {
 }
 
 export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined,
-  version?: string | null, busy = false, canUpdateApp = true): SidebarCard {
+  version?: string | null, busy = false): SidebarCard {
   if ((id === "available" || id === "failed" || id === "check_unavailable") && !status?.card)
     return updateCard("refresh_needed", status);
   const phase = busy || (id === "available" && status?.state === "updating") ? "running" : "rest";
@@ -106,7 +106,6 @@ export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined
       return { ...offer, title: "Update Regular Staff", line: "Ready now. About a minute.",
         action: "Update", statusAction: id === "mac_available" || status?.card?.action ? "install" : undefined };
     case "app_too_old":
-      if (!canUpdateApp) return { ...problem, title: "Open Regular Staff in a browser", line: "This app cannot open the newer screens from your home." };
       return { ...offer, title: "Update Regular Staff", line: "The server needs a newer app.",
         action: "Update", statusAction: "install" };
     case "refresh_needed":

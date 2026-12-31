@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientFetch } from "../src/lib/clientIdentity";
 import { get } from "svelte/store";
 import { LIVE_CLOSE_CODES } from "../../server/live_updates/contracts";
-import { appTooOld, connectionStatus, onConnected, retryLiveSocket, startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
+import { fetchJson } from "../src/lib/api";
+import { appTooOld } from "../src/lib/appTooOld";
+import { connectionStatus, onConnected, retryLiveSocket, startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
 import { FakeWebSocket, stubPage, stubPageDocument } from "./support/fakeLiveSocket";
 
 const handlers = () => ({ ready: vi.fn(), change: vi.fn(), updateNeeded: vi.fn() });
@@ -318,6 +320,13 @@ describe("desktop wake recovery", () => {
     FakeWebSocket.current.drop(LIVE_CLOSE_CODES.update_needed);
     expect(handler.updateNeeded).toHaveBeenCalledOnce();
     expect(get(appTooOld)).toBe(true);
+    // An answer says the same by its code. Its words can change.
+    appTooOld.set(false);
+    for (const [code, tooOld] of [["ios_update_required", false], ["desktop_update_required", true]] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { code, message: "Other words." } }), { status: 426 })));
+      await expect(fetchJson("/api/tickets")).rejects.toMatchObject({ code });
+      expect(get(appTooOld)).toBe(tooOld);
+    }
 
     setOnline(false);
     networkEvent("offline");

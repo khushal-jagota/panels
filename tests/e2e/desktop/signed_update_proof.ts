@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
 import { checkIPhoneDraft, seedIPhoneDraft } from './iphone_draft.ts';
 import { checkUnsentWork, forward, forwardLiveConnection, leaveUnsentWork, startChatWithPage, waitForHomeScreens } from './unsent_work.ts';
@@ -36,13 +37,15 @@ const iphone = scenario === 'iphone';
 // An app from before the new ID. The package under its ID brings it to A, and then A updates to C.
 const move = scenario === 'move' || scenario === 'move-empty-folder' || scenario === 'move-locked';
 const oldExecutable = join(bundle, 'Contents', 'MacOS', 'Panels');
+const rightsCheck = fileURLToPath(new URL('../../../desktop/scripts/check_app_rights.sh', import.meta.url));
 
 function release(build: 'old' | 'a' | 'a/old-app' | 'b' | 'c', archiveName = 'Regular-Staff-arm64.zip') {
   const dir = join(builds!, `regular-staff-mac-proof-${build}`);
   const manifest = readFileSync(join(dir, 'latest-mac.yml'), 'utf8');
   const version = manifest.match(/^version:\s*(\S+)/m)?.[1];
   assert(version, 'The signed artifact must have a version.');
-  return { manifest, archive: join(dir, archiveName), version };
+  const bridge = Number(manifest.match(/^bridgeVersion:\s*(\d+)/m)?.[1]);
+  return { manifest, archive: join(dir, archiveName), version, bridge };
 }
 
 const releases = { a: release('a'), b: release('b'), c: release('c') };
@@ -193,6 +196,10 @@ function installedVersion(): string {
   ], { encoding: 'utf8' }).trim();
 }
 
+function checkRights(): void {
+  log(execFileSync(rightsCheck, [bundle], { encoding: 'utf8' }));
+}
+
 function processIds(): number[] {
   return execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
     .map(line => line.trim().match(/^(\d+)\s+(.*)$/))
@@ -211,6 +218,11 @@ try {
   execFileSync('/bin/mv', [join(extracted, move ? 'Panels.app' : productName + '.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   assert.equal(installedVersion(), first.version);
+  if (scenario === 'move') {
+    // Only its owner can open the last public app with the old ID. The update must repair that.
+    execFileSync('/bin/chmod', ['-R', 'go-rwx', bundle]);
+    assert.notEqual(spawnSync(rightsCheck, [bundle]).status, 0, 'The old app must start with closed rights.');
+  }
   if (scenario === 'move-locked') {
     // This account cannot write to Applications. The updater then asks for the right to add a system service.
     // Allow only that right, so nobody types a password there. The package that moves the app asks for another one.
@@ -260,6 +272,7 @@ try {
     assert(!output().includes('native install requested'));
   };
   let page = await connect();
+  let ticket: string | undefined;
   if (home) await waitForHomeScreens(page, home);
   if (move) {
     const script = (text: string) => execFileSync('/usr/bin/osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
@@ -279,15 +292,58 @@ try {
     await until(() => output().includes(`verified ${feed.version}`), 'the old app accepting the package under its ID', 150_000);
     await page.reload();
     await page.getByRole('button', { name: updateButton, exact: true }).waitFor({ timeout: 30_000 });
-    const ticket = home && await startChatWithPage(home);
-    if (ticket) {
+    if (home) {
+      ticket = await startChatWithPage(home);
       await leaveUnsentWork(page, ticket);
       await page.screenshot({ path: join(evidence, 'unsent-before.png') });
       log('Unsent words, an unsent picture and a half-filled form are in the old app.');
     }
     checkKeychain('after the old app was used');
-    const dialog = (await openOffer(page)).getByRole('dialog', { name: 'Update Regular Staff?' });
-    await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+    if (home) {
+      // The home now needs C. Only the package under the old ID can bring the old app to A, and A is still too old.
+      assert(releases.c.bridge > releases.a.bridge, 'The home must need a newer app than A.');
+      home.environment.REGULAR_STAFF_TEST_DESKTOP_BRIDGE = String(releases.c.bridge);
+      await fixture!.restartServer(home);
+      log(`The home now needs an app with ${releases.c.bridge}. A has ${releases.a.bridge}.`);
+      const restartButton = (then = '') => {
+        try {
+          return script(`tell application "System Events" to tell (first process whose unix id is ${app.pid})
+            repeat with shown in (get windows)
+              if exists button "Restart Regular Staff" of shown then
+                ${then}
+                return "found"
+              end if
+            end repeat
+          end tell`) === 'found';
+        } catch (error) {
+          // The app can close while it answers.
+          log(`The window of the old app did not answer: ${String((error as { stderr?: string }).stderr ?? error).trim()}`);
+          return false;
+        }
+      };
+      await until(() => restartButton(), 'the question of the old app to restart', 60_000);
+      let open = true;
+      for (let press = 1; open && press <= 3; press++) {
+        // The window fades in. A press before it is complete can get lost.
+        await delay(2_000);
+        screenshot(`old-app-asks-${press}`);
+        log(`press ${press} on Restart Regular Staff`);
+        restartButton('click button "Restart Regular Staff" of shown');
+        for (let look = 0; open && look < 10; look++) {
+          await delay(500);
+          open = processIds().includes(app.pid!) && restartButton();
+        }
+        log(`after press ${press} the question is ${open ? 'still open' : 'gone'}`);
+      }
+      if (open) {
+        screenshot('old-app-still-asks');
+        log(`in front: ${script('tell application "System Events" to get {name, unix id} of first process whose frontmost is true')}`);
+        throw new Error('No press on Restart Regular Staff reached the old app.');
+      }
+    } else {
+      const dialog = (await openOffer(page, evidence, log)).getByRole('dialog', { name: 'Update Regular Staff?' });
+      await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+    }
     if (scenario === 'move-locked') {
       const enclosed = join(bundle, 'Contents', 'Helpers', productName + '.app', 'Contents', 'MacOS', productName);
       const programs = () => execFileSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).split('\n');
@@ -316,11 +372,20 @@ try {
     checkKeychain('after the first start under the new ID');
     const moved = processIds();
     assert.equal(moved.length, 1);
+    if (home) {
+      assert.equal(script(`tell application "System Events" to tell (first process whose unix id is ${moved[0]})
+        repeat with shown in (get windows)
+          if exists button "Later" of shown then return "question"
+        end repeat
+        return "none"
+      end tell`), 'none', 'No native question may stand in front of the page.');
+    }
     assert.match(execFileSync('/bin/ps', ['-p', String(moved[0]), '-o', 'command='], { encoding: 'utf8' }), /MacOS\/Regular Staff/);
     assert.equal(execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist')],
       { encoding: 'utf8' }).trim(), 'com.regularstaff.desktop');
     execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
     assert.deepEqual(readdirSync(dirname(bundle)).filter(name => name.includes('Regular Staff')), [basename(bundle)]);
+    checkRights();
     assert(existsSync(join(resources, 'server.json')) && !existsSync(firstData), 'The data folder must move.');
     assert.equal(script('tell application "System Events" to get path of every login item'), bundle);
     log(`permissions before: ${execFileSync('/usr/bin/defaults', ['read', 'com.regularstaff.desktop', 'PermissionsBeforeMove'], { encoding: 'utf8' })}`);
@@ -328,19 +393,15 @@ try {
     await until(() => processIds().length === 0, 'full exit of the moved app');
     // A hosted Mac never allowed notifications. Show the question that a person gets who did.
     execFileSync('/usr/bin/defaults', ['write', 'com.regularstaff.desktop', 'PermissionsBeforeMove', '-dict', 'notifications', 'changed']);
-    feed = releases.b;
+    if (!home) feed = releases.b;
     outputStart = statSync(logPath).size;
     app = launch();
     page = await connect();
     await page.waitForURL('regularstaff://app/**');
-    if (home) await waitForHomeScreens(page, home);
+    const newerApp = page.locator('[data-newer-app]');
+    if (home) await newerApp.getByRole('heading', { name: 'One more update' }).waitFor({ timeout: 30_000 });
     assert.equal(await page.evaluate(() => localStorage.getItem('proof-unsent-text')), 'Kept from the earlier address');
     assert.deepEqual(await place(), firstPlace);
-    if (ticket) {
-      await checkUnsentWork(page, ticket);
-      await page.screenshot({ path: join(evidence, 'unsent-after.png') });
-      log('The words, the picture and the form are in the new app.');
-    }
     log(`window after: ${firstPlace.join(' ')}`);
     await delay(6_000);
     screenshot('notifications-reason');
@@ -351,6 +412,17 @@ try {
     log(`macOS keeps notification settings for the new ID: ${asked.stdout.includes('com.regularstaff.desktop')}`);
     checkKeychain('at the end');
     log('The app moved to the new ID with its data and its login item.');
+    if (home) {
+      await page.screenshot({ path: join(evidence, 'between-the-updates.png') });
+      const opened: string[] = [];
+      page.context().on('page', other => opened.push(other.url()));
+      feed = releases.c;
+      await newerApp.getByRole('button', { name: 'Update', exact: true }).click();
+      await newerApp.getByRole('button', { name: 'Updating…' }).waitFor({ timeout: 5_000 });
+      screenshot('between-the-updates-pressed');
+      await until(() => runningVersions.has(releases.c.version), 'C after one press', 150_000);
+      assert.deepEqual(opened, [], 'One press on the page must be enough.');
+    }
   }
   async function reopen() {
     const original = app.pid;
@@ -417,10 +489,10 @@ try {
     await page.screenshot({ path: join(evidence, 'iphone-adopted.png') });
   } else if (combined) {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
-  } else {
+  } else if (!home) {
     await until(() => output().includes(`verified ${releases.b.version}`), 'verified B');
   }
-  if (!iphone) {
+  if (!iphone && !home) {
     assertStillA();
     if (!late) feed = badRelease ?? releases.c;
     log(`offered ${feed.version} while A remained open`);
@@ -456,7 +528,7 @@ try {
       }, log);
       log('Slow checks, Cancel, Escape, stalled opening and failed draft protection kept the workspace and draft.');
     }
-    page = await openOffer(workspace);
+    page = await openOffer(workspace, evidence, log);
     const dialog = page.getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.waitFor();
     if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
@@ -545,16 +617,25 @@ try {
   assert.deepEqual(output().match(/native install requested for [^\n]+/g),
     [`native install requested for ${releases.c.version}`]);
   assert.deepEqual(output().match(/macOS staged [^\n]+/g), [`macOS staged ${releases.c.version}`]);
+  checkRights();
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
-  if (iphone) {
+  if (iphone || home) {
     // The native installer controls the relaunch arguments. Reopen verified C with the debugging port.
     process.kill(relaunch[0]!, 'SIGTERM');
     await until(() => processIds().length === 0, 'full exit of C');
     launch();
     page = await connect();
     await page.waitForURL('regularstaff://app/**');
-    await checkIPhoneDraft(page, 'after restart');
-    log('Exact iPhone draft verified after restart in C.');
+    if (home) {
+      await waitForHomeScreens(page, home);
+      await checkUnsentWork(page, ticket!);
+      assert.equal(await page.locator('[data-newer-app]').count(), 0);
+      await page.screenshot({ path: join(evidence, 'unsent-after.png') });
+      log('The words, the picture and the form are in C, and C works with the home.');
+    } else {
+      await checkIPhoneDraft(page, 'after restart');
+      log('Exact iPhone draft verified after restart in C.');
+    }
   }
   log(`PASS installed ${installedVersion()} and relaunched once from PID ${app.pid} to ${relaunch[0]}`);
 } finally {
