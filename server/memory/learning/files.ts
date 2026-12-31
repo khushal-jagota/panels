@@ -22,37 +22,51 @@ export function read_proposal_files(
   context: { database: Database; db_path: string },
   ticket_id: string,
   { field, text }: WorkProposal,
-  is_gone: () => void = () => {},
+  media?: import('./media.ts').Media,
+  count_gone: (files: number) => void = () => {},
 ) {
   const { database, db_path } = context;
+  const review = media?.reviewed.get(field);
   const texts: { path: string; text: string }[] = [];
+  const gone = new Set<string>();
   const add = (path: string, read: () => Buffer) => {
     const kind = extname(path).toLowerCase();
     try {
       if (TEXTS.has(kind)) {
+        const contents = read().toString('utf8');
+        if (review) media?.scan(contents, review + ' in ' + path);
+        gone.delete(path);
         texts.push({
           path: clean_text(path),
-          text: clean_text(proposal_text(read().toString('utf8'))),
+          text: clean_text(proposal_text(contents)),
         });
       }
     } catch {
       // The file is gone. An old Ticket has only its text.
-      is_gone();
+      gone.add(path);
     }
   };
+  const saved = new Set<string>();
   const filed = database.read((sql) => read_filed_texts(sql, ticket_id).get(field));
   for (const { path, id } of [
     ...(filed?.html ?? []).map(({ path, sha256 }) => ({ path, id: sha256 })),
     ...(filed?.files ?? []).map(({ path, stored_file_id }) => ({ path, id: stored_file_id })),
   ]) {
     const found = database.read((sql) => read_filed_file(sql, db_path, ticket_id, id));
+    if (found) {
+      saved.add(path);
+      if (review) media?.saved.add(path);
+    }
+    if (review && found && !('html' in found)) media?.add(path, found.file, review, text);
     if (found)
       add('html' in found && !extname(path) ? `${path}.html` : path, () =>
         'html' in found ? Buffer.from(found.html) : readFileSync(found.file),
       );
-    else if (!extname(path) || TEXTS.has(extname(path).toLowerCase())) is_gone();
+    else if (!extname(path) || TEXTS.has(extname(path).toLowerCase())) gone.add(path);
   }
   for (const path of linked_files(ticket_id, text))
-    add(path, () => readFileSync(resolveFile(db_path, 'ticket', ticket_id, path, 'artifacts')));
+    if (!saved.has(path))
+      add(path, () => readFileSync(resolveFile(db_path, 'ticket', ticket_id, path, 'artifacts')));
+  count_gone(gone.size);
   return texts;
 }

@@ -45,6 +45,7 @@ export function filing_instruction(
   points: readonly string[],
   projects: readonly string[],
   definitions: readonly WorkerTypeDefinition[] = [],
+  files?: { instruction: string; data: string },
   /** The pages that already name this source, when an earlier version filed it. */
   earlier: readonly string[] | null = null,
 ) {
@@ -60,13 +61,18 @@ export function filing_instruction(
   );
   const lesson = folders.length
     ? `
-For evidence that matters to a stage, also create or update its lesson under the matching folder listed below. Keep reusable knowledge on GBrain's own pages. Link the lesson and its topic to each other with [[addresses]]. Use type: lesson, worker_type, stage and last_said with date and version. Keep the scope and certainty. Below <!-- timeline --> give each dated remark once with its note, stage version and exact words:
+For evidence that matters to a stage, also create or update its lesson under the matching folder listed below. Keep reusable knowledge on GBrain's own pages. Link the lesson and its topic to each other with [[addresses]]. Use type: lesson, worker_type, stage and last_said with date and version. Keep the scope and certainty. The title of a lesson says the lesson itself. If it rests on one case, or on no words of the User, its first sentence says so. A firm or repeated rule of the User stays plain, also if it came up in one case. Below <!-- timeline --> give each dated remark once with its note, stage version and exact words:
 - **YYYY-MM-DD** | [[note address]] (version N) — "words" [Source: User]
 For a finished result cite the document and note instead, marked [Source: finished work]. Do not attribute it to the User. If no version is known, say so. Treat a withdrawal as a change. Leave the overall guidance pages to the stage writer.`
     : '';
   return framed_question(
-    WORK + lesson + (earlier ? AGAIN + JSON.stringify(earlier) : '') + '\nSaved source: ' + note,
-    [...folders, ...projects, ...points].join('\n\n'),
+    WORK +
+      lesson +
+      (earlier ? AGAIN + JSON.stringify(earlier) : '') +
+      '\nSaved source: ' +
+      note +
+      (files ? '\n' + files.instruction : ''),
+    [...folders, ...projects, ...points, ...(files ? [files.data] : [])].join('\n\n'),
     '{"things":',
   );
 }
