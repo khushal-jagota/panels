@@ -7,7 +7,7 @@
   import UnifiedModelPicker from "../conversation/UnifiedModelPicker.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
 
-  let { use, view, error = null, onchoose }: { use: ModelUse; view: MemoryView; error?: string | null; onchoose: (chosen: ModelChoice) => void } = $props();
+  let { use, view, error = null, onchoose }: { use: ModelUse; view: MemoryView; error?: string | null; onchoose: (chosen: ModelChoice | null) => void } = $props();
   const label = $derived(({ notes: "Notes", memory: "Memory", deep: "Writing", subagent: "Helpers" })[use]);
   const description = $derived(({
     notes: "Reads finished work and picks out what you said.",
@@ -35,7 +35,7 @@
       <UnifiedModelPicker view={face(shown, shown === chosen?.backend_key ? model : null)} triggerView={face(chosen?.backend_key ?? null, model)} snapshots={cards}
         models={cards.find(card => card.backend_key === shown)?.available_models ?? []} backendEffortOptions={[]}
         label={`${label} model`} chevron="drawn" below align="right" onClose={() => { browsing = null; }} onRetry={async () => { await backends.refetch(); }}
-        onChooseBackend={key => { browsing = key; }} onChooseModel={id => { onchoose(pickModel(view.agents, use, shown!, id)); browsing = null; }} />
+        onChooseBackend={key => { browsing = key; }} onChooseModel={id => { onchoose(pickModel(view, use, shown!, id)); browsing = null; }} />
     </div>
   {/snippet}
 </SettingsRow>
