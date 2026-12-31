@@ -282,7 +282,7 @@ struct StubUploads {
         XCTAssertEqual(older.lens, .focus)
 
         // A home that served Team and was then rolled back refuses it: read Focus, forget Team.
-        let served = "panels.conversation.lenses.\(LocalStore.server(api.baseURL))"
+        let served = "regularstaff.conversation.lenses.\(LocalStore.server(api.baseURL))"
         UserDefaults.standard.set(["focus", "team", "full"], forKey: served)
         let rolledBack = ConversationModel()
         rolledBack.selectConversation("first")

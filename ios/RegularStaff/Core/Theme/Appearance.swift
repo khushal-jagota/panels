@@ -3,7 +3,7 @@ import SwiftUI
 enum RegularStaffAppearance: String, CaseIterable {
     case system, light, dark
 
-    static let key = "panels.appearance"
+    static let key = "regularstaff.appearance"
 
     var scheme: ColorScheme? {
         switch self {

@@ -397,7 +397,7 @@ import UserNotifications
     func testEraseForgetsTheHomeFirstAndAnInterruptedEraseRunsAgainSafely() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let marker = directory.appendingPathComponent("PanelsDeviceRemoved")
+        let marker = directory.appendingPathComponent("RegularStaffDeviceRemoved")
         let order = OSAllocatedUnfairLock(initialState: [String]())
         let failing = OSAllocatedUnfairLock(initialState: true)
         struct Failed: Error {}
@@ -528,7 +528,7 @@ import UserNotifications
         let blocked = directory.appendingPathComponent("blocked")
         try Data().write(to: blocked)
         let ran = OSAllocatedUnfairLock(initialState: 0)
-        let plan = DeviceErasePlan(marker: blocked.appendingPathComponent("PanelsDeviceRemoved"), steps: [
+        let plan = DeviceErasePlan(marker: blocked.appendingPathComponent("RegularStaffDeviceRemoved"), steps: [
             .init(name: "address and id") { ran.withLock { $0 += 1 } },
         ])
         let erased = await plan.run()
@@ -873,9 +873,9 @@ import UserNotifications
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
     }
     func testProxyRestartBeforeSendUsesNoAttemptAndDeliversOnce() async throws {
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
         defer {
-            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL")
             HomesStub.reset()
         }
         let address = URL(string: "https://offline-test-renamed.invalid")!
@@ -902,13 +902,13 @@ import UserNotifications
     }
 
     func testConnectLinkBeforeMoveQuestionKeepsTheUpgradeDraftAndWaitingMessage() async throws {
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
         HomesStub.reset()
         defer {
-            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL")
             HomesStub.reset()
         }
-        UserDefaults.standard.set(server, forKey: "panels.baseURL")
+        UserDefaults.standard.set(server, forKey: "regularstaff.baseURL")
         store.saveDraft("still editing", server: server, id: "chief")
         try store.outgoing.enqueue(message("link"), server: server)
         let next = URL(string: "https://offline-test-renamed.invalid")!
@@ -932,12 +932,12 @@ import UserNotifications
     }
 
     func testConnectAfterUpgradeCarriesTheOldDraftAndWaitingSendOnlyAfterProof() async throws {
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
         defer {
-            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL")
             HomesStub.reset()
         }
-        UserDefaults.standard.set(server, forKey: "panels.baseURL")
+        UserDefaults.standard.set(server, forKey: "regularstaff.baseURL")
         store.saveDraft("still here", server: server, id: "chief")
         try store.outgoing.enqueue(message("legacy"), server: server)
         HomesStub.answer { _ in .location(503, #"{"server_id":"fern","move_number":1,"state":"moved","server_url":"https://offline-test-renamed.invalid"}"#, nil) }
@@ -961,8 +961,8 @@ import UserNotifications
     }
 
     func testMoveAfterALostWriteReplyKeepsTheActionUnconfirmed() async throws {
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
-        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL") }
         let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
         try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
         let app = AppStore(baseURL: proof.address, session: api.session)
@@ -981,8 +981,8 @@ import UserNotifications
     }
 
     func testMoveAfterAcceptanceRetriesTheSameMessageOnlyAtTheNewHome() async throws {
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
-        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL") }
         let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
         try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
         let app = AppStore(baseURL: proof.address, session: api.session)
@@ -1008,8 +1008,8 @@ import UserNotifications
     }
 
     func testMoveDuringUploadKeepsReservationAndUsesNoAttempt() async throws {
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
-        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL") }
         let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
         try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
         let app = AppStore(baseURL: proof.address, session: api.session)
@@ -1037,9 +1037,9 @@ import UserNotifications
     func testScanAfterRenameSendsTheWaitingMessageOnce() async throws {
         let old = api.baseURL
         let renamed = URL(string: "https://offline-test-renamed.invalid")!
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
         defer {
-            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL")
             HomesStub.reset()
         }
         let proof = HomeLocation(address: old, id: "fern", number: 2)
@@ -1072,7 +1072,7 @@ import UserNotifications
         defer { defaults.removePersistentDomain(forName: suite) }
         let old = api.baseURL
         let renamed = URL(string: "https://new-name.invalid")!
-        defaults.set(old.absoluteString, forKey: "panels.baseURL")
+        defaults.set(old.absoluteString, forKey: "regularstaff.baseURL")
         store.saveDraft("draft", server: server, id: "chief")
         let file = Data("fictional document".utf8)
         try store.put(server: server, kind: "attachments", id: "chief", data: file)
@@ -3174,8 +3174,8 @@ import UserNotifications
     }
 
     func testApprovalFromAnOldSheetWakesTheMovedHomesSender() async throws {
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
-        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL") }
         let old = HomeLocation(address: api.baseURL, id: "fern", number: 1)
         let next = HomeLocation(address: URL(string: "https://offline-test-renamed.invalid")!, id: "fern", number: 2)
         try SettingsServerAddress.select(SavedHome(address: old.address, location: old))

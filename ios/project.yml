@@ -13,6 +13,8 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     IPHONEOS_DEPLOYMENT_TARGET: '18.0'
     REGULAR_STAFF_APP_BUNDLE_IDENTIFIER: com.khushaljagota.panels
+    # The keychain group and the app group have this name.
+    REGULAR_STAFF_SHARED_NAME: com.regularstaff.iphone
 targets:
   RegularStaff:
     type: application
@@ -194,7 +196,7 @@ schemes:
       targets: [RegularStaffTests]
       shouldUseLaunchSchemeArgsEnv: false
       commandLineArguments:
-        -panels.baseURL: true
+        -regularstaff.baseURL: true
         http://127.0.0.1:1: true
   RegularStaffNotifications:
     build:
@@ -204,7 +206,7 @@ schemes:
       targets: [RegularStaffTests, RegularStaffNotificationUITests]
       shouldUseLaunchSchemeArgsEnv: false
       commandLineArguments:
-        -panels.baseURL: true
+        -regularstaff.baseURL: true
         http://127.0.0.1:1: true
   RegularStaffReview:
     build:

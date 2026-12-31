@@ -341,6 +341,21 @@ orientations for its existing iPhone and iPad device families.
 The share extension needs its own App ID, `com.khushaljagota.panels.Share`, in the same
 team. Its keychain sharing uses the team prefix that every profile already allows.
 
+The app ID cannot change, so the push topic and the extension IDs keep it. The keychain group
+and the app group have the name `com.regularstaff.iphone` (`REGULAR_STAFF_SHARED_NAME`). Until no
+phone can come from a build with the old names, both targets also list the two earlier groups.
+Apple must know the app group before the first upload that uses it:
+
+1. Archive with `-allowProvisioningUpdates` and an App Store Connect API key of an Admin. Xcode
+   registers `group.com.regularstaff.iphone` and adds it to both App IDs. If it refuses, an Admin
+   adds the group under Identifiers, App Groups, and selects it for `com.khushaljagota.panels` and
+   `com.khushaljagota.panels.Share`. The old group stays selected.
+2. Before the upload, read the exported app and its `Share.appex` with
+   `codesign -d --entitlements :-`. Each must list both app groups and both keychain groups, the
+   new one first. The embedded profiles must list both app groups.
+3. Install the build over an earlier one from TestFlight. The home, the sign-in, light or dark and
+   text that was not sent must be there, and a share must reach its chat.
+
 Debug and simulator builds remain unsigned. Generic iOS compile checks can
 continue to pass `CODE_SIGNING_ALLOWED=NO` explicitly. Generate the project after
 changing signing settings in `project.yml`, using
@@ -1537,9 +1552,12 @@ The sheet does not load the page.
 
 Use keyboard dictation to speak a note.
 
+`EarlierNames` moves what a build with the old product name saved: settings and folders at the first
+start, and each keychain item at its first read. A TestFlight update can skip builds, so it stays.
+
 The extension has no settings of its own. The app writes its current home address to a
 keychain item each time it opens or changes address, and the extension reads it. Both
-targets list the access group `$(AppIdentifierPrefix)com.khushaljagota.panels` and name
+targets list the access group `$(AppIdentifierPrefix)com.regularstaff.iphone` and name
 it in `RegularStaffKeychainGroup` in their Info.plist. Open the updated app once before the
 first share.
 
@@ -1565,7 +1583,7 @@ identity and finished uploads, so the server cannot record it twice. New text, a
 destination or a refusal makes a new message. If the home is not sure that it has the message, the sheet stays open and says so.
 
 The sheet saves a failure at once with its words, files, uploads and message ID in the App Group folder `FailedShares`
-(`RegularStaffShareGroup` in both `Info.plist` files). The app takes it into the outbox when it opens. It then shows in its chat
+(`RegularStaffShareGroup` in both `Info.plist` files, `group.com.regularstaff.iphone`). The app takes it into the outbox when it opens. It then shows in its chat
 as any refused or unconfirmed message, and only a tap sends it. Without the folder, for example in an unsigned Simulator
 build, the sheet keeps nothing and does not speak of the chat. Remove erases the folder.
 

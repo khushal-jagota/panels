@@ -32,7 +32,11 @@ import SwiftUI
 @MainActor @Observable final class OpenedApp {
     static let start = AppStart(canRead: { SavedDataAccess.canRead([LocalStore.file, SavedDataAccess.settingsFile]) },
                                 restoreSettings: { SavedDataAccess.restoreSettings() },
-                                open: { OpenedApp() })
+                                open: {
+                                    EarlierNames.moveSettings()
+                                    SharedServerAddress.takeAllEarlier()
+                                    return OpenedApp()
+                                })
 
     let notifications = NotificationController.shared
     // An erase that a kill interrupted finishes before anything reaches a home.

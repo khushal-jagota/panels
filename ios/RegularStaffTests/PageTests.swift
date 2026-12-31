@@ -344,8 +344,8 @@ import UIKit
     }
     func testUnfinishedPageEditSavesAtTheVerifiedNewAddress() async throws {
         PageProtocol.state.reset(try page())
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
-        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL") }
         let old = client()
         let moved = APIClient(baseURL: URL(string: "https://renamed-page.invalid")!, session: old.session)
         let resources = ResourceOwner(api: old)

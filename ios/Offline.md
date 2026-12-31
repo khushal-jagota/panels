@@ -152,7 +152,8 @@ and then keeps them in memory, so a save does not read the other pages. The phon
 keeps API answers out of the web cache of iOS. Everything is partitioned by server origin;
 changing the server address cannot send one server's work to another server.
 
-The store has one schema, in the `PanelsPhoneStore` folder. At launch the app
+The store has one schema, in the `RegularStaffStore` folder. An update renames the
+`PanelsPhoneStore` folder of an earlier build. At launch the app
 deletes the older `PanelsPhone` folder with its store and recordings, so drafts and
 unsent work from builds before this one are dropped once.
 

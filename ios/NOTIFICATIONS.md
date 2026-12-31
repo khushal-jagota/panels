@@ -385,7 +385,7 @@ taps the local alert and captures the conversation.
 No real backend messages or APNs registrations are enabled.
 
 The DEBUG `--conversation-stub` launch option selects and saves the loopback server
-through the ordinary `panels.baseURL` preference. A later SpringBoard launch uses
+through the ordinary `regularstaff.baseURL` preference. A later SpringBoard launch uses
 that saved selection because it does not retain XCTest launch arguments. DEBUG
 notification parsing permits HTTP only for a loopback origin that exactly matches
 the selected server. Release notification parsing requires HTTPS. The Regular Staff unit

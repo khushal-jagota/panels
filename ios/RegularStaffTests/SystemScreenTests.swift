@@ -608,11 +608,11 @@ final class SystemScreenTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         XCTAssertNil(SettingsServerAddress.saved(in: defaults))
 
-        defaults.set("http://other.example", forKey: "panels.baseURL")
+        defaults.set("http://other.example", forKey: "regularstaff.baseURL")
         XCTAssertNil(SettingsServerAddress.saved(in: defaults))
 
         let previous = try XCTUnwrap(URL(string: "https://my-home.example:9443/"))
-        defaults.set(previous.absoluteString, forKey: "panels.baseURL")
+        defaults.set(previous.absoluteString, forKey: "regularstaff.baseURL")
         XCTAssertEqual(SettingsServerAddress.saved(in: defaults), previous)
 
         let next = try XCTUnwrap(URL(string: "https://new-home.example"))

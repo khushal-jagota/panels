@@ -477,7 +477,7 @@ def main() -> int:
         ]
         if len(matches) != 1:
             raise ValueError("The owned replacement app has no unique data container")
-        store = matches[0] / "Library/Application Support/PanelsPhoneStore/phone.store"
+        store = matches[0] / "Library/Application Support/RegularStaffStore/phone.store"
         with sqlite3.connect("file:" + str(store) + "?mode=ro", uri=True) as connection:
             rows = connection.execute(
                 "SELECT ZKEY, ZPAYLOAD FROM ZLOCALRECORD WHERE ZKIND = 'cache' AND ZSERVER = ?",

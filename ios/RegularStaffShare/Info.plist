@@ -5,8 +5,10 @@
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string></array>
-<key>RegularStaffKeychainGroup</key><string>$(AppIdentifierPrefix)$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER)</string>
-<key>RegularStaffShareGroup</key><string>group.$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER)</string>
+<key>RegularStaffKeychainGroup</key><string>$(AppIdentifierPrefix)$(REGULAR_STAFF_SHARED_NAME)</string>
+<key>RegularStaffShareGroup</key><string>group.$(REGULAR_STAFF_SHARED_NAME)</string>
+<key>RegularStaffEarlierKeychainGroup</key><string>$(AppIdentifierPrefix)$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER)</string>
+<key>RegularStaffEarlierShareGroup</key><string>group.$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER)</string>
 <key>NSExtension</key>
 <dict>
 <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>

@@ -235,7 +235,7 @@ enum NativeBuildGate {
     static let message = "Update Regular Staff from TestFlight"
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
     private static func key(_ url: URL) -> String {
-        "panels.updateRequired.\(build).\(url.scheme ?? "https")://\(url.host ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
+        "regularstaff.updateRequired.\(build).\(url.scheme ?? "https")://\(url.host ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
     }
     /// Streaming transports have no error body until after headers. 426 is reserved for the
     /// native gate on this server, including stream admission.
@@ -422,7 +422,7 @@ enum NativeClientIdentity {
         var errorDescription: String? { "Open Regular Staff once, then share again." }
     }
 
-    static let legacyKey = "panels.client.deviceID"
+    static let legacyKey = "regularstaff.client.deviceID"
     static let headerField = "X-Panels-Client"
     private static let keychainKey = "clientDeviceID"
     private static let lock = NSLock()

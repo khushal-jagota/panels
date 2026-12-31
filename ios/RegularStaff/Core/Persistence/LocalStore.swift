@@ -119,10 +119,11 @@ import SwiftData
             }
         }
     }
-    nonisolated static var directory: URL {
+    /// The first use moves the store of an earlier build here, so nothing can open an empty one before.
+    nonisolated static let directory: URL = {
         if let path = ProcessInfo.processInfo.environment["REGULAR_STAFF_STORE_DIRECTORY"] { return URL(fileURLWithPath: path) }
-        return URL.applicationSupportDirectory.appendingPathComponent("PanelsPhoneStore", isDirectory: true)
-    }
+        return EarlierNames.moved("RegularStaffStore", from: "PanelsPhoneStore", in: .applicationSupportDirectory)
+    }()
     nonisolated static var file: URL { directory.appendingPathComponent("phone.store") }
     nonisolated static let retiredDirectory = URL.applicationSupportDirectory.appendingPathComponent("PanelsPhone", isDirectory: true)
     private static func removeRetiredStore() {

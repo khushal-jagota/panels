@@ -28,8 +28,8 @@ import UserNotifications
     private(set) var leftHomeStillNotifies: URL?
     private var stopping = Set<URL>()
     private let defaults: UserDefaults
-    private static let registrationsKey = "panels.push.registrations"
-    private static let turnedOffKey = "panels.push.turnedOff"
+    private static let registrationsKey = "regularstaff.push.registrations"
+    private static let turnedOffKey = "regularstaff.push.turnedOff"
     private var liveActivityTokens = LiveActivityTokens()
     private var registrationVersion: Int?
     private var reportScope = UUID()
@@ -48,7 +48,7 @@ import UserNotifications
     private let selectedServer: () -> URL?
     private let postLocalNotification: (UNNotificationRequest) async throws -> Void
     private let removeLocalNotifications: ([String]) -> Void
-    private static let replyAlertsKey = "panels.push.replyAlerts"
+    private static let replyAlertsKey = "regularstaff.push.replyAlerts"
     private var posting = Set<String>()
     var visibleConversationID: String?
 

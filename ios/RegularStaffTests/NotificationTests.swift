@@ -314,7 +314,7 @@ final class NotificationTests: XCTestCase {
         await next.refresh(using: fern)
         try await waitFor { sent("DELETE", "oak-home.invalid") == 4 }
         XCTAssertEqual(HomesStub.requests.last { $0.httpMethod == "DELETE" }.flatMap(HomesStub.deviceID), id)
-        try await waitFor { defaults.data(forKey: "panels.push.registrations").map { !String(decoding: $0, as: UTF8.self).contains("oak-home") } ?? false }
+        try await waitFor { defaults.data(forKey: "regularstaff.push.registrations").map { !String(decoding: $0, as: UTF8.self).contains("oak-home") } ?? false }
         await next.refresh(using: fern)
         for _ in 0..<50 { await Task.yield() }
         XCTAssertEqual(sent("DELETE", "oak-home.invalid"), 4, "A home that stopped is not asked again")
@@ -391,15 +391,15 @@ final class NotificationTests: XCTestCase {
 
     @MainActor func testReplyUsesSavedMoveProofAndWaitsForTheRequiredUpdate() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
         let old = URL(string: "https://former-reply.invalid")!
         let new = URL(string: "https://updated-reply.invalid")!
-        let gate = "panels.updateRequired.\(NativeBuildGate.build).https://updated-reply.invalid:443"
+        let gate = "regularstaff.updateRequired.\(NativeBuildGate.build).https://updated-reply.invalid:443"
         HomesStub.reset()
         defer {
             HomesStub.reset()
             UserDefaults.standard.removeObject(forKey: gate)
-            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL")
             try? FileManager.default.removeItem(at: directory)
         }
         let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
@@ -427,14 +427,14 @@ final class NotificationTests: XCTestCase {
 
     @MainActor func testOldNotificationKeepsItsReplyIDAndMovesTheOpenApp() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
         let old = URL(string: "https://old-notification.invalid")!
         let new = URL(string: "https://new-notification.invalid")!
         let session = HomesStub.session()
         HomesStub.reset()
         defer {
             HomesStub.reset()
-            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL")
             try? FileManager.default.removeItem(at: directory)
         }
         let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
@@ -509,7 +509,7 @@ final class NotificationTests: XCTestCase {
         home.withLock { $0.holdsToken = false }
         HomesStub.release("DELETE")
         // The phone hears the stop first, while its registration is still open.
-        try await waitFor { defaults.data(forKey: "panels.push.registrations").map { !String(decoding: $0, as: UTF8.self).contains("studio-new") } ?? false }
+        try await waitFor { defaults.data(forKey: "regularstaff.push.registrations").map { !String(decoding: $0, as: UTF8.self).contains("studio-new") } ?? false }
         HomesStub.release("PUT")
         try await waitFor { HomesStub.held("PUT") == 1 }
         XCTAssertTrue(home.withLock { $0.holdsToken }, "The last thing that the home hears is a registration")
@@ -552,7 +552,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertNil(NativeClientIdentity.current())
 
         controller.forgetHomes()
-        XCTAssertNil(defaults.object(forKey: "panels.push.registrations"))
+        XCTAssertNil(defaults.object(forKey: "regularstaff.push.registrations"))
         try NativeClientIdentity.adopt(UUID().uuidString)
         try await waitFor { HomesStub.held("DELETE") == 2 }
         XCTAssertEqual(asked("DELETE", "pine-home.invalid").last.flatMap(HomesStub.deviceID), id, "The other home knows the old ID")

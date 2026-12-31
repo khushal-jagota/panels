@@ -22,9 +22,13 @@ struct FailedShare: Codable, Sendable {
 /// The folder that the app and the share sheet share. Each share has a folder with its ID.
 enum FailedShares {
     /// Nil when this build cannot open the folder. The sheet then keeps nothing.
-    static var directory: URL? {
+    static var directory: URL? { folder(inGroup: "RegularStaffShareGroup") }
+    /// A share that an earlier build kept waits here until the app opens.
+    static var earlierDirectory: URL? { folder(inGroup: "RegularStaffEarlierShareGroup") }
+
+    private static func folder(inGroup key: String) -> URL? {
 #if os(iOS)
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "RegularStaffShareGroup") as? String else { return nil }
+        guard let group = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return nil }
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("FailedShares", isDirectory: true)
 #else
         return nil
