@@ -22,13 +22,15 @@
 
   let pulsePhase = $state<"fresh" | "settling" | null>(null);
   let shownSetting: Stop | null = null;
+  // A read during a change makes the browser lay out the page once more.
+  let timing: ReturnType<typeof pulseTiming>;
   $effect(() => {
     const current = setting;
     const changed = shownSetting !== null && current !== shownSetting;
     shownSetting = current;
+    timing ??= pulseTiming();
     if (!changed) return;
     if (reducedMotion()) { pulsePhase = null; return; }
-    const timing = pulseTiming();
     pulsePhase = "fresh";
     const toSettling = setTimeout(() => { pulsePhase = "settling"; }, timing.in + timing.hold);
     const toRest = setTimeout(() => { pulsePhase = null; }, timing.total);
@@ -59,9 +61,10 @@
   function pointerUp(event: PointerEvent): void {
     if (event.pointerId !== press?.pointerId) return;
     const stop = stopAt(event);
+    // Read this before the change, because the changed page needs a new layout.
+    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
     if (!dragging && stop === setting) cycle();
     else move(stop);
-    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
     aimed = event.clientX >= bounds.left && event.clientX <= bounds.right
       && event.clientY >= bounds.top && event.clientY <= bounds.bottom ? stop : null;
     press = null;
