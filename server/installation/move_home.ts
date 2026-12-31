@@ -25,7 +25,7 @@ import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { control_home, refuse_busy_home, type HomeControlDependencies } from './home_control.ts';
 import { hand_move_plan, RUNNER } from './home_move_by_hand.ts';
 import { HOME_MOVE_REPORT, read_home_move, type HomeMovePlan } from './home_move.ts';
-import { start_home_move, start_home_way_back } from './home_move_service.ts';
+import { start_home_move, start_home_way_back, unit_control } from './home_move_service.ts';
 import { home_move_folder } from './names.ts';
 import { production_home_control_dependencies } from './production.ts';
 import { refusal_words } from './refusal_words.ts';
@@ -57,6 +57,18 @@ function refuse_during_a_job(places: readonly string[]): void {
     if (command.includes('Runner.Worker') && places.some((path) => command.includes(path)))
       throw new Error('A job of GitHub runs on this computer now. Start again when it has ended.');
   }
+}
+
+/** The stop of the home would cut a backup off. */
+export async function refuse_during_a_backup(
+  plan: HomeMovePlan,
+  { host, execution }: Pick<HomeControlDependencies, 'host' | 'execution'>,
+): Promise<void> {
+  const own = plan.service.from + '.backup.service';
+  const { works } = unit_control(host, execution);
+  for (const name of [own, ...plan.other_units.map(({ from }) => from)])
+    if (/backup.*\.service$/.test(name) && (await works(name)))
+      throw new Error(`A backup runs now: ${name}. Start again when it has ended.`);
 }
 
 /** The newest file of the last day that opens and is the file that the backup wrote. */
@@ -167,6 +179,7 @@ export async function move_home(given: string, way: Way): Promise<number> {
       await with_control(async (deps) => {
         await check_backup(root, plan, deps, say);
         refuse_during_a_job(places);
+        await refuse_during_a_backup(plan, deps);
         await refuse_busy_home(root, deps);
         const { app_sha } = JSON.parse(readFileSync(join(root, 'app/manifest.json'), 'utf8'));
         await start_home_move(plan, app_sha, deps.host, deps.execution);
@@ -186,6 +199,7 @@ export async function move_home(given: string, way: Way): Promise<number> {
     console.log('Nothing changed. Add --start to move the home.');
     return 0;
   }
+  await with_control((deps) => refuse_during_a_backup(plan, deps));
   const shown = existsSync(report) ? readFileSync(report, 'utf8').length : 0;
   await with_control(({ host, execution }) =>
     host.command(

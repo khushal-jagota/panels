@@ -1,18 +1,19 @@
 /** The service that moves a home. It is not a part of the home, so the stop of the home does not end it. */
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
-import { replace_existing_text } from '../environments/updates/attempts.ts';
+import { atomic_write_json, replace_existing_text } from '../environments/updates/attempts.ts';
 import { plist } from '../executor/machine/platform.ts';
 import {
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
   HOME_SERVICE_STOP_TIMEOUT_SECONDS,
 } from './configuration.ts';
 import type { HomeInstallHost } from './contracts.ts';
+import { darwin_login_jobs } from './darwin.ts';
 import type { HomeControlDependencies } from './home_control.ts';
 import type { HomeMoveDependencies, HomeMovePlan } from './home_move.ts';
-import { ask_way_back, write_home_move } from './home_move.ts';
-import { INSTALLED_NAMES } from './names.ts';
+import { ask_way_back, HOME_MOVE_RECORD, read_home_move, write_home_move } from './home_move.ts';
+import { home_move_folder, INSTALLED_NAMES } from './names.ts';
 import {
   home_job_file,
   login_link,
@@ -88,8 +89,12 @@ export async function start_home_move(
   host: HomeInstallHost,
   execution: ReleaseExecution,
 ): Promise<void> {
-  const names_app = home_names_app(plan.root.from, plan.service.from, host);
-  await start_service(plan, write_home_move(plan, revision), host, execution, names_app);
+  const folder = home_move_folder(plan.folders[0]!.to);
+  await or_as_before(folder, host, execution, async () => {
+    write_home_move(plan, revision);
+    const names_app = home_names_app(plan.root.from, plan.service.from, host);
+    await start_service(plan, folder, host, execution, names_app);
+  });
 }
 /** The way back after a move that worked. */
 export async function start_home_way_back(
@@ -97,9 +102,43 @@ export async function start_home_way_back(
   control: HomeControlDependencies,
 ): Promise<void> {
   const { host, execution } = control;
-  const plan = await ask_way_back(folder, control);
-  const names_app = home_names_app(plan.root.to, plan.service.to, host);
-  await start_service(plan, folder, host, execution, names_app);
+  await or_as_before(folder, host, execution, async () => {
+    const plan = await ask_way_back(folder, control);
+    const names_app = home_names_app(plan.root.to, plan.service.to, host);
+    await start_service(plan, folder, host, execution, names_app);
+  });
+}
+/** A list without a service would hold the agents of the home, and a service would move it at the next login. */
+async function or_as_before(
+  folder: string,
+  host: HomeInstallHost,
+  execution: ReleaseExecution,
+  start: () => Promise<void>,
+): Promise<void> {
+  const { name, path } = home_move_service(host);
+  const had_folder = existsSync(folder);
+  const record = read_home_move(folder);
+  const file = existsSync(path) ? readFileSync(path, 'utf8') : null;
+  try {
+    await start();
+  } catch (error) {
+    if (record !== null) atomic_write_json(join(folder, HOME_MOVE_RECORD), record);
+    else
+      rmSync(had_folder ? join(folder, HOME_MOVE_RECORD) : folder, {
+        recursive: true,
+        force: true,
+      });
+    if (file !== null) replace_existing_text(path, file);
+    else if (existsSync(path)) {
+      // The answer can also be missing here. Without its file, the service starts nothing.
+      if (host.system === 'linux')
+        await unit_control(host, execution)
+          .disable(name)
+          .catch(() => {});
+      rmSync(path, { force: true });
+    }
+    throw error;
+  }
 }
 async function start_service(
   plan: HomeMovePlan,
@@ -113,20 +152,37 @@ async function start_service(
   replace_existing_text(path, home_move_definition(plan, folder, host, names_app));
   const run = (...argv: string[]) =>
     host.command(argv, execution, HOME_SERVICE_COMMAND_TIMEOUT_SECONDS);
+  /** The command can fail after the service started. */
+  const or_it_runs = async (start: Promise<unknown>, runs: () => Promise<boolean>) => {
+    try {
+      await start;
+    } catch (error) {
+      if (!(await runs().catch(() => false))) throw error;
+    }
+  };
   if (host.system === 'darwin') {
-    await run('/bin/launchctl', 'bootstrap', `gui/${host.uid}`, path);
+    // launchd keeps a job that ended until a `bootout` or a logout, and refuses it a second time.
+    const jobs = darwin_login_jobs(host, execution);
+    const job = { label: name, login: path, stored: path, linked: false, folder: null };
+    if (!(await jobs.stop(job))) throw new Error('The program of the last move does not end.');
+    await or_it_runs(jobs.start(job), () => jobs.loaded(job));
     return;
   }
   await run('systemctl', '--user', 'daemon-reload');
   await run('systemctl', '--user', 'enable', name);
-  await run('systemctl', '--user', 'start', '--no-block', name);
+  await or_it_runs(run('systemctl', '--user', 'start', '--no-block', name), () =>
+    unit_control(host, execution).works(name),
+  );
 }
 
 /** Units that a person made beside a home. A Mac has none. */
 export function unit_control(
   host: HomeInstallHost,
   execution: ReleaseExecution,
-): HomeMoveDependencies['other_units'] & { disable(name: string): Promise<void> } {
+): HomeMoveDependencies['other_units'] & {
+  disable(name: string): Promise<void>;
+  works(name: string): Promise<boolean>;
+} {
   const run = (args: readonly string[], seconds = HOME_SERVICE_COMMAND_TIMEOUT_SECONDS) =>
     host.command(['systemctl', '--user', ...args], execution, seconds, true);
   const must = async (args: readonly string[], seconds?: number) => {
@@ -139,7 +195,11 @@ export function unit_control(
     ['active', 'activating', 'reloading'].includes((await run(['is-active', name])).stdout.trim());
   return {
     async state(name) {
-      return { enabled: await enabled(name), runs: await runs(name) };
+      // A oneshot service at work ends by itself, and its start waits for that end.
+      const shown = await run(['show', name, '--property=Type', '--property=ActiveState']);
+      const at_work =
+        /^Type=oneshot$/m.test(shown.stdout) && !/^ActiveState=active$/m.test(shown.stdout);
+      return { enabled: await enabled(name), runs: !at_work && (await runs(name)) };
     },
     async stop(name) {
       if (await enabled(name)) await must(['disable', name]);
@@ -153,5 +213,6 @@ export function unit_control(
       for (const name of names) await run(['reset-failed', name]);
     },
     disable: (name) => must(['disable', name]),
+    works: runs,
   };
 }
