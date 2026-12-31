@@ -9,6 +9,7 @@ import {
   HOME_SERVICE_STOP_TIMEOUT_SECONDS,
 } from './configuration.ts';
 import type { HomeInstallHost } from './contracts.ts';
+import type { HomeControlDependencies } from './home_control.ts';
 import type { HomeMoveDependencies, HomeMovePlan } from './home_move.ts';
 import { ask_way_back, write_home_move } from './home_move.ts';
 import { INSTALLED_NAMES } from './names.ts';
@@ -81,10 +82,10 @@ export async function start_home_move(
 /** The way back after a move that worked. */
 export async function start_home_way_back(
   folder: string,
-  host: HomeInstallHost,
-  execution: ReleaseExecution,
+  control: HomeControlDependencies,
 ): Promise<void> {
-  await start_service(ask_way_back(folder, host.system), folder, host, execution, false);
+  const { host, execution } = control;
+  await start_service(await ask_way_back(folder, control), folder, host, execution, false);
 }
 async function start_service(
   plan: HomeMovePlan,

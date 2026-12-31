@@ -427,6 +427,7 @@ async function installed_names(ticket: string, conversation: string, file: strin
   const linux = system === 'linux';
   const directory = join(home, linux ? '.config/systemd/user' : 'Library/LaunchAgents');
   const joined = joined_job_now();
+  const joined_root = linux ? linux_join_root : mac.state;
   const labels = [...(linux ? linux_jobs : home_jobs), joined];
   const starts = await Promise.all(
     labels.map(async (label) => {
@@ -478,7 +479,8 @@ async function installed_names(ticket: string, conversation: string, file: strin
       file,
       ticket,
       home: await directory_identity(root),
-      joined: await directory_identity(linux ? linux_join_root : mac.state),
+      // Its old name leads to the same folder after its own move.
+      joined: { ...(await directory_identity(await realpath(joined_root))), path: joined_root },
       folder: await directory_identity(join(root, 'data/files/tickets', ticket)),
     };
   } finally {

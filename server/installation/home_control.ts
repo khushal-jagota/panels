@@ -433,6 +433,13 @@ async function refuse_live_work(
   refuse_live_move(home, home_runs, deps.now_ms());
   return parts;
 }
+/** Before a move of the home: a refusal costs nothing, and later the home would be off already. */
+export async function refuse_busy_home(root: string, deps: HomeControlDependencies): Promise<void> {
+  const found = real(root);
+  const home = (await account_homes(deps.host, found)).find((home) => home.root === found);
+  if (home === undefined) throw new Refusal(`There is no Regular Staff home in ${root}.`);
+  await with_updates_held(home, deps, () => refuse_live_work(home, deps));
+}
 
 // --- Off and on ----------------------------------------------------------------------------
 

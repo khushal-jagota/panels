@@ -20,7 +20,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { onTestFinished, test } from 'vitest';
+import { onTestFinished, test, vi } from 'vitest';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { ReleaseCommandTimedOut } from '../environments/release/process.ts';
 import { with_installer_lock } from '../environments/write_admission.ts';
@@ -436,6 +436,9 @@ const memory_folder = (account: string, path: string) =>
 const A_KEY = 'a-key-that-stays-in-its-file';
 /** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
 async function home_moves(system: System): Promise<void> {
+  // An agent that runs this test has its own folder there.
+  vi.stubEnv('CLAUDE_CONFIG_DIR', '');
+  onTestFinished(() => void vi.unstubAllEnvs());
   const prepare = async () => {
     const f = fixture(system);
     const programs = ['.claude.json', '.codex/config.toml'].map((name) => join(f.account, name));
@@ -610,11 +613,28 @@ async function home_moves(system: System): Promise<void> {
     with_key.map(([path]) => path).sort(),
     ['.claude.json', '.codex/config.toml'].map((name) => join(t.f.account, name)),
   );
-  if (system === 'darwin') assert.throws(() => ask_way_back(t.list, system), /only on Linux/);
+  if (system === 'darwin') await assert.rejects(ask_way_back(t.list, t.f.deps), /only on Linux/);
   else {
+    // An update came after the move. While it runs, the answer is no and nothing changes.
+    const attempt = join(now, 'data/update-attempt.json');
+    t.f.file(attempt, JSON.stringify({ state: 'preparing' }));
+    await assert.rejects(ask_way_back(t.list, t.f.deps), /An update of Regular Staff runs/);
+    assert.equal(read_home_move(t.list)!.result, 'moved');
+    rmSync(attempt);
+    // It changed one start file and added another one.
+    const unit = join(t.f.login, 'com.regularstaff.home.service');
+    t.f.file(unit, readFileSync(unit, 'utf8') + `# later ${now}\n`);
+    t.f.file(unit + '.d/later.conf', `# ${now} com.regularstaff.home.service\n`);
     t.f.file(join(now, 'data/files/managers/m/later.md'), `See ${now}/data.\n`);
-    ask_way_back(t.list, system);
+    await ask_way_back(t.list, t.f.deps);
     assert.equal(await t.run(), 'went back');
+    const old_unit = join(t.f.login, 'com.panels.home.service');
+    assert.match(readFileSync(old_unit, 'utf8'), new RegExp(`# later ${old}\n`));
+    assert.equal(
+      readFileSync(old_unit + '.d/later.conf', 'utf8'),
+      `# ${old} com.panels.home.service\n`,
+    );
+    assert(!existsSync(unit) && !existsSync(unit + '.d'));
     // The old texts of the services can hold a key.
     assert.equal(read_home_move(t.list)!.start_files, null);
     assert.deepEqual(t.programs(), first);
