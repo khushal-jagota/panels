@@ -42,7 +42,7 @@ extension APIClient {
             try Task.checkCancellation()
             let (data, response) = try await self.data(for: request)
             let http = response as? HTTPURLResponse
-            let representation = http?.value(forHTTPHeaderField: "X-Panels-Chat-Preview")
+            let representation = http?.value(for: .chatPreview)
             if http?.statusCode == 404, representation == "missing" {
                 try await Task.sleep(for: .milliseconds(delay))
                 delay = min(delay * 2, 8000)

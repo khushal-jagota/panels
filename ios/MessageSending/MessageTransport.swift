@@ -50,7 +50,27 @@ enum ScreenSentence {
     }
 }
 
+/// A header that the app and the home share. A home before level 3 knows only the earlier name.
+enum HomeHeader: String {
+    case client = "Client", build = "iOS-Build", appSHA = "App-SHA"
+    case writeAdmitted = "Write-Admitted", serverLocation = "Server-Location", chatPreview = "Chat-Preview"
+
+    var name: String { "X-Regular-Staff-" + rawValue }
+    var earlierName: String { "X-Panels-" + rawValue }
+}
+
+extension URLRequest {
+    mutating func setValue(_ value: String?, for header: HomeHeader) {
+        setValue(value, forHTTPHeaderField: header.name)
+        setValue(value, forHTTPHeaderField: header.earlierName)
+    }
+}
+
 extension HTTPURLResponse {
+    func value(for header: HomeHeader) -> String? {
+        value(forHTTPHeaderField: header.name) ?? value(forHTTPHeaderField: header.earlierName)
+    }
+
     /// Tailscale Serve stands before the home and answers 502, 503 or 504 itself while the home
     /// restarts. The home writes its own errors as JSON, and its one empty 503 has a
     /// Cache-Control header.
@@ -130,8 +150,8 @@ extension MessageTransport {
         }
         var request = URLRequest(url: target)
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue(NativeBuildGate.build, forHTTPHeaderField: "X-Panels-iOS-Build")
-        request.setValue(try NativeClientIdentity.header(), forHTTPHeaderField: NativeClientIdentity.headerField)
+        request.setValue(NativeBuildGate.build, for: .build)
+        request.setValue(try NativeClientIdentity.header(), for: .client)
         return request
     }
 
@@ -147,7 +167,7 @@ extension MessageTransport {
             let detail = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error
             let message = detail?.message.map(ScreenSentence.of)
             if http.statusCode == 503, detail?.code == "update_in_progress",
-               http.value(forHTTPHeaderField: "X-Panels-Write-Admitted") == "false" {
+               http.value(for: .writeAdmitted) == "false" {
                 throw APIError(status: 503, message: message ?? "Server returned HTTP 503.", beforeSend: true)
             }
             let reason = message ?? (try? JSONDecoder().decode(PlainDetail.self, from: data))?.detail
@@ -245,6 +265,13 @@ enum NativeBuildGate {
     }
     static func requiresUpdate(_ url: URL) -> Bool { UserDefaults.standard.bool(forKey: key(url)) }
     static func requireUpdate(_ url: URL) { UserDefaults.standard.set(true, forKey: key(url)) }
+}
+
+enum AppLink {
+    static let scheme = "regularstaff"
+    /// A home before level 3 always returns from a sign-in to this one.
+    static let earlierScheme = "panels"
+    static func signInReturn(homeLevel: Int?) -> String { (homeLevel ?? 0) >= 3 ? scheme : earlierScheme }
 }
 
 enum HomeNeed: Equatable, Sendable {
@@ -423,7 +450,6 @@ enum NativeClientIdentity {
     }
 
     static let legacyKey = "regularstaff.client.deviceID"
-    static let headerField = "X-Panels-Client"
     private static let keychainKey = "clientDeviceID"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cached: String?
@@ -456,7 +482,7 @@ enum NativeClientIdentity {
 
     static func deviceID(in request: URLRequest) -> String? {
         struct Sent: Decodable { let device_id: String }
-        guard let header = request.value(forHTTPHeaderField: headerField) else { return nil }
+        guard let header = request.value(forHTTPHeaderField: HomeHeader.client.name) else { return nil }
         return (try? JSONDecoder().decode(Sent.self, from: Data(header.utf8)))?.device_id
     }
 
@@ -520,6 +546,8 @@ enum NativeClientIdentity {
         let build: Int?
         /// This app closes the page of an agent that asks first (`SealedPage`).
         let closed_pages = 1
+        /// The app knows the links and the reply name of Regular Staff. A home then uses them.
+        let address_scheme = AppLink.scheme
     }
 
     static func header() throws -> String { try header(id: deviceID()) }

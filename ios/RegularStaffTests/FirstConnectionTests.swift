@@ -693,7 +693,7 @@ extension HomeChangeTests {
             XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(request.url?.path, "/api/server-link")
             XCTAssertNil(request.httpBody)
-            for name in ["Cookie", "Authorization", "X-Panels-Client"] { XCTAssertNil(request.value(forHTTPHeaderField: name)) }
+            for name in ["Cookie", "Authorization", "X-Regular-Staff-Client", "X-Panels-Client"] { XCTAssertNil(request.value(forHTTPHeaderField: name)) }
         }
         for url in ["http://oak.example", "https://user@oak.example", "https://oak.example/", "https://oak.example:443",
                     "https://oak.example/path", "https://oak.example?q", "https://oak.example#x"] {

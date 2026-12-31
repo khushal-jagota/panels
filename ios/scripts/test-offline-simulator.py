@@ -2132,9 +2132,9 @@ def main() -> int:
                         return
                 if UPDATES_SMOKE and path.startswith("/api/updates/"):
                     state["writes"].append(dict(path=path, body=body,
-                        app_sha=self.headers.get("X-Panels-App-SHA"),
-                        native_build=self.headers.get("X-Panels-iOS-Build"),
-                        client_identity=self.headers.get("X-Panels-Client")))
+                        app_sha=self.headers.get("X-Regular-Staff-App-SHA"),
+                        native_build=self.headers.get("X-Regular-Staff-iOS-Build"),
+                        client_identity=self.headers.get("X-Regular-Staff-Client")))
                     (output / "operations.json").write_text(json.dumps(state["writes"]))
                     if path == "/api/updates/attempts/previous-attempt/machines/machine-failed/retry":
                         state["update_retry_count"] += 1

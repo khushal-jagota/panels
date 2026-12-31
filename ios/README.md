@@ -634,7 +634,7 @@ Connections shows the accounts, the keys and the list of services of the home. [
 has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon
 out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an
 account in again, from any screen, and `ConnectRun` runs it. The home writes the steps for an own ID and secret. The sign-in opens in the window of
-iOS (`ASWebAuthenticationSession`) and comes back on `panels://`. That address says only that the window is
+iOS (`ASWebAuthenticationSession`) and comes back on `regularstaff://`, or on `panels://` from a home before level 3. That address says only that the window is
 done, so the app always asks the home for the result, also after a window that the person closed. Pages
 where a person makes a key or a Google setup open in Safari, because the person can be signed in there.
 The app keeps the step and the ID of a Google setup on the phone, and never the secret or a key. If iOS
@@ -1322,7 +1322,9 @@ test host, stub the refresh work, and require no server or additional browser ho
 
 ## Server compatibility
 
-Every native request sends `X-Panels-iOS-Build` from `CFBundleVersion`.
+Every native request sends `X-Regular-Staff-iOS-Build` from `CFBundleVersion`. `HomeHeader` lists the
+headers that the app and the home share. The app sends each also under its earlier `X-Panels-` name and
+reads both, because the home can be older.
 `CURRENT_PROJECT_VERSION` supplies this value in both the checked-in Xcode project
 and `project.yml`. Increase it for each TestFlight upload. Build 1 is the first
 build with this contract. Earlier headerless builds cannot show the update gate.

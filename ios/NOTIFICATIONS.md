@@ -189,8 +189,9 @@ Payload (custom fields are siblings of `aps`):
 }
 ```
 
-A message alert adds `"category": "PANELS_MESSAGE_REPLY"` inside `aps`, plus this
-sibling field. Legacy alerts without it retain their ordinary tap behavior:
+A message alert adds `"category": "REGULAR_STAFF_MESSAGE_REPLY"` inside `aps`, plus this
+sibling field. Legacy alerts without it retain their ordinary tap behavior. A home sends the earlier name `PANELS_MESSAGE_REPLY`
+to a phone whose identity has no `"address_scheme": "regularstaff"`, and the app answers both:
 
 ```json
 "reply": {
@@ -202,7 +203,7 @@ sibling field. Legacy alerts without it retain their ordinary tap behavior:
 ```
 
 The recipient kinds are `chief`, `manager`, and `ticket`. Chief uses the ID `chief`.
-The native action identifier is `PANELS_REPLY`. `message_id` identifies the original
+The native action identifier is `REGULAR_STAFF_REPLY`. `message_id` identifies the original
 message event. It is not the outgoing reply identity.
 
 Keep the whole APNs payload under 4 KB. No badge is sent until the server owns a

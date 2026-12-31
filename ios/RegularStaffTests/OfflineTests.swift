@@ -4375,7 +4375,7 @@ private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
             _ = Self.state.voiceGate?.wait(timeout: .now() + 10)
         }
         if Self.state.writesPaused, request.url?.path.hasSuffix("/send") == true {
-            let fields = ["X-Panels-Write-Admitted": "false", "Content-Type": "application/json"]
+            let fields = ["X-Regular-Staff-Write-Admitted": "false", "Content-Type": "application/json"]
             client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: fields)!, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(#"{"error":{"code":"update_in_progress","message":"Paused"}}"#.utf8))
             client?.urlProtocolDidFinishLoading(self)

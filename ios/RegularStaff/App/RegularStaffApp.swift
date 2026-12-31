@@ -118,7 +118,7 @@ private struct OpenedAppView: View {
     private func followLink(_ url: URL) {
         guard entry.acceptsLinks else { return }
         if let home = ConnectLink.homeAddress(from: url) { opened(home); return }
-        guard url == ReviewActivityAttributes.reviewURL,
+        guard [ReviewActivityAttributes.reviewURL, ReviewActivityAttributes.earlierReviewURL].contains(url),
               let server = AppStore.configuredBaseURL.flatMap({ NotificationRouting.origin($0.absoluteString) }) else { return }
         notifications.receivedTap(NotificationOpen(id: UUID(), serverURL: server, destination: .review(ticketID: nil)))
     }

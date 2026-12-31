@@ -159,7 +159,7 @@ def main():
                         },
                         "sound": "default",
                         "thread-id": "panels-chief",
-                        "category": "PANELS_MESSAGE_REPLY",
+                        "category": "REGULAR_STAFF_MESSAGE_REPLY",
                     },
                     server_url=base,
                     route="/#/agents/chief-of-staff",
@@ -283,7 +283,7 @@ def main():
                 elif path == "/api/native-push/device-registration":
                     value = {}
                 elif path == "/api/devices":
-                    phone = json.loads(self.headers.get("X-Panels-Client") or "{}")
+                    phone = json.loads(self.headers.get("X-Regular-Staff-Client") or "{}")
                     value = dict(
                         home=dict(name="Studio Mac mini", icon="desktop"),
                         devices=[

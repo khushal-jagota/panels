@@ -569,8 +569,9 @@ final class RegularStaffNotificationDelegate: NSObject, UIApplicationDelegate, U
         center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: NotificationActions.reply, title: "Reply",
             options: [.authenticationRequired], textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
-        center.setNotificationCategories([UNNotificationCategory(identifier: NotificationActions.messageCategory,
-            actions: [reply], intentIdentifiers: [])])
+        center.setNotificationCategories(Set([NotificationActions.messageCategory, NotificationActions.earlierMessageCategory].map {
+            UNNotificationCategory(identifier: $0, actions: [reply], intentIdentifiers: [])
+        }))
         // iOS can prepare the process before the first unlock and launch it after.
         OpenedApp.start.openIfReadable(unlocked: application.isProtectedDataAvailable)
         // A push-to-start can launch the app with no scene. The tokens must reach the server then too.

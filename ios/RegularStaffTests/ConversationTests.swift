@@ -2889,7 +2889,7 @@ private final class PreviewProtocol: URLProtocol, @unchecked Sendable {
     }
     func answer(_ data: Data?) {
         let response = HTTPURLResponse(url: request.url!, statusCode: data == nil ? 404 : 200,
-            httpVersion: nil, headerFields: ["X-Panels-Chat-Preview": "ready"])!
+            httpVersion: nil, headerFields: ["X-Regular-Staff-Chat-Preview": "ready"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if let data { client?.urlProtocol(self, didLoad: data) }
         client?.urlProtocolDidFinishLoading(self)

@@ -172,7 +172,7 @@ struct HomeLocation: Equatable, Codable, Sendable {
         let server_url: String?
 
         static func header(_ response: URLResponse) -> Self? {
-            guard let encoded = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-panels-server-location") else { return nil }
+            guard let encoded = (response as? HTTPURLResponse)?.value(for: .serverLocation) else { return nil }
             var text = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
             while !text.count.isMultiple(of: 4) { text += "=" }
             guard let data = Data(base64Encoded: text) else { return nil }
