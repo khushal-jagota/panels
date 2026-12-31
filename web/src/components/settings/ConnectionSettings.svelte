@@ -15,6 +15,8 @@
   import CloudSellerRow from "../cloud/CloudSellerRow.svelte";
   import { cloudAccount, ownSignIns, signInLabel } from "../../lib/cloud/words";
   import Button from "../Button.svelte";
+  import BossInSlack from "../connections/BossInSlack.svelte";
+  import BossInTelegram from "../connections/BossInTelegram.svelte";
   import ConnectionDangerousMode from "../connections/ConnectionDangerousMode.svelte";
   import Fold from "../connections/Fold.svelte";
   import FoundConnections from "../connections/FoundConnections.svelte";
@@ -273,6 +275,11 @@
       </section>
     {/if}
 
+    <section>
+      <h2>Slack and Telegram</h2>
+      <BossInSlack />
+      <BossInTelegram />
+    </section>
     <section>
       <h2>Keys</h2>
       <SavedKeys />

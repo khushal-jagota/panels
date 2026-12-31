@@ -20,20 +20,8 @@ import type { LearningView, LessonNotUsed } from '../contracts.ts';
 import { day_bounds, days_after, local_time } from '../night.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
-import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { Work } from './contracts.ts';
 import { read_proposal_files } from './files.ts';
-import {
-  expand_point_with_links,
-  fetch_link,
-  LINK_PART_CHARS,
-  upload_link_raw,
-  with_user_link_context,
-  type ConnectionLinkReader,
-  type EnrichedPoint,
-  type LinkFetcher,
-  type LinkFetchOutcome,
-} from './links.ts';
 import { general_slugs, GuidanceWriter, guidance_lines } from './guidance.ts';
 import {
   filing_instruction,
@@ -130,10 +118,6 @@ export interface LearningOptions {
   readonly db_path: string;
   readonly memory: MemoryService;
   readonly working_text: WorkingTextStore;
-  readonly own_origin?: string | null;
-  readonly children?: OwnedChildProcesses;
-  readonly read_with_connection?: ConnectionLinkReader;
-  readonly fetch_link?: LinkFetcher;
   now(): Date;
   announce(): void;
 }
@@ -498,25 +482,20 @@ export class Learning {
     const { page, own_words } = existing
       ? { page: existing.content, own_words: this.#queue.own_words(slug) }
       : note_page(found, result.quotes, result.pieces, time_zone);
-    // Without new words, the links of this work are filed already.
-    const user_points = existing
-      ? result.points
-      : with_user_link_context(
-          result.points,
-          found,
-          result.pieces,
-          time_zone,
-          this.#options.own_origin,
-        );
     const documents = results
-      ? document_items(found, files, user_points, existing ? this.#queue.queued_results(slug) : {})
+      ? document_items(
+          found,
+          files,
+          result.points,
+          existing ? this.#queue.queued_results(slug) : {},
+        )
       : null;
     const raw = { lines: found.lines, proposals: found.proposals };
     return {
       work,
       note: own_note,
       delays,
-      points: [...user_points, ...(documents?.items ?? [])],
+      points: [...result.points, ...(documents?.items ?? [])],
       draft: {
         preserve: !!existing,
         slug,
@@ -678,17 +657,6 @@ export class Learning {
         );
     });
   }
-  #fetch_one_link(): LinkFetcher {
-    if (this.#options.fetch_link) return this.#options.fetch_link;
-    const temp_root = new MemoryFolder(this.#options.db_path).temporary;
-    return (url) =>
-      fetch_link(url, {
-        own_origin: this.#options.own_origin,
-        temp_root,
-        children: this.#options.children,
-        read_with_connection: this.#options.read_with_connection,
-      });
-  }
   async #file(work: QueuedWork, ready: Ready) {
     const note = work.note!;
     const { words, points } = this.#queue.pending(note);
@@ -697,50 +665,20 @@ export class Learning {
     let next = last_number(points);
     const projects = this.#projects(work);
     const definitions = ready.only_my_taste ? [] : this.#read(read_definitions);
-    const fetch_one = this.#fetch_one_link();
-    const link_cache = new Map<string, LinkFetchOutcome>();
-    const temp_root = new MemoryFolder(this.#options.db_path).temporary;
-    const store_file = (path: string, slug: string) => this.#options.memory.store_file(path, slug);
-    /** `saved` is what waits when this question fails. A first part of a long link waits as its point. */
-    type Entry = { readonly saved: string; readonly enriched: EnrichedPoint };
-    /** The later parts of a long link. Each one is a question of its own. */
-    let parts: Entry[] = [];
     let start = 0;
     const checkpoint = (pending: string[] = []) =>
-      this.#queue.still_waiting(note, [
-        ...remaining,
-        ...pending,
-        ...parts.map(({ saved }) => saved),
-        ...points.slice(start),
-      ]);
-    while (parts.length || start < points.length) {
-      const batch: Entry[] = parts.splice(0, 1);
-      const is_later_part = batch.length > 0;
+      this.#queue.still_waiting(note, [...remaining, ...pending, ...points.slice(start)]);
+    while (start < points.length) {
+      const batch: string[] = [];
       let size = 0;
-      while (!is_later_part && start < points.length && batch.length < 10) {
+      while (start < points.length && batch.length < 10) {
         const point = points[start]!;
-        const expanded = await expand_point_with_links(
-          point,
-          fetch_one,
-          link_cache,
-          LINK_PART_CHARS,
-        );
-        const [first, ...later] = expanded;
-        const is_alone = later.length > 0 || first!.own_question;
-        if (batch.length && (is_alone || size + first!.point.length > 100_000)) break;
-        batch.push({ saved: point, enriched: first! });
-        size += first!.point.length;
+        if (batch.length && size + point.length > 100_000) break;
+        batch.push(point);
+        size += point.length;
         start++;
-        if (!is_alone) continue;
-        // The files of a remark go with its first part only.
-        parts = later.map((part) => {
-          const text = part.point.replace(/\nContext files: .*\nFile names: .*/, '');
-          return { saved: text, enriched: { ...part, point: text } };
-        });
-        break;
       }
-      const given = batch.map(({ enriched }) => enriched.point);
-      const has_files = given.some((p) => /^### Thing \d+\nContext files: /.test(p));
+      const has_files = batch.some((p) => /^### Thing \d+\nContext files: /.test(p));
       const input = has_files ? this.#inputs(work, ready.time_zone) : null;
       if (input) await this.#collect(work, ready.time_zone, input.source, input.media);
       const files = has_files
@@ -749,19 +687,20 @@ export class Learning {
             this.#options.memory,
             input?.source,
             note,
-            given,
+            batch,
           )
         : undefined;
       if (files?.waiting) {
-        remaining.push(...batch.map(({ saved }) => saved));
+        remaining.push(...batch);
         continue;
       }
       const saved = new Set<string>();
       const run = this.#options.memory.run_agent({
         size: 'large',
         uses_memory: true,
+        web: true,
         ...(files && { media: true, pictures: files.pictures, on_viewed: files.on_viewed }),
-        text: filing_instruction(note, given, projects, definitions, files),
+        text: filing_instruction(note, batch, projects, definitions, files),
         use: async (name, input) => {
           const result = await this.#options.memory.use_for_learning(name, input);
           if (
@@ -789,8 +728,8 @@ export class Learning {
       const decisions = response.things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
       const subjects = new Map<number, string>();
-      for (const { saved: point, enriched } of batch) {
-        const n = enriched.thing_n;
+      for (const point of batch) {
+        const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
         const matches = decisions.filter((one) => is_record(one) && one.thing === n);
         const decision = matches.length === 1 ? matches[0] : null;
         const target = /^### Thing \d+\nContext files: .*\nFile names: .*\nFile only: (.+)/.exec(
@@ -813,23 +752,9 @@ export class Learning {
           decision.pages.every((page: unknown) => typeof page === 'string' && saved.has(page))
         ) {
           subjects.set(n, decision.pages[0]);
-          const with_link = (decision.pages as string[]).filter(
-            (slug) => !!slug.trim() && !slug.startsWith('sources/notes/'),
-          );
-          for (const slug of enriched.raws.length ? with_link : []) {
-            if (!(await this.#pages.current(slug).catch(() => null))) continue;
-            for (const { url, raw } of enriched.raws)
-              await upload_link_raw(temp_root, store_file, slug, url, raw).catch((err: unknown) => {
-                if (err instanceof PlannerError && err.code === 'memory_not_ready') throw err;
-                console.warn(`The memory could not store raw link source for ${slug}`, err);
-              });
-          }
           continue;
         }
         remaining.push(point);
-        // The next parts continue this one. A first part brings them again itself.
-        if (is_later_part) remaining.push(...parts.map((part) => part.saved));
-        parts = [];
       }
       // A file can need another attempt after its remark has already committed.
       const checks = [];

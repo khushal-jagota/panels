@@ -64,6 +64,8 @@ import {
   CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
 } from './configuration.ts';
 import { claude_account_limit } from './account_limit.ts';
+import * as questions from '../../core/question.ts';
+import { answer_claude_question } from './question.ts';
 
 it('clears a failed reader and disconnects once across repeated stop calls', async () => {
   const next = new Deferred<IteratorResult<ClaudeSdkMessage>>();
@@ -437,6 +439,50 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
   expect(full.sdk_options).toMatchObject({ permissionMode: 'bypassPermissions' });
   expect(full.sdk_options).not.toHaveProperty('settings');
   await full.child.stop();
+
+  const ask_program = vi.spyOn(questions, 'ask_program').mockResolvedValue({
+    code: 0,
+    out: '{"result":"ok","usage":{"input_tokens":1,"output_tokens":1}}',
+    err: '',
+  });
+  try {
+    const tools = { address: 'http://memory.invalid', pass: 'test' };
+    await answer_claude_question({ executable: '/never/run/claude', environment: {} } as never, {
+      model: 'claude-sonnet',
+      text: 'Read.',
+      folder: '/empty',
+      signal: new AbortController().signal,
+      tools,
+    });
+    let args = ask_program.mock.calls.at(-1)![1];
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('mcp__memory');
+
+    await answer_claude_question({ executable: '/never/run/claude', environment: {} } as never, {
+      model: 'claude-sonnet',
+      text: 'File.',
+      folder: '/empty',
+      signal: new AbortController().signal,
+      tools,
+      web: true,
+    });
+    args = ask_program.mock.calls.at(-1)![1];
+    expect(args[args.indexOf('--tools') + 1]).toBe('WebFetch,WebSearch');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('mcp__memory,WebFetch,WebSearch');
+
+    await answer_claude_question({ executable: '/never/run/claude', environment: {} } as never, {
+      model: 'claude-sonnet',
+      text: 'Web only.',
+      folder: '/empty',
+      signal: new AbortController().signal,
+      web: true,
+    });
+    args = ask_program.mock.calls.at(-1)![1];
+    expect(args[args.indexOf('--tools') + 1]).toBe('WebFetch,WebSearch');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('WebFetch,WebSearch');
+  } finally {
+    ask_program.mockRestore();
+  }
 });
 
 // Risk: a caller that writes without the core's selection check (the Mac runner, a replayed

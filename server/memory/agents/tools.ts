@@ -8,7 +8,7 @@ export interface Picture {
   readonly mimeType: string;
   readonly data: string;
 }
-/** All that an agent can do that works in the memory. It has no shell, no file and no network. */
+/** The memory tools available to a memory agent. It has no shell and no file tools. */
 export interface MemoryTools {
   readonly picture?: (number: number) => Picture | undefined;
   commands(): Promise<readonly MemoryCommandDescription[]>;
