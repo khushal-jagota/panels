@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { resolve, sep } from 'node:path';
 import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
@@ -22,6 +22,8 @@ export interface ToolRequest {
   };
 }
 const text = { type: 'string' } as const;
+const SCHEMA = 'docs/GBRAIN_RECOMMENDED_SCHEMA.md';
+const INDEX = 'docs/guides.txt';
 const TOOLS = [
   {
     name: 'list_commands',
@@ -40,8 +42,7 @@ const TOOLS = [
   },
   {
     name: 'read_skill',
-    description:
-      'Reads an installed GBrain skill or a guide by path. See docs/guides.txt for guide paths.',
+    description: `Reads a GBrain skill such as skills/ingest/SKILL.md or ${SCHEMA}. See ${INDEX} for more exact guide paths.`,
     inputSchema: { type: 'object', required: ['path'], properties: { path: text } },
   },
 ];
@@ -56,7 +57,7 @@ let guides: Record<string, string> | undefined;
 export async function read_skill(folder: string | null, path: string): Promise<string> {
   if (path.startsWith('docs/')) {
     try {
-      if (path === 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' || path === 'docs/guides.txt')
+      if (path === SCHEMA || path === INDEX)
         return await readFile(new URL(path, import.meta.url), 'utf8');
       if (!guides) {
         const data = await readFile(new URL('docs/guides.json.gz', import.meta.url));
