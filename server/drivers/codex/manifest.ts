@@ -14,6 +14,7 @@ export const codex_manifest: DriverManifest = {
   },
   mcp_config: {
     program_name: 'Codex',
+    old_copy: 'off',
     files: ['config.toml'],
     format: 'toml',
     server_paths: ['mcp_servers'],

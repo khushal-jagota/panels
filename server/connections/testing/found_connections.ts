@@ -17,9 +17,11 @@ import type {
   FoundConnectionItem,
   FoundConnectionsResponse,
   FoundConnectionView,
+  OldCopyView,
 } from '../found_contracts.ts';
 import { FoundMarks } from '../found_marks.ts';
 import { found_connection_routes } from '../found_routes.ts';
+import { switched_off } from '../old_copies.ts';
 import { createConnectionRoutes } from '../routes.ts';
 import { connection_paths } from '../vault.ts';
 
@@ -160,6 +162,8 @@ export async function check_found_connections(
     answers.push(answer.body);
     return answer.json<FoundConnectionsResponse>().items;
   };
+  const old_copies = async (): Promise<Record<string, OldCopyView>> =>
+    (await app.inject({ method: 'GET', url: '/api/connections/found' })).json().old_copies;
   const named = (items: readonly FoundConnectionView[], name: string, computer = 'MacBook Air') =>
     items.find((item) => item.name === name && item.computers.includes(computer))!;
   const copy = async (name: string, computer?: string) => {
@@ -178,6 +182,7 @@ export async function check_found_connections(
   try {
     // One key in two programs with two spellings, and on two computers, is one row.
     const found = await look();
+    expect(await old_copies()).toEqual({});
     expect([...named(found, 'header').computers].sort()).toEqual(['Mac Studio', 'MacBook Air']);
     expect(named(found, 'header').programs).toEqual(['Claude Code']);
     expect(found.filter(({ name }) => name === 'of_codex')).toHaveLength(2);
@@ -226,6 +231,29 @@ export async function check_found_connections(
     await connections.accounts.check();
     expect(connections.accounts.read(open.account_id).state).toBe('active');
     expect(await tools(open)).toEqual(['read_notes']);
+
+    // The old copy of the computer is off as soon as ours works. The switch turns it on again.
+    const service = 'mcp:tools.invented.example';
+    const lists = { off: [], refused: [], tools_refused: [], stays: [], in_a_run: false };
+    expect((await old_copies())[service]).toEqual({
+      ...{ ...lists, on: false, off: ['Codex', 'Claude Code'] },
+    });
+    const off_at_home = () =>
+      database.read((sql) => switched_off(sql, 'found-air')).accounts.map((one) => one.service);
+    const turn = async (on: unknown, of = service) =>
+      (
+        await app.inject({
+          method: 'PUT',
+          url: `/api/connections/old-copies/${encodeURIComponent(of)}`,
+          payload: { on },
+        })
+      ).statusCode;
+    expect(off_at_home()).toContain(service);
+    expect(await turn(true)).toBe(200);
+    expect((await old_copies())[service]!.on).toBe(true);
+    expect(off_at_home()).not.toContain(service);
+    expect([await turn('yes'), await turn(true, 'mcp:nobody')]).toEqual([400, 404]);
+    expect(await turn(false)).toBe(200);
 
     // The person pastes what the file does not have. The account belongs to that row then.
     const paste = async (name: string, entered: object) => {

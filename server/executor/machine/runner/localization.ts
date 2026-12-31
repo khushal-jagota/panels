@@ -366,6 +366,11 @@ export async function localize_start(
     ),
     backend_key: parse_backend_instance_id(resolved.backend_key),
     workspace_folder: folder.workspace_folder,
+    old_copies_off: options.old_copies?.off_for(
+      resolved.backend_key,
+      folder.workspace_folder,
+      input.old_copies,
+    ),
     workspace_path_policy: WorkspacePathPolicy.absolute,
     role_materials: new ConversationRoleMaterials({
       role_text,

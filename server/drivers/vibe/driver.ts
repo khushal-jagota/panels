@@ -25,6 +25,14 @@ export const vibe_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Mistral Vibe',
+      old_copy: 'off',
+      // Vibe changes other characters, and then two servers have one name.
+      switchable_names: /^[\w-]+$/,
+      project_dir_files: {
+        files: ['.vibe/config.toml'],
+        format: 'toml',
+        server_paths: ['mcp_servers'],
+      },
       files: ['config.toml'],
       extra_file_globs: [{ base: 'home', pattern: 'config.d/*.toml' }],
       format: 'toml',

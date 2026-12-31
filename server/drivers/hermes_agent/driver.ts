@@ -25,6 +25,7 @@ export const hermes_agent_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Hermes Agent',
+      old_copy: 'off',
       files: ['config.yaml'],
       format: 'yaml',
       server_paths: ['mcp_servers'],

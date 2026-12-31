@@ -1,15 +1,24 @@
 <script lang="ts">
   import { message_service } from "../../../../server/shared/message_replies";
+  import type { AccountNotice, OldCopyView } from "../../../../server/connections/found_contracts";
   import type { ConnectionAccount } from "../../../../server/shared/connections";
   import { connectService, PERMISSION_LABEL, signInAgain } from "../../lib/connections/connect";
+  import { oldCopyIsOn } from "../../lib/connections/oldCopies";
   import Button from "../Button.svelte";
   import AccountPermissions from "./AccountPermissions.svelte";
   import ExpandingRow from "./ExpandingRow.svelte";
+  import OldCopy from "./OldCopy.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
   import StoppedRowKey from "./StoppedRowKey.svelte";
 
   /* One connected service. With two or more accounts, each account is a row of its own inside. */
-  let { accounts, flash = false, accountNotice = null }: { accounts: readonly ConnectionAccount[]; flash?: boolean; accountNotice?: string | null } = $props();
+  let { accounts, flash = false, accountNotice = null, oldCopy, onoldcopy = () => {} }: {
+    accounts: readonly ConnectionAccount[];
+    flash?: boolean;
+    accountNotice?: AccountNotice | null;
+    oldCopy?: OldCopyView;
+    onoldcopy?: (on: boolean) => void;
+  } = $props();
   const first = $derived(accounts[0]!);
   const lost = $derived(message_service(first.service) ? { state: "Link lost", action: "Reconnect" } : {});
   const many = $derived(accounts.length > 1);
@@ -21,6 +30,7 @@
   const accountName = (account: ConnectionAccount) => account.name ?? `Account ${accounts.indexOf(account) + 1}`;
 </script>
 
+{#snippet old()}<OldCopy service={first.service} copy={oldCopy} account={accountNotice} onswitched={onoldcopy} />{/snippet}
 {#snippet add()}{#if !added}<Button onclick={() => connectService({ service: first.service, name: first.service_name })}>Add account</Button>{/if}{/snippet}
 
 <div class="service">
@@ -28,7 +38,8 @@
     {#snippet icon()}<ServiceIcon service={first.service} name={first.service_name} />{/snippet}
     {#snippet end()}
       {#if stopped}<span class="service-key" class:many><StoppedRowKey {...lost} name={first.service_name} onclick={() => signInAgain(stopped)} /></span>
-      {:else if accountNotice}<span class="account-notice">Also in your {accountNotice} account</span>{/if}
+      {:else if oldCopy && oldCopyIsOn(oldCopy)}<span class="old-copy-notice">Old copy on</span>
+      {:else if accountNotice}<span class="account-notice">Also in your {accountNotice.account} account</span>{/if}
     {/snippet}
     {#if many}
       <div class="accounts">
@@ -39,9 +50,10 @@
           </ExpandingRow>
         {/each}
       </div>
+      {@render old()}
       <div class="service-foot">{@render add()}</div>
     {:else}
-      <AccountPermissions account={first} start={add} />
+      <AccountPermissions account={first} start={add} {old} />
     {/if}
   </ExpandingRow>
 </div>
@@ -50,7 +62,8 @@
   .accounts { margin:0 -10px; }
   .service-foot { margin-top:var(--space-3); }
   .service-key { display:flex; }
+  .old-copy-notice { font-size:var(--type-small); color:var(--cv-caution); white-space:nowrap; }
   .account-notice { font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:45vw; }
-  /* The open card shows the key on the account that needs it. */
-  :global(.expanding.open > .head > .service-key.many) { display:none; }
+  /* The open card shows the key on the account that needs it, and the switch of an old copy. */
+  :global(.expanding.open > .head > :is(.service-key.many, .old-copy-notice)) { display:none; }
 </style>

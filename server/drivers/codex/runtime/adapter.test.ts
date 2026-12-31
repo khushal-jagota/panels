@@ -36,6 +36,8 @@ import {
 import { MessageImage, text_message_content } from '../../../conversation/message_content.ts';
 import { MessageFileMissing } from '../../../conversation/record/message_files.ts';
 import type { ConversationMessageFiles } from '../../../conversation/message_files.ts';
+import type { OldCopyOff } from '../../../conversation/contracts.ts';
+import { CodexAppServerError } from './errors.ts';
 import type { CodexServerMessageHandler } from './client.ts';
 import { CodexOutputLineLimitExceeded, CodexRequestRejected, CodexWireFailed } from './client.ts';
 import {
@@ -69,6 +71,8 @@ async function setup(
     asks_first_in?: string;
     older_codex?: boolean;
     shared_skill_originals?: string[];
+    old_copies_off?: OldCopyOff[];
+    refused_config?: (servers: Record<string, { url?: string }>) => string | undefined;
   } = {},
 ) {
   let handler!: CodexServerMessageHandler;
@@ -87,7 +91,9 @@ async function setup(
         await handler.on_notification('thread/started', {
           thread: { id: 'thread', parentThreadId: null },
         });
-        const { permissions } = params as { permissions?: string };
+        const { permissions, config } = params as { permissions?: string; config?: any };
+        const refused = started.refused_config?.(config?.mcp_servers ?? {});
+        if (refused) throw new CodexAppServerError(refused);
         return {
           thread: { id: 'thread', ephemeral: false },
           model: 'server-choice',
@@ -121,6 +127,7 @@ async function setup(
   const start = new ResolvedConversationStart({
     conversation_id: 'conversation',
     shared_skill_originals: started.shared_skill_originals,
+    old_copies_off: started.old_copies_off,
     previous_account_id: started.previous_account_id,
     backend_key: parse_backend_instance_id('codex'),
     model: started.model ?? 'test-model',
@@ -806,6 +813,29 @@ test('Codex starts with the chosen effort or default and resumes the verified th
 
 // Codex keeps the thread's pinned effort for every later turn, so an effort change needs a fresh
 // child.
+test('Codex starts without the old copies, also if the person changed one since the last look', async () => {
+  const old_copies_off = [
+    { name: 'linear', kind: 'local' as const },
+    { name: 'my tasks/v1.2', kind: 'remote' as const },
+  ];
+  const sent = async (refused_config: (servers: Record<string, { url?: string }>) => any) => {
+    const state = await setup(undefined, undefined, { old_copies_off, refused_config });
+    await state.child.stop();
+    const starts = state.calls.filter(([method]) => method === 'thread/start');
+    return (starts.at(-1)![1] as { config: { mcp_servers?: object } }).config.mcp_servers;
+  };
+  const refusal = (name: string) => `invalid transport\nin \`mcp_servers.${name}\``;
+  const off = { enabled: false, url: expect.any(String) };
+  // Codex refuses the other kind. Now each one is an address in the file.
+  expect(
+    await sent(({ linear }) => (linear && !linear.url ? refusal('linear') : undefined)),
+  ).toEqual({ linear: off, 'my tasks/v1.2': off });
+  // With no way at all, the run starts and keeps the old copy.
+  const never = (servers: object) =>
+    'my tasks/v1.2' in servers ? refusal('"my tasks/v1.2"') : undefined;
+  expect(await sent(never)).toBeUndefined();
+});
+
 test('an effort change needs a fresh Codex child, and a model change does not', () => {
   const plan = (target: { model: string; reasoning_effort: string | null }) =>
     codex_selection_transition({
