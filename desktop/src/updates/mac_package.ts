@@ -69,7 +69,7 @@ export class DesktopReleaseSource extends AppUpdater {
         if (error instanceof UpdateFault) throw error;
         throw new UpdateFault('verify', 'The Mac package did not pass verification.', error);
       });
-      const bridge = (info as { panelsBridgeVersion?: unknown }).panelsBridgeVersion;
+      const bridge = (info as { bridgeVersion?: unknown }).bridgeVersion;
       this.verified = {
         file, folder, resumesMachines, version: info.version, sha512: archive.info.sha512,
         bridgeVersion: typeof bridge === 'number' && Number.isSafeInteger(bridge) && bridge > 0 ? bridge : 0,
@@ -102,7 +102,7 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
     const { stdout, stderr } = await run('/usr/bin/codesign', ['-d', '-r-', installed]);
     const requirement = (stdout + stderr).match(/^designated => (.+)$/m)?.[1];
     if (!requirement) throw new Error('The running Mac app has no signing requirement.');
-    const bundle = join(unpacked, 'Panels.app');
+    const bundle = join(unpacked, app.name + '.app');
     await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
     // The equals prefix tells codesign to parse an inline requirement instead of opening a file.
     await run('/usr/bin/codesign', ['--verify', '-R', `=${requirement}`, bundle]);
@@ -112,7 +112,7 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
     if (bundleVersion.trim() !== version) throw new Error('The signed Mac bundle version did not match the offer.');
     // Read the capability from the signed bundle; an older app clears a receipt at restart.
     const capability = await run('/usr/bin/plutil', [
-      '-extract', 'PanelsResumesMachineUpdates', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
+      '-extract', 'RegularStaffResumesMachineUpdates', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
     ]).catch(() => null);
     return capability?.stdout.trim() === 'true';
   } finally {

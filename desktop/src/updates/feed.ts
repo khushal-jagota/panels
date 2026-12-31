@@ -5,20 +5,20 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { desktopRelease, newestDesktopRelease } from './logic';
 import type { DesktopRelease } from './contracts';
-import { releaseRepository, REPOSITORY_API } from '../this_computer/release';
+import { RELEASE_PAGES, releaseRepository, REPOSITORY_API } from '../this_computer/release';
 
 
 export async function updateFeed(signal?: AbortSignal): Promise<string> {
-  const feed = await releaseFeed('desktop', signal);
+  const feed = await releaseFeed('mac', signal);
   if (!feed) throw new Error('No stable desktop release exists');
   return feed.url;
 }
 
-export async function releaseFeed(platform: 'desktop' | 'linux', signal?: AbortSignal) {
+export async function releaseFeed(platform: 'mac' | 'linux', signal?: AbortSignal) {
   const report = reporter();
   const metadata = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'));
-  if (metadata.panelsUpdateFeed !== undefined) {
-    const feed = metadata.panelsUpdateFeed;
+  if (metadata.updateFeed !== undefined) {
+    const feed = metadata.updateFeed;
     if (feed?.provider !== 'generic' || typeof feed.url !== 'string') throw new Error('Invalid packaged proof feed');
     const url = new URL(feed.url);
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid packaged proof feed URL');
@@ -29,7 +29,7 @@ export async function releaseFeed(platform: 'desktop' | 'linux', signal?: AbortS
   const releases: DesktopRelease[] = [];
   const feeds = new Map<string, string>();
   // GitHub returns releases in creation order, which need not equal desktop version order.
-  for (let page = 1; ; page++) {
+  for (let page = 1; page <= RELEASE_PAGES; page++) {
     const response = await net.fetch(`${REPOSITORY_API}/releases?per_page=100&page=${page}`, {
       headers: { Accept: 'application/vnd.github+json' },
       cache: 'no-store',

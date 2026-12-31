@@ -5,12 +5,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { bridgeChannel, type CaptureAnswer, type CaptureNotice, type CaptureRequest, type CaptureSend, type CaptureWorker } from './bridge';
 import { previewBounds } from './capture_bounds';
-import { besideWindow, permissionGuide, type PermissionSight } from './capture_guide';
+import { APP_ID, besideWindow, macOSAsked, permissionGuide, type PermissionAnswer, type PermissionSight } from './capture_guide';
 import { captureKeys, isCaptureKeys, type CaptureShortcut } from './capture_keys';
 import { answerOverlays, centeredOn, openOverlay, overlayOf, topOf, type Overlay } from './capture_windows';
 import { isScreensDocument } from './screens/observer';
 import { readJson, writeJson } from './stored_json';
 import { serverScope } from './server_address';
+import { screenRecordingReason } from './earlier_app';
 import { holdFirstShow } from './window_activation';
 
 const PERMISSION_PAGE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture';
@@ -26,8 +27,10 @@ const PILL_MS = 4_000;
 const FOCUS_MS = 500;
 
 type Target = Electron.Rectangle & { id: number; pid: number };
-/** `asked`: macOS asked its question. `target`: the window that waits for the permission. */
-type Permission = { asked?: boolean; target?: Target };
+type Permission = PermissionAnswer & {
+  /** The window that waits for the permission. */
+  target?: Target;
+};
 type Session = {
   panel: Overlay; home: BrowserWindow; scope: ReturnType<typeof serverScope>; workers: CaptureWorker[]; sending: boolean;
 };
@@ -168,12 +171,13 @@ export function installCapture({ current, open, menuChanged }: {
     const known = readJson<Permission>(PERMISSION);
     // The switch is on, and only the app must open again. Then the guide alone says so.
     const on = (await sight()).allowed;
-    const first = !known?.asked && !on;
+    const first = !macOSAsked(known) && !on;
+    const reason = first && screenRecordingReason() || 'macOS must allow it first.';
     const go = on || await sheet(first
-      ? { title: 'Show this window to your staff', text: 'macOS must allow it first. We show you each step and bring you back here.', yes: 'Continue', no: 'Not now', window: true }
+      ? { title: 'Show this window to your staff', text: `${reason} We show you each step and bring you back here.`, yes: 'Continue', no: 'Not now', window: true }
       : { title: 'Screen Recording is off', text: 'Turn on Regular Staff in System Settings. We bring you back here.', yes: 'Open System Settings', no: 'Not now', window: true }, target);
     if (!go) return false;
-    writeJson(PERMISSION, { asked: true, target } satisfies Permission);
+    writeJson(PERMISSION, { asked: APP_ID, target } satisfies Permission);
     // This one call makes macOS ask, and puts the app in the list. There is no other call without the permission.
     if (first) void desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1, height: 1 } }).catch(() => {});
     else if (!on) void shell.openExternal(PERMISSION_PAGE);
@@ -200,7 +204,7 @@ export function installCapture({ current, open, menuChanged }: {
       words.quiet();
       question = undefined;
       // A quit closes the guide too, and the next start needs the window that waits.
-      if (!quitting) writeJson(PERMISSION, { asked: true } satisfies Permission);
+      if (!quitting) writeJson(PERMISSION, { asked: APP_ID } satisfies Permission);
     }
   }
 
@@ -419,7 +423,7 @@ export function installCapture({ current, open, menuChanged }: {
 
   const known = readJson<Permission>(PERMISSION);
   if (known?.target) {
-    writeJson(PERMISSION, { asked: true } satisfies Permission);
+    writeJson(PERMISSION, { asked: known.asked } satisfies Permission);
     if (appAllowed()) void comeBack(known.target);
   }
 }

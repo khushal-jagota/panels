@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
 import { checkIPhoneDraft, seedIPhoneDraft } from './iphone_draft.ts';
@@ -13,13 +13,14 @@ import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
+  !builds || !evidence || !['move', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
 const { productName } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
 const bundle = join('/Applications', productName + '.app');
-const executable = join(bundle, 'Contents', 'MacOS', 'Panels');
-const resources = join(homedir(), 'Library', 'Application Support', 'Regular Staff');
+const executable = join(bundle, 'Contents', 'MacOS', productName);
+const support = join(homedir(), 'Library', 'Application Support');
+const resources = join(support, 'Regular Staff');
 assert(!existsSync(bundle) && !existsSync(resources), 'The proof requires its own app and updater state.');
 mkdirSync(evidence, { recursive: true });
 const logPath = join(evidence, 'proof.log');
@@ -31,10 +32,12 @@ const quit = scenario === 'quit' || lostReply;
 const late = scenario === 'late' || lostReply;
 const combined = scenario === 'combined' || quit || late;
 const iphone = scenario === 'iphone';
-const archiveName = 'Panels-mac-arm64.zip';
+// An app from before the new ID. The package under its ID brings it to A, and then A updates to C.
+const move = scenario === 'move';
+const oldExecutable = join(bundle, 'Contents', 'MacOS', 'Panels');
 
-function release(build: 'a' | 'b' | 'c') {
-  const dir = join(builds!, `panels-desktop-mac-proof-${build}`);
+function release(build: 'old' | 'a' | 'a/old-app' | 'b' | 'c', archiveName = 'Regular-Staff-arm64.zip') {
+  const dir = join(builds!, `regular-staff-mac-proof-${build}`);
   const manifest = readFileSync(join(dir, 'latest-mac.yml'), 'utf8');
   const version = manifest.match(/^version:\s*(\S+)/m)?.[1];
   assert(version, 'The signed artifact must have a version.');
@@ -47,9 +50,9 @@ let badRelease: typeof releases.c | undefined;
 if (scenario === 'failed-signature') {
   const badFolder = join(builds, 'invalid-c');
   execFileSync('/usr/bin/ditto', ['-x', '-k', releases.c.archive, badFolder]);
-  appendFileSync(join(badFolder, 'Panels.app', 'Contents', 'Resources', 'app.asar'), 'invalid signature proof');
+  appendFileSync(join(badFolder, productName + '.app', 'Contents', 'Resources', 'app.asar'), 'invalid signature proof');
   const archive = join(builds, 'bad-c.zip');
-  execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(badFolder, 'Panels.app'), archive]);
+  execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(badFolder, productName + '.app'), archive]);
   const digest = createHash('sha512');
   for await (const chunk of createReadStream(archive)) digest.update(chunk);
   const sha512 = digest.digest('base64');
@@ -58,7 +61,7 @@ if (scenario === 'failed-signature') {
   badRelease = { ...releases.c, archive, manifest };
 }
 
-let feed = combined || iphone ? releases.a : releases.b;
+let feed = move ? release('a/old-app', 'Panels-mac-arm64.zip') : combined || iphone ? releases.a : releases.b;
 let stage: 'offered' | 'server' | 'machine' | 'done' = 'offered';
 let posts = 0;
 let heldChecks: Array<() => void> | null = null;
@@ -83,7 +86,7 @@ const peer = createServer((request, response) => {
       response.setHeader('Cache-Control', 'no-store');
       response.end(feed.manifest);
       break;
-    case `/${archiveName}`:
+    case `/${basename(feed.archive)}`:
       const sentVersion = feed.version;
       response.once('finish', () => log(`fed ZIP for ${sentVersion}`));
       response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': statSync(feed.archive).size });
@@ -178,7 +181,7 @@ function installedVersion(): string {
 function processIds(): number[] {
   return execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
     .map(line => line.trim().match(/^(\d+)\s+(.*)$/))
-    .filter(item => item && (item[2] === executable || item[2]?.startsWith(executable + ' ')))
+    .filter(item => item && [executable, oldExecutable].some(path => item[2] === path || item[2]?.startsWith(path + ' ')))
     .map(item => Number(item![1]));
 }
 
@@ -187,22 +190,22 @@ try {
     peer.once('error', reject);
     peer.listen(18769, '127.0.0.1', resolve);
   });
-  // Installed clients verify Panels.app inside the ZIP, so the ZIP keeps that path. Install A
-  // with the name on the DMG.
+  const first = move ? release('old', 'Panels-mac-arm64.zip') : releases.a;
   const extracted = join(builds, 'initial');
-  execFileSync('/usr/bin/ditto', ['-x', '-k', releases.a.archive, extracted]);
-  execFileSync('/bin/mv', [join(extracted, 'Panels.app'), bundle]);
+  execFileSync('/usr/bin/ditto', ['-x', '-k', first.archive, extracted]);
+  execFileSync('/bin/mv', [join(extracted, move ? 'Panels.app' : productName + '.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
-  assert.equal(installedVersion(), releases.a.version);
-  mkdirSync(resources, { recursive: true });
-  writeFileSync(join(resources, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
+  assert.equal(installedVersion(), first.version);
+  const firstData = move ? join(support, 'Panels') : resources;
+  mkdirSync(firstData, { recursive: true });
+  writeFileSync(join(firstData, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
   if (scenario === 'combined') {
     writeFileSync(join(resources, 'window.json'), JSON.stringify({
       bounds: { x: 40, y: 60, width: 1000, height: 700 }, maximized: true,
     }));
   }
-  function launch() {
-    const child = spawn(executable, ['--remote-debugging-port=18770', '--use-mock-keychain',
+  function launch(program = executable) {
+    const child = spawn(program, ['--remote-debugging-port=18770', '--use-mock-keychain',
       '--password-store=basic', '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
     log(`launched ${installedVersion()} with PID ${child.pid}`);
     child.stdout.on('data', value => log(String(value)));
@@ -217,14 +220,52 @@ try {
     const context = browser.contexts()[0]!;
     return context.pages()[0] ?? await context.waitForEvent('page');
   }
-  let app = launch();
-  const output = () => readFileSync(logPath, 'utf8');
+  let app = launch(move ? oldExecutable : executable);
+  let outputStart = 0;
+  const output = () => readFileSync(logPath, 'utf8').slice(outputStart);
   const assertStillA = () => {
     assert.deepEqual(processIds(), [app.pid]);
     assert.equal(installedVersion(), releases.a.version);
     assert(!output().includes('native install requested'));
   };
   let page = await connect();
+  if (move) {
+    const script = (text: string) => execFileSync('/usr/bin/osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
+    const screenshot = (name: string) => execFileSync('/usr/sbin/screencapture', ['-x', join(evidence!, name + '.png')]);
+    script(`tell application "System Events" to make login item at end with properties {path:"${bundle}", hidden:false}`);
+    await until(() => output().includes(`verified ${feed.version}`), 'the old app accepting the package under its ID', 150_000);
+    await page.reload();
+    await page.getByRole('button', { name: 'Update', exact: true }).waitFor({ timeout: 30_000 });
+    const dialog = (await openOffer(page)).getByRole('dialog', { name: 'Update Regular Staff?' });
+    await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+    await until(() => runningVersions.has(releases.a.version), 'the app with the new ID', 150_000);
+    await delay(5_000);
+    screenshot('moved');
+    const moved = processIds();
+    assert.equal(moved.length, 1);
+    assert.match(execFileSync('/bin/ps', ['-p', String(moved[0]), '-o', 'command='], { encoding: 'utf8' }), /MacOS\/Regular Staff/);
+    assert.equal(execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist')],
+      { encoding: 'utf8' }).trim(), 'com.regularstaff.desktop');
+    execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+    assert.deepEqual(readdirSync(dirname(bundle)).filter(name => name.includes('Regular Staff')), [basename(bundle)]);
+    assert(existsSync(join(resources, 'server.json')) && !existsSync(firstData), 'The data folder must move.');
+    assert.equal(script('tell application "System Events" to get path of every login item'), bundle);
+    log(`permissions before: ${execFileSync('/usr/bin/defaults', ['read', 'com.regularstaff.desktop', 'PermissionsBeforeMove'], { encoding: 'utf8' })}`);
+    process.kill(moved[0]!, 'SIGTERM');
+    await until(() => processIds().length === 0, 'full exit of the moved app');
+    // A hosted Mac never allowed notifications. Show the question that a person gets who did.
+    execFileSync('/usr/bin/defaults', ['write', 'com.regularstaff.desktop', 'PermissionsBeforeMove', '-dict', 'notifications', 'changed']);
+    feed = releases.b;
+    outputStart = statSync(logPath).size;
+    app = launch();
+    page = await connect();
+    await delay(6_000);
+    screenshot('notifications-reason');
+    script(`tell application "System Events" to click button "Continue" of sheet 1 of window 1 of (first process whose unix id is ${app.pid})`);
+    await delay(3_000);
+    screenshot('notifications-macos');
+    log('The app moved to the new ID with its data and its login item.');
+  }
   async function reopen() {
     const original = app.pid;
     assert(app.kill('SIGTERM'));

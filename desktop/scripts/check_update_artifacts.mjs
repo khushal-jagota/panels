@@ -10,7 +10,9 @@ assert(directoryArgument && version, 'Usage: check_update_artifacts.mjs DIRECTOR
 const directory = resolve(directoryArgument);
 const manifest = load(await readFile(join(directory, 'latest-mac.yml'), 'utf8'));
 assert.equal(manifest.version, version);
-assert(Number.isInteger(manifest.panelsBridgeVersion) && manifest.panelsBridgeVersion >= 1, 'Missing native bridge capability');
+// The package under the old app ID has the earlier key.
+const bridge = manifest.bridgeVersion ?? manifest.panelsBridgeVersion;
+assert(Number.isInteger(bridge) && bridge >= 1, 'Missing native bridge capability');
 assert(Array.isArray(manifest.files) && manifest.files.length > 0, 'Missing update files');
 for (const file of manifest.files) {
   assert.equal(file.url, basename(file.url), 'Update file must belong to this release directory');

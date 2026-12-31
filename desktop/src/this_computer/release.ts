@@ -30,6 +30,8 @@ export const PACKAGE_LIMITS = {
 
 /** GitHub keeps the repository ID through a rename. */
 const REPOSITORY_ID = '1308911820';
+/** GitHub lists only the first 1,000 releases, and answers the next page with status 422. */
+export const RELEASE_PAGES = 10;
 export const REPOSITORY_API = `https://api.github.com/repositories/${REPOSITORY_ID}`;
 
 // GitHub puts the owning repository ID in the asset URL. This path format is not guaranteed.
@@ -179,7 +181,7 @@ export function releaseAtFixedAddress(file: string | null, wanted: SetupPackage,
 async function publishedReleases(read: ReadGitHub, revision?: string): Promise<Json[]> {
   const prefix = revision === undefined ? 'server-' : `server-${revision}-`;
   const found: { release: Json; published: number }[] = [];
-  for (let page = 1; ; page++) {
+  for (let page = 1; page <= RELEASE_PAGES; page++) {
     const listed = await read(`releases?per_page=100&page=${page}`);
     if (!Array.isArray(listed)) throw new Error('GitHub gave an answer that Regular Staff cannot read. Try again later.');
     for (const release of listed) {

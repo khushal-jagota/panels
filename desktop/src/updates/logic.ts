@@ -1,7 +1,7 @@
 import type { UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
 import { UpdateConnectionError, type AttemptProgress, type ConfirmedUpdate, type DesktopRelease, type DesktopServerStatus, type UpdateLifecycle } from './contracts';
 
-export function desktopRelease(tag: string, draft: boolean, prerelease: boolean, platform: 'desktop' | 'linux' = 'desktop'): DesktopRelease | null {
+export function desktopRelease(tag: string, draft: boolean, prerelease: boolean, platform: 'mac' | 'linux' = 'mac'): DesktopRelease | null {
   const prefix = platform + '-v';
   if (!tag.startsWith(prefix)) return null;
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag.slice(prefix.length));
@@ -56,7 +56,7 @@ export function attemptProgress(
 }
 
 export function installedAtLeast(installed: string, target: string): boolean {
-  const current = desktopRelease(`desktop-v${installed}`, false, false);
-  const required = desktopRelease(`desktop-v${target}`, false, false);
+  const current = desktopRelease(`mac-v${installed}`, false, false);
+  const required = desktopRelease(`mac-v${target}`, false, false);
   return !!current && !!required && newestDesktopRelease([current, required]) === current;
 }

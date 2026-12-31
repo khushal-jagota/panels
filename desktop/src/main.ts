@@ -63,10 +63,12 @@ import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, withOpeningPage, type EarlyWindow } from './window_activation';
 import { neverHadAddress, noteFirstStart } from './first_start';
 import { moveDataFolder } from './data_folder';
+import { askForNotificationsAgain, explainMicrophone, insideEarlierApp, removeEarlierApp } from './earlier_app';
 import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
+import { enclosedPackage } from './updates/enclosed_package';
 import { LinuxVersions } from './updates/linux_versions';
 import { linuxPackage, linuxWindowShown } from './updates/linux_package';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
@@ -138,7 +140,10 @@ function setupRunning(): boolean {
   return thisMacRun !== null || serverSetup.busy || sharingRun !== null;
 }
 
+const packages = packagedLinux ? linuxPackage() : insideEarlierApp ? enclosedPackage() : undefined;
+
 const updateRun = desktopUpdateRun({
+  needs: packages?.needs,
   wasRefused: packagedLinux ? LinuxVersions.wasRefused : undefined,
   computer: words.computer, updateApp: words.updateApp,
   address: serverAddress,
@@ -705,14 +710,18 @@ function answerPermissionRequests(): void {
   const justActed = (contents: WebContents | null) =>
     contents !== null && userJustActed(lastUserAction.get(contents) ?? 0, Date.now());
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    if (permission !== 'openExternal')
-      return callback(pageMayUse({
+    if (permission !== 'openExternal') {
+      const allowed = pageMayUse({
         permission,
         mainFrame: details.isMainFrame,
         url: details.requestingUrl,
         mediaTypes: ('mediaTypes' in details ? details.mediaTypes : undefined) ?? [],
         userJustActed: justActed(contents),
-      }));
+      });
+      if (allowed && permission === 'media') void explainMicrophone(BrowserWindow.fromWebContents(contents)!).finally(() => callback(true));
+      else callback(allowed);
+      return;
+    }
     const link = 'externalURL' in details ? details.externalURL : undefined;
     const route = link ? linkRoute(contents, link) : null;
     callback(route?.kind === 'browser' || route?.kind === 'app');
@@ -1125,7 +1134,7 @@ const started = app.whenReady().then(async () => {
     updateRun.restore(app.getVersion());
     // The app reopened on the version it installed: it opens on Updated.
     reopenedUpdated = updateRun.result()?.completedAt != null;
-    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packagedLinux ? linuxPackage() : undefined);
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packages);
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
@@ -1194,6 +1203,11 @@ const started = app.whenReady().then(async () => {
   onDeviceRemoved(() => void eraseIfRemoved());
   holdNotificationStream(openRoute);
   followActivation?.();
+  if (packagedMac) {
+    if (mainWindow) void askForNotificationsAgain(mainWindow);
+    // The installer of macOS can still hold its cache when it opens the app.
+    setTimeout(() => void removeEarlierApp().catch(error => console.warn('Could not remove the earlier app', error)), 60_000).unref();
+  }
 });
 started.catch(sayStartFailed);
 

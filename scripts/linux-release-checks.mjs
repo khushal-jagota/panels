@@ -80,7 +80,7 @@ async function checkDraft(directory) {
   for (const damaged of [true, false]) {
     const uploads = new Map();
     const downloads = [];
-    let latest = 'desktop-v0.0.11433';
+    let latest = 'mac-v0.0.11433';
     let visible = false;
     const run = publish(directory, '1.0.10', 'commit', async (url, { method, body }) => {
       assert.equal(visible, false);
@@ -113,6 +113,6 @@ async function checkDraft(directory) {
     if (damaged) await assert.rejects(run, /Draft differs/);
     else await run;
     assert.equal(visible, !damaged);
-    assert.equal(latest, 'desktop-v0.0.11433');
+    assert.equal(latest, 'mac-v0.0.11433');
   }
 }
