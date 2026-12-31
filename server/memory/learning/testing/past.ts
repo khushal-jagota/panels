@@ -187,7 +187,7 @@ export async function file_past_work() {
   expect(past.view()).toEqual([]);
   await past.preview(input);
   const id = past.view()[0]!.id;
-  for (const actor of [agent, manager]) expect(() => past.decide(actor, id, 'add')).toThrow();
+  for (const actor of [agent, boss, manager]) expect(() => past.decide(actor, id, 'add')).toThrow();
   backup.mockRejectedValueOnce(Error('No space'));
   await run();
   expect([...pages]).toEqual([[slug, current]]);

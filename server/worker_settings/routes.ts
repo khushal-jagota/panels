@@ -6,7 +6,7 @@ import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError, require_user_or_chief } from '../core/contracts.ts';
+import { PlannerError } from '../core/contracts.ts';
 import { dictionaryBody, scalarQueries } from '../list_reads/http.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import {
@@ -215,9 +215,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     );
     return JSON.parse(definition_to_json(saved));
   });
-  // A Manager can improve a type, but it does not open a lock or say yes for the User.
-  const user_or_chief = (request: FastifyRequest) =>
-    require_user_or_chief(services.identity(request).principal);
+  // An agent can improve a type, but it does not open a lock or say yes for the User.
+  const only_the_user = (request: FastifyRequest) => {
+    if (services.identity(request).principal.kind !== 'owner')
+      throw new PlannerError('agent_forbidden', 'Only the User can change this');
+  };
   const learning = (worker_type: string) =>
     database.read((sql) => service.read_worker_type_learning(sql, worker_type));
   app.get<{ Params: { worker_type: string } }>('/worker-types/:worker_type/learning', (request) =>
@@ -227,7 +229,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/worker-types/:worker_type/learning/lock',
     { schema: { body: LOCK_SCHEMA } },
     (request) => {
-      user_or_chief(request);
+      only_the_user(request);
       const { worker_type } = request.params;
       service.change_guidance_lock(database, worker_type, request.body);
       return learning(worker_type);
@@ -237,7 +239,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     Params: { worker_type: string };
     Body: { read: Readonly<Record<string, WaitingGuidance>> };
   }>('/worker-types/:worker_type/learning/use', { schema: { body: USE_SCHEMA } }, (request) => {
-    user_or_chief(request);
+    only_the_user(request);
     const { worker_type } = request.params;
     service.use_learned_guidance(database, worker_type, request.body.read, options());
     return learning(worker_type);
@@ -246,7 +248,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/worker-types/:worker_type/learning/back',
     { schema: { body: BACK_SCHEMA } },
     (request) => {
-      user_or_chief(request);
+      only_the_user(request);
       const { worker_type } = request.params;
       const by = services.identity(request).principal;
       service.go_back_to_version(database, worker_type, request.body, { ...options(), by });

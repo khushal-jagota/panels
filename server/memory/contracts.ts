@@ -375,7 +375,7 @@ export interface ChosenModels {
 export interface WorkingTextVersion {
   readonly version: number;
   readonly saved_at: number;
-  readonly saved_by: 'owner' | 'chief' | 'memory';
+  readonly saved_by: 'owner' | 'memory';
   readonly reason: string | null;
   readonly text: string;
   /** The version that the User brought back with this one. */

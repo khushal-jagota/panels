@@ -154,6 +154,14 @@ export function create_memory_routes({
   return async (app, services) => {
     const caller = (request: FastifyRequest) => services.identity(request).principal;
     const user_or_chief = (request: FastifyRequest) => require_user_or_chief(caller(request));
+    // What goes into the memory, what counts and what the staff follow is the choice of the User alone.
+    const only_the_user = (request: FastifyRequest) => {
+      const { kind } = caller(request);
+      if (kind !== 'owner')
+        throw new PlannerError('agent_forbidden', 'Only the User can do this', {
+          principal_kind: kind,
+        });
+    };
     const view = async () => ({
       ...(await memory.view()),
       learning: learning.view(),
@@ -234,7 +242,7 @@ export function create_memory_routes({
       return input ? past!.preview(input) : { received: true };
     });
     app.post('/memory/past-work/:id/:action', async (request) => {
-      user_or_chief(request);
+      only_the_user(request);
       const { id, action } = request.params as { id: string; action: string };
       past!.decide(caller(request), id, action);
       return view();
@@ -267,23 +275,22 @@ export function create_memory_routes({
       return { lessons: learning.not_used() };
     });
     app.get('/memory/working-text', (request) => {
-      user_or_chief(request);
+      only_the_user(request);
       return working_text.read();
     });
     app.put('/memory/working-text', { schema: { body: WORKING_TEXT_SCHEMA } }, (request) => {
-      user_or_chief(request);
-      const by = caller(request).kind === 'chief' ? 'chief' : 'owner';
-      working_text.change(request.body as WorkingTextChange, by);
+      only_the_user(request);
+      working_text.change(request.body as WorkingTextChange);
       return working_text.read();
     });
     app.post('/memory/allow-removal', async (request) => {
-      user_or_chief(request);
+      only_the_user(request);
       learning.allow_removal();
       return view();
     });
     app.get('/memory/claims', async () => ({ claims: memory.claims() }));
     app.post('/memory/claims/judge', { schema: { body: JUDGE_SCHEMA } }, async (request) => {
-      user_or_chief(request);
+      only_the_user(request);
       const { claims, accepted } = request.body as { claims: number[]; accepted: boolean };
       memory.judge(claims, accepted);
       return { claims: memory.claims() };
@@ -292,7 +299,7 @@ export function create_memory_routes({
       '/memory/mac-sources/:source',
       { schema: { params: SOURCE_SCHEMA, body: MACHINE_SCHEMA } },
       async (request) => {
-        user_or_chief(request);
+        only_the_user(request);
         const { source } = request.params as { source: MacSource };
         memory.connect(source, (request.body as { machine_id: string | null }).machine_id);
         return view();
@@ -302,7 +309,7 @@ export function create_memory_routes({
       '/memory/mac-sources/:source/allow',
       { schema: { params: SOURCE_SCHEMA } },
       async (request) => {
-        user_or_chief(request);
+        only_the_user(request);
         memory.allow((request.params as { source: MacSource }).source);
         return view();
       },

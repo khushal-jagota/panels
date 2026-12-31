@@ -376,7 +376,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                 save_note: async () => {},
               },
               {
-                read: () => ({ text: '', locked: false, waiting: null, versions: [] }),
+                read: () => {
+                  throw new Error('No text');
+                },
                 change: () => {},
               },
             ),
@@ -620,7 +622,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         ['PUT', '/api/memory/working-text'],
         ['POST', '/api/memory/claims/judge'],
       ] as const) {
-        if (headers === chiefHeaders) continue;
+        if (headers === chiefHeaders && !/working-text|claims|past-work|removal/.test(url))
+          continue;
         const refused = await app.inject({
           method,
           url,
@@ -642,7 +645,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(refused.json().error.code).toBe('agent_forbidden');
       }
     }
-    // Risk: The Boss cannot do on the memory what the User can do.
+    // Risk: The Boss cannot change the settings of the memory, or chooses what it reads.
     const by_the_boss = async (method: 'GET' | 'POST' | 'PUT', path: string, payload?: object) => {
       const url = `/api/memory${path}`;
       const answer = await app.inject({ method, url, headers: chiefHeaders, payload });
@@ -741,11 +744,18 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       await client.stop({ deadline: monotonic_seconds() + 5 });
       await home.close();
     }
-    for (const path of ['/try-again', '/learning/try-again', '/allow-removal'])
+    for (const path of ['/try-again', '/learning/try-again'])
       expect(await by_the_boss('POST', path), path).toBe(200);
     expect(await by_the_boss('GET', '/learning/not-used')).toBe(200);
-    expect(await by_the_boss('GET', '/working-text')).toBe(200);
-    expect(await by_the_boss('PUT', '/working-text', { locked: true })).toBe(200);
+    for (const [method, path] of [
+      ['PUT', ''],
+      ['POST', '/allow'],
+    ] as const) {
+      const url = '/api/memory/mac-sources/imessage' + path;
+      const payload = { machine_id: 'mac' };
+      const answer = await app.inject({ method, url, headers: chiefHeaders, payload });
+      expect(answer.json().error.code).toBe('agent_forbidden');
+    }
     // Risk: the memory and the search of Regular Staff open different conversations.
     const original_of = async (slug: string) =>
       Promise.all(

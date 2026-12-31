@@ -431,14 +431,13 @@ test('send-message names its message and prints acceptance and older answers', a
   }
 });
 
-// Risk: The Boss has no command for something that the User does on the memory, or a command sends
+// Risk: The Boss has no command for a setting of the memory, or a command sends
 // a choice that nobody passed.
 async function memory_commands_send_only_what_changes() {
   const page = { choices: { enabled: true }, activity: 'on', problem: null, agents: [] };
   const request = vi.spyOn(http, 'send').mockResolvedValue(page);
-  const memory = async (args: string, input?: object) => {
-    const stdin = async () => Buffer.from(JSON.stringify(input));
-    const output = await run(['memory', ...args.split(' ')], SERVER, stdin);
+  const memory = async (args: string) => {
+    const output = await run(['memory', ...args.split(' ')], SERVER);
     expect(output, args).toMatchObject({ exit_code: 0, stderr: '' });
     const [, method, path, options] = request.mock.lastCall!;
     return [method, path.replace('/api/', ''), options?.json_body];
@@ -462,24 +461,11 @@ async function memory_commands_send_only_what_changes() {
         search_key: null,
       },
     ]);
-    for (const [args, method, path, body] of [
+    for (const [args, method, path] of [
       ['try-again', 'POST', 'memory/try-again'],
       ['try-again --only-lessons', 'POST', 'memory/learning/try-again'],
-      ['load one undo', 'POST', 'memory/past-work/one/undo'],
-      ['claims', 'GET', 'memory/claims'],
-      [
-        'claims --accept 3 --accept 4',
-        'POST',
-        'memory/claims/judge',
-        { claims: [3, 4], accepted: true },
-      ],
-      ['claims --reject 5', 'POST', 'memory/claims/judge', { claims: [5], accepted: false }],
-      ['source one channels', 'GET', 'memory/sources/one/channels'],
-      ['source one archive', 'POST', 'memory/sources/one/archive', { action: 'archive' }],
-      ['mac-source contacts --off', 'PUT', 'memory/mac-sources/contacts', { machine_id: null }],
-      ['guidance coding', 'GET', 'worker-types/coding/learning'],
     ] as const)
-      expect(await memory(args)).toEqual([method, path, body]);
+      expect(await memory(args)).toEqual([method, path, undefined]);
     // The shared path for writes keeps a copy, so the key goes alone on the path of the services.
     request.mockClear();
     const key = 'invented-search-key';
@@ -522,20 +508,6 @@ async function memory_commands_send_only_what_changes() {
       ['GET', '/api/memory/parts/w'],
       ['POST', '/api/memory/parts'],
       ['GET', '/api/memory/parts/w'],
-    ]);
-    request.mockReset();
-    request.mockResolvedValue(page);
-    const lock = { stage: 'needs_work', locked: false };
-    expect(await memory('guidance coding lock', lock)).toEqual([
-      'PUT',
-      'worker-types/coding/learning/lock',
-      lock,
-    ]);
-    const text = { locked: true };
-    expect(await memory('working-text --input-json -', text)).toEqual([
-      'PUT',
-      'memory/working-text',
-      text,
     ]);
   } finally {
     request.mockRestore();

@@ -1,6 +1,6 @@
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, json, send } from '../../cli/http.ts';
-import { read_json_input, read_text_file } from '../../cli/input.ts';
+import { read_text_file } from '../../cli/input.ts';
 import { MEMORY_SEARCH_KEY_PATH } from '../../executor/service_calls.ts';
 import type { MemoryPage } from '../contracts.ts';
 import { import_old_chats, save_voice_note } from './saving.ts';
@@ -52,14 +52,13 @@ function page_text({ choices, activity, problem, search_service, agents }: Memor
   ].join('\n');
 }
 
-/** What the User does in Settings and Review. The server takes it from the User and The Boss. */
+/** The settings of the memory. The server takes them from the User and The Boss. */
 export async function run_memory_setting(inv: Invocation): Promise<CommandResult | null> {
   const { values } = inv;
   const as_json = values.as_json as boolean;
   const call = (method: string, path: string, json_body?: unknown) =>
     send(inv, method, `/api/memory${path}`, json_body === undefined ? {} : { json_body });
   const show = (result: unknown) => emit(result, as_json, JSON.stringify(result, null, 2));
-  const part = (name: string) => encodeURIComponent(String(values[name]));
   switch (inv.command.path[1]) {
     case 'on':
     case 'off': {
@@ -87,65 +86,8 @@ export async function run_memory_setting(inv: Invocation): Promise<CommandResult
       return import_old_chats(inv);
     case 'try-again':
       return show(await call('POST', values.only_lessons ? '/learning/try-again' : '/try-again'));
-    case 'allow-removal':
-      return show(await call('POST', '/allow-removal'));
     case 'lessons-not-used':
       return show(await call('GET', '/learning/not-used'));
-    case 'load':
-      return show(await call('POST', `/past-work/${part('load')}/${values.action}`));
-    case 'claims': {
-      const { accept, reject } = values;
-      if (accept.length && reject.length)
-        fail_validation(inv, 'pass --accept or --reject, not both');
-      const claims = [...accept, ...reject].map(Number);
-      return show(
-        claims.length
-          ? await call('POST', '/claims/judge', { claims, accepted: accept.length > 0 })
-          : await call('GET', '/claims'),
-      );
-    }
-    case 'sources':
-      return show(
-        values.input_json === null
-          ? await call('GET', '/sources')
-          : await call('PATCH', '/sources', await read_json_input(inv, 'change of the sources')),
-      );
-    case 'source': {
-      const { action } = values;
-      const path = `/sources/${part('source')}`;
-      if (action === 'channels' || action === 'calendars')
-        return show(await call('GET', `${path}/${action}`));
-      return show(
-        action === 'status'
-          ? await call('GET', `${path}/archive`)
-          : await call('POST', `${path}/archive`, { action }),
-      );
-    }
-    case 'mac-source': {
-      const { machine_id, off, allow } = values;
-      if ([machine_id !== null, off, allow].filter(Boolean).length !== 1)
-        fail_validation(inv, 'pass one of --machine, --off and --allow');
-      const path = `/mac-sources/${values.source}`;
-      return show(
-        allow ? await call('POST', `${path}/allow`) : await call('PUT', path, { machine_id }),
-      );
-    }
-    case 'working-text':
-      return show(
-        values.input_json === null
-          ? await call('GET', '/working-text')
-          : await call('PUT', '/working-text', await read_json_input(inv, 'change of the text')),
-      );
-    case 'guidance': {
-      const { action } = values;
-      const path = `/api/worker-types/${part('worker_type')}/learning`;
-      if (action === null) return show(await send(inv, 'GET', path));
-      return show(
-        await send(inv, action === 'lock' ? 'PUT' : 'POST', `${path}/${action}`, {
-          json_body: await read_json_input(inv, 'change of the guidance'),
-        }),
-      );
-    }
     default:
       return null;
   }

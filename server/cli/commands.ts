@@ -14,7 +14,7 @@ import {
   readable_file,
   type Audience,
 } from './declarations.ts';
-import { MAC_SOURCES, SEARCH_SERVICES } from '../memory/contracts.ts';
+import { SEARCH_SERVICES } from '../memory/contracts.ts';
 import { TICKET_NEEDS } from '../tickets/contracts.ts';
 import { SEARCH_SENDER_KINDS, SEARCH_SORTS } from '../conversation/search/contracts.ts';
 
@@ -1126,8 +1126,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
 
   const for_the_boss = (words: string) => `${words} User and The Boss only.`;
-  const change_input = (description: string) =>
-    option('input_json', '--input-json <FILE>', readable_file, { description });
   command(
     'memory on',
     for_the_boss('Turn the memory on. The first time, choose two models before this.'),
@@ -1194,84 +1192,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
   );
   command(
-    'memory allow-removal',
-    for_the_boss('Say yes to the first removal of weak ideas that waits.'),
-    [json_output()],
-  );
-  command(
     'memory lessons-not-used',
     for_the_boss('Show the words of the User that the memory could not file.'),
     [json_output()],
-  );
-  command(
-    'memory load',
-    for_the_boss('Add a checked load of past work, take it back (undo), or finish it (retry).'),
-    [
-      argument('load', '<LOAD>', text),
-      argument('action', '<ACTION>', choice(['add', 'undo', 'retry'])),
-      json_output(),
-    ],
-  );
-  command(
-    'memory claims',
-    'Show the claims of the night that wait, or answer them. Only the User and The Boss can answer.',
-    [
-      option('accept', '--accept <CLAIM_ID>', integer(1), {
-        repeat: true,
-        description: 'Accept this claim. Repeat for more.',
-      }),
-      option('reject', '--reject <CLAIM_ID>', integer(1), {
-        repeat: true,
-        description: 'Reject this claim. Repeat for more.',
-      }),
-      json_output(),
-    ],
-  );
-  command(
-    'memory sources',
-    'Show the accounts and links that the memory reads, or change one. Only the User and The Boss can change them.',
-    [
-      change_input(
-        'One change as JSON, from this file or - for stdin: {"account_id","learns":true}, {"account_id","channels":[ID]}, {"account_id","calendars":"all" or [ID]}, {"add_link":URL} or {"remove_link":ID}.',
-      ),
-      json_output(),
-    ],
-  );
-  command(
-    'memory source',
-    for_the_boss('Show the channels, calendars or archive status of a source, or archive it.'),
-    [
-      argument('source', '<SOURCE>', text, {
-        description: 'An account ID, link-LINK_ID, messages or contacts-mac.',
-      }),
-      argument(
-        'action',
-        '<ACTION>',
-        choice(['channels', 'calendars', 'status', 'archive', 'restore']),
-        {
-          description:
-            'channels, calendars, status, archive or restore. GBrain can delete an archive after 72 hours.',
-        },
-      ),
-      json_output(),
-    ],
-  );
-  command(
-    'memory mac-source',
-    for_the_boss('Choose the Mac that gives iMessage or Apple Contacts to the memory.'),
-    [
-      argument('source', '<SOURCE>', choice([...MAC_SOURCES])),
-      option('machine_id', '--machine <MACHINE_ID>', text, { description: 'Read from this Mac.' }),
-      option('off', '--off', boolean, {
-        default: false,
-        description: 'Stop reading. What the memory has stays.',
-      }),
-      option('allow', '--allow', boolean, {
-        default: false,
-        description: 'Open the place on the Mac where a person allows the access.',
-      }),
-      json_output(),
-    ],
   );
   command(
     'memory voice',
@@ -1307,30 +1230,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       json_output(),
     ],
   );
-  command(
-    'memory working-text',
-    for_the_boss('Show or change the text on how The Boss and Managers work with the User.'),
-    [
-      change_input(
-        'One change as JSON, from this file or - for stdin: {"text","replaces":TEXT_NOW}, {"locked":true}, {"use":WAITING} with the waiting text as shown, or {"back_to":VERSION}.',
-      ),
-      json_output(),
-    ],
-  );
-  command(
-    'memory guidance',
-    'Show what the memory learned for a Worker type, or lock it, use the waiting text or go back to a version. Only the User and The Boss can change it.',
-    [
-      argument('worker_type', '<WORKER_TYPE>', text),
-      argument('action', '[ACTION]', choice(['lock', 'use', 'back'])),
-      option('input_json', '--input-json <FILE>', readable_file, {
-        description:
-          'The change as JSON. lock: {"stage","locked":true}, with "question" for one question. use: {"read":{STAGE:WAITING}} with the waiting text as shown. back: {"stage","version"}. Default: stdin.',
-      }),
-      json_output(),
-    ],
-  );
-
   group(
     'review-page',
     'Make the final page of Review as HTML: the page that shows when no card is left.',

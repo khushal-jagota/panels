@@ -62,10 +62,10 @@ Use a folder of finished work on the machine that holds it.
 
 1. Run `panels memory preview FOLDER`. The home checks file names, sizes, counts, SHA-256 values, keys and passwords, note addresses and links. It does not compare the words of a remark with the messages. The preview lists skipped notes and reasons. It saves nothing.
 2. Run `panels memory offer FOLDER`. A Worker can do this. The home makes the same checks again and saves a copy of the set. No Manager has to confirm it.
-3. In Settings, the User sees the dates and counts, and can press **Add** at once. Only **Add** starts the load. The Boss can start it too, with `panels memory load LOAD add`. A change to the original folder cannot change the saved copy. The server plans again against the current home when the User presses Add. The final counts show what entered. A Manager or The Boss can read the result with `panels memory report LOAD` and the ID from step 2.
-4. **Take back**, or `panels memory load LOAD undo` from The Boss, restores earlier page text and withdraws new pages. It keeps changed pages and just the notes their remarks need. An edited GBrain page also keeps its cited notes. Its text can stay after the link goes. Settings lists the titles that stayed. History and backups remain.
+3. In Settings, the User sees the dates and counts, and can press **Add** at once. Only **Add** starts the load. A change to the original folder cannot change the saved copy. The server plans again against the current home when the User presses Add. The final counts show what entered. A Manager or The Boss can read the result with `panels memory report LOAD` and the ID from step 2.
+4. **Take back** restores earlier page text and withdraws new pages. It keeps changed pages and just the notes their remarks need. An edited GBrain page also keeps its cited notes. Its text can stay after the link goes. Settings lists the titles that stayed. History and backups remain.
 
-If Add or Take back stops partway through, the home keeps the unfinished work. The User can turn memory off even during a load. When memory is on, it checks again for missing models. If a model is gone, choose another one. Press **Try again** to finish, or The Boss runs `panels memory load LOAD retry`. Until then, memory permits reads and pauses writes, learning and the night.
+If Add or Take back stops partway through, the home keeps the unfinished work. The User can turn memory off even during a load. When memory is on, it checks again for missing models. If a model is gone, choose another one. Press **Try again** to finish. Until then, memory permits reads and pauses writes, learning and the night.
 
 GBrain can keep link records after a normal page deletion. Regular Staff leaves these records to GBrain. Its default `get_links` and `get_backlinks` results omit deleted endpoints. Thus `filed_before` ignores a deleted guiding page. A retained page can still mention the old address in its text. A later load can reuse an empty address that the product took back. It cannot restore a page the User deleted.
 
@@ -114,21 +114,25 @@ Settings → Self-improving staff has one row before the setup, and the card in 
 
 ## What The Boss can do
 
-The Boss can do everything on the memory that the User can do. The server refuses these changes from Workers and Managers. `panels memory COMMAND --help` lists the fields of each command.
+The Boss can turn the memory on and off and change its settings. The server refuses these changes from Workers and Managers. `panels memory COMMAND --help` lists the fields of each command.
 
 | Command | What it does |
 | --- | --- |
 | `memory on`, `memory off` | The switch "Learn from my work". Off keeps what is saved. |
 | `memory choices` | Shows the state, the choices and the models. With options, it changes only the choices that you pass. |
-| `memory try-again`, `memory allow-removal`, `memory lessons-not-used` | The buttons with these jobs in Settings. |
-| `memory load LOAD add`, `undo` or `retry` | Add, Take back and Try again for a load of past work. |
-| `memory claims` | Shows the claims that wait. `--accept ID` and `--reject ID` answer them. |
-| `memory sources`, `memory source`, `memory mac-source` | The accounts, links, channels, calendars, archives and the Mac. |
+| `memory try-again`, `memory lessons-not-used` | The buttons with these jobs in Settings. |
 | `memory voice`, `memory chats FILE` | Save a voice note, and check or import old chats. |
-| `memory working-text` | The text on how The Boss and the Managers work with the User. |
-| `memory guidance WORKER_TYPE` | What the memory learned for a Worker type: the locks, "Use it" and going back to a version. |
 
-The first time, choose two models and the time zone with `memory choices` before `memory on`. A change of the text by The Boss is kept under the name of The Boss, so the memory does not take it for words of the User. The key for search by meaning comes from a file or from stdin (`memory choices --search-service SERVICE --search-key-file -`). It goes to the home on the path of the service calls, so no record of commands keeps it. Voice notes and old chats go the same way, in parts, because they can hold a password before the home cleans them. The home then works on them in the background, and the command asks for the result until it is there. So the time limit of a call through a machine does not end them. A new sign-in, the access on a Mac and the approval of a rule in GBrain still need a person.
+Only the User can do these things, and the server refuses them from every agent:
+
+- Choose which accounts, links, channels, calendars and Macs the memory reads, or archive a source.
+- Add a load of past work, or take it back.
+- Say yes to the first removal of weak ideas.
+- Answer a claim.
+- Change, lock or open the text on how The Boss and the Managers work with the User, or use a text that waits.
+- Lock or open what the memory learned for a Worker type, press "Use it", or go back to a version.
+
+The first time, choose two models and the time zone with `memory choices` before `memory on`. The key for search by meaning comes from a file or from stdin (`memory choices --search-service SERVICE --search-key-file -`). It goes to the home on the path of the service calls, so no record of commands keeps it. Voice notes and old chats go the same way, in parts, because they can hold a password before the home cleans them. The home then works on them in the background, and the command asks for the result until it is there. So the time limit of a call through a machine does not end them. A new sign-in and the approval of a rule in GBrain still need a person.
 
 ## How it runs
 
@@ -158,7 +162,7 @@ GBrain counts the failures of a step and stops asking after three in a day. The 
 A claim says who believes what, and how sure they are. The switch "Suggest claims" in Settings is off at first, and GBrain then skips the step and uses no tokens for it. With the switch on, the night reads new and changed pages of the types in `CLAIM_PAGE_TYPES` (`server/memory/brain/claims.ts`): email, Slack, iMessage, conversations, meetings, people and companies. The notes, the lessons, the taste and the guidance are not among them.
 
 - Shared work runs once on the default source. Each active connector runs GBrain's extraction, fact and emotional weight phases. X, Quo and Circleback use folders, so they also run the file and background phases from GBrain's source list. The claims switch adds claim suggestions to each account. Archived sources skip the night and the claims list.
-- A claim counts only after the User or The Boss accepts it. They wait on [one card in Review](review.md#the-claims-of-the-night). Only the User and The Boss can judge them.
+- A claim counts only after the User accepts it. They wait on [one card in Review](review.md#the-claims-of-the-night). Only the User can judge them, and no agent.
 - The words of a claim stay in GBrain. The database holds one row, `waiting_claims`: how many wait, the newest one, since when, and the skip.
 - The claims are read beside the other work, after each start, change and night, so that many of them hold nothing up. One call gives the titles of all pages of a source.
 - An answer leaves the card at once, and the server gives it to GBrain in the background, one after the other. If it fails, the claim comes back with "This did not work. Try again.", and the log keeps GBrain's reason. If its page is gone, the card says so, because then the User can only reject the claim.
@@ -191,7 +195,7 @@ The token count comes from GBrain's record and from our own count of the agents 
 
 ## The accounts that it learns from
 
-The owner chooses them on the page of self-improving staff, or with "Learn from this account" on the page of the account in [Connections](connections.md). It is one switch in two places. The switch is the approval of the memory in Connections, and nothing else keeps a copy of it. An account that the owner connects from the page of self-improving staff is on at once. An account from the Connections page starts off. Only the User and The Boss can change a switch. Off stops new reading, and the pages stay.
+The owner chooses them on the page of self-improving staff, or with "Learn from this account" on the page of the account in [Connections](connections.md). It is one switch in two places. The switch is the approval of the memory in Connections, and nothing else keeps a copy of it. An account that the owner connects from the page of self-improving staff is on at once. An account from the Connections page starts off. Only the User can change a switch. Off stops new reading, and the pages stay.
 
 - The memory only reads. Its list of allowed tools and requests is in `server/connections/permissions/logic/built_in_scripts.ts`.
 - The person chooses each Slack channel. A Slack Bot starts with every channel that it is in. Direct messages are not read.
@@ -205,7 +209,7 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 
 **Archive or restore.** The User can pause an account with its learning switch and keep its pages searchable. Archive turns off the account and hides its registered sources, including calendars and channels it previously read. GBrain can permanently purge an archive after 72 hours. Restore makes those pages searchable again. The User turns learning back on separately. Restored public links resume automatically. The source list and archive state come from GBrain.
 
-**Meeting drafts.** After Fireflies or Circleback syncs, the memory follows GBrain's meeting list by update time and slug. All Fireflies accounts use a full transcript registration. GBrain fixes this setting at registration. Earlier summaries stay searchable. A successful full sync turns off scheduled reads of the old source. If Fireflies refuses transcript access, the account shows the reason, keeps reading summaries and tries the full reader again on the next sync. Only the User and The Boss can archive both registrations. Fireflies meeting IDs join earlier summaries to full recordings, even when titles change. The memory checks existing timeline sources before adding entries. The memory reads the whole source page, including every window, and gives the meeting-ingestion skill read access for its draft. The private draft expires in seven days. A recorder page without a transcript waits for a new revision. Changed recordings need a fresh draft.
+**Meeting drafts.** After Fireflies or Circleback syncs, the memory follows GBrain's meeting list by update time and slug. All Fireflies accounts use a full transcript registration. GBrain fixes this setting at registration. Earlier summaries stay searchable. A successful full sync turns off scheduled reads of the old source. If Fireflies refuses transcript access, the account shows the reason, keeps reading summaries and tries the full reader again on the next sync. Only the User can archive both registrations. Fireflies meeting IDs join earlier summaries to full recordings, even when titles change. The memory checks existing timeline sources before adding entries. The memory reads the whole source page, including every window, and gives the meeting-ingestion skill read access for its draft. The private draft expires in seven days. A recorder page without a transcript waits for a new revision. Changed recordings need a fresh draft.
 
 The User has enabled automatic filing after verification. This replaces the meeting-ingestion skill's per-meeting approval step. The memory checks the revision again and gives the skill write access only to the planned meeting, transcript and identified entities. An uncertain person stays off the write list. The meeting page quotes the unclear sentence and asks the open question. If not even the meeting page can be filed, the draft stays without an end date. The memory asks again when the meeting or a person that the question names changes. The memory journals GBrain write receipts and checks the saved links before it removes the draft. A failed write can resume on the next sync.
 

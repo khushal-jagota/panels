@@ -217,7 +217,7 @@ export class MemorySources {
     const calendars = await list_calendars(this.ask(account_id, login), channels);
     return { all: channels.length === 0, calendars };
   }
-  /** The caller already refused all but the User and The Boss. */
+  /** The caller already refused every agent. */
   async change(change: MemorySourcesChange): Promise<void> {
     const { database, now } = this.runtime;
     if ('add_link' in change) {

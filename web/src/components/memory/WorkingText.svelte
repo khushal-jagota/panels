@@ -46,7 +46,7 @@
   }
   type Version = WorkingText["versions"][number];
   const versionName = ({ version, saved_at }: Version) => `Version ${version}, ${dayOf(saved_at)}`;
-  const reasonOf = ({ saved_by, reason }: Version) => reason ?? (saved_by === "owner" ? "You changed it." : saved_by === "chief" ? "The Boss changed it." : "");
+  const reasonOf = ({ saved_by, reason }: Version) => reason ?? (saved_by === "owner" ? "You changed it." : "");
   const waitingNote = $derived(`${present?.locked ? "The text above is locked, so this newer text waits. To use it, unlock the text above."
     : !waiting?.text ? "Your staff wants to take the text above away. It stays until you say yes."
       : present?.text ? "Your staff wrote this newer text. Nobody gets it before you use it. It then takes the place of the text above."
