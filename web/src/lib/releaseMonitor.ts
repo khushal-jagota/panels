@@ -1,3 +1,6 @@
+import { isAppProtocol } from "../../../server/shared/appAddress";
+import { pageMeta } from './pageMeta';
+import { bothNames } from "../../../server/shared/renamedHeaders";
 import { clientFetch, clientIdentityHeaders } from "./clientIdentity";
 import { writable } from "svelte/store";
 import { selfImprovingStaffIsShown } from "./memory/shown";
@@ -28,7 +31,7 @@ type ReleaseMonitorOptions = {
 };
 
 export function readBootAppSha(document: Pick<Document, "querySelector">): string | null {
-  const value = document.querySelector<HTMLMetaElement>('meta[name="panels-app-sha"]')?.content.trim();
+  const value = pageMeta('app-sha')?.content.trim();
   return value || null;
 }
 
@@ -53,7 +56,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
 
   function reloadIfReady(): void {
     // The native process verifies and selects desktop screens before their reload.
-    if (typeof location !== "undefined" && location.protocol === "panels:") return;
+    if (typeof location !== "undefined" && isAppProtocol(location.protocol)) return;
     if (
       !reloadStarted &&
       snapshot.reloadRequested &&
@@ -179,8 +182,8 @@ export function requestReleaseReload(): void {
 
 export async function mutationHeaders(headers?: HeadersInit): Promise<Record<string, string>> {
   const result = clientIdentityHeaders(new Headers(headers));
-  if (sharedBootSha) result["X-Panels-App-SHA"] = sharedBootSha;
-  return result;
+  if (sharedBootSha) result["X-Regular-Staff-App-SHA"] = sharedBootSha;
+  return bothNames(result);
 }
 
 export function observeRunningAppSha(appSha: string | null): void {

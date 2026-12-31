@@ -1,3 +1,4 @@
+import { pageMeta } from "../pageMeta";
 import { isRemovedHere } from "../deviceRemoval";
 import { installedOnPhone } from "./isInstalled";
 
@@ -7,7 +8,7 @@ const LOCK = "panels-saved-start";
 const AT_ONCE = 6;
 const ANSWER_MS = 10_000;
 
-const releaseOf = (page: Document) => page.querySelector<HTMLMetaElement>('meta[name="panels-app-sha"]')?.content || null;
+const releaseOf = (page: Document) => pageMeta('app-sha', page)?.content || null;
 
 /** This page came from the saved copy, because the server did not answer. */
 export const startedFromSaved = typeof document !== "undefined" && document.querySelector?.('meta[name="panels-saved-start"]') != null;

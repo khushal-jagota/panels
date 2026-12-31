@@ -60,3 +60,13 @@ You cannot publish an app yourself.
 3. Send The Boss the port. Put the link that comes back in your proposal.
 
 If you restart the app, ask for a new base path. Never give the User a `localhost` address or a command to run, because they look from another device.
+
+## The computer and the project are shared
+
+Other agents work on the same computer. Run only the tests that your change needs, and leave the full test run to the checks of the pull request. Start heavy work with `nice`. Do not search the whole disk. Stop only programs that you started, by their exact PID or unit name, and never a parent process or a `systemd` process. Ask GitHub about a running check at most every three minutes, in one loop.
+
+Never list the environment (`env`, `printenv`, `set`). Read one variable by its name. Never print, copy or save a password, key or token.
+
+If the repository is public, everything that you push is public: branch names, commits, the pull request, pictures and logs. Use invented names and data. Describe a security repair in plain words, with no steps that a stranger can misuse.
+
+If the Brief can mean another place or thing than the one that you found, say so at your first proposal.

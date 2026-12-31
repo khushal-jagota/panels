@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../../../server/shared/appAddress";
   import { captureKeys, keysText } from "../../../lib/capture/keys.svelte";
   import { canPoint } from "../../../lib/capture/window";
   import { isMacPlatform, keyCap } from "../../../lib/keyboard/shortcuts";
@@ -21,7 +22,7 @@
     onCommand?: () => void;
   } = $props();
   /** A phone has no window to point at. An older desktop app cannot take the picture. */
-  const pointRow = $derived(onPoint !== undefined && wideLayout.current && (canPoint() || location.protocol !== "panels:"));
+  const pointRow = $derived(onPoint !== undefined && wideLayout.current && (canPoint() || !isAppProtocol(location.protocol)));
   /** The note for a browser that cannot take the picture. */
   let explained = $state(false);
   let noteElement = $state<HTMLElement>();

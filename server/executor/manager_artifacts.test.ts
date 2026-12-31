@@ -307,7 +307,9 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
           headers: {
             'Content-Type': 'application/octet-stream',
             'Content-Length': String(corrupt.byte_count),
-            'X-Panels-File-Upload': Buffer.from(JSON.stringify(corrupt)).toString('base64url'),
+            'X-Regular-Staff-File-Upload': Buffer.from(JSON.stringify(corrupt)).toString(
+              'base64url',
+            ),
           },
           body: Buffer.from('corrupted'),
           timeout: 5,

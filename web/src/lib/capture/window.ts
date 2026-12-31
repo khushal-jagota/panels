@@ -1,3 +1,4 @@
+import { isAppProtocol } from "../../../../server/shared/appAddress";
 import { desktopBridge } from "../../desktop/bridge";
 import { POPOVER_EXIT_MS } from "../motion/timings";
 import type { Box } from "./picture";
@@ -7,7 +8,7 @@ const cropAPI = () => (window as Window & { CropTarget?: CropAPI }).CropTarget;
 
 /** An older desktop app and some browsers cannot take a picture. */
 export function canPoint(): boolean {
-  return location.protocol === "panels:" ? !!desktopBridge()?.capturePreview
+  return isAppProtocol(location.protocol) ? !!desktopBridge()?.capturePreview
     : !!(cropAPI() && navigator.mediaDevices?.getDisplayMedia);
 }
 
@@ -93,7 +94,7 @@ export async function windowPicture(signal: AbortSignal): Promise<WindowPicture>
   const menu = document.querySelector<HTMLElement>(".chat-add-menu");
   if (menu) menu.style.visibility = "hidden";
   let src: string, width = innerWidth, height = innerHeight;
-  if (location.protocol !== "panels:") src = await captureTab(signal);
+  if (!isAppProtocol(location.protocol)) src = await captureTab(signal);
   else {
     // Electron reads the last painted frame.
     if (menu) await new Promise<void>(resolve => setTimeout(resolve, POPOVER_EXIT_MS));

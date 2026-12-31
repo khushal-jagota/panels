@@ -505,8 +505,11 @@ private struct SidebarUsageAccount: View {
                 Text(backend).regularStaffScaledFont(size: RegularStaffTheme.Web.rowSize, weight: .semibold)
                     .foregroundStyle(RegularStaffTheme.Web.strong).lineLimit(1).layoutPriority(1)
                 if let label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(label)
+                    // The name keeps its place, and the end of the email is cut. The largest sizes have no space for both.
+                    let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: RegularStaffTheme.Space.sm))
+                    line {
+                        Text(label).layoutPriority(1)
                         if let email = account.email(below: label) { Text(email).help(email) }
                     }
                     .regularStaffScaledFont(size: RegularStaffTheme.Web.smallSize).foregroundStyle(RegularStaffTheme.Web.tertiary)

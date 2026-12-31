@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** One of the two models of the memory, with the usual picker. Only an agent of the home machine can answer. */
+  /** One of the models of the memory, with the usual picker. Only an agent of the home machine can answer. */
   import { createQuery } from "@tanstack/svelte-query";
   import { resolveModelPicker } from "../../lib/conversation/modelPicker";
   import { chosenModel, modelIdOf, pickModel, type ModelChoice, type MemoryView, type ModelUse } from "../../lib/memory/memory";
@@ -8,7 +8,13 @@
   import SettingsRow from "../settings/SettingsRow.svelte";
 
   let { use, view, error = null, onchoose }: { use: ModelUse; view: MemoryView; error?: string | null; onchoose: (chosen: ModelChoice) => void } = $props();
-  const label = $derived(use === "notes" ? "Notes" : "Memory");
+  const label = $derived(({ notes: "Notes", memory: "Memory", deep: "Writing", subagent: "Helpers" })[use]);
+  const description = $derived(({
+    notes: "Reads finished work and picks out what you said.",
+    memory: "Sorts, checks and joins what it learned.",
+    deep: "Writes the pages and the guidance for your staff. Answers hard questions.",
+    subagent: "Does longer jobs that need tools. On most nights it is not used.",
+  })[use]);
   const backends = createQuery(() => queries.backends());
   const drivers = createQuery(() => queries.drivers());
   const cards = $derived((backends.data ?? []).filter(card => view.agents.some(agent => agent.backend_key === card.backend_key)));
@@ -23,7 +29,7 @@
   };
 </script>
 
-<SettingsRow {label} rowId={`memory:${use}`} {error}>
+<SettingsRow {label} {description} rowId={`memory:${use}`} {error}>
   {#snippet control()}
     <div class="control">
       <UnifiedModelPicker view={face(shown, shown === chosen?.backend_key ? model : null)} triggerView={face(chosen?.backend_key ?? null, model)} snapshots={cards}

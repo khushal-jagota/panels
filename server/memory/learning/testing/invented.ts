@@ -81,7 +81,20 @@ export function invented(
     files: Object.fromEntries(
       Object.entries(data).map(([path, value]) => [path, Buffer.from(value).toString('base64')]),
     ),
-    digest: sha(data['manifest.json']),
-    report: '/files/chief/orchard.md',
+    offer: true,
+  };
+}
+/** The same set with another text in one file, and a manifest that fits it. */
+export function with_file(set: ReturnType<typeof invented>, path: string, text: string) {
+  const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+  const encode = (value: string) => Buffer.from(value).toString('base64');
+  const manifest = JSON.parse(Buffer.from(set.files['manifest.json']!, 'base64').toString());
+  const file = manifest.files.find((one: { path: string }) => one.path === path);
+  Object.assign(file, { bytes: Buffer.byteLength(text), sha256: sha(text) });
+  const changed = JSON.stringify(manifest);
+  return {
+    ...set,
+    files: { ...set.files, [path]: encode(text), 'manifest.json': encode(changed) },
+    digest: sha(changed),
   };
 }

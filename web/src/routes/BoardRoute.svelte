@@ -300,7 +300,7 @@
   $effect(() => {
     const hidden = railHidden;
     untrack(() => {
-      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(!matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && !layoutChangesJump());
+      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(!matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && !layoutChangesJump(), hidden);
       railHiddenBefore = hidden;
     });
   });
@@ -764,16 +764,14 @@
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   @media(min-width:721px) {
     .workspace-rail { width:var(--rail-width); }
-    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:visibility 0s linear var(--timing-move-duration); }
+    /* Every row inherits visibility and would be styled again. This leaves them all out in one step. */
+    .workspace-rail:global([data-covered]) { content-visibility:hidden; }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
-    .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
-    .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
   }
   :global(:root[data-artifact-viewer-swap]) .workspace-rail,
   :global(:root[data-artifact-viewer-swap]) .workspace-rail :global(:is(*, *::before, *::after)) { transition:none !important; }
   @media(prefers-reduced-motion:reduce) {
     .rail-grip::after { transition:none; }
-    .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail, .page-frame, .rail-status { transition:none; }
     /* The ends' fades follow the scroll, not time, so they stay under reduced motion, where the
      * rail stops every other animation. */
     .active-work-scroll, .workspace-rail :global(.stage-drawer-scroll) { animation:rail-fade-top linear both, rail-fade-bottom linear both !important; animation-timeline:scroll(self), scroll(self) !important;

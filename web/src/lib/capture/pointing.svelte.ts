@@ -1,3 +1,4 @@
+import { isAppProtocol } from "../../../../server/shared/appAddress";
 import { canPoint, windowPicture, type WindowPicture } from "./window";
 
 /** The message box that asked for the picture. Without one, the picture gets its own To and note. */
@@ -30,7 +31,7 @@ export async function point(target?: PointTarget): Promise<void> {
     if (pending === request && !blocked()) pointing.picture = { ...picture, target };
   } catch (error) {
     if (pending === request && !(error instanceof DOMException && error.name === "NotAllowedError"))
-      pointing.problem = location.protocol === "panels:" ? "Cannot take a picture of this window. Try again." : "Choose this tab to take the picture.";
+      pointing.problem = isAppProtocol(location.protocol) ? "Cannot take a picture of this window. Try again." : "Choose this tab to take the picture.";
   } finally {
     clearTimeout(timer);
     if (pending === request) pending = undefined;

@@ -1,3 +1,4 @@
+import { ingest_chats } from '../memory/chats.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import { isAbove, searchesConversationsOf, type Target } from '../core/authority/service.ts';
@@ -7,9 +8,9 @@ import {
   issue_launch_token,
   revoke_launch_tokens,
 } from '../agent_identity/data.ts';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { expect, test } from 'vitest';
 import Fastify from 'fastify';
@@ -31,7 +32,9 @@ import {
   SERVER_ID_HEADER,
   type ServerLocation,
 } from '../server_link/contracts.ts';
-import { DESKTOP_APP_ORIGIN, installMiddleware } from '../core/http/middleware.ts';
+import { installMiddleware } from '../core/http/middleware.ts';
+import { install_earlier_headers } from '../core/http/renamed_headers.ts';
+import { APP_ORIGINS } from '../shared/appAddress.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { send_message, sender_label } from '../message_delivery/service.ts';
@@ -48,6 +51,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   setup.close();
   const db = createDatabase(path),
     app = Fastify();
+  // `x-plan-actor` is the name that released homes and commands send.
+  install_earlier_headers(app);
   installCompatibility(app);
   const config = loadConfig(undefined, {
     PLAN_DB_PATH: path,
@@ -55,6 +60,33 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   installMiddleware(app, config);
+  const voice = {
+    id: '12345678-1234-4234-8234-123456789abc',
+    transcript: 'Um, blue.  Blue.\n\npassword = "Cloud9-example"',
+  };
+  const slug = 'voice-notes/blue';
+  let saved = '';
+  const stored: string[] = [];
+  const imports: string[] = [];
+  let missing = false;
+  /** What GBrain writes on the page: it joins the parts and reads the JSON. */
+  const canvases: string[] = [];
+  const canvas_texts = (chat: object) =>
+    Object.values(
+      (chat as { mapping: Record<string, { message: { content: Canvas } }> }).mapping,
+    ).map(({ message: { content } }) => {
+      const held = JSON.parse(content.text ?? content.parts!.join(''));
+      return held.content ?? held.updates?.[0].replacement ?? JSON.stringify(held);
+    });
+  type Canvas = { text?: string; parts?: string[] };
+  const export_body = {
+    format: 'chatgpt',
+    chats: ['Lanterns', 'Kites'].map((title) => ({
+      id: title,
+      title,
+      mapping: { a: { message: { content: { parts: ['password = "Cloud9-example"'] } } } },
+    })),
+  };
   let memory_agent_is_there = true;
   let memory_activity: MemoryActivity = 'off';
   let ticket_without_memory = '';
@@ -71,29 +103,114 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       run: async () => void (memory_activity = 'on'),
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
+      ingest_chats: (format, chats, preview) =>
+        ingest_chats(
+          {
+            run: async (args) => {
+              const path = args[2]!;
+              expect(args).toEqual([
+                'transcripts',
+                'ingest',
+                path,
+                '--format',
+                format,
+                '--source-id',
+                'default',
+                '--json',
+                ...(preview ? ['--dry-run'] : []),
+              ]);
+              const data = readFileSync(path, 'utf8');
+              expect(data).not.toContain('Cloud9-example');
+              const rows = JSON.parse(data) as { title?: string; name?: string }[];
+              const slugs = rows.map((row) => 'conversations/' + (row.title ?? row.name));
+              const found = slugs.filter((slug) => !slug.endsWith('Empty'));
+              if (slugs[0] === 'conversations/Canvas') canvases.push(...canvas_texts(rows[0]!));
+              imports.push((preview ? 'preview ' : 'save ') + slugs.join(','));
+              if (slugs.includes('conversations/Damaged')) return { code: 1, err: '', out: '' };
+              return {
+                code: 0,
+                err: '',
+                out: JSON.stringify({
+                  source_id: 'default',
+                  files: [
+                    {
+                      path,
+                      sessions: found.map((sessionId) => ({
+                        sessionId: sessionId.replace('conversations/', ''),
+                        statuses: [preview ? 'planned' : 'imported'],
+                      })),
+                    },
+                  ],
+                  pages: {
+                    imported: preview ? 0 : found.length,
+                    planned: preview ? found.length : 0,
+                    skipped: 0,
+                    pending: 0,
+                    errored: 0,
+                  },
+                  redactions: 0,
+                  slugsTouched: preview ? [] : found,
+                }),
+              };
+            },
+          },
+          memory_folder.temporary,
+          format,
+          chats,
+          preview,
+        ),
+      use_for_learning: async (name, input) => {
+        const target = (input as { slug?: string }).slug;
+        if (target?.startsWith('conversations/')) {
+          imports.push('read ' + target);
+          return {
+            is_error: missing,
+            text: missing
+              ? 'page_not_found'
+              : JSON.stringify({ slug: target, content: 'Invented words' }),
+            notices: [],
+          };
+        }
+        if (target?.startsWith('media/'))
+          return {
+            is_error: false,
+            text: JSON.stringify({
+              ...{ slug: target, revision: 'r' },
+              content: `[Original](/files/memory/${target}/${'a'.repeat(64)}.png) Withheld: ${'c'.repeat(64)}.png`,
+            }),
+            notices: [],
+          };
+        if (name === 'edit_page') {
+          const [edit] = (input as { edits: { old_text: string; new_text: string }[] }).edits;
+          saved = saved.replace(edit!.old_text, () => edit!.new_text);
+        }
+        return {
+          is_error: false,
+          text:
+            target === slug && saved
+              ? JSON.stringify({ content: saved, slug, revision: 'r' })
+              : name,
+          notices: [],
+        };
+      },
       read_media: async () => ({ text: '', pictures: 0 }),
-      store_file: async () => {},
+      remove_picture: async () => {},
+      index_picture: async () => {},
+      store_file: async (path, target) => {
+        expect(saved).toContain('voice-' + voice.id);
+        expect(target).toBe(slug);
+        stored.push(readFileSync(path, 'utf8'));
+        mkdirSync(join(memory_folder.files, target), { recursive: true });
+        copyFileSync(path, join(memory_folder.files, target, basename(path)));
+      },
       use: async (name, input) =>
-        name === 'get_page' && String((input as { slug: string }).slug).startsWith('media/')
+        name === 'get_page' && /^(?:media|voice-notes)\//.test((input as { slug: string }).slug)
           ? {
-              is_error: (input as { slug: string }).slug !== 'media/' + 'a'.repeat(64),
+              is_error: (input as { slug: string }).slug === 'media/' + 'b'.repeat(64),
               text: JSON.stringify(input),
               notices: [],
             }
           : { is_error: false, text: name, notices: [] },
-      use_for_learning: async (name, input) => {
-        const { slug } = input as { slug?: string };
-        return {
-          is_error: false,
-          text: slug
-            ? JSON.stringify({
-                ...{ slug, revision: 'r' },
-                content: `[Original](/files/memory/${slug}/${'a'.repeat(64)}.png) Withheld: ${'c'.repeat(64)}.png`,
-              })
-            : name,
-          notices: [],
-        };
-      },
       bring: async () => null,
       night: async () => null,
       read: async () => {},
@@ -146,7 +263,21 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       did_not_answer: (agent_label) => ({ kind: 'did_not_answer', agent_label }),
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
-      run: async () => ({ text: '', input_tokens: 0, output_tokens: 0 }),
+      run: async (_, work) => {
+        expect(work.uses_memory).toBe(true);
+        expect(work.text).toContain('voice-note-ingest/hardening.md');
+        expect(work.text).not.toContain('Cloud9-example');
+        const text = JSON.parse(work.text.split('Transcript as a JSON string: ').at(-1)!);
+        expect(['Um, blue.  Blue.', 'Um, blue.  Blue.\n\npassword = [secret removed]']).toContain(
+          text,
+        );
+        saved =
+          'source_id: voice-' +
+          voice.id +
+          '\n> ' +
+          text.replaceAll('\n', '\n> ').replace('> \n', '>\n');
+        return { text: JSON.stringify({ slug }), input_tokens: 0, output_tokens: 0 };
+      },
     },
     agent_tokens: { add: () => {}, totals: () => ({ day: 0, week: 0, month: 0, quarter: 0 }) },
     search: {
@@ -305,6 +436,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       brings_at_start: true,
       brings_with_messages: true,
       suggests_claims: false,
+      publish_skills: true,
+      publish_advisor: true,
       setup_step: null,
     };
     const change_memory = async (change: Partial<typeof choices>) => {
@@ -315,6 +448,109 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       return { statusCode, activity, problem };
     };
     expect(await change_memory({})).toEqual({ statusCode: 200, activity: 'on', problem: null });
+    expect((await app.inject('/api/memory')).json().chat_exports).toEqual({
+      mapping: { label: 'ChatGPT', format: 'chatgpt' },
+      chat_messages: { label: 'Claude', format: 'claude-export' },
+    });
+    const sent = await app.inject({ method: 'POST', url: '/api/memory/voice', payload: voice });
+    expect(sent.json()).toEqual({ slug });
+    expect(stored).toEqual([]);
+    memory_folder.make();
+    const clean = 'Um, blue.  Blue.';
+    const save_recording = async (original: string, transcript: string) =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/memory/voice',
+          payload: {
+            ...voice,
+            transcript,
+            recording: {
+              original,
+              media_type: 'audio/webm',
+              audio: Buffer.from('pretend sound').toString('base64'),
+            },
+          },
+        })
+      ).json();
+    expect((await save_recording(voice.transcript, clean)).audioMessage).toContain('password');
+    expect((await save_recording(clean, voice.transcript)).audioMessage).toContain('password');
+    expect(stored).toEqual([]);
+    const { audioPath } = await save_recording(clean, clean);
+    expect(audioPath).toMatch(/\.webm$/);
+    expect(stored).toEqual(['pretend sound']);
+    // Risk: the page does not link the recording, and then nobody can open it.
+    expect((await app.inject(audioPath)).body).toBe('pretend sound');
+    const chats = async (payload: object) =>
+      app.inject({ method: 'POST', url: '/api/memory/chats', payload });
+    // Risk: one damaged or empty chat stops the others, or the page names the wrong one.
+    const [good, other] = export_body.chats;
+    const chat_named = (id: string) => ({ ...good, id, title: id });
+    const mixed = [good, chat_named('Empty'), chat_named('Damaged'), other];
+    const plan = (await chats({ ...export_body, chats: mixed })).json();
+    expect(plan).toEqual({ pages: 2, unchanged: 0, secrets: 4, unreadable: [1, 2] });
+    expect(imports.every((one) => one.startsWith('preview '))).toBe(true);
+    // Risk: the JSON of a canvas document hides a password, or loses its other words.
+    const words =
+      'Plan\nPassword is Harbor7-lantern\nThe password is "Quiet8-meadow"\nThe "last" line';
+    const create = JSON.stringify({ name: 'Garden', content: words });
+    const canvas_message = (recipient: string, content: Canvas) => ({
+      message: { recipient: 'canmore.' + recipient, content },
+    });
+    const canvas = {
+      id: 'Canvas',
+      title: 'Canvas',
+      mapping: {
+        a: canvas_message('create_textdoc', { parts: [create.slice(0, 50), create.slice(50)] }),
+        b: canvas_message('create_textdoc', { text: create }),
+        c: canvas_message('update_textdoc', {
+          text: JSON.stringify({ updates: [{ pattern: '.*', replacement: words }] }),
+        }),
+      },
+    };
+    expect((await chats({ ...export_body, chats: [canvas] })).json().secrets).toBe(1);
+    expect(canvases).toEqual(
+      Array(3).fill(
+        'Plan\nPassword is [secret removed]\nThe password is "[secret removed]"\nThe "last" line',
+      ),
+    );
+    // Risk: a value loses the key that marks it as a secret.
+    const keyed = (wifi: string, api: string) =>
+      JSON.stringify({ 'wifi pw': wifi, 'my api key': api, lamps: 'Twelve red ones' });
+    const settings = keyed('Quiet8-meadow', 'abcd1234efgh');
+    const file = JSON.stringify({ name: 'Settings', type: 'code/json', content: settings });
+    canvases.length = 0;
+    for (const message of [
+      canvas_message('create_textdoc', { text: file }),
+      {
+        message: { recipient: 'all', content: { parts: [JSON.stringify({ content: settings })] } },
+      },
+      { message: { recipient: 'all', content: { parts: [settings] } } },
+    ]) {
+      const chat = { ...canvas, mapping: { a: message } };
+      expect((await chats({ ...export_body, chats: [chat] })).json().secrets).toBe(1);
+    }
+    const hidden = keyed('[secret removed]', '[secret removed]');
+    expect(canvases).toEqual([hidden, hidden, hidden]);
+    const damaged = [chat_named('Damaged'), chat_named('Damaged')];
+    expect((await chats({ ...export_body, chats: damaged })).statusCode).toBe(400);
+    missing = true;
+    expect((await chats({ ...export_body, save: true })).statusCode).toBe(400);
+    missing = false;
+    expect((await chats({ ...export_body, save: true })).json()).toMatchObject({
+      pages: 2,
+      unreadable: [],
+    });
+    expect(imports.slice(-2)).toEqual([
+      'save conversations/Lanterns,conversations/Kites',
+      'read conversations/Lanterns',
+    ]);
+    const claude = {
+      format: 'claude-export',
+      chats: [{ name: 'Orchard', chat_messages: [{ sender: 'human', text: 'Pear trees' }] }],
+      save: true,
+    };
+    expect((await chats(claude)).json()).toMatchObject({ pages: 1, secrets: 0 });
     for (const letter of ['a', 'b']) {
       const id = letter.repeat(64),
         root = join(memory_folder.files, 'media', id);
@@ -359,6 +595,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       }
       for (const [method, url] of [
         ['PUT', '/api/memory'],
+        ['POST', '/api/memory/voice'],
+        ['POST', '/api/memory/chats'],
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/allow-removal'],
         ['POST', '/api/memory/past-work/example/add'],
@@ -372,11 +610,15 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
           url,
           headers,
           ...(method !== 'GET' && {
-            payload: url.endsWith('judge')
-              ? { claims: [7], accepted: true }
-              : url.endsWith('working-text')
-                ? { locked: true }
-                : choices,
+            payload: url.endsWith('/chats')
+              ? export_body
+              : url.endsWith('/voice')
+                ? voice
+                : url.endsWith('judge')
+                  ? { claims: [7], accepted: true }
+                  : url.endsWith('working-text')
+                    ? { locked: true }
+                    : choices,
           }),
         });
         expect(refused.json().error.code).toBe('agent_forbidden');
@@ -530,6 +772,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     ).toBeUndefined();
     for (const headers of [
       { 'x-plan-actor': 'chief' },
+      { 'x-regular-staff-actor': 'chief' },
       { authorization: 'Bearer invalid' },
       { authorization: 'Basic invalid' },
     ]) {
@@ -666,7 +909,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     const cli_headers = {
       'tailscale-user-login': 'owner@example.test',
-      'x-panels-client': JSON.stringify({ kind: 'cli', device_id: 'mac', version: 'development' }),
+      'x-regular-staff-client': JSON.stringify({
+        kind: 'cli',
+        device_id: 'mac',
+        version: 'development',
+      }),
     };
     const cli = await app.inject({ url: '/api/identity-proof', headers: cli_headers });
     expect(cli.json()).toEqual({ principal: unidentified, conversationId: null });
@@ -725,11 +972,17 @@ test('the desktop app origin may write and stream; other origins stay refused', 
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
     reply.raw.end(': keep-alive\n\n');
   });
-  const app_origin = { origin: DESKTOP_APP_ORIGIN };
   const allowed = (response: { headers: Record<string, unknown> }) =>
     response.headers['access-control-allow-origin'];
   try {
-    for (const hosted of [false, true]) {
+    for (const [app_address, hosted] of APP_ORIGINS.flatMap(
+      (address) =>
+        [
+          [address, false],
+          [address, true],
+        ] as const,
+    )) {
+      const app_origin = { origin: app_address };
       config.trusted_ingress_provider = hosted ? 'tailscale' : null;
       config.trusted_ingress_allowed_login = hosted ? 'owner@example.test' : null;
       config.trusted_ingress_canonical_origin = hosted ? 'https://panels.example' : null;
@@ -740,23 +993,23 @@ test('the desktop app origin may write and stream; other origins stay refused', 
         payload: {},
       });
       expect(write.statusCode).toBe(200);
-      expect(allowed(write)).toBe(DESKTOP_APP_ORIGIN);
+      expect(allowed(write)).toBe(app_address);
       const stream = await app.inject({ url: '/api/stream', headers: app_origin });
-      expect(allowed(stream)).toBe(DESKTOP_APP_ORIGIN);
+      expect(allowed(stream)).toBe(app_address);
       const preflight = await app.inject({
         method: 'OPTIONS',
         url: '/api/write',
         headers: {
           ...app_origin,
           'access-control-request-method': 'POST',
-          'access-control-request-headers': 'content-type,x-panels-artifact-root',
+          'access-control-request-headers': 'content-type,x-regular-staff-artifact-root',
         },
       });
       expect(preflight.statusCode).toBe(204);
       expect(preflight.headers).toMatchObject({
-        'access-control-allow-origin': DESKTOP_APP_ORIGIN,
+        'access-control-allow-origin': app_address,
         'access-control-allow-methods': 'POST',
-        'access-control-allow-headers': 'content-type,x-panels-artifact-root',
+        'access-control-allow-headers': 'content-type,x-regular-staff-artifact-root',
       });
       const foreign_preflight = await app.inject({
         method: 'OPTIONS',
@@ -792,7 +1045,7 @@ test('the desktop app origin may write and stream; other origins stay refused', 
         ['https://panels.example', 200],
         ['https://panels.example', 200, 'same-origin'],
         ['https://panels.example', 403, 'cross-site'],
-        [DESKTOP_APP_ORIGIN, 200, 'cross-site'],
+        [app_address, 200, 'cross-site'],
         ['http://panels.example', hosted ? 403 : 200],
         [undefined, 200],
         [undefined, 403, 'cross-site'],
@@ -809,7 +1062,7 @@ test('the desktop app origin may write and stream; other origins stay refused', 
           payload: {},
         });
         expect(response.statusCode, `${origin} ${site} hosted=${hosted}`).toBe(status);
-        expect(allowed(response)).toBe(origin === DESKTOP_APP_ORIGIN ? origin : undefined);
+        expect(allowed(response)).toBe(origin === app_address ? origin : undefined);
       }
     }
   } finally {
@@ -847,9 +1100,9 @@ test('the desktop app origin may write and stream; other origins stay refused', 
   };
   try {
     await refused(403, '/api/write', { host: 'other.example' });
-    await refused(400, '/api/write', { 'x-panels-client': 'not json' });
-    await refused(409, '/api/write', { 'x-panels-app-sha': 'b'.repeat(40) });
-    await refused(426, '/api/write', { 'x-panels-ios-build': '3' });
+    await refused(400, '/api/write', { 'x-regular-staff-client': 'not json' });
+    await refused(409, '/api/write', { 'x-regular-staff-app-sha': 'b'.repeat(40) });
+    await refused(426, '/api/write', { 'x-regular-staff-ios-build': '3' });
     await refused(413, '/api/managers/chief/conversation/send', { 'content-length': '99999999' });
     await refused(404, '/api/unknown', {});
     await refused(409, '/api/executor/lease', {

@@ -1,8 +1,10 @@
 /** The one owner of voice notes. A recording belongs to a draft, not to the message box that
  *  started it, so it survives when the box goes away. */
 import { untrack } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import { inDesktopApp } from "../savedSession";
 import { textDraft } from "./composerDraft";
+import { lateDraftKey } from "../outbox/drafts";
 import { forgetVoiceRecording, lateVoiceKeys, recallVoiceRecording, saveVoiceRecording } from "../outbox/draftPieces";
 import {
   createVoiceCapture,
@@ -20,12 +22,14 @@ export const VOICE_LEAVE_WAIT_MS = 2_000;
 const RECALL_WAIT_MS = 500;
 
 /** A box that shows a draft. One with its own rules for the text gives its own `text`. */
-type VoiceBox = { draft?: { text: string } };
+type VoiceBox = { draft?: { text: string; recorded?: (words: string, recording: VoiceRecording) => void } };
 
 class VoiceNote {
   state = $state.raw<VoiceCaptureState>({ phase: "idle" });
   readonly capture: VoiceCapture;
   readonly #key: string;
+  /** The draft that gets the words. The saved sound stays under the key of this note. */
+  #wordsTo: string;
   readonly #boxes = new Set<VoiceBox>();
   #leaving: ReturnType<typeof setTimeout> | undefined;
   /** Set from the start of a recording. It answers with the sound that could not be saved, or null. */
@@ -44,7 +48,7 @@ class VoiceNote {
   readonly #askBeforeUnload = (event: BeforeUnloadEvent): void => event.preventDefault();
 
   constructor(key: string, overrides: Partial<VoiceCaptureDeps>) {
-    this.#key = key;
+    this.#key = this.#wordsTo = key;
     this.capture = createVoiceCapture({
       onState: state => this.#follow(state),
       onRecorded: recording => {
@@ -52,7 +56,7 @@ class VoiceNote {
         this.#owned = key;
         this.#store(async () => unsaved?.resolve(await saveVoiceRecording(key, recording) ? null : recording));
       },
-      onTranscript: words => this.#land(words)
+      onTranscript: (words, recording) => this.#land(words, recording)
     }, overrides);
     this.recall([key]);
   }
@@ -108,9 +112,20 @@ class VoiceNote {
     }
   }
 
-  #land(words: string): void {
-    const draft = [...this.#boxes].findLast(box => box.draft)?.draft ?? textDraft(this.#key);
+  #land(words: string, recording: VoiceRecording): void {
+    const box = [...this.#boxes].findLast(box => box.draft);
+    box?.draft?.recorded?.(words, recording);
+    const draft = box?.draft ?? textDraft(this.#wordsTo);
     draft.text = joinSpokenWords(draft.text, words);
+  }
+
+  get active(): boolean { return this.state.phase !== "idle"; }
+
+  /** Its box is gone, and the box of `key` takes over. False while a box still shows it. */
+  moveTo(key: string): boolean {
+    if (this.#boxes.size || !this.active) return false;
+    this.#wordsTo = key;
+    return true;
   }
 
   show(box: VoiceBox): () => void {
@@ -123,6 +138,16 @@ class VoiceNote {
   }
 
   /** A new recording must not replace one that a reload left behind. */
+  async transcribeFile(file: File): Promise<void> {
+    await this.#recalled;
+    if (this.state.phase !== "idle") return;
+    const recording = { blob: file, mediaType: file.type === "audio/x-m4a" ? "audio/mp4" : file.type, keptMs: 0 };
+    this.#owned = this.#key;
+    this.#store(() => saveVoiceRecording(this.#key, recording));
+    this.capture.restore(recording, "Ready to transcribe.");
+    this.capture.retry();
+  }
+
   async start(): Promise<void> {
     await this.#recalled;
     await this.capture.startRecording();
@@ -137,6 +162,8 @@ class VoiceNote {
 }
 
 const notes = new Map<string, VoiceNote>();
+/** Notes of late boxes that joined the box of this draft while they still recorded or waited for words. */
+const joined = new SvelteMap<string, readonly VoiceNote[]>();
 
 export function voiceNoteFor(key: string, overrides: Partial<VoiceCaptureDeps> = {}): VoiceNote {
   let note = notes.get(key);
@@ -144,10 +171,22 @@ export function voiceNoteFor(key: string, overrides: Partial<VoiceCaptureDeps> =
   return note;
 }
 
-/** The recordings of late boxes that a reload took away show in the owner's own box. `kept` names
- *  the boxes on screen. A late box of this page still holds its own recording. */
+/** What a box shows: the recording that runs, or else the first note that is not done. */
+export function noteInBox(key: string): VoiceNote {
+  const own = voiceNoteFor(key);
+  const all = [own, ...joined.get(key) ?? []];
+  return all.find(note => note.state.phase === "recording") ?? all.find(note => note.active) ?? own;
+}
+
+/** The recordings of late boxes that are gone go on in the owner's own box, also after a reload.
+ *  `kept` names the boxes on screen. */
 export async function gatherLateVoiceNotes(key: string, kept: readonly string[]): Promise<void> {
-  const left = (await lateVoiceKeys(key)).filter(late => !kept.includes(late) && !notes.has(late));
+  const saved = await lateVoiceKeys(key);
+  const before = joined.get(key) ?? [];
+  const moved = [...notes].flatMap(([late, note]) => late.startsWith(lateDraftKey(key, "")) && !kept.includes(late)
+    && !before.includes(note) && note.moveTo(key) ? [note] : []);
+  if (moved.length) joined.set(key, [...before.filter(note => note.active), ...moved]);
+  const left = saved.filter(late => !kept.includes(late) && !notes.has(late));
   if (left.length) voiceNoteFor(key).recall(left);
 }
 
@@ -157,8 +196,8 @@ export async function keepVoiceNotesForReload(): Promise<void> {
 }
 
 /** Connect a message box to the voice note of its draft, for as long as the box is on screen. */
-export function voiceNoteInBox(key: () => string | null, draft?: { text: string }) {
-  const note = $derived.by(() => { const now = key(); return now === null ? null : voiceNoteFor(now); });
+export function voiceNoteInBox(key: () => string | null, draft?: VoiceBox["draft"]) {
+  const note = $derived.by(() => { const now = key(); return now === null ? null : noteInBox(now); });
   $effect(() => {
     const shown = note;
     return shown ? untrack(() => shown.show({ draft })) : undefined;
@@ -168,6 +207,7 @@ export function voiceNoteInBox(key: () => string | null, draft?: { text: string 
     get state(): VoiceCaptureState { return note?.state ?? { phase: "idle" }; },
     available,
     start: () => void note?.start(),
+    transcribeFile: (file: File) => void note?.transcribeFile(file),
     cancel: () => note?.capture.cancel(),
     stop: () => note?.capture.stopRecording(),
     retry: () => note?.capture.retry()

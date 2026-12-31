@@ -12,8 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { request } from '../../executor/machine/ipc_client.ts';
 import { WORKTREE_DIRECTORY } from '../../files/logic/ticket_folder.ts';
-import { TurnFailed, type CreateMaker, type PersonQuestion } from './contracts.ts';
-import { is_cancelled, is_yes, question_form } from './question.ts';
+import { TurnFailed, type CreateMaker } from './contracts.ts';
 import { open_record } from './record/index.ts';
 import { create_code } from './requests/code.ts';
 import { create_requests, type RunProgram } from './requests/run.ts';
@@ -69,23 +68,7 @@ const run: RunProgram = (program, args, { input, environment, signal } = {}) =>
     child.stdin!.end(input ?? '');
   });
 
-const STOP_ARRIVES_MS = 5_000;
-const questions = new Map<unknown, (result: unknown) => void>();
 let session_id = '';
-const ask_person = (question: PersonQuestion) =>
-  new Promise<boolean>((resolve) => {
-    const id = `question-${randomUUID()}`;
-    questions.set(id, async (result) => {
-      // The home cancels the question just before it sends the Stop.
-      if (is_cancelled(result) && turn) await wait(STOP_ARRIVES_MS, turn.signal).catch(() => {});
-      resolve(is_yes(result));
-    });
-    say({
-      id,
-      method: 'elicitation/create',
-      params: { sessionId: session_id, ...question_form(question) },
-    });
-  });
 const wait = (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal });
 
 // The home starts an agent in the folder of its Ticket.
@@ -94,7 +77,7 @@ const { repository } = create_code({ checkout, run });
 const record = open_record(folder);
 const worker = create_worker({
   maker: create_maker({
-    ...{ executable, folder, run, ask_person, model, effort },
+    ...{ executable, folder, run, model, effort },
     repository,
   }),
   record,
@@ -191,18 +174,9 @@ createInterface({ input: process.stdin })
       id,
       method,
       params = {},
-      result,
-    } = JSON.parse(line) as {
-      id?: unknown;
-      method?: string;
-      params?: Json;
-      result?: unknown;
-    };
-    if (method === undefined) {
-      questions.get(id)?.(result);
-      questions.delete(id);
-      return;
-    }
+    } = JSON.parse(line) as { id?: unknown; method?: string; params?: Json };
+    // The program asks the home nothing, so no line is an answer.
+    if (method === undefined) return;
     if (method === 'session/cancel') {
       const stopped = worker.stop();
       turn?.abort();

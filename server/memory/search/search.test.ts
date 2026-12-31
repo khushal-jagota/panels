@@ -5,7 +5,7 @@ import { SEARCH_SERVICES, type SearchService } from '../contracts.ts';
 import { MemorySearch } from './search.ts';
 
 const SEARCHES: Record<SearchService, readonly string[]> = {
-  voyage: ['/v1/embeddings', '/v1/rerank'],
+  voyage: ['/v1/embeddings', '/v1/rerank', '/v1/multimodalembeddings'],
   openai: ['/v1/embeddings'],
   google: [
     '/v1beta/models/gemini-embedding-001:embedContent',

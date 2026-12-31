@@ -1,3 +1,4 @@
+import { ingest_chats, type ChatFormat } from '../chats.ts';
 import type { ReadPicture } from './media.ts';
 import { clean_text } from '../secrets.ts';
 import { search_answer } from './stage_results.ts';
@@ -30,6 +31,7 @@ import type {
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
+import { LearnedPages } from '../learning/pages.ts';
 import { with_installed_skills } from './installed_skills.ts';
 import { GBrainClient } from './client.ts';
 import {
@@ -72,6 +74,8 @@ export interface BrainSettings {
   /** The private address where GBrain asks a model. */
   readonly answers: { readonly address: string; readonly key: string };
   readonly suggests_claims: boolean;
+  readonly publish_skills: boolean;
+  readonly publish_advisor: boolean;
   readonly saves_during_chat: boolean;
   /** Ends when the person turns the memory off, so that a download stops at once. */
   readonly getting_programs?: AbortSignal;
@@ -224,9 +228,31 @@ export class Brain {
     const running = this.#ready();
     return this.#until_stop(running, running.gbrain.read_media(path, read_picture, from));
   }
+  ingest_chats(format: ChatFormat, chats: unknown[], preview: boolean) {
+    const running = this.#ready();
+    return this.#until_stop(
+      running,
+      ingest_chats(running.gbrain, this.#options.folder.temporary, format, chats, preview),
+    );
+  }
   store_file(path: string, slug: string) {
     const running = this.#ready();
     return this.#until_stop(running, running.gbrain.store_file(path, slug));
+  }
+  async remove_picture(name: string) {
+    const running = this.#ready();
+    await this.#until_stop(running, running.gbrain.remove_picture(name));
+  }
+  async index_picture(path: string, slug: string) {
+    const running = this.#ready();
+    try {
+      await this.#until_stop(running, running.gbrain.index_picture(path, slug));
+    } catch (error) {
+      // The description and original are usable. Retry with other search data.
+      this.#update_state({ applied_picture_key: null });
+      if (!running.stopping.signal.aborted)
+        console.error('Picture search is waiting for the search service', error);
+    }
   }
   async save_copy() {
     await renew_copy(this.#options.folder, this.#ready().postgres);
@@ -265,11 +291,15 @@ export class Brain {
     if (this.#state!.source_ports?.[source] !== address.port)
       await this.#add_source(gbrain, source, address, time_zone);
     // A stop waits for this. After a read that is cut off, there is often no new copy for the backup.
-    const { code, err } = await gbrain.run(['sync', '--source', SOURCE_IDS[source]], {
+    const { code, out, err } = await gbrain.run(['sync', '--source', SOURCE_IDS[source]], {
       limit_seconds: null,
     });
-    // The text of GBrain can name a chat, so the log gets only its code.
-    if (code !== 0) throw new Error(/Error \[\w+\]/.exec(err)?.[0] ?? `sync ended with ${code}`);
+    if (code === 0) return;
+    // The text of GBrain can name a chat, so the log gets only its code and how many failed.
+    const partial = /^Sync PARTIAL \[(\w+)\](?:: (\d+) )?/m.exec(out)?.slice(1).filter(Boolean);
+    throw new Error(
+      /Error \[\w+\]/.exec(err)?.[0] ?? partial?.join(', ') ?? `sync ended with ${code}`,
+    );
   }
   /** Null when a stop ended it. */
   async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {
@@ -476,6 +506,7 @@ export class Brain {
         agents_login: null,
         applied_search_service: null,
         applied_search_key: null,
+        applied_picture_key: null,
         source_ports: {},
       });
     } else if (version === null) await postgres.create_database();
@@ -555,8 +586,8 @@ export class Brain {
     const wanted: Record<string, string> = {
       'memory.auto_writeback': settings.saves_during_chat ? 'salient' : 'off',
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
-      'mcp.publish_skills': 'true',
-      'mcp.publish_advisor': 'true',
+      'mcp.publish_skills': String(settings.publish_skills),
+      'mcp.publish_advisor': String(settings.publish_advisor),
       'cycle.propose_takes.types': JSON.stringify(CLAIM_PAGE_TYPES),
       'agent.use_gateway_loop': 'true',
       'dream.patterns.enabled': 'true',
@@ -569,8 +600,8 @@ export class Brain {
       ...(models && {
         'models.tier.utility': model_name(models.small),
         'models.tier.reasoning': model_name(models.middle),
-        'models.tier.deep': model_name(models.middle),
-        'models.tier.subagent': model_name(models.middle),
+        'models.tier.deep': model_name(models.deep ?? models.middle),
+        'models.tier.subagent': model_name(models.subagent ?? models.middle),
         'facts.extraction_model': model_name(
           models.small_model_takes_facts ? models.small : models.middle,
         ),
@@ -666,7 +697,11 @@ export class Brain {
       const without_key = this.#gbrain(running.postgres, { ...settings, search: null });
       await without_key.allow_search_data(service !== null);
       if (service !== null) await running.gbrain.move_search_data(service, 'prepare');
-      this.#update_state({ applied_search_service: service, applied_search_key: null });
+      this.#update_state({
+        applied_search_service: service,
+        applied_search_key: null,
+        applied_picture_key: null,
+      });
     } catch (error) {
       this.#closing.signal.throwIfAborted();
       console.error('The search service of the memory did not change', error);
@@ -674,16 +709,29 @@ export class Brain {
   }
   /** Searches and saves work meanwhile. A large memory can take long with a new key. */
   #send_pages(running: RunningBrain, search: SearchAccess | null): void {
-    const { applied_search_service, applied_search_key } = this.#state!;
+    const { applied_search_service, applied_search_key, applied_picture_key } = this.#state!;
     if (search === null || search.service !== applied_search_service) return;
-    if (search.key === applied_search_key || running.sending_pages !== null) return;
+    const pictures = search.service === 'voyage' && search.key !== applied_picture_key;
+    if ((!pictures && search.key === applied_search_key) || running.sending_pages !== null) return;
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, running.stopping.signal]);
     const send = async () => {
       try {
         const options = { limit_seconds: null, signal };
-        await running.gbrain.move_search_data(search.service, 'send_pages', options);
-        this.#update_state({ applied_search_key: search.key });
+        if (search.key !== applied_search_key) {
+          await running.gbrain.move_search_data(search.service, 'send_pages', options);
+          this.#update_state({ applied_search_key: search.key });
+        }
+        if (pictures) {
+          const pages = new LearnedPages({
+            use_for_learning: (name, input) => running.client.use(name, input, signal),
+          });
+          await running.gbrain.index_saved_pictures(
+            signal,
+            async (slug) => (await pages.current(slug))?.content ?? '',
+          );
+          this.#update_state({ applied_picture_key: search.key });
+        }
       } catch (error) {
         if (!signal.aborted) console.error('Better search does not have all pages yet', error);
       }

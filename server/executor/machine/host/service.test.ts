@@ -323,7 +323,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
   try {
     service = await MachineHostService.open(configuration, bindings, options());
     expect(context.identity.protocol_version).toBe(PROTOCOL_VERSION);
-    const client_identity = context.client.headers['X-Panels-Client'];
+    const client_identity = context.client.headers['X-Regular-Staff-Client'];
     expect(JSON.parse(client_identity!)).toEqual({
       kind: 'machine',
       device_id: configuration.executor_id,
@@ -332,7 +332,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
       protocol_version: context.identity.protocol_version,
       outbox_format: context.identity.spool_format_version,
     });
-    expect(context.client.authentication_headers()['X-Panels-Client']).toBe(client_identity);
+    expect(context.client.authentication_headers()['X-Regular-Staff-Client']).toBe(client_identity);
     expect(context.identity.supports_work_moves).toBe(true);
     expect(invocation.child_processes).toBe(service.child_processes);
     expect(invocation.one_shot_children).toBe(service.one_shot_children);

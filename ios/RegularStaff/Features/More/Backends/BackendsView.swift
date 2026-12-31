@@ -177,9 +177,19 @@ private struct BackendMachineList: View {
             ConversationBackendMark(backend: key).accessibilityHidden(true)
         } words: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(backend.label).foregroundStyle(RegularStaffTheme.text)
+                let title = Text(backend.label).foregroundStyle(RegularStaffTheme.text)
                     + Text(backend.name.map { " " + $0 + (backend.account?.isDefault == true ? ", default" : "") } ?? "").foregroundStyle(RegularStaffTheme.muted)
-                if let email { note(email).lineLimit(1).help(email) }
+                if let email {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: RegularStaffTheme.Space.sm) {
+                            title.lineLimit(1).layoutPriority(1)
+                            note(email).lineLimit(1).emailBesideName()
+                        }
+                        VStack(alignment: .leading, spacing: 2) { title; note(email).lineLimit(1) }
+                    }.help(email)
+                } else {
+                    title
+                }
                 if first { note(status) }
                 if let models = card?.readiness?.models, let reason = models.reason, card?.refreshFailure == nil, !first || models.loading != true { note(reason) }
                 if first, let lastInstall { note(lastInstall) }

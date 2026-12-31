@@ -1,8 +1,8 @@
 /** The process that `pdf.ts` starts: a PDF in, `pdf.json` and the page pictures out. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { crc32, deflateSync } from 'node:zlib';
 import { PDFiumLibrary, type PDFiumPage } from '@hyzyla/pdfium';
+import { png } from '../png.ts';
 
 const MEMORY_BYTES = 1024 ** 3;
 const PICTURE_PIXELS = 1600;
@@ -105,35 +105,6 @@ function has_unknown_letters(page: PDFiumPage): boolean {
       return true;
   }
   return false;
-}
-function png({ data, width, height }: { data: Uint8Array; width: number; height: number }) {
-  const rows = Buffer.alloc(height * (width * 3 + 1));
-  for (let y = 0, to = 0; y < height; y++) {
-    to++;
-    for (let x = 0, at = y * width * 4; x < width; x++, at += 4) {
-      rows[to++] = data[at]!;
-      rows[to++] = data[at + 1]!;
-      rows[to++] = data[at + 2]!;
-    }
-  }
-  const part = (name: string, bytes: Buffer) => {
-    const whole = Buffer.alloc(12 + bytes.length);
-    whole.writeUInt32BE(bytes.length);
-    whole.write(name, 4);
-    bytes.copy(whole, 8);
-    whole.writeUInt32BE(crc32(whole.subarray(4, 8 + bytes.length)), 8 + bytes.length);
-    return whole;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2], 8);
-  return Buffer.concat([
-    Buffer.from('89504e470d0a1a0a', 'hex'),
-    part('IHDR', header),
-    part('IDAT', deflateSync(rows)),
-    part('IEND', Buffer.alloc(0)),
-  ]);
 }
 async function read() {
   const texts: string[] = [];

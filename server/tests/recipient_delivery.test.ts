@@ -1342,7 +1342,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
     const refusals = sent.filter((push) => push.intent.title === 'Reply not delivered');
     expect(refusals.map((push) => push.device.device_token)).toEqual(['aa']);
     expect(
-      JSON.parse(notification_payload(refusals[0]!.intent, 'https://x.invalid').toString()),
+      JSON.parse(notification_payload(refusals[0]!.intent, 'https://x.invalid', null).toString()),
     ).toEqual({
       aps: {
         alert: { title: 'Reply not delivered', body: 'The Boss' },

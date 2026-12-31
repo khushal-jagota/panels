@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../server/shared/appAddress";
   import { visit } from "../lib/pageMove/visit";
   import FileBar from "../components/FileBar.svelte";
   import { showViewer } from "../lib/capture/window";
@@ -153,7 +154,7 @@
     const stopShared = registerArtifactFrame?.(element);
     frame = element;
     function changed(state: FrameState) { if (frame === element) frameState = state; }
-    const connection = target.kind === "app-preview" && location.protocol === "panels:"
+    const connection = target.kind === "app-preview" && isAppProtocol(location.protocol)
       ? connectDesktopPreview(element, target.href, { changed, page: (page) => previewReports.get(element)?.(page), back, forward, close: onClose, sidebar: toggleStageSidebar })
       : null;
     remote = connection;
@@ -315,8 +316,8 @@
               <!-- It closes. -->
             {:else if body.target.kind === "app-preview"}
               {#key body.key}
-                <ManagedHtmlDocument href={location.protocol === "panels:" ? new URL("/?desktop-preview", body.target.href).href : body.target.href}
-                  label="App preview" watchPage={location.protocol === "panels:" ? watchPreviewPage : undefined} registerArtifactFrame={registerFrame} />
+                <ManagedHtmlDocument href={isAppProtocol(location.protocol) ? new URL("/?desktop-preview", body.target.href).href : body.target.href}
+                  label="App preview" watchPage={isAppProtocol(location.protocol) ? watchPreviewPage : undefined} registerArtifactFrame={registerFrame} />
               {/key}
             {:else if body.containedHref}
               <ManagedHtmlDocument href={body.containedHref} label="Linked page" registerArtifactFrame={registerFrame} />

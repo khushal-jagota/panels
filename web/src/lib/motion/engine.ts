@@ -47,7 +47,7 @@ function keyframe(values: Map<Property, number>): Keyframe {
   if (transform.length) frame.transform = transform.join(" ");
   if (values.has("opacity")) frame.opacity = String(values.get("opacity"));
   if (values.has("height")) frame.height = `${values.get("height")}px`;
-  if (values.has("width")) frame.width = `${values.get("width")}px`;
+  if (values.has("width")) frame.width = `${Math.max(0, values.get("width")!)}px`;
   if (values.has("marginLeft")) frame.marginLeft = `${values.get("marginLeft")}px`;
   return frame;
 }

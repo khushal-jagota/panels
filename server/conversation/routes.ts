@@ -294,7 +294,7 @@ export function createRecordedConversationRoutes(
       '/conversations/:conversation_id/unread-messages',
       (request) => {
         const { conversation_id } = request.params;
-        const client = declared_client(request.headers['x-panels-client']);
+        const client = declared_client(request.headers['x-regular-staff-client']);
         return found(
           conversation_id,
           runtime.record.database.read((sql) =>
@@ -798,7 +798,6 @@ export function createConversationRoutes(
               request.params.conversation_id,
               request_id!,
               operation_id,
-              services.identity(request).principal,
             ),
           ),
         };
