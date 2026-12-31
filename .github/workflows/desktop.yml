@@ -268,6 +268,12 @@ jobs:
           SCENARIO: ${{ matrix.scenario }}
         run: |
           npm ci --prefix tests/e2e
+          # This run has a real home, which gives the app its screens.
+          if [ "$SCENARIO" = move ]; then
+            npm ci --prefix server
+            npm ci --prefix web
+            (cd web && node node_modules/vite/bin/vite.js build)
+          fi
           node --experimental-strip-types tests/e2e/desktop/signed_update_proof.ts "$RUNNER_TEMP/proof-builds" "$RUNNER_TEMP/update-evidence" "$SCENARIO"
       - name: Upload the native install evidence
         if: always()
