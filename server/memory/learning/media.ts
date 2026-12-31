@@ -284,6 +284,10 @@ export class Media {
         const page = await pages.current(slug);
         const marker = 'Original pending ' + item.file;
         const link = '[Original](/files/memory/' + slug + '/' + item.file + ')';
+        const index_original = async () => {
+          if (item.pictures.length)
+            await memory.index_picture(join(folder.files, slug, item.file), slug);
+        };
         const linked = !!page?.content.includes(link);
         const marked = !!page?.content.includes(marker);
         // A try that was cut off can have written the page for this file already.
@@ -306,8 +310,10 @@ export class Media {
           if (item.from && page.content.includes(withheld)) return true;
           throw new Error('Missing original marker');
         }
-        if (hide) await rm(stored, { force: true });
-        else {
+        if (hide) {
+          await rm(stored, { force: true });
+          await memory.remove_picture(item.file);
+        } else {
           const is_stored = async () =>
             (await readFile(stored).catch(() => null))?.equals(item.data) === true;
           if (!(linked && (await is_stored()))) {
@@ -316,7 +322,10 @@ export class Media {
             );
             if (!(await is_stored())) throw new Error('Missing original');
           }
-          if (!marked) return true;
+          if (!marked) {
+            await index_original();
+            return true;
+          }
         }
         const replacement = hide ? withheld : link;
         const edit = await memory.use_for_learning('edit_page', {
@@ -330,6 +339,7 @@ export class Media {
         });
         if (edit.is_error || !(await pages.current(slug))?.content.includes(replacement))
           throw new Error('Missing original link');
+        if (!hide) await index_original();
         return true;
       },
     };

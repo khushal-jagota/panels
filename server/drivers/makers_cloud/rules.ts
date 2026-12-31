@@ -14,8 +14,7 @@ const code_rules = ({ project, starting_branch }: Code) =>
   project
     ? `Your computer has a copy of the project ${project} from GitHub, at its default branch. If the copy is not ready yet, wait and look again.${starting_branch ? ` This Ticket starts from the branch ${starting_branch}. It is not in your copy yet. Get it first: git fetch origin ${starting_branch} && git switch -c YOUR_BRANCH FETCH_HEAD` : ''}
 Commit and push your code to GitHub on a branch of your own. Then use code take, so that the Ticket has it. Only pushed code is safe.
-To merge a pull request, give the full commit that you checked with --head. If the branch holds another commit by then, nothing is merged. Without --head, the home merges what the branch holds at that moment.
-Never push to the default branch of the project.`
+To merge a pull request, give the full commit that you checked with --head. If the branch holds another commit by then, nothing is merged. Without --head, the home merges what the branch holds at that moment.`
     : `This Ticket has no project on GitHub, so you have no code. Your computer can refuse to write files. This stops nothing: to save a file for the Ticket, give its whole text to file put. Run a small script without a file, for example with python3 - <<'END'.`;
 
 export const worker_rules = (
