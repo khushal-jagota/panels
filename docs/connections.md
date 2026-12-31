@@ -241,7 +241,7 @@ The old file stays after the move, because a backup from before the update can o
 - `server/command_runs/home.ts`: the checks of the home when a command run reads a key. `server/command_runs/redaction.ts`: the redaction of the values that it read.
 - `server/conversation/backends/known_keys.ts`: the key forms. `server/executor/machine/runner/logic/key_redaction.ts`: the redaction of agent events.
 - `web/src/components/connections/KeyRequestCard.svelte`: the web card for a key, in the chat and in Review. `NeedCard.svelte` beside it is the shape that it shares with a sign-in.
-- `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `ios/Panels/Features/Conversation/Logic/CredentialRequestEntry.swift`: the iPhone card.
+- `ios/RegularStaff/Features/Conversation/Views/ConversationCredentialCard.swift` and `ios/RegularStaff/Features/Conversation/Logic/CredentialRequestEntry.swift`: the iPhone card.
 
 ## WhatsApp
 

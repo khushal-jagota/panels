@@ -18,4 +18,4 @@ The app shows the code of live HTML in a chat message. So the home sends it a li
 
 The app cannot read the receipt of a decision that names an agent as the next Reviewer. The home names the User there instead (`server/ios_compatibility/agent_reviewers.ts`). The app does not use that name.
 
-The code is in `server/ios_compatibility/`, `ios/MessageSending/` and `ios/Panels/Core/Networking/`. The review record is `server/ios_compatibility/review.json`.
+The code is in `server/ios_compatibility/`, `ios/MessageSending/` and `ios/RegularStaff/Core/Networking/`. The review record is `server/ios_compatibility/review.json`.

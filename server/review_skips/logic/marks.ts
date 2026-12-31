@@ -1,7 +1,7 @@
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../contracts.ts';
 
 /**
- * The iPhone's ios/Panels/Features/Review/ReviewSkips.swift holds the same merge rule as this
+ * The iPhone's ios/RegularStaff/Features/Review/ReviewSkips.swift holds the same merge rule as this
  * file.
  */
 const later = (left: number | null, right: number | null): boolean =>
