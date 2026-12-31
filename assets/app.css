@@ -103,7 +103,6 @@ strong {
   .chat-thread,
   .chat-menu,
   .chat-attachments,
-  .board-workspace-left,
   .ticket-doc {
     scrollbar-color: transparent transparent;
   }
@@ -123,12 +122,14 @@ strong {
   .chat-attachments:hover,
   .chat-attachments:focus-within,
   .chat-attachments:active,
-  .board-workspace-left:hover,
-  .board-workspace-left:focus-within,
-  .board-workspace-left:active,
   .ticket-doc:hover,
   .ticket-doc:focus-within,
   .ticket-doc:active {
+    scrollbar-color: var(--border-color) transparent;
+  }
+
+  /* The colour inherits. Without a fixed value here, each hover restyles everything inside. */
+  :where(.file-preview-document-body, .chat-thread, .ticket-doc) > * {
     scrollbar-color: var(--border-color) transparent;
   }
 
@@ -137,7 +138,6 @@ strong {
   .chat-thread::-webkit-scrollbar-thumb,
   .chat-menu::-webkit-scrollbar-thumb,
   .chat-attachments::-webkit-scrollbar-thumb,
-  .board-workspace-left::-webkit-scrollbar-thumb,
   .ticket-doc::-webkit-scrollbar-thumb {
     background: transparent;
   }
@@ -157,9 +157,6 @@ strong {
   .chat-attachments:hover::-webkit-scrollbar-thumb,
   .chat-attachments:focus-within::-webkit-scrollbar-thumb,
   .chat-attachments:active::-webkit-scrollbar-thumb,
-  .board-workspace-left:hover::-webkit-scrollbar-thumb,
-  .board-workspace-left:focus-within::-webkit-scrollbar-thumb,
-  .board-workspace-left:active::-webkit-scrollbar-thumb,
   .ticket-doc:hover::-webkit-scrollbar-thumb,
   .ticket-doc:focus-within::-webkit-scrollbar-thumb,
   .ticket-doc:active::-webkit-scrollbar-thumb {
