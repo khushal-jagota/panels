@@ -14,7 +14,7 @@ struct WorkerTypesView: View {
                     .map { (worker: $0, label: InlineMarkdown.label(TaskTypeName.shown($0.label)), words: store.modelWords($0.launchDefaults, in: catalog.value)) }
                     .filter { SettingsModelWords.matches(search, in: [$0.label, $0.words.text]) }
                 if rows.isEmpty {
-                    MoreSelectableText(workers.isEmpty ? "No task types yet." : "No matching task types", color: PanelsTheme.muted)
+                    MoreSelectableText(workers.isEmpty ? "No task types yet." : "No matching task types", color: RegularStaffTheme.muted)
                         .listRowBackground(Color.clear)
                 } else {
                     Section {
@@ -26,16 +26,16 @@ struct WorkerTypesView: View {
                                 }
                             }
                         }
-                    }.listRowBackground(PanelsTheme.raised)
+                    }.listRowBackground(RegularStaffTheme.raised)
                 }
             } else {
                 ReadPlaceholder(label: "Reading task types…", error: workersResource.error) { await load() }
             }
         }
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a task type or model")
-        .panelsNavigationTitle("Task types").panelsScreen()
+        .regularStaffNavigationTitle("Task types").regularStaffScreen()
         .resourceDemand(workersResource).resourceDemand(typesResource).resourceDemand(catalog)
-        .panelsRefreshable { await load() }
+        .regularStaffRefreshable { await load() }
     }
 
     /// The line keeps its space while the stages are on their way, so no row moves.

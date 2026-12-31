@@ -37,26 +37,26 @@ private struct PageBlock: View {
         case "section":
             VStack(alignment: .leading, spacing: 20) {
                 heading
-                if let summary = block["summary"].string { text(summary).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint) }
+                if let summary = block["summary"].string { text(summary).font(.footnote).foregroundStyle(RegularStaffTheme.PageKit.faint) }
                 if block["views"].array.isEmpty { PageBlocks(blocks: block["blocks"].array, session: session) } else { views }
             }
         case "segmented": views
         case "table": PageTable(block: block, reading: session.readings?.tables?[block.id])
         case "callout":
             VStack(alignment: .leading, spacing: 12) {
-                if let title = block["title"].string { text(title).panelsScaledFont(size: 15, weight: .medium) }
-                text(block["text"].text).panelsScaledFont(size: 15).foregroundStyle(PanelsTheme.muted)
-            }.modifier(PagePanel()).overlay(alignment: .leading) { Capsule().fill(PanelsTheme.PageKit.tone(block["tone"].text)).frame(width: 2).padding(.vertical, 24) }
+                if let title = block["title"].string { text(title).regularStaffScaledFont(size: 15, weight: .medium) }
+                text(block["text"].text).regularStaffScaledFont(size: 15).foregroundStyle(RegularStaffTheme.muted)
+            }.modifier(PagePanel()).overlay(alignment: .leading) { Capsule().fill(RegularStaffTheme.PageKit.tone(block["tone"].text)).frame(width: 2).padding(.vertical, 24) }
         case "metrics":
             VStack(spacing: 16) {
                 ForEach(Array(block["items"].array.enumerated()), id: \.offset) { index, item in
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top) {
-                            text(item["label"].text).panelsScaledFont(size: 15)
-                            if let change = item["change"].string { text(change).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)).padding(6).background(PanelsTheme.PageKit.raised, in: Capsule()) }
+                            text(item["label"].text).regularStaffScaledFont(size: 15)
+                            if let change = item["change"].string { text(change).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.PageKit.tone(item["tone"].text)).padding(6).background(RegularStaffTheme.PageKit.raised, in: Capsule()) }
                         }
-                        text(item["value"].text).panelsScaledFont(size: 24, relativeTo: .title, weight: .medium)
-                        if let hint = item["hint"].string { text(hint).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint) }
+                        text(item["value"].text).regularStaffScaledFont(size: 24, relativeTo: .title, weight: .medium)
+                        if let hint = item["hint"].string { text(hint).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.PageKit.faint) }
                     }.modifier(PagePanel())
                 }
             }
@@ -64,27 +64,27 @@ private struct PageBlock: View {
             VStack(alignment: .leading, spacing: 20) {
                 ForEach(Array(block["items"].array.enumerated()), id: \.offset) { index, item in
                     VStack(alignment: .leading, spacing: 8) {
-                        text(item["label"].text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint)
-                        text(item["value"].text).font(.subheadline).foregroundStyle(PanelsTheme.muted)
+                        text(item["label"].text).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.PageKit.faint)
+                        text(item["value"].text).font(.subheadline).foregroundStyle(RegularStaffTheme.muted)
                     }
                 }
             }
         case "status":
             HStack(spacing: 8) {
-                Circle().fill(PanelsTheme.PageKit.tone(block["tone"].text)).frame(width: 6, height: 6)
-                text(block["label"].text).panelsScaledFont(size: 15, weight: .medium)
-            }.foregroundStyle(PanelsTheme.PageKit.tone(block["tone"].text))
+                Circle().fill(RegularStaffTheme.PageKit.tone(block["tone"].text)).frame(width: 6, height: 6)
+                text(block["label"].text).regularStaffScaledFont(size: 15, weight: .medium)
+            }.foregroundStyle(RegularStaffTheme.PageKit.tone(block["tone"].text))
         case "rows":
             VStack(spacing: 0) {
                 ForEach(Array(block["items"].array.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
-                            text(item["title"].text).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.muted)
-                            if let detail = item["detail"].string { text(detail).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.PageKit.faint) }
+                            text(item["title"].text).regularStaffScaledFont(size: 15, weight: .medium).foregroundStyle(RegularStaffTheme.muted)
+                            if let detail = item["detail"].string { text(detail).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.PageKit.faint) }
                         }
                         VStack(alignment: .trailing, spacing: 6) {
-                            if let status = item["status"].string { text(status).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)) }
-                            if let meta = item["meta"].string { text(meta).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.PageKit.faint) }
+                            if let status = item["status"].string { text(status).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.PageKit.tone(item["tone"].text)) }
+                            if let meta = item["meta"].string { text(meta).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.PageKit.faint) }
                         }.frame(maxWidth: 120)
                     }.padding(.vertical, 16)
                     if index < block["items"].array.count - 1 { Divider() }
@@ -94,10 +94,10 @@ private struct PageBlock: View {
         }
     }
     @ViewBuilder private func text(_ value: String, markdown: Bool = false) -> some View {
-        if markdown { PanelsMarkdown(source: value, baseURL: session.baseURL, textSize: .page) } else { PageReadText(value: value) }
+        if markdown { RegularStaffMarkdown(source: value, baseURL: session.baseURL, textSize: .page) } else { PageReadText(value: value) }
     }
     @ViewBuilder private var heading: some View {
-        let title = text(block["title"].text).panelsScaledFont(size: 16, weight: .semibold).foregroundStyle(PanelsTheme.muted)
+        let title = text(block["title"].text).regularStaffScaledFont(size: 16, weight: .semibold).foregroundStyle(RegularStaffTheme.muted)
         if block["actions"].array.isEmpty { title } else {
             ButtonHeading {
                 title
@@ -114,9 +114,9 @@ private struct PageBlock: View {
                     ForEach(views, id: \.id) { view in
                         VStack(spacing: 4) {
                             Button(InlineMarkdown.label(view["label"].text)) { if current?.id != view.id { selectedView = view.id; Haptics.play(.selection) } }
-                                .panelsScaledFont(size: 13, weight: .medium).foregroundStyle(current?.id == view.id ? PanelsTheme.strong : PanelsTheme.PageKit.faint)
+                                .regularStaffScaledFont(size: 13, weight: .medium).foregroundStyle(current?.id == view.id ? RegularStaffTheme.strong : RegularStaffTheme.PageKit.faint)
                                 .accessibilityAddTraits(current?.id == view.id ? .isSelected : [])
-                            Rectangle().fill(current?.id == view.id ? PanelsTheme.muted : .clear).frame(height: 1)
+                            Rectangle().fill(current?.id == view.id ? RegularStaffTheme.muted : .clear).frame(height: 1)
                         }
                     }
                 }
@@ -147,7 +147,7 @@ private struct PageTable: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let caption = block["caption"].string {
-                PageReadText(value: caption).panelsScaledFont(size: 17, weight: .medium)
+                PageReadText(value: caption).regularStaffScaledFont(size: 17, weight: .medium)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
@@ -156,7 +156,7 @@ private struct PageTable: View {
                             HStack(spacing: 6) {
                                 PageReadText(value: column.text)
                                 Button { Haptics.play(.selection); if sortColumn == index { ascending.toggle() } else { sortColumn = index; ascending = true } } label: { Image(systemName: sortColumn == index ? (ascending ? "arrow.up" : "arrow.down") : "arrow.up.arrow.down") }.accessibilityLabel("Sort by " + InlineMarkdown.label(column.text))
-                            }.fixedSize().font(PanelsTheme.TypeScale.small).padding(.vertical, 10)
+                            }.fixedSize().font(RegularStaffTheme.TypeScale.small).padding(.vertical, 10)
                                 .accessibilityIdentifier("table-column-" + block.id + "-" + String(index))
                         }
                     }
@@ -174,19 +174,19 @@ private struct PageTable: View {
                 }
             }.accessibilityIdentifier("page-table-" + block.id)
             if rows.isEmpty {
-                PageReadText(value: block["empty_message"].string ?? (block["binding"].kind == "dataset" && reading == nil ? "Loading table…" : "No rows")).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
+                PageReadText(value: block["empty_message"].string ?? (block["binding"].kind == "dataset" && reading == nil ? "Loading table…" : "No rows")).font(.footnote).foregroundStyle(RegularStaffTheme.PageKit.faint)
             }
             if let notice = reading?["notice"].string {
-                PageReadText(value: notice).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
+                PageReadText(value: notice).font(.footnote).foregroundStyle(RegularStaffTheme.PageKit.faint)
             }
         }.modifier(PagePanel(padding: 16))
     }
     private func cellView(_ cell: PageJSON, rowIndex: Int, column: Int) -> some View {
         HStack(spacing: 4) {
-            if block["cell_tones"].array.indices.contains(rowIndex), block["cell_tones"].array[rowIndex].array.indices.contains(column), let tone = block["cell_tones"].array[rowIndex].array[column].string { Circle().fill(PanelsTheme.PageKit.tone(tone)).frame(width: 4, height: 4) }
+            if block["cell_tones"].array.indices.contains(rowIndex), block["cell_tones"].array[rowIndex].array.indices.contains(column), let tone = block["cell_tones"].array[rowIndex].array[column].string { Circle().fill(RegularStaffTheme.PageKit.tone(tone)).frame(width: 4, height: 4) }
             PageReadText(value: cell.text)
-                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: column == 0 ? .medium : .regular)
-                .foregroundStyle(column == 0 || column == readingColumn ? PanelsTheme.strong : PanelsTheme.PageKit.faint)
+                .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize, weight: column == 0 ? .medium : .regular)
+                .foregroundStyle(column == 0 || column == readingColumn ? RegularStaffTheme.strong : RegularStaffTheme.PageKit.faint)
                 .monospacedDigit()
         }
     }

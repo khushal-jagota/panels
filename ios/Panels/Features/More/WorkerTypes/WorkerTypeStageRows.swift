@@ -21,7 +21,7 @@ struct WorkerTypeStageRows: View {
     var body: some View {
         Section {
             StageRow(name: "Across the workflow", stage: nil, hasProblem: editor.hasProblem(stage: nil)) { open(nil) }
-        }.listRowBackground(PanelsTheme.raised)
+        }.listRowBackground(RegularStaffTheme.raised)
         Section {
             ForEach(rows) { row in
                 switch row {
@@ -33,18 +33,18 @@ struct WorkerTypeStageRows: View {
                 }
             }.onMove(perform: drop)
             Button { if let id = editor.add() { open(id) } } label: {
-                Label("Add stage", systemImage: "plus").foregroundStyle(PanelsTheme.muted)
+                Label("Add stage", systemImage: "plus").foregroundStyle(RegularStaffTheme.muted)
             }.accessibilityIdentifier("worker-type-add-stage")
         } footer: {
             if let notice = editor.notices.last { WorkerTypeProblemLine(words: notice.words) }
-        }.listRowBackground(PanelsTheme.raised)
+        }.listRowBackground(RegularStaffTheme.raised)
     }
 
     private func removedRow(_ item: WorkerTypeEditor.Removed) -> some View {
-        HStack(spacing: PanelsTheme.Space.md) {
-            Text(item.name).strikethrough().foregroundStyle(PanelsTheme.faint).frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: RegularStaffTheme.Space.md) {
+            Text(item.name).strikethrough().foregroundStyle(RegularStaffTheme.faint).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(item.name + ", removed")
-            Button("Undo") { Haptics.play(.tap); editor.undoRemove() }.buttonStyle(.borderless).foregroundStyle(PanelsTheme.text)
+            Button("Undo") { Haptics.play(.tap); editor.undoRemove() }.buttonStyle(.borderless).foregroundStyle(RegularStaffTheme.text)
                 .accessibilityLabel("Undo: put \(item.name) back").accessibilityIdentifier("worker-type-undo")
         }
     }
@@ -80,28 +80,28 @@ private struct StageRow: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: PanelsTheme.Space.md) {
+            HStack(spacing: RegularStaffTheme.Space.md) {
                 if typeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) { title; ending }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) { title; ending }.frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     title.frame(maxWidth: .infinity, alignment: .leading)
                     ending
                 }
                 SettingsChevron()
             }.contentShape(Rectangle())
-        }.foregroundStyle(PanelsTheme.text).accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isButton)
+        }.foregroundStyle(RegularStaffTheme.text).accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("worker-type-stage-" + (stage?.id ?? "across"))
     }
 
     private var title: some View { Text(name).multilineTextAlignment(.leading) }
     private var ending: some View {
-        HStack(spacing: PanelsTheme.Space.sm) {
+        HStack(spacing: RegularStaffTheme.Space.sm) {
             if hasProblem { WorkerTypeProblemDot() }
             if let mode { Text(mode) }
             if let count = stage?.questions.count, count > 0 {
-                HStack(spacing: PanelsTheme.Space.xs) { Image(systemName: "text.bubble").imageScale(.small); Text("\(count)").monospacedDigit() }
+                HStack(spacing: RegularStaffTheme.Space.xs) { Image(systemName: "text.bubble").imageScale(.small); Text("\(count)").monospacedDigit() }
             }
-        }.font(.subheadline).foregroundStyle(PanelsTheme.faint)
+        }.font(.subheadline).foregroundStyle(RegularStaffTheme.faint)
     }
     private var mode: String? { stage?.isPaired == true ? WorkerGroup.yours.title : stage?.isCommand == true ? "Command" : nil }
     private var spoken: String {
@@ -136,7 +136,7 @@ private struct StageMenu: ViewModifier {
 }
 
 struct WorkerTypeProblemDot: View {
-    var body: some View { Circle().fill(PanelsTheme.Item.failure).frame(width: 6, height: 6).accessibilityLabel("Not saved") }
+    var body: some View { Circle().fill(RegularStaffTheme.Item.failure).frame(width: 6, height: 6).accessibilityLabel("Not saved") }
 }
 
 struct WorkerTypeProblemLine: View {
@@ -146,16 +146,16 @@ struct WorkerTypeProblemLine: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.md) { line.fixedSize(); Spacer(minLength: 0); buttons }
-            VStack(alignment: .leading, spacing: 0) { line; HStack(spacing: PanelsTheme.Space.xl) { buttons } }
-        }.font(PanelsTheme.TypeScale.small).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: RegularStaffTheme.Space.md) { line.fixedSize(); Spacer(minLength: 0); buttons }
+            VStack(alignment: .leading, spacing: 0) { line; HStack(spacing: RegularStaffTheme.Space.xl) { buttons } }
+        }.font(RegularStaffTheme.TypeScale.small).frame(maxWidth: .infinity, alignment: .leading)
             .onAppear { Haptics.play(.error) }
             .onChange(of: words) { _, _ in Haptics.play(.error) }
     }
-    private var line: some View { Text(words).foregroundStyle(PanelsTheme.error).textSelection(.enabled) }
+    private var line: some View { Text(words).foregroundStyle(RegularStaffTheme.error).textSelection(.enabled) }
     private var buttons: some View {
         ForEach(choices, id: \.title) { choice in
-            Button(choice.title, action: choice.run).buttonStyle(.borderless).foregroundStyle(PanelsTheme.text).fixedSize().frame(minHeight: 44)
+            Button(choice.title, action: choice.run).buttonStyle(.borderless).foregroundStyle(RegularStaffTheme.text).fixedSize().frame(minHeight: 44)
         }
     }
 }

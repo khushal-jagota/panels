@@ -314,7 +314,7 @@ struct AppShell: View {
         .environment(reviewSession)
         .environment(rowActions)
         .environment(frame)
-        .tint(PanelsTheme.accent)
+        .tint(RegularStaffTheme.accent)
     }
 
     private struct PlaceStack<Root: View>: View {
@@ -392,7 +392,7 @@ struct AppShell: View {
     private var ground: Color {
         let owner: AvatarOwner = if case .manager(let id) = holder { .manager(id) } else { .chief }
         let look = AvatarDrafts.shared.shown(owner, in: store.resources.handle(AvatarResources.all).value)
-        return PanelsTheme.Web.pageGround(look?.colour ?? "colour-steel", scheme: colorScheme)
+        return RegularStaffTheme.Web.pageGround(look?.colour ?? "colour-steel", scheme: colorScheme)
     }
 
     @ViewBuilder private func staying(width side: CGFloat, folded: Bool) -> some View {
@@ -420,7 +420,7 @@ struct AppShell: View {
         guard next != now else { return }
         let snaps = (next == SidebarWidth.faces) != (now == SidebarWidth.faces)
         if snaps { Haptics.play(.snap) }
-        withAnimation(snaps && !reduceMotion ? PanelsTiming.move.animation : nil) { besideWidth = next }
+        withAnimation(snaps && !reduceMotion ? RegularStaffTiming.move.animation : nil) { besideWidth = next }
     }
 
     private var sidebarButton: some View {

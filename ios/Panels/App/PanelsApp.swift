@@ -1,7 +1,7 @@
 import SwiftUI
 
-@main struct PanelsApp: App {
-    @UIApplicationDelegateAdaptor(PanelsNotificationDelegate.self) private var notificationDelegate
+@main struct RegularStaffApp: App {
+    @UIApplicationDelegateAdaptor(RegularStaffNotificationDelegate.self) private var notificationDelegate
     @State private var start = OpenedApp.start
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
@@ -15,7 +15,7 @@ import SwiftUI
                     OpenedAppView(app: app)
                 } else {
                     // iOS can draw the app before the first unlock. Nothing saved is readable then.
-                    PanelsTheme.surface.ignoresSafeArea()
+                    RegularStaffTheme.surface.ignoresSafeArea()
                         // The tap on a link that unlocked the phone can arrive before the app opens.
                         .onOpenURL { url in start.whenOpen { $0.heldLink = url } }
                 }
@@ -49,7 +49,7 @@ import SwiftUI
 
 private struct OpenedAppView: View {
     let app: OpenedApp
-    @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
+    @AppStorage(RegularStaffAppearance.key) private var appearance = RegularStaffAppearance.system
     private var notifications: NotificationController { app.notifications }
     private var entry: AppEntry { app.entry }
     private var store: AppStore? {
@@ -73,7 +73,7 @@ private struct OpenedAppView: View {
             .modifier(MeasuresHomeBar())
             .preferredColorScheme(appearance.scheme)
             .onChange(of: appearance, initial: true) { _, choice in choice.publish() }
-            .tint(PanelsTheme.accent)
+            .tint(RegularStaffTheme.accent)
             .onChange(of: store?.baseURL, initial: true) { _, url in
                 if let url, let saved = SettingsServerAddress.selection(), saved.address == url {
                     try? SharedServerAddress.publish(saved)

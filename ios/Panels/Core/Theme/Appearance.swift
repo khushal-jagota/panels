@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PanelsAppearance: String, CaseIterable {
+enum RegularStaffAppearance: String, CaseIterable {
     case system, light, dark
 
     static let key = "panels.appearance"
@@ -58,7 +58,7 @@ enum Paper {
     static let faint: UInt32 = 0xa49d8e
 }
 
-enum PanelsTheme {
+enum RegularStaffTheme {
     static let lift = Color(dark: 0xffffff, light: Paper.lift)
     static let ink = Color(dark: 0x111318, light: Paper.page)
     static let accent = Color(dark: 0x9aadd2, light: 0x4761a0)
@@ -75,7 +75,7 @@ enum PanelsTheme {
         static let errorSurface = Color(dark: 0x382226, light: 0xf6e2df)
         static let errorText = Color(dark: 0xf0c9c6, light: 0x963c34)
         static let error = Color(dark: 0xc97c77, light: 0xac423a)
-        static let accent = PanelsTheme.accent
+        static let accent = RegularStaffTheme.accent
     }
 
     static let cardEdge = Color(dark: .clear, light: lift.opacity(0.08))
@@ -83,9 +83,9 @@ enum PanelsTheme {
 }
 
 extension View {
-    func panelsCard(_ fill: Color, radius: CGFloat, style: RoundedCornerStyle = .continuous, edge: Color = PanelsTheme.cardEdge) -> some View {
+    func regularStaffCard(_ fill: Color, radius: CGFloat, style: RoundedCornerStyle = .continuous, edge: Color = RegularStaffTheme.cardEdge) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: style)
-        return background { shape.fill(fill).shadow(color: PanelsTheme.cardShadow, radius: 1, y: 1) }
+        return background { shape.fill(fill).shadow(color: RegularStaffTheme.cardShadow, radius: 1, y: 1) }
             .overlay { shape.strokeBorder(edge).allowsHitTesting(false) }
     }
 }

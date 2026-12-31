@@ -26,7 +26,7 @@ struct ReviewMessageCard: View {
                 }
                 if decision.loaded {
                     if arrived {
-                        Text("New message").panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
+                        Text("New message").regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(RegularStaffTheme.Web.secondary)
                     }
                     ForEach(decision.messages) { message in
                         let waiting = session?.waitingCard(item.id)
@@ -35,12 +35,12 @@ struct ReviewMessageCard: View {
                             .accessibilityIdentifier("review.message.\(message.sequence)")
                     }
                     if !live.addressCurrent {
-                        Text("Historical conversation, read only").panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                        Text("Historical conversation, read only").regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
                     }
                 } else if decision.error == nil, decision.windowBound == nil { ScreenLoadingView(title: "messages") }
                 if let error = decision.error {
-                    Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).cardError(error)
-                    if !decision.loaded { Button("Try again") { Task { await decision.load(item: live, api: store.client) } }.panelsScaledFont(size: 13) }
+                    Text(error).textSelection(.enabled).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.error).cardError(error)
+                    if !decision.loaded { Button("Try again") { Task { await decision.load(item: live, api: store.client) } }.regularStaffScaledFont(size: 13) }
                 }
             }
         } dock: {
@@ -197,7 +197,7 @@ private struct ReviewMessageContent: View {
         let pieces = message.pieces
         PicturedMessage(source: .init(pieces: pieces.map { .init(piece: $0.piece, text: $0.text, fileName: $0.fileName, storedFileId: $0.storedFileId, mediaType: $0.mediaType) },
                                       conversationID: conversationID, baseURL: store.baseURL),
-                        textSize: .conversation, spacing: PanelsTheme.Space.md, bleed: 16,
+                        textSize: .conversation, spacing: RegularStaffTheme.Space.md, bleed: 16,
                         livePages: .init(pages: pages, conversationID: conversationID, sequence: message.sequence, owner: owner)) { index in
             if let id = pieces[index].storedFileId { ReviewAttachment(conversationID: conversationID, id: id, piece: pieces[index]).id(id) }
         }

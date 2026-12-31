@@ -123,7 +123,7 @@ struct PageLineSeries: Equatable {
     func shape(_ key: String, at time: Double) -> ([Double], [Bool])? {
         guard let track = tracks[key] else { return nil }
         guard let move = moves[key] else { return (track.shape, track.valid) }
-        let progress = PanelsTiming.move.progress(at: time - move.start)
+        let progress = RegularStaffTiming.move.progress(at: time - move.start)
         var values = track.shape
         for index in values.indices where track.valid[index] && index < move.from.count && move.fromValid[index] {
             values[index] = move.from[index] + (track.shape[index] - move.from[index]) * progress
@@ -149,7 +149,7 @@ struct PageLineSeries: Equatable {
         return CGPoint(x: tipX.value(at: time), y: tipY.value(at: time))
     }
     func settle(at time: Double) {
-        for (key, move) in moves where time - move.start >= PanelsTiming.move.duration {
+        for (key, move) in moves where time - move.start >= RegularStaffTiming.move.duration {
             moves[key] = nil
         }
         for key in tracks.keys { _ = tracks[key]?.presence.settle(at: time) }
@@ -174,7 +174,7 @@ struct PageLineChart: View {
     let data: [PageChartDatum]
     let series: [PageLineSeries]
     var hidden: Set<String> = []
-    var height: CGFloat = PanelsTheme.PageKit.plotHeight
+    var height: CGFloat = RegularStaffTheme.PageKit.plotHeight
     var domain: [Double]? = nil
     var integerTicks = false
     var title = "Reading"
@@ -282,11 +282,11 @@ struct PageLineChart: View {
                     let baseline = tickValues.first
                     for fade in motion.ticks.values where fade.value != baseline || !fade.present {
                         let y = rowY(fade.value)
-                        context.stroke(Path { $0.move(to: .init(x: 0, y: y)); $0.addLine(to: .init(x: size.width, y: y)) }, with: .color(PanelsTheme.PageKit.grid.opacity(fade.opacity.value(at: time))), lineWidth: 1)
+                        context.stroke(Path { $0.move(to: .init(x: 0, y: y)); $0.addLine(to: .init(x: size.width, y: y)) }, with: .color(RegularStaffTheme.PageKit.grid.opacity(fade.opacity.value(at: time))), lineWidth: 1)
                     }
-                    context.stroke(Path { $0.move(to: .init(x: 0, y: h - 0.5)); $0.addLine(to: .init(x: size.width, y: h - 0.5)) }, with: .color(PanelsTheme.border), lineWidth: 1)
+                    context.stroke(Path { $0.move(to: .init(x: 0, y: h - 0.5)); $0.addLine(to: .init(x: size.width, y: h - 0.5)) }, with: .color(RegularStaffTheme.border), lineWidth: 1)
                     let cx = (at * size.width).rounded() + 0.5
-                    if scrub > 0 { context.stroke(Path { $0.move(to: .init(x: cx, y: top - 4)); $0.addLine(to: .init(x: cx, y: h)) }, with: .color(PanelsTheme.border.opacity(scrub)), lineWidth: 1) }
+                    if scrub > 0 { context.stroke(Path { $0.move(to: .init(x: cx, y: top - 4)); $0.addLine(to: .init(x: cx, y: h)) }, with: .color(RegularStaffTheme.border.opacity(scrub)), lineWidth: 1) }
                     var series = context
                     series.clip(to: Path(CGRect(x: -8, y: -16, width: motion.drawnFraction(at: time) * (size.width + 16), height: h + 32)))
                     for line in self.series {
@@ -316,7 +316,7 @@ struct PageLineChart: View {
                         let dot = Path(ellipseIn: CGRect(x: cursorX - 4, y: cy - 4, width: 8, height: 8))
                         var layer = context; layer.opacity = opacity
                         layer.fill(dot, with: .color(pointColor(line, inspected)))
-                        layer.stroke(dot, with: .color(PanelsTheme.PageKit.surface), lineWidth: 2)
+                        layer.stroke(dot, with: .color(RegularStaffTheme.PageKit.surface), lineWidth: 2)
                     }
                 }
                 .frame(height: h)
@@ -330,7 +330,7 @@ struct PageLineChart: View {
                 .overlay { inspection }
                 Canvas { context, size in
                     for fade in motion.ticks.values {
-                        let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
+                        let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(RegularStaffTheme.faint))
                         var layer = context; layer.opacity = fade.opacity.value(at: time)
                         layer.draw(text, at: CGPoint(x: 10, y: rowY(fade.value) + 8), anchor: .leading)
                     }
@@ -350,7 +350,7 @@ struct PageLineChart: View {
             .zIndex(1)
             Canvas { context, size in
                 for fade in motion.picks.values {
-                    let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
+                    let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(RegularStaffTheme.faint))
                     var layer = context; layer.opacity = fade.opacity.value(at: time)
                     layer.draw(text, at: CGPoint(x: fade.value * w, y: 8), anchor: UnitPoint(x: fade.value, y: 0))
                 }
@@ -368,7 +368,7 @@ struct PageLineChart: View {
             }
             .padding(.trailing, gutter)
         }
-        .overlay { if data.isEmpty { Text("No readings yet").textSelection(.enabled).font(.system(size: 13)).foregroundStyle(PanelsTheme.faint).padding(.trailing, gutter).padding(.bottom, 26) } }
+        .overlay { if data.isEmpty { Text("No readings yet").textSelection(.enabled).font(.system(size: 13)).foregroundStyle(RegularStaffTheme.faint).padding(.trailing, gutter).padding(.bottom, 26) } }
     }
 
     private var axisLabelFont: UIFont { .monospacedDigitSystemFont(ofSize: 11, weight: .regular) }
@@ -376,7 +376,7 @@ struct PageLineChart: View {
         ceil((label as NSString).size(withAttributes: [.font: axisLabelFont]).width) + 1
     }
     private func selectableAxisLabel(_ label: String) -> some View {
-        PanelsSelectableText(label, font: axisLabelFont, color: .clear, lineLimit: 1)
+        RegularStaffSelectableText(label, font: axisLabelFont, color: .clear, lineLimit: 1)
             .frame(width: axisLabelWidth(label), height: axisLabelFont.lineHeight)
     }
 
@@ -402,7 +402,7 @@ struct PageLineChart: View {
 
     private func tooltip(_ datum: PageChartDatum?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(InlineMarkdown.label(datum?.label ?? "")).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
+            Text(InlineMarkdown.label(datum?.label ?? "")).font(.system(size: 11)).foregroundStyle(RegularStaffTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
             ForEach(visible, id: \.key) { line in
                 HStack(spacing: 8) {
                     Group {
@@ -413,17 +413,17 @@ struct PageLineChart: View {
                             }
                         } else { RoundedRectangle(cornerRadius: 2).fill(pointColor(line, datum)) }
                     }.frame(width: 10, height: 2.5)
-                    Text(InlineMarkdown.label(line.label)).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
+                    Text(InlineMarkdown.label(line.label)).foregroundStyle(RegularStaffTheme.muted).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 8)
-                    Text(datum.flatMap { d in data.firstIndex(of: d).map { line.values[$0] } }.map(formatValue) ?? "No reading").fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit().lineLimit(1)
+                    Text(datum.flatMap { d in data.firstIndex(of: d).map { line.values[$0] } }.map(formatValue) ?? "No reading").fontWeight(.medium).foregroundStyle(RegularStaffTheme.strong).monospacedDigit().lineLimit(1)
                 }.font(.system(size: 13))
             }
         }
         .padding(.vertical, 10).padding(.horizontal, 12)
         .frame(minWidth: 140, maxWidth: min(220, max(140, plotWidth)), alignment: .leading)
-        .background(PanelsTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PanelsTheme.PageKit.grid))
-        .shadow(color: PanelsTheme.chartShadow, radius: 10, y: 8)
+        .background(RegularStaffTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(RegularStaffTheme.PageKit.grid))
+        .shadow(color: RegularStaffTheme.chartShadow, radius: 10, y: 8)
         .fixedSize()
     }
 

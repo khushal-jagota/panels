@@ -296,7 +296,7 @@ import WebKit
             if isClosed { act.isDirect = false; act.isClosed = true }
             presses?.press(act)
         case .link(let link):
-            let page = SealedPage.panelsPage(of: link, home: home)
+            let page = SealedPage.regularStaffPage(of: link, home: home)
             if page == .onlyOnTheWeb { missesPage = true; return }
             let own: URL? = if case .opens(let url) = page { url } else { nil }
             if let url = own ?? SealedPage.target(of: link, home: home, files: files) {

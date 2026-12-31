@@ -115,7 +115,7 @@ struct DeviceRemovedView: View {
         .padding(32)
         .scrollsWhenTall()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PanelsTheme.surface)
+        .background(RegularStaffTheme.surface)
         .accessibilityIdentifier("device-removed")
     }
 }

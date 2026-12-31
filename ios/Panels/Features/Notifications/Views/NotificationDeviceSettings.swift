@@ -30,13 +30,13 @@ struct NotificationDeviceSettings: View {
                 Text("Your notifications go through our push service. It cannot read their words. It sees which phone gets one, when, its size and if it is urgent, and the numbers on the Lock Screen card.")
             }
         }
-            .listRowBackground(PanelsTheme.raised)
+            .listRowBackground(RegularStaffTheme.raised)
             .task { await notifications.refresh(using: store.client) }
     }
 
     private func row(_ title: String, detail: String, lines: Int? = nil, @ViewBuilder button: () -> some View) -> some View {
         SettingsRow(title, detail: detail, detailLines: lines) {
-            button().buttonStyle(.bordered).foregroundStyle(PanelsTheme.text).fixedSize()
+            button().buttonStyle(.bordered).foregroundStyle(RegularStaffTheme.text).fixedSize()
         }.systemCopyText(title + "\n" + detail)
     }
 

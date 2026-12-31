@@ -5,12 +5,12 @@ struct LoadErrorView: View {
     let message: String
     let retry: () async -> Void
     var body: some View {
-        HStack(alignment: .center, spacing: PanelsTheme.Space.md) {
-            Text(message).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+        HStack(alignment: .center, spacing: RegularStaffTheme.Space.md) {
+            Text(message).textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
             ScreenRetryButton(retry: retry)
                 .accessibilityIdentifier("screen-refresh-error.retry")
-        }.padding(.vertical, PanelsTheme.Space.sm)
+        }.padding(.vertical, RegularStaffTheme.Space.sm)
     }
 }
 
@@ -19,8 +19,8 @@ struct RowLoadError: View {
     var lines = 1
     let retry: () async -> Void
     var body: some View {
-        HStack(spacing: PanelsTheme.Space.md) {
-            Text(message).lineLimit(lines).textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
+        HStack(spacing: RegularStaffTheme.Space.md) {
+            Text(message).lineLimit(lines).textSelection(.enabled).foregroundStyle(RegularStaffTheme.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // Borderless, so a tap on the reason does not retry.
             ScreenRetryButton(retry: retry).buttonStyle(.borderless).fixedSize()
@@ -155,9 +155,9 @@ struct ConversationSignalMark: View {
     var body: some View {
         Group {
             if signal?.messageForOwner == true {
-                Circle().fill(PanelsTheme.accent).frame(width: 8, height: 8).accessibilityLabel("Unread message")
+                Circle().fill(RegularStaffTheme.accent).frame(width: 8, height: 8).accessibilityLabel("Unread message")
             } else if let activity = signal?.activity, activity.holdsWork {
-                RingSpinner(size: .compact, color: PanelsTheme.faint)
+                RingSpinner(size: .compact, color: RegularStaffTheme.faint)
                     .accessibilityLabel(activity.busyWords)
             }
         }.frame(width: 14, height: 14, alignment: .trailing)
@@ -199,10 +199,10 @@ struct TicketMachineLabel: View {
         let name = TicketMachine.name(locale, machineId: machineId, machineName: machineName, machines: store.machines)
         Label {
             if selectable {
-                PanelsSelectableText(name, font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
+                RegularStaffSelectableText(name, font: typeSize.uiFont(.footnote), color: UIColor(RegularStaffTheme.muted))
             } else { Text(name) }
         } icon: { Image(systemName: TicketMachine.symbol(machineId: machineId, machines: store.machines)) }
-            .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+            .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
             .accessibilityLabel("Runs on \(name)")
     }
 }

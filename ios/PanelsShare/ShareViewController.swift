@@ -6,7 +6,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         NativeClientIdentity.readAgain()
-        overrideUserInterfaceStyle = switch PanelsAppearance.shared {
+        overrideUserInterfaceStyle = switch RegularStaffAppearance.shared {
         case .system: .unspecified
         case .light: .light
         case .dark: .dark

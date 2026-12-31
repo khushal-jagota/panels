@@ -35,14 +35,14 @@ struct ConnectionServiceView: View {
                             }
                         }.accessibilityIdentifier("connection-account.\(account.accountId)")
                     }
-                }.listRowBackground(PanelsTheme.raised)
+                }.listRowBackground(RegularStaffTheme.raised)
                 if listed != nil {
-                    Section { Button("Add account", action: addAccount).frame(maxWidth: .infinity).foregroundStyle(PanelsTheme.text) }
-                        .listRowBackground(PanelsTheme.raised)
+                    Section { Button("Add account", action: addAccount).frame(maxWidth: .infinity).foregroundStyle(RegularStaffTheme.text) }
+                        .listRowBackground(RegularStaffTheme.raised)
                 }
             }
         }
-        .panelsNavigationTitle(accountID == nil ? name : account?.label ?? name).navigationBarTitleDisplayMode(.inline).panelsScreen()
+        .regularStaffNavigationTitle(accountID == nil ? name : account?.label ?? name).navigationBarTitleDisplayMode(.inline).regularStaffScreen()
         .screenLoadState(name.isEmpty ? "this service" : name, hasContent: resource.value != nil, error: resource.error) { await resource.refreshNow() }
         .overlay {
             if resource.value != nil, accounts.isEmpty || (accountID != nil && account == nil) {
@@ -67,10 +67,10 @@ struct ConnectionHead: View {
     let detail: String?
     var compact = false
     var body: some View {
-        VStack(spacing: PanelsTheme.Space.xs) {
-            ConnectionIcon(service: service, name: iconName ?? name, size: compact ? 48 : 52).padding(.bottom, PanelsTheme.Space.sm)
-            Text(name).panelsScaledFont(size: compact ? 22 : 28, relativeTo: .title, weight: .semibold).foregroundStyle(PanelsTheme.strong)
-            if let detail { Text(detail).font(.subheadline).foregroundStyle(PanelsTheme.faint).textSelection(.enabled) }
+        VStack(spacing: RegularStaffTheme.Space.xs) {
+            ConnectionIcon(service: service, name: iconName ?? name, size: compact ? 48 : 52).padding(.bottom, RegularStaffTheme.Space.sm)
+            Text(name).regularStaffScaledFont(size: compact ? 22 : 28, relativeTo: .title, weight: .semibold).foregroundStyle(RegularStaffTheme.strong)
+            if let detail { Text(detail).font(.subheadline).foregroundStyle(RegularStaffTheme.faint).textSelection(.enabled) }
         }
         .multilineTextAlignment(.center).frame(maxWidth: .infinity).textCase(nil)
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
@@ -92,12 +92,12 @@ private struct ConnectionAccountSections: View {
 
     var body: some View {
         if account.isStopped {
-            Section { SettingsRow("Signed out") { SignInAgainKey(name: account.label, action: signInAgain) } }.listRowBackground(PanelsTheme.raised)
+            Section { SettingsRow("Signed out") { SignInAgainKey(name: account.label, action: signInAgain) } }.listRowBackground(RegularStaffTheme.raised)
         }
         Section {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
                 ConnectionPermissionPicker(permission: permission) { save(permission: $0) }
-                if let error = editor.error { Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+                if let error = editor.error { Text(error).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
             }
             .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
         } header: { SettingsHeading("Permissions") }
@@ -115,11 +115,11 @@ private struct ConnectionAccountSections: View {
                         ForEach(group.tools) { tool in
                             toolRow(title: tool.label, isGroup: false, choice: ConnectionToolChoice(rawValue: tool.choice)) { save(choices: [tool.tool: $0]) }
                         }
-                    }.listRowBackground(PanelsTheme.raised)
+                    }.listRowBackground(RegularStaffTheme.raised)
                 }
             } else {
                 Section { ConnectionPlaceholderRows(count: 4, error: tools.error, words: "Could not load the tools.") { await tools.refreshNow() } }
-                    .listRowBackground(PanelsTheme.raised)
+                    .listRowBackground(RegularStaffTheme.raised)
             }
         }
         // Under "No permissions" nothing asks, so only a script of Regular Staff can still be turned off.
@@ -127,12 +127,12 @@ private struct ConnectionAccountSections: View {
         if !scripts.isEmpty {
             Section {
                 ForEach(scripts) { ApprovedScriptRow(script: $0, account: account.accountId) }
-            } header: { SettingsHeading("Scripts") }.listRowBackground(PanelsTheme.raised)
+            } header: { SettingsHeading("Scripts") }.listRowBackground(RegularStaffTheme.raised)
         }
         LearnFromAccountSection(account: account)
         Section {
             if isOnlyAccount, store.connectionCatalog.index?.byID[account.service] != nil {
-                Button("Add account", action: addAccount).frame(maxWidth: .infinity).foregroundStyle(PanelsTheme.text)
+                Button("Add account", action: addAccount).frame(maxWidth: .infinity).foregroundStyle(RegularStaffTheme.text)
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             }
             ConnectionRemoveButton(title: "Disconnect", question: account.disconnectQuestion, action: removal) {
@@ -143,7 +143,7 @@ private struct ConnectionAccountSections: View {
                 let accounts = accounts
                 Task { await accounts.refreshNow() }
             }
-        }.listRowBackground(PanelsTheme.raised)
+        }.listRowBackground(RegularStaffTheme.raised)
     }
 
     private func shown(_ value: ConnectionTools) -> ConnectionTools {
@@ -158,8 +158,8 @@ private struct ConnectionAccountSections: View {
     }
     private func toolRow(title: String, isGroup: Bool, choice: ConnectionToolChoice?, set: @escaping (ConnectionToolChoice) -> Void) -> some View {
         ToolRowLayout {
-            Text(title).font(isGroup ? PanelsTheme.TypeScale.sectionLabel : .subheadline)
-                .foregroundStyle(isGroup ? PanelsTheme.faint : PanelsTheme.text)
+            Text(title).font(isGroup ? RegularStaffTheme.TypeScale.sectionLabel : .subheadline)
+                .foregroundStyle(isGroup ? RegularStaffTheme.faint : RegularStaffTheme.text)
         } control: { ToolChoiceControl(label: title, choice: choice, set: set) }
         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
     }
@@ -178,8 +178,8 @@ private struct ApprovedScriptRow: View {
         VStack(alignment: .leading, spacing: 4) {
             ToolRowLayout {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(script.name).font(.subheadline).foregroundStyle(PanelsTheme.text)
-                    if script.covers == "reading" { Text("Only reads").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
+                    Text(script.name).font(.subheadline).foregroundStyle(RegularStaffTheme.text)
+                    if script.covers == "reading" { Text("Only reads").font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted) }
                 }
             } control: {
                 Button(title) {
@@ -193,7 +193,7 @@ private struct ApprovedScriptRow: View {
                 .buttonStyle(ConnectionKeyStyle()).disabled(action.busy)
                 .accessibilityLabel("\(title): \(script.name)")
             }
-            if let error = action.error { Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+            if let error = action.error { Text(error).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
         }
     }
 }
