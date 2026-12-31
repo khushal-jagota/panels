@@ -231,8 +231,6 @@ export interface LearningView {
   readonly waiting: number;
   /** Work that failed five times. */
   readonly set_aside: number;
-  /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
-  readonly first_removal: string | null;
 }
 /** Only earlier homes hold the first two reasons. */
 export type WhyNotUsed = 'meaning' | 'one_case' | 'not_filed';

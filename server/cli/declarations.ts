@@ -174,7 +174,15 @@ export const argument = (
   convert: ValueParser = text,
   settings: InputSettings = {},
 ) => new CliArgument(key, syntax, convert, settings);
-export const AUDIENCES = ['worker', 'supervisor', 'everyone', 'data', 'config', 'host'] as const;
+export const AUDIENCES = [
+  'worker',
+  'supervisor',
+  'everyone',
+  'data',
+  'config',
+  'host',
+  'chief',
+] as const;
 export type Audience = (typeof AUDIENCES)[number];
 export class CliCommand extends Command {
   readonly path: string[];
