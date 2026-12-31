@@ -25,10 +25,16 @@ export async function screensAskForNewerApp(page: () => WebContents | null, star
   let waiting = true;
   const limit = delay(FIRST_PAGE_LIMIT_MS, false, { ref: false }).finally(() => { waiting = false; });
   const answer = async (): Promise<boolean> => {
-    while (waiting && (starting() || page()?.isLoadingMainFrame())) await delay(SCREEN_READY_POLL_MS);
-    const contents = page();
-    if (!waiting || !contents || !isScreensDocument(contents.getURL())) return false;
-    return await contents.executeJavaScript('document.documentElement.dataset.asksForNewerApp') === 'true';
+    for (; waiting; await delay(SCREEN_READY_POLL_MS)) {
+      const contents = page();
+      if (starting() || contents?.isLoadingMainFrame()) continue;
+      if (!contents || !isScreensDocument(contents.getURL())) return false;
+      // The page loads the code that sets this mark after the document. Only a ready page without it cannot ask.
+      const [asks, ready] = await contents.executeJavaScript(`[document.documentElement.dataset.asksForNewerApp === 'true', ${SCREENS_READY}]`)
+        .catch(() => [false, false]);
+      if (asks || ready) return asks;
+    }
+    return false;
   };
   return Promise.race([answer(), limit]);
 }

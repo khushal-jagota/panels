@@ -1,7 +1,9 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { updatePause } from "../lib/updates/writePause";
-  import { recoveredDrafts, dismissRecoveredDraft } from "../lib/updates/handoff";
+  import { recoveredDrafts, dismissRecoveredDraft, dropReturnedDrafts, isField } from "../lib/updates/handoff";
+  import Button from "./Button.svelte";
+  import "./settings/settings.css";
   let { covered = false }: { covered?: boolean } = $props();
   let panel = $state<HTMLElement | null>(null);
   let dialog = $state<HTMLDialogElement | null>(null);
@@ -18,6 +20,20 @@
       previousFocus = null;
     }
   });
+  /** The saved words come back a moment after the page. Until then, a second copy would only flash. */
+  const WORDS_BACK_MS = 3_000;
+  const LOOK_AGAIN_MS = 250;
+  let waited = $state(false);
+  const boxAllowed = $derived(!$updatePause.blocked && !covered && $recoveredDrafts.length > 0);
+  const shownDrafts = $derived(boxAllowed ? $recoveredDrafts.filter(draft => waited || !isField(draft)) : []);
+  $effect(() => {
+    if (!boxAllowed) return;
+    dropReturnedDrafts();
+    // No event says that the page filled a field.
+    const look = setInterval(dropReturnedDrafts, LOOK_AGAIN_MS);
+    const wait = setTimeout(() => { dropReturnedDrafts(); waited = true; }, WORDS_BACK_MS);
+    return () => { clearInterval(look); clearTimeout(wait); waited = false; };
+  });
   function holdFocus(event: KeyboardEvent): void {
     if (event.key === "Tab" || event.key === "Escape") event.preventDefault();
     event.stopPropagation();
@@ -33,15 +49,15 @@
       </div>
     </section>
   </dialog>
-{#if !$updatePause.blocked && !covered && $recoveredDrafts.length}
+{#if shownDrafts.length}
   <aside class="recovered-drafts" aria-label="Work retained through the update" data-update-recovered-drafts>
     <h2>Work stayed here</h2>
     <p>Review these entries before the next step.</p>
-    {#each $recoveredDrafts as draft (draft.id)}
+    {#each shownDrafts as draft (draft.id)}
       <section>
         <label for={`recovered-${draft.id}`}>{draft.label}</label>
-        <textarea id={`recovered-${draft.id}`} readonly value={draft.value}></textarea>
-        <button type="button" onclick={() => dismissRecoveredDraft(draft.id)}>Done with this entry</button>
+        <textarea class="settings-input" id={`recovered-${draft.id}`} readonly value={draft.value}></textarea>
+        <Button onclick={() => dismissRecoveredDraft(draft.id)}>Done with this entry</Button>
       </section>
     {/each}
   </aside>
@@ -59,7 +75,7 @@
   .recovered-drafts h2 { font-size: var(--type-row); margin: 0; }
   .recovered-drafts p { color: var(--text-muted); }
   .recovered-drafts section { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
-  .recovered-drafts textarea { min-height: var(--setup-top-max); }
-  .recovered-drafts button { align-self: flex-end; }
+  .recovered-drafts textarea { min-height: var(--setup-top-max); background: var(--surface-recessed); }
+  .recovered-drafts section :global(.button) { align-self: flex-end; }
   @media (prefers-reduced-motion: reduce) { .update-pause-spinner { animation: none; } }
 </style>

@@ -391,15 +391,36 @@ try {
     log(`permissions before: ${execFileSync('/usr/bin/defaults', ['read', 'com.regularstaff.desktop', 'PermissionsBeforeMove'], { encoding: 'utf8' })}`);
     process.kill(moved[0]!, 'SIGTERM');
     await until(() => processIds().length === 0, 'full exit of the moved app');
+    const closedAt = Date.now();
     // A hosted Mac never allowed notifications. Show the question that a person gets who did.
     execFileSync('/usr/bin/defaults', ['write', 'com.regularstaff.desktop', 'PermissionsBeforeMove', '-dict', 'notifications', 'changed']);
     if (!home) feed = releases.b;
     outputStart = statSync(logPath).size;
+    log(`next start ${Date.now() - closedAt} ms after the close`);
     app = launch();
     page = await connect();
-    await page.waitForURL('regularstaff://app/**');
+    const pages = () => page.context().pages().map((other, number) => `${number}${other === page ? ' (held by the test)' : ''} ${other.url()}`).join(', ') || 'none';
+    log(`pages before the wait: ${pages()}`);
     const newerApp = page.locator('[data-newer-app]');
-    if (home) await newerApp.getByRole('heading', { name: 'One more update' }).waitFor({ timeout: 30_000 });
+    await page.waitForURL('regularstaff://app/**')
+      .then(() => home && newerApp.getByRole('heading', { name: 'One more update' }).waitFor({ timeout: 30_000 })).catch(async error => {
+        screenshot('one-more-update-missing');
+        log(`pages after the wait: ${pages()}`);
+        log(`running: ${processIds().join(', ') || 'none'}; app ended with ${app.exitCode ?? app.signalCode ?? 'nothing'}`);
+        const crashes = join(homedir(), 'Library', 'Logs', 'DiagnosticReports');
+        log(`crash reports: ${existsSync(crashes) ? readdirSync(crashes).join(', ') || 'none' : 'none'}`);
+        const shows = page.evaluate(() => JSON.stringify({
+          address: location.href, visibility: document.visibilityState, document: document.readyState,
+          marks: { ...document.documentElement.dataset }, page: document.querySelector('[data-newer-app]')?.outerHTML.slice(0, 500),
+          dialogs: [...document.querySelectorAll('dialog[open]')].map(dialog => dialog.className),
+          text: document.body.innerText.slice(0, 2_000),
+        }));
+        log(`page shows: ${await Promise.race([shows, delay(5_000, 'no answer in 5 seconds')]).catch(String)}`);
+        await page.screenshot({ path: join(evidence, 'one-more-update-missing-page.png'), timeout: 5_000 })
+          .catch(failure => log(`no picture of the page: ${failure}`));
+        throw error;
+      });
+    log(`pages after the wait: ${pages()}`);
     assert.equal(await page.evaluate(() => localStorage.getItem('proof-unsent-text')), 'Kept from the earlier address');
     assert.deepEqual(await place(), firstPlace);
     log(`window after: ${firstPlace.join(' ')}`);
