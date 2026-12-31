@@ -28,10 +28,12 @@ function end(): void {
   clearTimeout(following);
   document.documentElement.removeAttribute(MARK);
   window.removeEventListener("focusin", left, true);
-  window.removeEventListener("pointerdown", end, true);
+  window.removeEventListener("pointerdown", pressed, true);
   window.removeEventListener("page-leave", moved);
   if (wasHidden) stageSidebar.hidden = true;
 }
+/** The sidebar button hides the sidebar itself, and a second change here would undo it. */
+const pressed = (event: Event): void => { if ((event.target as Element).closest?.("[data-stage-sidebar-button]")) wasHidden = false; end(); };
 /** The menu gives the focus back to the row when it closes. */
 const left = (event: Event): void => { const to = event.target as Element; if (!inSidebar(to) && !to.closest("dialog")) end(); };
 /** ⌘I, ⌘O or the menu opened another page, so the keys belong to that page. */
@@ -61,7 +63,7 @@ export function enterSidebar(): boolean {
     document.documentElement.setAttribute(MARK, "");
     look(cardRow ?? all.find((row) => row.getAttribute("aria-current") === "page") ?? all.at(0));
     window.addEventListener("focusin", left, true);
-    window.addEventListener("pointerdown", end, true);
+    window.addEventListener("pointerdown", pressed, true);
     window.addEventListener("page-leave", moved);
   };
   if (wasHidden) requestAnimationFrame(() => requestAnimationFrame(enter)); else enter();

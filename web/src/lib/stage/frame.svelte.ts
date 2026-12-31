@@ -13,9 +13,6 @@ export const wideLayout = { get current(): boolean { return !compactLayout.curre
 
 export const stageSidebar = $state({ hidden: false });
 
-/** Set by the workspace, which owns the move. */
-export const stageSidebarPull: { run: ((on: boolean) => void) | null } = { run: null };
-
 export function toggleStageSidebar(): void {
   stageSidebar.hidden = !stageSidebar.hidden;
 }

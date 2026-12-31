@@ -10,7 +10,7 @@
   import { cardRows, cardValue, type CardRow, type ProposalCard } from "../../lib/proposalCard/layout";
   import TextWithPictures from "../TextWithPictures.svelte";
   import "./card.css";
-  import "../../lib/proposalCard/foldInApp.css";
+  import "../../lib/proposalCard/fold.css";
   import CardPart from "./CardPart.svelte";
   import { setCardContext, type PartEditor } from "./context";
   import SealedFrame from "./SealedFrame.svelte";
