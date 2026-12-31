@@ -76,6 +76,11 @@ test('the Mac sidebar button stays outside the drag region when the sidebar clos
   await expect.poll(async () => (await name.boundingBox())!.x - (await portrait.boundingBox())!.x).toBeGreaterThan(75);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await original.evaluate((node) => node.isConnected)).toBe(true);
+  // A card keeps a drawing for each of its two layouts. The colors change on the one in view only.
+  const drawings = await header.locator('.print svg').evaluateAll((both) => both.map((svg) => svg.querySelectorAll('*').length));
+  expect(drawings).toHaveLength(2);
+  await page.mouse.move(700, 850);
+  expect(await mostRestyled(page, () => header.hover())).toBeLessThan(drawings[0] + drawings[1]);
 
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'false');
