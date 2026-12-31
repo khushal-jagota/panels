@@ -5,6 +5,7 @@ import type { CommandResult, Invocation } from './contracts.ts';
 import type { TextInput } from './input.ts';
 import {
   argument,
+  boolean,
   choice,
   integer,
   option,
@@ -137,6 +138,8 @@ const FOUND = () => [
   need('revision', '--revision <TEXT>', 'Its revision in the list.'),
 ];
 const TYPE = () => id('worker_type', 'WORKER_TYPE');
+const refresh = (description: string) =>
+  option('refresh', '--refresh', boolean, { default: false, description });
 const home_zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const ZONE = () => may('zone', '--zone <ZONE>', 'Default: the time zone of this machine.');
 const LOOK = () => [
@@ -189,6 +192,7 @@ export const USER_GROUPS: readonly (readonly [path: string, description: string]
   ['device', 'List and remove the phones and browsers of the User.'],
   ['notification', 'Read and set which notifications the User gets.'],
   ['personal-skill', 'Bring skills from computers, files and links, and keep them.'],
+  ['usage', 'Read the limits and the recorded use of the agent accounts.'],
   ['wrapped', 'Read and make the page about a month.'],
 ];
 
@@ -334,6 +338,30 @@ export const USER_COMMANDS: readonly UserCommand[] = [
       body: { enabled: action === 'show' },
     }),
   })),
+  // Usage
+  {
+    path: 'usage limits',
+    description: 'Show how much of its limits each agent account used.',
+    inputs: [refresh('Ask the machines again. Read once more for the new figures.')],
+    request: (_inv, v) =>
+      v.refresh ? post('/api/conversation/usage/refresh') : get('/api/conversation/usage/accounts'),
+  },
+  {
+    path: 'usage recorded',
+    description: 'Show the recorded use of each model. Read again while a machine is checking.',
+    inputs: [
+      need('since', '--since <YYYY-MM-DD>', 'The first day.'),
+      need('until', '--until <YYYY-MM-DD>', 'The last day.'),
+      ZONE(),
+      refresh('Ask every machine again.'),
+    ],
+    request: (_inv, v) =>
+      post(
+        `/api/conversation/usage/recorded/${v.refresh ? 'refresh' : 'open'}`,
+        {},
+        { sinceDay: v.since, untilDay: v.until, timeZone: v.zone ?? home_zone() },
+      ),
+  },
   // Services
   {
     path: 'service setup',
