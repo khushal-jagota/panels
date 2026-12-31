@@ -12,7 +12,7 @@
   import MachineIdentity from "../components/machines/MachineIdentity.svelte";
 
   import { onDestroy, tick, untrack } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../lib/mutate";
   import { readNow } from "../lib/resourceVersions/refresh";
   import { FAILED_READ_RETRY_MS } from "../lib/resourceVersions/config";

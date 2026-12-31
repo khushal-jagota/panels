@@ -1,7 +1,7 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { AVATAR_CHARACTERS, AVATAR_EYES, CHARACTERS_SHOWN, EYES_SHOWN, MANAGER_COLOURS, type Avatar, type AvatarColour } from "../../../../server/managers/logic/avatar";
   import { queries } from "../../lib/queryCatalogue";

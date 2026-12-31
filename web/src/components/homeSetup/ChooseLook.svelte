@@ -1,6 +1,6 @@
 <script lang="ts">
   /** The choices of the avatar editor, on the wall. The Boss in the chair shows them. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { onMount } from "svelte";
   import { AVATAR_CHARACTERS, AVATAR_EYES, CHARACTERS_SHOWN, EYES_SHOWN, MANAGER_COLOURS, type AvatarColour } from "../../../../server/managers/logic/avatar";
   import { saveAvatar, setDraft, shownAvatar } from "../../lib/avatars/avatars.svelte";

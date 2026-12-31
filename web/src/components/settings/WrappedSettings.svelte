@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { WrappedMonth } from "../../../../server/wrapped/contracts";
   import { queries } from "../../lib/queryCatalogue";
   import { loadPictures } from "../../lib/wrapped/draw";

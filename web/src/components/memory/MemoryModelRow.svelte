@@ -1,6 +1,6 @@
 <script lang="ts">
   /** One of the models of the memory, with the usual picker. Only an agent of the home machine can answer. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { resolveModelPicker } from "../../lib/conversation/modelPicker";
   import { chosenModel, modelIdOf, pickModel, type ModelChoice, type MemoryView, type ModelUse } from "../../lib/memory/memory";
   import { queries } from "../../lib/queryCatalogue";
