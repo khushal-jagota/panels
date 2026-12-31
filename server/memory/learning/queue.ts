@@ -142,6 +142,14 @@ export class LearningQueue {
            VALUES('left_out',?,?,'done',?,?)`,
           [subject_id, JSON.stringify(one), now, now],
         );
+      // Else "Try again" files the old points when the new reading fails.
+      tx.run(
+        `UPDATE learning_notes SET own_words=json_set(own_words,'$.points',json('null'))
+         WHERE json_type(own_words)='object' AND note IN (
+           SELECT note FROM learning_work WHERE subject_id=? AND note IS NOT NULL
+           AND (kind='ticket' OR (kind='day' AND state='read')))`,
+        [subject_id],
+      );
       // A waiting filing still holds the words, so it reads its Ticket again.
       tx.run(
         `UPDATE learning_work SET state='read',attempts=0,next_try_at=0

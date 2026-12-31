@@ -2471,9 +2471,11 @@ async function sends_long_link_parts_and_resumes_failed() {
   const [first_part, second_part] = ['ALPHA_FIRST_PART', 'OMEGA_SECOND_PART'];
   let asks_to_leave_out = false;
   let second_part_fails = true;
+  let new_reading_fails = false;
   const after_request: string[] = [];
   const item = learning_with(
     async (asked) => {
+      if (new_reading_fails && queue.left_out(id).length) return 'I could not.';
       if (asked.text.includes('You pull out the things'))
         return {
           things: ['Keep our notes short.', `Read ${url}.`]
@@ -2536,10 +2538,22 @@ async function sends_long_link_parts_and_resumes_failed() {
   const later = item.options().now + 30;
   add_later_words(item.database, id, 'Do not save the link.', later - 1);
   item.database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [later, id]));
+  // The new reading fails until the work is set aside, and then the User presses "Try again".
+  new_reading_fails = true;
+  for (const wait of [30, 60, 600, 3600, 4 * 3600, 60]) await item.work_after(wait);
+  const with_note = () =>
+    item.database.read((sql) =>
+      sql.get('SELECT state FROM learning_work WHERE note=? ORDER BY rowid', [note]),
+    );
+  expect(with_note()).toEqual({ state: 'set_aside' });
+  expect(after_request).toEqual([]);
+  new_reading_fails = false;
+  item.learning.try_again();
   for (const wait of [30, 60, 600]) {
     await item.work_after(wait);
     await item.learning.drain();
   }
+  expect(with_note()).toEqual({ state: 'done' });
   expect(item.state(id)).toEqual({ state: 'done', attempts: 0 });
   expect(after_request.join('\n')).toContain('Keep our notes short.');
   expect(after_request.join('\n')).not.toMatch(/spare-key|_PART/);
