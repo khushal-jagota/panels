@@ -41,6 +41,8 @@ import { earlier_executor_link_socket_path } from '../../core/http/executor_link
 import { credential_path, write_credential } from '../../executor/credential_file.ts';
 import { mac_installation_paths } from '../../executor/machine/platform.ts';
 import { installed_mac_launcher } from '../../environments/release/testing/installed_mac_launcher.ts';
+import { update_inside_the_app } from '../../environments/release/testing/update_before.ts';
+import { digest_machine_build } from '../../environments/release/machine_identity.ts';
 import { finish_home_setup } from '../../environments/release/testing/finish_home_setup.ts';
 import {
   check_work_ended,
@@ -176,8 +178,8 @@ const primitives =
     : new LinuxWorkerProcesses();
 const execution: ReleaseExecution = {
   child_processes: owner,
-  signal: AbortSignal.timeout((qualifying ? 55 : 12) * 60_000),
-  deadline: performance.now() / 1000 + (qualifying ? 55 : 12) * 60,
+  signal: AbortSignal.timeout((qualifying ? 70 : 12) * 60_000),
+  deadline: performance.now() / 1000 + (qualifying ? 70 : 12) * 60,
 };
 const phases: Record<string, number> = {};
 const report: Record<string, unknown> = {
@@ -269,6 +271,10 @@ const newest_folder =
   system === 'linux' ? INSTALLED_NAMES.linux_home_folder : INSTALLED_NAMES.mac_home_folder;
 /** A home from an earlier release moves by itself after its update. */
 let moved = false;
+/** A build of staging that the person got by Update in the app, before the release that moves. */
+const through = process.env.UPDATE_THROUGH_RUN
+  ? (await readFile(join(base, 'via.sha'), 'utf8')).trim()
+  : null;
 const home_job_now = (job: string) =>
   moved ? job.replace(service, () => INSTALLED_NAMES.home_service.newest) : job;
 const start_file = (job: string) =>
@@ -645,6 +651,18 @@ async function home_goes_back_and_moves_again(ticket_folder: string, machine_id:
   assert.equal((await move_report()).split('Regular Staff moves from').length, 3);
   await check_place(true, ticket_folder);
   await turns_after_the_move(url, machine_id, 'workspace-after-power');
+  // This home was updated inside the app, moved, and goes back once more by the command.
+  await run('home-way-back-at-the-end', [
+    node(),
+    join(new_place, 'app/server/installation/move_home.ts'),
+    new_place,
+    '--back',
+  ]);
+  report.home_way_back_at_the_end = await move_report();
+  moved = false;
+  await home_answers();
+  await check_place(false, ticket_folder);
+  await turns_after_the_move(url, machine_id, 'workspace-after-last-way-back');
 }
 /** An invented login of an added Claude account, for the joined Mac and for the home. */
 const LOGIN = 'invented-login';
@@ -659,6 +677,8 @@ const login_places = () => {
     home: place(join(root, 'machine/data'), join(home, newest_folder.newest, 'machine/data')),
   };
 };
+const logins_seen: Record<string, boolean> = {};
+report.invented_login_is_there = logins_seen;
 const login_entry = (folder: string) => claude_saved_paths.keychain_entries!(folder)[0]!;
 const keychain = (...args: string[]) =>
   run_release_command(
@@ -686,8 +706,11 @@ async function check_logins(at: Record<'joined' | 'home', 'old' | 'new'>) {
         ...['find-generic-password', '-a', userInfo().username],
         ...['-s', login_entry(places[who][name]), '-w'],
       );
-      const wanted = (KEYCHAIN_LOGINS === 'copy' ? at[who] : 'old') === name ? LOGIN : '';
-      assert.equal(found.stdout.trim(), wanted, `${who}, ${name} name`);
+      const wanted = (KEYCHAIN_LOGINS === 'copy' ? at[who] : 'old') === name;
+      // Only yes or no, never the login.
+      assert.equal(found.stdout.trim() === LOGIN, wanted, `${who}, ${name} name`);
+      assert.equal(found.stdout.trim() !== '', wanted, `${who}, ${name} name`);
+      logins_seen[`${who}, ${name} name`] = wanted;
     }
 }
 async function turns_after_the_move(url: string, joined_machine: string, folder: string) {
@@ -729,7 +752,7 @@ async function directory_identity(path: string) {
   assert.ok(info.isDirectory(), path);
   return { path, device: String(info.dev), inode: String(info.ino) };
 }
-async function installed_names(ticket: string, conversation: string, file: string) {
+async function installed_names(ticket: string, conversation: string, file: string, phase: string) {
   const linux = system === 'linux';
   const directory = join(home, linux ? '.config/systemd/user' : 'Library/LaunchAgents');
   const joined = joined_job_now();
@@ -756,7 +779,7 @@ async function installed_names(ticket: string, conversation: string, file: strin
       ? INSTALLED_NAMES.linux_joined_machine_folder
       : INSTALLED_NAMES.mac_joined_machine_data_folder;
     const at = (name: string) => join(home, linux ? '.local/share' : '', name);
-    if (joined === joined_job) await absent(at(folder.newest));
+    if (joined === joined_job || (through && phase !== 'after')) await absent(at(folder.newest));
     else assert.equal(await realpath(at(folder.earlier[0]!)), await realpath(at(folder.newest)));
     assert.deepEqual(
       (await readdir(directory)).filter(
@@ -1052,6 +1075,22 @@ try {
     const current_candidate =
       (await readFile(join(base, 'candidate.sha'), 'utf8')).trim() === process.env.GITHUB_SHA;
     const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac_now) : undefined;
+    let app_before: string | undefined;
+    if (through) {
+      await update_inside_the_app({
+        base,
+        root,
+        url,
+        service,
+        machine_id: named[0].machine_id,
+        through,
+      });
+      assert.equal(joined_job_now(), newest_joined_job, 'The first update gives the new service');
+      await absent(new_place);
+      await absent(new_place + '.move');
+      if (system === 'darwin') app_before = await digest_machine_build(mac_now().app);
+      report.updated_in_the_app_before = { to: through, joined_service: joined_job_now() };
+    }
     const old_names =
       current_candidate &&
       root !== join(home, newest_folder.newest) &&
@@ -1070,7 +1109,7 @@ try {
           await writeFile(marker, conversation, { flag: 'wx' });
           if (old_names) await add_logins();
         }
-        const observed = await installed_names(ticket, conversation, file);
+        const observed = await installed_names(ticket, conversation, file, phase);
         assert.equal(await readFile(marker, 'utf8'), conversation);
         if (phase === 'before') original = observed;
         else {
@@ -1111,9 +1150,10 @@ try {
       machine_id: named[0].machine_id,
       joined_state,
       joined_label: joined_job_now,
-      predecessor: revision,
+      predecessor: through ?? revision,
       async verify_rollback() {
-        await launcher?.verify_rollback();
+        if (app_before) assert.equal(await digest_machine_build(mac_now().app), app_before);
+        else await launcher?.verify_rollback();
         if (!current_candidate) return;
         if (old_names) await check_logins({ joined: 'old', home: moved ? 'new' : 'old' });
         const old = await run('rollback-panels', [join(bin, 'panels'), 'ticket', '--help']);

@@ -233,7 +233,30 @@ def main():
         "candidate": {"sha": sha, "native_build_run": os.environ.get("REPLAY_TO") or os.environ["GITHUB_RUN_ID"],
                       "artifact_ids": ids, "home_sha256": home_digest, "machine_sha256": machine["archive_sha256"]}
     }, indent=2))
-    print(f"Predecessor {old_sha}, candidate {sha}, home {home_digest}, machine {machine['archive_sha256']}")
+    print(f"Through {os.environ.get('UPDATE_THROUGH_RUN')}. Predecessor {old_sha}, candidate {sha}, home {home_digest}, machine {machine['archive_sha256']}")
+    if os.environ.get("UPDATE_THROUGH_RUN"):
+        via = ROOT / "via"
+        via.mkdir()
+        via_ids, via_run = run_artifacts(os.environ["UPDATE_THROUGH_RUN"])
+        manifest, home_digest, machine, boot = actions_build(via_ids, via)
+        via_sha = manifest["app_sha"]
+        verify_run_commit(via_run, via_sha)
+        app = {"manifest": manifest, "archive_sha256": home_digest, "artifact_id": 2, "artifact_source": "github-release"}
+        source = {**source, "source_sha": via_sha, "run_id": str(via_run["id"]), "run_attempt": str(via_run["run_attempt"])}
+        target = {**target, **app, "publication_run_id": via_run["id"], "source_run": source,
+                  "parts": {"server": {"app_sha": via_sha, "artifact_digest": manifest["artifact_digest"]},
+                            "screens": {"sha256": boot["screens_sha256"]},
+                            "machines": {PLATFORM: {"archive_sha256": machine["archive_sha256"], "build_id": machine["build_id"]}}},
+                  "mac" if MAC else "linux_executor": {"artifact_id": 3, "artifact_source": "github-release",
+                            "archive_sha256": machine["archive_sha256"], "archive_size": machine["archive_size"]}}
+        if MAC:
+            target["mac_home"] = {**app, "artifact_id": 4}
+        tag = f'server-{via_sha}-{source["run_id"]}-{source["run_attempt"]}'
+        (via / "releases.json").write_text(json.dumps([{"tag_name": tag, "target_commitish": via_sha,
+            "html_url": f"https://github.com/{REPO}/releases/tag/{tag}",
+            "published_at": "2025-12-31T00:00:00Z", "draft": False, "prerelease": False, "assets": assets}]))
+        (via / "publication.json").write_text(json.dumps(target))
+        (ROOT / "via.sha").write_text(via_sha)
 
 
 if __name__ == "__main__":
