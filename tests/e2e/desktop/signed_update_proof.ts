@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
 import { checkIPhoneDraft, seedIPhoneDraft } from './iphone_draft.ts';
 import { checkUnsentWork, forward, forwardLiveConnection, leaveUnsentWork, startChatWithPage, waitForHomeScreens } from './unsent_work.ts';
@@ -36,6 +37,7 @@ const iphone = scenario === 'iphone';
 // An app from before the new ID. The package under its ID brings it to A, and then A updates to C.
 const move = scenario === 'move' || scenario === 'move-empty-folder' || scenario === 'move-locked';
 const oldExecutable = join(bundle, 'Contents', 'MacOS', 'Panels');
+const rightsCheck = fileURLToPath(new URL('../../../desktop/scripts/check_app_rights.sh', import.meta.url));
 
 function release(build: 'old' | 'a' | 'a/old-app' | 'b' | 'c', archiveName = 'Regular-Staff-arm64.zip') {
   const dir = join(builds!, `regular-staff-mac-proof-${build}`);
@@ -193,6 +195,10 @@ function installedVersion(): string {
   ], { encoding: 'utf8' }).trim();
 }
 
+function checkRights(): void {
+  log(execFileSync(rightsCheck, [bundle], { encoding: 'utf8' }));
+}
+
 function processIds(): number[] {
   return execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
     .map(line => line.trim().match(/^(\d+)\s+(.*)$/))
@@ -211,6 +217,11 @@ try {
   execFileSync('/bin/mv', [join(extracted, move ? 'Panels.app' : productName + '.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   assert.equal(installedVersion(), first.version);
+  if (scenario === 'move') {
+    // Only its owner can open the last public app with the old ID. The update must repair that.
+    execFileSync('/bin/chmod', ['-R', 'go-rwx', bundle]);
+    assert.notEqual(spawnSync(rightsCheck, [bundle]).status, 0, 'The old app must start with closed rights.');
+  }
   if (scenario === 'move-locked') {
     // This account cannot write to Applications. The updater then asks for the right to add a system service.
     // Allow only that right, so nobody types a password there. The package that moves the app asks for another one.
@@ -321,6 +332,7 @@ try {
       { encoding: 'utf8' }).trim(), 'com.regularstaff.desktop');
     execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
     assert.deepEqual(readdirSync(dirname(bundle)).filter(name => name.includes('Regular Staff')), [basename(bundle)]);
+    checkRights();
     assert(existsSync(join(resources, 'server.json')) && !existsSync(firstData), 'The data folder must move.');
     assert.equal(script('tell application "System Events" to get path of every login item'), bundle);
     log(`permissions before: ${execFileSync('/usr/bin/defaults', ['read', 'com.regularstaff.desktop', 'PermissionsBeforeMove'], { encoding: 'utf8' })}`);
@@ -545,6 +557,7 @@ try {
   assert.deepEqual(output().match(/native install requested for [^\n]+/g),
     [`native install requested for ${releases.c.version}`]);
   assert.deepEqual(output().match(/macOS staged [^\n]+/g), [`macOS staged ${releases.c.version}`]);
+  checkRights();
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   if (iphone) {
     // The native installer controls the relaunch arguments. Reopen verified C with the debugging port.
