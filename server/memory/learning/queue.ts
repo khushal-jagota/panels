@@ -9,7 +9,8 @@ import { FETCHED_LINKS_HEADER } from './links.ts';
  * - ticket: a finished Ticket. The moment is when it was Done.
  * - day: one day of a Manager or The Boss.
  * - version: a new version of the guidance of a stage. An edit of the User becomes a note.
- * - guidance: the guidance of a stage, as soon as its evidence changes.
+ * - lessons: lessons that changed without the filing agent, which then updates the pages above them.
+ * - guidance: the guidance of a stage, as soon as a Worker must act differently.
  * - advice: the model and effort for a Worker type, on the day after a remark about it.
  * - working_text: how the User wants to be worked with, on the day after a remark about all work.
  * - join and remove: the skill of GBrain for idea pages, each week and each month.
@@ -20,6 +21,7 @@ export type WorkKind =
   | 'ticket'
   | 'day'
   | 'version'
+  | 'lessons'
   | 'guidance'
   | 'advice'
   | 'working_text'
@@ -352,20 +354,6 @@ export class LearningQueue {
         [now ?? null, note],
       );
     });
-  }
-  /** Any agent can change a page. This says which text of the page is ours. */
-  keep_own_text(page: string, fingerprint: string): void {
-    const saved: SavedNote = { words: [], points: null, results: { text: fingerprint } };
-    this.#database.write((tx) =>
-      tx.run(
-        `INSERT INTO learning_notes(note,own_words) VALUES(?,?)
-         ON CONFLICT(note) DO UPDATE SET own_words=excluded.own_words`,
-        [page, JSON.stringify(saved)],
-      ),
-    );
-  }
-  own_text(page: string): string | null {
-    return this.queued_results(page).text ?? null;
   }
   /** What the User wrote in each message of a note. */
   own_words(note: string): OwnWords[] {
