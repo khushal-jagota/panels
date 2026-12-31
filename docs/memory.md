@@ -330,3 +330,17 @@ It has the same setup, page and rows as the web, in `ios/RegularStaff/Features/M
 `claims.ts` holds the claims that wait and the answers on their way, for the front. `brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `private_requests.ts` answers for each private address of the memory on this machine. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
 
 `server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there.
+
+## Voice notes
+
+In memory settings, record a note, choose an audio file or paste an existing transcript. Only audio needs the speech service configured for messages. If transcription fails, the same tab keeps the recording for Retry. Check or correct the words before sending. The recording checkbox starts on for each new note. Clear it to save only the words. After checking the saved page, Regular Staff attaches the audio with GBrain’s raw upload. It then puts a link to the recording below the words, because an original opens only while its page links it. If the first or edited transcript contains a recognized secret, only the cleaned text is saved.
+
+Only the User can send a note. The memory agent uses the packaged GBrain voice-note-ingest skill and its hardening guide. The same message ID follows a retry. “Send to memory” is the approval for pages that staff can read, so the skill asks no second question. Regular Staff removes recognized secrets and checks the quoted words and message ID on the saved page before it reports success.
+
+## Old chats
+
+Choose a ChatGPT or Claude ZIP or JSON export in memory settings. The browser lists the conversations locally and sends only the selected rows. Only the User can preview or import. A change to the selection requires another preview.
+
+An export can hold hundreds of megabytes, so the browser sends it in parts: the first chat alone, then up to 20 chats or 4 million letters at a time. For each part, Regular Staff cleans recognized secrets, also inside the JSON of a canvas document, writes a private temporary file, runs GBrain’s `transcripts ingest` in the default source and removes the file. The preview is a dry run of GBrain. After an import, Regular Staff reads the first page of the part back. The page shows how many chats are done.
+
+A chat that GBrain cannot read is named, and the others go on. If one chat ends the whole run, Regular Staff halves the part until it finds that chat. If the window closes, the finished parts stay. Choose the same export again, and GBrain skips what it has. Keep the export because a search copy can omit tool details. The import needs no account connection and never starts a sync or changes session archiving.
