@@ -1,8 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { CapturePanel } from "../../../desktop/src/bridge";
+  import { QueryClient, setQueryClientContext } from "@tanstack/svelte-query";
   import PointPanel from "../components/capture/PointPanel.svelte";
 
+  // A face can ask the home for its look. Here the look comes with the person, so this client asks nothing.
+  setQueryClientContext(new QueryClient());
   const panel = (window as Window & { capturePanel?: CapturePanel }).capturePanel;
   let capture = $state.raw<Awaited<ReturnType<CapturePanel["read"]>>>();
   let error = $state("");

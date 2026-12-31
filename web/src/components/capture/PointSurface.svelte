@@ -137,7 +137,7 @@
   }
 </script>
 
-<div class="stage" bind:this={stage}>
+<div class="stage" class:outside bind:this={stage}>
   <div class="picture" class:hidden={inspect} bind:this={picture} style:width={width + "px"} style:height={height + "px"}>
     <div class="clip">
       <img bind:this={image} {src} alt="Frozen view. Click a detail or drag around an area." draggable="false"
@@ -181,6 +181,8 @@
   .picture { transform-origin:0 0; border-radius:8px; box-shadow:0 6px 26px #0004; }
   .picture.hidden { visibility:hidden; }
   .clip { position:relative; width:100%; height:100%; overflow:clip; border-radius:8px; }
+  /* A Mac window is rounder, and the picture has black corners behind its own. */
+  .outside .picture, .outside .clip { border-radius:16px; }
   .clip img { display:block; width:100%; height:100%; touch-action:none; user-select:none; cursor:crosshair; }
   .mark { pointer-events:none; position:absolute; border-radius:5px; outline:2.5px solid #2059e9; box-shadow:0 0 0 4px #fff, 0 0 0 100vmax #16233833; }
   .mark.chosen { box-shadow:0 0 0 4px #fff; }
