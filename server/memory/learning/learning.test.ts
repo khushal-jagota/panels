@@ -12,7 +12,7 @@ import {
 } from './testing/past.ts';
 import { hidden, visible } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
-import { readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { cpSync, readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { basename, join, dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OWNER, type Principal } from '../../core/contracts.ts';
@@ -1143,46 +1143,53 @@ async function files_of_unwanted_words_stay_out() {
   const offered: string[] = [];
   const filed: string[] = [];
   let secret = 'between us';
-  const { database, pages, originals, asked, work_after, learning, memory, state } = learning_with(
-    async ({ size, text, pictures, media, use }) => {
-      if (text.startsWith('The User asked an agent not to keep'))
-        return {
-          named: [...text.matchAll(new RegExp(`^(\\d+)\\. .*(?:${secret})`, 'gm'))].map(
-            ([, n]) => ({
-              ...{ number: Number(n), why: 'the request' },
-            }),
-          ),
-        };
-      if (size === 'small' && text.startsWith('You pull out')) {
-        const ids = [...text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, id]) => id);
-        offered.push(text.slice(text.indexOf('## Possible context files')));
-        return {
-          unsaved: unsaved.filter(({ request }) => text.includes(request)),
-          things: [{ words: ['Plan the beds.'], files: ids, reason: 'Sent' }],
-        };
-      }
-      if (!media) return READING;
-      filed.push(...pictures!.map(({ data }) => Buffer.from(data, 'base64').toString()));
-      const { items, unavailable } = JSON.parse(
-        text.split('\n').find((line) => line.startsWith('{"note":'))!,
-      ) as { items: { file: number; marker: string }[]; unavailable: { line: string }[] };
-      const slug = 'projects/garden-beds';
-      const lines = [...items.map(({ marker }) => marker), ...unavailable.map(({ line }) => line)];
-      const note = /sources\/notes\/[\w-]+/.exec(text)![0];
-      await use!('put_page', {
-        slug,
-        content: [pages.get(slug) ?? `[[${note}]]`, ...lines].join('\n'),
-      });
+  const {
+    database,
+    pages,
+    originals,
+    asked,
+    work_after,
+    learning,
+    memory,
+    state,
+    go_back_to,
+    options,
+  } = learning_with(async ({ size, text, pictures, media, use }) => {
+    if (text.startsWith('The User asked an agent not to keep'))
       return {
-        things: [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
-          ...{ thing: Number(n), did: 'write', pages: [slug] },
-        })),
-        files: items.map(({ file }) => ({
-          ...{ file, slug, description: 'Seen', words: '', entities: [], secret: false },
+        named: [...text.matchAll(new RegExp(`^(\\d+)\\. .*(?:${secret})`, 'gm'))].map(([, n]) => ({
+          ...{ number: Number(n), why: 'the request' },
         })),
       };
-    },
-  );
+    if (size === 'small' && text.startsWith('You pull out')) {
+      const ids = [...text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, id]) => id);
+      offered.push(text.slice(text.indexOf('## Possible context files')));
+      return {
+        unsaved: unsaved.filter(({ request }) => text.includes(request)),
+        things: [{ words: ['Plan the beds.'], files: ids, reason: 'Sent' }],
+      };
+    }
+    if (!media) return READING;
+    filed.push(...pictures!.map(({ data }) => Buffer.from(data, 'base64').toString()));
+    const { items, unavailable } = JSON.parse(
+      text.split('\n').find((line) => line.startsWith('{"note":'))!,
+    ) as { items: { file: number; marker: string }[]; unavailable: { line: string }[] };
+    const slug = 'projects/garden-beds';
+    const lines = [...items.map(({ marker }) => marker), ...unavailable.map(({ line }) => line)];
+    const note = /sources\/notes\/[\w-]+/.exec(text)![0];
+    await use!('put_page', {
+      slug,
+      content: [pages.get(slug) ?? `[[${note}]]`, ...lines].join('\n'),
+    });
+    return {
+      things: [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
+        ...{ thing: Number(n), did: 'write', pages: [slug] },
+      })),
+      files: items.map(({ file }) => ({
+        ...{ file, slug, description: 'Seen', words: '', entities: [], secret: false },
+      })),
+    };
+  });
   const db = fixture_path(database);
   const folder = new MemoryFolder(db);
   folder.make();
@@ -1253,17 +1260,65 @@ async function files_of_unwanted_words_stay_out() {
   expect(pages.get('projects/garden-beds')).toContain('A file is no longer available.');
   expect(stored().sort()).toEqual(['photo of beds', 'photo of white']);
 
+  // A restored copy brings back the pages and the files of its time. Only the request counts then.
+  const copy = join(dirname(db), 'older-files');
+  const copied = () => {
+    const before = new Map(pages);
+    rmSync(copy, { recursive: true, force: true });
+    cpSync(folder.files, copy, { recursive: true });
+    return () => {
+      pages.clear();
+      for (const [slug, content] of before) pages.set(slug, content);
+      cpSync(copy, folder.files, { recursive: true });
+    };
+  };
+  const restore = async (bring_back: () => void, at: number) => {
+    bring_back();
+    expect(stored()).toContain('photo of white');
+    go_back_to(at);
+    // One page cannot be changed at first. The file is gone all the same, and the page follows.
+    const use = memory.use_for_learning;
+    let fails = true;
+    memory.use_for_learning = async (name: string, input: Record<string, string>) => {
+      if (name !== 'put_page' || !fails) return use(name, input);
+      fails = false;
+      return { is_error: true, text: '{}', notices: [] };
+    };
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const wait of [60, 60, 600]) {
+      await work_after(wait);
+      await learning.drain();
+    }
+    logged.mockRestore();
+    memory.use_for_learning = use;
+    expect(fails).toBe(false);
+  };
+
   // An original that is stored goes away with its message, and all of them go with the note.
   secret = 'beds';
+  let bring_back = copied();
   await ask_later('Forget the beds.', 'message', START + 2 * DAY + 30);
-  expect(stored()).toEqual(['photo of white']);
+  const only_white = () => {
+    expect(stored()).toEqual(['photo of white']);
+    const links = pages.get('projects/garden-beds')!.match(/\(\/files\/memory\/[^)]*\)/g)!;
+    expect(new Set(links).size).toBe(1);
+  };
+  only_white();
+  await restore(bring_back, START + 2 * DAY);
+  only_white();
   expect(pages.get('projects/garden-beds')).toContain('The original was removed');
   expect(pages.get('projects/garden-beds')).toContain('(/files/memory/projects/garden-beds/');
-  await ask_later('Do not save this Ticket.', 'chat', START + 3 * DAY + 30);
-  expect(state(id)).toMatchObject({ state: 'done' });
-  expect(stored()).toEqual([]);
-  expect(pages.get('projects/garden-beds')).not.toContain('/files/memory/');
-  expect([...pages.keys()].join()).not.toContain(id.replaceAll('_', '-'));
+  bring_back = copied();
+  await ask_later('Do not save this Ticket.', 'chat', options().now + 30);
+  const nothing = () => {
+    expect(state(id)).toMatchObject({ state: 'done' });
+    expect(stored()).toEqual([]);
+    expect(pages.get('projects/garden-beds')).not.toContain('/files/memory/');
+    expect([...pages.keys()].join()).not.toContain(id.replaceAll('_', '-'));
+  };
+  nothing();
+  await restore(bring_back, START + 2 * DAY);
+  nothing();
 }
 
 async function unwanted_words_stay_out() {
