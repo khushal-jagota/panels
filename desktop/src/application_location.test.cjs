@@ -9,7 +9,7 @@ function loadBuilt(file, electron) {
   const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, file);
   const originalLoad = Module._load;
   Module._load = function(request, parent, ...rest) {
-    if (request === 'electron' && parent?.filename === path) return electron;
+    if (request === 'electron') return electron;
     return originalLoad.call(this, request, parent, ...rest);
   };
   try {
