@@ -1,3 +1,4 @@
+import { isAppProtocol } from "../../../server/shared/appAddress";
 import { desktopBridge } from "../desktop/bridge";
 import { TICKET_ID_PATTERN } from "./ticketId";
 
@@ -7,7 +8,7 @@ let desktopOrigin: string | null = null;
 
 /** Desktop screens without a release SHA do not carry the server address in their HTML. */
 export async function readPreviewOrigin(): Promise<void> {
-  if (location.protocol === "panels:") desktopOrigin = await desktopBridge().storedServerAddress();
+  if (isAppProtocol(location.protocol)) desktopOrigin = await desktopBridge().storedServerAddress();
 }
 
 export function regularStaffOrigin(): string {
@@ -34,7 +35,7 @@ export function appPreview(href: string | null, origin: string): AppPreview | nu
   let url: URL;
   try { url = new URL(href, origin); } catch { return null; }
   // A relative link inside a desktop HTML file resolves against the app scheme.
-  if (url.protocol === "panels:" && url.host === "app") {
+  if (isAppProtocol(url.protocol) && url.host === "app") {
     url = new URL(origin + url.pathname + url.search + url.hash);
   }
   if (url.origin !== origin || url.username || url.password ||

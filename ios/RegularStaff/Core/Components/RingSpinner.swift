@@ -101,8 +101,8 @@ final class RingSpinnerUIView: UIView {
 
     private func updateAnimation() {
         if reduceMotion || window == nil {
-            layer.removeAnimation(forKey: "panels-ring-spin")
-        } else if layer.animation(forKey: "panels-ring-spin") == nil {
+            layer.removeAnimation(forKey: "regular-staff-ring-spin")
+        } else if layer.animation(forKey: "regular-staff-ring-spin") == nil {
             let spin = CABasicAnimation(keyPath: "transform.rotation.z")
             spin.fromValue = 0
             spin.toValue = Double.pi * 2
@@ -110,7 +110,7 @@ final class RingSpinnerUIView: UIView {
             spin.repeatCount = .infinity
             spin.timingFunction = CAMediaTimingFunction(name: .linear)
             spin.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: spin.duration)
-            layer.add(spin, forKey: "panels-ring-spin")
+            layer.add(spin, forKey: "regular-staff-ring-spin")
         }
     }
 }

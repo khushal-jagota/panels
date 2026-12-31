@@ -22,7 +22,7 @@ import { read_server_location } from '../server_link/data.ts';
 import type { ClientKind } from '../client_versions/contracts.ts';
 /** The app that registers a token, so that Remove on the Devices list can delete it. */
 function client_device_id(request: FastifyRequest, kind: ClientKind): string | null {
-  const client = declared_client(request.headers['x-panels-client']);
+  const client = declared_client(request.headers['x-regular-staff-client']);
   return client?.kind === kind ? client.device_id : null;
 }
 function settings(sql: ReadSql, config: PhoneWayConfig) {
@@ -84,7 +84,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     stream.push(`data: ${JSON.stringify({ heartbeat_ms: LIVE_HEARTBEAT_MS })}\n\n`);
     // Remove on another device ends an open stream before its next notification or keep-alive.
     // The Mac app's reconnect is then refused as removed, and the app erases itself.
-    const client = declared_client(request.headers['x-panels-client']);
+    const client = declared_client(request.headers['x-regular-staff-client']);
     let ended = false;
     // A server that moved ends it too. The reconnect then gets the new address.
     const finished = (): boolean => {

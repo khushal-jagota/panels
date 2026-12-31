@@ -12,7 +12,7 @@ type Source = {
   dismiss?: () => void;
 };
 
-// Keep the link after the viewer closes. A Review reply sees only its own message.
+// Keep the link after the viewer closes. A Review reply sees only the messages of its own box.
 const sources = new SvelteMap<string, Source>();
 export function offerAnswers(source: Source): () => void {
   const key = JSON.stringify([source.scope, source.page]);
@@ -22,9 +22,9 @@ export function offerAnswers(source: Source): () => void {
   };
 }
 
-export function replyAnswers(conversationId: string | null, only?: number) {
+export function replyAnswers(conversationId: string | null, only?: readonly number[]) {
   const tiles = Array.from(sources.values()).flatMap((source) => {
-    if (source.conversationId !== conversationId || (only !== undefined && source.sequence !== only)) return [];
+    if (source.conversationId !== conversationId || (only !== undefined && (source.sequence === undefined || !only.includes(source.sequence)))) return [];
     const { scope, page } = source;
     const answers = answersIn(scope, page);
     const kept = pageAnswers(scope, page);

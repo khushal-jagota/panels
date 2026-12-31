@@ -355,7 +355,7 @@ private struct AnyDetail: Decodable {
 }
 
 extension APIClient {
-    /// The first frame has the shape of the `X-Panels-Client` header. It carries the ID of its
+    /// The first frame has the shape of the `X-Regular-Staff-Client` header. It carries the ID of its
     /// own request, so it never makes one during an erase.
     func liveHello(deviceID: String) throws -> String {
         let identity = try JSONSerialization.jsonObject(with: Data(try NativeClientIdentity.header(id: deviceID).utf8))

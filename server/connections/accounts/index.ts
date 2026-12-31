@@ -1,4 +1,5 @@
 /** The accounts of connected services: connect, sign in, renew, check and disconnect. */
+import type { AppScheme } from '../../shared/appAddress.ts';
 import { message_service } from '../../shared/message_replies.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -43,8 +44,8 @@ import type {
 interface Attempt {
   readonly sign_in: StartedSignIn;
   readonly service: string;
-  /** The iPhone app opened the sign-in, so the last page sends the person back to it. */
-  readonly from_iphone: boolean;
+  /** The iPhone app opened the sign-in, so the last page sends the person back to this scheme. */
+  readonly iphone_scheme: AppScheme | null;
   readonly target: string | null;
   /** The rows of a computer that this sign-in is for. */
   readonly found_marks: readonly string[];
@@ -285,7 +286,7 @@ export class Accounts {
       client: Record<string, string> | null;
       /** Uses the setup of this account again. */
       setup_of: string | null;
-      from_iphone: boolean;
+      iphone_scheme: AppScheme | null;
       found_marks?: readonly string[];
     },
     public_origin: string,
@@ -294,7 +295,7 @@ export class Accounts {
     const now = this.runtime.now();
     for (const [id, { sign_in }] of this.attempts)
       if (sign_in.started.expires_at + CONNECT_ATTEMPT_SECONDS < now) this.attempts.delete(id);
-    const { service, account_id, from_iphone } = request;
+    const { service, account_id, iphone_scheme } = request;
     const known = this.runtime.service(service);
     const setup =
       request.client ??
@@ -319,7 +320,7 @@ export class Accounts {
     }
     const { started } = sign_in;
     this.attempts.set(started.attempt_id, {
-      ...{ sign_in, service, from_iphone, order },
+      ...{ sign_in, service, iphone_scheme, order },
       target: account_id,
       found_marks: request.found_marks ?? [],
       result: null,
@@ -481,24 +482,24 @@ export class Accounts {
   async finish_sign_in(
     query: string,
     public_origin: string,
-  ): Promise<{ connected: boolean; from_iphone: boolean }> {
+  ): Promise<{ connected: boolean; iphone_scheme: AppScheme | null }> {
     const state = new URLSearchParams(query).get('state');
     const [attempt_id, attempt] =
       [...this.attempts].find(
         ([, { sign_in }]) => state !== null && sign_in.oauth_state === state,
       ) ?? [];
-    const from_iphone = attempt?.from_iphone ?? false;
+    const iphone_scheme = attempt?.iphone_scheme ?? null;
     try {
       // A move copies the logins during a pause, so a login that is saved then is lost.
       return await this.runtime.cards.shield_operation(async () => {
         await this.runtime.client.finish_sign_in(query, public_origin);
         const result = attempt_id ? await this.attempt(attempt_id) : null;
-        return { connected: result?.state === 'connected', from_iphone };
+        return { connected: result?.state === 'connected', iphone_scheme };
       });
     } catch (error) {
       if (error instanceof NotTaken) throw error;
       console.warn('a sign-in did not finish', error instanceof Error ? error.name : '');
-      return { connected: false, from_iphone };
+      return { connected: false, iphone_scheme };
     }
   }
   /**

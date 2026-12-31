@@ -13,8 +13,8 @@ export interface CommitAuthor {
   readonly email: string;
 }
 /** Both headers hold base64url JSON, so the bodies travel unchanged. */
-export const GITHUB_REQUEST_HEADER = 'x-panels-github-request';
-export const GITHUB_ANSWER_HEADER = 'x-panels-github-answer';
+export const GITHUB_REQUEST_HEADER = 'x-regular-staff-github-request';
+export const GITHUB_ANSWER_HEADER = 'x-regular-staff-github-answer';
 
 /**
  * What an agent sends in place of a login: this, its ID on the machine, a dot and its secret. After

@@ -108,7 +108,7 @@ struct ArtifactWebView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate {
-        static let textMessage = "panelsTextReady"
+        static let textMessage = "regularStaffTextReady"
         var url: URL?
         let baseURL: URL
         var reloadSignal = 0
@@ -214,7 +214,7 @@ struct ArtifactWebView: UIViewRepresentable {
             guard message.frameInfo.isMainFrame, let view = message.webView, let page = view.url,
                   let answers = (message.body as? [String: Any]).flatMap(PageAnswers.Message.init) else { return }
             let kept = heard(answers, page)
-            if answers.first { view.callAsyncJavaScript("panelsFill(fields)", arguments: ["fields": kept.forPage], in: nil, in: .defaultClient) }
+            if answers.first { view.callAsyncJavaScript("regularStaffFill(fields)", arguments: ["fields": kept.forPage], in: nil, in: .defaultClient) }
         }
         func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
             hostView = webView

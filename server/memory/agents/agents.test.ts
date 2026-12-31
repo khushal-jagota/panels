@@ -269,7 +269,6 @@ test('an agent that works in the memory has only the commands and the skills', a
         size: 'middle',
         text: 'File it.',
         uses_memory: true,
-        commands: ['search'],
         pictures: [{ mimeType: 'image/png', data: 'YWJj' }],
         signal: AbortSignal.timeout(5000),
       },
@@ -351,9 +350,10 @@ test('an agent that works in the memory has only the commands and the skills', a
       join(folder, 'secret'),
     ])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });
-    expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
-    for (const name of ['new_command', 'submit_job', 'put_page'])
-      expect(await call('use_command', { name })).toMatchObject({ isError: true });
+    expect(await call('list_commands', {})).toEqual(
+      ok('search: Finds\nnew_command: Finds\nput_page: Finds'),
+    );
+    expect(await call('use_command', { name: 'submit_job' })).toMatchObject({ isError: true });
     expect(await call('list_commands', {}, 'false')).toBe(403);
 
     const { hostname, port, pathname } = new URL(given!.address);

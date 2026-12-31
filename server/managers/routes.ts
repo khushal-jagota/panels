@@ -111,7 +111,7 @@ function ticket_fate(query: {
 const FIRST_MESSAGE = `You are new here. What the User wants is in your ${instruction_files()}, under "The frame". Start now.`;
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   app.addHook('preSerialization', async (request, _reply, payload) =>
-    readable_managers(declared_client(request.headers['x-panels-client']), payload),
+    readable_managers(declared_client(request.headers['x-regular-staff-client']), payload),
   );
   const { database, clock } = services;
   app.get('/managers/launch-defaults', async (request) => {
@@ -486,7 +486,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             ...delivery_fate_json(delivered.fate),
           };
         },
-        declared_client(request.headers['x-panels-client']),
+        declared_client(request.headers['x-regular-staff-client']),
       );
     },
   );
@@ -697,7 +697,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     for (const path of ['/managers/:item_id/page', '/managers/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
         html_blocks_as_links(
-          declared_client(request.headers['x-panels-client']),
+          declared_client(request.headers['x-regular-staff-client']),
           database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
         ),
       );
@@ -715,7 +715,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           });
         }
         if (!dictionaryBody(request.body, reply)) return;
-        const client = declared_client(request.headers['x-panels-client']);
+        const client = declared_client(request.headers['x-regular-staff-client']);
         const manager_id = request.params.item_id ?? CHIEF_ID;
         const { files, ...body } = request.body as Record<string, unknown>;
         const uploads = () => new AttachmentUploadService(database, services.config.db_path);

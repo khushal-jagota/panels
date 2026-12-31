@@ -1,3 +1,4 @@
+import { isAppProtocol } from "../../../../server/shared/appAddress";
 import { POPOVER_EXIT_MS } from "../motion/timings";
 import { desktopBridge } from "../../desktop/bridge";
 
@@ -5,7 +6,7 @@ type CropAPI = { fromElement(element: Element): Promise<unknown> };
 const cropAPI = () => (window as Window & { CropTarget?: CropAPI }).CropTarget;
 
 export function supportsPreview() {
-  return location.protocol === "panels:" ? !!desktopBridge()?.capturePreview
+  return isAppProtocol(location.protocol) ? !!desktopBridge()?.capturePreview
     : !!(cropAPI() && navigator.mediaDevices?.getDisplayMedia);
 }
 
@@ -54,7 +55,7 @@ export async function previewPicture(slot: HTMLElement, signal: AbortSignal) {
   // Hide the closing Add popover before asking for a picture.
   const menu = document.querySelector<HTMLElement>(".chat-add-menu:has([data-point-preview])");
   if (menu) menu.style.visibility = "hidden";
-  if (location.protocol !== "panels:") return captureTab(slot, signal);
+  if (!isAppProtocol(location.protocol)) return captureTab(slot, signal);
   // Electron reads the last painted frame.
   if (menu) await new Promise<void>(resolve => setTimeout(resolve, POPOVER_EXIT_MS));
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));

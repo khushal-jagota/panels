@@ -48,22 +48,25 @@ it('posts a review reply as a steer that never waits on the running turn', async
   // A read mark or a reply in words can finish a message with a blank form.
   // Sending just one form must leave the other form and any draft in reach.
   const work = pair.work;
-  work.forms.set(0, false);
-  work.forms.set(1, false);
+  const [four, eight] = [4, 8].map(sequence => ({ sequence, place: 0 }));
+  const form = (page: typeof four, edited: boolean) => work.forms.set(String(page!.sequence), { ...page!, edited });
+  form(four!, false);
+  form(eight!, false);
   expect(work.waitsAfter([])).toBe(false);
-  expect(work.waitsAfter([0])).toBe(true);
-  expect(work.waitsAfter([0], true)).toBe(false);
-  work.forms.set(1, true);
-  expect(work.waitsAfter([0], true)).toBe(true);
-  expect(work.waitsAfter([0, 1])).toBe(false);
+  expect(work.waitsAfter([four!])).toBe(true);
+  expect(work.waitsAfter([four!], false, 4), 'the first message has no other form').toBe(false);
+  expect(work.waitsAfter([four!], true)).toBe(false);
+  form(eight!, true);
+  expect(work.waitsAfter([four!], true)).toBe(true);
+  expect(work.waitsAfter([four!, eight!])).toBe(false);
   pair.text = 'Print both.';
-  expect(work.waitsAfter([0, 1])).toBe(true);
-  expect(work.waitsAfter([0, 1], true)).toBe(false);
-  work.forms.set(1, false);
-  await pair.send(8, [8], replyAnswers('both'));
+  expect(work.waitsAfter([four!, eight!])).toBe(true);
+  expect(work.waitsAfter([four!, eight!], true)).toBe(false);
+  form(eight!, false);
+  await pair.send(8, [2, 4, 8], replyAnswers('both', [2, 4, 8]));
   await vi.waitFor(() => expect(posted).toHaveLength(3));
   expect(posted[2]).toMatchObject({
-    owner_finished_sequences:[4,8], owner_read_through_sequence:0,
+    owner_finished_sequences:[2,4,8], owner_read_through_sequence:0,
     answers_pages:[{sequence:4,place:0,fields:[['Size',['4']]]},{sequence:8,place:0,fields:[['Size',['8']]]}],
     content:[{piece:'text',text:'Print both.\n\nAnswers:\n- Size: 4\n\nAnswers:\n- Size: 8'}]
   });

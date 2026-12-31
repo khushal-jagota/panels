@@ -577,7 +577,7 @@ struct ConversationTailWaits {
 
     private var lensPreferenceKey: String? {
         guard let api = composer.persistenceAPI, let id = conversationID else { return nil }
-        return "panels.conversation.lens.\(LocalStore.server(api.baseURL))|\(id)"
+        return "regularstaff.conversation.lens.\(LocalStore.server(api.baseURL))|\(id)"
     }
 
     private static func narrower(_ lens: ConversationLens, than other: ConversationLens) -> Bool {
@@ -589,7 +589,7 @@ struct ConversationTailWaits {
     private(set) var lenses: [ConversationLens] = [.focus, .full]
 
     private var servedLensesKey: String? {
-        composer.persistenceAPI.map { "panels.conversation.lenses.\(LocalStore.server($0.baseURL))" }
+        composer.persistenceAPI.map { "regularstaff.conversation.lenses.\(LocalStore.server($0.baseURL))" }
     }
 
     private func restoreLens() {

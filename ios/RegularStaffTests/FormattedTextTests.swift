@@ -15,7 +15,7 @@ import XCTest
     """
 
     func testTextThatNobodyEditsComesBackByteForByte() {
-        let header = "---\nname: \"panels-demo\"\ndescription: \"A line: with a colon.\"\n---\n"
+        let header = "---\nname: \"example-demo\"\ndescription: \"A line: with a colon.\"\n---\n"
         let texts = [
             "", "\n\n", guidance, header + "\n# Demo\n", "\n\(header)\n\(header)\n\nText\n", "---\r\nname: x\r\n---\r\n\r\nBody\r\n", header,
             "---\nSome prose.\n---\nMore.", "# A\r\n\r\ntext **b**\r\n- x\r\n", "Title\n===\n\nB\n---\n", "* a\n\n+ b\n\n\n1. c\n   - d\n     1. e\n\n   more\n10. f",

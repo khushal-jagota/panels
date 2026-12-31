@@ -5,7 +5,7 @@ import { declared_client } from '../client_versions/identity.ts';
 import { list_devices, remove_device } from './data.ts';
 
 const calling_device = (request: FastifyRequest) =>
-  declared_client(request.headers['x-panels-client']);
+  declared_client(request.headers['x-regular-staff-client']);
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   app.get('/devices', async (request) =>

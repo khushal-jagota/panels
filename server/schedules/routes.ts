@@ -2,6 +2,7 @@ import { control } from './control.ts';
 import { read_answer } from '../database_readers/index.ts';
 import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { list_viewer } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { discover_ticket_model } from '../tickets/routes.ts';
@@ -28,7 +29,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return who;
   }
   async function list(request: FastifyRequest, reply: FastifyReply, charts_only: boolean) {
-    const actor = schedule_actor(request);
+    const actor = list_viewer(schedule_actor(request), request.query);
     const gone = new AbortController();
     reply.raw.once('close', () => gone.abort());
     const body = await read_answer(
