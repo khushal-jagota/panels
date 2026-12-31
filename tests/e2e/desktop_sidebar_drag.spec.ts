@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { api, captureSuccess, expect, openPage, test } from './support/fixtures.ts';
+import { mostRestyled } from './support/styles.ts';
 
 function appRegionAtCenter(locator: Locator): Promise<string> {
   return locator.evaluate((element) => {
@@ -82,6 +83,16 @@ test('the Mac sidebar button stays outside the drag region when the sidebar clos
   const topLine = page.locator('[data-stage-top-line]');
   expect(await appRegionAtCenter(topLine), 'empty part of the top line').toBe('drag');
   await captureSuccess(page, 'mac-sidebar-hidden.png');
+  // Another app takes the focus: the top line dims, and the page under it is not styled again.
+  await page.locator('[data-page-frame]').evaluate((frame) => { for (let i = 0; i < 200; i++) frame.append(document.createElement('i')); });
+  const colour = () => topLine.locator('.stage-top-line-content *').evaluateAll((all) => all.map((node) => getComputedStyle(node).color).join());
+  const bright = await colour();
+  expect(await mostRestyled(page, async () => {
+    await page.evaluate(() => document.documentElement.toggleAttribute('data-window-inactive', true));
+    await expect.poll(colour).not.toBe(bright);
+  })).toBeLessThan(100);
+  await page.evaluate(() => document.documentElement.toggleAttribute('data-window-inactive', false));
+  await expect.poll(colour).toBe(bright);
 
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
