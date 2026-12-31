@@ -13,6 +13,7 @@ Apps from before 2027 have the ID `com.khushaljagota.panels.desktop`. They accep
 - Keep that release and its files on GitHub for good. Never delete it, make it a draft or mark it as a prerelease.
 - Do not make another `desktop-v` release. The workflow makes one only while no `mac-v` release exists.
 - All later releases have a `mac-v` tag and only the new ID.
+- Keep the project under 1,000 releases of all kinds. GitHub lists only the first 1,000 and answers page 11 with an error. Older installed copies ask for that page as soon as page 10 is full, and then find no update. They cannot learn another way. Newer copies stop after page 10. Deleting a release needs a yes of Khushal.
 
 If Apple or a new certificate changes the team ID, an old app also refuses this package.
 

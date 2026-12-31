@@ -41,6 +41,19 @@ test('the app answers each shared release and redirect case', async () => {
       assert.equal(answer, item.answers[name], `${item.name}: ${name}`);
     }
   }
+
+  // GitHub lists only the first 1,000 releases and answers page 11 with an error.
+  const { release, publication } = built({ number: 1, published_at: '2031-01-01T00:00:00Z' });
+  for (const place of [0, 999]) {
+    const listed = Array(1100).fill({ tag_name: 'desktop-v1.0.0' });
+    listed[place] = release;
+    const found = await findRelease(async (path) => {
+      const page = Number(/&page=(\d+)$/.exec(path)?.[1] ?? 0);
+      if (page > 10) throw new Error('GitHub answered with status 422.');
+      return page ? listed.slice((page - 1) * 100, page * 100) : publication;
+    }, 'linux_home');
+    assert.equal(found.assetId, 11, `place ${place}`);
+  }
 });
 
 test('the app answers each shared case at the fixed address', () => {

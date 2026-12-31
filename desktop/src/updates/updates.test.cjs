@@ -76,7 +76,7 @@ function testRun(options) {
 
 const settle = async () => { for (let index = 0; index < 5; index++) await new Promise(setImmediate); };
 
-function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVersion: 1 }) {
+function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVersion: 1 }, packages) {
   const Module = require('node:module');
   const indexPath = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/index.js');
   const originalLoad = Module._load;
@@ -134,7 +134,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   try {
     delete require.cache[indexPath];
     const { startShellUpdates } = require(indexPath);
-    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming, () => settingUp);
+    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming, () => settingUp, packages);
   } finally {
     Module._load = originalLoad;
   }
@@ -552,7 +552,7 @@ test('a stalled Mac lookup leaves the server offer usable and cannot change the 
   run.stop();
 });
 
-test('a Mac-only offer confirms and retries without a server write', async () => {
+test('a Mac-only offer confirms and retries without a server write, and an update with a password waits for a press here', async t => {
   let installs = 0;
   const run = testRun({
     server: () => ({
@@ -578,6 +578,53 @@ test('a Mac-only offer confirms and retries without a server write', async () =>
   assert.equal(run.view().step, 'mac');
   assert.equal(installs, 2);
   run.stop();
+
+  // The app inside the package under the old ID offers its own move. macOS asks for a password there,
+  // so only a press on this Mac may start it: no quit, no time without a window and no press on another device.
+  const Module = require('node:module');
+  const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/enclosed_package.js');
+  const originalLoad = Module._load;
+  const relaunches = [], program = process.execPath;
+  let move;
+  Module._load = function(request, parent, ...rest) {
+    if (parent?.filename === path && request === 'electron') return { app: {
+      getVersion: () => '0.0.2', getPath: () => require('node:os').tmpdir(),
+      relaunch: options => relaunches.push(options), quit() {},
+    } };
+    return originalLoad.call(this, request, parent, ...rest);
+  };
+  try { move = require(path).enclosedPackage(); } finally { Module._load = originalLoad; }
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
+  const harness = nativeHarness(undefined, undefined, move);
+  const enclosed = testRun({
+    server: () => null, needs: move.needs, changed: () => {},
+    checkMac: signal => harness.updater.checkForOffer(signal),
+    installMac: (...args) => harness.updater.installForUpdate(...args),
+  });
+  try {
+    process.execPath = '/Applications/Regular Staff.app/Contents/Helpers/Regular Staff.app/Contents/MacOS/Regular Staff';
+    assert.equal(await harness.updater.installForUpdate(), false, 'the first check ended, and nobody pressed Update');
+    harness.windows(0);
+    for (let turn = 0; turn < 3; turn++) {
+      t.mock.timers.tick(10 * 60_000);
+      await settle();
+    }
+    assert.deepEqual(harness.quits, []);
+    assert.equal(harness.updater.interceptQuit(), false);
+    assert.equal(await enclosed.adopt(serverFinished(), () => assert.fail('a press on another device must not ask here')), 'ignored');
+    assert.deepEqual(relaunches, []);
+    await enclosed.loadOffer();
+    assert.equal(enclosed.view().phase, 'offer');
+    assert.match(enclosed.view().warning, /needs an administrator password/);
+    harness.activate();
+    enclosed.confirm();
+    while (!relaunches.length) await settle();
+    assert.deepEqual(relaunches, [{ execPath: '/Applications/Regular Staff.app/Contents/MacOS/Panels', args: ['--ask-again'] }]);
+  } finally {
+    process.execPath = program;
+    enclosed.stop();
+    harness.updater.stop();
+  }
 });
 
 test('Try again from the card confirms on the update page and retries only the failed attempt', async () => {
@@ -1794,6 +1841,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
         app: { getAppPath: () => '/fictional' },
         net: { fetch: async (url) => {
           const page = Number(/^https:\/\/api\.github\.com\/repositories\/1308911820\/releases\?per_page=100&page=(\d+)$/.exec(url)[1]);
+          if (page > 10) return new Response('{}', { status: 422 });
           if (years.length) return Response.json(years.slice((page - 1) * 100, page * 100));
           assert.equal(page, 1);
           return Response.json([...linux, { tag_name: 'mac-v1.2.3', draft: false, prerelease: false,
@@ -1832,6 +1880,13 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
     // The rule in version 0.0.11433, the last one with the old ID.
     const old = years.map(({ tag_name }) => /^desktop-v0\.0\.(\d+)$/.exec(tag_name)?.[1]).filter(Boolean);
     assert.equal(Math.max(...old), 12000);
+    // GitHub answers page 11 with an error. The last package under the old ID is on page 10 then.
+    years.splice(0, years.length, entry('mac-v0.0.12600'), ...Array(949).fill(entry('server-1')), entry('desktop-v0.0.12000'),
+      ...Array(200).fill(entry('server-1')));
+    assert.match(await updateFeed(), /\/mac-v0\.0\.12600\/$/);
+    assert.equal(years.slice(900, 1000).findIndex(({ tag_name }) => tag_name === 'desktop-v0.0.12000'), 50);
+    years[999] = entry('mac-v0.0.12601');
+    assert.match(await updateFeed(), /\/mac-v0\.0\.12601\/$/);
     const { readFileSync } = require('node:fs');
     const publish = readFileSync(join(__dirname, '../../../.github/workflows/desktop.yml'), 'utf8');
     assert.match(publish, /grep -q '\^mac-v' <<< "\$tags" \|\| needed=true/, 'only the first release with the new ID makes that package');

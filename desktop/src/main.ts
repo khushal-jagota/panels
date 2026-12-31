@@ -64,11 +64,12 @@ import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, withOpeningPage, type EarlyWindow } from './window_activation';
 import { neverHadAddress, noteFirstStart } from './first_start';
 import { moveDataFolder } from './data_folder';
-import { askForNotificationsAgain, explainMicrophone, removeEarlierApp } from './earlier_app';
+import { askForNotificationsAgain, explainMicrophone, insideEarlierApp, removeEarlierApp } from './earlier_app';
 import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
+import { enclosedPackage } from './updates/enclosed_package';
 import { LinuxVersions } from './updates/linux_versions';
 import { linuxPackage, linuxWindowShown } from './updates/linux_package';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
@@ -144,7 +145,10 @@ function setupRunning(): boolean {
   return thisMacRun !== null || serverSetup.busy || sharingRun !== null;
 }
 
+const packages = packagedLinux ? linuxPackage() : insideEarlierApp ? enclosedPackage() : undefined;
+
 const updateRun = desktopUpdateRun({
+  needs: packages?.needs,
   wasRefused: packagedLinux ? LinuxVersions.wasRefused : undefined,
   computer: words.computer, updateApp: words.updateApp,
   address: serverAddress,
@@ -1132,7 +1136,7 @@ const started = app.whenReady().then(async () => {
     updateRun.restore(app.getVersion());
     // The app reopened on the version it installed: it opens on Updated.
     reopenedUpdated = updateRun.result()?.completedAt != null;
-    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packagedLinux ? linuxPackage() : undefined);
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packages);
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
