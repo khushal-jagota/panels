@@ -284,10 +284,30 @@ describe("the update cover and sidebar", () => {
       phase: "failed", lead: "Regular Staff is back as it was.", detail: "Health check failed", retry: "Try again", continue: "Continue",
     });
     expect(updateCoverView({ ...cover, status: failed, session: { ...session, continued: attempt.attempt_id } })).toBeNull();
+    const waiting = withCard({ ...failed, available: null, allowed_actions: [] });
+    const closed = withCard({ ...waiting, writes_admitted: false });
+    const first = updateCoverView({ ...cover, status: closed });
+    expect(first).toMatchObject({ pendingLead: true, retry: "Try again", retryUntil: 61_000, continue: "Continue" });
+    const waitingSession = { ...session, retryWait: { attempt: attempt.attempt_id, until: first!.retryUntil! } };
+    expect(updateCoverView({ ...cover, status: waiting, session: waitingSession, now: 1500 })?.retryUntil).toBe(61_000);
+    const after = { ...cover, session: waitingSession, now: 61_000 };
+    expect(updateCoverView({ ...after, status: waiting })?.retry).toBeUndefined();
+    expect(updateCoverView({ ...after, status: failed })).toMatchObject({ retry: "Try again", retryUntil: 0 });
+    for (const change of [{ state: "check_unavailable" as const }, { available: { app_sha: "other" } }]) {
+      const status = withCard({ ...waiting, ...change });
+      expect(updateCoverView({ ...cover, session: waitingSession, status })).toMatchObject({ retry: undefined, retryUntil: 0 });
+    }
+    const native = { phase: "failed", detail: "Health check failed", restored: true, retry: false, mac: false, status: waiting } as const;
+    vi.useFakeTimers();
+    vi.setSystemTime(60_999);
+    expect(desktopUpdateCover({ ...native, retryUntil: first!.retryUntil }, null)?.retry).toBe("Try again");
+    vi.setSystemTime(61_000);
+    expect(desktopUpdateCover({ ...native, retryUntil: first!.retryUntil }, null)?.retry).toBeUndefined();
+    expect(desktopUpdateCover({ ...native, mac: true, status: null, retry: true }, null)?.retry).toBe("Try again");
     const superseded = withCard({ ...failed, state: "available", allowed_actions: ["update"] });
     expect(updateCoverView({ ...cover, status: superseded, session: { ...session, observedAttempt: attempt.attempt_id } }))
       .toMatchObject({ phase: "failed", retry: undefined, continue: "Continue" });
-    const unresolved = withCard({ ...failed, writes_admitted: false, attempt: { ...failed.attempt!, rollback_failed: true } });
+    const unresolved = withCard({ ...waiting, writes_admitted: false, attempt: { ...failed.attempt!, rollback_failed: true } });
     expect(updateCoverView({ ...cover, status: unresolved })).toMatchObject({ phase: "failed", lead: "Regular Staff couldn't go back.", retry: undefined, continue: undefined });
   });
 
