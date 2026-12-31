@@ -197,6 +197,15 @@ function learning_with(answer: (asked: Asked) => unknown) {
         pages.set(input.slug!, input.content!);
         return reply({ state: 'committed', status: 'created_or_updated', slug: input.slug });
       }
+      // The receipts of GBrain for a fact: one fact or a list names a `page`, a take a `slug`.
+      if (name === 'remember')
+        return reply(
+          input.items
+            ? { items: [{ status: 'inserted', page: 'people/pia' }] }
+            : { state: 'committed', status: 'duplicate', page: 'memory/members/home-owner' },
+        );
+      if (name === 'takes_add')
+        return reply({ state: 'committed', status: 'created_or_updated', slug: input.slug });
       if (name === 'restore_page') pages.set(input.slug!, gone!);
 
       if (name === 'delete_page') {
@@ -1048,6 +1057,8 @@ test('filing retries only missing receipts and imports checked pages', async () 
     'Add gold.',
     'Keep purple.',
     'Try pink.',
+    'Away May.',
+    'Red bike.',
   ];
   const item = learning_with(async ({ use, text }) => {
     if (!use) return { things: words.map(point) };
@@ -1055,6 +1066,9 @@ test('filing retries only missing receipts and imports checked pages', async () 
     if (questions.length === 1) {
       await use('put_page', { slug: 'ideas/blocked', content: 'Red.' });
       await use('put_page', { slug: 'ideas/pink', content: 'Pink.' });
+      await use('remember', { fact: 'Away May.' });
+      await use('remember', { items: [] });
+      await use('takes_add', { slug: 'people/nora' });
       return {
         things: [
           { thing: 1, did: 'skip', reason: 'duplicate' },
@@ -1065,6 +1079,8 @@ test('filing retries only missing receipts and imports checked pages', async () 
           { thing: 6, did: 'update', pages: ['ideas/unwritten'] },
           { thing: 7, did: 'unknown' },
           { thing: 8, did: 'write', pages: ['ideas/pink'] },
+          { thing: 9, did: 'write', pages: ['memory/members/home-owner'] },
+          { thing: 10, did: 'write', pages: ['people/pia', 'people/nora'] },
         ],
       };
     }
@@ -1086,9 +1102,10 @@ test('filing retries only missing receipts and imports checked pages', async () 
   await item.start_again();
   await item.work_after(60);
   expect(item.state(id)).toMatchObject({ state: 'done' });
-  for (const n of [2, 3, 4, 5, 6, 7]) expect(questions[1]).toContain('### Thing ' + n);
-  expect(questions[1]).not.toContain('### Thing 8');
-  expect(questions[1]).not.toMatch(/^### Thing 1$/m);
+  const again = questions.at(-1)!;
+  for (const n of [2, 3, 4, 5, 6, 7]) expect(again).toContain('### Thing ' + n);
+  for (const n of [8, 9, 10]) expect(again).not.toContain('### Thing ' + n);
+  expect(again).not.toMatch(/^### Thing 1$/m);
   await close();
   await file_past_work();
   await recover_past_work();
