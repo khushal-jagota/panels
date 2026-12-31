@@ -15,6 +15,7 @@ import files from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { afterEach, expect, test, vi } from 'vitest';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
@@ -54,7 +55,8 @@ case "$name $1" in
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null},{"id":"github-2","local_path":null,"archived":true}]}' ;;
   "gbrain delete") if [ -e "$MARKS/page-gone" ]; then echo "Error [page_not_found]" >&2; exit 1; fi ;;
-  "gbrain import") [ "$GBRAIN_EMBEDDING_MULTIMODAL" = true ] || exit 1; echo '{"errors":0,"imported":1}' ;;
+  "gbrain import") [ "$GBRAIN_EMBEDDING_MULTIMODAL" = true ] || exit 1
+    case "$2" in *.heic) echo '{"errors":1}' ;; *) echo '{"errors":0,"imported":1}' ;; esac ;;
   "gbrain sync") if [ "$3" = fireflies-full ] && [ -e "$MARKS/no-transcript" ]; then echo connector_access_denied >&2; exit 1; fi
     if [ "$3" = messages ]; then echo "Garden Shop: not found" >&2; echo "Sync PARTIAL [connector_item_failures]: 1 connector item(s) failed to import; 63 page(s) written."; exit 1; fi
     if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
@@ -94,7 +96,7 @@ case "$name $1" in
         const text = published ? "Published revision" : JSON.stringify({code:"skill_not_found"});
         return response.end(JSON.stringify({ result: { isError: !published, content: [{ type: "text", text }] } }));
       }
-      const text = command==="get_page"? JSON.stringify({slug:"projects/weather",content:"[Original](/files/memory/projects/weather/"+"a".repeat(64)+".png)"}): command + " " + request.headers.authorization;
+      const text = command==="get_page"? JSON.stringify({slug:"projects/weather",content:["a".repeat(64)+".png","0".repeat(64)+".heic","f".repeat(64)+".heic"].map(name=>"[Original](/files/memory/projects/weather/"+name+")").join(" ")}): command + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
   ' "$4" "$MARKS/calls" ;;
@@ -486,6 +488,7 @@ test('a reading adds its source once, and a stop ends it', async () => {
   await reading;
   expect(brain.activity).toBe('off');
   await a_pdf_gives_its_words_and_pictures();
+  await a_photo_of_an_iphone_becomes_a_png();
 });
 
 /**
@@ -575,6 +578,74 @@ async function a_pdf_gives_its_words_and_pictures() {
   ).rejects.toThrow(PdfNeedsPassword);
   await expect(read([])).rejects.toThrow('corrupted');
   expect(readdirSync(folder.temporary)).toEqual(['ad.pdf']);
+}
+
+/**
+ * Risk: the agent cannot open a photo of an iPhone, or sees it with false colors.
+ * Risk: GBrain reads a photo from outside in a process that has the keys of the home.
+ */
+async function a_photo_of_an_iphone_becomes_a_png() {
+  const { folder } = home();
+  mkdirSync(folder.temporary, { recursive: true });
+  const part = (name: string, bytes: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(bytes.length);
+    return Buffer.concat([length, Buffer.from(name), bytes, Buffer.alloc(4)]);
+  };
+  // Five equal rows of two points, each packed in another one of the five ways of PNG.
+  const rows = [
+    [0, 10, 20, 30, 255, 40, 50, 60, 255],
+    [1, 10, 20, 30, 255, 30, 30, 30, 0],
+    [2, 0, 0, 0, 0, 0, 0, 0, 0],
+    [3, 5, 10, 15, 128, 15, 15, 15, 0],
+    [4, 0, 0, 0, 0, 0, 0, 0, 0],
+  ];
+  const made = Buffer.concat([
+    Buffer.alloc(8),
+    part('IHDR', Buffer.from([0, 0, 0, 2, 0, 0, 0, 5, 8, 6, 0, 0, 0])),
+    part('IDAT', deflateSync(Buffer.from(rows.flat()))),
+  ]);
+  const program = join(folder.temporary, 'gbrain.mjs');
+  const read = async (answer: object) => {
+    writeFileSync(
+      program,
+      `#!${process.execPath}
+import { readFileSync, writeSync } from 'node:fs';
+const asked = readFileSync(0);
+const start = 4 + asked.readUInt32BE(0);
+const { ext } = JSON.parse(asked.toString('utf8', 4, start));
+const names = Object.keys(process.env).filter((name) => !name.startsWith('__CF'));
+if (ext !== '.heic' || asked.toString('utf8', start) !== 'photo' || names.join() !== 'GBRAIN_INTERNAL_IMAGE_DECODE') process.exit(1);
+const answer = Buffer.from(${JSON.stringify(JSON.stringify(answer))});
+const length = Buffer.alloc(4);
+length.writeUInt32BE(answer.length);
+writeSync(1, Buffer.concat([length, answer, Buffer.from('${made.toString('base64')}', 'base64')]));
+`,
+      { mode: 0o700 },
+    );
+    const photo = join(folder.temporary, 'photo.heic');
+    writeFileSync(photo, 'photo');
+    const pictures: { mimeType: string; data: string }[] = [];
+    await read_media(
+      {
+        ...{ children: new ChildProcesses(), folder, program, home_environment: {} },
+        signal: new AbortController().signal,
+      },
+      photo,
+      async (picture) => void pictures.push(picture),
+    );
+    return pictures;
+  };
+  const [picture, ...others] = await read({ ok: true });
+  expect(others).toEqual([]);
+  expect(picture!.mimeType).toBe('image/png');
+  const png = Buffer.from(picture!.data, 'base64');
+  const at = png.indexOf('IDAT');
+  expect([...inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4)))]).toEqual(
+    rows.flatMap(() => [0, 10, 20, 30, 40, 50, 60]),
+  );
+  await expect(read({ ok: false, message: 'broken' })).rejects.toThrow('broken');
+  expect(readdirSync(folder.temporary).sort()).toEqual(['gbrain.mjs', 'photo.heic']);
 }
 
 // Risk: a new GBrain changes the only database, so the older Regular Staff cannot open it any more.
@@ -842,11 +913,23 @@ test('another search service gets all pages once, and one that is away stops not
     expect(existsSync(join(folder.pages, image))).toBe(false);
   }
   expect(calls()).toContain(`gbrain delete ${image} --purge --force --source-id default`);
-  // A failed picture leaves the text index current.
+  // Refused photos stop neither the other pictures nor the text index, and they are sent again.
+  const refused = ['0', 'f'].map((letter) =>
+    join(folder.files, 'projects/weather', letter.repeat(64) + '.heic'),
+  );
+  for (const photo of refused) writeFileSync(photo, 'too large');
   folder.change_state({ applied_picture_key: null });
+  const imports = () => calls().filter((call) => call.startsWith('gbrain import'));
+  await search('voyage', 'pass');
+  await vi.waitFor(() => expect(imports()).toHaveLength(4));
+  for (const photo of refused) rmSync(photo);
+  expect(folder.read_state()).toMatchObject({
+    applied_search_key: 'pass',
+    applied_picture_key: null,
+  });
   await search('voyage', 'pass');
   await vi.waitFor(() => expect(folder.read_state()?.applied_picture_key).toBe('pass'));
-  expect(calls().filter((call) => call.startsWith('gbrain import'))).toHaveLength(2);
+  expect(imports()).toHaveLength(5);
   expect(moves()).toEqual([
     expect.stringMatching(/voyage:voyage-4.*--no-embed/),
     expect.stringContaining('serve'),

@@ -20,6 +20,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
 import { api, expect, openPage, test, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { mostRestyled } from './support/styles.ts';
 
 const look = { avatar: { character: 'racer', eyes: 'round' }, colour: 'colour-6' };
 
@@ -191,6 +192,18 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       expect(room).toBe(0);
       await expect(head).toHaveAttribute('aria-current', 'page');
       await expect.poll(avatarOpacity).toBe('1');
+      // The color of the scroll bar changes as the pointer enters the list. It inherits, so the rows must not take it.
+      const list = await page.locator('.active-work-scroll').evaluate((scroll) => {
+        const { left, width, bottom } = scroll.getBoundingClientRect();
+        for (let i = 0; i < 200; i++) scroll.append(Object.assign(document.createElement('p'), { textContent: 'Row', className: 'extra-row' }));
+        return { x: left + width / 2, y: bottom - 20 };
+      });
+      expect(await mostRestyled(page, async () => {
+        await page.mouse.move(list.x, list.y);
+        await expect(page.locator('.active-work-scroll:hover')).toBeAttached();
+      })).toBeLessThan(100);
+      await page.locator('.extra-row').evaluateAll((rows) => rows.forEach((row) => row.remove()));
+      await page.mouse.move(-5, -5);
     }
     if (name === 'touch') {
       // A long press on a phone sends a touch contextmenu.
