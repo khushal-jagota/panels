@@ -275,8 +275,10 @@ try {
     await delay(6_000);
     screenshot('notifications-reason');
     script(`tell application "System Events" to click button "Continue" of sheet 1 of window 1 of (first process whose unix id is ${app.pid})`);
-    await delay(3_000);
+    await delay(5_000);
     screenshot('notifications-macos');
+    log(`macOS keeps notification settings for the new ID: ${execFileSync('/usr/bin/defaults', ['read', 'com.apple.ncprefs', 'apps'],
+      { encoding: 'utf8' }).includes('com.regularstaff.desktop')}`);
     log('The app moved to the new ID with its data and its login item.');
   }
   async function reopen() {
