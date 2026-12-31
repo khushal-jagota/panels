@@ -20,7 +20,7 @@
   import "./focus.css";
   import ConversationDockRow from "./ConversationDockRow.svelte";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
-  import { keepLayer } from "../../lib/phone/travel.svelte";
+  import { keepLayer } from "../../lib/pageMove/travel.svelte";
   import PhoneTopButton from "../phone/PhoneTopButton.svelte";
   import { stageConversation, wideLayout } from "../../lib/stage/frame.svelte";
   import { conversationMenuRows, newConversationConfirm } from "../../lib/pageHeader/logic/conversationMenu";
@@ -305,6 +305,7 @@
       waitingFor: askWaitingFor(reader?.status),
       waitingOnPage,
       workerSetup: workerSetup !== null && cloudLine === null,
+      waitingForSkills: workerSetup?.step === "waiting_for_skills",
       firstCopy: workerSetup?.first_copy === true,
       runningCommand,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
@@ -344,6 +345,7 @@
   const sendActions: TranscriptSendActions = {
     running: () => running,
     models: () => models,
+    accountName: id => backends.find(card => card.backend_key === backendKey)?.accounts?.find(account => account.account_id === id)?.name,
     canSteer: () => supportsSteer && ask === null && userInput === null,
     discard: heldPromptId => onDiscardHeldPrompt?.(heldPromptId),
     promote: (heldPromptId, mode) => onPromoteHeldPrompt?.(heldPromptId, mode),
@@ -415,20 +417,18 @@
   }
 
   const paneOnScreen = (): boolean => paneElement !== null && paneElement.offsetParent !== null;
-  $effect(() => registerShortcut({
-    id: "conversation",
-    available: () => (conversationState === "rest" || conversationState === "opened") && paneOnScreen(),
-    label: () => conversationState === "opened" ? "Close conversation" : "Open conversation",
-    run: () => {
-      if (conversationState === "rest") {
+  // Enter opens it, and ⌘K lists it under its own name. Escape closes it.
+  $effect(() => {
+    const open = {
+      available: () => conversationState === "rest" && paneOnScreen(),
+      run: () => {
         conversationState = "opened";
         void tick().then(() => paneElement?.querySelector<HTMLElement>("[data-conversation-input]")?.focus({ preventScroll: true }));
-        return;
-      }
-      conversationState = "rest";
-      if (document.activeElement instanceof HTMLElement && paneElement?.contains(document.activeElement)) document.activeElement.blur();
-    },
-  }));
+      },
+    };
+    const stops = [registerShortcut({ id: "go", ...open }), registerShortcut({ id: "conversation", ...open })];
+    return () => { for (const stop of stops) stop(); };
+  });
   $effect(() => registerShortcut({
     id: "lens",
     available: () => conversationState !== "rest" && paneOnScreen(),
@@ -619,6 +619,7 @@
   data-conversation-read-only={readOnly ? "true" : undefined}
   data-conversation-read-only-boundary={readOnly ? "true" : undefined}
   data-conversation-state={conversationState}
+  data-rest-pending={conversationState === "rest" && transcriptLoading && !reader?.status ? "" : undefined}
   data-conversation-lens={lens}
   bind:this={paneElement}
 >
@@ -751,6 +752,7 @@
       {onRetryModelChoices}
       {onPreviewRunSelection}
       {models}
+      worker={roleLabel === "Worker"}
       bind:backends
       {effortOptions}
       {composerCatalog}

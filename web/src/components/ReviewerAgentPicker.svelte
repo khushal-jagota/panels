@@ -5,6 +5,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { agentReviewer, agentReviewerChoice, agentReviewerName } from "../lib/ceilingHolder";
   import { effortOptionsFor } from "../lib/conversation/composer";
+  import { driverFor, nonWorkerBackends } from "../lib/drivers/presentation";
   import { resolveModelPicker } from "../lib/conversation/modelPicker";
   import { accountCards, chosenAccountId } from "../lib/conversation/accountCards";
   import { accountName } from "../lib/agentAccounts";
@@ -31,9 +32,11 @@
   const catalogue = createQuery(() => read(), () => queryClient);
   const drivers = createQuery(() => queries.drivers(), () => queryClient);
   const accounts = createQuery(() => queries.agentAccounts(), () => queryClient);
-  const backends = $derived<readonly BackendSnapshot[]>(catalogue.data ?? []);
+  const backends = $derived<readonly BackendSnapshot[]>(nonWorkerBackends(catalogue.data ?? [], drivers.data?.drivers));
   const choice = $derived(agentReviewerChoice(value)!);
-  const name = $derived(agentReviewerName(value));
+  const workerOnly = $derived(driverFor(choice.backend_key, drivers.data?.drivers)?.worker_only);
+  export function canReview() { return !!drivers.data && !workerOnly; }
+  const name = $derived(workerOnly ? "Choose another program" : agentReviewerName(value));
   const cards = $derived(accountCards(backends));
   const chosenRow = $derived(chosenAccountId(backends, choice.backend_key, choice.account_id));
 
@@ -177,10 +180,10 @@
 <div class="well" data-reviewer-agent={value}>
   <button type="button" class="line" bind:this={line} aria-expanded={open} aria-label={`Model: ${name}${reasoning ? `, ${reasoning}` : ""}${account ? `, ${account}` : ""}`} {disabled} onclick={toggle} data-reviewer-agent-line>
     <span class="said" aria-hidden="true">
-      <span class="provider"><RollingPart value={choice.backend_key} part={mark} /></span>
+      {#if !workerOnly}<span class="provider"><RollingPart value={choice.backend_key} part={mark} /></span>{/if}
       <span class="name"><RollingName {name} /></span>
-      {#if reasoning}<span class="effort"><span>{" "}</span><RollingPart value={reasoning} /></span>{/if}
-      {#if account}<span class="account">{account}</span>{/if}
+      {#if !workerOnly && reasoning}<span class="effort"><span>{" "}</span><RollingPart value={reasoning} /></span>{/if}
+      {#if !workerOnly && account}<span class="account">{account}</span>{/if}
     </span>
     <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
   </button>
@@ -192,7 +195,7 @@
           <span class="thumb" bind:this={thumb}></span>
           {#each providers as row (row.key)}
             <button type="button" class="row" class:held={row.key === chosenRow} aria-pressed={showing === "models" && row.key === provider}
-              disabled={disabled || !!row.reason} title={row.reason ?? undefined} data-reviewer-provider={row.key} onclick={() => showProvider(row.key)}><AgentMark backend={row.program} /><span class="words">{row.name}{#if row.detail}<small>{row.detail}</small>{/if}</span></button>
+              disabled={disabled || !!row.reason} title={row.reason ?? undefined} data-reviewer-provider={row.key} onclick={() => showProvider(row.key)}><AgentMark backend={row.program} /><span class="words" title={row.name.includes("@") ? row.name : undefined}>{row.name}{#if row.email}<small title={row.email}>{row.email}</small>{/if}{#if row.detail}<small>{row.detail}</small>{/if}</span></button>
           {/each}
           {#if providers.length < view.backends.length}
             <button type="button" class="row" onclick={() => void change(() => { allProviders = true; })}>Show all providers</button>

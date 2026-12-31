@@ -29,7 +29,10 @@ import { PlannerError, CHIEF, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { record_commands, ticket_owners, workflow_commands } from '../../command_approvals/data.ts';
 import { newId } from '../../core/ids.ts';
-import { require_conversation_backend_key } from '../../conversation/contracts.ts';
+import {
+  require_conversation_backend_key,
+  require_non_worker_backend,
+} from '../../conversation/contracts.ts';
 import {
   whole_pick,
   type NamedChoice,
@@ -167,6 +170,7 @@ function usable_agent(sql: ReadSql, p: Principal, machine_id: string) {
   if (p.kind !== 'agent') return;
   const { backend_key, account_id = null, model } = agentReviewerChoice(p.id)!;
   const program = require_conversation_backend_key(backend_key);
+  require_non_worker_backend(program);
   require_account(sql, program, account_id, machine_id);
   require_usable_model(sql, program, model, machine_id, account_id);
 }

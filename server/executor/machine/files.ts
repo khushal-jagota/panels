@@ -145,6 +145,9 @@ export class FilesService {
   remove_runtime_record(path: string): Promise<void> {
     return this.request('remove_runtime_record', [path]);
   }
+  discover_skills(home: string, request: import('../wire.generated.ts').DiscoveryRequest) {
+    return this.request('discover_skills', [home, request]);
+  }
   file_digest(path: string) {
     return this.request('file_digest', [path]);
   }

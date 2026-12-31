@@ -20,7 +20,8 @@ CREATE TABLE addresses (
   paused_until INTEGER,
   UNIQUE (pass_id, kind)
 );
--- The subject is a phone with a kind of address, its new passes, or an alert token that asked for a proof.
+-- The subject is a phone with a kind of address, its new passes or its renewals, an alert token that asked for a proof,
+-- or one of the three totals of the service.
 CREATE TABLE counts (
   day TEXT NOT NULL,
   subject TEXT NOT NULL,

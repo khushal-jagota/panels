@@ -300,9 +300,43 @@ jobs:
         id: signature
         if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'mac-signature')
         run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/signature-test"
+          keychain="$work/test.keychain-db"
+          password=$(openssl rand -hex 24)
+          mkdir "$work"
+          trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -rf "$work"' EXIT
+          cat > "$work/request.cnf" <<'CERTIFICATE'
+          [req]
+          distinguished_name = dn
+          x509_extensions = extension
+          prompt = no
+          [dn]
+          CN = Regular Staff signature test
+          [extension]
+          basicConstraints = critical,CA:FALSE
+          keyUsage = critical,digitalSignature
+          extendedKeyUsage = critical,codeSigning
+          CERTIFICATE
+          # The Mac's own openssl writes a file that its keychain can read.
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 1 -config "$work/request.cnf" \
+            -keyout "$work/key.pem" -out "$work/cert.pem"
+          /usr/bin/openssl pkcs12 -export -inkey "$work/key.pem" -in "$work/cert.pem" \
+            -passout "pass:$password" -out "$work/test.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$work/test.p12" -k "$keychain" -P "$password" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(/usr/bin/openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
+          # The installed launcher must carry the same identity, as it does in production.
+          previous="$work/Panels TypeScript.app"
+          ditto "$RUNNER_TEMP/panels-launcher/Panels TypeScript.app" "$previous"
+          codesign --force --sign "$identity" --options runtime "$previous"
           node server/environments/release/promote_mac.ts \
-            "$RUNNER_TEMP/panels-mac-publication/mac" "$RUNNER_TEMP/test-signed" - \
-            "$RUNNER_TEMP/panels-launcher/Panels TypeScript.app"
+            "$RUNNER_TEMP/panels-mac-publication/mac" "$RUNNER_TEMP/test-signed" "$identity" "$previous"
 
       - name: Preserve the Mac build record and native proof
         if: always()

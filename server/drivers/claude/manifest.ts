@@ -17,6 +17,24 @@ export const claude_manifest: DriverManifest = {
     // With CLAUDE_CONFIG_DIR set, Claude reads its account from another file than a terminal does.
     leave_default_unset: true,
   },
+  mcp_config: {
+    program_name: 'Claude Code',
+    old_copy: 'off',
+    files: ['.claude.json'],
+    account_home_files: ['.claude.json'],
+    format: 'json',
+    server_paths: ['mcpServers'],
+    project_servers: { root: 'projects', nested_key: 'mcpServers' },
+    project_dir_files: {
+      dirs_root: 'projects',
+      files: ['.mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+    },
+    headers_helper_field: 'headersHelper',
+    env_syntax: 'dollar_brace',
+    strip_login_keys: ['oauth'],
+  },
   // The login is in `.credentials.json`. On a Mac, a keychain entry that is named for the folder.
   accounts: 'several',
   access: {
@@ -74,6 +92,7 @@ export const claude_manifest: DriverManifest = {
   memory: {
     small_model_family: 'haiku',
     middle_model_family: 'sonnet',
+    deep_model_family: 'opus',
     works_without_other_tools: true,
     small_model_takes_facts: true,
     one_question_arguments: ['--no-session-persistence'],

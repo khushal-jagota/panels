@@ -67,6 +67,7 @@ await startServer({
     const { config, database, record, clock, changes } = context;
     const core = new SqliteProcessConversationSystem({
       store: record.store,
+      readers: record.readers,
       write_admission: context.write_admission,
       execution_refusal: (id) =>
         database.read((sql) =>
@@ -99,12 +100,8 @@ await startServer({
       ),
       on_model_replaced: (conversation_id, previous_model, selection) =>
         replace_saved_model(database, conversation_id, previous_model, selection, clock.nowUnix()),
-      delivery_model_refusal: (backend_key, model_id, conversation_id) =>
-        new BackendStateStore(database).delivery_model_refusal(
-          backend_key,
-          model_id,
-          conversation_id,
-        ),
+      delivery_model_refusal: (...args) =>
+        new BackendStateStore(database).delivery_model_refusal(...args),
     });
     return registry.attach_core(core);
   },

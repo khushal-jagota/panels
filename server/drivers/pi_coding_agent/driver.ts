@@ -51,6 +51,16 @@ export const pi_driver: AgentDriver<null> = {
       isolated_directory_name: 'pi',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Pi',
+      old_copy: 'off',
+      project_dir_files: { files: ['.pi/mcp.json'], format: 'json', server_paths: ['mcpServers'] },
+      files: ['mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      bang_command_values: true,
+      env_syntax: 'dollar_brace_strict',
+    },
     // The login is in `auth.json`.
     accounts: 'several',
     access: { modes: { detail: 'It cannot ask.', acts: 'free' } },

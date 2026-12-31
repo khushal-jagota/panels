@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import {
-  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -34,14 +33,73 @@ import type { MacRuntimePublication } from './mac_publication_contracts.ts';
 const run = promisify(execFile);
 const binary = MAC_RUNTIME_LAUNCHER_APP + '/Contents/MacOS/Panels';
 const seal = MAC_RUNTIME_LAUNCHER_APP + '/Contents/_CodeSignature';
+const helper = MAC_RUNTIME_LAUNCHER_APP + '/Contents/Helpers/Regular Staff Messages Helper.app';
+const helperBinary = helper + '/Contents/MacOS/MessagesHelper';
+const helperSeal = helper + '/Contents/_CodeSignature';
 const marker = 'mac-runtime.json';
 const receiptName = 'mac-runtime-publication.json';
 
-async function unsignedHash(executable: string, work: string) {
-  const copy = join(work, 'unsigned');
-  await cp(executable, copy);
-  await run('/usr/bin/codesign', ['--remove-signature', copy]);
-  return hash_archive(copy);
+const PAGE_BYTES = 0x4000;
+// codesign reserves 18000 bytes by itself. One more page makes every program cross a page.
+const TEST_SIGNATURE_BYTES = 18_000 + PAGE_BYTES;
+
+/**
+ * Reads a thin arm64 program. Signing appends the signature to the last segment, __LINKEDIT, so it
+ * changes the two sizes of that segment and the size of the signature. `unsigned` holds every other
+ * byte before the signature.
+ */
+function read_signed_program(program: Buffer) {
+  assert.equal(program.readUInt32LE(0), 0xfeedfacf);
+  assert.equal(program.readUInt32LE(4), 0x100000c);
+  const commandsEnd = 32 + program.readUInt32LE(20);
+  const linkedit: number[] = [],
+    signature: number[] = [];
+  let at = 32;
+  for (let left = program.readUInt32LE(16); left > 0; left--) {
+    const command = program.readUInt32LE(at),
+      size = program.readUInt32LE(at + 4);
+    assert.ok(size >= 8 && at + size <= commandsEnd);
+    const segment = command === 0x19 && program.toString('latin1', at + 8, at + 24);
+    if (segment && segment.replace(/\0+$/, '') === '__LINKEDIT') linkedit.push(at);
+    if (command === 0x1d) signature.push(at);
+    at += size;
+  }
+  assert.equal(at, commandsEnd);
+  assert.deepEqual([linkedit.length, signature.length], [1, 1]);
+  const segment = linkedit[0]!,
+    command = signature[0]!;
+  const signatureStart = program.readUInt32LE(command + 8);
+  const segmentStart = Number(program.readBigUInt64LE(segment + 40));
+  const memoryBytes = Number(program.readBigUInt64LE(segment + 32)),
+    fileBytes = Number(program.readBigUInt64LE(segment + 48));
+  assert.ok(commandsEnd <= segmentStart && segmentStart <= signatureStart);
+  assert.equal(signatureStart + program.readUInt32LE(command + 12), program.length);
+  assert.equal(segmentStart + fileBytes, program.length);
+  const unsigned = Buffer.from(program.subarray(0, signatureStart));
+  unsigned.fill(0, segment + 32, segment + 40);
+  unsigned.fill(0, segment + 48, segment + 56);
+  unsigned.fill(0, command + 12, command + 16);
+  return { unsigned, memoryBytes, fileBytes };
+}
+
+export function compare_signed_programs(original: Buffer, signed: Buffer, name: string) {
+  const before = read_signed_program(original),
+    after = read_signed_program(signed);
+  assert.ok(before.unsigned.equals(after.unsigned), name + ' changed outside its signature');
+  // codesign adds pages for a larger signature and never takes them back.
+  const pages = Math.ceil(after.fileBytes / PAGE_BYTES) * PAGE_BYTES;
+  assert.equal(after.memoryBytes, Math.max(before.memoryBytes, pages), name);
+}
+
+async function entitlements(program: string) {
+  const { stdout } = await run('/usr/bin/codesign', [
+    '-d',
+    '--entitlements',
+    '-',
+    '--xml',
+    program,
+  ]);
+  return stdout;
 }
 
 export async function compareSignedPayload(
@@ -53,7 +111,7 @@ export async function compareSignedPayload(
   const names = async (root: string) =>
     (await app_tree_paths(root))
       .map((p) => relative(root, p))
-      .filter((p) => p !== seal && p !== seal + '/CodeResources');
+      .filter((p) => ![seal, helperSeal].some((s) => p === s || p === s + '/CodeResources'));
   const before = await names(original);
   assert.deepEqual(await names(signed), before);
   for (const name of before) {
@@ -67,19 +125,22 @@ export async function compareSignedPayload(
       const field = '"build_id":"' + oldId + '"';
       assert.equal(raw.split(field).length, 2);
       assert.equal(await readFile(b, 'utf8'), raw.replace(field, '"build_id":"' + newId + '"'));
-    } else if (info.isFile() && name !== binary) {
-      assert.equal(await hash_archive(b), await hash_archive(a), name);
-    } else assert.ok(info.isDirectory() || name === binary, name);
+    } else if (name === binary || name === helperBinary) {
+      compare_signed_programs(await readFile(a), await readFile(b), name);
+      assert.equal(await entitlements(b), await entitlements(a), name + ' entitlements');
+    } else if (info.isFile()) assert.equal(await hash_archive(b), await hash_archive(a), name);
+    else assert.ok(info.isDirectory(), name);
   }
 }
 
 async function promote(input: string, output: string, identity: string, previousApp: string) {
   assert.equal(process.platform, 'darwin');
-  const production = identity !== '-';
-  if (production) {
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
-    assert.equal(process.env.GITHUB_EVENT_NAME, 'push');
-  }
+  assert.notEqual(identity, '-', 'An ad hoc signature is too small to test the promotion');
+  const production =
+    process.env.GITHUB_REF === 'refs/heads/main' && process.env.GITHUB_EVENT_NAME === 'push';
+  const signatureOptions = production
+    ? ['--timestamp']
+    : ['--signature-size', String(TEST_SIGNATURE_BYTES)];
   const source = join(input, MAC_RUNTIME_ARCHIVE_NAME);
   const qualified: MacRuntimePublication = JSON.parse(
     await readFile(join(input, receiptName), 'utf8'),
@@ -102,14 +163,26 @@ async function promote(input: string, output: string, identity: string, previous
     const identifier = 'identifier "com.panels.executor.typescript.app"';
     await verify(app, identifier);
     assert.equal(await digest_machine_build(app), qualified.launcher_sha256);
-    const unsigned = await unsignedHash(join(original, binary), work);
+    const helperId = 'identifier "com.panels.messages-helper"';
+    await verify(join(signed, helper), helperId);
     await run('/usr/bin/codesign', [
       '--force',
       '--sign',
       identity,
       '--options',
       'runtime',
-      ...(production ? ['--timestamp'] : []),
+      ...signatureOptions,
+      '--entitlements',
+      resolve('server/executor/imessage/entitlements.plist'),
+      join(signed, helper),
+    ]);
+    await run('/usr/bin/codesign', [
+      '--force',
+      '--sign',
+      identity,
+      '--options',
+      'runtime',
+      ...signatureOptions,
       app,
     ]);
     let notarization_id: string | null = null;
@@ -124,6 +197,10 @@ async function promote(input: string, output: string, identity: string, previous
       await verify(app, requirement);
       team = /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(old.stderr)?.[1] ?? null;
       assert.ok(team);
+      await verify(
+        join(signed, helper),
+        helperId + ' and anchor apple generic and certificate leaf[subject.OU] = "' + team + '"',
+      );
       const details = await run('/usr/bin/codesign', ['-dv', '--verbose=4', app]);
       assert.equal(/^TeamIdentifier=(.+)$/m.exec(details.stderr)?.[1], team);
       const zip = join(work, 'launcher.zip');
@@ -146,6 +223,9 @@ async function promote(input: string, output: string, identity: string, previous
       assert.equal(result.status, 'Accepted');
       assert.match(result.id, /^[0-9a-f-]{36}$/i);
       notarization_id = result.id;
+    } else {
+      // Only a push to main can use a certificate from Apple. codesign exits 3 for another issuer.
+      await assert.rejects(verify(app, 'anchor apple generic'), { code: 3 });
     }
     const newId = await digest_machine_build(signed);
     const rawMarker = await readFile(join(original, marker), 'utf8');
@@ -169,7 +249,7 @@ async function promote(input: string, output: string, identity: string, previous
     await extract(archive, final);
     const finalApp = join(final, MAC_RUNTIME_LAUNCHER_APP);
     await verify(finalApp, identifier);
-    assert.equal(await unsignedHash(join(final, binary), work), unsigned);
+    await verify(join(final, helper), helperId);
     await compareSignedPayload(original, final, qualified.build_id, newId);
     assert.equal(await digest_machine_build(final), newId);
     const launcherHash = await digest_machine_build(finalApp);
@@ -207,7 +287,6 @@ async function promote(input: string, output: string, identity: string, previous
         signed_archive_sha256: archiveHash,
         qualified_launcher_sha256: qualified.launcher_sha256,
         signed_launcher_sha256: launcherHash,
-        unsigned_executable_sha256: unsigned,
         team,
         notarization_id,
       }) + '\n',

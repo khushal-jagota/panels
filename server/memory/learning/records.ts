@@ -1,4 +1,5 @@
 /** Reads finished work from the records of Regular Staff. A model has no part in who said what. */
+import { event_json } from '../../conversation/record/data/tool_results.ts';
 import { actor_name } from '../../agent_identity/data.ts';
 import { is_record } from '../../core/records.ts';
 import { proposal_text } from './files.ts';
@@ -19,6 +20,7 @@ import { brief_field } from '../../tickets/logic/rules/rounds.ts';
 import type { StageDefinition } from '../../worker_types/contracts.ts';
 import { day_bounds, local_time } from '../night.ts';
 import { answered_proposal, answered_question, OpenWords, QUESTION } from './answered.ts';
+import { without, type LeftOut } from './left_out.ts';
 import type { Line, Said, Speaker, Work, WorkStage } from './contracts.ts';
 
 const LONG_WAIT_SECONDS = 600;
@@ -234,11 +236,12 @@ function decision_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
 function troubles(sql: ReadSql, conversation_id: string): string[] {
   const steps = sql.all<{
     title: string | null;
-    detail: string | null;
+    sequence: number;
+    payload: string;
     failed: number;
     seconds: number;
   }>(
-    `SELECT json_extract(s.payload,'$.title') AS title, json_extract(f.payload,'$.detail') AS detail,
+    `SELECT json_extract(s.payload,'$.title') AS title, f.sequence,f.payload,
        json_extract(f.payload,'$.tool_call_status')='failed' AS failed, f.created_at-s.created_at AS seconds
      FROM conversation_events f JOIN conversation_events s ON s.conversation_id=f.conversation_id
        AND s.kind='tool_call_started'
@@ -248,7 +251,11 @@ function troubles(sql: ReadSql, conversation_id: string): string[] {
      ORDER BY f.sequence LIMIT ?`,
     [conversation_id, LONG_WAIT_SECONDS, TROUBLE_LIMIT],
   );
-  return steps.map(({ title, detail, failed, seconds }) => {
+  return steps.map(({ title, sequence, payload, failed, seconds }) => {
+    const detail = failed
+      ? JSON.parse(event_json(sql, { conversation_id, sequence }, 'tool_call_finished', payload))
+          .detail
+      : null;
     const step = clean_text(title ?? 'a step').slice(0, TROUBLE_TEXT);
     const wait = seconds > LONG_WAIT_SECONDS ? `, ${Math.round(seconds / 60)} minutes` : '';
     return failed
@@ -292,7 +299,12 @@ function said_in(
 }
 
 /** One finished Ticket, with each conversation that its Worker had. */
-export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: string): Work {
+export function read_ticket_work(
+  sql: ReadSql,
+  ticket_id: string,
+  time_zone: string,
+  left_out: readonly LeftOut[],
+): Work {
   const ticket = read_ticket(sql, ticket_id);
   const { workflow, worker_type, field_values } = ticket;
   const conversations = sql.all<{ conversation_id: string; model: string | null }>(
@@ -313,7 +325,7 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     const id = stage_id ?? steps.findLast(({ opened_at }) => opened_at <= at)?.stage;
     return stages.find((stage) => stage.id === id) ?? null;
   };
-  const lines: TalkLine[] = [
+  const all_lines: TalkLine[] = [
     ...clean_record(
       filed_lines(sql, ticket).map((line) => ({ ...line, text: proposal_text(line.text) })),
     ),
@@ -322,9 +334,19 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     ),
     ...clean_record(decision_lines(sql, ticket)),
   ].sort((a, b) => a.at - b.at);
-  const proposals = workflow.stages.flatMap(({ gating_field: field, label }) => {
+  const lines = without(all_lines, left_out);
+  const proposals = workflow.stages.flatMap(({ gating_field: field, label, id, version }) => {
     const text = field === null ? undefined : field_values[field];
-    return text ? [clean_record({ field: field!, label, text: proposal_text(text) })] : [];
+    return text
+      ? [
+          clean_record({
+            field: field!,
+            label,
+            stage: { id, version: worker_type === null ? null : (version ?? 1) },
+            text: proposal_text(text),
+          }),
+        ]
+      : [];
   });
   const row = sql.get<{ done_at: number | null; machine: string | null }>(
     `SELECT t.done_at,m.name AS machine FROM tickets t
@@ -449,16 +471,20 @@ export function read_day_work(
   manager_id: string,
   date: string,
   time_zone: string,
+  left_out: readonly LeftOut[],
 ): Work {
   const { from, until } = day_bounds(date, time_zone);
   const own: Speaker = manager_id === CHIEF_ID ? 'boss' : 'manager';
   const conversations = supervisor_conversations(sql, manager_id);
   // A message in the morning can answer a text of the day before.
-  const talk = conversations
-    .flatMap((conversation_id) =>
-      conversation_lines(sql, conversation_id, own, from - EARLIER_SECONDS, until),
-    )
-    .sort((a, b) => a.at - b.at);
+  const talk = without(
+    conversations
+      .flatMap((conversation_id) =>
+        conversation_lines(sql, conversation_id, own, from - EARLIER_SECONDS, until),
+      )
+      .sort((a, b) => a.at - b.at),
+    left_out,
+  );
   const is_today = ({ at }: { readonly at: number }) => at >= from;
   const name = clean_text(actor_name(sql, supervisor(manager_id)));
   const launch = sql.get<{ model: string; backend: string }>(
@@ -475,7 +501,7 @@ export function read_day_work(
     stages: [],
     proposals: [],
     said: said_in(talk, launch?.model || null, () => null).filter(is_today),
-    lines: talk.filter(is_today).map(plain_line),
+    lines: talk.filter((line) => is_today(line) && (line.text || line.about)).map(plain_line),
     facts: [
       `The User talked with ${name}. No stage and no guidance of a Worker is part of this.`,
       ...(launch

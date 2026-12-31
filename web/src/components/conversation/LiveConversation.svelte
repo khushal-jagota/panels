@@ -6,6 +6,7 @@
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
+  import { canSwitchAccount } from "../../lib/conversation/modelPicker";
   import { accountCards, chosenAccountId } from "../../lib/conversation/accountCards";
   import { accountName, accountWasRemoved, removedAccount } from "../../lib/agentAccounts";
   import type { EmployeeConfigurationSnapshot } from "../../lib/types";
@@ -172,8 +173,7 @@
      *  sender with no conversation is making one, and the answer names it. */
     sendMessage: (body: OwnerSendBody) => Promise<DeliveredMessage>;
     onNewConversation?: () => Promise<void | boolean>;
-    /** Saves the account of the next conversation. Null is the default account. A Ticket has none:
-     *  its account changes only with a new conversation. */
+    /** Programs without in-chat switching can save an account for the next conversation. */
     onSaveAccount?: (choice: EmployeeConfigurationSnapshot) => Promise<unknown>;
     /** One display boundary for historical transcripts. The pane removes every action. */
     readOnly?: boolean;
@@ -474,6 +474,8 @@
   });
   let pickerBackends = $derived(pickerTicketId === null ? backends : pickerQuery.data ?? []);
   const accounts = createQuery(() => queries.agentAccounts(), () => queryClient);
+  const drivers = createQuery(() => queries.drivers(), () => queryClient);
+  let switchable = $derived(view !== null && view.account_id != null && canSwitchAccount(view.backend_key, drivers.data?.drivers));
   let accountId = $derived(view === null ? startValues?.account_id ?? null : view.account_id ?? null);
   let backendSnapshot = $derived.by(() => {
     if (backendKey === null) return null;
@@ -493,12 +495,24 @@
   }
   let accountLine = $derived.by(() => {
     if (readOnly || ownerLoading) return null;
-    const removed = removedAccount(accounts.data, accountId);
+    if (view && composerSelection && composerSelection.backendKey !== view.backend_key) {
+      return { text: running ? "The next message will switch agents after this turn ends." : "The next message will switch agents in this chat." };
+    }
+    const pickedId = switchable ? composerSelection?.accountId ?? accountId : accountId;
+    const removed = removedAccount(accounts.data, pickedId);
     const removedText = removed && `${accountWasRemoved(removed.name)} Choose another one in the model menu.`;
     if (view === null) {
       const picked = composerSelection !== null
         && (composerSelection.accountId !== undefined || composerSelection.backendKey !== startValues?.backend_key);
       return removedText && !picked ? { text: removedText } : null;
+    }
+    if (switchable) {
+      if (removedText) return { text: removedText };
+      const card = accountCards(pickerBackends).find(card => card.account_id === pickedId);
+      if (card?.readiness.login.state === "signed_out") return { text: "Not signed in on this machine. Choose another account in the model menu." };
+      if (pickedId === accountId) return null;
+      const label = card?.account_name ?? "the selected account";
+      return { text: running ? `The next message will use ${label} after this turn ends.` : `The next message will use ${label}.` };
     }
     if (onSaveAccount === undefined || accountId === null) return null;
     const next = startValues?.backend_key === view.backend_key ? startValues.account_id ?? null : null;
@@ -882,11 +896,12 @@
     return fate?.kind === "uncertain" || fate?.kind === "no_answer" ? "uncertain" : "accepted";
   }
 
-  /** A refused first message takes the choice in the box. A choice that names no account keeps the
+  /** A refused message can take a new account from the box. A choice that names no account keeps the
    *  account of the message: another one can mean another bill. A cloud computer has only one. */
   function selectionToSendAgain(message: SentMessage, pinned: string | null): RunSelection | null {
     const sent = message.runSelection ?? null;
-    if (message.fate.kind !== "refused" || pinned !== null || composerSelection === null) return sent;
+    if (message.fate.kind !== "refused" || composerSelection === null) return sent;
+    if (pinned !== null) return switchable && composerSelection.accountId !== undefined ? composerSelection : sent;
     if (composerSelection.accountId !== undefined || sent?.accountId === undefined
       || sent.backendKey !== composerSelection.backendKey || startValues?.runs_on_first_account) return composerSelection;
     return { ...composerSelection, accountId: sent.accountId };

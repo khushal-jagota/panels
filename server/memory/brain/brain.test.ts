@@ -7,6 +7,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  unlinkSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -44,10 +45,14 @@ case "$name $1" in
   "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na\\342\\200\\250page\tcommitted\t\\\\N\n\\\\.\n' ;;
   "gbrain apply-migrations") [ ! -e "$MARKS/cut-off" ] || exit 1 ;;
   "gbrain init") mkdir -p "$GBRAIN_HOME/.gbrain"; echo "{}" > "$GBRAIN_HOME/.gbrain/config.json" ;;
+  "gbrain setup") [ "$CODEX_HOME" = "$TMPDIR/personal-setup/codex" ] || exit 1
+    if [ -e "$MARKS/setup-failed" ]; then echo "Missing template" >&2; exit 1; fi
+    echo '{"brain_layout":{"pages":[{"slug":"me/facts","action":"keep"},{"slug":"me/voice","action":"write"},{"slug":"me/how-i-decide","action":"write"}]}}' ;;
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
-  "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
-  "gbrain sync") if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
+  "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null},{"id":"github-2","local_path":null,"archived":true}]}' ;;
+  "gbrain sync") if [ "$3" = fireflies-full ] && [ -e "$MARKS/no-transcript" ]; then echo connector_access_denied >&2; exit 1; fi
+    if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
   "gbrain providers") [ "$6" != litellm:silent ] ;;
   "gbrain call") echo '[{"slug":"a","title":"Shop floor"}]' ;;
@@ -144,6 +149,7 @@ function home() {
     folder,
     free_ram,
     cut_off_mark: join(programs, 'cut-off'),
+    setup_failed: join(programs, 'setup-failed'),
     service_is_away: join(programs, 'service-is-away'),
     starts_slowly: join(programs, 'starts-slowly'),
     reads_for_hours: join(programs, 'reads-for-hours'),
@@ -280,19 +286,40 @@ test('a restored copy loads once, with its notes and a new token', async () => {
 // Risk: claims use tokens while they are off, never come from outside, or a lost answer looks saved.
 test('a reading adds its source once, and a stop ends it', async () => {
   const { brain: make, folder, calls, reads_for_hours } = home();
+  folder.change_state({
+    gbrain_version: '1',
+    applied_settings: { 'dream.patterns.enabled': 'false' },
+  });
   const brain = await make('1');
   await brain.run(SETTINGS);
   const nights = () => calls().filter((call) => call.startsWith('gbrain dream'));
   await brain.night();
   expect(calls()).toContain('gbrain config set cycle.propose_takes.enabled false');
-  expect(nights()).toEqual(['gbrain dream --source default --json']);
+  expect(calls().filter((call) => call.startsWith('gbrain config set dream.'))).toEqual([
+    'gbrain config set dream.patterns.enabled true',
+    'gbrain config set dream.patterns.source_slug_prefix sources/notes',
+  ]);
+  const account_nights = (claims: boolean) =>
+    ['quo-1', 'gmail-1', 'slack-1'].map((id) => {
+      const phases =
+        id === 'quo-1'
+          ? 'lint backlinks sync extract extract_facts recompute_emotional_weight extract_atoms consolidate conversation_facts_backfill enrich_thin schema-suggest'
+          : 'extract extract_facts recompute_emotional_weight';
+      return `gbrain dream --source ${id} --phase ${phases.replaceAll(' ', ' --phase ')}${claims ? ' --phase propose_takes' : ''} --json`;
+    });
+  const shared = 'gbrain dream --source default --json';
+  expect(nights()).toEqual([shared, ...account_nights(false)]);
   await brain.run({ ...SETTINGS, suggests_claims: true });
   await brain.night();
-  expect(nights().slice(2)).toEqual(
-    ['quo-1', 'gmail-1', 'slack-1'].map(
-      (id) => `gbrain dream --source ${id} --phase propose_takes --json`,
-    ),
-  );
+  expect(nights().slice(4)).toEqual([shared, ...account_nights(true)]);
+  expect(brain.is_archived('github-2')).toBe(true);
+  await brain.archive('github-2', false);
+  expect(brain.is_archived('github-2')).toBe(false);
+  await brain.archive('gmail-1', true);
+  expect(brain.is_archived('gmail-1')).toBe(true);
+  expect(calls()).toContain('gbrain sources archive gmail-1');
+  expect(calls()).toContain('gbrain sources restore github-2');
+  await expect(brain.archive('default', true)).rejects.toThrow('No such');
   const claims = await brain.claims();
   expect(claims).toEqual([
     {
@@ -306,7 +333,7 @@ test('a reading adds its source once, and a stop ends it', async () => {
   const page = { slug: 'x/7', type: 'tweet', title: 'A "post"', date: '2026-12-24' } as const;
   const read = (text: string, id = 'x-1') =>
     brain.read({ id, from: { pages: [{ ...page, text }] } });
-  // Each of them asks GBrain for its sources, and the answer to one must not undo the other.
+  // Simultaneous reads register each source once.
   await Promise.all([read('one'), read('one', 'x-2'), read('one', 'x-3')]);
   for (const id of ['x-1', 'x-2', 'x-3']) await read('two', id);
   expect(readFileSync(join(folder.outside_pages, 'x-1/x/7.md'), 'utf8')).toBe(
@@ -320,9 +347,36 @@ test('a reading adds its source once, and a stop ends it', async () => {
     ),
   );
   expect(syncs()).toHaveLength(6);
+  const full = {
+    id: 'fireflies-full',
+    from: {
+      summary_id: 'fireflies-old',
+      options: ['--kind', 'meetings', '--transcript', 'full'],
+      environment: {},
+    },
+  };
+  const refusal = join(reads_for_hours, '..', 'no-transcript');
+  writeFileSync(refusal, '');
+  expect(await brain.read(full)).toBe('access_denied');
+  expect(syncs().slice(-2)).toEqual([
+    'gbrain sync --source fireflies-full',
+    'gbrain sync --source fireflies-old',
+  ]);
+  expect(calls()).not.toContain('gbrain sources set-sync fireflies-old off');
+  unlinkSync(refusal);
+  await brain.read(full);
+  await brain.read(full);
+  expect(syncs().slice(-2)).toEqual([
+    'gbrain sync --source fireflies-full',
+    'gbrain sync --source fireflies-full',
+  ]);
+  expect(
+    calls().filter((call) => call === 'gbrain sources set-sync fireflies-old off'),
+  ).toHaveLength(1);
+  expect(calls()).not.toContain('gbrain sources archive fireflies-old');
   writeFileSync(reads_for_hours, '');
   const reading = expect(read('three')).rejects.toThrow();
-  await vi.waitFor(() => expect(syncs()).toHaveLength(7));
+  await vi.waitFor(() => expect(syncs()).toHaveLength(11));
   await brain.stop();
   await reading;
   expect(brain.activity).toBe('off');
@@ -334,7 +388,17 @@ test('a reading adds its source once, and a stop ends it', async () => {
 // Risk: a lost line starts the download from the beginning, or puts its parts together wrongly.
 // Risk: a way back needs the internet, or a prepared update loses its file to another one.
 test('a new version copies the database first, and the older version gets that copy back', async () => {
-  const { app, brain: make, folder, calls, cut_off_mark, free_ram, public_files, answer } = home();
+  const {
+    app,
+    brain: make,
+    folder,
+    calls,
+    cut_off_mark,
+    free_ram,
+    public_files,
+    answer,
+    setup_failed,
+  } = home();
   const note = join(folder.pages, 'note.md');
   const mark_of_owner = join(folder.pages, '.gbrain-owner.json');
   const run = async (version: string) => {
@@ -354,6 +418,30 @@ test('a new version copies the database first, and the older version gets that c
   expect(existsSync(folder.programs)).toBe(false);
   expect(existsSync(folder.database)).toBe(false);
   await run('1');
+  const setups = () =>
+    calls().filter((line) => line.startsWith('gbrain setup codex --shape personal'));
+  expect(setups()).toHaveLength(1);
+  folder.change_state({ personal_pages_created: false });
+  writeFileSync(setup_failed, '');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const running = await make('1');
+    await running.run(SETTINGS);
+    expect(running.activity).toBe('on');
+    expect(folder.read_state()?.personal_pages_created).toBe(false);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('next start'),
+      expect.stringContaining('Missing template'),
+    );
+    await running.stop();
+  } finally {
+    logged.mockRestore();
+    rmSync(setup_failed);
+  }
+  await run('1');
+  expect(folder.read_state()?.personal_pages_created).toBe(true);
+  await run('1');
+  expect(setups()).toHaveLength(3);
   await refused('1', LATER_START_BYTES);
   const unpacked = () => readdirSync(folder.programs);
   const [first] = unpacked();

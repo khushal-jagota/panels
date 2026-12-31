@@ -393,6 +393,12 @@ test('a repeated first message reaches each owner once and the repeat is answere
     const other = await open_copy(1, { authorization: 'Bearer other' });
     expect(await other.json()).toMatchObject({ error: { code: 'agent_forbidden' } });
     expect(await copy(0)).toBe(question);
+    const offline = await fetch(
+      `${server!.address}/api${conversation}/files/page_${message.source_sequence}_0?sealed_page`,
+      { headers: { 'x-panels-offline': '1' } },
+    );
+    expect(offline.headers.get('x-panels-offline')).toBe('complete');
+    expect(await offline.text()).toBe(question);
     await writeFile(join(artifacts, 'plan.html'), 'Second');
     expect(await copy(1)).toBe(plan);
     // The released iPhone app shows code for a page, so it gets a link that opens the copy.

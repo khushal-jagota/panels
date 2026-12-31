@@ -105,9 +105,15 @@ export interface MachineNativeChildrenOptions {
   readonly message_files: ConversationMessageFiles;
   readonly files: Pick<FilesService, 'open_directory' | 'close_directory'>;
   /** This owner closes publication before it joins native starts during shutdown. */
+  readonly skill_transfer?: import('../skills/transfer.ts').SkillTransfer;
   readonly skills: Pick<
     MachineSkillsPublisher,
     'install_native_skill_snapshot' | 'stop' | 'settled'
+  >;
+  /** The servers of the person that a run must not use. */
+  readonly old_copies?: Pick<
+    import('../connections/old_copies.ts').OldCopies,
+    'off_for' | 'started'
   >;
   readonly worker_cleanup: {
     refresh(ticket_id: string): Promise<void>;

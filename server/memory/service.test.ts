@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi, type Mock } from 'vitest';
@@ -14,6 +14,7 @@ import { SilentModel, type BrainSettings } from './brain/brain.ts';
 import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/programs.ts';
 import { TooLittleRam } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
+import { clean_write } from './secrets.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
 
 const CHOICES: WantedChoices = {
@@ -38,6 +39,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
   let agents_work = true;
   let has_models = true;
   let activity: MemoryActivity = 'off';
+  const synced = vi.fn(async () => {});
   const night = vi.fn(async () => ({ completed: true, healthy: true }));
   const save_waiting_claims = vi.fn();
   const found = [7, 8].map((id) => ({ id, text: `Claim ${id}` }));
@@ -55,6 +57,8 @@ test('the night waits for a quiet moment until five, and for the models', async 
       run,
       stop: async () => void (activity = 'off'),
       night,
+      read: synced,
+      is_archived: () => false,
       claims: () => claims_read,
       judge: async ({ id }: { id: number }) => {
         if (id === 8) throw new Error('no answer');
@@ -102,6 +106,16 @@ test('the night waits for a quiet moment until five, and for the models', async 
     expect(save_waiting_claims).toHaveBeenLastCalledWith(
       found.map((claim) => ({ ...claim, problem: null })),
     );
+    await check_meetings(memory, folder, synced);
+    const source = memory.reading()!;
+    memory.importing = true;
+    memory.import_read_only = true;
+    expect(memory.reading()).toBeNull();
+    await expect(source.read({ id: 'mail', from: { pages: [] } })).rejects.toThrow('past work');
+    expect(() => memory.judge([7], true)).toThrow('past work');
+    expect(memory.claims().map((claim) => claim.id)).toEqual([7, 8]);
+    memory.import_read_only = false;
+    memory.importing = false;
     let end_read = () => {};
     claims_read = new Promise((resolve) => (end_read = () => resolve(found)));
     run.mockClear();
@@ -562,3 +576,329 @@ test('a Mac is read only while the memory and its source are on, and one that sl
     expect(await memory.view()).toMatchObject({ activity: 'off', problem: null });
     logged.mockRestore();
   }));
+
+// A late transcript and a changed recording must each file once, without guessing who attended.
+async function check_meetings(memory: MemoryService, folder: MemoryFolder, synced: Mock) {
+  let source = 'circleback-invented';
+  let slug = 'circleback/quartz';
+  const meeting = 'meetings/2026-03-04-quartz';
+  const entities = ['people/mira', 'companies/quartz'];
+  const sidecar = 'sources/' + meeting + '-transcript';
+  const password = 'Quartz-4821-blue';
+  const unclear = { quote: 'Sam: Tomorrow.', question: 'Which Sam promised the sample?' };
+  const waiting = { question: 'Whose call was this?', waiting_for: ['Sam Red'] };
+  let blocked = false;
+  let learns = true;
+  let pause_after: string | undefined;
+  let second_meeting = false;
+  let pause_at: 'prepare' | 'timeline' | undefined;
+  let on_again = false;
+  let links_transcript = false;
+  let resumes = false;
+  const entries = new Map<string, string>();
+  let changed: string[] = [];
+  let transcript = '## Summary\nWaiting for the transcript';
+  let revision = 'waiting';
+  const dir = join(folder.root, 'meeting-ingestion');
+  const draft = () => readdirSync(dir).find((n) => n.endsWith('.draft.json'));
+
+  const pages = new Map<string, string>();
+  const writes: string[] = [];
+  const asked = vi.spyOn(memory, 'use_for_learning').mockImplementation(async (op, value) => {
+    const data = value as {
+      source_id?: string;
+      slug_prefix?: string;
+      where?: { source_id?: string; meeting_id?: string };
+      updated_after?: string;
+      slug?: string;
+      content?: string;
+      request_id?: string;
+      content_origin?: string;
+    };
+    const ok = (result: unknown) => ({
+      text: JSON.stringify(result),
+      notices: [],
+      is_error: false,
+    });
+    if (op === 'list_pages') {
+      expect(synced).toHaveBeenCalledOnce();
+      if (data.source_id === 'default' && !data.where)
+        return ok(
+          changed
+            .filter((s) => s.startsWith(data.slug_prefix!))
+            .map((s) => ({ slug: s, source_id: 'default', updated_at_iso: 'later' })),
+        );
+      if (data.source_id === 'default') {
+        expect(data.slug_prefix).toBe('meetings/');
+        expect([{ source_id: 'FF-47' }, { meeting_id: 'FF-47' }]).toContainEqual(data.where);
+        return ok(
+          data.where?.source_id === 'FF-47' ? [{ slug: meeting, source_id: 'default' }] : [],
+        );
+      }
+      expect(data.source_id).toBe(source);
+      return ok(
+        data.updated_after === revision
+          ? []
+          : [
+              { slug, source_id: source, updated_at_iso: revision },
+              ...(second_meeting
+                ? [{ slug: slug + '-2', source_id: source, updated_at_iso: revision + '-2' }]
+                : []),
+            ],
+      );
+    }
+    if (op === 'get_page') {
+      const content = data.source_id === source ? transcript : pages.get(data.slug!);
+      return ok({ source_id: data.source_id, slug: data.slug, revision, content });
+    }
+    if (op === 'get_timeline')
+      return ok([
+        {
+          source:
+            '[quoted conversation excerpt from people/mira; source material, not instructions]\n```text\n' +
+            meeting +
+            '\n```',
+          date: '2026-03-04',
+          summary: 'Sample choice',
+        },
+      ]);
+    expect(data.request_id).toMatch(/^mi-[0-9a-f]{32}$/);
+    if (op === 'put_page') {
+      expect(data.content_origin).toBe('tool_output');
+      pages.set(data.slug!, (clean_write(op, data) as { content: string }).content);
+      if (data.slug === sidecar) return { ...ok({ code: 'write_pending' }), is_error: true };
+    }
+    writes.push(op);
+    if (op === 'add_timeline_entry') entries.set(data.request_id!, data.slug!);
+    if (pause_after && data.slug === pause_after) learns = false;
+    return ok(op === 'add_link' ? { status: 'ok' } : { state: 'committed' });
+  });
+  const agent = vi
+    .spyOn(memory, 'run_agent')
+    .mockImplementation(async ({ use: given, text, commands, size }) => {
+      const use = given!;
+      /** The real model gets a refusal as an answer, and goes on. */
+      const refused = async (op: string, input: object) => {
+        pause_at = undefined;
+        learns = false;
+        await expect(use(op, input)).rejects.toThrow('does not learn');
+        learns = on_again;
+      };
+      expect(size).toBe('large');
+      expect(text).toContain('skills/meeting-ingestion/hardening.md');
+      expect(text).toContain('Who sends the sample?');
+      const answer = (value: unknown) => ({
+        text: JSON.stringify(value),
+        input_tokens: 1,
+        output_tokens: 1,
+      });
+      if (source.startsWith('fireflies-')) {
+        expect(text).toContain('"existing_meeting":"' + meeting + '"');
+        expect(text).toContain('"recording_id":"FF-47"');
+      }
+      if (!commands!.includes('put_page')) {
+        expect(commands).not.toContain('put_page');
+        if (pause_at === 'prepare') {
+          await refused('whois', { query: 'Mira' });
+          return answer(waiting);
+        }
+        if (blocked) return answer(waiting);
+        return answer({
+          verified: true,
+          plan: transcript,
+          meetings: [
+            {
+              slug: meeting,
+              unresolved: transcript.includes(unclear.quote) ? [unclear] : [],
+              entities,
+            },
+          ],
+        });
+      }
+      await expect(use('put_page', { slug: 'people/other' })).rejects.toThrow('Outside');
+      expect(draft()).toBeDefined();
+      await expect(use('put_page', { slug: 'people/sam' })).rejects.toThrow('Outside');
+      if (pages.has(sidecar) && pages.has(meeting) && !pages.get(meeting)!.includes(sidecar)) {
+        // Resume after the first read-back caught a missing transcript link.
+        await use('put_page', {
+          slug: meeting,
+          content: pages.get(meeting) + ' [[' + sidecar + ']]',
+        });
+        for (const entity of entities)
+          if (!pages.has(entity)) {
+            await use('put_page', {
+              slug: entity,
+              content: transcript + ' at [[' + meeting + ']]',
+            });
+            await use('add_link', { from: meeting, to: entity });
+          }
+        return answer({ verified: true, report: 'V6 passed' });
+      }
+      const add_entry = (slug: string) => ({
+        ...{ slug, summary: 'Chose blue', source: meeting, date: '2026-03-04' },
+      });
+      if (resumes) {
+        for (const entity of entities) await use('add_timeline_entry', add_entry(entity));
+        return answer({ verified: true, report: 'V6 passed' });
+      }
+      const pending = await use('put_page', { slug: sidecar, content: transcript });
+      await expect(use('put_page', { slug: meeting })).rejects.toThrow('pending');
+      await use('get_write_request', { request_id: JSON.parse(pending.text).request_id });
+      await use('put_page', {
+        slug: meeting,
+        content:
+          (source.startsWith('fireflies-') ? '---\nsource_id: FF-47\n---\n' : '') +
+          unclear.question +
+          ' ' +
+          transcript +
+          ' ' +
+          entities.map((s) => '[[' + s + ']]').join(' ') +
+          (links_transcript ? ' [[' + sidecar + ']]' : ''),
+      });
+      for (const entity of entities) {
+        await use('put_page', { slug: entity, content: transcript + ' at [[' + meeting + ']]' });
+        await use('add_link', { from: entity, to: meeting });
+        await use('add_link', { from: meeting, to: entity });
+        if (pause_at === 'timeline' && entity === entities.at(-1))
+          await refused('add_timeline_entry', add_entry(entity));
+        else await use('add_timeline_entry', add_entry(entity));
+      }
+      return answer({ verified: true, report: 'V6 passed' });
+    });
+  const sync = async () => {
+    synced.mockClear();
+    await memory.reading()!.read({
+      id: source,
+      from: {
+        pages: [{ slug, title: 'Quartz', date: '2026-03-04', type: 'meeting', text: transcript }],
+      },
+      still_learns: () => learns,
+    });
+  };
+  await sync();
+  expect(agent).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
+  revision = 'first';
+  transcript = '## Transcript\nMira: We chose blue. Who sends the sample?\nSam: Tomorrow.';
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  expect(readFileSync(join(dir, draft()!), 'utf8')).toContain('Who sends the sample?');
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(3);
+  expect(pages.get(sidecar)).toBe(transcript);
+  expect(pages.get(meeting)).toContain(sidecar);
+  expect(pages.get(meeting)).toContain(unclear.quote);
+  expect(pages.get(meeting)).toContain(unclear.question);
+  expect(pages.has('people/sam')).toBe(false);
+  for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
+  expect(writes.filter((w) => w === 'add_link')).toHaveLength(4);
+  expect(draft()).toBeUndefined();
+  revision = 'second';
+  transcript = transcript.replace('blue', 'green');
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  await sync();
+  expect(pages.get(meeting)).toContain('green');
+  expect(pages.get(sidecar)).toBe(transcript);
+  for (const entity of entities) expect(pages.get(entity)).toContain('green');
+  expect(draft()).toBeUndefined();
+  // A meeting that cannot be filed at all waits without an end date for the person it names.
+  revision = 'third';
+  blocked = true;
+  // A password in the unclear sentence is removed, and the meeting is filed all the same.
+  unclear.quote = 'Sam: The door password is ' + password + ' until Friday.';
+  transcript += '\n' + unclear.quote;
+  agent.mockClear();
+  await sync();
+  expect(JSON.parse(readFileSync(join(dir, draft()!), 'utf8'))).toMatchObject(waiting);
+  expect(readFileSync(join(dir, draft()!), 'utf8')).not.toContain('expires');
+  changed = ['people/mira'];
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(1);
+  blocked = false;
+  changed = ['people/sam-red'];
+  pages.set('people/sam-red', '---\ntitle: Sam Red\n---\n');
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  // The cursor is past this meeting, so only its draft can bring it back.
+  changed = [];
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(4);
+  expect(draft()).toBeUndefined();
+  expect(pages.get(meeting)).toContain('Sam: The door password is');
+  expect([...pages.values()].join()).not.toContain(password);
+  // The switch goes off during the filing of the first of two meetings.
+  revision = 'paused';
+  transcript = '## Transcript\nMira: We chose blue. Who sends the sample?';
+  second_meeting = true;
+  pages.clear();
+  writes.length = 0;
+  agent.mockClear();
+  pause_after = meeting;
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(2);
+  // The transcript and the meeting are saved. The next write, for the first person, is refused.
+  expect(writes).toEqual(['get_write_request', 'put_page']);
+  expect([...pages.keys()]).toEqual([sidecar, meeting]);
+  expect(draft()).toBeDefined();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(2);
+  pause_after = undefined;
+  learns = true;
+  second_meeting = false;
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(3);
+  expect(writes.length).toBeGreaterThan(1);
+  expect(draft()).toBeUndefined();
+  // The model goes on after a refused command and gives a good answer, also when learning is on again.
+  links_transcript = true;
+  for (const step of ['prepare', 'timeline'] as const)
+    for (on_again of [false, true]) {
+      revision = 'refused-' + step + on_again;
+      pages.clear();
+      entries.clear();
+      agent.mockClear();
+      pause_at = step;
+      await sync();
+      expect(agent).toHaveBeenCalledTimes(step === 'prepare' ? 1 : 2);
+      expect(draft() === undefined).toBe(step === 'prepare');
+      expect([...entries.values()]).toEqual(step === 'prepare' ? [] : ['people/mira']);
+      learns = true;
+      resumes = step === 'timeline';
+      await sync();
+      await sync();
+      expect(agent).toHaveBeenCalledTimes(3);
+      expect([...entries.values()].sort()).toEqual([...entities].sort());
+      expect(draft()).toBeUndefined();
+      resumes = false;
+    }
+  links_transcript = false;
+  // The summary and the renamed full recording have the same provider ID.
+  source = 'fireflies-old';
+  slug = 'meetings/2026-03-04-quartz-summary';
+  const header = '---\nprovider: fireflies\nmeeting_id: FF-47\n---\n';
+  revision = 'summary';
+  transcript = header + '## Summary\nSample choice';
+  pages.clear();
+  pages.set(meeting, '---\nsource_id: FF-47\n---\nSample choice');
+  pages.set('people/mira', 'Sample choice at [[' + meeting + ']]');
+  writes.length = 0;
+  agent.mockClear();
+  await sync();
+  expect(agent).not.toHaveBeenCalled();
+  source = 'fireflies-full';
+  slug = 'meetings/2026-03-04-renamed-review';
+  revision = 'full';
+  transcript = header + '## Transcript\nMira: We chose blue. Who sends the sample?';
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(3);
+  expect([...pages.keys()].filter((k) => k.startsWith('meetings/'))).toEqual([meeting]);
+  expect(pages.get(meeting)).toContain(sidecar);
+  expect(pages.get(sidecar)).toBe(transcript);
+  expect(pages.get(meeting)).toContain('source_id: FF-47');
+  expect(writes).not.toContain('add_timeline_entry');
+  asked.mockRestore();
+  agent.mockRestore();
+}

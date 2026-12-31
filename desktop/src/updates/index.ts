@@ -1,3 +1,4 @@
+import { words } from '../this_computer/platform';
 import { reporter } from '../failures/report';
 import { UpdateFault, reportCheck } from './failures';
 import { app, autoUpdater, BrowserWindow, dialog } from 'electron';
@@ -32,7 +33,7 @@ export function startShellUpdates(
   let issue: Error | null = null;
   let checking: Promise<void> | undefined;
   let installing = false;
-  /** The version that macOS already holds for the next quit. */
+  /** The version the installer already prepared for the next start. */
   let staged: string | null = null;
   let quittingForInstall = false;
   let quitRequested = false;
@@ -56,7 +57,7 @@ export function startShellUpdates(
     if (ready()) void install(false, false).catch(logError);
   }, NO_WINDOW_DELAY_MS);
 
-  // An open check blocks background installs but does not mean a Mac release is available.
+  // An open check blocks background installs before we know if an update is available.
   function busy(): boolean { return confirmationOpen() || runActive() || setupRunning(); }
 
   function ready(): boolean {
@@ -74,7 +75,7 @@ export function startShellUpdates(
         const release = await source.latest();
         if (stopped) return;
         offered = release !== null;
-        if (release && release.version !== verified?.version) {
+        if (release && (release.version !== verified?.version || (release.signedSha512 && release.signedSha512 !== verified.sha512))) {
           const next = await source.prepare();
           const previous = verified;
           if (!stopped) {
@@ -88,7 +89,7 @@ export function startShellUpdates(
       } catch (error) {
         logError(error);
         if (!stopped) reportCheck(error, report);
-        issue = new Error('Regular Staff could not download or verify the Mac update.', { cause: error });
+        issue = new Error(`Regular Staff could not download or verify the ${words.computer} update.`, { cause: error });
       }
     })().finally(() => {
       checking = undefined;
@@ -106,7 +107,7 @@ export function startShellUpdates(
     const candidate = verified;
     if (!offered || !candidate) return null;
     if (candidate.bridgeVersion < Math.max(floor, requiredBridge))
-      throw new Error('The available Mac update does not support this server yet.');
+      throw new Error(`The available ${words.computer} update does not support this server yet.`);
     return candidate;
   }
 
@@ -124,7 +125,7 @@ export function startShellUpdates(
       return false;
     }
     if (stopped || quittingForInstall || (busy() && !confirmedRun)) return false;
-    if (installing) throw new Error('The Mac app is already ready to restart.');
+    if (installing) throw new Error(`The ${words.updateApp} is already ready to restart.`);
     installing = true;
     let waitForNoWindow = false;
     // A background install never closes a window. A quit and a restart that the person chose do.
@@ -142,16 +143,16 @@ export function startShellUpdates(
       beforeInstall?.(candidate.version);
       console.info(`Desktop update: native install requested for ${candidate.version}`);
       const report = reporter();
-      // The quit limit ends here. macOS now copies and checks a file from this Mac, with no network.
+      // The quit limit ends here. The installer now checks the local download without the network.
       clearTimeout(quitLimit);
       handingOver = true;
       try {
-        // Another handoff first deletes the copy that macOS holds, so use that copy again.
+        // Reuse the prepared version if a window interrupted the previous handoff.
         if (staged !== candidate.version) {
           staged = null;
           await packages.install(candidate);
           staged = candidate.version;
-          console.info(`Desktop update: macOS staged ${candidate.version}`);
+          console.info(`Desktop update: ${words.account} staged ${candidate.version}`);
         }
         if (windowOpened()) return false;
         quittingForInstall = true;
@@ -180,7 +181,7 @@ export function startShellUpdates(
       const result = await dialog.showMessageBox({
         type: canRestart ? 'info' : 'warning',
         title: canRestart ? 'Restart Regular Staff' : 'Update Regular Staff',
-        message: canRestart ? 'Regular Staff needs to restart for its new screens.' : issue?.message ?? 'No Mac update for this server is ready yet.',
+        message: canRestart ? 'Regular Staff needs to restart for its new screens.' : issue?.message ?? `No ${words.computer} update for this server is ready yet.`,
         detail: 'Work continues.',
         buttons: [canRestart ? 'Restart Regular Staff' : 'Try Again', 'Later'],
         defaultId: 0,

@@ -1,12 +1,12 @@
+import { USER_MESSAGE } from '../../shared/conversation.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
-import type { PendingAsk, WaitingAsk } from '../../shared/navigation.ts';
+import type { ConversationValue, PendingAsk, WaitingAsk } from '../../shared/navigation.ts';
 import type {
   ReviewPlace,
   ReviewSkipEntry,
   ReviewSkipMarks,
   WaitingClaimsCard,
 } from '../../review_skips/contracts.ts';
-import { self_improving_staff_is_shown } from '../../memory/shown.ts';
 import { read_claims_card } from '../../review_skips/claims.ts';
 import { read_review_places, read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
@@ -86,7 +86,7 @@ function isPartSkipped(skip: ReviewSkipEntry | undefined, partMark: ReviewSkipMa
   return skip !== undefined && !shows_newer(skip.marks, partMark);
 }
 
-const waitingMessages = (conversation: Fact): { sequence: number; created_at: number }[] =>
+const waitingMessages = (conversation: Fact): NonNullable<ConversationValue['waiting_messages']> =>
   conversation.waiting_messages ?? [];
 
 function messageCards(
@@ -95,7 +95,7 @@ function messageCards(
   skip: ReviewSkipEntry | undefined,
 ): ReviewQueueCard[] {
   const { conversation_id, address_id } = message;
-  return waitingMessages(conversation).map(({ sequence, created_at }) => {
+  return waitingMessages(conversation).map(({ sequence, created_at, sent_at_ms }) => {
     const skip_mark = { ...EMPTY_MARKS, messages: { [conversation_id]: sequence } };
     return {
       kind: 'message',
@@ -104,6 +104,7 @@ function messageCards(
       address_id,
       sequence,
       waiting_since: created_at,
+      sent_at_ms,
       skipped: isPartSkipped(skip, skip_mark),
       skip_mark,
     };
@@ -374,6 +375,24 @@ function buildEntry(
   };
 }
 
+export function review_message_positions(
+  sql: ReadSql,
+  kind: string,
+  id: string,
+): Record<string, number> {
+  const rows = sql.all<{ conversation_id: string; latest_sequence: number }>(
+    `SELECT u.conversation_id,
+       (SELECT max(sequence) FROM conversation_events
+        WHERE conversation_id=u.conversation_id AND kind='${USER_MESSAGE}') AS latest_sequence
+     FROM navigation_view_index u
+     WHERE u.owner_kind=? AND u.owner_id=? AND u.kind='address' AND u.unread=1`,
+    [kind, id],
+  );
+  return Object.fromEntries(
+    rows.map(({ conversation_id, latest_sequence }) => [conversation_id, latest_sequence]),
+  );
+}
+
 /** An untrustworthy navigation index fails closed (`available: false`), never empty. */
 export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
   try {
@@ -428,7 +447,7 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       scope: installation?.scope ?? null,
       counts,
       entries,
-      claims: self_improving_staff_is_shown() ? read_claims_card(sql) : null,
+      claims: read_claims_card(sql),
     };
   } catch (error) {
     const unprojected =

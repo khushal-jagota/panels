@@ -238,7 +238,7 @@ test('a07_closeout_routing', () => {
   };
   expect(step(null)).toContain('Regular Staff accepts the proposal automatically.');
   // Without an explicit design, the prompt depends on the Reviewer and the stage parts.
-  const asks = 'Write this proposal so that the User understands it in one read';
+  const asks = 'Write this proposal as text first';
   const structure = [{ id: 'words', kind: 'text', label: 'Words', guidance: 'All.' }];
   expect(step(OWNER)).toContain(asks);
   expect(step(null)).not.toContain(asks);

@@ -1,14 +1,13 @@
 <script lang="ts">
   /** The final page of Review that The Boss made. It fills the page and never scrolls. The HTML has
    *  no way to act: a press only names an action, and Regular Staff draws the message box over its place. */
-  import { onDestroy, untrack, type Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import type { ChartBlock } from "../../../../server/shared/pages";
   import type { VirtualElement } from "@floating-ui/dom";
   import type { ReviewPageFacts } from "../../lib/reviewPage/facts";
   import { frameFont, type FrameAct } from "../../lib/proposalCard/frame";
   import { filedHtml, isClosedPage } from "../../lib/proposalCard/filedHtml";
   import { chartPlaces, placesKept, type ChartPlace, type ChartSize } from "../../lib/reviewPage/chartPlaces";
-  import { runShortcut } from "../../lib/keyboard/layer.svelte";
   import inside from "../../lib/reviewPage/insidePage.js?raw";
   import SealedFrame from "../proposalCard/SealedFrame.svelte";
   import ReviewPageCharts from "./ReviewPageCharts.svelte";
@@ -106,13 +105,8 @@
   });
   $effect(() => { if (!answer) return; const wait = setTimeout(() => { still = true; }, WAIT_MS); return () => clearTimeout(wait); });
 
-  let keys: MessagePort | null = null;
-  onDestroy(() => keys?.close());
-  function onsay({ data, ports }: MessageEvent, say: (message: object) => void): void {
-    if (data?.panels === "keys" && !keys && ports[0]) {
-      keys = ports[0];
-      keys.onmessage = ({ data }) => { if (data === "reviewNew" || data === "reviewSkipped") runShortcut(data); };
-    } else if (data?.panels === "layout") {
+  function onsay({ data }: MessageEvent, say: (message: object) => void): void {
+    if (data?.panels === "layout") {
       measured = { window: Number(data.window) || 0, height: Number(data.height) || 0 };
       const messageWent = !!box && data.message?.height < box.height - 1;
       box = data.message;

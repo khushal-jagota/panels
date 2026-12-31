@@ -143,7 +143,7 @@ test('a skip or a newer part updates the activity though the same cards wait', (
   ).toEqual({ count: 2, skipped: 1 });
 });
 
-test('after a refusal a card waits as long as the answer says, but its end does not', () => {
+test('after a refusal a card waits as long as the answer says, and its end only for its own answer', () => {
   const waiting = { ...running(['a']), last_attempt_at: 1000, next_attempt_at: 5000 };
   expect(plan_live_activity(waiting, [card('b')], 1100)).toBeNull();
   expect(plan_live_activity(waiting, [card('b')], 5000)).toMatchObject({ kind: 'update' });
@@ -158,6 +158,24 @@ test('after a refusal a card waits as long as the answer says, but its end does 
   // The limit belongs to one token, so a new token does not wait.
   f.report({ observed_generation: refused.generation, push_to_start_token: 'c1' }, 1200);
   expect(f.reserve([card('a')], 1200)).toMatchObject({ plan: { kind: 'start', token: 'c1' } });
+
+  // A refused update does not hold back the end. The end waits only when its own answer says so.
+  const h = setup();
+  h.active(5);
+  h.finish(
+    h.reserve([card('a')], 1100)!,
+    { delivered: false, status: 429, retry_after: 9000 },
+    1100,
+  );
+  const fault = h.reserve([], 1200)!;
+  expect(fault.plan.kind).toBe('end');
+  h.finish(fault, { delivered: false, status: 503, retryable: true }, 1200);
+  const full = h.reserve([], 1260)!;
+  expect(full, 'a fault without a time').toMatchObject({ plan: { kind: 'end' } });
+  h.finish(full, { delivered: false, status: 503, retryable: true, retry_after: 4000 }, 1260);
+  expect(h.reserve([], 5259)).toBeNull();
+  expect(h.reserve([card('b')], 5259)).toBeNull();
+  expect(h.reserve([], 5260)).toMatchObject({ plan: { kind: 'end' } });
 
   // The service can never accept a malformed push. An update waits for a change of Review.
   const g = setup();
@@ -201,7 +219,7 @@ test('empty Review ends, aging ends before replacement, and an unreported phone 
 test('payloads share native content, require one soundless start alert, and dismiss ends immediately', () => {
   const shared = JSON.parse(
     readFileSync(
-      new URL('../../ios/PanelsTests/Fixtures/review-live-activity.json', import.meta.url),
+      new URL('../../ios/RegularStaffTests/Fixtures/review-live-activity.json', import.meta.url),
       'utf8',
     ),
   );

@@ -1,4 +1,4 @@
-import type { AcpFlavor } from './flavor.ts';
+import type { AcpFlavor, SwitchOffOldCopies } from './flavor.ts';
 import { acp_command, create_catalog, home_environment, type AcpCatalog } from './catalog.ts';
 import {
   backend_io_is_test,
@@ -24,7 +24,7 @@ export interface AcpConversation {
 }
 export function acp_runtime(
   source: AcpCatalog,
-  flavor: Omit<AcpFlavor, 'launch'>,
+  { switch_off, ...flavor }: Omit<AcpFlavor, 'launch'> & { switch_off?: SwitchOffOldCopies },
   configuration: (environment: DriverHost['environment']) => (readonly [string, string])[],
   /** Changes the values of one conversation, for an agent with a home for each conversation. */
   for_conversation?: (
@@ -68,8 +68,11 @@ export function acp_runtime(
           if (root) overrides.push(worker_process_root_environment(root));
           if (for_conversation)
             overrides = await for_conversation(overrides, { host, start, session_id });
+          const without =
+            start.old_copies_off && switch_off?.(start.old_copies_off, new Map(overrides));
+          overrides.push(...(without?.environment ?? []));
           return {
-            argv: acp_command(source, host),
+            argv: [...acp_command(source, host), ...(without?.arguments ?? [])],
             environment_overrides: overrides,
             inherited_environment: host.environment,
           };

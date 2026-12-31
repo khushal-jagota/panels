@@ -2,6 +2,7 @@
   import { isDesktopWindow, stageSidebar, toggleStageSidebar } from "../../lib/stage/frame.svelte";
   import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
   import RailFocusSwitch from "../RailFocusSwitch.svelte";
+  import SidebarKeys from "../keyboard/SidebarKeys.svelte";
 
   let { reviewCount, unreachable = false }: { reviewCount: number; unreachable?: boolean } = $props();
 
@@ -20,6 +21,7 @@
     <span class="stage-offline-dot" class:stage-offline-dot--shown={stageSidebar.hidden && unreachable} aria-hidden="true" data-stage-offline-dot></span>
     {#if reviewCount > 0 && !unreachable}<span class="stage-review-pip" class:stage-review-pip--shown={stageSidebar.hidden} aria-hidden={!stageSidebar.hidden} data-stage-review-pip>{reviewCount}</span>{/if}
   </button>
+  <SidebarKeys />
   <div class="stage-top-card-focus" aria-hidden={stageSidebar.hidden} inert={stageSidebar.hidden}><RailFocusSwitch /></div>
 </div>
 

@@ -53,6 +53,7 @@ export interface FurtherRepository {
 }
 export interface WorkspaceOptions {
   staff_command?: boolean;
+  memory_enabled?: boolean;
   signal?: AbortSignal;
   admit_path?: (path: string) => string;
   mirror_root?: string;

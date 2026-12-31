@@ -19,7 +19,17 @@ const WORKER_CARD: Card = [
     ],
   ],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
-  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
+  [
+    'Talk',
+    [
+      'send-message',
+      'message preview',
+      'message status',
+      'file get',
+      'wait-for-checks',
+      'iphone-code',
+    ],
+  ],
   SUBAGENTS,
   [
     'Look around',
@@ -80,7 +90,17 @@ const MANAGER_CARD: Card = [
   STRUCTURES,
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
   ['Turn yourself into a package', ['package guide', 'package draft']],
-  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
+  [
+    'Talk',
+    [
+      'send-message',
+      'message preview',
+      'message status',
+      'file get',
+      'wait-for-checks',
+      'iphone-code',
+    ],
+  ],
   SUBAGENTS,
 ];
 const CHIEF_CARD: Card = [
@@ -111,7 +131,17 @@ const CHIEF_CARD: Card = [
     'Publish a Ticket preview',
     ['preview prepare', 'preview register', 'preview show', 'preview stop'],
   ],
-  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
+  [
+    'Talk',
+    [
+      'send-message',
+      'message preview',
+      'message status',
+      'file get',
+      'wait-for-checks',
+      'iphone-code',
+    ],
+  ],
   SUBAGENTS,
 ];
 export const ROLE_CARDS: Record<'worker' | 'reviewer' | 'manager' | 'chief', Card> = {

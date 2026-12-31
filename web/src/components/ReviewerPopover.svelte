@@ -69,7 +69,7 @@
   const shown = $derived(open ? choice : movedTo ?? saved);
   const shownName = $derived(says(shown));
   const shownOption = $derived(options.find((option) => option.value === shown));
-  const moves = $derived(choice !== from);
+  const moves = $derived(choice !== from && (place !== options.length || !!picker?.canReview()));
   const takesNote = $derived(noteKey !== undefined && moves && choice !== "owner" && choice !== "none");
   /** The height of all that stands around the list of models: the choice, the model line, Change and the note. */
   const aroundModels = $derived(128 + (moves ? 46 : 0) + (takesNote ? 54 : 0));
@@ -94,7 +94,7 @@
   // A scroll can hide the panel, and the focus with it. Escape still closes it then.
   $effect(() => open ? registerEscapeCloser(() => { stepBack(); return true; }) : undefined);
   async function change(to = choice): Promise<void> {
-    if (saving || to === from) return;
+    if (saving || to === from || (isAgentValue(to) && !picker?.canReview())) return;
     const draft = noteKey;
     // The radios are disabled while it saves, and a disabled radio drops the focus to the page.
     // There Ctrl+Enter approves the proposal, so the panel holds the focus.

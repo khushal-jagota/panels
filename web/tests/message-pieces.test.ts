@@ -161,6 +161,12 @@ describe("the boxes of a strip", () => {
 
   it("is there before the picture loads, and the picture that is sending shows its percent on it", () => {
     const draw = (content: DrawnPiece[]) => render(MessagePieces, { props: { bubble: true, conversationId: "c", content } }).body;
+    // Keep both pairs independent and leave an unmatched picture available to open.
+    const before = { ...photo, caption: "Compare before" };
+    const after = { ...csv, media_type: "image/png", file_name: "after.png", caption: "Compare after" };
+    const compared = draw([before, after, before, after, before]);
+    expect(compared.match(/type="range"/g)).toHaveLength(2);
+    expect(compared.replace(/<!--.*?-->/g, "")).toMatch(/<figcaption[^>]*>Compare before/);
     const stored = draw([photo]);
     const sending = draw([{ piece: "local_media", kind: "image", url: "blob:photo", name: "photo.png", size: { width: 1200, height: 800 }, progress: 40 }]);
     for (const html of [stored, sending]) expect(html).toMatch(/<figure[^>]*width: 240px[^]*height: 160px/);

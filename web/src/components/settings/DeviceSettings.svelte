@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   /* The device page names what it removed, and the list says so once after it returns there. */
   let removedName = $state<string | null>(null);
 </script>
@@ -10,6 +11,8 @@
   import { settingsHref } from "../../lib/settings/address";
   import { deviceText } from "../../lib/settings/statusText";
   import { errorMessage } from "../../lib/ui";
+  import AgentProgramResults from "./AgentProgramResults.svelte";
+  import { programResults } from "../../lib/updates/agentPrograms.svelte";
   import { RELEASE_PAGE_HREF } from "../../lib/updates/releasePage.svelte";
   import { onDeviceClock } from "../../lib/serverClock";
   import type { DeviceView } from "../../../../server/devices/contracts";
@@ -51,7 +54,7 @@
     try {
       await mutateJsonAndWaitForScreen(`/api/devices/${encodeURIComponent(device.kind)}/${encodeURIComponent(device.device_id)}`, { method: "DELETE" });
       removedName = title;
-      location.hash = settingsHref("devices");
+      visit(settingsHref("devices"));
     } catch (cause) { error = cause; }
     finally { removing = false; }
   }
@@ -73,6 +76,9 @@
           <SettingsRow label={devices.data.home.name} description="Your Regular Staff lives here" rowId="devices:home">
             {#snippet lead()}<MachineSymbol icon={devices.data.home.icon} />{/snippet}
           </SettingsRow>
+          {#if updates.data?.agent_programs?.length}
+            <SettingsRow label="Agent programs" description="Results of the last update" href={programResults} />
+          {/if}
           {#if updates.data?.release_page}
             <SettingsRow label="What has changed" description={updates.data.release_page.release} href={RELEASE_PAGE_HREF} rowId="devices:what-has-changed" />
           {/if}
@@ -91,6 +97,10 @@
       {/if}
     </SettingsRead>
   </SettingsPage>
+{:else if detail === "agent-programs"}
+  <SettingsRead error={updates.error} hasData={updates.data !== undefined} onRetry={() => updates.refetch()} loadingText="Checking agent programs…">
+    {#if updates.data}<AgentProgramResults status={updates.data} />{/if}
+  </SettingsRead>
 {:else}
   {@const page = shown ? text(shown) : null}
   <SettingsPage title={page?.title ?? "Device"} parent={{ label: "Devices", href: settingsHref("devices") }}>

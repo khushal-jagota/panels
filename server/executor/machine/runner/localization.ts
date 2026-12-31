@@ -164,6 +164,7 @@ async function localize_ticket_folder(
       workspace = await prepare_workspace(folder, ticket_id, repository, {
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
         staff_command: options.staff_command,
+        memory_enabled: input.memory_enabled,
         on_fresh_copy: options.on_fresh_copy,
         tell_worker: options.tell_worker,
         after_move: input.bring_ticket_files === true,
@@ -245,7 +246,13 @@ async function supervisor_home(
       options.paths.manager_workspaces.existing_folder(owner.id) === undefined;
     await create_directory(options, home, new_home);
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
-    await prepare_agent_home(home, owner.kind, undefined, options.staff_command);
+    await prepare_agent_home(
+      home,
+      owner.kind,
+      undefined,
+      options.staff_command,
+      input.memory_enabled,
+    );
     if (input.manager_frame !== undefined)
       // The home keeps the frame and sends it with the next start.
       await write_manager_frame(home, input.manager_frame).then(
@@ -343,8 +350,27 @@ export async function localize_start(
     identity.set(name, value);
   return new ResolvedConversationStart({
     ...resolved,
+    shared_skill_originals: (input.canonical_skill_snapshot.personal_version
+      ? (options.skill_transfer?.shared ?? []).map((shared_folder) => ({
+          personal: true,
+          shared_folder,
+        }))
+      : input.canonical_skill_snapshot.sources
+    ).flatMap(({ shared_folder, personal }) =>
+      personal &&
+      shared_folder &&
+      !shared_folder.startsWith('.') &&
+      !/[\\/\p{Cc}]/u.test(shared_folder)
+        ? [join(options.workspace_home, '.agents', 'skills', shared_folder, 'SKILL.md')]
+        : [],
+    ),
     backend_key: parse_backend_instance_id(resolved.backend_key),
     workspace_folder: folder.workspace_folder,
+    old_copies_off: options.old_copies?.off_for(
+      resolved.backend_key,
+      folder.workspace_folder,
+      input.old_copies,
+    ),
     workspace_path_policy: WorkspacePathPolicy.absolute,
     role_materials: new ConversationRoleMaterials({
       role_text,

@@ -321,11 +321,11 @@
       "alerts": [
         {
           "subject_id": "t_direct1",
-          "status": "failed",
+          "status": "retry",
           "attempts": 1,
           "next_attempt_at": 1783166440,
           "delivered_at": null,
-          "last_error": "Native push rejected delivery (HTTP 0)"
+          "last_error": "Native push transport or signing failed"
         },
         {
           "subject_id": "t_direct1",
@@ -353,11 +353,11 @@
       "alerts": [
         {
           "subject_id": "t_direct1",
-          "status": "failed",
+          "status": "retry",
           "attempts": 1,
           "next_attempt_at": 1783166440,
           "delivered_at": null,
-          "last_error": "Native push rejected delivery (HTTP 0)"
+          "last_error": "Native push transport or signing failed"
         },
         {
           "subject_id": "t_direct1",
@@ -393,6 +393,26 @@
           "status": 429,
           "reason": "TooManyRequests"
         }
+      },
+      {
+        "connection": 3,
+        "headers": [
+          ":method: POST",
+          ":path: /3/device/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          ":authority: api.sandbox.push.apple.com:443",
+          ":scheme: https",
+          "authorization: bearer {\"alg\":\"ES256\",\"kid\":\"TESTKEY\",\"typ\":\"JWT\"} {\"iss\":\"TESTTEAM\",\"iat\":1783166401}",
+          "content-type: application/json",
+          "apns-topic: app.example",
+          "apns-push-type: alert",
+          "apns-priority: 10",
+          "apns-expiration: 1783166710",
+          "apns-collapse-id: ea2b62ce9939903ca88da6ad25954037dae5fb9cdf35058578cd6b046d4bf9e6"
+        ],
+        "body": "{\"aps\":{\"alert\":{\"title\":\"Juniper\",\"body\":\"What Changes is ready for your review.\"},\"sound\":\"default\",\"thread-id\":\"panels-ticket-t_direct1\"},\"server_url\":\"https://home.example.invalid\",\"route\":\"/#/workspace/t_direct1\"}",
+        "answer": {
+          "status": 200
+        }
       }
     ],
     "home": {
@@ -407,11 +427,11 @@
       "alerts": [
         {
           "subject_id": "t_direct1",
-          "status": "failed",
-          "attempts": 1,
-          "next_attempt_at": 1783166440,
-          "delivered_at": null,
-          "last_error": "Native push rejected delivery (HTTP 0)"
+          "status": "delivered",
+          "attempts": 2,
+          "next_attempt_at": 1783166500,
+          "delivered_at": 1783166440,
+          "last_error": null
         },
         {
           "subject_id": "t_direct1",
@@ -460,11 +480,11 @@
       "alerts": [
         {
           "subject_id": "t_direct1",
-          "status": "failed",
-          "attempts": 1,
-          "next_attempt_at": 1783166440,
-          "delivered_at": null,
-          "last_error": "Native push rejected delivery (HTTP 0)"
+          "status": "delivered",
+          "attempts": 2,
+          "next_attempt_at": 1783166500,
+          "delivered_at": 1783166440,
+          "last_error": null
         },
         {
           "subject_id": "t_direct1",
@@ -1348,6 +1368,8 @@
     }
   },
   "warnings": [
+    "APNs delivery failed api.sandbox.push.apple.com Error: APNs stream ended without an answer",
+    "APNs delivery failed api.push.apple.com Error: APNs stream ended without an answer",
     "%s native push failed: %s backup alarm Native notification payload exceeds the size limit",
     "%s native push failed: %s backup alarm Native notification payload exceeds the size limit",
     "%s native push failed: %s update failure Native push rejected delivery (HTTP 503)"

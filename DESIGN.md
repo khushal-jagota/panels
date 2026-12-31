@@ -219,7 +219,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   designed card has its own copy.
 - **Controls under the pointer.** A few controls keep their look at rest. On hover they rise like
   the other keys and take a deep fill with white ink: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
-  button violet, and Approve, Send it back and the Reviewer key cobalt. With its panel open, Approve or the Reviewer key is held down like any other menu key. A dim Send stays grey.
+  button violet, and Approve, Send it back, Mark read and the Reviewer key cobalt. With its panel open, Approve or the Reviewer key is held down like any other menu key. A dim Send stays grey.
 - **Reduced motion** keeps the colours and drops every animation.
 
 ## Motion

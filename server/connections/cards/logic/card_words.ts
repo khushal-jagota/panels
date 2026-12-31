@@ -1,3 +1,4 @@
+import { FILE_ACCEPTED, IMESSAGE, personal_reply } from '../../../shared/message_replies.ts';
 import type { ConnectionPermission, ToolChoice } from '../../../shared/connections.ts';
 import type {
   ConnectionCardRowBody,
@@ -170,6 +171,25 @@ function own_words({
               : state === 'canceled'
                 ? 'Canceled. The script did not run.'
                 : 'Script allowed.',
+    };
+  }
+  if (personal_reply(card)) {
+    const message = card.service === IMESSAGE ? JSON.parse(card.input) : null;
+    return {
+      title: 'Send this message in ' + card.service_name + '?',
+      line: message ? 'Goes out as ' + message.route + '.' : 'Check the recipient and the message.',
+      detail: card.failure,
+      settled:
+        state === 'pending'
+          ? null
+          : state === 'declined' || state === 'canceled'
+            ? 'Canceled. Nothing was sent.'
+            : {
+                running: 'Sending…',
+                done: message?.fileId ? FILE_ACCEPTED : 'Sent.',
+                failed: 'Not sent. ' + (card.failure ?? 'Read the chat again.'),
+                unknown: 'Send result unknown. Check the chat before sending again.',
+              }[card.outcome ?? 'running'],
     };
   }
   const sends =

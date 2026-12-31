@@ -3,7 +3,7 @@
   import type { Snippet } from "svelte";
   import { stageTopLineName, stageTopLineNameShown } from "../../lib/stage/frame.svelte";
   import PhoneTopButton from "../phone/PhoneTopButton.svelte";
-  import { phonePageLevel, phonePlace } from "../../lib/phone/travel.svelte";
+  import { phonePageLevel, phonePlace } from "../../lib/pageMove/travel.svelte";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import type { StaffOwner } from "../../lib/avatars/avatars.svelte";
   import { workspaceAddress } from "../../lib/workspaceAddress";

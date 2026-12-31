@@ -5,7 +5,7 @@
   import { knownEmail, setupSteps, type SetupStep } from "../../lib/cloud/setupSteps";
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
-  import { closesWithBack } from "../../lib/phone/travel.svelte";
+  import { closesWithBack } from "../../lib/pageMove/travel.svelte";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import RowSkeletons from "../connections/RowSkeletons.svelte";

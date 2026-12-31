@@ -41,7 +41,8 @@ import {
   SERVICE_CALL_SECONDS,
 } from '../../../connections/configuration.ts';
 import type { DoneAlone, Replica } from '../../../connections/replica/contracts.ts';
-import { SERVICE_CALL_PATH } from '../../service_calls.ts';
+import { CONNECTION_COPY_PATH, SERVICE_CALL_PATH } from '../../service_calls.ts';
+import type { ConnectionCopySecretPayload } from '../../../connections/found_contracts.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
 import type { Readable } from 'node:stream';
 import {
@@ -176,6 +177,30 @@ export class MachineHttpClient {
         16384,
       )
     ).status;
+  }
+  async skill_part(key: string, offset: number, signal: AbortSignal) {
+    const reply = await this.json({
+      loop: 'downloads',
+      method: 'GET',
+      path: '/api/executor/skills/' + key + '/' + offset,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return reply.body;
+  }
+  async send_skills(id: string, bytes: Buffer, signal: AbortSignal) {
+    for (let offset = 0; offset < bytes.length; offset += settings.MAX_ENVELOPE_BYTES) {
+      const reply = await this.json({
+        loop: 'downloads',
+        method: 'PUT',
+        path: '/api/executor/skills/' + encodeURIComponent(id) + '/' + offset,
+        body: bytes.subarray(offset, offset + settings.MAX_ENVELOPE_BYTES),
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      });
+      if (reply.status !== 204) throw http_error(reply.status, reply.body);
+    }
   }
   async lease(request: LeaseRequest, signal?: AbortSignal) {
     const reply = await this.json({
@@ -428,6 +453,32 @@ export class MachineHttpClient {
         return decode_bounded(bytes, 'JsonObject');
       },
     );
+  }
+  /** Direct, single-try delivery of a copied connection's secret to the home. Never retries or writes to disk. */
+  async deliver_connection_copy(
+    payload: ConnectionCopySecretPayload,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    try {
+      return await this.sessions.request(
+        {
+          loop: 'services',
+          method: 'POST',
+          path: CONNECTION_COPY_PATH,
+          headers: { 'Content-Type': 'application/json' },
+          body: Buffer.from(JSON.stringify(payload), 'utf8'),
+          timeout: SERVICE_CALL_SECONDS,
+          signal,
+        },
+        this.headers,
+        async (response) => {
+          await read_bounded(response, settings.MAX_ENVELOPE_BYTES);
+          return response.statusCode === 200 || response.statusCode === 204;
+        },
+      );
+    } catch {
+      return false;
+    }
   }
   /** The copy of the connections. It can be large, because it has the tools of added services. */
   async connections_copy(signal?: AbortSignal): Promise<Replica> {

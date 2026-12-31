@@ -21,6 +21,16 @@ export const letta_driver: AgentDriver<null> = {
       skills: { directory: 'skills', form: 'links' },
       driver_folders: ['panels-sessions', 'panels-unresolved'],
     },
+    mcp_config: {
+      program_name: 'Letta Code',
+      old_copy: 'not_loaded',
+      files: ['settings.json'],
+      format: 'json',
+      server_paths: [],
+      agent_list_servers: { list_key: 'agents', name_key: 'name', servers_key: 'mcpServers' },
+      env_syntax: 'dollar_brace_upper',
+      list_entries: true,
+    },
     // Regular Staff has no sign-in for Letta.
     accounts: 'one',
     access: {

@@ -19,6 +19,16 @@ export const oh_my_pi_driver: AgentDriver<null> = {
       isolated_directory_name: 'omp',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Oh My Pi',
+      old_copy: 'not_loaded',
+      files: ['mcp.json'],
+      extra_file_globs: [{ base: 'account_home', pattern: '.omp/profiles/*/agent/mcp.json' }],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      bang_command_values: true,
+      env_syntax: 'dollar_brace',
+    },
     // The login is in `agent.db`. For an added account, no key of the keychain encrypts it.
     accounts: 'several',
     launcher_environment_names: ['PLAN_OMP_EXECUTABLE'],

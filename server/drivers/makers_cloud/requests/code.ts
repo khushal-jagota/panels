@@ -7,8 +7,9 @@ const REPOSITORY =
   /^(?:https:\/\/(?:[^@/]+@)?|git@|ssh:\/\/git@)github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
 
 export function create_code({ checkout, run }: { checkout: string; run: RunProgram }) {
-  const git = (args: readonly string[]) =>
+  const git = (args: readonly string[], before_change?: () => Promise<void>) =>
     git_with_copied_settings(checkout, args, undefined, async (argv, environment) => {
+      await before_change?.();
       const { code, stdout, stderr } = await run('git', argv, { environment });
       return { returncode: code ?? 1, stdout, stderr };
     });
@@ -25,11 +26,14 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
   const NO_PROJECT = 'Refused: this Ticket has no project on GitHub.';
   return {
     repository,
-    async take(branch: string): Promise<Outcome> {
+    async take(branch: string, before_change: () => Promise<void>): Promise<Outcome> {
       if (!(await is_branch(branch))) return 'Refused: this is not the name of a branch.';
-      const fetched = await git(['fetch', '--no-tags', 'origin', `refs/heads/${branch}`]);
+      const fetched = await git(
+        ['fetch', '--no-tags', 'origin', `refs/heads/${branch}`],
+        before_change,
+      );
       if (fetched.returncode) return `Git could not get the branch: ${fetched.stderr.trim()}`;
-      const moved = await git(['merge', '--ff-only', 'FETCH_HEAD']);
+      const moved = await git(['merge', '--ff-only', 'FETCH_HEAD'], before_change);
       if (moved.returncode)
         return `The checkout did not move, because it is not behind this branch: ${moved.stderr.trim()}`;
       const { stdout } = await git(['log', '-1', '--format=%h %s']);
@@ -38,6 +42,7 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
     async open_pull_request(
       branch: string,
       { base, title, body }: { base?: string; title?: string; body: string },
+      before_change: () => Promise<void>,
     ): Promise<Outcome> {
       if (!base || !title) return 'Refused: the pull request needs --base and --title.';
       if (!(await is_branch(branch)) || !(await is_branch(base)))
@@ -49,6 +54,7 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
         ...['--state', 'open', '--json', 'url', '--jq', '.[0].url // empty'],
       ]);
       if (there.ok && there.answer) return `This pull request is already open: ${there.answer}`;
+      await before_change();
       const { ok, words } = await gh(
         [
           ...['pr', 'create', '--repo', project, '--head', branch, '--base', base],
@@ -59,7 +65,11 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
       return ok ? { did: words } : words;
     },
     /** Merges only `head`. Absent: the commit that the branch holds now. */
-    async merge_pull_request(number: string, head?: string): Promise<Outcome> {
+    async merge_pull_request(
+      number: string,
+      head: string | undefined,
+      before_change: () => Promise<void>,
+    ): Promise<Outcome> {
       if (!/^[1-9]\d{0,9}$/.test(number)) return 'Refused: give the number of the pull request.';
       if (head !== undefined && !/^[0-9a-f]{40}$/.test(head))
         return 'Refused: --head needs the full commit, 40 characters from 0-9 and a-f.';
@@ -94,6 +104,7 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
       if (before.target === main.answer)
         return `Refused: ${before.target} is the default branch. Ask your Manager to merge this.`;
       if (before.commit !== wanted) return moved(before.commit);
+      await before_change();
       const { words } = await gh([
         ...['pr', 'merge', number, '--repo', project, '--merge', '--match-head-commit', wanted],
       ]);

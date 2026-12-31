@@ -4,7 +4,10 @@ import { CHIEF_ID } from '../managers/supervisors.ts';
 import { is_new_skill_name } from '../skills/new_name.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
-import { require_conversation_backend_key } from '../conversation/contracts.ts';
+import {
+  require_conversation_backend_key,
+  require_non_worker_backend,
+} from '../conversation/contracts.ts';
 import { account_choice, with_saved_account } from '../agent_accounts/choice.ts';
 import { record_commands, workflow_commands } from '../command_approvals/data.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -189,6 +192,7 @@ export function resolve_chief_launch_defaults(
 ): AccountLaunchConfiguration {
   const { employee_account_id: named, ...rest } = raw;
   const defaults = validate_launch_defaults(rest);
+  require_non_worker_backend(defaults.employee_backend);
   const saved = read_chief_settings(sql).launch_defaults;
   const machine_id = agent_machine_id(sql, { kind: 'chief' });
   const employee_account_id = account_choice(
@@ -224,6 +228,7 @@ export function write_chief_launch_defaults(
   tx: TransactionSql,
   defaults: AccountLaunchConfiguration,
 ): void {
+  require_non_worker_backend(defaults.employee_backend);
   tx.run(
     'UPDATE managers SET manager_backend=?,manager_model=?,manager_reasoning_effort=?,manager_account_id=? WHERE id=?',
     [
@@ -378,6 +383,7 @@ export function save_learned_guidance(
   database.write((tx) => write_waiting_guidance(tx, worker_type, stage_id, written));
   return 'waits';
 }
+export const quoted = (lines: readonly string[]) => lines.map((line) => `"${line}"`).join(', ');
 /** What the User locked stays, and a newer text that does not fit a lock waits next to it. */
 function put_into_use(
   database: Database,
@@ -396,10 +402,11 @@ function put_into_use(
   const others = written.review_questions.filter((one) => !kept.includes(one));
   const { learned: before, ...rest } = stage;
   const learned = guidance_locked ? before : written.learned;
+  const takes_back = written.hard_facts !== undefined && before !== undefined;
   const next: StageDefinition = {
     ...rest,
     ...(learned ? { learned } : {}),
-    instructions: written.hard_facts ?? stage.instructions,
+    instructions: guidance_locked ? stage.instructions : (written.hard_facts ?? stage.instructions),
     review_questions: [...kept, ...others].slice(0, Math.max(MAX_LEARNED_QUESTIONS, kept.length)),
   };
   const saved = save_worker_type_definition(
@@ -411,7 +418,11 @@ function put_into_use(
       author: null,
       change: {
         by: { kind: 'memory', id: '' },
-        reason: written.reason,
+        reason: !takes_back
+          ? written.reason
+          : guidance_locked
+            ? 'Only the questions changed, because the text is locked.'
+            : `${written.reason.replace(/[.\s]+$/, '')}. You took this back, so it went away: ${quoted(written.left_out ?? [])}`,
         problem: written.problem,
       },
     },
@@ -421,7 +432,7 @@ function put_into_use(
         tx,
         worker_type,
         stage_id,
-        guidance_locked && written.learned !== before ? written : null,
+        guidance_locked && (written.learned !== before || takes_back) ? written : null,
       ),
   );
   return saved.stages.find(({ id }) => id === stage_id)?.version ?? 1;

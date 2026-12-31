@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { FIRST_COPY } from "../lib/conversation/dockPresentation";
   import { linkLabels } from "../lib/markdownLinks";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
@@ -24,13 +25,13 @@
   import { previewWorkLabel, workspaceWorkerStage } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import HoverRecap from "./HoverRecap.svelte";
-  import { openPopover } from "../lib/motion/popover";
+  import { moveRailPopover, openPopover, settlePopover } from "../lib/motion/popover";
   import { placeAtLine, placeBesideCursor, roomAtLine, type Box, type CardAnchor } from "../lib/linkPreview/place";
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
    * the pointer can cross the gap and press what is inside without the panel closing. */
-  let { headline = null, visible, instant, target = null, line = null, title, recap = "", recapUpdatedAt = null, worker = null, staff = null, rail = null, beside = null, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onDismiss, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
-    headline?: HolderHeadline | null; visible: boolean; instant: boolean; target?: HTMLElement | null; line?: Box | null; title: string;
+  let { moveFrom = null, headline = null, visible, instant, target = null, line = null, title, recap = "", recapUpdatedAt = null, worker = null, staff = null, rail = null, beside = null, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onDismiss, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
+    moveFrom?: DOMRect | null; headline?: HolderHeadline | null; visible: boolean; instant: boolean; target?: HTMLElement | null; line?: Box | null; title: string;
     recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
     staff?: string | null;
     rail?: HTMLElement | null; beside?: CardAnchor | null; cards?: readonly WorkItemTicketFacts[];
@@ -49,7 +50,7 @@
     onHeadlineOpen?.();
     const chief = headline.holder_kind === "chief";
     requestBlockScroll(`holder:${headline.holder_kind}:${chief ? "chief" : headline.holder_id}`, headline.block.id);
-    window.location.hash = workspaceAddress(chief || !headline.holder_id ? {kind:"chief"} : {kind:"manager",id:headline.holder_id});
+    visit(workspaceAddress(chief || !headline.holder_id ? {kind:"chief"} : {kind:"manager",id:headline.holder_id}));
   }
   const preview = conversationPreview(() => ({ visible, target: recapTarget,
     conversationId: currentWorker?.conversation_id ?? conversationId,
@@ -62,7 +63,7 @@
   const runningCommand = $derived(!holdsWork && previewSignal?.running_command === true);
   const showWorkClock = $derived(preview.activity === "Working");
   let activity = $derived(!recapTarget ? null : showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
-    : runningCommand ? "Running command" : workerSetup ? (workerSetup.first_copy ? FIRST_COPY : "Setting up") : preview.activity);
+    : runningCommand ? "Running command" : workerSetup ? (workerSetup.step === "waiting_for_skills" ? "Waiting for skills" : workerSetup.first_copy ? FIRST_COPY : "Setting up") : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id ?? ""),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));
@@ -160,16 +161,25 @@
     return () => observer.disconnect();
   });
   $effect(() => {
-    if (!target || !rail || !visible || !element) return;
+    if (!target || !rail || !element) return;
+    settlePopover(element);
+    if (!visible) return;
+    let from = moveFrom;
+    let motion: Animation | undefined;
     const currentTarget = target;
     const currentRail = rail;
     const currentPanel = element;
     const at = beside;
     const dockElement = document.querySelector(".conversation-layer .chat-box") ?? document.querySelector(".conversation-layer");
-    const place = () => {
+    const place = (event?: Event) => {
+      if (event) motion?.cancel();
+      // A height between frames must not move the final position near the bottom edge.
+      if (motion?.playState === "running") {
+        motion.onfinish = () => place();
+        return;
+      }
       const rect = currentTarget.getBoundingClientRect();
-      const width = currentPanel.offsetWidth;
-      const height = currentPanel.offsetHeight;
+      const { width, height } = currentPanel.getBoundingClientRect();
       // The floor is the composer's own field: the panel may pass over the dock's quiet
       // status line, so it can stay near a low row. Only a sidebar row beside the field may pass it.
       const dock = dockElement?.getBoundingClientRect();
@@ -182,6 +192,10 @@
         top = Math.max(12, Math.min(rect.top, (besideDock ? window.innerHeight - 12 : floor) - height));
         coversDock = dock !== undefined && left < dock.right && left + width > dock.left && top < dock.bottom && top + height > dock.top;
         clearOfRail = left >= railRight;
+        if (from) {
+          motion = moveRailPopover(currentPanel, from, { top, left, height, width });
+          from = null;
+        }
         return;
       }
       coversDock = false;
@@ -189,11 +203,11 @@
       clearOfRail = true;
     };
     // Manifest arrival can change the height after the panel is already visible.
-    const observer = new ResizeObserver(place);
+    const observer = new ResizeObserver(() => place());
     observer.observe(currentPanel);
     // A request can arrive while the panel is open.
     if (dockElement) observer.observe(dockElement);
-    void tick().then(place);
+    void tick().then(() => place());
     // A scroll no longer dismisses the panel, so it follows its row instead.
     window.addEventListener("resize", place); window.addEventListener("scroll", place, true);
     return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };

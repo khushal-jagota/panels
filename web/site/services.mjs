@@ -17,7 +17,7 @@ const KNOWN = {
   "Mail": "gmail outlook zoho_mail generic_imap",
   "Calendar": "googlecalendar outlook_calendar",
   "Bookings": "calendly cal acuity_scheduling lodgify",
-  "Chat and calls": "slack microsoft_teams whatsapp telegram discord zoom",
+  "Chat and calls": "slack microsoft_teams imessage whatsapp_personal whatsapp telegram discord zoom",
   "Files": "googledrive dropbox one_drive box",
   "Notes, tables": "notion airtable googledocs googlesheets excel",
   "Tasks": "asana trello clickup monday todoist",

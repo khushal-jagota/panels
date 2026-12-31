@@ -38,7 +38,8 @@ export async function read_claims(
   signal: AbortSignal,
 ): Promise<readonly FoundClaim[]> {
   const waiting: FoundClaim[] = [];
-  for (const { id: source_id } of await gbrain.sources()) {
+  for (const { id: source_id, archived } of await gbrain.sources()) {
+    if (archived) continue;
     const list = ['takes', 'propose', '--json', '--limit', String(LIST_LIMIT)];
     const found = JSON.parse(
       await gbrain.must(list, { ...of_source(source_id), signal }),

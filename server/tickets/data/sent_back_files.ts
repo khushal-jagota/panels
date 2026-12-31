@@ -23,10 +23,11 @@ export function copies_due(ticket: Ticket): boolean {
 }
 /** Tickets whose next round waits for copies. A proposal waits too, so its attempt is open. */
 export function tickets_with_copies_due(sql: ReadSql): string[] {
+  // Ordering by the attempt key lets SQLite start with the open attempts before reading long approvals.
   return sql
     .all<{ id: string }>(
       "SELECT t.id FROM ticket_step_attempts a JOIN tickets t ON t.id=a.ticket_id WHERE a.state!='closed' " +
-        `AND instr(t.field_approvals,'"copies_due":true') ORDER BY t.id`,
+        `AND instr(t.field_approvals,'"copies_due":true') ORDER BY a.ticket_id`,
     )
     .map((row) => row.id);
 }

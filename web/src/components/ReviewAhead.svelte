@@ -9,6 +9,7 @@
   import { projectWebReviewQueue } from "../lib/review/queue";
   import { claimsCards } from "../lib/review/claimsCards";
   import { reviewPlaceLeft } from "../lib/review/returnPlace";
+  import { wideLayout } from "../lib/stage/frame.svelte";
 
   /** The count of the sidebar, which moves before the change check ends. */
   let { count }: { count: number | null } = $props();
@@ -20,6 +21,8 @@
     readNow(queries.reviewQueue().queryKey);
   });
 
+  // Review needs the saved page choice before it can draw the correct summary.
+  createQuery(() => ({ ...queries.reviewFinalPage(), enabled: wideLayout.current }));
   const queue = createQuery(() => queries.reviewQueue());
   const cards = $derived(projectWebReviewQueue(queue.data, reviewOutbox(queue.data?.scope ?? null)).cards);
   const reads = $derived.by(() => {

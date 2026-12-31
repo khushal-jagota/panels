@@ -2,6 +2,12 @@
 import type { DriverImportAllowance, DriverNameAllowance } from './check_driver_names.ts';
 
 export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
+  ...['claude', 'codex'].map((driver_kind) => ({
+    path: 'server/executor/machine/skills/discovery.ts',
+    driver_kind,
+    reason: 'Setup looks in these skill folders even when the program is absent.',
+    until: 'Permanent' as const,
+  })),
   ...[
     'claude',
     'cline',
@@ -34,6 +40,13 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent',
   },
   {
+    path: 'server/drivers/kilo/driver.ts',
+    driver_kind: 'opencode',
+    reason:
+      'Kilo Code reads opencode.json and opencode.jsonc in its config folder for compatibility.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/drivers/cline/provider_choice.ts',
     driver_kind: 'codex',
     reason: "Cline's own ID for its ChatGPT provider is openai-codex. It is not the codex driver.",
@@ -57,6 +70,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     driver_kind: 'codex',
     reason:
       'A package suggests a tool for each Worker. Add uses the default of the home if that tool is not ready.',
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/grok_build/driver.ts',
+    driver_kind: 'claude',
+    reason: 'Grok Build also loads the servers in the file of Claude Code.',
     until: 'Permanent',
   },
   {

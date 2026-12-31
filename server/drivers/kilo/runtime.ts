@@ -37,7 +37,14 @@ const catalog: AcpCatalog = {
 
 export const { executor: acp_executor, create_instance } = acp_runtime(
   catalog,
-  { label: kilo_driver.client.label, requires_sign_in: sign_in_error },
+  {
+    label: kilo_driver.client.label,
+    requires_sign_in: sign_in_error,
+    switch_off(copies) {
+      const mcp = Object.fromEntries(copies.map(({ name }) => [name, { enabled: false }]));
+      return { environment: [['KILO_CONFIG_CONTENT', JSON.stringify({ mcp })]] };
+    },
+  },
   configuration,
 );
 

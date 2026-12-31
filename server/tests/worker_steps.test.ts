@@ -2,6 +2,7 @@ import type { SqlParameters, TransactionSql } from '../core/database/contracts.t
 import { setup as core_setup } from './conversation_core_fixture.ts';
 import { copy_writers } from '../files/page_writers.ts';
 import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
+import { tickets_with_copies_due } from '../tickets/data/sent_back_files.ts';
 import { read_filed_file } from '../tickets/proposal_files.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { settle_message } from '../message_delivery/data/messages.ts';
@@ -1343,14 +1344,20 @@ test('an attachment-only send-back retains streamed files through refusal, TTL, 
   sent_by(CHIEF);
   // The Worker's start takes the upload, so the old proposal keeps its own copy first.
   expect((await start_ready_worker_step(ticket.id, files)).started).toBe(false);
+  // A restart before the save leaves the copies due for the next mover.
   await copy_sent_back_files(
     db,
     fixture_path(db),
     uploads,
     ticket.id,
     () => now,
-    async (save) => save(),
+    async () => {},
   );
+  expect(db.read(tickets_with_copies_due)).toEqual([ticket.id]);
+  const restarted = mover(db, system, files);
+  await restarted.poll_once();
+  await restarted.drain();
+  expect(db.read(tickets_with_copies_due)).toEqual([]);
   sent_by(OWNER);
   const { note_files } = read(db, ticket.id).field_approvals.what_changes!.sent_back!;
   expect(note_files!.map((file) => file.name)).toEqual([...expected].map(([name]) => name));

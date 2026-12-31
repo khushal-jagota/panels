@@ -366,6 +366,9 @@ it('replaces incompatible cursored replacement demand with an actual newest-page
   const url = new URL(fetch.mock.calls[1][0], 'http://local');
   expect(url.searchParams.has('cursor')).toBe(false);
   expect(url.searchParams.get('direction')).toBe('older');
+  // A page and its live feed must both ask for the linked Manager row.
+  expect(url.searchParams.get('manager_links')).toBe('true');
+  expect(new URL(Source.all.at(-1)!.url, 'http://local').searchParams.get('manager_links')).toBe('true');
   pending[1].complete(Response.json(snapshot().page));
   expect(await latest).toBe(true);
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import "./reviewMessage.css";
   import { isPastUnreachable, shownConnection } from "../lib/connectionSign";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
@@ -24,7 +25,7 @@
   import { answeredFromHere } from '../lib/sendAnswers';
   import type { EndedPart } from '../lib/review/endedPart';
 
-  let { item, late=false, sharesDraft, earlierWaits, onResolved, onBusy, onShown, kept=false, decisionActions, embedded=false, replyOnly=false, ended }: {
+  let { item, late=false, sharesDraft, earlierWaits, onResolved, onBusy, onDraft, onShown, kept=false, decisionActions, embedded=false, replyOnly=false, ended }: {
     ended?:EndedPart;
     decisionActions?:Snippet;
     embedded?:boolean;
@@ -37,6 +38,7 @@
     sharesDraft:boolean;
     /** The server moves its read mark over every earlier message, so a reply here holds it back. */
     earlierWaits:boolean;
+    onDraft?: (active: boolean) => void;
     /** The card shows the message. */
     onShown?:(partId:string)=>void;
     /** It was read on its own page. The unread list no longer has it. */
@@ -74,13 +76,18 @@
   const shownProblem = $derived([error, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
   let leaving = $state(false);
   let destroyed = false;
-  let voiceActive = $state(false);
   let root = $state<HTMLElement>();
   let reply = $state<ReviewReplyInput>();
+  const hasDraft = $derived(composer.work.waitsAfter([]));
+  $effect(() => {
+    if (replyOnly) return;
+    onDraft?.(hasDraft);
+    return () => onDraft?.(false);
+  });
   let busy = $derived(composer.submitting);
   let intakeBusy = $derived(composer.intakeBusy);
   $effect(() => {
-    const active = busy || intakeBusy || voiceActive;
+    const active = busy || intakeBusy || composer.recording;
     untrack(() => onBusy?.(active, partId));
   });
   $effect(() => {
@@ -88,8 +95,8 @@
     const { through, finished = [] } = composer.accepted ?? {};
     const finishedAtHome = finished.includes(sequence) || through !== undefined && through >= sequence;
     // The next message can share the box, and with it the receipt of the reply to an earlier one.
-    const accepted = finishedAtHome || through !== undefined && !shares;
-    if (!accepted && !finishedBefore || !composer.ready || busy || intakeBusy || voiceActive || answers.text || composer.hasDraft || composer.hasUnsettled) return;
+    const accepted = finishedAtHome || through !== undefined && through > 0 && !shares;
+    if (!accepted && !finishedBefore || !composer.ready || busy || answers.text || hasDraft || composer.hasUnsettled) return;
     resolve(finishedBefore || finishedAtHome);
   });
 
@@ -125,7 +132,7 @@
   }
 
   function markRead(): void {
-    if (busy || leaving || !loaded || voiceActive) return;
+    if (busy || leaving || !loaded || hasDraft) return;
     leaving = true;
     onResolved(false);
   }
@@ -147,17 +154,17 @@
     {#if loaded}
       <div class="review-message-card" class:page-card-inset={!replyOnly} class:review-message-card--reply-only={replyOnly}>
         {#if !replyOnly}{#if late}<h2 data-review-new-message>New message</h2>{/if}
-          {#if message}<div class="review-message-run" data-review-message-sequence={sequence}><MessagePieces content={messageContentOf(message)} {conversationId} pages={{ sequence, places: message.pages ?? [], answered: place => message?.answered_pages?.includes(place) ?? false }}/></div>{/if}
+          {#if message}<div class="review-message-run" data-review-message-sequence={sequence}><MessagePieces content={messageContentOf(message)} {conversationId} pages={{ sequence, review: composer.work, places: message.pages ?? [], answered: place => message?.answered_pages?.includes(place) ?? false }}/></div>{/if}
         {/if}
         <ReviewSentLine {composer} />
         <div style:visibility={replyStays ? undefined : 'hidden'}>
         <ReviewReplyInput {answers} bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:text={composer.text}
-          bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
+          bind:intakeBusy={composer.intakeBusy} bind:voiceActive={composer.recording} attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(earlierWaits ? 0 : sequence, [sequence], answers)} onError={problem => composer.error = problem}/></div>
         {#if ended}<ReviewEndedLine words={answeredHere ? "You answered this." : "You read this on another device."} {ended} />{:else}
-        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || voiceActive} onclick={markRead}>Mark read</Button></div>{/if}
+        <div class="review-read-row" data-decision-row><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read {...shortcutAttributes("approve", "Mark read")} disabled={busy || intakeBusy || hasDraft} onclick={markRead}>Mark read</Button></div>{/if}
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
@@ -167,14 +174,13 @@
   .review-card-utilities{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-2);min-width:0}
   .review-card-utilities :global(.review-ticket-decision-line){flex-wrap:wrap;justify-content:flex-end}
   .review-read-row:has(:global(.review-card-main)) .review-card-utilities{margin-right:calc(var(--space-4) - var(--space-2))}
-  .review-message-card{background:var(--surface-2);box-shadow:var(--page-card-lift);border-radius:var(--radius-lg)}
   .review-message-card--reply-only{background:none;box-shadow:none;border-radius:0}
   .review-message-card--reply-only :global(.review-reply){margin-top:0}
   h2{margin:0 0 var(--space-2);color:var(--tone-secondary);font-size:var(--type-small);font-weight:var(--weight-small);line-height:18px;letter-spacing:0}
-  .review-message-run{font-family:var(--font-ui);font-size:var(--type-md);line-height:1.68}
-  .review-message-run :global(.message-parts){gap:var(--space-2)}
   .review-read-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2);margin-top:var(--space-3)}
   /* These buttons show no box, so their words end at the edge. */
   .page-card-inset > .review-read-row:last-child{margin-right:calc(-1 * var(--button-pad-x));margin-bottom:calc(-1 * var(--button-pad-x))}
+  /* The one that Enter does wears the blue of a decision. */
+  .review-read-row[data-decision-row] :global(.button:focus:not(:disabled)),.review-read-row :global([data-review-mark-read]:hover:not(:disabled)){background:var(--control-decision-fill-hover);color:var(--control-lit-ink);outline:0}
   .review-read-row :global(.review-card-main.button){height:auto;min-height:37px;line-height:1.6}
 </style>

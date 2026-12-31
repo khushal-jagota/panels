@@ -60,6 +60,12 @@ export const catalog: AcpCatalog = {
 };
 export const { executor, create_instance } = acp_runtime(
   catalog,
-  { label: copilot_driver.client.label, requires_sign_in: sign_in_error },
+  {
+    label: copilot_driver.client.label,
+    requires_sign_in: sign_in_error,
+    switch_off: (copies) => ({
+      arguments: copies.map(({ name }) => `--disable-mcp-server=${name}`),
+    }),
+  },
   configuration,
 );

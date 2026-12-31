@@ -11,7 +11,7 @@ import type {
   ComposerRunSelectionIntent
 } from "../contracts";
 import { accountCards, chosenAccountId } from "../../accountCards";
-import { resolveModelPicker } from "../../modelPicker";
+import { canSwitchAccount, resolveModelPicker } from "../../modelPicker";
 
 type ActiveCatalog = Readonly<{
   models: readonly BackendModel[];
@@ -21,8 +21,7 @@ type ActiveCatalog = Readonly<{
 }>;
 
 function activeCatalog(input: ComposerRunControlsInput): ActiveCatalog {
-  const switchedBackend = !input.conversationExists && input.selection !== null
-    && (input.selection.backendKey !== input.backendKey || shownRow(input) !== savedRow(input));
+  const switchedBackend = input.selection !== null && shownRow(input) !== savedRow(input);
   if (!switchedBackend) {
     return {
       models: input.models,
@@ -48,7 +47,7 @@ function savedRow(input: ComposerRunControlsInput): string | null {
 /** The account that the picker shows as chosen. */
 function shownRow(input: ComposerRunControlsInput): string | null {
   const { selection } = input;
-  if (input.conversationExists || selection === null) return savedRow(input);
+  if (selection === null) return savedRow(input);
   return selection.accountId ?? (selection.backendKey === input.backendKey ? savedRow(input)
     : chosenAccountId(input.backends, selection.backendKey, null));
 }
@@ -56,9 +55,7 @@ function shownRow(input: ComposerRunControlsInput): string | null {
 function shownBackend(
   input: ComposerRunControlsInput
 ): ConversationBackendKey | null {
-  return input.conversationExists
-    ? input.backendKey
-    : (input.selection?.backendKey ?? input.backendKey);
+  return input.selection?.backendKey ?? input.backendKey;
 }
 
 export function deliveryModesFor(
@@ -84,10 +81,10 @@ export function effectiveDeliveryMode(
 
 function submitProjection(
   input: ComposerRunControlsInput,
-  pickNeedsModel: boolean
+  pickNeedsModel: boolean,
+  mode: PromptDeliveryMode
 ): ComposerRunControlsView["submit"] {
   const sending = input.sendsInFlight > 0 && !input.running;
-  const mode = effectiveDeliveryMode(input);
   const words = sending
     ? "On its way"
     : pickNeedsModel
@@ -115,6 +112,9 @@ export function resolveComposerRunControls(
   const catalog = activeCatalog(input);
   const selection = input.selection;
   const backendKey = shownBackend(input);
+  const switching = input.conversationExists && shownRow(input) !== savedRow(input);
+  const queueSwitch = switching && input.running;
+  const mode = queueSwitch ? "queue" : effectiveDeliveryMode(input);
   const current = backendKey === input.backendKey ? input.current : { model: null, reasoningEffort: null };
   const shownModel =
     selection?.model
@@ -127,7 +127,7 @@ export function resolveComposerRunControls(
     normalizedSelection: selection,
     carriedRunSelection: selection === null || backendKey === null || !shownModel
       ? null
-      : { backendKey, ...(selection.accountId === undefined || input.conversationExists ? {} : { accountId: selection.accountId }),
+      : { backendKey, ...(selection.accountId === undefined || selection.backendKey !== backendKey ? {} : { accountId: selection.accountId }),
         model: shownModel, reasoningEffort: shownEffort || null },
     disabled: input.inputDisabled,
     readError: input.readError,
@@ -140,6 +140,7 @@ export function resolveComposerRunControls(
       reasoningEffort: shownEffort || null,
       backends: input.backends,
       backendLocked: input.conversationExists,
+      conversationAccountId: input.accountId,
       models: catalog.models,
       backendEffortOptions: catalog.effortOptions,
       defaultModel: catalog.startsOnModel,
@@ -150,10 +151,10 @@ export function resolveComposerRunControls(
       models: catalog.models,
       backendEffortOptions: catalog.effortOptions
     },
-    submit: submitProjection(input, selection !== null && !shownModel),
+    submit: submitProjection(input, selection !== null && !shownModel, mode),
     showStop: input.running && input.askWaiting === null,
-    deliveryMode: effectiveDeliveryMode(input),
-    showDeliveryMode: input.running && input.askWaiting !== "answers",
+    deliveryMode: mode,
+    showDeliveryMode: input.running && !queueSwitch && input.askWaiting !== "answers",
     deliveryModes: deliveryModesFor(input)
   };
 }
@@ -170,11 +171,14 @@ export function applyComposerRunSelectionIntent(
 ): ComposerRunSelection {
   switch (intent.intent) {
     case "choose_backend": {
-      if (input.conversationExists || intent.row === shownRow(input)) return input.selection;
+      if (intent.row === shownRow(input)) return input.selection;
       const card = accountCards(input.backends).find(candidate => candidate.account_id === intent.row);
       if (card === undefined) return input.selection;
       const backendKey = card.backend_key;
-      const accountId = card.account_name === null && !namesFirstAccount(input) ? undefined : card.account_id;
+      if (input.conversationExists && (!card.readiness.selectable || card.readiness.login.state === "signed_out")) return input.selection;
+      if (input.conversationExists && backendKey === input.backendKey && intent.row !== input.accountId &&
+          (!input.accountId || !canSwitchAccount(backendKey, input.drivers) || card.readiness.login.state !== "signed_in")) return input.selection;
+      const accountId = input.conversationExists || card.account_name !== null || namesFirstAccount(input) ? card.account_id : undefined;
       if (backendKey !== shownBackend(input)) return { backendKey, accountId, model: null, reasoningEffort: null };
       // Another account of the same program keeps the model and the reasoning.
       const { picker } = resolveComposerRunControls(input);

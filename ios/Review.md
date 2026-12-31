@@ -2,7 +2,7 @@
 
 Review is the root at launch and opens on its summary. Each Worker, each Manager and The Boss has one page. A page holds one card for each message, proposal and request.
 
-A linked form keeps its answers with the message that opened it. The reply field shows one removable tile for each form with answers. A tap opens the full answers. Send delivers them alone or with words and files. The sent bubble in chat shows the tiles. A page button that sends at once sends only its own choice.
+A linked form keeps its answers with the message that opened it. The reply field shows one removable tile for each form with answers. A tap opens the full answers. Send delivers them alone or with words and files. The sent bubble in chat shows the tiles. A page button that sends at once sends only its own choice. Sending a form keeps its message open while another form waits. A reply in words or a read mark can finish a message with a blank form. Read buttons wait until the User sends or clears a draft, including a form edit or a voice note.
 
 A swipe on a wide table, code block or attachment strip stays there, even at its end.
 If the content fits, the card keeps the swipe. Message images and files open in the chat viewer.
@@ -16,7 +16,7 @@ The server sends `GET /api/review/queue` to every client. `ResourceOwner` saves 
 
 A card that ends elsewhere stays in place with its controls off. A notice says why. Close removes that card, and Next card leaves the last one. A new proposal appears below the previous one. When the User leaves the old version, the new version can take its note and files. Other unsent words and files from an ended card go to the message box of that person.
 
-An action here finishes only its own card. The other cards stay in order. In Review new, finishing the last new card opens the next page or the summary. Earlier skipped cards stay in Review skipped. Backlog, Delete and Archive remove the whole page.
+An action here finishes only its own card. The other cards stay in order. A previous Skip selects the list that opens a page. On the open page a skipped card still waits. After an action, Review brings the next open card into view if it is outside the window. Only the last card opens the next page or the summary. Skip still leaves the page. Backlog, Delete and Archive remove the whole page.
 
 These also hold a card that the queue no longer has:
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   /** The final page that The Boss made, with its live facts and what a press on it does. */
   import { setContext } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
@@ -65,7 +66,7 @@
     } else if (act === "open-card") onOpenCard(value);
     else if (facts.staff.some(({ id }) => id === value)) {
       if (act === "review-staff") onReviewStaff(value);
-      if (act === "open-staff") location.hash = workspaceAddress(value === "chief" ? { kind: "chief" } : { kind: "manager", id: value });
+      if (act === "open-staff") visit(workspaceAddress(value === "chief" ? { kind: "chief" } : { kind: "manager", id: value }));
     }
   }
 </script>

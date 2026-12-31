@@ -19,7 +19,11 @@ import type { DriverRegistry } from '../../drivers/core/registry.ts';
 import type { ConversationLiveTailFrame, StepDecision } from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
-import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
+import type {
+  ConversationRecordStore,
+  StoredConversationEvent,
+  DeliveredPromptOptions,
+} from '../record/contracts.ts';
 import type { Deferred } from '../../core/deferred.ts';
 import type { SelectionChange } from '../logic/run_choice.ts';
 import type { BroughtPages, Talk } from '../../memory/contracts.ts';
@@ -34,7 +38,7 @@ export interface Message {
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
   readonly accepted_at_unix_milliseconds: number;
-  /** The whole model and effort this message asks for, or null to keep what runs. */
+  /** Model and effort, with an account only for an explicit choice. Null keeps what runs. */
   readonly selection_change: SelectionChange | null;
   readonly owner_read_through_sequence: number | null;
   readonly acknowledge_owner_on_failure: boolean;
@@ -62,6 +66,9 @@ export interface Message {
   readonly step_decisions?: readonly StepDecision[];
 }
 export interface ReservedTurn {
+  handover?: string;
+  // A new program can report its session before its start succeeds.
+  new_session?: DeliveredPromptOptions['new_session'];
   readonly token: TurnToken;
   readonly resolved: Deferred<void>;
   readonly automatic_compaction: boolean;
@@ -111,6 +118,7 @@ export interface SaveWaitRegistry {
   ): TrackedSaveRetry;
 }
 export interface ConversationCoreOptions {
+  readonly readers?: import('../../database_readers/index.ts').DatabaseReaders;
   /** The server's write gate. A conversation system without a server makes its own. */
   readonly write_admission?: import('../../environments/write_admission.ts').WriteAdmission;
   readonly store: ConversationRecordStore;
@@ -141,6 +149,7 @@ export interface ConversationCoreOptions {
     backend: BackendInstanceId,
     model: string,
     conversation_id: string,
+    account_id?: string,
   ) => string | null;
   readonly execution_refusal: (
     conversation_id: string,

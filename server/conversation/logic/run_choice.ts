@@ -9,6 +9,8 @@ export interface RunChoice {
   readonly reasoning_effort: string | null;
 }
 export interface SelectionChange {
+  readonly backend_key?: BackendInstanceId;
+  readonly account_id?: string;
   readonly model: string;
   readonly reasoning_effort: string | null;
 }
@@ -44,7 +46,7 @@ export function kept_account(named: string | null | undefined, saved: string | n
 export function whole_pick(
   named: NamedChoice,
   base: RunChoice,
-  options: { readonly backend_fixed: boolean },
+  options: { readonly backend_fixed: boolean; readonly can_change_account?: boolean },
 ): RunChoice | null {
   const backend_key = named.backend_key ?? base.backend_key;
   const same_backend = backend_key === base.backend_key;
@@ -54,7 +56,12 @@ export function whole_pick(
       'a conversation keeps its backend; start a new conversation to use another one',
       { backend_key, current_backend_key: base.backend_key },
     );
-  if (options.backend_fixed && named.account_id != null && named.account_id !== base.account_id)
+  if (
+    options.backend_fixed &&
+    !options.can_change_account &&
+    named.account_id != null &&
+    named.account_id !== base.account_id
+  )
     throw new PlannerError(
       'validation',
       'a conversation keeps its account; start a new conversation to use another one',
@@ -67,7 +74,7 @@ export function whole_pick(
   const pick: RunChoice = {
     backend_key,
     account_id: options.backend_fixed
-      ? base.account_id
+      ? (named.account_id ?? base.account_id)
       : kept_account(named.account_id, same_backend ? base.account_id : null),
     model: named.model != null && named.model.trim() ? named.model : base.model,
     reasoning_effort:
@@ -80,8 +87,19 @@ export function whole_pick(
   return same_choice(pick, base) ? null : pick;
 }
 
-export function selection_change_of(pick: RunChoice | null): SelectionChange | null {
-  return pick === null ? null : { model: pick.model, reasoning_effort: pick.reasoning_effort };
+export function selection_change_of(
+  pick: RunChoice | null,
+  account_id?: string,
+  backend_key?: BackendInstanceId,
+): SelectionChange | null {
+  return pick === null
+    ? null
+    : {
+        ...(backend_key === undefined ? {} : { backend_key }),
+        ...(account_id === undefined ? {} : { account_id }),
+        model: pick.model,
+        reasoning_effort: pick.reasoning_effort,
+      };
 }
 
 /** Older machines still send the three change fields, so the executor wire must keep them. */

@@ -7,6 +7,7 @@ import { fixed_selection_transition } from '../core/selection.ts';
 export const codex_cloud_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('codex_cloud'),
   client: {
+    worker_only: true,
     label: 'Codex Cloud',
     account_name: 'ChatGPT',
     installed_by_person: {

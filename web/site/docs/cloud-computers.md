@@ -19,7 +19,7 @@ The first time, a card in the chat or on the task page says **Needs a setup**. P
 
 - **Fly.io**, the company that runs the cloud computers. You give your email and confirm a code. If you have no account, you make one there.
 - **GitHub**, where the computer gets your [[Projects and code|code]].
-- **Your agent**: for Codex, OpenCode and Pi you [[AI accounts|sign in]] with ChatGPT, and some other agents use a key.
+- **Your agent**, which does the work. [Which agents work there](#which-agents-work-there) says what you sign in with.
 
 You set up Fly.io and GitHub once. The agent step is once for each kind of agent, so if you later start another agent, you see that one step again. A task that was waiting then starts by itself.
 
@@ -31,7 +31,7 @@ To see your cloud computers and what each one does, open Settings, Machines, **C
 
 ## What is on it
 
-It gets your code from GitHub, the files of the task and your [[Connections]]. So its agents start with the same accounts and the same permissions as all the others. Push the code that it must start from. Your lasting sign-ins to ChatGPT and Fly.io stay at home, but an agent that uses a key can read that key while it runs.
+It gets your code from GitHub, the files of the task and your [[Connections]]. So its agents start with the same accounts and the same permissions as all the others. All of this goes away with the computer. Push the code that it must start from. Your lasting sign-ins to ChatGPT and Fly.io stay at home, but an agent that uses a key can read that key while it runs.
 
 ## Push what you want to keep
 
@@ -39,6 +39,36 @@ When the reset works, tell the Worker to push it, so that a copy is on GitHub. U
 
 Regular Staff does not delete a computer that holds work which is not pushed. Only you can delete it, after you see the list of that work.
 
-## What you pay
+## Which agents work there
 
-You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. You see and watch what the computers cost at Fly.io. **Usage** in Regular Staff counts [[Costs and limits|your AI plan]].
+| Agent | You use |
+| --- | --- |
+| Codex | Your ChatGPT plan. You sign in with ChatGPT in the setup. |
+| OpenCode, Pi | Your ChatGPT plan. You sign in one time for each, through its own program. Install that first on the computer where Regular Staff lives: OpenCode 2.6.7 or newer, or Pi 1.11.0 or newer. |
+| Claude | A key from Anthropic. You pay for what you use. |
+| Antigravity | A Gemini key from Google. You pay for what you use. |
+| Oh My Pi, Maki, MastraCode | One key from OpenAI for all three. You pay for what you use. |
+| GitHub Copilot, Factory Droid, Qoder, Kilo Code, fx | A key from the company of the agent. |
+
+Codex is the one that we have run there with a real account, on a ChatGPT plan, so it is a good one to start with. The cloud computer is the same for all of them.
+
+To use your Claude plan in the cloud, give the task to [[Claude's cloud and Codex Cloud|Claude's cloud]].
+
+## What it costs
+
+A task costs a few cents for its computer, and an hour of work about 5 cents. This is our estimate from our own tasks. A long build costs more.
+
+You pay Fly.io for the computer and your AI company for the agent. We take nothing. Nothing costs money before you connect Fly.io, and you see your bill there. On 30 December 2026, [Fly.io asks](https://fly.io/pricing):
+
+| What | Price |
+| --- | --- |
+| Processor | $0.0385 for each hour of use |
+| Memory | $0.021875 for each GiB that it uses for an hour |
+| Disk while it is awake | $0.50 for each GiB in a month |
+| Disk while it sleeps | $0.02 for each GiB in a month |
+
+**You can start for free.** The Free plan of Fly.io begins with $1 of credit and needs no card. When you add a card, $5 of use is included each month. It has room for three of these computers, and the next task starts by itself when one is free. For more at the same time, the Developer plan has no monthly price, and you pay only for what you use.
+
+A computer sleeps when its agent has nothing to do. It stays awake while an agent waits for a timer that it set.
+
+**Usage** in Regular Staff counts [[Costs and limits|your AI plan]], and not the computers.

@@ -1,4 +1,6 @@
+import { compact_results } from '../conversation/record/data/compact_results.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
+import { compact_commands } from '../conversation/record/data/compact_commands.ts';
 import { FACTS_VERSION } from '../conversation/record/data/facts.ts';
 import {
   build_facts_batch,
@@ -16,7 +18,7 @@ import type { ConversationEventKind } from '../conversation/events.ts';
 import { ConversationAccess, ResolvedConversationStart } from '../conversation/contracts.ts';
 import { ConversationStorePrimitives } from '../conversation/record/data/store.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
-import { fixture as database_fixture } from './ticket_fixture.ts';
+import { fixture as database_fixture, fixture_path } from './ticket_fixture.ts';
 
 interface FixtureEvent {
   sequence: number;
@@ -42,7 +44,7 @@ const fixtures = JSON.parse(source.toString()) as Fixture[];
 const oracle = JSON.parse(
   readFileSync(resolve(root, 'server/conversation/views/fixture_oracle.json'), 'utf8'),
 ) as Oracle;
-test('raw and saved conversation histories match both lens pages, paging and late results', () => {
+test('raw and saved conversation histories match both lens pages, paging and late results', async () => {
   expect(createHash('sha256').update(source).digest('hex')).toBe(oracle.source_sha256);
   expect(fixtures.map((value) => value.name)).toEqual(oracle.fixtures.map((value) => value.name));
   for (let index = 0; index < fixtures.length; index++) {
@@ -85,13 +87,14 @@ test('raw and saved conversation histories match both lens pages, paging and lat
     database.write((tx) => build_facts_batch(tx, 'fixture'));
     expect(pages(), fixture.name).toEqual(raw);
   }
-  compare_history();
+  await compare_history();
 });
 
 // Crossing the backfill watermark must not change any cursor, result or live frame.
-function compare_history() {
+async function compare_history() {
   const database = database_fixture();
   const id = 'orchard';
+  const late = 'late 🌿'.repeat(160);
   let n = 0;
   database.write((tx) => {
     tx.run(
@@ -116,15 +119,15 @@ function compare_history() {
       const tool_call_id = 'tree' + i;
       add('tool_call_started', {
         tool_call_id,
-        title: 'Bash',
+        title: i < 3 ? 'Run panels send-message' : 'Bash',
         tool_kind: 'execute',
-        detail: '{"command":"ls"}',
+        detail: i === 1 ? '{"command":""}' : i === 2 ? '{}' : '{"command":"ls"}',
       });
       if (i !== 10)
         add('tool_call_finished', {
           tool_call_id,
           tool_call_status: i === 25 ? 'failed' : 'completed',
-          detail: 'result',
+          detail: i === 21 || i === 25 ? 'lost connection'.repeat(100) : 'result',
         });
     }
     for (let i = 0; i < HISTORY_PAGE_ITEMS + 1; i++) add('system_notice', { notice_text: 'Water' });
@@ -140,13 +143,28 @@ function compare_history() {
         detail: 'plot',
       });
     }
-    // Neither a repeated result nor a reused call ID can hide an earlier failed send.
     const send = {
       tool_call_id: 'send',
       title: 'Bash',
       tool_kind: 'execute',
       detail: '{"command":"panels send-message --chief"}',
     };
+    // The saved view must find the send even when it skips ordinary calls on both sides.
+    const ordinary = { ...send, detail: '{"command":"ls"}' };
+    add('tool_call_started', { ...ordinary, tool_call_id: 'before' });
+    add('tool_call_started', {
+      ...send,
+      tool_call_id: 'notice',
+      detail: '{"command":"staff send-message --owner"}',
+    });
+    add('tool_call_started', { ...ordinary, tool_call_id: 'after' });
+    add('message_to_owner', {
+      sender: { kind: 'ticket', id: 'w' },
+      sender_label: 'Worker',
+      recipient: { kind: 'owner', id: 'owner' },
+      content: [{ piece: 'text', text: 'Harvest' }],
+    });
+    // Neither a repeated result nor a reused call ID can hide an earlier failed send.
     add('tool_call_started', send);
     const failed = { tool_call_id: 'send', tool_call_status: 'failed', detail: 'no route' };
     add('tool_call_finished', failed);
@@ -164,7 +182,7 @@ function compare_history() {
     add('tool_call_finished', {
       tool_call_id: 'tree10',
       tool_call_status: 'failed',
-      detail: 'late',
+      detail: late,
     });
     tx.run('UPDATE conversations SET latest_sequence=? WHERE conversation_id=?', [n, id]);
   });
@@ -203,13 +221,42 @@ function compare_history() {
         expect(changes?.upserts).toContainEqual(
           expect.objectContaining({
             key: 'e22',
-            body: expect.objectContaining({ value: expect.objectContaining({ detail: 'late' }) }),
+            body: expect.objectContaining({ value: expect.objectContaining({ detail: late }) }),
           }),
         );
         return { pages, changes };
       }),
     );
   const raw = pages();
+  // A changed result must cancel the entire batch, even after an earlier result was ready.
+  const race = compact_results({
+    ...database,
+    write(work, options) {
+      database.write((tx) =>
+        tx.run(`UPDATE conversation_events SET payload=payload||' '
+      WHERE kind='tool_call_finished' AND json_extract(payload,'$.tool_call_id')='tree25'`),
+      );
+      return database.write(work, options);
+    },
+  });
+  expect(race).toThrow('changed during compression');
+  expect(
+    database.read((sql) => sql.get('SELECT 1 FROM conversation_tool_results')),
+  ).toBeUndefined();
+  expect(database.read((sql) => sql.get('SELECT 1 FROM tool_result_progress'))).toBeUndefined();
+  database.write((tx) => tx.run('DELETE FROM navigation_dirty WHERE id=?', [id]));
+  const batch = compact_results(database);
+  expect(batch()).toBe(true);
+  expect(pages()).toEqual(raw);
+  const resumed = compact_results(database);
+  while (resumed()) {}
+  expect(
+    database.read((sql) => sql.get('SELECT count(*) n FROM conversation_tool_results')),
+  ).toEqual({ n: 3 });
+  expect(
+    database.read((sql) => sql.get('SELECT 1 FROM navigation_dirty WHERE id=?', [id])),
+  ).toBeUndefined();
+  expect(pages()).toEqual(raw);
   expect(database.write((tx) => build_facts_batch(tx, id))).toBe(true);
   expect(pages()).toEqual(raw);
   while (database.write((tx) => build_facts_batch(tx, id))) {}
@@ -220,6 +267,33 @@ function compare_history() {
       ),
     ),
   ).toEqual({ result_sequence: n, outcome: 'failed' });
+  expect(pages()).toEqual(raw);
+  // The old reader uses the title only for a missing command. A negative marker must mask it.
+  const markers = () =>
+    database.read((sql) =>
+      sql
+        .all<{ command: string | null }>(
+          `SELECT command FROM conversation_fact_items WHERE conversation_id=?
+         AND tool_call_id IN ('tree0','tree1','tree2','notice') ORDER BY sequence`,
+          [id],
+        )
+        .map((row) => row.command),
+    );
+  expect(markers()).toEqual(['', '', null, 'panels']);
+  database.write((tx) => {
+    tx.run(
+      `UPDATE conversation_fact_items SET command=CASE tool_call_id
+      WHEN 'tree0' THEN 'ls' WHEN 'notice' THEN 'staff send-message --owner' END
+      WHERE conversation_id=? AND tool_call_id IN ('tree0','notice')`,
+      [id],
+    );
+  });
+  const first = compact_commands(database, fixture_path(database));
+  expect(first()).toBe(true);
+  expect(markers()).toEqual(['', '', null, 'staff send-message --owner']);
+  const resume = compact_commands(database, fixture_path(database));
+  while (resume()) {}
+  expect(markers()).toEqual(['', '', null, 'panels']);
   expect(pages()).toEqual(raw);
   database.write((tx) => tx.run('UPDATE conversation_fact_state SET version=0'));
   // Only lock conflicts get a short, silent retry; a full disk must not monopolize the writer or
@@ -245,6 +319,7 @@ function compare_history() {
       },
     },
     admission,
+    fixture_path(database),
   );
   try {
     vi.advanceTimersByTime(0);
@@ -274,7 +349,7 @@ function compare_history() {
     ).toEqual({ version: FACTS_VERSION, through_sequence: n });
     expect(pages()).toEqual(raw);
   } finally {
-    stop();
+    await stop();
     log.mockRestore();
     vi.useRealTimers();
   }

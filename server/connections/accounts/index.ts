@@ -1,4 +1,5 @@
 /** The accounts of connected services: connect, sign in, renew, check and disconnect. */
+import { message_service } from '../../shared/message_replies.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
@@ -18,15 +19,26 @@ import type { PendingSignIn } from '../cards/data.ts';
 import type { ConnectionCards } from '../cards/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
 import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
-import type { ForTheHomeOnly, SignInAsked } from '../contracts.ts';
+import type { ForTheHomeOnly, ServiceProgram, SignInAsked } from '../contracts.ts';
 import type { Permissions } from '../permissions/index.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
 import type { Logins } from './logins.ts';
-import { own_account_id } from './logic/account_identity.ts';
+import {
+  copied_marks,
+  copied_person,
+  is_copied,
+  own_account_id,
+} from './logic/account_identity.ts';
 import { has_string } from './logic/has_string.ts';
 import { is_same_login, signed_in_again } from './logic/made_for.ts';
-import type { NewLogin, SignInState, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
+import type {
+  FieldsEntered,
+  NewLogin,
+  SignInState,
+  StartedSignIn,
+  WaysToSignIn,
+} from './ways/contracts.ts';
 
 interface Attempt {
   readonly sign_in: StartedSignIn;
@@ -34,8 +46,29 @@ interface Attempt {
   /** The iPhone app opened the sign-in, so the last page sends the person back to it. */
   readonly from_iphone: boolean;
   readonly target: string | null;
+  /** The rows of a computer that this sign-in is for. */
+  readonly found_marks: readonly string[];
+  readonly order: number;
   result: ConnectAttempt | null;
   finishing: Promise<void> | null;
+}
+/** What the User did last for one account: a sign-in or key that was saved, or a Disconnect. */
+interface NewestChange {
+  readonly service: string;
+  readonly person: string | null;
+  readonly order: number;
+  readonly disconnected: boolean;
+}
+/** The person reads why their sign-in or key was not saved. */
+class NotCounted extends PlannerError {
+  constructor(disconnected: boolean) {
+    super(
+      'validation',
+      disconnected
+        ? 'You disconnected this account in the meantime, so it stays disconnected.'
+        : 'This account got a newer login in the meantime, so this one does not count.',
+    );
+  }
 }
 const FOLLOW_MILLISECONDS = 2000;
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
@@ -46,6 +79,7 @@ export interface AccountsRuntime {
   readonly cards: ConnectionCards;
   readonly permissions: Permissions;
   readonly logins: Logins;
+  readonly programs: Readonly<Record<string, ServiceProgram>>;
   ways(service: string): WaysToSignIn;
   now(): number;
   /** What a service is called, and its MCP address when it signs in through one. */
@@ -63,23 +97,47 @@ export class Accounts {
   private readonly attempts = new Map<string, Attempt>();
   /** New logins that no account names yet. */
   private connecting = 0;
+  private readonly starting = new Map<number, string>();
+  private readonly revoking = new Map<Promise<void>, string>();
+  /** Each sign-in and key gets its number when the User starts it, and not when it finishes. */
+  private last_order = 0;
+  /** By account, also after its end. A restart ends each open sign-in, so this can end with it. */
+  private readonly newest = new Map<string, NewestChange>();
+  /** Logins that no account must get again, also if the connector did not remove them. */
+  private readonly dropped = new Set<string>();
   constructor(runtime: AccountsRuntime) {
     this.runtime = runtime;
   }
 
+  private describe(sql: ReadSql, row: AccountRow) {
+    const { permissions, ways } = this.runtime;
+    const account = data.public_account(
+      row,
+      permissions.permission(sql, row.account_id),
+      permissions.scripts(sql, row.account_id),
+    );
+    if (row.state === 'active' && ways(row.service).unavailable?.(row.account_id))
+      account.unavailable = true;
+    return account;
+  }
+  async retry_google_api(account_id: string): Promise<{ checked: boolean }> {
+    const row = this.read(account_id);
+    if (!this.runtime.logins.google_api(row))
+      throw invalid('Refresh Connections and check this account again.');
+    const checked = await this.runtime.ways(row.service).works(row);
+    if (checked === false) await this.runtime.logins.stop(row);
+    return { checked: checked !== null };
+  }
   list(): ConnectionAccount[] {
-    const { database, permissions } = this.runtime;
+    const { database } = this.runtime;
     return database.read((sql) =>
       data
         .list_accounts(sql)
         .filter((row) => !this.runtime.home_only(row.service))
-        .map((row) =>
-          data.public_account(
-            row,
-            permissions.permission(sql, row.account_id),
-            permissions.scripts(sql, row.account_id),
-          ),
-        ),
+        .map((row) => ({
+          google_api: this.runtime.logins.google_api(row),
+          ...this.describe(sql, row),
+        })),
     );
   }
   /**
@@ -105,13 +163,8 @@ export class Accounts {
     );
   }
   show(account_id: string): ConnectionAccount {
-    const { database, permissions } = this.runtime;
-    return database.read((sql) =>
-      data.public_account(
-        data.read_account(sql, account_id),
-        permissions.permission(sql, account_id),
-        permissions.scripts(sql, account_id),
-      ),
+    return this.runtime.database.read((sql) =>
+      this.describe(sql, data.read_account(sql, account_id)),
     );
   }
   /** An agent names an account by its ID, its address or its service. */
@@ -217,7 +270,12 @@ export class Accounts {
 
   /** The ways to connect that a service takes, with the fields of each. */
   async ways(service: string): Promise<ConnectorAuth[]> {
+    if (message_service(service)) return [];
     return this.runtime.ways(service).offered(await this.runtime.client.setup(service));
+  }
+  // One Google grant can cover several services.
+  private provider(service: string): string {
+    return this.runtime.service(service).google ? 'google' : service;
   }
   async start_sign_in(
     request: {
@@ -228,9 +286,11 @@ export class Accounts {
       /** Uses the setup of this account again. */
       setup_of: string | null;
       from_iphone: boolean;
+      found_marks?: readonly string[];
     },
     public_origin: string,
   ): Promise<ConnectStarted> {
+    const order = ++this.last_order;
     const now = this.runtime.now();
     for (const [id, { sign_in }] of this.attempts)
       if (sign_in.started.expires_at + CONNECT_ATTEMPT_SECONDS < now) this.attempts.delete(id);
@@ -246,13 +306,22 @@ export class Accounts {
     const mcp_address = setup
       ? null
       : (request.mcp_address ?? this.saved_address(account_id) ?? known.mcp_address);
-    const sign_in = await this.runtime
-      .ways(service)
-      .start({ service, mcp_address, setup }, public_origin);
+    const provider = this.provider(service);
+    for (const [done, other] of this.revoking) if (other === provider) await done;
+    this.starting.set(order, provider);
+    let sign_in: StartedSignIn;
+    try {
+      sign_in = await this.runtime
+        .ways(service)
+        .start({ service, mcp_address, setup }, public_origin);
+    } finally {
+      this.starting.delete(order);
+    }
     const { started } = sign_in;
     this.attempts.set(started.attempt_id, {
-      ...{ sign_in, service, from_iphone },
+      ...{ sign_in, service, from_iphone, order },
       target: account_id,
+      found_marks: request.found_marks ?? [],
       result: null,
       finishing: null,
     });
@@ -276,19 +345,60 @@ export class Accounts {
       }
     }
   }
+  /**
+   * Connects a server that a computer has. The same key stays one account, also from another
+   * program or computer. `found_marks` names the rows that this key was copied from.
+   */
+  async connect_copied(
+    request: FieldsEntered & {
+      service: string;
+      account_id: null;
+      service_name?: string;
+      key_mark: string;
+      found_marks: readonly string[];
+    },
+  ): Promise<ConnectionAccount> {
+    const { key_mark, found_marks, ...entered } = request;
+    const same = this.runtime.database.write((tx) => {
+      const rows = data.list_accounts(tx);
+      const has = (item: AccountRow, mark: string) =>
+        copied_marks(item.provider_account_id).includes(mark);
+      const same_key = rows.find((item) => has(item, key_mark));
+      // A new key for a row whose old key stopped goes to the account of that row.
+      const row =
+        same_key ??
+        rows.find((item) => item.state !== 'active' && found_marks.some((mark) => has(item, mark)));
+      if (!row) return null;
+      const known = same_key ? copied_marks(same_key.provider_account_id) : [key_mark];
+      const person = copied_person([...known, ...found_marks]);
+      data.keep_copied_from(tx, row.account_id, person, this.runtime.now());
+      return { ...row, provider_account_id: person };
+    });
+    if (same?.state === 'active') return this.show(same.account_id);
+    return await this.connect_with_fields({
+      ...entered,
+      person: same?.provider_account_id ?? copied_person([key_mark, ...found_marks]),
+    });
+  }
   async connect_with_fields(request: {
     service: string;
     account_id: string | null;
     mcp_address: string | null;
     auth_type: 'api_key' | 'custom_credential';
     fields: Record<string, string>;
+    mcp_headers?: readonly { readonly name: string; readonly prefix: string }[];
+    mcp_sealed_endpoint?: string;
+    person?: string;
+    service_name?: string;
+    found_marks?: readonly string[];
   }): Promise<ConnectionAccount> {
+    const order = ++this.last_order;
     this.connecting += 1;
     const connected = this.runtime.cards.shield_operation(async () => {
       const { service, account_id } = request;
       const mcp_address = request.mcp_address ?? this.saved_address(account_id);
       const login = await this.runtime.ways(service).connect({ ...request, mcp_address });
-      return await this.adopt(service, account_id, login);
+      return await this.adopt(service, account_id, order, login, request);
     });
     return await connected.finally(() => (this.connecting -= 1));
   }
@@ -344,7 +454,7 @@ export class Accounts {
     return attempt.result ?? { attempt_id, state: 'waiting', account_id: null };
   }
   private async finish_attempt(attempt: Attempt): Promise<void> {
-    const { sign_in, service, target } = attempt;
+    const { sign_in, service, target, order, found_marks } = attempt;
     const { attempt_id } = sign_in.started;
     const answer = await sign_in.poll().catch((error: unknown): SignInState => {
       if (sign_in.started.expires_at > this.runtime.now()) throw error;
@@ -356,12 +466,15 @@ export class Accounts {
       return;
     }
     try {
-      const { account_id } = await this.adopt(service, target, answer.login);
+      const { account_id } = await this.adopt(service, target, order, answer.login, {
+        found_marks,
+      });
       attempt.result = { attempt_id, state: 'connected', account_id };
     } catch (error) {
       // The service gives its approval only one time, so another look brings nothing.
       console.warn('an approved sign-in was not saved', error instanceof Error ? error.name : '');
-      attempt.result = { attempt_id, state: 'failed', account_id: null };
+      const why = error instanceof NotCounted ? { message: error.message } : {};
+      attempt.result = { attempt_id, state: 'failed', account_id: null, ...why };
     }
   }
   /** The browser comes back from the service. */
@@ -388,17 +501,46 @@ export class Accounts {
       return { connected: false, from_iphone };
     }
   }
-  /** Gives a new login to the account that it belongs to, or makes a new account. */
+  /**
+   * What the User did for the same account after this order. Two names say if it is the same
+   * account. If the service gave no name for one of them, only the account that was signed in does.
+   */
+  private later_change(
+    order: number,
+    account: { service: string; account_id: string | null; person: string | null },
+  ): NewestChange | undefined {
+    return [...this.newest]
+      .filter(
+        ([account_id, { service, person, order: other }]) =>
+          other > order &&
+          service === account.service &&
+          (person !== null && account.person !== null
+            ? person === account.person
+            : account_id === account.account_id),
+      )
+      .map(([, change]) => change)
+      .sort((one, other) => other.order - one.order)[0];
+  }
+  /**
+   * Gives a new login to the account that it belongs to, or makes a new account. If the User did
+   * something later for this account, the login is dropped.
+   */
   private async adopt(
     service: string,
     target: string | null,
+    order: number,
     { connector_service, mcp_address, setup, login_id, person, auth_type, own_login }: NewLogin,
+    { service_name, found_marks = [] }: { service_name?: string; found_marks?: readonly string[] },
   ): Promise<ConnectionAccount> {
     const { client, database, cards, permissions, now } = this.runtime;
     const known = this.runtime.service(service);
     const login = login_id === null ? null : await client.login(login_id);
     if (login && mcp_address) await client.read_mcp_tools(connector_service, login.id);
-    const provider_account_id = login ? own_account_id(login) : (person ?? null);
+    // An MCP server names no person, so its account has room for the marks.
+    const provider_account_id =
+      person ??
+      (login && own_account_id(login)) ??
+      (found_marks.length ? copied_person(found_marks) : null);
     const next = {
       connector_service,
       mcp_address,
@@ -406,13 +548,16 @@ export class Accounts {
       provider_account_id,
       // People and agents choose between accounts of a program by the name that the service knows.
       name:
-        provider_account_id &&
-        (login && own_login === null ? login.displayName : provider_account_id),
+        provider_account_id && !is_copied(provider_account_id)
+          ? login && own_login === null
+            ? login.displayName
+            : provider_account_id
+          : null,
       auth_type: auth_type ?? login!.authType,
       sealed_setup: setup && this.runtime.seal(JSON.stringify(setup)),
       sealed_login: own_login && this.runtime.seal(own_login),
     };
-    const account_of = (rows: AccountRow[]): { current?: AccountRow; is_same: boolean } => {
+    const account_of = (rows: AccountRow[]) => {
       const same =
         provider_account_id === null
           ? undefined
@@ -425,28 +570,45 @@ export class Accounts {
         (row) =>
           row.connector_id === null && row.provider_account_id === null && row.checked_at === null,
       );
+      const known = same ?? (unverified ? asked : undefined);
       return {
-        current: same ?? (unverified ? asked : undefined) ?? never_used,
+        known,
+        current: known ?? never_used,
         is_same: same !== undefined,
+        later: this.later_change(order, {
+          service,
+          account_id: same?.account_id ?? target,
+          person: provider_account_id,
+        }),
       };
     };
     const of_service = (sql: ReadSql) =>
       data.list_accounts(sql).filter((row) => row.service === service);
     // This can be another person's account. The account stops first, so no old answer reaches it.
     const stopped = database.write((tx) => {
-      const { current, is_same } = account_of(of_service(tx));
-      if (!current || is_same) return null;
+      const { current, is_same, later } = account_of(of_service(tx));
+      if (!current || is_same || later) return null;
       data.stop_account(tx, current.account_id, now());
       return current.account_id;
     });
     if (stopped) await cards.close_for_account(stopped, signed_in_again(known.name));
     const script = this.runtime.home_only(service)?.script;
-    const { row, replaced } = database.write((tx) => {
-      const { current, is_same } = account_of(of_service(tx));
+    const saved = database.write((tx) => {
+      const { current, is_same, later } = account_of(of_service(tx));
+      if (later) return null;
       if (current) {
         // Here, because the User can still answer a card until the last one is closed.
         if (!is_same) permissions.end_trust(tx, current.account_id);
-        data.use_login(tx, current.account_id, next, now());
+        const marked = current.provider_account_id;
+        data.use_login(
+          tx,
+          current.account_id,
+          // Only the marks of its rows on computers. The name of a person must not stay.
+          marked && next.provider_account_id === null && is_copied(marked)
+            ? { ...next, provider_account_id: marked }
+            : next,
+          now(),
+        );
         if (script) permissions.approve_built_in(tx, current.account_id, script, 'everything');
         const row = data.read_account(tx, current.account_id);
         return { row, replaced: is_same_login(current, row) ? null : current };
@@ -454,7 +616,7 @@ export class Accounts {
       const created = {
         account_id: randomUUID(),
         service,
-        service_name: known.name,
+        service_name: service_name || known.name,
         ...next,
         ...permissions.starting(service),
         state: 'active' as const,
@@ -467,6 +629,18 @@ export class Accounts {
       if (script) permissions.approve_built_in(tx, created.account_id, script, 'everything');
       return { row: created, replaced: null };
     });
+    if (saved === null) {
+      if (login_id) await this.forget_login(login_id);
+      await this.runtime.ways(service).end_replaced(next);
+      const { known, later } = account_of(database.read(of_service));
+      if (known?.state === 'active') return this.show(known.account_id);
+      throw new NotCounted(later?.disconnected === true);
+    }
+    const { row, replaced } = saved;
+    this.newest.set(row.account_id, {
+      ...{ service, person: provider_account_id, order, disconnected: false },
+    });
+    this.runtime.ways(service).connected?.(row);
     if (replaced) {
       if (replaced.connector_id) await this.forget_login(replaced.connector_id);
       if (this.runtime.logins.own_login(replaced) !== own_login)
@@ -501,11 +675,34 @@ export class Accounts {
   }
   /** The account no longer uses this login, so a failure here changes nothing for the person. */
   private async forget_login(connector_id: string): Promise<void> {
+    this.dropped.add(connector_id);
     try {
       const login = (await this.runtime.client.logins()).find(({ id }) => id === connector_id);
       if (login) await this.runtime.client.disconnect(login, false);
     } catch (error) {
       console.warn('an old connection login could not be removed', String(error));
+    }
+  }
+  /** An outstanding code can become a login before the service answers a revocation. */
+  private async with_revocation<T>(
+    service: string,
+    run: (safe: boolean) => Promise<T>,
+  ): Promise<T> {
+    const provider = this.provider(service);
+    const pending = [...this.attempts.values()].some(
+      ({ service, result, finishing, sign_in }) =>
+        (finishing !== null ||
+          (result === null && sign_in.started.expires_at > this.runtime.now())) &&
+        this.provider(service) === provider,
+    );
+    if (pending || [...this.starting.values()].includes(provider)) return await run(false);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.revoking.set(promise, provider);
+    try {
+      return await run(true);
+    } finally {
+      this.revoking.delete(promise);
+      resolve();
     }
   }
   /** `ended` is false when the service did not confirm that the login ended there too. */
@@ -524,21 +721,65 @@ export class Accounts {
           );
         data.stop_account(tx, account_id, this.runtime.now());
       });
+      const { service, provider_account_id: person } = row;
+      const order = ++this.last_order;
+      this.newest.set(account_id, { service, person, order, disconnected: true });
+      /** The User can sign in again while the connector or the service answers. */
+      const is_back = (): boolean =>
+        this.later_change(order, { service, account_id, person })?.disconnected === false;
+      const { client, database, programs } = this.runtime;
+      const ways = this.runtime.ways(service);
+      const conflict = () =>
+        new PlannerError(
+          'revision_conflict',
+          'A new sign-in took over this account. Disconnect did not remove it. The service did not confirm that the old login ended.',
+        );
+      const still_stopped = (sql: ReadSql) => {
+        const current = data.read_account(sql, account_id);
+        if (current.state !== 'signed_out' || !is_same_login(current, row) || is_back())
+          throw conflict();
+      };
       if (row.connector_id) {
-        const logins = await this.runtime.client.logins();
+        const failed = (error: unknown): never => {
+          database.read(still_stopped);
+          throw error;
+        };
+        const logins = await client.logins().catch(failed);
+        database.read(still_stopped);
         const login = logins.find(({ id }) => id === row.connector_id);
         const person = login && own_account_id(login);
         const shared = logins.some(
           (other) => other !== login && person !== null && own_account_id(other) === person,
         );
-        if (login) await this.runtime.client.disconnect(login, !shared);
+        if (login) {
+          const remove = (revoke: boolean) => client.disconnect(login, revoke);
+          const others = database
+            .read(data.list_accounts)
+            .filter((other) => other.account_id !== account_id);
+          if (!shared && row.auth_type === 'oauth2' && ways.can_end(row, others))
+            await this.with_revocation(service, remove).catch(failed);
+          else await remove(false).catch(failed);
+        }
       }
-      this.runtime.database.write((tx) => data.delete_account(tx, account_id));
+      database.write((tx) => {
+        still_stopped(tx);
+        data.delete_account(tx, account_id);
+      });
+      this.runtime.logins.forget_google_api(account_id);
       await this.runtime.cards.close_for_account(
         account_id,
         `The User disconnected ${row.service_name}, so this did not happen.`,
       );
-      return { ended: await this.runtime.ways(row.service).end(row) };
+      // A sign-in after removal created a separate row and did not clean up this login.
+      if (is_back()) {
+        await ways.end_replaced(row);
+        throw conflict();
+      }
+      const ended =
+        programs[service]?.sign_in.end_can_end_others && ways.can_end(row, [])
+          ? await this.with_revocation(service, async (safe) => safe && (await ways.end(row)))
+          : await ways.end(row);
+      return { ended };
     });
   }
 
@@ -568,8 +809,11 @@ export class Accounts {
   async check(restored = false): Promise<void> {
     const { database, client, now } = this.runtime;
     const [own, others] = [[] as AccountRow[], [] as AccountRow[]];
-    for (const row of database.read(data.list_accounts))
-      (this.runtime.home_only(row.service) ? own : others).push(row);
+    for (const row of database.read(data.list_accounts)) {
+      if (message_service(row.service)) {
+        if (row.state === 'active') await this.runtime.logins.check(row);
+      } else (this.runtime.home_only(row.service) ? own : others).push(row);
+    }
     await Promise.all(own.map((row) => this.check_own(row)));
     if (!restored && others.length === 0) return;
     const named = new Set(database.read(data.list_accounts).map((row) => row.connector_id));
@@ -579,7 +823,12 @@ export class Accounts {
     const rows = database.read((sql) =>
       data
         .list_accounts(sql)
-        .filter((row) => row.state === 'active' && !this.runtime.home_only(row.service)),
+        .filter(
+          (row) =>
+            row.state === 'active' &&
+            !message_service(row.service) &&
+            !this.runtime.home_only(row.service),
+        ),
     );
     for (const row of rows) {
       const login = row.connector_id ? logins.get(row.connector_id) : undefined;
@@ -619,7 +868,11 @@ export class Accounts {
         finishing !== null || (result === null && sign_in.started.expires_at > now()),
     );
     if (signing_in || this.connecting > 0) return;
-    const works = new Set(logins.filter(({ status }) => status === 'active').map(({ id }) => id));
+    const works = new Set(
+      logins
+        .filter(({ id, status }) => status === 'active' && !this.dropped.has(id))
+        .map(({ id }) => id),
+    );
     const unnamed = database.write((tx) => {
       const rows = data.list_accounts(tx);
       const named = new Set(rows.map((row) => row.connector_id));
