@@ -515,11 +515,11 @@ let other_joined = false;
  */
 async function other_computer_joins(): Promise<string> {
   const folder = join(base, 'other-computer');
-  const address = join(folder, 'home.sock');
+  const address = join(folder, 'home/link/s.sock');
   const data = join(folder, 'data');
   await mkdir(folder, { mode: 0o700 });
   // The old folder of the home, or the link there, always leads to it.
-  await symlink(join(root, 'data/link/s.sock'), address);
+  await symlink(join(root, 'data'), join(folder, 'home'));
   const panels = join(root, 'app/bin/panels');
   const cli = {
     ...environment,
