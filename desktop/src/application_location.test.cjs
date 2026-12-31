@@ -90,9 +90,9 @@ test('a new product name moves the previous install and its data once and respec
   const cases = {
     'a new computer': { before: [], after: [] },
     'an installed copy': { before: [...saved, 'Panels/.DS_Store'], after: moved },
-    'machine code that moves later': { before: [...saved, machine], after: [machine, ...moved] },
+    'machine code of an earlier join': { before: [...saved, machine], after: [machine, ...moved] },
     'only machine code': { before: [machine], after: [machine] },
-    'machine code that moves after the app': { before: [...moved, 'Panels/.DS_Store'], after: moved },
+    'an old folder with no files of the app': { before: [...moved, 'Panels/.DS_Store'], after: moved },
     'a power cut': { before: [saved[0], moved[0], 'Regular Staff/moving-data-folder.json'], after: moved },
     'a power cut after the last file': { before: [...moved, 'Regular Staff/moving-data-folder.json'], after: moved },
     'an older copy that started again': { before: ['Panels/server.json', ...moved], after: ['Panels/server.json', ...moved] },

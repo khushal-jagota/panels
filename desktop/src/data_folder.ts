@@ -8,7 +8,7 @@ import { INSTALLED_NAMES } from './installation_names';
 const { mac_app_data, mac_joined_machine_data_folder } = INSTALLED_NAMES;
 /** In the new folder from the first moved file to the last, so a start after a power cut goes on. */
 const UNFINISHED = 'moving-data-folder.json';
-/** The machine code of an earlier join lives here. It runs without the app and moves on its own. */
+/** The machine code of an earlier join lives here. It runs without the app and stays. */
 const MACHINE_FOLDER = basename(mac_joined_machine_data_folder.earlier[0]!);
 const isOurs = (name: string): boolean => name !== MACHINE_FOLDER && name !== '.DS_Store' && !name.startsWith('Singleton');
 

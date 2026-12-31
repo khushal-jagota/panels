@@ -274,7 +274,7 @@ A window clears the pending fields. After two starts without a window, the launc
 
 Older versions look for `Panels.app` inside the update ZIP, so the ZIP keeps that name. The updater restarts the app at the old path. The app then renames itself to `Regular Staff.app` and reopens before it shows a window. The product name in `desktop/package.json` sets the new folder name, the Mac display name and the helper names. The app keeps its identifier.
 
-The data folder is `~/Library/Application Support/Regular Staff`. Older versions used `Panels` there. The first start moves the files one by one before anything opens them (`desktop/src/data_folder.ts`). It takes the lock of the old folder first, so an older copy that runs comes to the front instead. If the power fails, the next start moves the rest. The move leaves `Panels/executor-typescript`, because the machine code there runs without the app.
+The data folder is `~/Library/Application Support/Regular Staff`. Older versions used `Panels` there. The first start moves the files one by one before anything opens them (`desktop/src/data_folder.ts`). It takes the lock of the old folder first, so an older copy that runs comes to the front instead. If the power fails, the next start moves the rest. `Panels/executor-typescript` stays there, because a move of that machine code loses saved chats. The app deletes the old folder only if it is empty.
 
 If the old app has a Login Item, the move transfers that entry. If the Dock has a pin for that copy, the app updates the pin in place and the Dock briefly restarts. The app leaves custom filenames and an existing destination alone.
 
