@@ -21,7 +21,8 @@
     "test:notifications": "node scripts/test_updates.mjs notifications.test.cjs",
     "test:last-session": "node scripts/test_updates.mjs last_session.test.cjs",
     "test:home-sharing": "node scripts/test_updates.mjs home_sharing.test.cjs",
-    "test:held-picture": "node scripts/test_updates.mjs held_picture.test.cjs"
+    "test:held-picture": "node scripts/test_updates.mjs held_picture.test.cjs",
+    "test:capture": "node scripts/test_updates.mjs capture_guide.test.cjs"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

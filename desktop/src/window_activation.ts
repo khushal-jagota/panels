@@ -51,6 +51,16 @@ export async function openFirstWindow(
   if (early.waiting()) open(workspace);
 }
 
+let held: (() => void)[] | undefined;
+/** The picture of another app's window comes first. Until the release, a new window waits, and then it opens without the focus. */
+export function holdFirstShow(): () => void {
+  const mine: (() => void)[] = held = [];
+  return () => {
+    if (held === mine) held = undefined;
+    for (const show of mine.splice(0)) show();
+  };
+}
+
 /**
  * The one rule for when a new window shows. Electron's first paint can be empty. Only a restored
  * page waits for its own signal. On Wayland, `ready-to-show` often never comes for a hidden window
@@ -58,6 +68,10 @@ export async function openFirstWindow(
  */
 export function showWhenReady(window: BrowserWindow, maximized: boolean, resume?: () => void, platform = process.platform): (() => void) | undefined {
   const show = () => {
+    if (held) {
+      held.push(() => { if (!window.isDestroyed()) window.showInactive(); });
+      return;
+    }
     if (maximized) window.maximize();
     window.show();
   };
