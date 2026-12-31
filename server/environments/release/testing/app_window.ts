@@ -83,7 +83,11 @@ export async function open_app(o: { base: string; evidence: string; url: string;
     const until = performance.now() + seconds * 1000;
     for (;;) {
       const now = await look().catch(() => null);
-      if (now?.workspace && !now.cover && now.card !== 'unreachable') {
+      // The page asks the home through the app. A notice of an earlier update can still be open.
+      const answers = await (app.windows().findLast(shown) ?? window)
+        .evaluate(() => fetch('/api/updates').then(({ ok }) => ok))
+        .catch(() => false);
+      if (now?.workspace && answers && now.cover !== 'updating' && now.card !== 'unreachable') {
         await picture('finds-the-home');
         return;
       }
