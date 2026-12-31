@@ -25,7 +25,8 @@
 </script>
 
 <SettingsPage title="Schedules">
-  <SettingsRead error={schedules.error ?? watches.error} hasData={schedules.data !== undefined && watches.data !== undefined}
+  <!-- The array reads both answers: the query library announces only what was read. -->
+  <SettingsRead error={schedules.error ?? watches.error} hasData={[schedules.data, watches.data].every((data) => data !== undefined)}
     onRetry={() => Promise.all([schedules.refetch(), watches.refetch()])} loadingText="Loading schedules…">
     {#each groups as group, index (group.manager_id)}
       <SettingsSection title={group.manager} first={index === 0}>

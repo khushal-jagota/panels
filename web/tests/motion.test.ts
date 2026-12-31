@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { move } from "../src/lib/motion/engine";
 import { closeDialog, openDialog } from "../src/lib/motion/presence";
 import { fold } from "../src/lib/motion/fold";
-import { EASE, TIMINGS, timingTokens } from "../src/lib/motion/timings";
+import { ease, EASE, TIMINGS, timingTokens } from "../src/lib/motion/timings";
 // @ts-expect-error -- the tests' type check has no Node types; vitest runs in Node.
 import { readFileSync } from "node:fs";
 
@@ -50,7 +50,7 @@ describe("the motion module", () => {
     const turned = element();
     move(turned, { y: 100 }, "move", { from: { y: 0 } });
     time = 100;
-    const stood = y(plays[0].frames[Math.round((plays[0].frames.length - 1) * 100 / 250)]);
+    const stood = 100 * ease(100 / 250);
     move(turned, { y: 0 }, "move");
     const back = plays[1].frames.map(y);
     expect(stood).toBeGreaterThan(50);

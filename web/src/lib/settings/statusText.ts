@@ -26,11 +26,8 @@ export function backendStatus(
   else if (snapshot?.installed && (check.checksForUpdates || snapshot.update_advisory)) {
     const advisory = snapshot.update_advisory;
     const latest = check.refreshError ? null : advisory?.latest_version ?? null;
-    let status = latest === null ? "latest version unavailable." : advisory?.update_available ? `${latest} available` : "up to date";
-    if (!advisory?.update_command) {
-      status = `${status.endsWith(".") ? status : `${status}.`} ${advisory?.detail ?? "This installation needs a manual update."}`;
-    }
-    parts.push(status);
+    if (!check.refreshError && advisory && !advisory.update_command) return `${parts[0]}. ${advisory.detail}`;
+    parts.push(latest === null ? "latest version unavailable." : advisory?.update_available ? `${latest} available` : "up to date");
   }
   return parts.join(", ");
 }

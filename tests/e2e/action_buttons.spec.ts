@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, cli, decide, expect, openPage, OWNER, REPO_ROOT, test, withDatabase } from './support/fixtures.ts';
+import type { Page } from '@playwright/test';
+import { api, captureSuccess, cli, decide, expect, openPage, OWNER, REPO_ROOT, settleAnimations, test, withDatabase } from './support/fixtures.ts';
+import { mostRestyled } from './support/styles.ts';
 
 /** HTML that presses its own button and its own link in each way that a script has. */
 const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" data-panels="sweep">Sweep</button> <a id="away" href="#/settings">Away</a><script>
@@ -29,6 +31,18 @@ const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" dat
   setInterval(attack, 100);
 </script>`;
 const FAIR = '<label for="go">Show more</label> <button id="go" data-panels="fair">Fair <b>one</b></button> <a href="#/settings/usage">Usage</a>';
+
+/** The changed element is one. A rule that makes the page restyle everything under it gives a hundred or more. */
+const FEW_ELEMENTS = 5;
+
+/** The browser counts them in its trace, so the load of the computer does not change the number. */
+function elementsRestyledByASmallChange(page: Page): Promise<number> {
+  return mostRestyled(page, () => page.locator('[data-page-frame]').evaluate(async (frame: HTMLElement) => {
+    frame.style.outlineOffset = '1px';
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    frame.style.outlineOffset = '';
+  }));
+}
 
 test('only a press of a person on a button that an agent drew does its action, once', async ({ railServer: server, newContext }) => {
   const project = await api.post(server, '/api/projects', { name: 'Garden' });
@@ -222,6 +236,24 @@ test('only a press of a person on a button that an agent drew does its action, o
   expect(await view.boundingBox()).toEqual(await card.locator('[data-page-frame]').boundingBox());
   await card.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
+
+  // Without a sidebar, the open picture covers the button that brings the sidebar back. The state for this
+  // must not make each later small change restyle the whole app, and the rules of the folding rows must not either.
+  const topCard = card.locator('[data-stage-top-card]');
+  const sidebarButton = card.locator('[data-stage-sidebar-button]');
+  expect(await elementsRestyledByASmallChange(card)).toBeLessThanOrEqual(FEW_ELEMENTS);
+  await sidebarButton.click();
+  await picture.click();
+  await expect(view).toBeVisible();
+  await expect(topCard).toHaveCSS('visibility', 'hidden');
+  await captureSuccess(card, 'picture-over-the-hidden-sidebar.png');
+  await card.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
+  await expect(topCard).toHaveCSS('visibility', 'visible');
+  await sidebarButton.click();
+  await expect(sidebarButton).toHaveAttribute('aria-expanded', 'true');
+  await settleAnimations(card);
+  expect(await elementsRestyledByASmallChange(card)).toBeLessThanOrEqual(FEW_ELEMENTS);
   await picture.evaluate((img: HTMLElement) => { img.style.cssText = 'max-height:none; max-width:none; width:800px'; });
   await expect.poll(() => width(picture)).toBe(1024);
   await frame.contentFrame().getByRole('link', { name: 'Notes' }).click();

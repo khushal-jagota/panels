@@ -158,8 +158,11 @@ def check_free_space(root: Path, temporary: Path, download: int) -> None:
 
 def port_is_free(port: int) -> bool:
     with socket.socket() as listener:
+        # A canceled home can leave connections in TIME_WAIT after its listener stops.
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             listener.bind(("127.0.0.1", port))
+            listener.listen()
         except OSError:
             return False
     return True

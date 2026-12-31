@@ -9,7 +9,7 @@ import { personal_skills } from '../skills/personal.ts';
 import { read_skill_view } from '../skills/service.ts';
 import { read_schedules } from '../schedules/read.ts';
 import { read_idle_agents } from '../watches/idle_agents.ts';
-import { month_facts } from '../wrapped/data.ts';
+import { count_month } from '../wrapped/data.ts';
 import { read_versions } from '../resource_versions/read.ts';
 
 const reads = {
@@ -23,7 +23,7 @@ const reads = {
   ticket_list: read_ticket_list,
   resource_versions: read_versions,
   manager_workspace: read_manager_workspace,
-  wrapped_month: month_facts,
+  wrapped_month: count_month,
 };
 export type ReadName = keyof typeof reads;
 export type ReadInput<Name extends ReadName> = Parameters<(typeof reads)[Name]>[1];

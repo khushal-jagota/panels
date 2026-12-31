@@ -1,4 +1,4 @@
-import { TIMINGS, cssTiming, ease, type TimingName } from "./timings";
+import { EASE, TIMINGS, cssTiming, ease, type TimingName } from "./timings";
 
 export type MotionValues = Partial<Record<"x" | "y" | "scale" | "opacity" | "height" | "width" | "marginLeft", number>>;
 type Property = keyof MotionValues;
@@ -47,7 +47,7 @@ function keyframe(values: Map<Property, number>): Keyframe {
   if (transform.length) frame.transform = transform.join(" ");
   if (values.has("opacity")) frame.opacity = String(values.get("opacity"));
   if (values.has("height")) frame.height = `${values.get("height")}px`;
-  if (values.has("width")) frame.width = `${values.get("width")}px`;
+  if (values.has("width")) frame.width = `${Math.max(0, values.get("width")!)}px`;
   if (values.has("marginLeft")) frame.marginLeft = `${values.get("marginLeft")}px`;
   return frame;
 }
@@ -67,13 +67,16 @@ function play(node: Element, pseudoElement: string, current: Track): number {
   if (current.channels.size === 0) return 0;
   const end = Math.max(...[...current.channels.values()].map((channel) => channel.end));
   const duration = Math.max(FRAME_MS, end - start);
-  const count = Math.max(2, Math.ceil(duration / FRAME_MS) + 1);
+  // The browser draws one curve by itself. Values that started at different times, or a width that is cut at 0, need each step.
+  const together = [...current.channels].every(([property, channel]) => channel.from === channel.target
+    || (channel.start === start && !channel.delay && channel.end === end && !(property === "width" && Math.min(channel.from, channel.target) < 0)));
+  const count = together ? 2 : Math.max(2, Math.ceil(duration / FRAME_MS) + 1);
   const frames: Keyframe[] = [];
   for (let i = 0; i < count; i += 1) {
     const at = start + (duration * i) / (count - 1);
     frames.push(keyframe(new Map([...current.channels].map(([property, channel]) => [property, sample(channel, at)]))));
   }
-  const animation = node.animate(frames, { duration, fill: "forwards", pseudoElement: pseudoElement || undefined });
+  const animation = node.animate(frames, { duration, easing: together ? EASE : "linear", fill: "forwards", pseudoElement: pseudoElement || undefined });
   current.animation = animation;
   const continuing = current.movingSince !== null && start > current.movingSince;
   if (continuing) animation.startTime = start;

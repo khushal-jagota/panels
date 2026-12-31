@@ -363,6 +363,9 @@
       answered = true;
       settleHeight();
       void frameFont().then((bytes) => { if (bytes) say({ panels: "font", bytes }); });
+    } else if (message.kind === "field") {
+      // The conversation keeps this field above its message box.
+      frame.dataset.fieldEnd = String(message.end && message.end + above);
     } else if (inside === undefined) {
       const over = message.height - (frame.clientHeight || expected);
       // A page as high as its own window and a little more would grow with every answer.
@@ -526,7 +529,7 @@
         </div>
       {/if}
     {/if}
-    {#if cut && !full}<button type="button" class="sp-more" onclick={() => { whole = true; }}>Show all</button>{/if}
+    {#if cut && !full}<button type="button" class="sp-more" onclick={() => { whole = true; pressedAt = performance.now(); frame?.focus({ preventScroll: true }); }}>Show all</button>{/if}
     <!-- svelte-ignore a11y_consider_explicit_label, a11y_missing_attribute -->
     <a bind:this={link} hidden rel="noopener noreferrer"></a>
   </div>

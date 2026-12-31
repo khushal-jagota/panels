@@ -37,6 +37,15 @@ export function original_installation(path: string, real: string) {
 }
 /** The origin of a copy that replaces nothing: the machine had no such agent. */
 export const FIRST_INSTALL = 'first install';
+/** The program that a person starts in a terminal while agents use this copy of it. */
+export async function person_program(copy: string): Promise<string | null> {
+  try {
+    const [path] = JSON.parse(await readFile(join(copy, '../../source'), 'utf8'));
+    return typeof path === 'string' && !is_release_copy(path) ? path : null;
+  } catch {
+    return null;
+  }
+}
 export function managed_root(local: string, name: string) {
   return join(local, 'share/panels/backends', name);
 }
@@ -238,7 +247,8 @@ export async function add_copy(
           throw new AccountInstallStopped('The new copy is another program with the same name.');
       }
     }
-    if (managed && previous?.version === version) return result;
+    // A copy that a release carried leaves with that release, so its own copy is always made.
+    if (path !== null && !is_release_copy(path) && previous?.version === version) return result;
     await writeFile(join(prefix, 'source'), origin);
     options.signal?.throwIfAborted();
     await symlink(basename(prefix), link);

@@ -203,16 +203,23 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           writing.resolve();
           await finish.promise;
         });
+        const during_wait = await guard.begin_launch('claude', signal);
+        await expect(guard.write_when_idle('claude', signal, write)).rejects.toThrow(
+          'already has an update',
+        );
+        await guard.write_when_idle('other', signal, write);
+        recovered_process.emit('close', 0);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(writing.settled).toBe(false);
+        // The moment comes when the last of them ends, the ones that started meanwhile too.
+        during_wait();
+        await writing.promise;
         const resumed = vi.fn();
         const blocked = guard.begin_launch('claude', signal).then((release) => {
           resumed();
           release();
         });
-        await guard.write_when_idle('other', signal, write);
-        expect(resumed).not.toHaveBeenCalled();
-        expect(writing.settled).toBe(false);
-        recovered_process.emit('close', 0);
-        await writing.promise;
+        await new Promise((resolve) => setImmediate(resolve));
         expect(resumed).not.toHaveBeenCalled();
         finish.resolve();
         await Promise.all([update, blocked]);
