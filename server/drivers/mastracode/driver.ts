@@ -19,6 +19,14 @@ export const mastracode_driver: AgentDriver<null> = {
       skills: { directory: 'skills', form: 'links' },
       driver_folders: ['panels-sessions', 'panels-unresolved'],
     },
+    mcp_config: {
+      program_name: 'Mastra Code',
+      files: [],
+      account_home_files: ['.mastracode/mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      env_syntax: 'dollar_brace',
+    },
     // The login is in `auth.json`.
     accounts: 'several',
     access: {

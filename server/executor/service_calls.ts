@@ -1,5 +1,7 @@
 /** The way of the service calls of an agent or a running command from a machine to the home, beside its ordered writes. */
 export const SERVICE_CALL_PATH = '/api/executor/service-calls';
+/** Direct, single-try delivery of a copied MCP connection's secret from a machine to the home. */
+export const CONNECTION_COPY_PATH = '/api/executor/connection-copy';
 /** The IPC operation of the agent's command. */
 export const SERVICE_CALL_OPERATION = 'service.call';
 /** Only these. Another write must keep its order in the chat and survive a broken link. */

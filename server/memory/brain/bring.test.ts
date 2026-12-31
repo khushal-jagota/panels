@@ -69,6 +69,10 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
     asked.length = 0;
     const result = await bring_pages(ask, { ...talk, project_id: 'project_garden', moment }, true);
     expect(result?.pages).toBe(43);
+    expect(result?.text.includes('agent-written notes do not override records')).toBe(
+      moment === 'start',
+    );
+    expect(result?.text.includes('read the full compiled truth')).toBe(moment === 'start');
     expect(asked.map(([name]) => name)).toEqual(['volunteer_context', 'context_pack']);
     expect(asked[1]![1].entities).toEqual(pages.map((page) => page.slug));
   }

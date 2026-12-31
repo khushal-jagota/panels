@@ -36,14 +36,85 @@ import { request_run } from './run_actions.ts';
 import { Runtime } from './runtime/supervisor.ts';
 import { AgentAnswerRefused } from '../drivers/core/question.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
-import type { WrappedPage, WrappedView } from '../wrapped/contracts.ts';
+import type { Fact, MonthFacts, WrappedPage, WrappedView } from '../wrapped/contracts.ts';
 import { says_you_are_right, telling_words } from '../wrapped/logic/wording.ts';
 import { save_start } from '../wrapped/pages.ts';
 import { create_wrapped_routes } from '../wrapped/routes.ts';
 import { WrappedMonths } from '../wrapped/service.ts';
 import { find_writer_with } from '../wrapped/writer.ts';
+import { write_page as write_wrapped_page } from '../wrapped/writing.ts';
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
+
+/** Risk: a name that only the finished page can show reaches an agent that writes, corrects or repairs. */
+async function expect_no_private_name_in_a_writing_step() {
+  const fact = (id: string, more: Partial<Fact> = {}): Fact => ({
+    ...{ id, says: `${id} is true.`, values: { days: '5 days' }, tile: ['5', id] },
+    ...{ scenes: ['stamp'], draws: {} },
+    ...more,
+  });
+  const title = 'Fix the Quillmoor menu';
+  const facts: MonthFacts = {
+    ...{ month: '2026-09', name: 'September', staff: [], to_judge: [] },
+    said: ['where is {quillmoor.menu}'],
+    ...{ answers_to_no: [], seed: 1, character: null, titles: [title, 'Bigger goat'] },
+    numbers: [{ label: 'jobs finished', value: '9' }],
+    private_names: [
+      { text: 'Quillmoor', shared: 'one project', in_any_case: true },
+      { text: 'Bramblewick', shared: 'one Manager', in_any_case: true },
+    ],
+    facts: [
+      fact('came_back', {
+        ...{ values: { project: 'Quillmoor' }, hidden: { project: 'one project' } },
+      }),
+      fact('busiest_manager', {
+        ...{ values: { manager: 'Bramblewick' }, hidden: { manager: 'one Manager' } },
+      }),
+      // The judge approved this title.
+      fact('fastest', { says: `The fastest job: “${title}”.`, values: { job: `“${title}”` } }),
+      ...[fact('at_once'), fact('best_day')],
+    ],
+  };
+  const story = (more: string) => ({
+    ...{ opening: '', ending: 'That was it.' },
+    screens: Object.entries({
+      came_back: `{came_back.project} waited${more}`,
+      busiest_manager: '{busiest_manager.manager} did it',
+      fastest: `{fastest.job} was fast${more && ', wrote “quillmoor”!'}`,
+      ...{ at_once: 'You did it', best_day: 'You rested' },
+    }).map(([id, text]) => ({ fact: id, scene: 'stamp', lines: [{ size: 'title', text }] })),
+    type: {
+      ...{ name: more ? 'The Bramblewick Fan' : 'The Goat Keeper' },
+      ...{ because: ['a', 'b', 'c'], turn: 'You keep it.' },
+    },
+  });
+  const long = story(' and waited'.repeat(9));
+  const answers = [long, long, story('')];
+  const asked: string[] = [];
+  const written = await write_wrapped_page(facts, async (text) => {
+    asked.push(text);
+    return { text: JSON.stringify(answers.shift()), input_tokens: 1, output_tokens: 1 };
+  });
+  expect(asked).toHaveLength(3);
+  for (const question of asked) {
+    expect(question).not.toMatch(/quillmoor|bramblewick/i);
+    expect(question).toContain('{came_back.project} = one project');
+    expect(question).toContain('“Bigger goat”');
+  }
+  expect(asked[1]).toContain('[came_back, stamp] one project waited and waited');
+  expect(asked[2]).toMatch(/has \d+ characters\. The most is 80: one project waited/);
+  // The page of the person still has the names, each beside the words of a shared copy.
+  expect(written?.page.screens.slice(0, 3).map(({ lines }) => lines[0]!.text)).toEqual([
+    ...['[[0]] waited', '[[1]] did it', '[[2]] was fast'],
+  ]);
+  expect(written?.page.names).toEqual([
+    ...[
+      ['Quillmoor', 'one project'],
+      ['Bramblewick', 'one Manager'],
+      [`“${title}”`, 'one job'],
+    ],
+  ]);
+}
 
 test('a source reads daily work starts, a page sees corrected Wednesday activity, and a wrapped month says only what the record holds', async () => {
   const database = fixture();
@@ -622,6 +693,8 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     expect(judged).toContain('krebs macht müde');
     expect(judged + read + questions.join()).not.toMatch(/doctor|4711/);
     expect(questions.join()).not.toMatch(/krebs/);
+    expect(questions.join()).not.toMatch(/fixture.manager/i);
+    await expect_no_private_name_in_a_writing_step();
     const page = (await pages.inject('/api/wrapped/2026-09')).json<WrappedPage>();
     // The screen that still quotes invented words is not on the page. The character is the first screen.
     expect(page.screens.map(({ lines }) => lines[0]!.text)).toEqual([

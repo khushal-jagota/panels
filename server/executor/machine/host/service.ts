@@ -40,6 +40,9 @@ import {
   mac_agent_process_platform,
 } from '../platform.ts';
 import { FilesService } from '../files.ts';
+import { found_items } from '../connections/discovery.ts';
+import { list_observed_runtime_tools } from '../connections/observed_tools.ts';
+import { ConnectionReader } from '../connections/reader.ts';
 import { string_too_long, skill_storage_message } from '../../../skills/size.ts';
 import { SkillTransfer } from '../skills/transfer.ts';
 import { MachineSkillsPublisher } from '../skills/index.ts';
@@ -125,6 +128,7 @@ export class MachineHostService {
   readonly github: GitHubMachine;
   readonly github_access: MachineGitHubAccess;
   readonly connections: MachineDoor;
+  private readonly connection_reader: ConnectionReader;
   readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
@@ -222,6 +226,10 @@ export class MachineHostService {
       ask: (backend_key, signal) => this.client.agent_sign_in(backend_key, signal),
     });
     const adapters = bindings.adapters(this);
+    this.connection_reader = new ConnectionReader(
+      expand_executor_path('~', adapters.environment),
+      adapters.environment,
+    );
     const skill_transfer = new SkillTransfer(
       configuration.paths.root,
       (key, offset) => this.client.skill_part(key, offset, this.controller.signal),
@@ -398,13 +406,55 @@ export class MachineHostService {
       catalog: this.catalog,
       previews: this.previews,
       discover_skills: async (request) => {
+        const account_home = expand_executor_path('~', adapters.environment);
+        if (request.operation === 'list_connections') {
+          const { servers, unreadable_programs, waiting } = await this.connection_reader.look();
+          const observed =
+            request.include_runtime_tools !== false ? list_observed_runtime_tools() : [];
+          return {
+            connections: found_items(servers, observed).map(({ projects, ...rest }) => ({
+              ...rest,
+              ...(projects ? { projects: [...projects] } : {}),
+            })),
+            ...(unreadable_programs.length
+              ? { unreadable_programs: [...unreadable_programs] }
+              : {}),
+            ...(waiting ? { waiting_program: waiting.program } : {}),
+            ...(waiting?.folder ? { waiting_folder: waiting.folder } : {}),
+          };
+        }
+        if (request.operation === 'copy_connection') {
+          if (!request.id || !request.revision || !request.copy_token) {
+            return { error: 'Missing connection copy details.', error_code: 'changed' };
+          }
+          const read = await this.connection_reader.copy(request.id, request.revision);
+          if (!read.ok) {
+            const { message, code, mcp_address, header_name } = read;
+            return {
+              error: message,
+              error_code: code,
+              ...(mcp_address ? { mcp_address } : {}),
+              ...(header_name ? { header_name } : {}),
+            };
+          }
+          const delivered = await this.client.deliver_connection_copy({
+            copy_token: request.copy_token,
+            id: read.id,
+            revision: read.revision,
+            name: read.name,
+            host: read.host,
+            endpoint: read.endpoint,
+            endpoint_has_secret: read.endpoint_has_secret,
+            key_hash: read.key_hash,
+            found_hash: read.found_hash,
+            headers: read.headers,
+          });
+          return delivered ? {} : { error: 'Try again.', error_code: 'home_away' };
+        }
         const result =
           request.operation === 'issues'
             ? { error: [...skill_transfer.issues, ...this.skills.issues].join(' ') }
-            : await this.files.discover_skills(
-                expand_executor_path('~', adapters.environment),
-                request,
-              );
+            : await this.files.discover_skills(account_home, request);
         if (!request.transfer_id) return result;
         try {
           await this.client.send_skills(
@@ -846,6 +896,7 @@ export class MachineHostService {
       this.runner.seal();
       this.child_processes.seal();
       this.one_shot_children.seal();
+      this.connection_reader.stop();
       this.controller.abort();
       for (const owner of [
         this.gateway,
