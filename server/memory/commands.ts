@@ -5,24 +5,6 @@
  */
 
 /**
- * For the agents of the memory itself: those that the skills of their work name. They get no raw
- * data, because a pasted text of somebody else has no mark there. They bring no deleted page back,
- * because a person can have taken it away.
- */
-export const MEMORY_AGENT_COMMANDS = [
-  'whoami',
-  'chronicle_day',
-  'get_active_schema_pack',
-  'schema_graph',
-  'schema_explain_type',
-  ...['search', 'query', 'search_exact', 'find_pages', 'list_pages', 'resolve_slugs', 'whois'],
-  ...['get_page', 'get_tags', 'get_timeline', 'get_versions'],
-  ...['get_links', 'get_backlinks', 'entity', 'entity_timeline', 'find_conflicts', 'recall'],
-  ...['put_page', 'edit_page', 'append_page', 'put_raw_data', 'get_write_request'],
-  ...['add_link', 'add_tag', 'add_timeline_entry', 'remember', 'takes_add', 'takes_update'],
-  ...['delete_page', 'revert_version'],
-];
-/**
  * All that GBrain marks as only reading (`readOnlyHint`). Keys and passwords are removed from the
  * input of each other command, also of one that is new. A reader gets its input unchanged, because
  * a cursor can look like a key.
@@ -50,11 +32,16 @@ export const READING_COMMANDS: readonly string[] = [
   ...['at_risk', 'questions_list', 'questions_status', 'learned', 'onboarding_status'],
   ...['propose_jobs', 'task_context'],
 ];
-/** Snapshot of the ordinary login with skill reading and advice enabled. */
+/**
+ * Snapshot of the ordinary login with skill reading and advice enabled. The agents of the memory
+ * itself use the same commands.
+ */
 export const AGENT_COMMANDS: readonly string[] = [
   ...new Set([
-    ...MEMORY_AGENT_COMMANDS,
     ...READING_COMMANDS,
+    ...['put_page', 'edit_page', 'append_page', 'put_raw_data', 'add_link', 'add_tag'],
+    ...['add_timeline_entry', 'remember', 'takes_add', 'takes_update', 'delete_page'],
+    'revert_version',
     ...['action_propose', 'confirm_memory', 'extract_entities', 'extract_facts', 'forget_fact'],
     ...['household_add', 'household_mark', 'learned_keep', 'learned_undo', 'log_action'],
     ...['log_ingest', 'loops_close', 'loops_mute', 'loops_unmute', 'memory_propose'],

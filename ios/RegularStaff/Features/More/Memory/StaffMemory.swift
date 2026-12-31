@@ -4,7 +4,7 @@ import Observation
 /// One change of the person. The home gets only what changed, so an old screen brings no old choice back.
 enum MemoryChange: Sendable {
     case choices(MemoryPatch)
-    case tryAgain, readNotesAgain, allowRemoval
+    case tryAgain, readNotesAgain
     /// Nil turns the source off. What the memory has stays.
     case mac(MemoryMacSource, machineID: String?)
     /// Opens the place on the Mac where the person allows it.
@@ -183,7 +183,6 @@ private extension MemoryChange {
             return ("/api/memory", "PUT", ChangeBody(patch))
         case .tryAgain: return ("/api/memory/try-again", "POST", nil)
         case .readNotesAgain: return ("/api/memory/learning/try-again", "POST", nil)
-        case .allowRemoval: return ("/api/memory/allow-removal", "POST", nil)
         case .mac(let source, let machine): return ("/api/memory/mac-sources/" + source.rawValue, "PUT", ChangeBody(["machine_id": machine]))
         case .allowOnMac(let source): return ("/api/memory/mac-sources/\(source.rawValue)/allow", "POST", nil)
         case .learn(let account, let learns): return (sources, "PATCH", ChangeBody(Learn(account_id: account, learns: learns)))

@@ -94,7 +94,7 @@ export type WantedChoices = Partial<
 const MEMORY_ACTIONS =
   'Use panels memory use get_skill with {"name":"brain-ops"} for explicit saves. Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"}, trace copies and use correct for a stated rule, remember with replaces for a fact alone or forget for withdrawal. Report the receipt and relay next.user_message to the User for approval. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back. Regular Staff also reads each chat after the day or the Ticket ends and files what the User said. A chat-only instruction, such as "do not save this", suppresses capture for that message without changing the standing setting; do not save the chat-only content as a preference. Regular Staff then leaves that message out too. If the memory has it already, take back the pages that came from it and what was written about its pictures and documents, or say what stays.';
 const SAVE_DURING_CHAT =
-  'Save during chats. Read panels memory use get_memory_settings with {} and follow its current rule_text on substantive User messages. Use get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. For a private thing without a chat-only instruction, read get_skill with {"name":"skills/conventions/page-privacy.md"} and follow it. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
+  'Save during chats. Read panels memory use get_memory_settings with {} and follow its current rule_text on substantive User messages. Use get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. If the User says that something is private, stays between you or is off the record, save it as GBrain does: remember with visibility "private", or a page with visibility: private as skills/conventions/page-privacy.md says. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
 
 const FIRST_CHOICES: MemoryChoices = {
   enabled: false,
@@ -314,7 +314,7 @@ export class MemoryService {
   }
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const read_only =
-      /^(get_|list_|search$|search_by_image$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
+      /^(get_|list_|search$|search_by_image$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$|episode_query$)/.test(
         name,
       );
     if (this.import_read_only && !read_only)
