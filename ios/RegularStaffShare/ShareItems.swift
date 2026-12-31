@@ -5,7 +5,7 @@ import Observation
 import UniformTypeIdentifiers
 
 enum ShareFiles {
-    static let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PanelsShare", isDirectory: true)
+    static let directory = FileManager.default.temporaryDirectory.appendingPathComponent("RegularStaffShare", isDirectory: true)
     static func clear() { try? FileManager.default.removeItem(at: directory) }
 }
 

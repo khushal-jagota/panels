@@ -133,7 +133,7 @@ extension APIClient {
     }
 }
 enum SettingsServerAddress {
-    private static let key = "panels.baseURL"
+    private static let key = "regularstaff.baseURL"
 
     /// A home keeps its first storage address. Its current network address can change.
     private struct Book: Codable, Sendable {

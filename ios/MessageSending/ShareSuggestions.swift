@@ -94,7 +94,7 @@ struct SharePortrait: Codable, Equatable, Sendable {
 
 extension ShareSuggestion {
     static let portraitsKey = "Share portraits"
-    private static let log = Logger(subsystem: "com.khushaljagota.panels", category: "Share suggestions")
+    private static let log = Logger(subsystem: "com.regularstaff.ios", category: "Share suggestions")
 
     static func forgetSaved() throws {
         let portraits = Result { try SharedServerAddress.remove(portraitsKey) }
