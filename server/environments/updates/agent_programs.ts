@@ -11,6 +11,8 @@ type Program = {
   key: BackendInstanceId;
   id: string;
   state: AgentProgramReport['programs'][number]['state'] | 'check' | 'absent' | 'refresh';
+  /** What the person can still do after the update. */
+  step?: string;
 };
 type Computer = { machine_id: string; programs?: Program[] };
 
@@ -70,6 +72,7 @@ export class AgentProgramUpdates {
             state,
             result: results[state],
             ...(p.state === 'manual' ? { step: 'Update this program on the computer.' } : {}),
+            ...(p.step && state === 'updated' ? { step: p.step } : {}),
             ...(state === 'failed' || state === 'models_failed' ? { retry_id: p.id } : {}),
           },
         ];
@@ -166,7 +169,7 @@ export class AgentProgramUpdates {
         else
           for (const change of next) {
             const item = target.programs.find((p) => p.id === change.id);
-            if (item) item.state = change.state;
+            if (item) Object.assign(item, { state: change.state, step: change.step });
           }
         return attempt;
       });
@@ -225,6 +228,7 @@ export class AgentProgramUpdates {
             }
           }
           if (result) {
+            program.step = result.person_copy;
             program.state =
               result.outcome === 'queued'
                 ? result.workers
