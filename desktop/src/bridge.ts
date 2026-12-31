@@ -12,8 +12,8 @@ import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts
  * Artifact HTML runs at the app's own origin and can reach this object through `parent`.
  * Calls that act answer only shell-owned origins.
  * An artifact can call parent.regularStaff as the top app frame. Only the address read is
- * available there. Server changes answer `regular-staff://setup` alone. Screen retry answers
- * `regular-staff://recovery` alone.
+ * available there. Server changes answer `regularstaff://setup` alone. Screen retry answers
+ * `regularstaff://recovery` alone.
  */
 
 /** The home at `home` on this Mac still has the address `from`, but Tailscale gives this Mac `to`. */
@@ -209,7 +209,7 @@ export interface RegularStaffBridge {
   storedServerAddress(): Promise<string | null>;
   /**
    * The server address and the app's identity, read together, or null before the first address.
-   * The page opens its own WebSocket with them: a socket cannot pass through the `regular-staff://` relay.
+   * The page opens its own WebSocket with them: a socket cannot pass through the `regularstaff://` relay.
    */
   liveConnection(): Promise<LiveConnection | null>;
   /** Whether macOS lets two fingers swipe between pages (System Settings, Trackpad). */

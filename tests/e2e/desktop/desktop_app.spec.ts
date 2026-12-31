@@ -586,8 +586,21 @@ test('a link in a message opens in the browser, and a page of the connected serv
   const desktop = await launchDesktopApp({ localServerAddress: server.base });
   try {
     const page = desktop.window;
+    // Risk: a home answers requests on the live connection only with an address that it knows, and
+    // homes from before the new address know only the earlier one. The slower way hides the loss.
+    await desktop.app.evaluate(({ session }) => {
+      session.defaultSession.webRequest.onSendHeaders({ urls: ['ws://*/*'] }, ({ requestHeaders }: { requestHeaders: Record<string, string> }) => {
+        (globalThis as { liveOrigin?: string }).liveOrigin = requestHeaders.Origin ?? 'none';
+      });
+    });
+    const answersRequests = new Promise<boolean>(done => page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
+      const frame = JSON.parse(String(payload)) as { kind?: string; data?: { requests?: boolean } };
+      if (frame.kind === 'ready') done(frame.data?.requests === true);
+    })));
     await connectThisMac(page);
     await waitForScreens(page, WORKSPACE);
+    expect(await answersRequests).toBe(true);
+    expect(await desktop.app.evaluate(() => (globalThis as { liveOrigin?: string }).liveOrigin)).toBe('panels://app');
     await page.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     await page.locator('[data-conversation-expand]').dispatchEvent('click');
     const links = page.locator('.markdown-block a');

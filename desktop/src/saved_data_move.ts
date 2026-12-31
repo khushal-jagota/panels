@@ -13,6 +13,8 @@ const TO = `${APP_SCHEME}://${SCREENS_HOST}`;
 /** `copied`: the new address has everything, and the storage of the old one can go. */
 const STATE = 'saved-data-move.json';
 export const SAVED_DATA_PATH = '/saved-data-move';
+/** Without a limit, a window that never answers keeps the app closed for good. */
+const COPY_LIMIT_MINUTES = 5;
 
 const FINISHED = `const finished = request => new Promise((done, fail) => {
   request.onsuccess = () => done(request.result);
@@ -82,19 +84,32 @@ export function savedDataPage(protocol: string): Response {
 
 async function copySavedData(): Promise<void> {
   const windows: BrowserWindow[] = [];
-  try {
+  let stop!: (error: Error) => void;
+  const stopped = new Promise<never>((_done, fail) => { stop = fail; });
+  const limit = setTimeout(() => stop(new Error(`The copy did not end in ${COPY_LIMIT_MINUTES} minutes.`)), COPY_LIMIT_MINUTES * 60_000);
+  const watch = (window: BrowserWindow) => {
+    windows.push(window);
+    window.webContents.on('render-process-gone', (_event, { reason }) => stop(new Error(`A part of the app stopped: ${reason}.`)));
+    window.webContents.on('did-fail-load', (_event, _code, description) => stop(new Error(`A part of the app did not open: ${description}.`)));
+  };
+  const copied = async () => {
     const source = new BrowserWindow({ show: false });
-    windows.push(source);
+    watch(source);
     source.webContents.setWindowOpenHandler(({ url }) => url === TO + SAVED_DATA_PATH
       ? { action: 'allow', overrideBrowserWindowOptions: { show: false } } : { action: 'deny' });
-    source.webContents.on('did-create-window', window => windows.push(window));
+    source.webContents.on('did-create-window', watch);
     await source.loadURL(FROM + SAVED_DATA_PATH);
     // After the move, this storage is empty. The new address then has the only copy, also if the state file is lost.
     if (await source.webContents.executeJavaScript('isEmpty()')) return;
     // An earlier start can have copied a part.
     await session.defaultSession.clearStorageData({ origin: TO });
     await source.webContents.executeJavaScript('copy()', true);
-  } finally { for (const window of windows) window.destroy(); }
+  };
+  try { await Promise.race([copied(), stopped]); }
+  finally {
+    clearTimeout(limit);
+    for (const window of windows) window.destroy();
+  }
   // Chromium writes local storage a moment after the page does, and gives no sign of the end.
   session.defaultSession.flushStorageData();
   await delay(1_000);

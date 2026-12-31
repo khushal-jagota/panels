@@ -115,12 +115,13 @@ function isForwarded(url: URL): boolean {
 }
 
 /**
- * An older home refuses a live connection from an address that it does not know. A connection with
- * no address is a native client to every home. A sealed frame keeps its own address, `null`.
+ * An older home refuses a live connection from an address that it does not know, and no home answers
+ * requests on a connection with no address. Every home knows the earlier one. A sealed frame keeps
+ * its own address, `null`.
  */
 function connectToOlderHomes(): void {
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://*/*', 'wss://*/*'] }, ({ requestHeaders }, callback) => {
-    if (requestHeaders.Origin === `${APP_SCHEME}://${SCREENS_HOST}`) delete requestHeaders.Origin;
+    if (requestHeaders.Origin === `${APP_SCHEME}://${SCREENS_HOST}`) requestHeaders.Origin = `${EARLIER_APP_SCHEME}://${SCREENS_HOST}`;
     callback({ requestHeaders });
   });
 }
