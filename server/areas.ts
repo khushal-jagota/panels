@@ -133,6 +133,7 @@ export function createAreasRuntime(
   const previews = createPreviewRoutes();
   let publication: SignalPublicationCoordinator | undefined;
   let navigation: ReturnType<typeof createSignalNavigationRuntime> | undefined;
+  const boss_chat_settings: Area['routes'][] = [];
   let recordReady = false;
   let attached = false;
   const commitSteps: readonly CommitStep[] = [
@@ -199,6 +200,9 @@ export function createAreasRuntime(
       publication = source;
       navigation = createSignalNavigationRuntime(source);
     },
+    bind_boss_chat_settings(routes: Area['routes']): void {
+      boss_chat_settings.push(routes);
+    },
     attachNavigation(): void {
       navigation!.attach();
       attached = true;
@@ -230,6 +234,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: agentAccess },
         { prefix: '/api', routes: chief_changes },
         { prefix: '/api', routes: dangerous_mode },
+        ...boss_chat_settings.map((routes) => ({ prefix: '/api', routes })),
         { prefix: '/api', routes: home_setup },
         { prefix: '/api', routes: tickets },
         { prefix: '/api', routes: ticketCode },

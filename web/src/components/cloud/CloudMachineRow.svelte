@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { setUpCloud } from "../../lib/cloud/setup";
   import { readSetupFacts } from "../../lib/cloud/setupFacts.svelte";
   import { cloudAgent, setupSteps } from "../../lib/cloud/setupSteps";

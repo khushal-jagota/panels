@@ -1,6 +1,6 @@
 <script lang="ts">
   /** The mark of the provider that an agent runs on, at the size of a face. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { backendMark } from "../lib/drivers/presentation";
   import { queries } from "../lib/queryCatalogue";
   import { queryClient } from "../lib/queryClient";

@@ -5,7 +5,7 @@
    *  the Usage section in Settings and starts the same refresh; the plan stays there.
    *  Its title is the link to that section. */
   import KeyCaps from "../keyboard/KeyCaps.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import AccountName from "../AccountName.svelte";
   import RefreshIcon from "../RefreshIcon.svelte";
   import { queries } from "../../lib/queryCatalogue";

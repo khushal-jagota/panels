@@ -14,6 +14,7 @@ import {
   readable_file,
   type Audience,
 } from './declarations.ts';
+import { SEARCH_SERVICES } from '../memory/contracts.ts';
 import { USER_COMMANDS, USER_GROUPS } from './user_commands.ts';
 import { TICKET_NEEDS } from '../tickets/contracts.ts';
 import { SEARCH_SENDER_KINDS, SEARCH_SORTS } from '../conversation/search/contracts.ts';
@@ -1135,6 +1136,127 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  const for_the_boss = (words: string) => `${words} User and The Boss only.`;
+  command(
+    'memory on',
+    for_the_boss('Turn the memory on. The first time, choose two models before this.'),
+    [json_output()],
+  );
+  command('memory off', for_the_boss('Turn the whole memory off. What it has stays.'), [
+    json_output(),
+  ]);
+  command(
+    'memory choices',
+    'Show the state and the choices of the memory, or change the ones that you pass. Only the User and The Boss can change them.',
+    [
+      option('notes_model', '--notes-model <AGENT[/MODEL]>', text, {
+        description:
+          'Notes: the small model that reads finished work. Without MODEL, the newest one.',
+      }),
+      option('memory_model', '--memory-model <AGENT[/MODEL]>', text, {
+        description:
+          'Memory: the middle model that sorts, checks and joins what it learned. Without MODEL, the newest one.',
+      }),
+      option('deep_model', '--writing-model <AGENT[/MODEL]>', text, {
+        description:
+          'Writing: the model that writes the pages and the guidance, and answers hard questions. Without MODEL, the newest one.',
+      }),
+      option('subagent_model', '--helpers-model <AGENT[/MODEL]>', text, {
+        description:
+          'Helpers: the model for longer jobs that need tools. Without MODEL, the newest one.',
+      }),
+      option('only_my_taste', '--only-my-taste <BOOLEAN>', boolean, {
+        description:
+          'Make no lessons about jobs and do not change the guidance. Notes of finished work stay.',
+      }),
+      option('saves_during_chat', '--save-during-chats <BOOLEAN>', boolean, {
+        description: 'Let agents save facts and decisions while they talk.',
+      }),
+      option('brings_at_start', '--pages-at-start <BOOLEAN>', boolean, {
+        description: 'Bring pages when a conversation starts or is compacted.',
+      }),
+      option('brings_with_messages', '--pages-with-messages <BOOLEAN>', boolean, {
+        description: 'Bring pages with each message.',
+      }),
+      option('suggests_claims', '--suggest-claims <BOOLEAN>', boolean, {
+        description: 'Let each night suggest claims for Review.',
+      }),
+      option('publish_skills', '--memory-skills <BOOLEAN>', boolean, {
+        description: 'Let agents read the skills of the memory. Filing works without it too.',
+      }),
+      option('publish_advisor', '--setup-advice <BOOLEAN>', boolean, {
+        description: 'Let agents ask how to improve the setup of the memory.',
+      }),
+      option('days_between_nights', '--days-between-nights <DAYS>', choice(['1', '2', '7']), {
+        description: 'How often the memory tidies its pages at night.',
+      }),
+      option('time_zone', '--time-zone <ZONE>', text, {
+        description: 'The time zone of the User, for example Europe/Paris.',
+      }),
+      option('search_service', '--search-service <SERVICE>', choice(Object.keys(SEARCH_SERVICES)), {
+        description: 'The service for search by meaning. It needs --search-key-file.',
+      }),
+      option('search_key_file', '--search-key-file <FILE>', readable_file, {
+        description:
+          'Read the key of that service from this file, or - for stdin. No record of commands keeps it.',
+      }),
+      option('remove_search_key', '--remove-search-key', boolean, {
+        default: false,
+        description: 'Remove the key. Search by meaning stops.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory try-again',
+    for_the_boss('Try again what failed: the start, the lessons and the night.'),
+    [
+      option('only_lessons', '--only-lessons', boolean, {
+        default: false,
+        description: 'Try only the work that the memory could not read. No night starts.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory lessons-not-used',
+    for_the_boss('Show the words of the User that the memory could not file.'),
+    [json_output()],
+  );
+  command(
+    'memory voice',
+    for_the_boss('Save the words of a voice note. All staff can read them.'),
+    [
+      ...text_input(),
+      option('audio', '--audio <FILE>', readable_file, {
+        description: 'Keep this recording too: a .webm, .m4a, .ogg or .wav file.',
+      }),
+      option('note_id', '--note-id <UUID>', uuid, {
+        description: 'The ID of a note that you send again.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory chats',
+    for_the_boss(
+      'Check the old chats of an export from another AI app, or import them with --save.',
+    ),
+    [
+      argument('file', '<FILE>', readable_file, {
+        description: 'The conversations.json of the export. Unpack a ZIP first.',
+      }),
+      option('chats', '--chat <NUMBER>', integer(1), {
+        repeat: true,
+        description: 'Take only this chat, by its number in the check. Repeat for more.',
+      }),
+      option('save', '--save', boolean, {
+        default: false,
+        description: 'Import the chats. Without it, nothing is saved.',
+      }),
+      json_output(),
+    ],
+  );
   group(
     'review-page',
     'Make the final page of Review as HTML: the page that shows when no card is left.',

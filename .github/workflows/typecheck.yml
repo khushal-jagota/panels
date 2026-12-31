@@ -2,7 +2,7 @@ name: Pull request type check
 
 on:
   pull_request:
-    branches: [main, untangled-core, sweep/guard-sweep, feature/make-updates-work, feature/ios-data-flow, feature/server-and-machine-code, feature/update-rework, feature/mac-fixes, feature/connections, feature/several-accounts, feature/cloud-computers, feature/self-improving]
+    branches: [main, untangled-core, sweep/guard-sweep, feature/make-updates-work, feature/ios-data-flow, feature/server-and-machine-code, feature/update-rework, feature/mac-fixes, feature/connections, feature/several-accounts, feature/cloud-computers, feature/self-improving, feature/talk-from-slack]
     types: [opened, synchronize, reopened, ready_for_review, edited, closed]
 
 concurrency:

@@ -1,6 +1,6 @@
 <script lang="ts">
   /** An agent that installs behind the steps, in one quiet place. It never opens a window by itself. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { fade } from "svelte/transition";
   import { SIGN_IN_REQUEST_EVENT, type SignInRequest } from "../../lib/conversation/signInRequest";
   import { homeAgents, type WatchedAgent } from "../../lib/homeSetup/agentWatch.svelte";

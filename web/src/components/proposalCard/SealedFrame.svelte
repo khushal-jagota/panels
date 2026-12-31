@@ -530,7 +530,7 @@
         </div>
       {/if}
     {/if}
-    {#if cut && !full}<button type="button" class="sp-more" onclick={() => { whole = true; }}>Show all</button>{/if}
+    {#if cut && !full}<button type="button" class="sp-more" onclick={() => { whole = true; pressedAt = performance.now(); frame?.focus({ preventScroll: true }); }}>Show all</button>{/if}
     <!-- svelte-ignore a11y_consider_explicit_label, a11y_missing_attribute -->
     <a bind:this={link} hidden rel="noopener noreferrer"></a>
   </div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../../lib/createQuery";
   import { onDestroy, tick, untrack } from "svelte";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../../lib/compactLayout";
   import { closeWorkflowSaves, leaveWorkflowSaves, mustAskBeforeClose, openWorkflowSaves, reopenWorkflowSaves } from "../../../lib/settings/workerTypePages";

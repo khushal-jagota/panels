@@ -4,7 +4,8 @@
   import { IMESSAGE, PERSONAL_WHATSAPP, message_service } from "../../../../server/shared/message_replies";
   import { renderSVG } from "uqr";
   import { onDestroy, tick } from "svelte";
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField, SetupStep } from "../../../../server/shared/connections";
   import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";

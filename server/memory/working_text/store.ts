@@ -5,7 +5,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import { LEARNED_GIVES_NO_RIGHT } from '../../worker_types/guidance.ts';
+import { needs_a_yes } from '../../shared/workflow.ts';
+import type { WorkingTextCard } from '../../review_skips/contracts.ts';
 import type {
   WaitingWorkingText,
   WorkingText,
@@ -54,21 +55,30 @@ export class WorkingTextStore {
       }
       if (text !== change.replaces)
         throw new PlannerError('revision_conflict', 'The memory wrote a newer text');
-      if (text !== change.text.trim())
-        this.#save(tx, present, { text: change.text.trim(), reason: null, saved_by: 'owner' });
+      if (text === change.text.trim()) return;
+      // Only what the User changed in the first text counts as their own words.
+      if (is_first(present) && waiting) this.#save(tx, present, { ...waiting, saved_by: 'memory' });
+      this.#save(tx, read(tx), { text: change.text.trim(), reason: null, saved_by: 'owner' });
     });
   }
   /**
-   * The memory wrote this from `seen`. It always waits for the User, also when it only takes the text
-   * away. False when somebody changed the text while the model wrote.
+   * The memory wrote this from `seen`, and an empty text takes the text away. False when somebody
+   * changed the text while the model wrote.
    */
   save_learned(seen: WorkingText, written: WaitingWorkingText): boolean {
     return this.#database.write((tx) => {
       const present = read(tx);
       const same = (one: WorkingText) => [one.text, one.locked, one.versions];
       if (!isDeepStrictEqual(same(present), same(seen))) return false;
-      write(tx, { ...present, waiting: written.text === present.text ? null : written });
+      this.#take(tx, present, written.text === present.text ? null : written);
       return true;
+    });
+  }
+  /** A waiting text goes into use as soon as neither a lock nor the User holds it. The first one needs a yes. */
+  use_free(): void {
+    this.#database.write((tx) => {
+      const present = read(tx);
+      if (present.waiting) this.#take(tx, present, present.waiting);
     });
   }
   /**
@@ -101,23 +111,41 @@ export class WorkingTextStore {
 
 ${present.text}
 
-It takes the place of an older text of this kind. If a rule in your own files says something else about how to write or how to work, follow this text, unless the User said the other thing after ${day}. A rule in your own files that tells you to ask first stays.
+It takes the place of an older text of this kind. If a rule in your own files says something else about how to write or how to work, follow this text, unless the User said the other thing after ${day}.
 
-${LEARNED_GIVES_NO_RIGHT} Do not copy this text into your files.`,
+Do not copy this text into your files.`,
     );
     return last?.includes(text) ? null : text;
   }
 
+  #take(tx: TransactionSql, present: WorkingText, written: WaitingWorkingText | null): void {
+    if (
+      !written ||
+      present.locked ||
+      is_first(present) ||
+      needs_a_yes(written.reason, present.versions)
+    ) {
+      const since = present.waiting ? present.waiting_since : undefined;
+      return write(tx, { ...present, waiting: written, waiting_since: since ?? this.#seconds() });
+    }
+    this.#save(tx, present, { ...written, saved_by: 'memory' });
+  }
   #save(
     tx: TransactionSql,
     present: WorkingText,
     next: Omit<WorkingTextVersion, 'version' | 'saved_at'>,
   ): void {
     const [newest] = present.versions;
-    const saved_at = Math.floor(this.#now().getTime() / 1000);
-    const version = { ...next, version: (newest?.version ?? 0) + 1, saved_at };
+    const version = {
+      ...next,
+      version: (newest?.version ?? 0) + 1,
+      saved_at: this.#seconds(),
+    };
     // The memory wrote the waiting text from the old one, so using it would undo this change.
     write(tx, { ...present, waiting: null, versions: [version, ...present.versions] });
+  }
+  #seconds(): number {
+    return Math.floor(this.#now().getTime() / 1000);
   }
 }
 
@@ -130,6 +158,20 @@ const newest_told = (sql: ReadSql, conversation_id: string): string | null =>
     [conversation_id, START],
   )?.payload ?? null;
 
+const is_first = ({ versions }: WorkingText) => !versions.length;
+/** The first text waits in Review for the yes of the User. Each later one starts by itself. */
+export function read_working_text_card(sql: ReadSql): WorkingTextCard | null {
+  const present = read(sql);
+  const { locked, waiting, waiting_since, skipped } = present;
+  if (!is_first(present) || locked || !waiting?.text || waiting_since === undefined) return null;
+  return { text: waiting.text, waiting_since, skipped: skipped === waiting.text };
+}
+/** Other words bring the card back. */
+export function skip_working_text_card(tx: TransactionSql, text: string): void {
+  const present = read(tx);
+  if (present.waiting?.text === text) write(tx, { ...present, skipped: text });
+}
+
 type Saved = Omit<WorkingText, 'text'>;
 function read(sql: ReadSql): WorkingText {
   const row = sql.get<{ saved: string }>('SELECT saved FROM working_text');
@@ -138,7 +180,8 @@ function read(sql: ReadSql): WorkingText {
     : { locked: false, waiting: null, versions: [] };
   return { ...saved, text: saved.versions[0]?.text ?? '' };
 }
-function write(tx: TransactionSql, { locked, waiting, versions }: WorkingText): void {
-  const saved: Saved = { locked, waiting, versions };
+function write(tx: TransactionSql, { text: _in_use, ...words }: WorkingText): void {
+  const { waiting_since, skipped, ...rest } = words;
+  const saved: Saved = rest.waiting ? { ...rest, waiting_since, skipped } : rest;
   tx.run('INSERT OR REPLACE INTO working_text(id,saved) VALUES(1,?)', [JSON.stringify(saved)]);
 }

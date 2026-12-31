@@ -1,6 +1,6 @@
 <script lang="ts">
   import SourceArchive from "./SourceArchive.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { MemoryAccount } from "../../../../server/memory_sources/contracts";
   import { signInAgain } from "../../lib/connections/connect";
   import { summaryFallback, changeSources, connectSource, costOf, COULD_NOT_READ, failedItems, FIRST_OFFERED, OFFERED, signInWithoutKey, WHAT_IT_LEARNS } from "../../lib/memory/sources";
