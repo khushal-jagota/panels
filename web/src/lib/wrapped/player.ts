@@ -1,5 +1,5 @@
 import css from "./player.css?raw";
-import { both, clamp, inkOn, keepAwake, loadPictures, loadStaff, out, part, type Who } from "./draw";
+import { both, clamp, due, inkOn, keepAwake, loadPictures, loadStaff, out, part, type Who } from "./draw";
 import { cast, nameOf, type Casting } from "./cast";
 import { canFilm, film } from "./film";
 import { MONTHS, type Look, type MonthLook } from "./looks";
@@ -98,7 +98,7 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   if (older) { const button = Object.assign(document.createElement("button"), { type: "button", className: "older" }); button.setAttribute("aria-label", `Open ${older.name}`); button.append(parcel(older.month, 34), Object.assign(document.createElement("span"), { textContent: older.name })); root.querySelector("section.end")!.append(button); }
   host.append(root); if (!quiet && !inside) root.focus({ preventScroll: true });
   const sections = [...root.querySelectorAll("section")], pens = sections.map((one) => one.querySelector("canvas")!.getContext("2d")!), timed = sections.map((one) => [...one.querySelectorAll<HTMLElement>("[data-at]")].map((el) => ({ el, at: Number(el.dataset.at) })));
-  const rooms: (Room | null)[] = list.map(() => null); let now = 0, before = -1, way = 1, slide = 1, t = 0, life = 0, cheer = -99, frame = 0, clock = 0, gone = false, seen = true;
+  const rooms: (Room | null)[] = list.map(() => null); let now = 0, before = -1, way = 1, slide = 1, t = 0, life = 0, cheer = -99, frame = 0, clock = 0, nap = 0, asleep = 0, gone = false, seen = true;
   function room(i: number): Room {
     const known = rooms[i]; if (known) return known;
     const section = sections[i], w = root.clientWidth, h = root.clientHeight, wide = w / h >= .95, scale = quiet ? 3 : Math.min(2, devicePixelRatio || 1), canvas = pens[i].canvas; for (const { el } of timed[i]) el.style.transform = "";
@@ -121,11 +121,18 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
     root.classList.toggle("ends", now === 0 || now === list.length - 1); root.querySelectorAll(".dots i").forEach((dot, i) => dot.classList.toggle("on", i <= now)); root.querySelector<HTMLButtonElement>("[data-back]")!.disabled = now === 0; const next = root.querySelector("[data-next]")!, last = now === list.length - 1;
     next.innerHTML = icon(last ? "M4.2 8.2A6.3 6.3 0 1 1 4 12.4M4 3.8v4.6h4.6" : "M7.5 4.5 13 10l-5.5 5.5"); next.setAttribute("aria-label", last ? "Play again" : "Next");
   }
-  function show(i: number, direction = Math.sign(i - now)) { if (i < 0 || i >= list.length || i === now) return; before = now; now = i; way = direction || 1; t = 0; life = 0; cheer = -99; slide = still.matches ? 1 : 0; if (still.matches) t = 99; place(); marks(); draw(now, t); run(); }
-  const forward = () => { if (now < list.length - 1) show(now + 1); else { cheer = life; if (still.matches) draw(now, 99); } }, back = () => show(now - 1);
-  function tick(time: number) { frame = 0; const step = Math.min(.05, (time - clock) / 1000 || 0); clock = time; if (slide < 1) { slide = Math.min(1, slide + step / .5); place(); } if (slide > .62) t += step; life += step; draw(now, t); if (!still.matches && !document.hidden && seen) run(); }
-  function run() { if (!frame && !still.matches && !gone) { clock = performance.now(); frame = requestAnimationFrame(tick); } }
-  const away = (then = leave) => { if (gone) return; gone = true; cancelAnimationFrame(frame); size.disconnect(); view.disconnect(); keys.removeEventListener("keydown", key as EventListener); document.removeEventListener("visibilitychange", run); root.remove(); then?.(); };
+  function show(i: number, direction = Math.sign(i - now)) { if (i < 0 || i >= list.length || i === now) return; wake(); before = now; now = i; way = direction || 1; t = 0; life = 0; cheer = -99; slide = still.matches ? 1 : 0; if (still.matches) t = 99; place(); marks(); draw(now, t); run(); }
+  /** The seconds after which nothing on a page moves by itself but eyes and what a scene says with `stirs`. */
+  const stands = (i: number) => Math.max(list[i].scene.ends, ...timed[i].map(({ at }) => at + .7)) + 1;
+  /** The time goes on while the page sleeps. */
+  function wake() { if (!nap) return; clearTimeout(nap); nap = 0; const slept = (performance.now() - asleep) / 1000; life += slept; t += slept; }
+  const forward = () => { if (now < list.length - 1) show(now + 1); else { wake(); cheer = life; if (still.matches) draw(now, 99); else run(); } }, back = () => show(now - 1);
+  function tick(time: number) { frame = 0; const step = Math.min(.05, (time - clock) / 1000 || 0); clock = time; if (slide < 1) { slide = Math.min(1, slide + step / .5); place(); } if (slide > .62) t += step; life += step; due.at = Infinity; draw(now, t); if (still.matches || document.hidden || !seen) return;
+    // A finished page only blinks now and then. It sleeps until then, and does not draw the same picture again.
+    const rest = slide >= 1 && t > stands(now) && life - cheer > 2 ? due.at - life : 0;
+    if (rest > .05) { asleep = performance.now(); if (rest < Infinity) nap = window.setTimeout(run, rest * 1000 + 1); } else run(); }
+  function run() { wake(); if (!frame && !still.matches && !gone) { clock = performance.now(); frame = requestAnimationFrame(tick); } }
+  const away = (then = leave) => { if (gone) return; gone = true; clearTimeout(nap); cancelAnimationFrame(frame); size.disconnect(); view.disconnect(); keys.removeEventListener("keydown", key as EventListener); document.removeEventListener("visibilitychange", run); root.remove(); then?.(); };
   /** The page as a tall picture, with the address on it. The person sees it before anyone else can. */
   let sheet: HTMLElement | null = null, address = "";
   const shut = () => { sheet?.remove(); sheet = null; URL.revokeObjectURL(address); root.querySelector<HTMLElement>(".send")?.focus({ preventScroll: true }); };
@@ -134,13 +141,13 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   async function roll(panel: HTMLElement) {
     const close = `<button class="round" data-shut type="button" aria-label="Back to the page">${icon("M5 5l10 10M15 5 5 15")}</button>`, stopped = () => gone || sheet !== panel, say = (words: string) => { panel.innerHTML = `<p role="alert">${words}</p>${close}`; };
     panel.innerHTML = `<canvas class="reel"></canvas><p role="status"></p>${close}`; if (!await canFilm()) return say("This browser cannot make a video. Open this page in Chrome, Edge or Safari.");
-    const hidden = Object.assign(document.createElement("div"), { className: "wrapped-hidden" }), status = panel.querySelector("p")!; (document.querySelector(".wrapped")!.parentElement ?? document.body).append(hidden); let made: Blob | null = null;
+    const hidden = Object.assign(document.createElement("div"), { className: "wrapped-hidden" }), status = panel.querySelector("p")!; (document.querySelector(".wrapped")!.parentElement ?? document.body).append(hidden); let made: Blob | null = null, copy: Player | null = null;
     try {
-      const copy = await playWrapped(hidden, all, assets, () => {}, { quiet: true, present: true, words: own }), { pages: reel } = copy, found = hidden.querySelectorAll("section"), FASTER = 1.25, SLIDE = .27; let last = -1;
-      made = await film({ count: reel.length, seconds: (i) => (i ? seconds_for(reel[i], FASTER, SLIDE) : seconds_for(reel[i], 1, 0)), paint: (i, at, onto) => { copy.hold(i, i ? at * FASTER : at, i === last); // The first picture is what people see before it plays: the closed present.
+      const played = copy = await playWrapped(hidden, all, assets, () => {}, { quiet: true, present: true, words: own }), { pages: reel } = played, found = hidden.querySelectorAll("section"), FASTER = 1.25, SLIDE = .27; let last = -1;
+      made = await film({ count: reel.length, seconds: (i) => (i ? seconds_for(reel[i], FASTER, SLIDE) : seconds_for(reel[i], 1, 0)), paint: (i, at, onto) => { played.hold(i, i ? at * FASTER : at, i === last); // The first picture is what people see before it plays: the closed present.
           last = i; pagePicture(found[i], reel[i].look, reel[i].scene.class === "over", ledge(reel[i]), onto); } },
-        panel.querySelector("canvas")!, (part) => { status.textContent = `Making your video on this computer. Keep this page open in front. ${Math.round(part * 100)}%`; }, stopped); copy.away();
-    } catch (error) { console.error(error); if (!stopped()) say("The video did not work in this browser. Try Chrome, or share a page as a picture."); } finally { hidden.remove(); }
+        panel.querySelector("canvas")!, (part) => { status.textContent = `Making your video on this computer. Keep this page open in front. ${Math.round(part * 100)}%`; }, stopped);
+    } catch (error) { console.error(error); if (!stopped()) say("The video did not work in this browser. Try Chrome, or share a page as a picture."); } finally { copy?.away(); hidden.remove(); }
     if (!made || stopped()) return; const name = `${data.name.toLowerCase().replace(/\s+/g, "-")}-${own.word.toLowerCase()}.mp4`; offer(panel, made, name, `<video src="${address = URL.createObjectURL(made)}" autoplay muted loop playsinline controls></video>`, `${Math.max(1, Math.round(made.size / 1e6))} MB. Nobody gets this until you send it.`, "Save video", close);
   }
   function offer(panel: HTMLElement, blob: Blob, name: string, shown: string, note: string, save: string, close: string, more_pills = "") {
@@ -167,5 +174,5 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   const size = new ResizeObserver(() => { rooms.fill(null); place(); draw(now, t); }); size.observe(root);
   if (still.matches) t = 99; else if (inside) t = life = 2.2; // A visitor sees the people at once.
   place(); marks(); draw(0, t); run();
-  return { pages: list, needs: () => seconds_for(list[now], 1, .31), away: () => away(), hold(i: number, at: number, again = false) { life = at; if (!again) { cancelAnimationFrame(frame); frame = 1; now = i; before = -1; slide = 1; rooms[i] = null; place(); marks(); } draw(i, at); }, count: list.length };
+  return { pages: list, needs: () => seconds_for(list[now], 1, .31), away: () => away(), hold(i: number, at: number, again = false) { clearTimeout(nap); nap = 0; life = at; if (!again) { cancelAnimationFrame(frame); frame = 1; now = i; before = -1; slide = 1; rooms[i] = null; place(); marks(); } draw(i, at); }, count: list.length };
 }

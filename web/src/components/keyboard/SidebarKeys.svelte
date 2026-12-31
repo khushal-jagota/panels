@@ -21,7 +21,8 @@
     width:calc(var(--rail-width) - 2 * var(--stage-gap) - var(--keys-left) - 74px); height:20px; overflow:hidden; pointer-events:none; }
   kbd { min-width:20px; height:20px; box-sizing:border-box; padding:0 6px; border-radius:var(--radius-sm); color:var(--tone-tertiary); font:500 12px/20px var(--font-ui); text-align:center; }
   .on kbd { background:var(--tone-strong); color:var(--surface-1); }
-  :global(:root[data-sidebar-keys] :is(.workspace-rail, [data-stage-bottom-card])) { --focus-ring:var(--tone-strong); --focus-width:2px; }
+  /* On the focused row alone: every element of the sidebar would inherit the values and be styled again. */
+  :global(:root[data-sidebar-keys] :is(.workspace-rail, [data-stage-bottom-card]) :is(:focus-visible, .rail-wash--focus)) { --focus-ring:var(--tone-strong); --focus-width:2px; }
   :global([data-page-frame]) { transition:opacity var(--motion-base) var(--motion-ease); }
   :global(:root[data-sidebar-keys] [data-page-frame]) { opacity:.78; }
 </style>
