@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import { supervise_machine_service } from './machine_service_trial.ts';
 
 const [updates, request_id] = process.argv.slice(2);

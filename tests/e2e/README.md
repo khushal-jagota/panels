@@ -4,7 +4,7 @@ Playwright tests for Chromium and Electron, for risks that need a real browser. 
 
 Each case in the Chromium or Electron config needs an entry in [the test inventory](../../scripts/test-inventory.json). Name the failure and the boundary that needs the browser. List parameterized cases by their discovered titles. The required pull request typecheck verifies the entries and compares the limits with its base.
 
-Raising a limit needs separate approval. For an approved raise, a repository maintainer sets the Actions variable `PANELS_TEST_CEILING_APPROVED_HEAD` to the exact approved PR head SHA. Rerun typecheck and clear the variable after the merge. A new commit needs a new approval.
+Raising a limit needs separate approval. For an approved raise, a repository maintainer sets the Actions variable `REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD` to the exact approved PR head SHA. Rerun typecheck and clear the variable after the merge. A new commit needs a new approval.
 
 After the server and Playwright dependencies are installed, check discovery from the repository root with `node scripts/check-test-inventory.mjs`. Discovery does not launch a server or browser.
 

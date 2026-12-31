@@ -189,7 +189,7 @@ Older releases carried Claude Code and Codex. Before a release without them take
 - If an agent works in the old release and cannot be kept, the update stops. The old release continues with its agents.
 - An agent that did not start in the old release is not kept.
 - A lookup finds the kept copy after `PATH` and before the person's Node tool folders, because the folder of the old release was last on `PATH`. A Worker can also run it by its name. The person's own terminal does not find it.
-- A setting such as `PLAN_CLAUDE_EXECUTABLE` that names the copy of an old release finds the kept copy when that release is gone.
+- A setting such as `REGULAR_STAFF_CLAUDE_EXECUTABLE` that names the copy of an old release finds the kept copy when that release is gone.
 - A return to an older release uses the agents in that release. A later update keeps nothing twice.
 - A machine that was away does the same step when it updates.
 

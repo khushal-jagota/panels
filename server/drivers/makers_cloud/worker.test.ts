@@ -95,7 +95,7 @@ function world(answers: Record<number, string>) {
           signal.throwIfAborted();
         },
         async run(_program, args, { environment } = {}) {
-          const id = environment!.PANELS_WRITE_ID!;
+          const id = environment!.REGULAR_STAFF_WRITE_ID!;
           if (!seen.has(id)) state.writes.push(args[0]!);
           seen.add(id);
           state.on_write();

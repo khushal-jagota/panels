@@ -1,3 +1,4 @@
+import { is_setting } from '../../core/setting_names.ts';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { existsSync } from 'node:fs';
@@ -117,8 +118,7 @@ await writeFile(
 );
 const environment: NodeJS.ProcessEnv = { ...process.env, HOME: home, PLAN_TEST_MODE: '0' };
 for (const key of Object.keys(environment))
-  if (key.startsWith('PLAN_') || key === 'GH_TOKEN' || key === 'GITHUB_TOKEN')
-    delete environment[key];
+  if (is_setting(key) || key === 'GH_TOKEN' || key === 'GITHUB_TOKEN') delete environment[key];
 if (qualifying) {
   // The public predecessor compares its entry URL with argv literally.
   const temporary = join(base, 'tmp');

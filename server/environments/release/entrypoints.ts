@@ -75,12 +75,12 @@ export async function write_app_entrypoints(
   await writeFile(
     join(root, 'bin/panels'),
     prefix +
-      'export PLAN_APP_ROOT="$root"\n' +
+      'export REGULAR_STAFF_APP_ROOT="$root"\n' +
       'export PATH="$root/node/bin:$PATH"\n' +
       OLD_NAME_HINT +
       start_bundled +
-      `PLAN_APP_SHA=$(${node} -e 'const m=require(process.argv[1]);if(!/^[0-9a-f]{40}$/.test(m.app_sha))throw Error("Invalid application revision");process.stdout.write(m.app_sha)' "$root/manifest.json")\n` +
-      'export PLAN_APP_SHA\n' +
+      `REGULAR_STAFF_APP_SHA=$(${node} -e 'const m=require(process.argv[1]);if(!/^[0-9a-f]{40}$/.test(m.app_sha))throw Error("Invalid application revision");process.stdout.write(m.app_sha)' "$root/manifest.json")\n` +
+      'export REGULAR_STAFF_APP_SHA\n' +
       `exec "$root"/${shell_quote(input)} "$@"\n`,
   );
   assert_release_execution(execution);
@@ -117,8 +117,8 @@ export async function build_app_launch_env(
           key === 'REQUEST_METHOD',
       ),
     ),
-    PLAN_APP_ROOT: root,
-    PLAN_APP_SHA: manifest.app_sha,
+    REGULAR_STAFF_APP_ROOT: root,
+    REGULAR_STAFF_APP_SHA: manifest.app_sha,
   };
 }
 export async function launch_app(

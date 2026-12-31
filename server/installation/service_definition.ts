@@ -3,6 +3,7 @@
  * machine. The systemd units and the launchd jobs both come from it, at the first install, at a
  * join and at each update.
  */
+import { newest_setting, with_both_setting_names } from '../core/setting_names.ts';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { UNIT_TIMEOUT_STOP_SECONDS } from '../lifecycle/configuration.ts';
@@ -99,10 +100,10 @@ export function unit_command(argv: readonly string[]): string {
     .map((value, index) => unit_value(index === 0 ? value : value.replaceAll('$', () => '$$')))
     .join(' ');
 }
+const environment_line = ([name, value]: [string, string | undefined]) =>
+  'Environment=' + unit_value(`${name}=${value}`);
 export function environment_lines(environment: Readonly<Record<string, string>>): string[] {
-  return Object.entries(environment).map(
-    ([name, value]) => 'Environment=' + unit_value(`${name}=${value}`),
-  );
+  return Object.entries(with_both_setting_names(environment)).map(environment_line);
 }
 /** The installed unit holds the ports, paths and keys of its own home. They stay as written. */
 export function installed_environment_lines(unit: string): string[] {
@@ -110,18 +111,57 @@ export function installed_environment_lines(unit: string): string[] {
     ([line]) => line,
   );
 }
-/** The variables that `environment_lines` wrote. */
-export function unit_environment(unit: string, account_home: string): Record<string, string> {
-  const found: Record<string, string> = {};
-  for (const [, quoted, plain] of unit.matchAll(/^Environment=(?:("(?:[^"\\]|\\.)*")|(.*))$/gm)) {
-    const text = (quoted === undefined ? plain! : (JSON.parse(quoted) as string)).replace(
-      /%([%h])/g,
-      (_, code) => (code === 'h' ? account_home : '%'),
+/** Each `NAME=value` of an `Environment` statement, as systemd splits it. */
+function assignments(statement: string): { name: string; value: string }[] {
+  const words = statement
+    .slice(statement.indexOf('=') + 1)
+    .replaceAll('\\\n', ' ')
+    .matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(\S+)/g);
+  return [...words].flatMap(([, double, single, plain]) => {
+    const text = (double ?? single ?? plain!).replace(/\\(.)/g, (whole, sign) =>
+      /["'\\]/.test(sign) ? sign : (JSON.parse(`"${whole}"`) as string),
     );
     const at = text.indexOf('=');
-    if (at > 0) found[text.slice(0, at)] = text.slice(at + 1);
-  }
+    return at > 0 ? [{ name: text.slice(0, at), value: text.slice(at + 1) }] : [];
+  });
+}
+const STATEMENT = /^[ \t]*Environment[ \t]*=(?:.*\\\n)*.*$/gm;
+/** The variables that the `Environment` lines of a unit set. The last line for a name counts. */
+export function unit_environment(unit: string, account_home: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const [statement] of unit.matchAll(STATEMENT))
+    for (const { name, value } of assignments(statement))
+      found[name] = value.replace(/%([%h])/g, (_, code) => (code === 'h' ? account_home : '%'));
   return found;
+}
+/** The lines of an installed unit, with each of our settings under both of its names. */
+export function environment_lines_with_both_names(unit: string, account_home: string): string[] {
+  const now = unit_environment(unit, account_home);
+  const both = with_both_setting_names(now);
+  const changed = Object.entries(both).filter(([name, value]) => now[name] !== value);
+  const gone = Object.keys(now).filter((name) => both[name] === undefined);
+  return [
+    ...installed_environment_lines(unit).filter(
+      (line) =>
+        !changed.some(([name]) => new RegExp(`^Environment="?${name}=`).test(line)) &&
+        !gone.some((name) => new RegExp(`^Environment="?${name}=`).test(line)),
+    ),
+    ...changed.map(environment_line),
+  ];
+}
+/** A file that a person put beside a unit. It gets no stamp, which would hide that of the unit. */
+export function addition_with_newest_names(text: string): string {
+  const present = new Set(Object.keys(unit_environment(text, '')));
+  return text.replace(STATEMENT, (statement) => {
+    const renamed = assignments(statement)
+      .map(({ name, value }) => ({ name, newest: newest_setting(name), value }))
+      .filter(({ name, newest }) => newest !== name && !present.has(newest));
+    // The value keeps the `%` codes of systemd as the person wrote them.
+    return [
+      statement,
+      ...renamed.map(({ newest, value }) => 'Environment=' + JSON.stringify(`${newest}=${value}`)),
+    ].join('\n');
+  });
 }
 function working_directory_line(path: string): string {
   if (/[\x00-\x1f\x7f]/.test(path))
@@ -337,7 +377,7 @@ export function home_job_program(
     : null;
 }
 const launch_policy = (environment: Readonly<Record<string, string>>) => ({
-  EnvironmentVariables: { ...environment },
+  EnvironmentVariables: with_both_setting_names({ ...environment }),
   LimitLoadToSessionType: 'Aqua',
   // launchd kills what remains after this. Its own default is far shorter than one server stop.
   ExitTimeOut: UNIT_TIMEOUT_STOP_SECONDS,

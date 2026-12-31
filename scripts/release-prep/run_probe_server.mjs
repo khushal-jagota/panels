@@ -13,16 +13,16 @@ const [checkout, probe, out, seed] = process.argv.slice(2).map((p) => resolve(p)
 const root = mkdtempSync(join(tmpdir(), 'panels-ios-probe-'));
 const home = join(root, 'home');
 const dirs = {
-  PLAN_LOGS_DIR: join(root, 'logs'),
-  PLAN_BACKUP_DIR: join(root, 'backups'),
-  PLAN_WORKSPACE_ROOT: join(root, 'workspace'),
-  PLAN_TICKET_SCRATCH_ROOT: join(root, 'tickets'),
+  REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+  REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+  REGULAR_STAFF_WORKSPACE_ROOT: join(root, 'workspace'),
+  REGULAR_STAFF_TICKET_SCRATCH_ROOT: join(root, 'tickets'),
 };
 for (const p of [...Object.values(dirs), home, join(home, '.codex'), join(home, '.claude')])
   mkdirSync(p, { recursive: true });
 writeFileSync(join(root, 'test-config.yaml'), '{}\n');
 const inherited = Object.fromEntries(
-  Object.entries(process.env).filter(([k, v]) => v !== undefined && !/^(PLAN_|PANELS_REAL_)/.test(k)),
+  Object.entries(process.env).filter(([k, v]) => v !== undefined && !/^(PLAN_|PANELS_|REGULAR_STAFF_)/.test(k)),
 );
 const dbPath = join(root, 'planning.db');
 const env = {
@@ -31,14 +31,14 @@ const env = {
   HOME: home,
   CODEX_HOME: join(home, '.codex'),
   CLAUDE_CONFIG_DIR: join(home, '.claude'),
-  PLAN_CONFIG_PATH: join(root, 'test-config.yaml'),
-  PLAN_DB_PATH: dbPath,
-  PLAN_CREDENTIAL_KEY_PATH: join(root, 'credential-key'),
-  PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
-  PLAN_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'lifecycle-lease.json'),
-  PLAN_TICKET_SCRATCH_DATABASE: dbPath,
-  PLAN_TEST_MODE: '1',
-  PLAN_DISPATCH_ENABLED: 'false',
+  REGULAR_STAFF_CONFIG_PATH: join(root, 'test-config.yaml'),
+  REGULAR_STAFF_DB_PATH: dbPath,
+  REGULAR_STAFF_CREDENTIAL_KEY_PATH: join(root, 'credential-key'),
+  REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+  REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'lifecycle-lease.json'),
+  REGULAR_STAFF_TICKET_SCRATCH_DATABASE: dbPath,
+  REGULAR_STAFF_TEST_MODE: '1',
+  REGULAR_STAFF_DISPATCH_ENABLED: 'false',
 };
 const created = spawnSync(process.execPath, [join(checkout, 'server/installation/database_main.ts'), dbPath], {
   cwd: checkout,
@@ -77,10 +77,10 @@ const port = listener.address().port;
 const base = `http://127.0.0.1:${port}`;
 const socketDir = mkdtempSync(join(tmpdir(), 'ps-'));
 Object.assign(env, {
-  PLAN_PORT: String(port),
-  PLAN_SERVER_URL: base,
-  PLAN_SERVER_LISTENER_FD: '3',
-  PLAN_SERVER_CONTROL_SOCKET: join(socketDir, 'control.sock'),
+  REGULAR_STAFF_PORT: String(port),
+  REGULAR_STAFF_SERVER_URL: base,
+  REGULAR_STAFF_SERVER_LISTENER_FD: '3',
+  REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(socketDir, 'control.sock'),
 });
 const logPath = join(root, 'server.log');
 const log = openSync(logPath, 'w');

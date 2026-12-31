@@ -157,7 +157,7 @@ const CALLERS: Record<keyof typeof ROLE_CARDS, string> = {
   chief: CHIEF_LABEL,
 };
 export function role_of(environment: NodeJS.ProcessEnv): keyof typeof ROLE_CARDS | null {
-  const actor = environment.PLAN_ACTOR?.trim();
+  const actor = environment.REGULAR_STAFF_ACTOR?.trim();
   return actor && Object.hasOwn(ROLE_CARDS, actor) ? (actor as keyof typeof ROLE_CARDS) : null;
 }
 /** The other groups an agent may use: not hidden, not only host commands, not all on the card. */

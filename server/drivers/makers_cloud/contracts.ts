@@ -1,4 +1,5 @@
 /** What our program needs from the cloud of one maker. All `words` are full sentences for the chat. */
+import { is_setting } from '../../core/setting_names.ts';
 import type { RunProgram } from './requests/run.ts';
 
 export type Start =
@@ -53,7 +54,7 @@ export interface Maker {
 }
 /** The identity of the Ticket is only for `staff`, and not for the program of a maker. */
 export const maker_environment = () =>
-  Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PLAN_')));
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !is_setting(name)));
 export interface MakerOptions {
   /** The unchanged program of the maker, with the sign-in that the person made. */
   readonly executable: string;

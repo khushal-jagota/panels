@@ -34,7 +34,7 @@ export interface WebPreview {
 }
 export async function open_web_preview(invocation: Invocation): Promise<WebPreview> {
   const { environment, values } = invocation;
-  const root = environment.PLAN_APP_ROOT?.trim() || resolve(import.meta.dirname, '../..');
+  const root = environment.REGULAR_STAFF_APP_ROOT?.trim() || resolve(import.meta.dirname, '../..');
   if (!existsSync(join(root, 'web/dist/index.html')))
     fail_validation(
       invocation,
@@ -42,7 +42,7 @@ export async function open_web_preview(invocation: Invocation): Promise<WebPrevi
     );
   const out = resolve(values.out ?? (environment.TMPDIR?.trim() || tmpdir()));
   await mkdir(out, { recursive: true });
-  const index = await indexHtml(root, environment.PLAN_APP_SHA ?? null);
+  const index = await indexHtml(root, environment.REGULAR_STAFF_APP_SHA ?? null);
   const { chromium } = await import('playwright-core');
   let browser: Browser;
   try {

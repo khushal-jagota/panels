@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import { createServer, type Server, type Socket } from 'node:net';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';

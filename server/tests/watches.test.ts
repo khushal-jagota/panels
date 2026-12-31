@@ -94,8 +94,8 @@ function home() {
     },
   } as unknown as AnyAgentDriver;
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   const runner = new WatchRunner({
     database,

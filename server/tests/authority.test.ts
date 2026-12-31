@@ -55,9 +55,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   install_earlier_headers(app);
   installCompatibility(app);
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
-    PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   installMiddleware(app, config);
   const voice = {
@@ -961,8 +961,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
 test('the desktop app origin may write and stream; other origins stay refused', async () => {
   const app = Fastify();
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: join(tmpdir(), 'panels-desktop-origin-unused.sqlite'),
-    PLAN_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: join(tmpdir(), 'panels-desktop-origin-unused.sqlite'),
+    REGULAR_STAFF_TEST_MODE: '1',
   });
   installMiddleware(app, config);
   app.post('/api/write', async () => ({ ok: true }));

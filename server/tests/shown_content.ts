@@ -173,7 +173,7 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   ]);
 
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: db_path }),
+    loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1', REGULAR_STAFF_DB_PATH: db_path }),
     {
       database,
       areas: [

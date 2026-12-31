@@ -17,7 +17,7 @@ export function ticket_argument(
   environment: NodeJS.ProcessEnv,
 ): string | undefined {
   if (positional !== null && positional !== undefined && positional !== '-') return positional;
-  const value = (environment.PLAN_TICKET_ID ?? '').trim();
+  const value = (environment.REGULAR_STAFF_TICKET_ID ?? '').trim();
   return value && value !== '-' ? value : undefined;
 }
 

@@ -140,13 +140,13 @@ jobs:
             XDG_CONFIG_HOME="$private/config" XDG_CACHE_HOME="$private/cache" \
             XDG_DATA_HOME="$private/data" XDG_STATE_HOME="$private/data" XDG_RUNTIME_DIR="$private/runtime" TMPDIR="$private/tmp" TMP="$private/tmp" TEMP="$private/tmp" \
             npm_config_cache="$private/cache/npm" PIP_CONFIG_FILE=/dev/null PIP_CACHE_DIR="$private/cache/pip" \
-            PLAN_CONFIG_PATH="$private/config.yaml" PLAN_DB_PATH="$private/data/planner.sqlite" PLAN_DATA_DIR="$private/data" PLAN_APP_ROOT="$private/app" \
-            PLAN_LOGS_DIR="$private/logs" PLAN_BACKUP_DIR="$private/backups" PLAN_WORKSPACE_ROOT="$private/workspace" \
-            PLAN_TICKET_SCRATCH_ROOT="$private/scratch" PLAN_TICKET_SCRATCH_DATABASE="$private/data/planner.sqlite" PLAN_CREDENTIAL_KEY_PATH="$private/data/key" \
-            PLAN_DISPATCHER_LOCK_PATH="$private/runtime/dispatcher.lock" PLAN_SERVER_CONTROL_SOCKET="$private/runtime/control.sock" \
-            PLAN_SERVER_LIFECYCLE_LEASE_PATH="$private/runtime/lifecycle.lock" PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_PORT=0 PLAN_TEST_MODE=0 PLAN_DISPATCH_ENABLED=false \
+            REGULAR_STAFF_CONFIG_PATH="$private/config.yaml" REGULAR_STAFF_DB_PATH="$private/data/planner.sqlite" REGULAR_STAFF_DATA_DIR="$private/data" REGULAR_STAFF_APP_ROOT="$private/app" \
+            REGULAR_STAFF_LOGS_DIR="$private/logs" REGULAR_STAFF_BACKUP_DIR="$private/backups" REGULAR_STAFF_WORKSPACE_ROOT="$private/workspace" \
+            REGULAR_STAFF_TICKET_SCRATCH_ROOT="$private/scratch" REGULAR_STAFF_TICKET_SCRATCH_DATABASE="$private/data/planner.sqlite" REGULAR_STAFF_CREDENTIAL_KEY_PATH="$private/data/key" \
+            REGULAR_STAFF_DISPATCHER_LOCK_PATH="$private/runtime/dispatcher.lock" REGULAR_STAFF_SERVER_CONTROL_SOCKET="$private/runtime/control.sock" \
+            REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH="$private/runtime/lifecycle.lock" REGULAR_STAFF_SERVER_URL=http://127.0.0.1:0 REGULAR_STAFF_PORT=0 REGULAR_STAFF_TEST_MODE=0 REGULAR_STAFF_DISPATCH_ENABLED=false \
             bash --noprofile --norc -euo pipefail <<'PUBLISH'
-          printf '{}\n' > "$PLAN_CONFIG_PATH"
+          printf '{}\n' > "$REGULAR_STAFF_CONFIG_PATH"
           scripts/dev npm --prefix server ci
           node --input-type=module -e 'import{writeFileSync}from"node:fs";const r=process.env.PUBLICATION_ROOT;writeFileSync(r+"/build-request.json",JSON.stringify({source_root:process.env.GITHUB_WORKSPACE,requested_sha:process.env.GITHUB_SHA,output_directory:r+"/linux",public_cli_entrypoint:"server/cli/main.ts"}));'
           node server/environments/release/publication_main.ts "$PUBLICATION_ROOT/build-request.json"
@@ -210,13 +210,13 @@ jobs:
             XDG_CONFIG_HOME="$private/config" XDG_CACHE_HOME="$private/cache" \
             XDG_DATA_HOME="$private/data" XDG_STATE_HOME="$private/data" XDG_RUNTIME_DIR="$private/runtime" TMPDIR="$private/tmp" TMP="$private/tmp" TEMP="$private/tmp" \
             npm_config_cache="$private/cache/npm" PIP_CONFIG_FILE=/dev/null PIP_CACHE_DIR="$private/cache/pip" \
-            PLAN_CONFIG_PATH="$private/config.yaml" PLAN_DB_PATH="$private/data/planner.sqlite" PLAN_DATA_DIR="$private/data" PLAN_APP_ROOT="$private/app" \
-            PLAN_LOGS_DIR="$private/logs" PLAN_BACKUP_DIR="$private/backups" PLAN_WORKSPACE_ROOT="$private/workspace" \
-            PLAN_TICKET_SCRATCH_ROOT="$private/scratch" PLAN_TICKET_SCRATCH_DATABASE="$private/data/planner.sqlite" PLAN_CREDENTIAL_KEY_PATH="$private/data/key" \
-            PLAN_DISPATCHER_LOCK_PATH="$private/runtime/dispatcher.lock" PLAN_SERVER_CONTROL_SOCKET="$private/runtime/control.sock" \
-            PLAN_SERVER_LIFECYCLE_LEASE_PATH="$private/runtime/lifecycle.lock" PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_PORT=0 PLAN_TEST_MODE=0 PLAN_DISPATCH_ENABLED=false \
+            REGULAR_STAFF_CONFIG_PATH="$private/config.yaml" REGULAR_STAFF_DB_PATH="$private/data/planner.sqlite" REGULAR_STAFF_DATA_DIR="$private/data" REGULAR_STAFF_APP_ROOT="$private/app" \
+            REGULAR_STAFF_LOGS_DIR="$private/logs" REGULAR_STAFF_BACKUP_DIR="$private/backups" REGULAR_STAFF_WORKSPACE_ROOT="$private/workspace" \
+            REGULAR_STAFF_TICKET_SCRATCH_ROOT="$private/scratch" REGULAR_STAFF_TICKET_SCRATCH_DATABASE="$private/data/planner.sqlite" REGULAR_STAFF_CREDENTIAL_KEY_PATH="$private/data/key" \
+            REGULAR_STAFF_DISPATCHER_LOCK_PATH="$private/runtime/dispatcher.lock" REGULAR_STAFF_SERVER_CONTROL_SOCKET="$private/runtime/control.sock" \
+            REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH="$private/runtime/lifecycle.lock" REGULAR_STAFF_SERVER_URL=http://127.0.0.1:0 REGULAR_STAFF_PORT=0 REGULAR_STAFF_TEST_MODE=0 REGULAR_STAFF_DISPATCH_ENABLED=false \
             bash --noprofile --norc -euo pipefail <<'PUBLISH'
-          printf '{}\n' > "$PLAN_CONFIG_PATH"
+          printf '{}\n' > "$REGULAR_STAFF_CONFIG_PATH"
           scripts/dev npm --prefix server ci
           node --input-type=module -e 'import{writeFileSync}from"node:fs";const r=process.env.PUBLICATION_ROOT;writeFileSync(r+"/build-request.json",JSON.stringify({source_root:process.env.GITHUB_WORKSPACE,requested_sha:process.env.GITHUB_SHA,output_directory:r+"/linux-executor"}));'
           node server/environments/linux_executor/build_main.ts "$PUBLICATION_ROOT/build-request.json"
@@ -270,13 +270,13 @@ jobs:
             GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             PUBLICATION_ROOT="$private" LAUNCHER_APP="$RUNNER_TEMP/panels-launcher/Regular Staff Computer.app" HOME="$private/home" CODEX_HOME="$private/home/.codex" CLAUDE_CONFIG_DIR="$private/home/.claude" \
             XDG_CONFIG_HOME="$private/config" XDG_CACHE_HOME="$private/cache" TMPDIR="$private/tmp" TMP="$private/tmp" TEMP="$private/tmp" npm_config_cache="$private/cache/npm" \
-            PLAN_CONFIG_PATH="$private/config.yaml" PLAN_DB_PATH="$private/data/planner.sqlite" PLAN_APP_ROOT="$private/app" PLAN_DATA_DIR="$private/data" \
-            PLAN_LOGS_DIR="$private/logs" PLAN_BACKUP_DIR="$private/backups" PLAN_WORKSPACE_ROOT="$private/workspace" PLAN_TICKET_SCRATCH_ROOT="$private/scratch" \
-            PLAN_TICKET_SCRATCH_DATABASE="$private/data/planner.sqlite" PLAN_CREDENTIAL_KEY_PATH="$private/data/key" PLAN_DISPATCHER_LOCK_PATH="$private/runtime/dispatcher.lock" \
-            PLAN_SERVER_CONTROL_SOCKET="$private/runtime/control.sock" PLAN_SERVER_LIFECYCLE_LEASE_PATH="$private/runtime/lifecycle.lock" \
-            PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_DISPATCH_ENABLED=false PLAN_TEST_MODE=0 \
+            REGULAR_STAFF_CONFIG_PATH="$private/config.yaml" REGULAR_STAFF_DB_PATH="$private/data/planner.sqlite" REGULAR_STAFF_APP_ROOT="$private/app" REGULAR_STAFF_DATA_DIR="$private/data" \
+            REGULAR_STAFF_LOGS_DIR="$private/logs" REGULAR_STAFF_BACKUP_DIR="$private/backups" REGULAR_STAFF_WORKSPACE_ROOT="$private/workspace" REGULAR_STAFF_TICKET_SCRATCH_ROOT="$private/scratch" \
+            REGULAR_STAFF_TICKET_SCRATCH_DATABASE="$private/data/planner.sqlite" REGULAR_STAFF_CREDENTIAL_KEY_PATH="$private/data/key" REGULAR_STAFF_DISPATCHER_LOCK_PATH="$private/runtime/dispatcher.lock" \
+            REGULAR_STAFF_SERVER_CONTROL_SOCKET="$private/runtime/control.sock" REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH="$private/runtime/lifecycle.lock" \
+            REGULAR_STAFF_SERVER_URL=http://127.0.0.1:0 REGULAR_STAFF_DISPATCH_ENABLED=false REGULAR_STAFF_TEST_MODE=0 \
             bash --noprofile --norc -euo pipefail <<'MAC'
-          printf '{}\n' > "$PLAN_CONFIG_PATH"
+          printf '{}\n' > "$REGULAR_STAFF_CONFIG_PATH"
           node_distribution=$(node --input-type=module -e 'import{realpathSync}from"node:fs";import{dirname}from"node:path";console.log(dirname(dirname(realpathSync(process.execPath))));')
           node server/executor/machine/packaging/publication_main.ts \
             --source "$GITHUB_WORKSPACE" --node-distribution "$node_distribution" \
@@ -364,14 +364,14 @@ jobs:
             XDG_CONFIG_HOME="$private/config" XDG_CACHE_HOME="$private/cache" XDG_DATA_HOME="$private/data" \
             XDG_STATE_HOME="$private/data" XDG_RUNTIME_DIR="$private/runtime" TMPDIR="$private/tmp" TMP="$private/tmp" TEMP="$private/tmp" \
             npm_config_cache="$private/cache/npm" HOMEBREW_NO_AUTO_UPDATE=1 \
-            PLAN_CONFIG_PATH="$private/config.yaml" PLAN_DB_PATH="$private/data/planner.sqlite" PLAN_APP_ROOT="$private/app" \
-            PLAN_DATA_DIR="$private/data" PLAN_LOGS_DIR="$private/logs" PLAN_BACKUP_DIR="$private/backups" PLAN_WORKSPACE_ROOT="$private/workspace" \
-            PLAN_TICKET_SCRATCH_ROOT="$private/scratch" PLAN_TICKET_SCRATCH_DATABASE="$private/data/planner.sqlite" \
-            PLAN_CREDENTIAL_KEY_PATH="$private/data/key" PLAN_DISPATCHER_LOCK_PATH="$private/runtime/dispatcher.lock" \
-            PLAN_SERVER_CONTROL_SOCKET="$private/runtime/control.sock" PLAN_SERVER_LIFECYCLE_LEASE_PATH="$private/runtime/lifecycle.lock" \
-            PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_DISPATCH_ENABLED=false PLAN_TEST_MODE=0 \
+            REGULAR_STAFF_CONFIG_PATH="$private/config.yaml" REGULAR_STAFF_DB_PATH="$private/data/planner.sqlite" REGULAR_STAFF_APP_ROOT="$private/app" \
+            REGULAR_STAFF_DATA_DIR="$private/data" REGULAR_STAFF_LOGS_DIR="$private/logs" REGULAR_STAFF_BACKUP_DIR="$private/backups" REGULAR_STAFF_WORKSPACE_ROOT="$private/workspace" \
+            REGULAR_STAFF_TICKET_SCRATCH_ROOT="$private/scratch" REGULAR_STAFF_TICKET_SCRATCH_DATABASE="$private/data/planner.sqlite" \
+            REGULAR_STAFF_CREDENTIAL_KEY_PATH="$private/data/key" REGULAR_STAFF_DISPATCHER_LOCK_PATH="$private/runtime/dispatcher.lock" \
+            REGULAR_STAFF_SERVER_CONTROL_SOCKET="$private/runtime/control.sock" REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH="$private/runtime/lifecycle.lock" \
+            REGULAR_STAFF_SERVER_URL=http://127.0.0.1:0 REGULAR_STAFF_DISPATCH_ENABLED=false REGULAR_STAFF_TEST_MODE=0 \
             bash --noprofile --norc -euo pipefail <<'MAC_HOME'
-          printf '{}\n' > "$PLAN_CONFIG_PATH"
+          printf '{}\n' > "$REGULAR_STAFF_CONFIG_PATH"
           scripts/dev npm --prefix server ci
           node server/environments/release/mac_home_main.ts \
             --source "$GITHUB_WORKSPACE" --revision "$GITHUB_SHA" --output "$PUBLICATION_ROOT/home-release" \

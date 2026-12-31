@@ -42,7 +42,7 @@ interface SupervisorParts {
 const SUPERVISOR_PARTS: Record<'manager' | 'chief', SupervisorParts> = {
   manager: {
     who: `You are a Manager in Regular Staff. Your job is in the \`panels-manager\` skill.`,
-    present_work: `\`staff manager show "$PLAN_MANAGER_ID"\``,
+    present_work: `\`staff manager show "$REGULAR_STAFF_MANAGER_ID"\``,
     folders: `- \`rules/\`: how you work. Keep the words of the User as they said them, and add only lessons that hold beyond one case.
 - \`artifacts/\`: files that the User or another agent must open. Regular Staff sends all of it to the home server, so put build output under \`TMPDIR\`.
 - Each other file here is a note for yourself.`,

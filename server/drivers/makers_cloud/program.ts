@@ -3,6 +3,7 @@
  * machine code. Its arguments are the module of the maker, the
  * program of the maker, the private folder, the model and the effort.
  */
+import '../../core/take_settings.ts';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -84,7 +85,7 @@ const worker = create_worker({
   requests: create_requests({
     record,
     run,
-    artifacts: process.env.PLAN_TICKET_ARTIFACTS_DIR!,
+    artifacts: process.env.REGULAR_STAFF_TICKET_ARTIFACTS_DIR!,
     checkout,
     folder,
     wait,

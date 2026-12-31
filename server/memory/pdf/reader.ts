@@ -1,4 +1,5 @@
 /** The process that `pdf.ts` starts: a PDF in, `pdf.json` and the page pictures out. */
+import '../../core/take_settings.ts';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';

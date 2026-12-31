@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';

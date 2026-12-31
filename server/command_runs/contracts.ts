@@ -24,7 +24,7 @@ export type {
 /** Each run leaves one folder here, under the Ticket's `artifacts/`. */
 export const COMMAND_RUNS_DIRECTORY = 'command-runs';
 /** The command finds its context file through this variable. */
-export const COMMAND_CONTEXT_ENVIRONMENT = 'PANELS_COMMAND_CONTEXT';
+export const COMMAND_CONTEXT_ENVIRONMENT = 'REGULAR_STAFF_COMMAND_CONTEXT';
 /**
  * The read that `staff credential read` sends to its machine's gateway. Only a running command's
  * read of this path goes on to the home, and nothing else from a command does.

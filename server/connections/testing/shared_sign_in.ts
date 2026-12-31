@@ -118,7 +118,10 @@ async function home(chats: number, managers = 0) {
     database.write(reconcile_attention);
   };
   start();
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: f.database_path,
+  });
   config.db_path = `${f.database_path}.home/db.sqlite`;
   const operations = create_connections(
     {

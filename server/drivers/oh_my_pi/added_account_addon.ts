@@ -3,7 +3,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 
 export default function (): void {
-  const home = process.env.PLAN_OMP_REAL_HOME!;
+  const home = process.env.REGULAR_STAFF_OMP_REAL_HOME!;
   process.env.HOME = home;
   os.homedir = () => home;
   syncBuiltinESMExports();

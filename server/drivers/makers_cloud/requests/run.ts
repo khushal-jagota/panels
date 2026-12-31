@@ -195,7 +195,7 @@ export function create_requests(options: RequestsOptions) {
       const ready = await prepared();
       if (typeof ready === 'string') return ready;
       const { args, input } = ready;
-      const environment = { PANELS_WRITE_ID: write_id };
+      const environment = { REGULAR_STAFF_WRITE_ID: write_id };
       try {
         await before_change();
       } catch (error) {

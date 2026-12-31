@@ -249,7 +249,7 @@ class ExistingInstall(unittest.TestCase):
             (root / "data").mkdir(parents=True)
             unit = Path(temporary) / ".config/systemd/user/proof.service"
             unit.parent.mkdir(parents=True)
-            unit.write_text('Environment="PLAN_PORT=18999"\n')
+            unit.write_text('Environment="REGULAR_STAFF_PORT=18999"\n')
 
             def said() -> str:
                 with self.assertRaises(ValueError) as refusal:
@@ -265,8 +265,8 @@ class ExistingInstall(unittest.TestCase):
                 (shorter / "data/planner.db").touch()
                 agent = Path(temporary) / "Library/LaunchAgents/com.panels.home.plist"
                 agent.parent.mkdir(parents=True)
-                agent.write_text(f"<key>PLAN_DB_PATH</key><string>{shorter}/data/planner.db</string>"
-                                 "<key>PLAN_PORT</key><string>18998</string>")
+                agent.write_text(f"<key>REGULAR_STAFF_DB_PATH</key><string>{shorter}/data/planner.db</string>"
+                                 "<key>REGULAR_STAFF_PORT</key><string>18998</string>")
                 with self.assertRaisesRegex(ValueError, "it runs. Open http://127.0.0.1:18998"):
                     regular_staff_install.refuse_existing(shorter, "com.regularstaff.home", 8767, "darwin")
             with patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
@@ -587,7 +587,7 @@ class HomeInstallRequest(unittest.TestCase):
         refusal = subprocess.CalledProcessError(1, ["node"])
         outside = {
             "NODE_OPTIONS": "--inspect", "NODE_PATH": "/x", "LD_PRELOAD": "/x", "LD_LIBRARY_PATH": "/x",
-            "DYLD_INSERT_LIBRARIES": "/x", "PLAN_DB_PATH": "/x",
+            "DYLD_INSERT_LIBRARIES": "/x", "REGULAR_STAFF_DB_PATH": "/x",
         }
         for existing, failure in ((True, None), (True, refusal), (False, None)):
             with (

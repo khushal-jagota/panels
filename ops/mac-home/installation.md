@@ -27,7 +27,7 @@ On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPD
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.
-Jobs do not inherit the entire installation shell PATH. Direct use of the packaged installer preserves an explicit `PLAN_CLAUDE_EXECUTABLE`.
+Jobs do not inherit the entire installation shell PATH. Direct use of the packaged installer preserves an explicit `REGULAR_STAFF_CLAUDE_EXECUTABLE`.
 On Linux, use the machine account's `~/.local/bin` or the system bin directories for provider commands you install yourself.
 
 Setup uses the host's time zone for attention and daily measures. To choose a different IANA time zone, add an option like `--time-zone Asia/Tokyo` after `home` at the end of the command.
@@ -186,7 +186,7 @@ A new home has no projects. The browser app shows projects but does not make the
 staff project create --name "My project" --repository-url https://github.com/OWNER/REPO.git
 ```
 
-The installer puts `staff` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If it said that another `staff` command stays, use the path that it gave. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `staff`. Check with `staff project list`.
+The installer puts `staff` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If it said that another `staff` command stays, use the path that it gave. If you chose a `--port`, set `REGULAR_STAFF_SERVER_URL=http://127.0.0.1:PORT` before you use `staff`. Check with `staff project list`.
 
 Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
@@ -256,7 +256,7 @@ The machine asks the new address who answers there. It saves the address only fo
 
 The line fits a standard installation. For another one:
 
-- **Linux:** the program is `bin/panels` in the folder that `PLAN_APP_ROOT` names in `~/.config/systemd/user/regular-staff-machine.service`. If `PLAN_EXECUTOR_ROOT` in that file is not `~/.local/share/regular-staff-machine/data`, set the same variable before you run the line. Earlier joins use `panels-executor-typescript.service` and `~/.local/share/panels/executor-typescript/data`.
+- **Linux:** the program is `bin/panels` in the folder that `REGULAR_STAFF_APP_ROOT` names in `~/.config/systemd/user/regular-staff-machine.service`. If `REGULAR_STAFF_EXECUTOR_ROOT` in that file is not `~/.local/share/regular-staff-machine/data`, set the same variable before you run the line. Earlier joins use `panels-executor-typescript.service` and `~/.local/share/panels/executor-typescript/data`.
 - **Mac:** the program is `"$HOME/Library/Application Support/RegularStaffMachineProgram/bin/panels"`.
 
 ## Regular Staff for iPhone
@@ -349,8 +349,8 @@ echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/regular-staf
 Set the root and label for the home you want to stop. These examples use the Mac defaults. Check both values in the installation record first.
 
 ```sh
-export PANELS_ROOT="$HOME/Library/Application Support/RegularStaff"
-export PANELS_LABEL=com.regularstaff.home
+export REGULAR_STAFF_ROOT="$HOME/Library/Application Support/RegularStaff"
+export REGULAR_STAFF_LABEL=com.regularstaff.home
 ```
 
 Before stop, record the server and machine process identities.
@@ -358,20 +358,20 @@ Stop the exact jobs, with the machine job first:
 
 ```sh
 for suffix in machine maintenance stall-watchdog backup; do
-  launchctl bootout "gui/$(id -u)/$PANELS_LABEL.$suffix"
+  launchctl bootout "gui/$(id -u)/$REGULAR_STAFF_LABEL.$suffix"
 done
-launchctl bootout "gui/$(id -u)/$PANELS_LABEL"
+launchctl bootout "gui/$(id -u)/$REGULAR_STAFF_LABEL"
 ```
-Wait until `launchctl print "gui/$(id -u)/$PANELS_LABEL"` reports that the job is absent.
+Wait until `launchctl print "gui/$(id -u)/$REGULAR_STAFF_LABEL"` reports that the job is absent.
 Check that the recorded server and machine processes ended and that the port has no listener.
 If the stop exceeds 30 seconds, record the output and stop. Do not bootstrap a replacement until these checks pass.
 Apply the same job-absence and recorded-process checks to every machine and auxiliary label before reload.
 Start the server first, then the machine and auxiliary jobs. This is also the ordinary service restart route.
 
 ```sh
-launchctl bootstrap "gui/$(id -u)" "$PANELS_ROOT/agents/$PANELS_LABEL.plist"
+launchctl bootstrap "gui/$(id -u)" "$REGULAR_STAFF_ROOT/agents/$REGULAR_STAFF_LABEL.plist"
 for suffix in machine backup maintenance stall-watchdog; do
-  launchctl bootstrap "gui/$(id -u)" "$PANELS_ROOT/agents/$PANELS_LABEL.$suffix.plist"
+  launchctl bootstrap "gui/$(id -u)" "$REGULAR_STAFF_ROOT/agents/$REGULAR_STAFF_LABEL.$suffix.plist"
 done
 ```
 
@@ -382,7 +382,7 @@ Remove only login symlinks whose targets equal this installation's generated pli
 Do not remove foreign entries, provider folders, or data during job removal.
 Keep the installation folder until all recorded jobs and processes retire.
 
-Run a backup now with `launchctl kickstart "gui/$(id -u)/$PANELS_LABEL.backup"`.
+Run a backup now with `launchctl kickstart "gui/$(id -u)/$REGULAR_STAFF_LABEL.backup"`.
 Check `logs/backup.stderr.log` and `logs/backup.stdout.log`, then inspect the snapshot under `data/backups/`.
 The snapshot contains the database, Worker settings, and managed skills. It excludes uploads, Ticket files, and provider homes.
 Retain a separate copy of those files when you need them. Database restore does not restore provider authentication.
@@ -391,7 +391,7 @@ Restore a backup of an earlier home under the same account name and in the same 
 
 ## Jobs, sleep, and logs
 
-Logs live in `$PANELS_ROOT/logs/`. Mac cleanup truncates oversized live logs in place because launchd retains their open descriptors.
+Logs live in `$REGULAR_STAFF_ROOT/logs/`. Mac cleanup truncates oversized live logs in place because launchd retains their open descriptors.
 The login session owns all five jobs. Logout stops them. Sleep makes the home unreachable.
 Calendar jobs missed during sleep run after wake. Several missed calendar events coalesce into one run.
 The watchdog skips intervals during sleep. It resumes at a later interval and does not replay each missed check.
@@ -400,5 +400,5 @@ The next interval still alarms if the checker does not recover.
 An absent login session or powered-off Mac provides no execution promise or catch-up guarantee.
 
 Check `logs/maintenance.stdout.log`, `logs/maintenance.stderr.log`, and the corresponding `stall-watchdog` logs after a failure.
-Use `launchctl print "gui/$(id -u)/$PANELS_LABEL.maintenance"` or the `.stall-watchdog` label to inspect the last exit status.
+Use `launchctl print "gui/$(id -u)/$REGULAR_STAFF_LABEL.maintenance"` or the `.stall-watchdog` label to inspect the last exit status.
 A job failure does not broaden cleanup permissions. Preserve the logs and repair the reported cause before another manual run.

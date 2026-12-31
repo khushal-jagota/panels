@@ -112,7 +112,7 @@ test('every command has a one-line description and every leaf has an audience', 
 
 // Risk: an agent's root help shows host commands or omits its own.
 test('root help is the role card for an agent and the full tree without one', () => {
-  const worker = parse(['--help'], create_commands, { PLAN_ACTOR: 'worker' }).help;
+  const worker = parse(['--help'], create_commands, { REGULAR_STAFF_ACTOR: 'worker' }).help;
   for (const path of [
     'ticket show',
     'ticket propose',
@@ -128,7 +128,7 @@ test('root help is the role card for an agent and the full tree without one', ()
   );
   expect(worker).toContain('Your Ticket:');
   expect(worker).not.toMatch(/\b(environment|executor|stalls|serve|restart)\b/);
-  const chief = parse([], create_commands, { PLAN_ACTOR: 'chief' }).help;
+  const chief = parse([], create_commands, { REGULAR_STAFF_ACTOR: 'chief' }).help;
   for (const job of ['What needs whom:', 'Decide:', 'Create and steer:', 'Your own record:'])
     expect(chief).toContain(job);
   expect(chief).toContain('staff ticket approve ');
@@ -136,14 +136,14 @@ test('root help is the role card for an agent and the full tree without one', ()
   for (const group of ['environment', 'executor', 'serve', 'stalls', 'ticket'])
     expect(operator).toContain(`  ${group}`);
   expect(operator).not.toContain('  api');
-  expect(parse([], create_commands, { PLAN_ACTOR: 'manager' }).help).toContain(
+  expect(parse([], create_commands, { REGULAR_STAFF_ACTOR: 'manager' }).help).toContain(
     'staff machine move-work ',
   );
   for (const actor of ['worker', 'manager', 'chief', 'owner'])
     expect(
       parse(['preview', 'show', '--ticket', 't_1'], create_commands, {
-        PLAN_EXECUTOR_ROOT: '/machine/data',
-        PLAN_ACTOR: actor,
+        REGULAR_STAFF_EXECUTOR_ROOT: '/machine/data',
+        REGULAR_STAFF_ACTOR: actor,
       }).command.path,
     ).toEqual(['preview', 'show']);
 });

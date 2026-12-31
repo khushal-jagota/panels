@@ -39,8 +39,8 @@ async function start(): Promise<void> {
   installMiddleware(
     app,
     loadConfig(undefined, {
-      PLAN_DB_PATH: join(directory, 'unused.sqlite3'),
-      PLAN_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: join(directory, 'unused.sqlite3'),
+      REGULAR_STAFF_TEST_MODE: '1',
     }),
     undefined,
     undefined,

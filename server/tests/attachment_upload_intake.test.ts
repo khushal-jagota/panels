@@ -70,8 +70,8 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     byte_count: 12,
   });
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(original),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(original),
   });
   const voice_calls: unknown[] = [];
   // Each test database is a file in one shared folder, so its saved keys get their own.

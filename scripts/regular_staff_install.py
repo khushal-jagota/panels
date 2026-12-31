@@ -173,7 +173,7 @@ def release_environment() -> dict[str, str]:
     return {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("PLAN_", "LD_", "DYLD_"))
+        if not key.startswith(("PLAN_", "PANELS_", "REGULAR_STAFF_", "LD_", "DYLD_"))
         and key not in ("NODE_OPTIONS", "NODE_PATH")
     }
 
@@ -325,7 +325,7 @@ def refuse_existing(
             f"This folder already exists: {root}. Move it away, or choose another folder with --root."
         )
     found = re.search(
-        r"PLAN_PORT(?:=|</key>\s*<string>)([0-9]+)", definition.read_text(errors="replace")
+        r"(?:PLAN|REGULAR_STAFF)_PORT(?:=|</key>\s*<string>)([0-9]+)", definition.read_text(errors="replace")
     )
     address = f"http://127.0.0.1:{found[1] if found else port}"
     try:

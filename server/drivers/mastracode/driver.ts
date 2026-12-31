@@ -11,7 +11,10 @@ export const mastracode_driver: AgentDriver<null> = {
     accent_color: '#258867',
   },
   manifest: {
-    executable: { name: 'mastracode', override_environment_name: 'PLAN_MASTRACODE_EXECUTABLE' },
+    executable: {
+      name: 'mastracode',
+      override_environment_name: 'REGULAR_STAFF_MASTRACODE_EXECUTABLE',
+    },
     home: {
       environment_name: 'MASTRA_APP_DATA_DIR',
       default_path: '~/.local/share/mastracode',
@@ -43,7 +46,7 @@ export const mastracode_driver: AgentDriver<null> = {
       starts_with: 'yolo_off',
       cannot_ask: true,
     },
-    launcher_environment_names: ['PLAN_MASTRACODE_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_MASTRACODE_EXECUTABLE'],
     reserved_environment_prefixes: ['MASTRACODE_', 'MASTRA_'],
     cli_floor: {
       minimum_version: '0.52.1',
@@ -55,7 +58,7 @@ export const mastracode_driver: AgentDriver<null> = {
     status_recipe: {
       executable_name: 'mastracode',
       missing_binary_diagnosis:
-        'Install MastraCode and put `mastracode` on PATH or set PLAN_MASTRACODE_EXECUTABLE.',
+        'Install MastraCode and put `mastracode` on PATH or set REGULAR_STAFF_MASTRACODE_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
       registry_package_name: 'mastracode',

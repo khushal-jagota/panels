@@ -1,3 +1,4 @@
+import { with_both_setting_names } from '../core/setting_names.ts';
 import { spawn, fork, execFile } from 'node:child_process';
 import type {
   ChildProcess,
@@ -84,6 +85,9 @@ interface ChildRegistration {
   group: boolean;
   closed: Promise<void>;
 }
+/** The program can be of another version, or the program of an agent. */
+const with_settings = <T extends { env?: NodeJS.ProcessEnv }>(options: T): T =>
+  options.env ? { ...options, env: with_both_setting_names(options.env) } : options;
 /** Actual native lifetimes belong to the invocation, independently of adapter outcomes. */
 export class ChildProcesses implements OwnedChildProcesses {
   readonly #children = new Set<ChildRegistration>();
@@ -104,11 +108,17 @@ export class ChildProcesses implements OwnedChildProcesses {
   }
   #spawn(command: string, args: readonly string[], options: SpawnOptions): ChildProcess {
     const detached = options.detached ?? process.platform !== 'win32';
-    return this.#create(() => spawn(command, args, { ...options, detached }), detached);
+    return this.#create(
+      () => spawn(command, args, { ...with_settings(options), detached }),
+      detached,
+    );
   }
   fork(modulePath: string | URL, args: readonly string[], options: ForkOptions): ChildProcess {
     if (this.#sealed) throw new Error('Native process admission is closed at shutdown');
-    return this.#create(() => fork(modulePath, [...args], options), options.detached === true);
+    return this.#create(
+      () => fork(modulePath, [...args], with_settings(options)),
+      options.detached === true,
+    );
   }
   execFile(
     command: string,
@@ -121,7 +131,10 @@ export class ChildProcesses implements OwnedChildProcesses {
     ) => void,
   ): ChildProcess {
     if (this.#sealed) throw new Error('Native process admission is closed at shutdown');
-    return this.#create(() => execFile(command, [...args], options, callback), false);
+    return this.#create(
+      () => execFile(command, [...args], with_settings(options), callback),
+      false,
+    );
   }
   #create(create: () => ChildProcess, group: boolean): ChildProcess {
     if (this.#forcing) throw new Error('Native process admission is closed at hard shutdown');

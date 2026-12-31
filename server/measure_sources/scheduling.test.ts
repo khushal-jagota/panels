@@ -228,7 +228,10 @@ test('two source executions retain per-source exclusion and drain cancellation b
     database,
     changes,
     clock,
-    config: loadConfig('/missing-unit13-config', { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' }),
+    config: loadConfig('/missing-unit13-config', {
+      REGULAR_STAFF_DB_PATH: path,
+      REGULAR_STAFF_TEST_MODE: '1',
+    }),
     saved_keys: saved_keys_at(database, fixture_path(database)),
     assert_database_owned() {
       if (!owned) throw new Error('ownership ended');
@@ -339,8 +342,8 @@ test('a new dispatcher interrupts an abandoned run before it admits another exec
       clock,
       changes: new ChangeSignal(),
       config: loadConfig('/missing-unit13-config', {
-        PLAN_DB_PATH: fixture_path(database),
-        PLAN_TEST_MODE: '1',
+        REGULAR_STAFF_DB_PATH: fixture_path(database),
+        REGULAR_STAFF_TEST_MODE: '1',
       }),
       saved_keys: saved_keys_at(database, fixture_path(database)),
       assert_database_owned() {},
@@ -364,9 +367,9 @@ test('source clock is off by default and shares dispatcher ownership and the sto
     changes: new ChangeSignal(),
     clock: new TestClock('2027-01-01T08:30:00+14:00'),
     config: loadConfig('/missing-unit13-config', {
-      PLAN_DB_PATH: fixture_path(database),
-      PLAN_TEST_MODE: '0',
-      PLAN_DISPATCH_ENABLED: 'true',
+      REGULAR_STAFF_DB_PATH: fixture_path(database),
+      REGULAR_STAFF_TEST_MODE: '0',
+      REGULAR_STAFF_DISPATCH_ENABLED: 'true',
     }),
     saved_keys: saved_keys_at(database, fixture_path(database)),
     assert_database_owned() {},

@@ -1,4 +1,5 @@
 /** One new Linux installation owns its unit until a fresh accepted lease or rollback. */
+import { is_setting } from '../../core/setting_names.ts';
 import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 import { lstat, mkdir, mkdtemp, open, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -88,7 +89,7 @@ function join_environment(
   const environment = copy_environment(ambient);
   for (const name of Object.keys(environment))
     if (
-      name.startsWith('PLAN_') ||
+      is_setting(name) ||
       ['NODE_OPTIONS', 'NODE_PATH', 'LD_PRELOAD', 'LD_LIBRARY_PATH'].includes(name)
     )
       delete environment[name];
@@ -133,7 +134,7 @@ export async function wait_for_lease(
     execution.deadline ?? Infinity,
   );
   const health_environment = service_environment(request, runtime, environment);
-  health_environment.PLAN_EXECUTOR_ROOT = data;
+  health_environment.REGULAR_STAFF_EXECUTOR_ROOT = data;
   let detail = 'The executor did not report an accepted lease';
   while (performance.now() / 1000 < deadline) {
     assert_release_execution(execution);

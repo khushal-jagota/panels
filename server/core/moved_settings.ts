@@ -4,20 +4,20 @@
  * No secret belongs here, because these values are in the move record and in the instruction.
  */
 export const MOVED_SETTINGS: Readonly<Record<string, string>> = {
-  tick_seconds: 'PLAN_TICK_SECONDS',
-  dispatch_enabled: 'PLAN_DISPATCH_ENABLED',
-  automatic_tickets_created_after: 'PLAN_AUTOMATIC_TICKETS_CREATED_AFTER',
-  read_threads_lists: 'PLAN_READ_THREADS_LISTS',
-  read_threads_versions: 'PLAN_READ_THREADS_VERSIONS',
-  notifications_enabled: 'PLAN_NOTIFICATIONS_ENABLED',
-  measure_source_timeout_seconds: 'PLAN_MEASURE_SOURCE_TIMEOUT_SECONDS',
-  package_list_url: 'PLAN_PACKAGE_LIST_URL',
-  push_service_url: 'PLAN_PUSH_SERVICE_URL',
-  voice_transcription_base_url: 'PLAN_VOICE_TRANSCRIPTION_BASE_URL',
-  voice_transcription_model: 'PLAN_VOICE_TRANSCRIPTION_MODEL',
-  apns_key_id: 'PLAN_APNS_KEY_ID',
-  apns_team_id: 'PLAN_APNS_TEAM_ID',
-  apns_bundle_ids: 'PLAN_APNS_BUNDLE_IDS',
+  tick_seconds: 'REGULAR_STAFF_TICK_SECONDS',
+  dispatch_enabled: 'REGULAR_STAFF_DISPATCH_ENABLED',
+  automatic_tickets_created_after: 'REGULAR_STAFF_AUTOMATIC_TICKETS_CREATED_AFTER',
+  read_threads_lists: 'REGULAR_STAFF_READ_THREADS_LISTS',
+  read_threads_versions: 'REGULAR_STAFF_READ_THREADS_VERSIONS',
+  notifications_enabled: 'REGULAR_STAFF_NOTIFICATIONS_ENABLED',
+  measure_source_timeout_seconds: 'REGULAR_STAFF_MEASURE_SOURCE_TIMEOUT_SECONDS',
+  package_list_url: 'REGULAR_STAFF_PACKAGE_LIST_URL',
+  push_service_url: 'REGULAR_STAFF_PUSH_SERVICE_URL',
+  voice_transcription_base_url: 'REGULAR_STAFF_VOICE_TRANSCRIPTION_BASE_URL',
+  voice_transcription_model: 'REGULAR_STAFF_VOICE_TRANSCRIPTION_MODEL',
+  apns_key_id: 'REGULAR_STAFF_APNS_KEY_ID',
+  apns_team_id: 'REGULAR_STAFF_APNS_TEAM_ID',
+  apns_bundle_ids: 'REGULAR_STAFF_APNS_BUNDLE_IDS',
 };
 
 const VOICE_SERVICE = [

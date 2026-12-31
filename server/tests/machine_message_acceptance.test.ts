@@ -5,6 +5,7 @@
  * home routes while a machine-side launch or download is held. One private home and one real
  * machine invocation (the machine_restart fixture, socket transport) serve both cases.
  */
+import { is_setting } from '../core/setting_names.ts';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -88,9 +89,9 @@ async function panels(conversation_id: string, args: string[]): Promise<string> 
     cwd: root,
     env: {
       ...agent_environment,
-      PLAN_EXECUTOR_ROOT: machine_root,
-      PLAN_EXECUTOR_CHILD_ID: String((child.reference as JsonObject).child_id),
-      PLAN_EXECUTOR_CAPABILITY: String(child.capability),
+      REGULAR_STAFF_EXECUTOR_ROOT: machine_root,
+      REGULAR_STAFF_EXECUTOR_CHILD_ID: String((child.reference as JsonObject).child_id),
+      REGULAR_STAFF_EXECUTOR_CAPABILITY: String(child.capability),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -277,14 +278,14 @@ beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'accept-'));
   const database = join(root, 'home.db');
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: database,
-    PLAN_PORT: '0',
-    PLAN_TEST_MODE: '1',
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_LOGS_DIR: join(root, 'logs'),
-    PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
-    PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
+    REGULAR_STAFF_DB_PATH: database,
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
   }))
     vi.stubEnv(key, value);
   server = await start_native_server();
@@ -295,7 +296,7 @@ beforeAll(async () => {
   // No inherited PLAN_ value may reach the machine or the CLI: only this private home.
   agent_environment = { ...process.env, HOME: home, CODEX_HOME: home, CLAUDE_CONFIG_DIR: home };
   for (const name of Object.keys(agent_environment))
-    if (name.startsWith('PLAN_')) delete agent_environment[name];
+    if (is_setting(name)) delete agent_environment[name];
 
   // The Chief's conversation exists before its machine joins. Its first message is the
   // offline case below, which leaves a running first turn under machine code.

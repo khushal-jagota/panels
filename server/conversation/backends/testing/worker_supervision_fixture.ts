@@ -14,7 +14,7 @@ export function worker_supervision_fixture(pid = 4321) {
   const result = { complete: true, reason: 'gone', scope: 'ticket' };
   const supervisor = {
     path: identity.supervision_record,
-    environment: { PLAN_WORKER_PROCESS_ROOT: '/synthetic/records' },
+    environment: { REGULAR_STAFF_WORKER_PROCESS_ROOT: '/synthetic/records' },
     argv: (argv: readonly string[]) => ['/synthetic/bootstrap', ...argv],
     spawned: vi.fn(async () => {
       order.push('spawned');

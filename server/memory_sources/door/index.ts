@@ -25,7 +25,7 @@ const HOSTS: Readonly<Record<string, { readonly path: string; readonly services:
 };
 /** GBrain asks Google whose login a source of contacts has. Regular Staff knows that itself. */
 const WHO = { host: 'openidconnect.googleapis.com', path: '/v1/userinfo' };
-export const PASS_NAME = 'PANELS_PASS';
+export const PASS_NAME = 'REGULAR_STAFF_PASS';
 
 /** An account with the sign-in that it has now. */
 export type Login = ReturnType<ConnectionOperations['accounts']['read']>;

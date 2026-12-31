@@ -77,10 +77,10 @@ beforeEach(async () => {
   navigation.attach();
   attached = true;
   config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: LOGIN,
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: WEB_ORIGIN,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: LOGIN,
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: WEB_ORIGIN,
   });
   const clock = buildClock(config);
   changes = new ChangeSignal();

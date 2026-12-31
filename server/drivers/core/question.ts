@@ -36,7 +36,7 @@ export function refusal_from_words(words: string): AgentAnswerRefusal {
 }
 
 /** The name under which the program of the agent finds the pass, so no list of processes shows it. */
-export const TOOLS_PASS = 'PANELS_MEMORY_PASS';
+export const TOOLS_PASS = 'REGULAR_STAFF_MEMORY_PASS';
 export async function ask_program(
   host: Pick<ExecutorDriverHost, 'one_shot_children' | 'environment' | 'executable'>,
   args: readonly string[],

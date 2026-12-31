@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import { build_messages_helper } from '../../imessage/build.ts';
 import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';

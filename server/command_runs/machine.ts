@@ -6,6 +6,7 @@
  * The journal owes each run one result. A run that this process does not hold when the journal
  * replays its owed outputs belonged to an earlier process, so it reports "interrupted".
  */
+import { is_setting } from '../core/setting_names.ts';
 import type { MachineGitHubAccess } from '../github/relay/machine_access.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
@@ -722,8 +723,7 @@ export class MachineCommandRuns {
   private environment(run: LiveRun, context_file: string): Record<string, string> {
     const environment = copy_environment(this.options.workspace_git.environment);
     // Machine code's own settings and every Worker identity stay out of the command.
-    for (const name of Object.keys(environment))
-      if (name.startsWith('PLAN_')) delete environment[name];
+    for (const name of Object.keys(environment)) if (is_setting(name)) delete environment[name];
     environment[EXECUTOR_ROOT_ENV] = this.options.executor_root;
     environment[EXECUTOR_CHILD_ID_ENV] = run.run_id;
     environment[EXECUTOR_CAPABILITY_ENV] = run.capability;

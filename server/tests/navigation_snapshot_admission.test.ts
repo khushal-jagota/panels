@@ -136,7 +136,7 @@ async function setup(
   navigation.attach();
   attached = true;
   const app = Fastify({ forceCloseConnections: true });
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' });
   const admission = new WriteAdmission(null);
   installMiddleware(app, config, admission);
   let revokeSnapshot = false;
@@ -237,7 +237,10 @@ async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string
     tx.run("DELETE FROM navigation_records WHERE kind='conversation' AND id='research'"),
   );
   const cli = (...args: string[]) =>
-    run(['agent', 'list', ...args], { PLAN_SERVER_URL: base, PLAN_ACTOR: 'chief' });
+    run(['agent', 'list', ...args], {
+      REGULAR_STAFF_SERVER_URL: base,
+      REGULAR_STAFF_ACTOR: 'chief',
+    });
   const data = JSON.parse((await cli('--json')).stdout);
   const count = (await f.app.inject(snapshotPath)).json().content.counts.running_conversations;
   expect(count).toBe(3);
@@ -1184,7 +1187,7 @@ test('settling a Manager drops child Ticket proposals, messages and asks from Re
         set_manager_settled(tx, 'm-settled', {
           settled,
           principal: OWNER,
-          clock: buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
+          clock: buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' })),
         }),
       );
     // No conversation: settlement must reach a proposal that has none.

@@ -128,8 +128,8 @@ export async function build_linux_executor(
           environment: {
             ...probe_environment(state),
             PATH: join(proved, 'node/bin') + ':/usr/local/bin:/usr/bin:/bin',
-            PLAN_APP_ROOT: proved,
-            PLAN_APP_SHA: revision,
+            REGULAR_STAFF_APP_ROOT: proved,
+            REGULAR_STAFF_APP_SHA: revision,
           },
         },
         execution,

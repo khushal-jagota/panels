@@ -53,7 +53,7 @@ export interface DriverEvidence {
 }
 
 const CONVERSATION_ID = 'replay';
-const PANELS_SERVER_URL = 'http://127.0.0.1:9';
+const REGULAR_STAFF_SERVER_URL = 'http://127.0.0.1:9';
 const EVENT_TIMEOUT_MS = 15_000;
 const STOP_SECONDS = 10;
 const PEER = new URL('./peer.ts', import.meta.url);
@@ -114,7 +114,7 @@ export function driver_factory(
   if (driver_kind === 'codex') {
     const launch = codex_app_server_child_launch({
       codex_executable: executable,
-      panels_server_url: PANELS_SERVER_URL,
+      panels_server_url: REGULAR_STAFF_SERVER_URL,
     });
     return create_codex_backend_child_factory(
       { ...launch, environment_overrides: [...(launch.environment_overrides ?? []), records] },

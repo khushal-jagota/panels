@@ -116,10 +116,10 @@ Blue Door Labs. Release signing requests production APNs.
 The publisher’s live service reads these settings from `~/.config/panels/panels-live.env`.
 Its launcher passes them to the server:
 
-- `PLAN_APNS_KEY_PATH`: the private `.p8` key file, outside source control.
-- `PLAN_APNS_KEY_ID`: the Apple key ID.
-- `PLAN_APNS_TEAM_ID`: the Apple developer team ID.
-- `PLAN_APNS_BUNDLE_IDS`: the allowed bundle IDs, separated by commas.
+- `REGULAR_STAFF_APNS_KEY_PATH`: the private `.p8` key file, outside source control.
+- `REGULAR_STAFF_APNS_KEY_ID`: the Apple key ID.
+- `REGULAR_STAFF_APNS_TEAM_ID`: the Apple developer team ID.
+- `REGULAR_STAFF_APNS_BUNDLE_IDS`: the allowed bundle IDs, separated by commas.
 
 A [server move](executor.md#moving-the-server) takes the key and these settings to the new server. Its settings file
 holds them as `apns_key_id`, `apns_team_id` and `apns_bundle_ids`, and the key is `secrets/apns-key.p8` in its data

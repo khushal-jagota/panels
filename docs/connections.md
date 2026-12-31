@@ -119,7 +119,7 @@ The connector takes the address of the home only when it starts. If a sign-in br
 
 Google Contacts is not in the connector. `connector/google_contacts.ts` adds it as one more service, with tools to read and to change, and it follows the same rules as the others. Circleback is not there either. `connector/circleback.ts` adds it with a pasted key and three tools that only read. The marks of both are in the last places of our icon pictures, and `tools/build_catalog.ts` holds their entries.
 
-**Both are hidden**, because nobody tried them with a real account yet. `catalog/shown.ts` has one line for each. A hidden service is not in the list, and a person or an agent cannot connect it or ask for it. The page of self-improving staff reads the same list. If the home has an account of it already, that account works, and the service shows as before. A test home shows both with `PLAN_SHOW_UNTRIED_SERVICES=1`.
+**Both are hidden**, because nobody tried them with a real account yet. `catalog/shown.ts` has one line for each. A hidden service is not in the list, and a person or an agent cannot connect it or ask for it. The page of self-improving staff reads the same list. If the home has an account of it already, that account works, and the service shows as before. A test home shows both with `REGULAR_STAFF_SHOW_UNTRIED_SERVICES=1`.
 
 A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to the address of that app, `regularstaff://` or `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow. Its approved scripts ask again. Its waiting cards and each "Allow once" that no agent used yet end, and the agents hear it.
 
@@ -176,7 +176,7 @@ Regular Staff does not know the token rules of a service. A script that needs a 
 
 ### The voice key
 
-Voice input sends a recording to Groq. The home uses the saved key with the name `Voice transcription`. If that key is missing, the voice button says so. Before this release the key was the variable `PLAN_GROQ_API_KEY`, or a file after a server move. The first start saves it as a key one time, so a key that the User removes later stays removed. The file goes together with the old key file. A transcription service on the home itself (`voice_transcription_base_url` at a loopback address) is not an outside service, and it still uses the variable. The code is `server/conversation/voice_transcription/key.ts`.
+Voice input sends a recording to Groq. The home uses the saved key with the name `Voice transcription`. If that key is missing, the voice button says so. Before this release the key was the variable `REGULAR_STAFF_GROQ_API_KEY`, or a file after a server move. The first start saves it as a key one time, so a key that the User removes later stays removed. The file goes together with the old key file. A transcription service on the home itself (`voice_transcription_base_url` at a loopback address) is not an outside service, and it still uses the variable. The code is `server/conversation/voice_transcription/key.ts`.
 
 ### Keys for command runs
 
@@ -193,7 +193,7 @@ Otherwise the command gets the reason, for example "This command stage does not 
 
 ## Keys that an agent prints
 
-Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`), AWS (`AKIA…`) and Google (`AIza…`, `AQ.Ab…`) keys, Google access and refresh tokens (`ya29.…`, `1//0…`), private key blocks, and signed tokens (`eyJ…`) with a long signature. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. `[redacted:AGENT_SIGN_IN]` stands for a token of a [sign-in of the home](agent-sign-ins.md). The text of a failed delivery gets the check for the forms too.
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`), AWS (`AKIA…`) and Google (`AIza…`, `AQ.Ab…`) keys, Google access and refresh tokens (`ya29.…`, `1//0…`), private key blocks, and signed tokens (`eyJ…`) with a long signature. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces exact values. `[redacted:REGULAR_STAFF_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. `[redacted:AGENT_SIGN_IN]` stands for a token of a [sign-in of the home](agent-sign-ins.md). The text of a failed delivery gets the check for the forms too.
 
 These stay as they are:
 
@@ -220,7 +220,7 @@ A move of the server to another machine takes the logins and the key with it. Th
 
 Before this release, saved keys had their own table and their own key file, `credential-secrets/key`. The update copies the rows. The first start opens each value with the old file, seals it with the connections key and reads it again. A value that does not open keeps its name and shows that it is needed.
 
-The old file stays after the move, because a backup from before the update can only be read with it. Each hour the home looks at its backups. When no backup from before the update is left, and no value still waits to move, it deletes the old file. If it cannot read a backup, it keeps the file. Nothing saves or reads a key through the old file after the move. `PLAN_CREDENTIAL_KEY_PATH` only says where that file is.
+The old file stays after the move, because a backup from before the update can only be read with it. Each hour the home looks at its backups. When no backup from before the update is left, and no value still waits to move, it deletes the old file. If it cannot read a backup, it keeps the file. Nothing saves or reads a key through the old file after the move. `REGULAR_STAFF_CREDENTIAL_KEY_PATH` only says where that file is.
 
 `server/connections/keys/fixtures/python-cipher.json` checks that the move can open old values. An earlier server made it, and nothing makes it again. Its key and values are public invented test data.
 

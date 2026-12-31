@@ -96,7 +96,7 @@ JS
 First, quiesce only the reviewed TypeScript installation:
 
 ```sh
-PLAN_EXECUTOR_ROOT="$TS_ROOT" "$TS_PANELS" executor quiesce --exit-when-ready
+REGULAR_STAFF_EXECUTOR_ROOT="$TS_ROOT" "$TS_PANELS" executor quiesce --exit-when-ready
 ```
 
 Require committed exit, zero work counts, and exit of the recorded TypeScript process.

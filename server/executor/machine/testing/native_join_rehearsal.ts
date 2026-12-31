@@ -131,10 +131,10 @@ try {
   assert.ok(address && typeof address !== 'string');
   const origin = `https://127.0.0.1:${address.port}`;
   Object.assign(process.env, {
-    PLAN_APP_SHA: revision,
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
+    REGULAR_STAFF_APP_SHA: revision,
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
   });
   const { start_native_server } = await import('./native_server.ts');
   server = await start_native_server();

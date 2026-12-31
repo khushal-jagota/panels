@@ -91,7 +91,7 @@ function client_fixture(worker_supervision?: WorkerSupervisionRuntime, wire = fa
   });
   const launch_options = {
     argv: ['/synthetic/codex', 'app-server'],
-    environment: { PLAN_TICKET_ID: 'inherited-only' },
+    environment: { REGULAR_STAFF_TICKET_ID: 'inherited-only' },
     working_directory: '/tmp',
   };
   return { client, wire, notifications, warnings, ended, launch_options, wire_spawned };
@@ -713,9 +713,9 @@ test('a Chief launch is supervised by its conversation, never by an inherited Ti
     await client.start({
       argv: [process.execPath, '-e', 'process.stdin.resume()'],
       environment: {
-        PLAN_ACTOR: 'chief',
-        PLAN_TICKET_ID: 'inherited-worker',
-        PLAN_WORKER_PROCESS_ROOT: join(folder, 'records'),
+        REGULAR_STAFF_ACTOR: 'chief',
+        REGULAR_STAFF_TICKET_ID: 'inherited-worker',
+        REGULAR_STAFF_WORKER_PROCESS_ROOT: join(folder, 'records'),
       },
       working_directory: folder,
       conversation_id: 'chief-conversation',

@@ -291,7 +291,7 @@ async function native_inbox(f = setup()) {
   const store = new ExecutorStore(f.database, ORIGINAL_MAC_MACHINE_ID);
   const home = new HomeExecutor(
     f.database,
-    buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
+    buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' })),
     {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
       db_path: f.database_path,

@@ -21,7 +21,7 @@ async function with_server(
 }
 
 function invocation(args: string[], url: string) {
-  const environment = { PLAN_SERVER_URL: url, PLAN_ACTOR: '' };
+  const environment = { REGULAR_STAFF_SERVER_URL: url, REGULAR_STAFF_ACTOR: '' };
   return {
     ...parse(args, create_commands, environment),
     environment,

@@ -1,3 +1,4 @@
+import { is_setting } from '../core/setting_names.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import BetterSqlite3 from 'better-sqlite3';
 import { run as run_cli } from '../cli/main.ts';
@@ -142,17 +143,17 @@ test.each(['socket', 'https'] as const)(
     assert.ok(address && typeof address !== 'string');
     const origin = `https://127.0.0.1:${address.port}`;
     for (const [key, value] of Object.entries({
-      PLAN_DB_PATH: database,
-      PLAN_PORT: '0',
-      PLAN_TEST_MODE: '1',
-      PLAN_DISPATCH_ENABLED: 'false',
-      PLAN_LOGS_DIR: join(root, 'logs'),
-      PLAN_BACKUP_DIR: join(root, 'backups'),
-      PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
-      PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
-      PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-      PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'restart@example.invalid',
-      PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
+      REGULAR_STAFF_DB_PATH: database,
+      REGULAR_STAFF_PORT: '0',
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+      REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+      REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+      REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+      REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
+      REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+      REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'restart@example.invalid',
+      REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
     }))
       vi.stubEnv(key, value);
     let server: Awaited<ReturnType<typeof start_native_server>> | undefined;
@@ -184,7 +185,7 @@ test.each(['socket', 'https'] as const)(
       await mkdir(join(home, 'skills'), { recursive: true });
       const environment = { ...process.env, HOME: home, CODEX_HOME: home, CLAUDE_CONFIG_DIR: home };
       for (const name of Object.keys(environment))
-        if (name.startsWith('PLAN_')) delete environment[name as keyof typeof environment];
+        if (is_setting(name)) delete environment[name as keyof typeof environment];
       const input = join(root, 'machine.json');
       await writeFile(
         input,
@@ -525,8 +526,8 @@ test.each(['socket', 'https'] as const)(
         });
         const chief = launch_headers(server.context.database, 'diagnostic-chief');
         const cli = await run_cli(['conversation', 'cancellations', cancelled.conversation_id], {
-          PLAN_SERVER_URL: server.address,
-          PLAN_LAUNCH_TOKEN: chief.authorization.slice('Bearer '.length),
+          REGULAR_STAFF_SERVER_URL: server.address,
+          REGULAR_STAFF_LAUNCH_TOKEN: chief.authorization.slice('Bearer '.length),
         });
         expect(cli.exit_code, cli.stderr).toBe(0);
         expect(cli.stdout).toContain(

@@ -22,8 +22,8 @@ vi.mock('node:https', async (original) => ({
 
 test('api refuses relative paths and shared transport refuses an origin escape before credentials leave', async () => {
   const environment = {
-    PLAN_SERVER_URL: 'http://configured.invalid:8767',
-    PLAN_LAUNCH_TOKEN: 'synthetic-private-token',
+    REGULAR_STAFF_SERVER_URL: 'http://configured.invalid:8767',
+    REGULAR_STAFF_LAUNCH_TOKEN: 'synthetic-private-token',
   };
   const reply = await run(['api', 'GET', '@attacker.invalid/x', '--json'], environment);
   expect(reply.exit_code).toBe(1);

@@ -21,5 +21,5 @@ jobs:
           sudo -n tailscale serve status
       - name: Check published HTTP/2
         env:
-          PANELS_PUBLISHED_ORIGIN: ${{ vars.PANELS_PUBLISHED_ORIGIN }}
+          REGULAR_STAFF_PUBLISHED_ORIGIN: ${{ vars.PANELS_PUBLISHED_ORIGIN }}
         run: python3 "$GITHUB_WORKSPACE/scripts/check_published_http2.py"

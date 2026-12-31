@@ -144,7 +144,7 @@ test('good child sees frozen data and the exact environment allowlist; parent re
   };
   for (const [key, value] of Object.entries({
     ...allowed,
-    PLAN_DB_PATH: join(root, 'forbidden.sqlite'),
+    REGULAR_STAFF_DB_PATH: join(root, 'forbidden.sqlite'),
     CODEX_HOME: root,
     CLAUDE_CONFIG_DIR: root,
     UNLISTED_SOURCE_VARIABLE: 'forbidden',

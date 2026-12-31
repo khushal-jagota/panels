@@ -21,8 +21,8 @@ import type { FastifyRequest } from 'fastify';
 test('preset saves keep independent model and workflow edits and reject competing or unversioned writes and foreign skill names', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: fixture_path(database),
-    PLAN_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
   });
   const personal = skill_settings_fixture(database);
   const app = await createApp(config, {

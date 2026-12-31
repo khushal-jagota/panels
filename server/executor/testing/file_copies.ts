@@ -54,8 +54,8 @@ export async function prove_file_copies(
     return conversation_id;
   });
   const direct = {
-    PLAN_SERVER_URL: worker.server_url,
-    PLAN_LAUNCH_TOKEN: issue_launch_token(database, conversation),
+    REGULAR_STAFF_SERVER_URL: worker.server_url,
+    REGULAR_STAFF_LAUNCH_TOKEN: issue_launch_token(database, conversation),
   };
   const files = join(dirname(db_path), 'files');
   const machine = join(dirname(db_path), 'file-machine');
@@ -93,7 +93,7 @@ export async function prove_file_copies(
   ) => {
     const TMPDIR = join(machine, `scratch-${++copies}`);
     await mkdir(TMPDIR, { recursive: true });
-    const env = { ...environment, TMPDIR, PLAN_TICKET_ID: worker.ticket_id };
+    const env = { ...environment, TMPDIR, REGULAR_STAFF_TICKET_ID: worker.ticket_id };
     const args = ['file', 'get', link, '--json'];
     const stdin = async () => Buffer.alloc(0);
     const result = limits
@@ -110,9 +110,9 @@ export async function prove_file_copies(
     return { ...result, TMPDIR, written };
   };
   const through_machine = {
-    PLAN_EXECUTOR_ROOT: machine,
-    PLAN_EXECUTOR_CHILD_ID: worker.child.child_id,
-    PLAN_EXECUTOR_CAPABILITY: 'fixture-capability',
+    REGULAR_STAFF_EXECUTOR_ROOT: machine,
+    REGULAR_STAFF_EXECUTOR_CHILD_ID: worker.child.child_id,
+    REGULAR_STAFF_EXECUTOR_CAPABILITY: 'fixture-capability',
   };
   const refused = async (link: string) => {
     const messages = [];
@@ -341,7 +341,7 @@ export async function prove_file_copies(
     const call = (method: string, path: string, headers: Record<string, string> = {}) =>
       fetch(worker.server_url + path, {
         method,
-        headers: { authorization: `Bearer ${direct.PLAN_LAUNCH_TOKEN}`, ...headers },
+        headers: { authorization: `Bearer ${direct.REGULAR_STAFF_LAUNCH_TOKEN}`, ...headers },
         ...(method === 'PUT' ? { body: '{"content":"changed"}' } : {}),
       });
     for (const id of ['m_current', 'si_old'])

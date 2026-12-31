@@ -27,7 +27,7 @@ scripts/dev npm --prefix server run format
 scripts/dev npm --prefix server run format:check
 ```
 
-`node server/main.ts` in normal mode requires the complete real production dependencies. Test fixtures use its existing test-mode path with isolated `PLAN_*` settings. Once admitted, the listener comes from `PLAN_SERVER_LISTENER_FD` when present, otherwise loopback `PLAN_PORT`. The database must exist. Startup takes the owner lock before it opens that database. The dispatcher lock remains separate.
+`node server/main.ts` in normal mode requires the complete real production dependencies. Test fixtures use its existing test-mode path with isolated `REGULAR_STAFF_*` settings. Once admitted, the listener comes from `REGULAR_STAFF_SERVER_LISTENER_FD` when present, otherwise loopback `REGULAR_STAFF_PORT`. The database must exist. Startup takes the owner lock before it opens that database. The dispatcher lock remains separate.
 
 Startup installs signal handlers before asynchronous setup. Before a writer opens, readonly admission compares the complete existing Alembic revision set to `core/database/application_schema.json::alembicRevision`. Missing, empty, older, newer, unknown, and extra revisions fail with actual and expected values. Startup never migrates or stamps that database; only the installer runs schema steps. Fresh test fixtures seed their own revision metadata explicitly. Four executor tables have the ID of Mac 1 as the default of `machine_id`. No code uses that default: each insert names its machine.
 
@@ -94,7 +94,7 @@ The write door prepares each statement on every call. Measure this cost before a
 
 ## Test host
 
-`node server/test_host.ts` starts the normal application with additional test-only route registrations. It requires `PLAN_TEST_MODE=1`. It uses the same database, locks, inherited listener, and shutdown path as `main.ts`.
+`node server/test_host.ts` starts the normal application with additional test-only route registrations. It requires `REGULAR_STAFF_TEST_MODE=1`. It uses the same database, locks, inherited listener, and shutdown path as `main.ts`.
 
 Each area adds one registration to the `testAreas` list in `test_host.ts`. Test routes do not enter the normal `areas` list.
 
@@ -217,9 +217,9 @@ The optional `beforePublication(database)` hook performs test-host projection bo
 It does not replace the producer authority. `testAreas` receives the shared core, record, publication, clock, and database.
 `startServer` returns its listener address and an idempotent close operation for isolated lifecycle tests.
 
-Vitest removes all `PLAN_*`, `CODEX_HOME`, and `CLAUDE_CONFIG_DIR` variables before test files load.
+Vitest removes all `REGULAR_STAFF_*`, `CODEX_HOME`, and `CLAUDE_CONFIG_DIR` variables before test files load.
 Each test file starts with a fresh temporary `HOME`, which tests can override explicitly.
-Vitest and `PLAN_TEST_MODE=1` hosts can only open databases inside the OS temp folder or an explicitly registered test root.
+Vitest and `REGULAR_STAFF_TEST_MODE=1` hosts can only open databases inside the OS temp folder or an explicitly registered test root.
 
 Use `requestOrigin(request)` from `core/http/origin.ts` for public URL construction.
 It trusts the local peer `127.0.0.1` and validated
@@ -227,7 +227,7 @@ It trusts the local peer `127.0.0.1` and validated
 `X-Forwarded-Host`. Nondefault `FORWARDED_ALLOW_IPS` configuration is not part of
 this helper's current contract.
 
-`staff` CLI calls keep the Worker's own `PLAN_ACTOR`, `PLAN_TICKET_ID`, `PLAN_MANAGER_ID`, and `PLAN_CONVERSATION_ID` values; only repository code runs with inherited `PLAN_*` removed.
+`staff` CLI calls keep the Worker's own `REGULAR_STAFF_ACTOR`, `REGULAR_STAFF_TICKET_ID`, `REGULAR_STAFF_MANAGER_ID`, and `REGULAR_STAFF_CONVERSATION_ID` values; only repository code runs with inherited `REGULAR_STAFF_*` removed.
 
 ## Codex app-server transport
 

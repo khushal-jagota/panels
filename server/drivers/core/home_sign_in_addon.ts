@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 /** Holds the command that prints the secret, and never the secret. */
-export const HOME_SIGN_IN_ENVIRONMENT_NAME = 'PANELS_HOME_SIGN_IN';
+export const HOME_SIGN_IN_ENVIRONMENT_NAME = 'REGULAR_STAFF_HOME_SIGN_IN';
 const LIST_MS = 10_000;
 
 /** The newest token. It waits while the home is away and no token is good. */

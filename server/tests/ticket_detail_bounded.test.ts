@@ -24,7 +24,10 @@ test('detail=full does not grow with the Ticket folder', async () => {
   }
   const app = Fastify();
   installCompatibility(app);
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: path });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: path,
+  });
   registerArea(app, { prefix: '/api', routes }, { database, config, clock: buildClock(config) });
   await app.ready();
   try {

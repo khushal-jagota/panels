@@ -247,8 +247,8 @@ function explain(inv: Invocation, address: string, error: unknown): never {
   );
 }
 function ask_for_copy(inv: Invocation): string {
-  const ticket = inv.environment.PLAN_TICKET_ID?.trim();
-  const manager = inv.environment.PLAN_MANAGER_ID?.trim();
+  const ticket = inv.environment.REGULAR_STAFF_TICKET_ID?.trim();
+  const manager = inv.environment.REGULAR_STAFF_MANAGER_ID?.trim();
   const recipient = ticket
     ? `--ticket ${ticket}`
     : manager

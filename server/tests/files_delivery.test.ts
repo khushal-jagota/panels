@@ -37,7 +37,7 @@ test('inline managed files retain byte validators and their owner boundary', asy
   const foreign = join(dirname(db), 'foreign.html');
   writeFileSync(foreign, '<h1>Foreign</h1>');
   symlinkSync(foreign, join(site, 'foreign.html'));
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' });
   const app = await createApp(config, { database, areas: [{ prefix: '', routes }] });
   try {
     const bytes = Buffer.from('0123456789abcdef'.repeat(4097));
@@ -134,7 +134,9 @@ test('inline managed files retain byte validators and their owner boundary', asy
     expect(unsafe.statusCode).toBe(404);
     // A proposal takes files only from its artifacts folder. A link inside the folder is fine.
     symlinkSync('index.html', join(site, 'inside.html'));
-    const caller = { environment: { PLAN_TICKET_ARTIFACTS_DIR: site } } as unknown as Invocation;
+    const caller = {
+      environment: { REGULAR_STAFF_TICKET_ARTIFACTS_DIR: site },
+    } as unknown as Invocation;
     const find = (name: string) => find_artifact(caller, ticket.id, `artifacts/${name}`);
     expect(find('index.html')).toBe(document);
     expect(find('inside.html')).toBe(join(site, 'inside.html'));
@@ -155,7 +157,7 @@ test('managed and static files revalidate the negotiated representation', async 
   const archive = gzipSync(JSON.stringify({ data: randomBytes(4096).toString('base64') }));
   writeFileSync(join(root, 'report.json'), json);
   writeFileSync(join(root, 'report.json.gz'), archive);
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' });
   const app = await createApp(config, {
     database,
     areas: [
@@ -235,11 +237,14 @@ test('a chat preview stops its job when nobody waits for it', async () => {
     },
   } as unknown as OwnedOneShotChildren;
   const previews = new ChatPreviews(slow);
-  const app = await createApp(loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' }), {
-    database,
-    areas: [{ prefix: '', routes }],
-    chatPreviews: previews,
-  });
+  const app = await createApp(
+    loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' }),
+    {
+      database,
+      areas: [{ prefix: '', routes }],
+      chatPreviews: previews,
+    },
+  );
   try {
     const base = await app.listen({ port: 0, host: '127.0.0.1' });
     const ask = (name: string) => {
@@ -304,11 +309,14 @@ test('a chat preview follows the published file version and remains private', as
   mkdirSync(chief, { recursive: true });
   const image = join(chief, 'photo.png');
   const children = new OneShotChildren();
-  const app = await createApp(loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' }), {
-    database,
-    areas: [{ prefix: '', routes }],
-    chatPreviews: new ChatPreviews(children),
-  });
+  const app = await createApp(
+    loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' }),
+    {
+      database,
+      areas: [{ prefix: '', routes }],
+      chatPreviews: new ChatPreviews(children),
+    },
+  );
   const original = '/files/chief/photo.png';
   const preview = '/files/chat-previews/chief/photo.png';
   const photo = (color: string) => {

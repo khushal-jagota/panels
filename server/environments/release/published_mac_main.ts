@@ -1,4 +1,5 @@
 /** Before publication, the home's real Mac preparation must accept the exact signed ZIP. */
+import '../../core/take_settings.ts';
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

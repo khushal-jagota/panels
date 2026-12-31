@@ -181,11 +181,13 @@ export async function create_production_operator_dependencies(
         const { lifecycle_launch_root, resolve_unit_lifecycle_context } =
           await import('../lifecycle/context.ts');
         const inputs = { ...snapshot };
-        if (inputs.PLAN_CONFIG_PATH !== undefined)
-          inputs.PLAN_CONFIG_PATH = paths.admit_path(paths.expand_path(inputs.PLAN_CONFIG_PATH));
-        if (inputs.PLAN_SERVER_CONTROL_SOCKET !== undefined)
-          inputs.PLAN_SERVER_CONTROL_SOCKET = paths.admit_path(
-            paths.expand_path(inputs.PLAN_SERVER_CONTROL_SOCKET),
+        if (inputs.REGULAR_STAFF_CONFIG_PATH !== undefined)
+          inputs.REGULAR_STAFF_CONFIG_PATH = paths.admit_path(
+            paths.expand_path(inputs.REGULAR_STAFF_CONFIG_PATH),
+          );
+        if (inputs.REGULAR_STAFF_SERVER_CONTROL_SOCKET !== undefined)
+          inputs.REGULAR_STAFF_SERVER_CONTROL_SOCKET = paths.admit_path(
+            paths.expand_path(inputs.REGULAR_STAFF_SERVER_CONTROL_SOCKET),
           );
         const root = await lifecycle_launch_root();
         const resolved = await resolve_unit_lifecycle_context(

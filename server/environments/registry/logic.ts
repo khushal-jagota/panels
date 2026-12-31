@@ -14,6 +14,7 @@ import type {
 } from './contracts.ts';
 
 const RESERVED_PREFIXES = [
+  'REGULAR_STAFF_',
   'PLAN_',
   ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.reserved_environment_prefixes ?? []),
 ];

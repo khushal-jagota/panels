@@ -1,3 +1,4 @@
+import { is_setting } from '../core/setting_names.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +12,7 @@ const PROVIDER_HOME_NAMES: readonly string[] = BUILT_IN_MANIFESTS.flatMap(({ man
 
 export function clean_test_environment(): () => void {
   for (const name of Object.keys(process.env)) {
-    if (name.startsWith('PLAN_') || PROVIDER_HOME_NAMES.includes(name)) {
+    if (is_setting(name) || PROVIDER_HOME_NAMES.includes(name)) {
       delete process.env[name];
     }
   }

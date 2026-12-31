@@ -388,7 +388,7 @@ test('the screens reach the server through the app, and links leave it', async (
 
     await test.step('only the app itself, and no artifact, sets the address of the home', async () => {
       const settings = { login: 'mira@example.com', origin: 'https://mira-air.tail3f9c2.ts.net' };
-      const config = server.environment.PLAN_CONFIG_PATH!;
+      const config = server.environment.REGULAR_STAFF_CONFIG_PATH!;
       const before = readFileSync(config, 'utf8');
       const post = async ({ url, body }: { url: string; body: unknown }) => {
         const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -409,9 +409,9 @@ test('the screens reach the server through the app, and links leave it', async (
 
       // The app's own call works on a new home, and on one that took the same address before.
       const shared = await serverFactory({ appRoot, environment: {
-        PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-        PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: settings.login,
-        PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: settings.origin,
+        REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+        REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: settings.login,
+        REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: settings.origin,
       } });
       for (const home of [server.base, shared.base]) {
         const answer = await desktop.app.evaluate(async ({ app }, [address, plan]) => {

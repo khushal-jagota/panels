@@ -28,7 +28,7 @@ function setup(
   mkdirSync(folder);
   const ran: { program: string; args: readonly string[]; input?: string; write_id?: string }[] = [];
   const run: RunProgram = async (program, args, { input, environment } = {}) => {
-    ran.push({ program, args, input, write_id: environment?.PANELS_WRITE_ID });
+    ran.push({ program, args, input, write_id: environment?.REGULAR_STAFF_WRITE_ID });
     return { stderr: '', ...answer(args) };
   };
   const open = () => {

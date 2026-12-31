@@ -1,3 +1,4 @@
+import './core/take_settings.ts';
 import { dirname } from 'node:path';
 import { UsageEngine } from './conversation/usage/UsageEngine.ts';
 import { run_backend_request } from './executor/backend_controls.ts';

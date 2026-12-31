@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { isAbsolute } from 'node:path';
 import { watchdog_handler } from './cli.ts';
 

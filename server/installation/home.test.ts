@@ -742,17 +742,19 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const token_file = join(root, 'data/secrets/update-token');
     for (const [name, content] of Object.entries(units)) {
       if (name === 'com.panels.test.machine.service') {
-        assert(!content.includes('PLAN_UPDATE_TOKEN_FILE'));
-        assert(content.includes(`PLAN_EXECUTOR_ROOT=${join(root, 'machine/data')}`));
+        assert(!content.includes('REGULAR_STAFF_UPDATE_TOKEN_FILE'));
+        assert(content.includes(`REGULAR_STAFF_EXECUTOR_ROOT=${join(root, 'machine/data')}`));
         assert(content.includes(join(root, 'machine/providers')));
         assert(!content.includes(join(root, 'app/agent_backends')));
       } else if (name.endsWith('.service')) {
         assert(!content.includes('CODEX_HOME'));
         assert(!content.includes('CLAUDE_CONFIG_DIR'));
         assert(
-          content.includes(`Environment="PLAN_UPDATE_REPOSITORY=${PREVIOUS_RELEASE_REPOSITORY}"`),
+          content.includes(
+            `Environment="REGULAR_STAFF_UPDATE_REPOSITORY=${PREVIOUS_RELEASE_REPOSITORY}"`,
+          ),
         );
-        assert(content.includes(`Environment="PLAN_UPDATE_TOKEN_FILE=${token_file}"`));
+        assert(content.includes(`Environment="REGULAR_STAFF_UPDATE_TOKEN_FILE=${token_file}"`));
       }
     }
     assert(!existsSync(token_file));

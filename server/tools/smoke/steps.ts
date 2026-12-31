@@ -79,18 +79,24 @@ function client(base: string) {
   };
 }
 async function cli_ticket(base: string, id: string, environment: NodeJS.ProcessEnv): Promise<Json> {
-  assert.ok(environment.PLAN_APP_ROOT);
+  assert.ok(environment.REGULAR_STAFF_APP_ROOT);
   const { stdout } = await execute(
     process.execPath,
-    [join(environment.PLAN_APP_ROOT, 'server/cli/main.ts'), 'ticket', 'show', id, '--json'],
+    [
+      join(environment.REGULAR_STAFF_APP_ROOT, 'server/cli/main.ts'),
+      'ticket',
+      'show',
+      id,
+      '--json',
+    ],
     {
       env: {
         ...environment,
-        PLAN_SERVER_URL: new URL(base).origin,
-        PLAN_ACTOR: '',
-        PLAN_TICKET_ID: '',
-        PLAN_MANAGER_ID: '',
-        PLAN_CONVERSATION_ID: '',
+        REGULAR_STAFF_SERVER_URL: new URL(base).origin,
+        REGULAR_STAFF_ACTOR: '',
+        REGULAR_STAFF_TICKET_ID: '',
+        REGULAR_STAFF_MANAGER_ID: '',
+        REGULAR_STAFF_CONVERSATION_ID: '',
       },
       timeout: 15_000,
       killSignal: 'SIGKILL',
@@ -161,8 +167,8 @@ export async function smoke_before_restart(
   const ticket_id = ticket.id;
   await cli_ticket(base, ticket_id, environment);
   step('02 HTTP create and executed TypeScript CLI read Ticket', { ticket_id });
-  assert.ok(environment.PLAN_DB_PATH);
-  const database = createDatabase(environment.PLAN_DB_PATH);
+  assert.ok(environment.REGULAR_STAFF_DB_PATH);
+  const database = createDatabase(environment.REGULAR_STAFF_DB_PATH);
   let worker_token: string;
   try {
     database.read(load_worker_runtime_definitions);

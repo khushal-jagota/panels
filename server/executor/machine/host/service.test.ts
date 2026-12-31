@@ -368,7 +368,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     const quiescence = await request(
       'quiesce',
       { exit_when_ready: false },
-      { ...environment, PLAN_EXECUTOR_ROOT: service.configuration.paths.root },
+      { ...environment, REGULAR_STAFF_EXECUTOR_ROOT: service.configuration.paths.root },
     );
     expect(quiescence.error).toBeNull();
     await observe_shutdown(

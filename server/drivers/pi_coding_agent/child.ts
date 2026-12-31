@@ -136,7 +136,7 @@ export class PiChild implements BackendChild {
     this.host = host;
     this.options = options;
     this.environment = pi_environment(host, options.resolved_start.role_materials);
-    this.environment.PLAN_SERVER_URL = host.panels_server_url;
+    this.environment.REGULAR_STAFF_SERVER_URL = host.panels_server_url;
     const records = root ?? host.environment[RECORD_ROOT_ENV];
     if (records) this.environment[RECORD_ROOT_ENV] = records;
   }

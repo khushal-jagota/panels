@@ -61,9 +61,9 @@ export async function start_native_server(
     test_areas?: ServerOptions['testAreas'];
   } = {},
 ) {
-  const path = process.env.PLAN_DB_PATH;
+  const path = process.env.REGULAR_STAFF_DB_PATH;
   assert.ok(path, 'A private home database path is required');
-  assert.equal(process.env.PLAN_TEST_MODE, '1');
+  assert.equal(process.env.REGULAR_STAFF_TEST_MODE, '1');
   const seed = JSON.parse(
     readFileSync(
       new URL('../../../core/database/application_schema.json', import.meta.url),

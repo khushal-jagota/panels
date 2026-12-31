@@ -7,7 +7,7 @@ import { run_release_command } from '../../../environments/release/process.ts';
 import {
   home_machine_job,
   home_machine_unit,
-  installed_environment_lines,
+  environment_lines_with_both_names,
   joined_machine_job,
   joined_machine_unit,
   type LaunchJob,
@@ -117,7 +117,7 @@ export async function installed_machine_service(
       ...args,
     ];
     // The environment belongs to this installation. All the rest comes from the new release.
-    const environment = installed_environment_lines(previous);
+    const environment = environment_lines_with_both_names(previous, userInfo().homedir);
     if (!joined_service)
       return {
         ...{ label, path, previous },

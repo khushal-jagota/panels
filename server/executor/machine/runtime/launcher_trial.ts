@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { readFile } from 'node:fs/promises';
@@ -79,13 +80,16 @@ export async function enter_signed_runtime(
   prepare: () => Promise<void>,
 ): Promise<void> {
   const installed = mac_installation_paths(userInfo().homedir, root);
-  if (root !== installed.state || environment.PANELS_MACHINE_REQUESTER_PID === String(process.ppid))
+  if (
+    root !== installed.state ||
+    environment.REGULAR_STAFF_MACHINE_REQUESTER_PID === String(process.ppid)
+  )
     return;
   if (!process.execve)
     throw new Error('The bundled Node cannot start the signed machine requester.');
   await prepare();
   const env = copy_environment(environment);
-  env.PANELS_MACHINE_REQUESTER_PID = String(process.pid);
+  env.REGULAR_STAFF_MACHINE_REQUESTER_PID = String(process.pid);
   process.execve(
     installed.app_executable,
     [

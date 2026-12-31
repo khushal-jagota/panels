@@ -960,7 +960,7 @@ export function mac_installation_assets(options: {
       ],
       environment: {
         HOME: paths.home,
-        PLAN_EXECUTOR_ROOT: paths.state,
+        REGULAR_STAFF_EXECUTOR_ROOT: paths.state,
         PATH: join(paths.supervisor, 'node/bin') + ':' + options.backend_path,
       },
       stdout: paths.stdout,
@@ -969,7 +969,7 @@ export function mac_installation_assets(options: {
   );
   const console =
     '#!/bin/sh\nset -eu\nunset NODE_OPTIONS NODE_PATH\n' +
-    `if [ "\${PLAN_EXECUTOR_ROOT+x}" != x ]; then export PLAN_EXECUTOR_ROOT=${shell_quote(paths.state)}; fi\nif [ "\${PLAN_SERVER_URL+x}" != x ]; then export PLAN_SERVER_URL=${shell_quote(options.server_url)}; fi\nexec ${shell_quote(paths.app_executable)} "$@"\n`;
+    `if [ "\${PLAN_EXECUTOR_ROOT+x}\${REGULAR_STAFF_EXECUTOR_ROOT+x}" = "" ]; then export REGULAR_STAFF_EXECUTOR_ROOT=${shell_quote(paths.state)}; fi\nif [ "\${PLAN_SERVER_URL+x}\${REGULAR_STAFF_SERVER_URL+x}" = "" ]; then export REGULAR_STAFF_SERVER_URL=${shell_quote(options.server_url)}; fi\nexec ${shell_quote(paths.app_executable)} "$@"\n`;
   return { paths, launch_agent, console };
 }
 

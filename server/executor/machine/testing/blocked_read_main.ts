@@ -1,4 +1,5 @@
 /** The real reader, but a read in the folder `slow` waits until somebody writes to a named pipe. */
+import '../../../core/take_settings.ts';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncBuiltinESMExports } from 'node:module';

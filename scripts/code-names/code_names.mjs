@@ -149,7 +149,7 @@ function renamed(text, name) {
       if (p.field) unsure.push(`${p.value} (${where()}) is now also a field of an object. A field can be saved or sent.`);
       return CHANGE.get(p.value);
     }
-    if (/^PANELS_[A-Z0-9_]+$/.test(p.value) && (p.field || p.member)) return p.value; // a setting, as in process.env.PANELS_X
+    if (/^PANELS_[A-Z0-9_]+$/.test(p.value) && (p.field || p.member)) return p.value; // a setting, as in process.env.REGULAR_STAFF_X
     unsure.push(`${p.value} (${where()}) is not in names.json.`);
     return p.value;
   }).join('');
