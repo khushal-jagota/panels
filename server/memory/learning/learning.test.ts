@@ -218,7 +218,11 @@ function learning_with(answer: (asked: Asked) => unknown) {
       if (name === 'list_pages')
         return reply(
           [...pages.keys()]
-            .filter((slug) => slug.startsWith(input.slug_prefix ?? input.type!))
+            .filter(
+              (slug) =>
+                slug.startsWith(input.slug_prefix ?? '') &&
+                (!input.type || page(slug)!.includes(`\ntype: ${input.type}\n`)),
+            )
             .slice(Number(input.offset), Number(input.offset) + Number(input.limit))
             .map((slug) => ({ slug })),
         );
@@ -685,6 +689,7 @@ async function a_message_that_is_not_saved() {
         { by: 'user', text: 'I prefer pears.' },
         { by: 'user', text: 'The ladder is broken. Do not save this.' },
         { to: OWNER, text: 'I do not save that the ladder is broken.' },
+        { by: 'agent', text: 'The lower step needs a nail.' },
         { by: 'user', text: 'Use red.' },
       ],
     }),
@@ -697,7 +702,7 @@ async function a_message_that_is_not_saved() {
   };
   expect(saved()).toMatch(/> I prefer pears\.[^]*> Use red\./);
   expect(saved()).toContain('conversation-1');
-  expect(saved()).not.toContain('ladder');
+  expect(saved()).not.toMatch(/ladder|nail/);
   // A new result saves the original again.
   originals.clear();
   database.write((tx) =>
@@ -708,7 +713,7 @@ async function a_message_that_is_not_saved() {
   );
   await work_after(DAY);
   expect(saved()).toContain('conversation-1');
-  expect(saved()).not.toContain('ladder');
+  expect(saved()).not.toMatch(/ladder|nail/);
   // A day with nothing else gets no note.
   const notes = pages.size;
   add_invented_day(
@@ -719,7 +724,7 @@ async function a_message_that_is_not_saved() {
   await work_after(DAY);
   await work_after(DAY);
   expect(pages.size).toBe(notes);
-  expect(saved()).not.toContain('ladder');
+  expect(saved()).not.toMatch(/ladder|nail/);
   await close();
 }
 
@@ -1611,11 +1616,18 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
   pages.set('taste/colors', lesson('Bright colors.', link, quiet));
   for (let n = 0; n < 41; n++) pages.set('how-we-work/long-' + n, lesson('Long. '.repeat(700)));
   add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: 'Show me the flow.' }] }));
+  database.write((tx) =>
+    tx.run('UPDATE attention_history_metadata SET started_at=?', [START - DAY]),
+  );
   await work_after();
   // The first text of a stage goes live by itself, and the history keeps the text before it.
   expect(stage()).toMatchObject({ learned: 'Show the flow.', version: 2 });
   expect(learned()).toMatchObject({ waiting: null, versions: [{ saved_by: 'memory' }, {}] });
-  expect(learned().versions[1]).toMatchObject({ learned: '', instructions: before.instructions });
+  expect(learned().versions[1]).toMatchObject({
+    saved_at: START - DAY,
+    learned: '',
+    instructions: before.instructions,
+  });
   expect(last_question()).toContain('in no list');
   expect(asked.find(({ text }) => text.startsWith('File these items'))?.text).toContain(
     'lessons/coding/what-changes/',

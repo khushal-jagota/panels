@@ -38,6 +38,7 @@ interface VersionRow {
   reason: string | null;
   problem: string | null;
   text_json: string;
+  home_began: number | null;
 }
 function add_version(
   tx: TransactionSql,
@@ -265,7 +266,9 @@ export function read_type_learning(
   );
   const versions = Map.groupBy(
     sql.all<VersionRow>(
-      'SELECT * FROM stage_versions WHERE worker_type=? ORDER BY stage_id,version DESC',
+      // A shipped type has no date, so its first text has the day this Regular Staff began.
+      `SELECT *,(SELECT started_at FROM attention_history_metadata) AS home_began
+       FROM stage_versions WHERE worker_type=? ORDER BY stage_id,version DESC`,
       [worker_type],
     ),
     ({ stage_id }) => stage_id,
@@ -285,7 +288,7 @@ export function read_type_learning(
 }
 const saved_version = (row: VersionRow): SavedStageVersion => ({
   version: row.version,
-  saved_at: row.saved_at,
+  saved_at: row.saved_at || (row.home_began ?? 0),
   saved_by: row.saved_by_kind,
   reason: row.reason,
   problem: row.problem,

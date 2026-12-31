@@ -13,6 +13,7 @@ import type { AgentAnswer } from '../drivers/core/question.ts';
 import type { AgentTokens } from './agent_tokens.ts';
 import type { AgentWork, MemoryAgents } from './agents/agents.ts';
 import { SilentModel, type Brain } from './brain/brain.ts';
+import { memory_command } from './brain/bring.ts';
 import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/programs.ts';
 import { TooLittleRam } from './brain/ram.ts';
 import { Claims } from './claims.ts';
@@ -90,10 +91,12 @@ export type WantedChoices = Partial<
   readonly deep_model?: WantedModel | null;
   readonly subagent_model?: WantedModel | null;
 };
-const MEMORY_ACTIONS =
-  'Use panels memory use get_skill with {"name":"brain-ops"} for explicit saves. Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"}, trace copies and use correct for a stated rule, remember with replaces for a fact alone or forget for withdrawal. Report the receipt and relay next.user_message to the User for approval. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back. Regular Staff also reads each chat after the day or the Ticket ends and files what the User said. A chat-only instruction, such as "do not save this", suppresses capture for that message without changing the standing setting; do not save the chat-only content as a preference. Regular Staff then leaves that message out too. If the memory has it already, take back the pages that came from it and what was written about its pictures and documents, or say what stays.';
-const SAVE_DURING_CHAT =
-  'Save during chats. Read panels memory use get_memory_settings with {} and follow its current rule_text on substantive User messages. Use get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. If the User says that something is private, stays between you or is off the record, save it as GBrain does: remember with visibility "private", or a page with visibility: private as skills/conventions/page-privacy.md says. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
+const memory_actions = (asks_first?: boolean) =>
+  `Use panels memory use get_skill for explicit saves: ${memory_command('get_skill', '{"name":"brain-ops"}', asks_first)}. Each command takes its fields as JSON in this way. ` +
+  'Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"}, trace copies and use correct for a stated rule, remember with replaces for a fact alone or forget for withdrawal. Report the receipt and relay next.user_message to the User for approval. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back. Regular Staff also reads each chat after the day or the Ticket ends and files what the User said. A chat-only instruction, such as "do not save this", suppresses capture for that message without changing the standing setting; do not save the chat-only content as a preference. Regular Staff then leaves that message out too. If the memory has it already, take back the pages that came from it and what was written about its pictures and documents, or say what stays.';
+const save_during_chat = (asks_first?: boolean) =>
+  `Save during chats. Read the settings: ${memory_command('get_memory_settings', '{}', asks_first)}. ` +
+  'Follow their current rule_text on substantive User messages. Use get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. If the User says that something is private, stays between you or is off the record, save it as GBrain does: remember with visibility "private", or a page with visibility: private as skills/conventions/page-privacy.md says. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
 
 const FIRST_CHOICES: MemoryChoices = {
   enabled: false,
@@ -380,8 +383,10 @@ export class MemoryService {
         pages: found?.pages ?? 0,
         text: [
           found?.text,
-          MEMORY_ACTIONS,
-          now.saves_during_chat ? SAVE_DURING_CHAT : 'Automatic saving during the chat is off.',
+          memory_actions(talk.asks_first),
+          now.saves_during_chat
+            ? save_during_chat(talk.asks_first)
+            : 'Automatic saving during the chat is off.',
         ]
           .filter(Boolean)
           .join('\n'),
