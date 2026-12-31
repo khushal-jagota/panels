@@ -49,6 +49,8 @@ interface SavedNote {
   readonly results?: QueuedResults;
   /** The stored originals of this work: each path, with the key of its file in the work. */
   readonly originals?: Readonly<Record<string, string>>;
+  /** Files that waited before the User asked to leave something out. The new reading looks at them. */
+  readonly old_files?: readonly string[];
 }
 
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
@@ -56,6 +58,7 @@ const NEVER = Number.MAX_SAFE_INTEGER;
 const PART_MARKS = ['File only: ', FETCHED_LINKS_HEADER.trim()];
 /** The remarks have their pages. A file, or a later part of a long link, still waits. */
 const is_waiting_part = (point: string) => PART_MARKS.some((mark) => point.includes('\n' + mark));
+const is_file = (point: string) => point.includes('\n' + PART_MARKS[0]);
 /** Only such parts of this older reading wait. */
 const ONLY_PARTS_WAIT = `older.state IN ('file','set_aside') AND EXISTS (
   SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
@@ -161,6 +164,20 @@ export class LearningQueue {
            VALUES('left_out',?,?,'done',?,?)`,
           [subject_id, JSON.stringify(one), now, now],
         );
+      // Else "Try again" files the old points when the new reading fails.
+      for (const { note, own_words } of tx.all<{ note: string; own_words: string }>(
+        `SELECT note,own_words FROM learning_notes WHERE json_type(own_words)='object' AND note IN (
+           SELECT note FROM learning_work WHERE subject_id=? AND note IS NOT NULL
+           AND (kind='ticket' OR (kind='day' AND state='read')))`,
+        [subject_id],
+      )) {
+        const saved = JSON.parse(own_words) as SavedNote;
+        const old_files = [...(saved.old_files ?? []), ...(saved.points?.filter(is_file) ?? [])];
+        tx.run('UPDATE learning_notes SET own_words=? WHERE note=?', [
+          JSON.stringify({ ...saved, points: null, old_files }),
+          note,
+        ]);
+      }
       // A waiting filing still holds the words, so it reads its Ticket again.
       tx.run(
         `UPDATE learning_work SET state='read',attempts=0,next_try_at=0
@@ -211,8 +228,13 @@ export class LearningQueue {
       ),
     );
   }
-  waiting_parts(note: string): string[] {
-    return this.pending(note).points?.filter(is_waiting_part) ?? [];
+  /** The page of a file that is left out now must still say that the file is gone. */
+  waiting_parts(note: string, left_out: ReadonlySet<string> = new Set()): string[] {
+    const { points, old_files = [] } = this.pending(note);
+    const gone = old_files
+      .filter((point) => left_out.has(/^Context files: (.+)$/m.exec(point)![1]!))
+      .map((point) => point.replace(/^File names: .*$/m, 'File names: ["A file"]'));
+    return [...(points?.filter(is_waiting_part) ?? []), ...gone];
   }
   reread(work: QueuedWork): void {
     this.#change(work, "state='read', attempts=0,next_try_at=0", []);

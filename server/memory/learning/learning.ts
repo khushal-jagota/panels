@@ -552,13 +552,16 @@ export class Learning {
     const { page, own_words } = existing
       ? { page: existing.content, own_words: this.#queue.own_words(slug) }
       : note_page(found, result.remarks, result.pieces, time_zone);
-    const user_points = with_user_link_context(
-      result.points,
-      found,
-      result.pieces,
-      time_zone,
-      this.#options.own_origin,
-    );
+    // Without new words, the links of this work are filed already.
+    const user_points = existing
+      ? result.points
+      : with_user_link_context(
+          result.points,
+          found,
+          result.pieces,
+          time_zone,
+          this.#options.own_origin,
+        );
     const documents = results
       ? document_items(found, files, user_points, existing ? this.#queue.queued_results(slug) : {})
       : null;
@@ -604,16 +607,7 @@ export class Learning {
     else if (note && silent_files?.size)
       await this.#remove_originals(note, (key) => silent_files.has(key));
     const saved_note = draft?.slug ?? note;
-    let waiting = saved_note ? this.#queue.waiting_parts(saved_note) : [];
-    // This reading starts again without what the User left out, so it brings all other parts itself.
-    // The page of a left out file must still say that the file is gone.
-    if (work.note)
-      waiting = waiting.flatMap((point) => {
-        const [, key] = /^Context files: (.+)$/m.exec(point) ?? [];
-        return key && silent_files?.has(key)
-          ? point.replace(/^File names: .*$/m, 'File names: ["A file"]')
-          : [];
-      });
+    const waiting = saved_note ? this.#queue.waiting_parts(saved_note, silent_files) : [];
     if (!draft) {
       if (!note || !waiting.length) return this.#queue.done(work, this.#now, note ?? undefined);
       return this.#queue.file(work, this.#now, note, this.#queue.own_words(note), waiting);

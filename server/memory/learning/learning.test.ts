@@ -420,37 +420,79 @@ async function revised_results_reach_filing() {
   }
 }
 
-/** Risk: a file that cannot be read yet holds back a changed result, or its remark is filed again. */
-async function a_waiting_file_holds_nothing_back() {
-  for (const set_aside of [false, true]) {
+/**
+ * Risk: a file or a part of a link that waits holds back a changed result, or its remark is filed
+ * again. Or it is still filed when the User asks to leave it out.
+ */
+async function a_waiting_part_holds_nothing_back() {
+  const url = 'https://trees.example.test/guide';
+  const [first_part, second_part] = ['ALPHA_FIRST_PART', 'OMEGA_SECOND_PART'];
+  for (const [set_aside, asks_to_leave_out] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ]) {
+    let second_part_waits = true;
     const page = 'taste/orchard';
     const { database, memory, learning, pages, asked, work_after } = learning_with(
       async ({ text, use }) => {
         if (text.startsWith('You pull out')) {
           const files = [...text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, file]) => file);
-          return { things: [{ ...point('Pick orchard 0.'), files, reason: 'Example' }] };
+          return {
+            things: [
+              { ...point('Pick orchard 0.'), files, reason: 'Example' },
+              ...(text.includes(url) ? [point(`The tree is in ${url}`)] : []),
+            ],
+            unsaved: text.includes('Do not save the tree.')
+              ? [{ scope: 'message', request: 'Do not save the tree.', secret: 'The tree.' }]
+              : [],
+          };
         }
+        if (text.startsWith('The User asked an agent not to keep'))
+          return {
+            named: [...text.matchAll(/^(\d+)\. .*the tree/gim)].map(([, n]) => ({
+              ...{ number: Number(n), why: 'The tree.' },
+            })),
+          };
         if (!text.startsWith('File these items')) return 'DONE';
         const given = text.split('\n').find((line) => line.startsWith('{"note":'));
-        const { note, items } = given ? JSON.parse(given) : { note: '', items: [] };
+        const { note, items, unavailable } = given
+          ? JSON.parse(given)
+          : { note: '', items: [], unavailable: [] };
         const things = [...text.matchAll(/^### Thing (\d+)\n(.*)/gm)].map(([, n, kind]) =>
           kind!.startsWith('Finished work')
             ? { thing: Number(n), did: 'skip', reason: 'Seen' }
-            : { thing: Number(n), did: 'write', pages: [page] },
+            : second_part_waits && text.includes(second_part)
+              ? { thing: Number(n), did: 'waiting' }
+              : { thing: Number(n), did: 'write', pages: [page] },
         );
         const files = items.map(({ file }: { file: number }) => ({
           ...{ file, slug: page, description: 'A tree', words: '', secret: false, entities: [] },
         }));
-        if (given)
-          await use!('put_page', {
-            slug: page,
-            content: ['Orchard', '[[' + note + ']]', ...items.map((i: any) => i.marker)].join('\n'),
-          });
+        const lines = [
+          ...items.map(({ marker }: { marker: string }) => marker),
+          ...unavailable.map(({ line }: { line: string }) => line),
+        ];
+        const content = given
+          ? ['Orchard', '[[' + note + ']]', ...lines].join('\n')
+          : (pages.get(page) ?? 'Orchard');
+        await use!('put_page', { slug: page, content });
         return { things, files };
+      },
+      () => 'person',
+      {
+        fetch_link: async () => ({
+          ...{ status: 'fetched', url, final_url: url, kind: 'article', title: 'Trees' },
+          ...{ author: null, published: null, site: null, notice: null },
+          text: `${first_part} ${'one word. '.repeat(6_500)}${second_part}`,
+        }),
       },
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const talk = [{ by: 'user', text: 'Pick orchard 0.', image: 'f_tree' }] as const;
+    const talk = [
+      { by: 'user', text: 'Pick orchard 0.' },
+      { by: 'user', text: `The tree is in ${url}`, image: 'f_tree' },
+    ] as const;
     const proposals = { what_changes: 'A list.', implementation: 'The unchanged approach.' };
     const id = add_invented_ticket(database, ticket({ talk, proposals }));
     const { conversation_id } = database.read((sql) =>
@@ -481,23 +523,53 @@ async function a_waiting_file_holds_nothing_back() {
     const filed = (words: string) =>
       asked.filter(({ text }) => text.startsWith('File these items') && text.includes(words));
     expect(states()).toEqual([set_aside ? 'set_aside' : 'file']);
+    const waiting = () => {
+      const { note } = database.read((sql) =>
+        sql.get<{ note: string }>('SELECT note FROM learning_work WHERE note IS NOT NULL'),
+      )!;
+      return new LearningQueue(database).pending(note).points!;
+    };
+    expect(waiting()).toEqual([
+      expect.stringContaining('File only: ' + page),
+      expect.stringContaining(second_part),
+    ]);
+    expect(filed(first_part)).toHaveLength(1);
+    if (asks_to_leave_out) add_later_words(database, id, 'Do not save the tree.', START + 59);
+    const before = asked.length;
     database.write((tx) =>
       tx.run(
         "UPDATE tickets SET done_at=?, field_values=json_set(field_values,'$.what_changes','Revision one.') WHERE id=?",
         [START + 60, id],
       ),
     );
+    if (asks_to_leave_out) {
+      memory.read_media = read;
+      second_part_waits = false;
+      for (const wait of [1, 60, 600]) await work(wait);
+      expect(new Set(states())).toEqual(new Set(['done']));
+      const later = asked.slice(before).filter(({ use }) => use);
+      expect(JSON.stringify(later)).toContain('Pick orchard 0.');
+      expect(JSON.stringify(later)).not.toMatch(/trees\.example|_PART|f_tree/);
+      expect(pages.get(page)).toContain('A file is no longer available.');
+      expect(pages.get(page)).not.toMatch(/f_tree|Original pending|\/files\/memory/);
+      await close();
+      continue;
+    }
     await work(1);
     expect(states()).toEqual(['done', 'file']);
     expect(filed('Revision one.')).toHaveLength(1);
     expect(pages.get(page)).not.toContain('/files/memory/');
+    expect(waiting()).toHaveLength(2);
     memory.read_media = read;
+    second_part_waits = false;
     await work(60);
     expect(states()).toEqual(['done', 'done']);
     expect(pages.get(page)).toContain('/files/memory/' + page);
     expect(filed('Revision one.')).toHaveLength(1);
     expect(filed('The unchanged approach.')).toHaveLength(1);
     expect(filed('Their words: "Pick orchard 0."')).toHaveLength(1);
+    expect(filed(first_part)).toHaveLength(1);
+    expect(filed(second_part).length).toBeGreaterThan(1);
     await close();
   }
 }
@@ -1553,7 +1625,7 @@ test('later words, and work from after a restored copy, are read once, in one no
   await overlap_with_script();
   await split_manager_day();
   await revised_results_reach_filing();
-  await a_waiting_file_holds_nothing_back();
+  await a_waiting_part_holds_nothing_back();
   for (const script of [false, true]) {
     const { database, memory, learning, pages, work_after, asked, go_back_to } = learning_with(
       ({ size }) => (size === 'small' ? READING : 'DONE'),
@@ -3023,9 +3095,11 @@ async function sends_long_link_parts_and_resumes_failed() {
   const [first_part, second_part] = ['ALPHA_FIRST_PART', 'OMEGA_SECOND_PART'];
   let asks_to_leave_out = false;
   let second_part_fails = true;
+  let new_reading_fails = false;
   const after_request: string[] = [];
   const item = learning_with(
     async (asked) => {
+      if (new_reading_fails && queue.left_out(id).length) return 'I could not.';
       if (asked.text.includes('You pull out the things'))
         return {
           things: ['Keep our notes short.', `Read ${url}.`]
@@ -3088,10 +3162,22 @@ async function sends_long_link_parts_and_resumes_failed() {
   const later = item.options().now + 30;
   add_later_words(item.database, id, 'Do not save the link.', later - 1);
   item.database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [later, id]));
+  // The new reading fails until the work is set aside, and then the User presses "Try again".
+  new_reading_fails = true;
+  for (const wait of [30, 60, 600, 3600, 4 * 3600, 60]) await item.work_after(wait);
+  const with_note = () =>
+    item.database.read((sql) =>
+      sql.get('SELECT state FROM learning_work WHERE note=? ORDER BY rowid', [note]),
+    );
+  expect(with_note()).toEqual({ state: 'set_aside' });
+  expect(after_request).toEqual([]);
+  new_reading_fails = false;
+  item.learning.try_again();
   for (const wait of [30, 60, 600]) {
     await item.work_after(wait);
     await item.learning.drain();
   }
+  expect(with_note()).toEqual({ state: 'done' });
   expect(item.state(id)).toEqual({ state: 'done', attempts: 0 });
   expect(after_request.join('\n')).toContain('Keep our notes short.');
   expect(after_request.join('\n')).not.toMatch(/spare-key|_PART/);
