@@ -39,18 +39,12 @@
   let pictured = $state(untrack(() => large));
   $effect.pre(() => { if (large) pictured = true; });
   onMount(() => inQuietMoment(() => pictured = true));
-  // The portrait has the right size on the page at once. Its drawing gets the new sharpness later.
+  // The portrait has the right size on the page at once. A growing one gets its larger drawing before the old one looks soft.
   const portraitPixels = $derived(large ? 104 : 52);
   let drawnPixels = $state(untrack(() => portraitPixels));
   $effect(() => {
-    const next = portraitPixels;
-    if (untrack(() => drawnPixels) !== next) return inQuietMoment(() => drawnPixels = next);
-  });
-  // The crew rises into view after the card starts to grow, so the first frame does not wait for its figures.
-  let crewArrived = $state(untrack(() => large));
-  $effect(() => {
-    if (!large) crewArrived = false;
-    else if (!untrack(() => crewArrived)) return afterNextFrame(() => crewArrived = true);
+    const next = portraitPixels, drawn = untrack(() => drawnPixels);
+    if (next !== drawn) return (next > drawn ? afterNextFrame : inQuietMoment)(() => drawnPixels = next);
   });
   // Svelte's fade reads the opacity of each node, so each card styles the whole sidebar again.
   function sceneFade(_node: HTMLElement) {
@@ -109,7 +103,7 @@
           <ConversationSignalMark {signal} {conversationId} />
         {/if}
       </span>
-      {#if speech && crewArrived && colour && placement}
+      {#if speech && colour && placement}
         <span class="crew-stage" transition:sceneFade>
           <ManagerCrew {id} {character} {colour} tickets={workingTickets} {placement} {pointed} lit={selected || pointed || focused}
             dots={() => kind === "working" && marks ? [...marks.querySelectorAll<HTMLElement>(".own i")] : []} />
