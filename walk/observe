@@ -28,6 +28,7 @@ while :; do
   fact units "$(find $home/.config/systemd/user -name '*regularstaff*' -printf '%f ' 2>/dev/null)"
  fi
  fact calls "$(sort $home/.test-agent/calls 2>/dev/null | uniq -c | tr -s ' \n' ' ' | cut -c1-200)"
+ fact reply "$(tail -1 $home/.test-agent/reply 2>/dev/null | cut -c1-200)"
  fact refusals "$(journalctl -k -b --no-pager 2>/dev/null | grep -Ei 'apparmor="DENIED"|avc:.*denied' | grep -icE 'regular-staff')"
  fact faults "$(journalctl -b --no-pager _UID=1000 2>/dev/null | grep -iE 'regular-staff|com.regularstaff' | grep -iE 'error|failed|could not|cannot' | tail -3 | cut -c17-220 | tr '\n' '|')"
  sleep 1

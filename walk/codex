@@ -12,8 +12,22 @@ const child = spawn(process.execPath, [DIR + '/scripted_app_server.ts', ...args]
   stdio: ['pipe', 'pipe', 'inherit'],
   env: { ...process.env, UNIT17_TRACE: `${DIR}/trace-${process.pid}`, UNIT17_CORE_PROOF: '1', UNIT17_CATALOG_MODEL: 'Test model' },
 });
-child.on('exit', code => process.exit(code ?? 0));
+child.on('exit', code => order.then(() => process.exit(code ?? 0)));
 process.on('SIGTERM', () => child.kill('SIGTERM'));
-createInterface({ input: child.stdout }).on('line', line =>
-  process.stdout.write(line.replaceAll('native output', 'Hello. This is the test agent. I read your task.') + '\n'));
-process.stdin.pipe(child.stdin);
+// Like a real agent, it answers the person with the home's own command inside its turn. Plain text of an agent shows nowhere.
+let asked = false, order = Promise.resolve();
+const answer = () => new Promise(done => {
+  const command = spawn('bash', ['-c', 'c=staff; command -v staff >/dev/null || c=panels; $c send-message --owner --message "$1"', 'reply', 'Hello. This is the test agent. I read your task.'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let said = ''; for (const s of [command.stdout, command.stderr]) s.on('data', d => { said += d; });
+  command.on('error', e => { said += e; });
+  command.on('close', code => { appendFileSync(DIR + '/reply', `exit ${code} ${said.replace(/\s+/g, ' ').slice(0, 200)}\n`); done(); });
+});
+createInterface({ input: child.stdout }).on('line', line => {
+  const first = asked && line.includes('"turn/started"');
+  if (first) asked = false;
+  order = order.then(async () => { process.stdout.write(line + '\n'); if (first) await answer(); });
+});
+createInterface({ input: process.stdin }).on('line', line => {
+  if (line.includes('"turn/start"') && line.includes('Say hello and tell me')) asked = true;
+  child.stdin.write(line + '\n');
+}).on('close', () => child.stdin.end());
