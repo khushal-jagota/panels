@@ -467,6 +467,7 @@ function dataset_value(
   rows: DatasetRow[],
   day: string,
   reports_every: DatasetReportsEvery,
+  covered: Map<DatasetResult, string[]>,
   category = false,
 ): CategoryChartValue {
   if (!result) return missing(`No dataset result exists for ${day}.`, day);
@@ -484,11 +485,14 @@ function dataset_value(
     return missing(`The retained declaration for ${day} lacks: ${absent.join(', ')}.`);
   const required = metric_fields(binding),
     snapshot = required.some((name) => fields.get(name)!.kind === 'snapshot');
-  const reasons = dataset_coverage(
-    result,
-    required.every((name) => fields.get(name)!.kind === 'snapshot'),
-    reports_every,
-  );
+  const reasons =
+    covered.get(result) ??
+    dataset_coverage(
+      result,
+      required.every((name) => fields.get(name)!.kind === 'snapshot'),
+      reports_every,
+    );
+  covered.set(result, reasons);
   const partial = reasons.length > 0;
   if (!rows.length && category && (partial || snapshot || binding.aggregation === 'latest'))
     return value(null, {
@@ -618,6 +622,8 @@ export function dataset_chart_projection(
     project_of = (code: string) => (split_by_project ? options.projects?.get(code) : undefined),
     latest = binding.aggregation === 'latest',
     reported = (day: string) => results.has(day);
+  // Each range and each group asks again for the same day, so its coverage is worked out once.
+  const covered = new Map<DatasetResult, string[]>();
   const ranges: CategoryChartRange[] = [];
   for (const [id, first, last] of bounds) {
     const days = date_range(first, last),
@@ -640,6 +646,7 @@ export function dataset_chart_projection(
           [...(grouped_rows.get(day)?.values() ?? [])].flat(),
           day,
           reports_every,
+          covered,
         ),
       ]),
     );
@@ -656,6 +663,7 @@ export function dataset_chart_projection(
               grouped_rows.get(day)?.get(code) ?? [],
               day,
               reports_every,
+              covered,
               true,
             ),
           ]),

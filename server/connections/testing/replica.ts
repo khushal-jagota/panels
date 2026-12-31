@@ -21,6 +21,7 @@ import type { HomeFault } from '../replica/door.ts';
 import { connector_version } from '../replica/home.ts';
 import { MachineConnections, WAITS_FOR_HOME } from '../replica/machine.ts';
 import type { MachineConnectionsOptions } from '../replica/machine.ts';
+import { on_a_machine } from './machine_program.ts';
 import { COPY_LIVES_MILLISECONDS } from '../replica/saved.ts';
 import { login_for_machine } from '../replica/what_travels.ts';
 
@@ -134,6 +135,14 @@ async function check_door(
   const read = { account: 'gmail', tool: 'list_labels', input: {} };
   const change = { account: 'airtable', tool: null, input: { method: 'GET', endpoint: '/v0/me' } };
   try {
+    // Risk: one search while the home is away stops the machine program and all its agents.
+    await on_a_machine({ connections: door, client: { read: never } }, async (command) => {
+      for (const _try of [1, 2])
+        expect(await command('service', 'search', 'send email')).toMatchObject({
+          exit_code: 0,
+          stdout: expect.stringContaining('[gmail] · Connected as gmail\n'),
+        });
+    });
     expect(await door.run(agent, read, never)).toMatchObject({ state: 'done' });
     near = true;
     sent.length = 0;
@@ -338,9 +347,8 @@ export async function check_machine_without_home(): Promise<void> {
     expect(sent.at(-1)).toBe('mcp.invented.example Bearer access');
     sent.length = 0;
     const search = answer_from_copy('/api/connections/search?query=send+email', {})!;
-    expect(((await search(works)) as { service: string }[])[0]).toMatchObject({
-      service: 'gmail',
-      accounts: [{ account_id: 'gmail' }],
+    expect(await search(works)).toMatchObject({
+      services: [{ service: 'gmail', accounts: [{ account_id: 'gmail' }] }, {}, {}, {}, {}],
     });
     expect(sent).toEqual([]);
     const { tools } = await works.tools('gmail');

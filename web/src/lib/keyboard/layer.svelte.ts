@@ -127,7 +127,7 @@ export function installKeyboardLayer(): () => void {
     const { key } = event;
     if (key === " " || key === "PageDown" || key === "PageUp" || key === "Home" || key === "End") {
       if (inEmptyBox || (control && key === " ")) return;
-      if (scrollPage(key === " " ? event.shiftKey ? "PageUp" : "PageDown" : key)) event.preventDefault();
+      if (scrollPage(key === " " ? event.shiftKey ? "PageUp" : "PageDown" : key, event.repeat)) event.preventDefault();
       return;
     }
     if (key === "Tab") {
@@ -148,7 +148,10 @@ export function installKeyboardLayer(): () => void {
     if (!inEmptyBox && (key.length === 1 || key === "Dead")) runShortcut("box");
   }
 
+  let waiting: ((seen: Event) => void) | null = null;
   function early(event: KeyboardEvent): void {
+    if (waiting) window.removeEventListener("keydown", waiting);
+    waiting = null;
     if (event.key === "Tab") pointerAt = -Infinity;
     const writes = !keyboardOverlay.open && !isTextBox(event.target) && !inPageLayer(event.target);
     if (event.isComposing || event.keyCode === 229) {
@@ -173,8 +176,8 @@ export function installKeyboardLayer(): () => void {
     }
     if (keyboardOverlay.open) return;
     // Esc and plain keys run last, in a per-press listener that a stopped press never reaches, so
-    // it removes itself on the next press.
-    const after = (seen: Event): void => {
+    // the next press removes it, or it would hold what the stopped press closed.
+    const after = waiting = (seen: Event): void => {
       window.removeEventListener("keydown", after);
       if (seen === event) late(event);
     };
