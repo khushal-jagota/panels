@@ -22,6 +22,7 @@ import {
 import { finish_home_setup } from './finish_home_setup.ts';
 import {
   add_as_a_person,
+  check_file_beside,
   check_what_a_person_added,
   conversation_goes_on,
 } from './what_a_person_added.ts';
@@ -674,6 +675,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         const restored = await machine_service_snapshot(joined_label());
         assert.ok(candidate_trial, 'The replacement machine service never started');
         assert.equal(restored.definition, predecessor_service.definition);
+        if (process.platform === 'linux') await check_file_beside(joined_label(), false);
         assert.ok(restored.pid > 0 && restored.pid !== candidate_trial.pid);
         await o.verify_rollback?.();
         const restored_turn = await turn(true);

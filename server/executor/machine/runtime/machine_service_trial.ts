@@ -62,6 +62,7 @@ type ServiceTrial = {
   pending: MacRuntimeSelection;
   previous: MacRuntimeSelection | null;
   launcher?: Launcher;
+  additions: { name: string; written: string }[];
   started: boolean;
   /** The names of the keychain entries that got a copy under a new name. */
   copied_logins?: string[];
@@ -79,6 +80,28 @@ async function read<T>(path: string): Promise<T | null> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
+}
+
+/** The folder with what a person or a program wrote beside a unit. It goes with the unit. */
+const additions = (unit: string) => unit + '.d';
+/** Its settings get their newest names, and its paths lead to the folders at their new place. */
+const newest_addition = ({ move }: MachineService, written: string) =>
+  with_new_names(
+    addition_with_newest_names(written),
+    unit_changes(move?.folders ?? [], userInfo().homedir),
+  );
+/** The files there that the update changes, as they are before it. */
+async function old_additions(
+  service: MachineService,
+): Promise<{ name: string; written: string }[]> {
+  if (!existsSync(additions(service.path))) return [];
+  const found = [];
+  for (const name of await readdir(additions(service.path))) {
+    if (!name.endsWith('.conf')) continue;
+    const written = await readFile(join(additions(service.path), name), 'utf8');
+    if (newest_addition(service, written) !== written) found.push({ name, written });
+  }
+  return found;
 }
 
 async function remove_record(path: string) {
@@ -143,6 +166,7 @@ export async function bridge_machine_service(
       helper,
       pending,
       launcher,
+      additions: process.platform === 'linux' ? await old_additions(service) : [],
       started: false,
       previous: await read<MacRuntimeSelection>(join(updates, 'selection.json')),
     } satisfies ServiceTrial;
@@ -205,18 +229,6 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     previous_runtime_path:
       selection.previous_runtime_path && with_new_names(selection.previous_runtime_path, changes),
   });
-  /** What a person or a program wrote beside the unit goes with it. */
-  const additions = (unit: string) => unit + '.d';
-  async function change_additions(move: MachineMove, change: (written: string) => string) {
-    if (!existsSync(additions(move.path))) return;
-    for (const name of await readdir(additions(move.path))) {
-      if (!name.endsWith('.conf')) continue;
-      const addition = join(additions(move.path), name);
-      const written = await readFile(addition, 'utf8');
-      const changed = change(written);
-      if (changed !== written) replace_existing_text(addition, changed);
-    }
-  }
   const console_script = (names: readonly NameChange[]) => {
     for (const { to } of move?.folders ?? []) rewrite_file(join(to, 'bin/panels'), names);
   };
@@ -239,12 +251,6 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       await machine_unit_at_login(service.label, false);
       if (service.path !== move.path && existsSync(additions(service.path)))
         await cp(additions(service.path), additions(move.path), { recursive: true });
-      await change_additions(move, (written) =>
-        with_new_names(
-          addition_with_newest_names(written),
-          unit_changes(changes, userInfo().homedir),
-        ),
-      );
     }
     move_folders(move.folders);
     atomic_write_json(join(move.root, MOVED_FOLDERS_FILE), { folders: move.folders });
@@ -269,10 +275,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     if (linux && move.path !== service.path) {
       if (existsSync(move.path)) await machine_unit_at_login(move.label, false);
       await rm(additions(move.path), { force: true, recursive: true });
-    } else if (linux)
-      await change_additions(move, (written) =>
-        with_new_names(written, backwards(unit_changes(changes, userInfo().homedir))),
-      );
+    }
     console_script(backwards(changes));
     if (existsSync(move.root)) change_saved_paths(move, backwards(move.folders));
     await rm(join(move.root, CHANGED_FILES_FOLDER), { force: true, recursive: true });
@@ -298,6 +301,17 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   }
 
   async function use_definition(target: 'previous' | 'candidate') {
+    // A unit with a new name has its own copy, and the files beside the old one never changed.
+    const unit = target === 'candidate' ? next.path : service.path;
+    await use_service(target);
+    for (const { name, written } of trial!.additions) {
+      const text = target === 'candidate' ? newest_addition(service, written) : written;
+      const path = join(additions(unit), name);
+      if (existsSync(path) && (await readFile(path, 'utf8')) !== text)
+        replace_existing_text(path, text);
+    }
+  }
+  async function use_service(target: 'previous' | 'candidate') {
     if (move) return target === 'candidate' ? move_to_new_names(move) : move_back(move);
     const previous = target === 'candidate' ? 'previous' : 'candidate';
     const current = await readFile(service.path, 'utf8');
