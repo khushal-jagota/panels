@@ -50,7 +50,8 @@ export async function removeEarlierApp(): Promise<void> {
   await rm(join(dirname(bundle), `.${basename(bundle, '.app')}.moving.app`), { recursive: true, force: true });
   for (const id of INSTALLED_NAMES.mac_app_identifier.earlier) {
     await promisify(execFile)('/usr/bin/defaults', ['delete', id]).catch(() => { /* It has none. */ });
-    for (const path of [`Caches/${id}`, `Caches/${id}.ShipIt`, `HTTPStorages/${id}`, `Saved Application State/${id}.savedState`])
+    for (const path of [`Preferences/${id}.plist`, `Caches/${id}`, `Caches/${id}.ShipIt`, `HTTPStorages/${id}`,
+      `Saved Application State/${id}.savedState`])
       await rm(join(homedir(), 'Library', path), { recursive: true, force: true });
   }
 }
