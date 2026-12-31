@@ -7,10 +7,13 @@ import { run_release_command } from '../../../environments/release/process.ts';
 import {
   home_machine_job,
   home_machine_unit,
-  installed_environment_lines,
+  environment_lines_with_both_names,
   joined_machine_job,
   joined_machine_unit,
+  type LaunchJob,
   mac_job_start,
+  mac_launcher_program,
+  mac_start_program,
   login_link,
   MACHINE_SUFFIX,
   names_mac_app,
@@ -26,6 +29,7 @@ import {
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
 import {
   darwin_worker_process_birth,
+  MAC_APP_NAME,
   MAC_RUNTIME_LAUNCHER_APP,
   mac_installation_paths,
   plist,
@@ -33,6 +37,7 @@ import {
 import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/configuration.ts';
 
 import { MACHINE_SERVICE_STOP_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '../configuration.ts';
+import { folders_to_move, with_new_names, type NameChange } from './installation_move.ts';
 const linux_control = '/usr/bin/systemctl';
 const mac_control = '/bin/launchctl';
 const domain = () => 'gui/' + process.getuid!();
@@ -48,6 +53,16 @@ export type MachineService = {
   launcher?: string;
   /** The job names the desktop app, so the job of its update does too. */
   names_app?: boolean;
+  /** Only for a machine that this update moves to the newest names. */
+  move?: MachineMove;
+};
+/** What a joined machine from an earlier version gets under a new name. */
+export type MachineMove = {
+  label: string;
+  path: string;
+  folders: NameChange[];
+  /** The signed app. The old one starts the job of the update, so it stays until the end. */
+  app?: NameChange;
 };
 
 export async function machine_service_command(argv: string[], allow_nonzero = false) {
@@ -102,11 +117,15 @@ export async function installed_machine_service(
       ...args,
     ];
     // The environment belongs to this installation. All the rest comes from the new release.
-    const environment = installed_environment_lines(previous);
-    const candidate = joined_service
-      ? joined_machine_unit(start, environment)
-      : home_machine_unit(dirname(dirname(root)), start, environment);
-    return { label, path, previous, candidate };
+    const environment = environment_lines_with_both_names(previous, userInfo().homedir);
+    if (!joined_service)
+      return {
+        ...{ label, path, previous },
+        candidate: home_machine_unit(dirname(dirname(root)), start, environment),
+      };
+    const move = move_to(INSTALLED_NAMES.linux_joined_machine_service.newest, label, path);
+    const candidate = joined_machine_unit(start, environment);
+    return { label, path, previous, candidate, ...(move && { move }) };
   }
 
   const joined = mac_installation_paths(userInfo().homedir, root);
@@ -136,9 +155,16 @@ export async function installed_machine_service(
   );
   if (job.Label !== label || job.EnvironmentVariables?.PLAN_EXECUTOR_ROOT !== root)
     throw new Error('The installed Mac machine service has different startup inputs.');
+  const newest_app = join(dirname(joined.app), MAC_APP_NAME);
+  const move = at_joined_path
+    ? move_to(INSTALLED_NAMES.mac_joined_machine_job.newest, label, path, {
+        from: joined.app,
+        to: newest_app,
+      })
+    : undefined;
   const launcher = at_joined_path
-    ? joined.app_executable
-    : join(runtime, MAC_RUNTIME_LAUNCHER_APP, 'Contents/MacOS/Panels');
+    ? mac_launcher_program(newest_app)
+    : mac_start_program(runtime, MAC_RUNTIME_LAUNCHER_APP);
   const names_app = !at_joined_path && names_mac_app(job);
   const start = [
     launcher,
@@ -150,14 +176,17 @@ export async function installed_machine_service(
   const environment = { ...job.EnvironmentVariables, [MACHINE_WORKER_APP_ENV]: launcher };
   const candidate = plist(
     at_joined_path
-      ? joined_machine_job({
-          label,
-          bundle_id: joined.bundle_id,
-          command: start,
-          environment,
-          stdout: joined.stdout,
-          stderr: joined.stderr,
-        })
+      ? new_job_names(
+          joined_machine_job({
+            label: move?.label ?? label,
+            bundle_id: joined.bundle_id,
+            command: start,
+            environment,
+            stdout: joined.stdout,
+            stderr: joined.stderr,
+          }),
+          move?.folders ?? [],
+        )
       : home_machine_job(
           home_root,
           label,
@@ -171,7 +200,8 @@ export async function installed_machine_service(
     path,
     previous,
     candidate,
-    launcher,
+    launcher: move ? joined.app_executable : launcher,
+    ...(move && { move }),
     ...(names_app && { names_app }),
     ...(at_joined_path
       ? { installed_app: joined.app }
@@ -179,6 +209,32 @@ export async function installed_machine_service(
         ? { previous_app: dirname(dirname(dirname(previous_launcher))) }
         : {}),
   };
+}
+
+/** Undefined for a machine that has the newest names already. */
+function move_to(
+  label: string,
+  old_label: string,
+  old_path: string,
+  app?: NameChange,
+): MachineMove | undefined {
+  const folders = folders_to_move(userInfo().homedir);
+  const new_app = app && app.from !== app.to ? app : undefined;
+  if (label === old_label && !folders.length && !new_app) return undefined;
+  return {
+    label,
+    path: join(
+      dirname(old_path),
+      basename(old_path).replace(old_label, () => label),
+    ),
+    folders,
+    ...(new_app && { app: new_app }),
+  };
+}
+function new_job_names(job: LaunchJob, folders: readonly NameChange[]): LaunchJob {
+  return JSON.parse(JSON.stringify(job), (_, value: unknown) =>
+    typeof value === 'string' ? with_new_names(value, folders) : value,
+  ) as LaunchJob;
 }
 
 async function file_exists(path: string): Promise<boolean> {
@@ -191,7 +247,8 @@ async function file_exists(path: string): Promise<boolean> {
   }
 }
 
-export async function stop_machine_service(service: MachineService) {
+type Started = Pick<MachineService, 'label' | 'path'>;
+export async function stop_machine_service(service: Started) {
   if (process.platform === 'linux') {
     await machine_service_command([linux_control, '--user', 'stop', service.label]);
   } else {
@@ -222,7 +279,11 @@ export async function stop_machine_service(service: MachineService) {
   }
 }
 
-export async function start_machine_service(service: MachineService) {
+/** Only a joined machine changes its unit, and its join put it into the login of the account. */
+export const machine_unit_at_login = (label: string, wanted: boolean) =>
+  machine_service_command([linux_control, '--user', wanted ? 'enable' : 'disable', label]);
+
+export async function start_machine_service(service: Started) {
   if (process.platform === 'linux') {
     await machine_service_command([linux_control, '--user', 'daemon-reload']);
     await machine_service_command([linux_control, '--user', 'start', service.label]);

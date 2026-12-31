@@ -1,3 +1,4 @@
+import { with_both_setting_names } from '../../core/setting_names.ts';
 import { createRequire } from 'node:module';
 import type koffi from 'koffi';
 import { getSystemErrorMessage, getSystemErrorName } from 'node:util';
@@ -20,7 +21,12 @@ export function execve(
   replace(
     file,
     [...argv, null],
-    [...Object.entries(environment).map(([key, value]) => `${key}=${value}`), null],
+    [
+      ...Object.entries(with_both_setting_names(environment)).map(
+        ([key, value]) => `${key}=${value}`,
+      ),
+      null,
+    ],
   );
   const errno = ffi.errno(),
     code = getSystemErrorName(-errno);

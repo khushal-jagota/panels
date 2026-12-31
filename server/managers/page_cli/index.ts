@@ -25,15 +25,7 @@ export async function run_page_command(invocation: Invocation): Promise<CommandR
   const path = invocation.command.path.join(' ');
   switch (path) {
     case 'page schema': {
-      const { default: page_guidance } = await import('./guidance.json', {
-        with: { type: 'json' },
-      });
-      const guide =
-        CLI_COMMAND === 'panels'
-          ? page_guidance
-          : JSON.parse(
-              JSON.stringify(page_guidance).replace(/\bpanels (?=ticket|page|dataset)/g, 'staff '),
-            );
+      const { default: guide } = await import('./guidance.json', { with: { type: 'json' } });
       return response(guide, as_json);
     }
     case 'page preview':

@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { readFile } from 'node:fs/promises';
@@ -8,6 +9,7 @@ import { copy_environment } from '../../../core/environment.ts';
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
 import { MACHINE_RUNTIME_READY_TIMEOUT_SECONDS } from '../configuration.ts';
 import { mac_installation_paths } from '../platform.ts';
+import { mac_launcher_program } from '../../../installation/service_definition.ts';
 
 async function read(path: string): Promise<{ error?: string } | null> {
   try {
@@ -43,7 +45,7 @@ function verify_bundle(app: string) {
 export async function probe_signed_launcher(app: string) {
   await verify_bundle(app);
   const result = await command([
-    join(app, 'Contents/MacOS/Panels'),
+    mac_launcher_program(app),
     WORKER_LAUNCHER_MODE,
     process.execPath,
     '-p',
@@ -78,13 +80,16 @@ export async function enter_signed_runtime(
   prepare: () => Promise<void>,
 ): Promise<void> {
   const installed = mac_installation_paths(userInfo().homedir, root);
-  if (root !== installed.state || environment.PANELS_MACHINE_REQUESTER_PID === String(process.ppid))
+  if (
+    root !== installed.state ||
+    environment.REGULAR_STAFF_MACHINE_REQUESTER_PID === String(process.ppid)
+  )
     return;
   if (!process.execve)
     throw new Error('The bundled Node cannot start the signed machine requester.');
   await prepare();
   const env = copy_environment(environment);
-  env.PANELS_MACHINE_REQUESTER_PID = String(process.pid);
+  env.REGULAR_STAFF_MACHINE_REQUESTER_PID = String(process.pid);
   process.execve(
     installed.app_executable,
     [

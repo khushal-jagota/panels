@@ -187,7 +187,7 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
     reconnect.resolve();
   }
   await expect(card).toContainText('2 decisions went through.', { timeout: WAIT_MS });
-  await expect(card).toBeHidden({ timeout: WAIT_MS });
+  await expect(page.locator('.status-card[data-status-state="unreachable"]:visible')).toHaveCount(0, { timeout: WAIT_MS });
   expect(sockets).toHaveLength(2);
   expect(sent).toHaveLength(2);
   let ticketId = '';

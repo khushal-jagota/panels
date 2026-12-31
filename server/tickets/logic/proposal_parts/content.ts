@@ -125,7 +125,8 @@ function read_lines(text: string): { lines: Line[]; tags: Tag[]; images: Image[]
     const opens = !!mark && !(mark[1]![0] === '`' && mark[2]!.includes('`'));
     let end = physical_end;
     const in_fence = fence !== null || opens;
-    const opens_chart = fence === null && opens && mark[2]!.trim() === 'panels-chart';
+    const opens_chart =
+      fence === null && opens && /^(?:regular-staff|panels)-chart$/.test(mark[2]!.trim());
     if (in_fence) {
       if (fence === null) fence = mark![1]!;
       else if (mark?.[1]!.startsWith(fence) && !mark[2]!.trim()) fence = null;

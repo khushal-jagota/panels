@@ -109,7 +109,9 @@ export function request_headers(
       HOP.has(name) ||
       connection.has(name) ||
       ['host', 'forwarded', 'origin', 'authorization'].includes(name) ||
-      ['tailscale-', 'x-plan-', 'x-forwarded-', 'proxy-'].some((p) => name.startsWith(p))
+      ['tailscale-', 'x-regular-staff-actor', 'x-plan-', 'x-forwarded-', 'proxy-'].some((p) =>
+        name.startsWith(p),
+      )
     )
       continue;
     let value = raw;

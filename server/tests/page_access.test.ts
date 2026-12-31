@@ -20,7 +20,7 @@ import { create, fixture, fixture_path } from './ticket_fixture.ts';
 const CHROME = { 'user-agent': 'Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36' };
 const SAFARI = { 'user-agent': 'Mozilla/5.0 Version/19.0 Safari/605.1.15' };
 const says = (client: object) => ({
-  'x-panels-client': JSON.stringify({ device_id: 'fern', version: '1', ...client }),
+  'x-regular-staff-client': JSON.stringify({ device_id: 'fern', version: '1', ...client }),
 });
 /** Each app that says that it can show a closed page. */
 const NEW = [
@@ -73,7 +73,10 @@ test('each address of a page follows the access of the agents that wrote it', as
     writeFileSync(path, content);
     return `/files/${folder}/artifacts/${encodeURIComponent(name)}`;
   };
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db_path, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_DB_PATH: db_path,
+    REGULAR_STAFF_TEST_MODE: '1',
+  });
   const app = await createApp(config, {
     database,
     clock,

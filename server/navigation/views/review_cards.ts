@@ -6,7 +6,9 @@ import type {
   ReviewSkipEntry,
   ReviewSkipMarks,
   WaitingClaimsCard,
+  WorkingTextCard,
 } from '../../review_skips/contracts.ts';
+import { read_working_text_card } from '../../memory/working_text/store.ts';
 import { read_claims_card } from '../../review_skips/claims.ts';
 import { read_review_places, read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
@@ -62,9 +64,10 @@ export type ReviewBody =
       total: number;
       skipped: number;
       cards: ReviewCard[];
+      working_text: WorkingTextCard | null;
       claims: WaitingClaimsCard | null;
     }
-  | { available: false; total: null; skipped: null; cards: []; claims: null };
+  | { available: false; total: null; skipped: null; cards: []; working_text: null; claims: null };
 
 const EMPTY_MARKS: ReviewSkipMarks = { proposal: null, messages: {}, asks: {} };
 
@@ -447,6 +450,7 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       scope: installation?.scope ?? null,
       counts,
       entries,
+      working_text: read_working_text_card(sql),
       claims: read_claims_card(sql),
     };
   } catch (error) {
@@ -462,6 +466,7 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       scope: null,
       counts: null,
       entries: [],
+      working_text: null,
       claims: null,
     };
   }
@@ -470,7 +475,14 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
 export function review_body(sql: ReadSql): ReviewBody {
   const queue = read_review_queue(sql);
   if (!queue.available)
-    return { available: false, total: null, skipped: null, cards: [], claims: null };
+    return {
+      available: false,
+      total: null,
+      skipped: null,
+      cards: [],
+      working_text: null,
+      claims: null,
+    };
   const cards = queue.entries.map((entry): ReviewCard => ({
     kind: entry.kind === 'ticket' ? 'ticket' : entry.owner_kind,
     id: entry.kind === 'ticket' ? entry.id : entry.owner_id,
@@ -483,5 +495,6 @@ export function review_body(sql: ReadSql): ReviewBody {
     conversation_id: entry.kind === 'ticket' ? null : entry.id,
   }));
   const skipped = cards.filter((card) => card.skipped).length;
-  return { available: true, total: cards.length, skipped, cards, claims: queue.claims };
+  const { working_text, claims } = queue;
+  return { available: true, total: cards.length, skipped, cards, working_text, claims };
 }

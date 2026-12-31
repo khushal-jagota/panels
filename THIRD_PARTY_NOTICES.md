@@ -112,7 +112,7 @@ THIS SOFTWARE.
 
 ## uqr
 
-The QR code in Add iPhone and in `panels iphone-code` uses uqr 0.1.3.
+The QR code in Add iPhone and in `staff iphone-code` uses uqr 0.1.3.
 
 ```text
 MIT License
@@ -141,7 +141,7 @@ SOFTWARE.
 
 ## GBrain
 
-The memory of a home is GBrain 0.60.886.0 from https://github.com/garrytan/gbrain, unchanged.
+The memory of a home is GBrain 0.60.886.0 from https://github.com/garrytan/gbrain, unchanged. Regular Staff Messages Helper on a Mac also holds its library HelperCore, unchanged.
 
 ```text
 MIT License

@@ -1,3 +1,5 @@
+import { pageMeta } from "../pageMeta";
+import { bothNames } from "../../../../server/shared/renamedHeaders";
 import { PRIVATE_PLACES } from '../privatePlaces';
 import { get, writable } from 'svelte/store';
 import { clientIdentityHeaders, isSignInWrite, randomClientId } from '../clientIdentity';
@@ -8,6 +10,7 @@ import { refreshScreen } from '../resourceVersions/refresh';
 import { stageMessages, moveStagedMessages } from '../outbox/move';
 import { messagesReady, startMessageStorage, waitingForMessageHome } from '../outbox/storage';
 import { flushDrafts, pendingDrafts } from '../outbox/drafts';
+import { databasesBack } from '../savedEntries';
 import { keepField, discardRestartCopy, indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
 
 export interface RecoveredDraft { id: string; label: string; value: string }
@@ -18,7 +21,7 @@ interface SavedWrite {
   order: number; body: BodyInit | null; form?: [string, FormDataEntryValue][];
 }
 function serverScope(): string {
-  return document.querySelector<HTMLMetaElement>('meta[name="panels-server-address"]')?.content || location.origin;
+  return pageMeta('server-address')?.content || location.origin;
 }
 function fieldsKey(): string { return 'panels.update-fields:' + serverScope(); }
 function recoveryKey(): string { return 'panels.update-recovery:' + serverScope(); }
@@ -45,6 +48,7 @@ function sessionId(): string {
   return session;
 }
 async function database(): Promise<IDBDatabase> {
+  await databasesBack();
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('panels-update-handoff', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('writes', { keyPath: 'id' });
@@ -121,7 +125,7 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
       if (!entry.id.startsWith(sessionId() + ':') || live.has(entry.id)) continue;
       await settleRefusedWrite(entry.id);
       const headers = new Headers(entry.headers);
-      headers.set('X-Panels-App-SHA', appSha);
+      for (const [name, value] of Object.entries(bothNames({ 'X-Regular-Staff-App-SHA': appSha }))) headers.set(name, value);
       const body = entry.form ? new FormData() : entry.body;
       if (entry.form && body instanceof FormData) for (const [key, value] of entry.form) body.append(key, value);
       if (entry.form) headers.delete('content-type');
@@ -197,11 +201,12 @@ export function startUpdateHandoff(): () => void {
   document.addEventListener('input', save, true);
   document.addEventListener('change', save, true);
   capture = snapshot;
-  window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
-  window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
+  // The Mac app of an earlier version calls the old names.
+  window.__regularStaffCancelScreenReplacement = window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
+  window.__regularStaffPrepareScreenReplacement = window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
     try { await prepareUpdateScreenReplacement(options?.restart === true); return true; } catch { return false; }
   };
-  return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; delete window.__panelsPrepareScreenReplacement; delete window.__panelsCancelScreenReplacement; };
+  return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; for (const owner of ["regularStaff", "panels"] as const) { delete window[`__${owner}PrepareScreenReplacement`]; delete window[`__${owner}CancelScreenReplacement`]; } };
 }
 /** The Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
@@ -248,4 +253,5 @@ export function restoreUpdateHandoff(): void {
     for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value);
   });
 }
-declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: (options?: { restart?: boolean }) => Promise<boolean> } }
+type ScreenReplacement<Owner extends string> = { [Name in `__${Owner}CancelScreenReplacement`]?: () => void } & { [Name in `__${Owner}PrepareScreenReplacement`]?: (options?: { restart?: boolean }) => Promise<boolean> };
+declare global { interface Window extends ScreenReplacement<"regularStaff" | "panels"> {} }

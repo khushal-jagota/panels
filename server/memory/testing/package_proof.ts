@@ -29,7 +29,7 @@ const [app, work, packed_programs, claude] = [
 ];
 if (existsSync(work)) throw new Error('The work folder must not exist.');
 mkdirSync(work, { recursive: true });
-process.env.PLAN_APP_ROOT = app;
+process.env.REGULAR_STAFF_APP_ROOT = app;
 const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
 const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
@@ -66,6 +66,9 @@ console.log(
     : '',
 );
 
+/** Eight by eight points, in the format AVIF. */
+const TINY_PHOTO =
+  'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAgAAAAIAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQAMAAAAABNjb2xybmNseAACAAIABoAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgIv2CBAQNCMg8YAAooooQAAK9h04xM27U=';
 const RELEASE = JSON.parse(readFileSync(join(app, 'server/memory/release.json'), 'utf8')).programs;
 const PUBLIC_FILE = RELEASE.files[`${process.platform}-${process.arch}`];
 const one_byte_changed = Buffer.from(packed_programs);
@@ -126,22 +129,22 @@ const environment = ({ root }: Home, port: number) => ({
   // GBrain must get none of these.
   DATABASE_URL: 'postgres://false',
   OPENAI_API_KEY: 'false-key',
-  PLAN_APP_ROOT: app,
+  REGULAR_STAFF_APP_ROOT: app,
   NODE_OPTIONS: `--import=${pathToFileURL(own_answer)}`,
-  PLAN_CONFIG_PATH: join(root, 'config.yaml'),
-  PLAN_DB_PATH: database_of({ root } as Home),
-  PLAN_PORT: String(port),
-  PLAN_DISPATCH_ENABLED: 'false',
-  PLAN_NOTIFICATIONS_ENABLED: 'false',
-  PLAN_LOGS_DIR: join(root, 'data/logs'),
-  PLAN_BACKUP_DIR: join(root, 'data/backups'),
-  PLAN_DISPATCHER_LOCK_PATH: join(root, 'data/dispatcher.lock'),
-  PLAN_SERVER_CONTROL_SOCKET: join(root, 's/c.sock'),
-  PLAN_SERVER_LIFECYCLE_LEASE_PATH: join(root, 's/lease.lock'),
-  PLAN_WORKSPACE_ROOT: join(root, 'workspace'),
-  PLAN_TICKET_SCRATCH_ROOT: join(root, 'scratch'),
-  PLAN_TICKET_SCRATCH_DATABASE: database_of({ root } as Home),
-  PLAN_CREDENTIAL_KEY_PATH: join(root, 'data/credential-secrets/key'),
+  REGULAR_STAFF_CONFIG_PATH: join(root, 'config.yaml'),
+  REGULAR_STAFF_DB_PATH: database_of({ root } as Home),
+  REGULAR_STAFF_PORT: String(port),
+  REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+  REGULAR_STAFF_NOTIFICATIONS_ENABLED: 'false',
+  REGULAR_STAFF_LOGS_DIR: join(root, 'data/logs'),
+  REGULAR_STAFF_BACKUP_DIR: join(root, 'data/backups'),
+  REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'data/dispatcher.lock'),
+  REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 's/c.sock'),
+  REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH: join(root, 's/lease.lock'),
+  REGULAR_STAFF_WORKSPACE_ROOT: join(root, 'workspace'),
+  REGULAR_STAFF_TICKET_SCRATCH_ROOT: join(root, 'scratch'),
+  REGULAR_STAFF_TICKET_SCRATCH_DATABASE: database_of({ root } as Home),
+  REGULAR_STAFF_CREDENTIAL_KEY_PATH: join(root, 'data/credential-secrets/key'),
 });
 const send = async (h: Home, method: string, path: string, body?: unknown, pass?: string) => {
   const response = await fetch(`${h.url}/api${path}`, {
@@ -270,7 +273,7 @@ const night_with = async (program: string) => {
   const { OneShotChildren } = await at('lifecycle/one_shot_children.ts');
   const { BUILT_IN_DRIVERS } = await at('drivers/built_in.ts');
   const { OWNER } = await at('core/contracts.ts');
-  process.env.PLAN_CLAUDE_EXECUTABLE = program;
+  process.env.REGULAR_STAFF_CLAUDE_EXECUTABLE = program;
   const driver = BUILT_IN_DRIVERS.find((one: any) => one.driver_kind === 'claude');
   let has_models = true;
   const snapshot = () => ({
@@ -460,6 +463,20 @@ const text_from_outside = async () => {
       'The filing login reads the shared memory-care skill',
       !shared.is_error && !!JSON.parse(shared.text).body,
     );
+    // `photo_reader.ts` uses a way into GBrain that has no promise of its own.
+    const photo = join(work, 'photo.avif');
+    writeFileSync(photo, Buffer.from(TINY_PHOTO, 'base64'));
+    const shown: { mimeType: string; data: string }[] = [];
+    await front.read_media(
+      photo,
+      async (picture: (typeof shown)[0]) => void shown.push(picture),
+      0,
+    );
+    note(
+      'GBrain makes a PNG of an iPhone photo for the agent',
+      shown[0]?.mimeType === 'image/png' &&
+        Buffer.from(shown[0].data, 'base64').toString('latin1', 1, 4) === 'PNG',
+    );
     const outside = (title: string, text: string) => ({
       ...{ slug: `mail/${title.toLowerCase().replace(' ', '-')}`, type: 'note', title },
       ...{ date: day(0), text },
@@ -639,7 +656,9 @@ await until(() => is_on(m), 90);
 const { commands } = await send(m, 'GET', '/memory/commands', undefined, m.worker_pass);
 note(
   'The commands and skills of GBrain',
-  commands.length === AGENT_COMMANDS.length &&
+  // episode_query is there too. GBrain's own login does not list it.
+  commands.length === AGENT_COMMANDS.length + 1 &&
+    !(await use(m, 'episode_query', { view: 'timeline' })).is_error &&
     commands.some(({ name }: { name: string }) => name === 'search_by_image') &&
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,

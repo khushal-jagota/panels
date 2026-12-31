@@ -291,7 +291,7 @@ async function native_inbox(f = setup()) {
   const store = new ExecutorStore(f.database, ORIGINAL_MAC_MACHINE_ID);
   const home = new HomeExecutor(
     f.database,
-    buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
+    buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' })),
     {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
       db_path: f.database_path,
@@ -491,7 +491,7 @@ test('output that a machine gave up on leaves a notice, and a lost turn end ends
     };
     expect(await give_up(late)).toBe('refused');
     expect(JSON.stringify(f.store.read_events_after('core', 0).at(-1))).toContain(
-      'A panels command of this agent did not run',
+      'A staff command of this agent did not run',
     );
     expect(state.phase).toBe('running');
     // The machine code restarts, so this turn's agent is gone. A queued message must not go to it.

@@ -1,5 +1,5 @@
 /** What the card of a stage shows while a person edits its parts: the words of the last approved
- *  result, and the sample of `panels structure preview` for each part that this result cannot fill. */
+ *  result, and the sample of `staff structure preview` for each part that this result cannot fill. */
 import type { StageExample } from "../../../../server/proposal_editor/contracts.ts";
 import { card_values } from "../../../../server/tickets/logic/proposal_parts/card.ts";
 import { is_one_text, type ProposalStructure } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";

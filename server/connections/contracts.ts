@@ -46,7 +46,7 @@ export type ActionAnswer = ActionResult | { state: 'waiting'; card_id: string };
 export type SignInAsked =
   { state: 'connected'; account_id: string } | { state: 'waiting'; card_id: string };
 /** Only the card of a command takes `allow_command`. */
-export type CardAnswer = 'once' | 'always' | 'everything' | 'allow_command' | 'decline';
+export type { CardAnswer } from '../shared/connection_answers.ts';
 /** One tool that a request uses. The home names its effect, never the agent. */
 export interface AskedTool {
   tool: string;
@@ -106,7 +106,7 @@ export interface ServiceProgram {
    * of a program goes into a copy only if the program has this.
    */
   facts_for_machine?(sql: ReadSql, machine_id: string): unknown;
-  /** What to use in place of `panels service run` for these tools. */
+  /** What to use in place of `staff service run` for these tools. */
   readonly use_instead: string;
   /** Does one request that a person allowed after the question. */
   send(login: string, input: Readonly<Record<string, unknown>>): Promise<Acted<ConnectorOutcome>>;

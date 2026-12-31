@@ -36,8 +36,8 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
   const app = Fastify();
   installCompatibility(app);
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   for (const routes of [manager_routes, worker_settings_routes])
     registerArea(app, { prefix: '/api', routes }, { database, config, clock });

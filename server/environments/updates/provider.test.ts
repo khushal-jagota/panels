@@ -102,8 +102,8 @@ async function setup(
   if (!anonymous) await writeFile(token, 'secret');
   const repository = update_repository_configuration(
     {
-      PLAN_UPDATE_REPOSITORY: repository_name,
-      ...(anonymous ? {} : { PLAN_UPDATE_TOKEN_FILE: token }),
+      REGULAR_STAFF_UPDATE_REPOSITORY: repository_name,
+      ...(anonymous ? {} : { REGULAR_STAFF_UPDATE_TOKEN_FILE: token }),
     },
     root,
   )!;

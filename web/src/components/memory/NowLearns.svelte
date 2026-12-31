@@ -7,11 +7,11 @@
 
   /* The end of the connect sheet when a page of the memory opened it. The person connected the account for the
      memory, so its switch goes on here. */
-  let { accountId, slack, calendar = false, setup }: { accountId: string; slack: boolean; calendar?: boolean; /** The memory is not on yet. */ setup: boolean } = $props();
+  let { accountId, slack = false, calendar = false, contacts = false, setup }: { accountId: string; slack?: boolean; calendar?: boolean; /** Apple Contacts of the Mac, not its messages. */ contacts?: boolean; /** The memory is not on yet. */ setup: boolean } = $props();
   let now = $state<"saving" | "on" | "failed">("saving");
   let error = $state("");
   onMount(() => {
-    changeSources({ account_id: accountId, learns: true }).then(() => { now = "on"; }, problem => { now = "failed"; error = errorMessage(problem); });
+    changeSources(contacts ? { account_id: accountId, learns_contacts: true } : { account_id: accountId, learns: true }).then(() => { now = "on"; }, problem => { now = "failed"; error = errorMessage(problem); });
   });
 </script>
 

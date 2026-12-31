@@ -208,7 +208,7 @@ export class CodexAppServerClient {
         const owner = options.scratch_owner ?? worker_ticket_id;
         if (owner !== null) {
           if (worker_ticket_id !== null)
-            environment = { ...environment, PLAN_TICKET_ID: worker_ticket_id };
+            environment = { ...environment, REGULAR_STAFF_TICKET_ID: worker_ticket_id };
           scratch = await WorkerScratch.create(environment, {
             owner,
             processes: this.child_processes,

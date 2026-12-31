@@ -42,7 +42,7 @@ enum HomeCheck {
         var request = URLRequest(url: home.appending(path: "api/meta"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: RequestLimits.homeCheck)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
-            request.setValue(try NativeClientIdentity.header(id: id), forHTTPHeaderField: "X-Panels-Client")
+            request.setValue(try NativeClientIdentity.header(id: id), for: .client)
             let (data, response) = try await session.data(for: request, delegate: DirectRequest.shared)
             if DeviceRemoval.isRefusal(response, data: data, from: home) { return .removed }
             // Only a home that the app opens keeps this for later. Here it is one answer about one home.
@@ -52,7 +52,7 @@ enum HomeCheck {
             if status == 200, DeviceRemoval.answered(by: home, response: response.url),
                (try? JSONSerialization.jsonObject(with: data)) is [String: Any] {
                 let proof = HomeLocation.Answer.header(response)?.active(at: home)
-                if home.scheme == "https", (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-panels-server-location") != nil,
+                if home.scheme == "https", (response as? HTTPURLResponse)?.value(for: .serverLocation) != nil,
                    proof == nil { return .failed(.unreachable) }
                 return .answers(proof)
             }

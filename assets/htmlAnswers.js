@@ -3,8 +3,14 @@
  * it what the person chose and wrote. The page around it keeps the answers and gives them back when
  * the page opens again. On the iPhone a page has nothing around it, so it tells itself. */
 (() => {
-  if (globalThis.panelsAnswers) return;
-  globalThis.panelsAnswers = true;
+  if (globalThis.regularStaffAnswers) return;
+  globalThis.regularStaffAnswers = true;
+  /** Two different words count as none, because an older page around this one checks only the old name. */
+  const wordOf = (data) => {
+    const { regularStaff, panels } = data ?? {};
+    if (regularStaff === undefined) return panels;
+    return panels === undefined || panels === regularStaff ? regularStaff : undefined;
+  };
   const isButton = (one) => one.tagName === "BUTTON";
   const isTick = (one) => one.type === "checkbox" || one.type === "radio";
   const controls = () => [...document.querySelectorAll("form[data-answers]")].flatMap((form) => [...form.elements])
@@ -46,7 +52,7 @@
     const text = JSON.stringify(fields);
     if (!first && text === last) return;
     last = text;
-    parent.postMessage({ panels: "answers", first, title: document.title, fields, initial, form, hidden: hiddenNames() }, "*");
+    parent.postMessage({ panels: "answers", regularStaff: "answers", first, title: document.title, fields, initial, form, hidden: hiddenNames() }, "*");
   };
   /** The ring of a chosen button must be seen on the fill that the page gives it. */
   const seen = new WeakSet();
@@ -61,7 +67,7 @@
     probe.remove();
     for (const one of fresh) {
       seen.add(one);
-      one.toggleAttribute("data-panels-own-fill", !ours.includes(getComputedStyle(one).backgroundColor));
+      one.toggleAttribute("data-regular-staff-own-fill", !ours.includes(getComputedStyle(one).backgroundColor));
     }
   };
   const look = () => {
@@ -127,7 +133,7 @@
   let waiting = 0;
   const later = () => { waiting ||= setTimeout(() => { waiting = 0; look(); }); };
   addEventListener("message", ({ source, data }) => {
-    if (source !== parent || data?.panels !== "fill" || data.part) return;
+    if (source !== parent || wordOf(data) !== "fill" || data.part) return;
     if (data.lock) {
       state = "locked";
       answer = data.fields;
@@ -169,7 +175,7 @@
   const start = () => {
     // The User must see what is chosen, also when the page gives its buttons a look of their own.
     const chosen = document.createElement("style");
-    chosen.textContent = '@layer panels{form[data-answers] button[aria-pressed="true"]{outline:2px solid;outline-offset:-2px}}';
+    chosen.textContent = '@layer regular-staff{form[data-answers] button[aria-pressed="true"]{outline:2px solid;outline-offset:-2px}}';
     document.head.append(chosen);
     // A script of the page can set a hidden field, which gives no event.
     new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["value", "aria-pressed", "name", "data-answers"] });

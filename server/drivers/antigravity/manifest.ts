@@ -3,7 +3,7 @@ import type { DriverManifest } from '../core/manifest.ts';
 import { antigravity_offered_models } from './models.ts';
 
 export const antigravity_manifest: DriverManifest = {
-  executable: { name: 'agy', override_environment_name: 'PLAN_ANTIGRAVITY_EXECUTABLE' },
+  executable: { name: 'agy', override_environment_name: 'REGULAR_STAFF_ANTIGRAVITY_EXECUTABLE' },
   home: {
     environment_name: 'GEMINI_HOME',
     default_path: '~/.gemini',
@@ -47,7 +47,7 @@ export const antigravity_manifest: DriverManifest = {
     ],
     starts_with: 'skip_permissions',
   },
-  launcher_environment_names: ['PLAN_ANTIGRAVITY_EXECUTABLE'],
+  launcher_environment_names: ['REGULAR_STAFF_ANTIGRAVITY_EXECUTABLE'],
   account_install: {
     kind: 'script',
     address: 'https://antigravity.google/cli/install.sh',

@@ -227,14 +227,14 @@ await new Promise<void>((ready) => proxy.listen(0, '127.0.0.1', ready));
 const tlsPort = (proxy.address() as AddressInfo).port;
 const origin = 'https://127.0.0.1:' + tlsPort;
 Object.assign(process.env, {
-  PLAN_TEST_MODE: '1',
-  PLAN_DB_PATH: dbPath,
-  PLAN_PORT: '0',
-  PLAN_APP_ROOT: workspace,
-  PLAN_APP_SHA: revision,
-  PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-  PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
-  PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
+  REGULAR_STAFF_TEST_MODE: '1',
+  REGULAR_STAFF_DB_PATH: dbPath,
+  REGULAR_STAFF_PORT: '0',
+  REGULAR_STAFF_APP_ROOT: workspace,
+  REGULAR_STAFF_APP_SHA: revision,
+  REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+  REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
+  REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
 });
 const initial = createDatabaseFromSeed(
   dbPath,
@@ -328,9 +328,9 @@ async function startHome() {
   });
   target = home.address;
   cliEnvironment = {
-    PLAN_ACTOR: 'chief',
-    PLAN_LAUNCH_TOKEN: issue_launch_token(context.database, 'private-chief'),
-    PLAN_SERVER_URL: home.address,
+    REGULAR_STAFF_ACTOR: 'chief',
+    REGULAR_STAFF_LAUNCH_TOKEN: issue_launch_token(context.database, 'private-chief'),
+    REGULAR_STAFF_SERVER_URL: home.address,
   };
 }
 async function stopHome() {

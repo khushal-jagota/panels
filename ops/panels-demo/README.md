@@ -18,7 +18,7 @@ install -d -m 0755 "$DEMO_HOME" "$DEMO_HOME/app" "$DEMO_HOME/app/web"
 install -d -m 0700 "$DEMO_HOME/state"
 cp -a "$DEMO_BUILD"/{server,assets,static} "$DEMO_HOME/app/"
 cp -a "$DEMO_BUILD/web"/{dist,src} "$DEMO_HOME/app/web/"
-printf 'PANELS_DEMO_REVISION=%s\n' "$DEMO_REVISION" > "$DEMO_HOME/app/revision.env"
+printf 'REGULAR_STAFF_DEMO_REVISION=%s\n' "$DEMO_REVISION" > "$DEMO_HOME/app/revision.env"
 chmod -R a-w "$DEMO_HOME/app"
 install -d "$HOME/.config/systemd/user"
 install -m 0644 "$DEMO_BUILD"/ops/panels-demo/user/panels-demo.{socket,service} \
@@ -51,7 +51,7 @@ sudo install -d -o root -g root -m 0755 /opt/panels-demo /opt/panels-demo/web /v
 sudo cp -a "$DEMO_BUILD"/{server,assets,static} /opt/panels-demo/
 sudo cp -a "$DEMO_BUILD/web"/{dist,src} /opt/panels-demo/web/
 sudo chown -R root:root /opt/panels-demo
-printf 'PANELS_DEMO_REVISION=%s\n' "$DEMO_REVISION" | sudo tee /opt/panels-demo/revision.env >/dev/null
+printf 'REGULAR_STAFF_DEMO_REVISION=%s\n' "$DEMO_REVISION" | sudo tee /opt/panels-demo/revision.env >/dev/null
 sudo install -m 0644 "$DEMO_BUILD"/ops/panels-demo/panels-demo.service \
   "$DEMO_BUILD"/ops/panels-demo/panels-demo-reset.service \
   "$DEMO_BUILD"/ops/panels-demo/panels-demo-reset.timer /etc/systemd/system/

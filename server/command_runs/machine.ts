@@ -6,6 +6,7 @@
  * The journal owes each run one result. A run that this process does not hold when the journal
  * replays its owed outputs belonged to an earlier process, so it reports "interrupted".
  */
+import { is_setting } from '../core/setting_names.ts';
 import type { MachineGitHubAccess } from '../github/relay/machine_access.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
@@ -64,7 +65,7 @@ const OUTPUT_DRAIN_SECONDS = 2;
 
 export interface MachineCommandRunsOptions {
   readonly ticket_folders: string;
-  /** The executor root, so the command's `panels` calls go through this machine's gateway. */
+  /** The executor root, so the command's `staff` calls go through this machine's gateway. */
   readonly executor_root: string;
   /** Where the Worker supervisor keeps its process records. */
   readonly supervision_root: string;
@@ -372,7 +373,7 @@ export class MachineCommandRuns {
     }
     await this.publish(command_id, ended);
   }
-  /** The identity of a `panels` call from a running command, or null when it is not one. */
+  /** The identity of a `staff` call from a running command, or null when it is not one. */
   identify(child_id: string | null, capability: string | null): CommandRunIdentity | null {
     if (child_id === null || capability === null) return null;
     for (const run of this.live.values()) {
@@ -722,8 +723,7 @@ export class MachineCommandRuns {
   private environment(run: LiveRun, context_file: string): Record<string, string> {
     const environment = copy_environment(this.options.workspace_git.environment);
     // Machine code's own settings and every Worker identity stay out of the command.
-    for (const name of Object.keys(environment))
-      if (name.startsWith('PLAN_')) delete environment[name];
+    for (const name of Object.keys(environment)) if (is_setting(name)) delete environment[name];
     environment[EXECUTOR_ROOT_ENV] = this.options.executor_root;
     environment[EXECUTOR_CHILD_ID_ENV] = run.run_id;
     environment[EXECUTOR_CAPABILITY_ENV] = run.capability;

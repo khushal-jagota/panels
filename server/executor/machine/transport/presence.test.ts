@@ -24,8 +24,8 @@ async function check_manager_cleanup_after_lease() {
     const environment = {
       HOME: root,
       SHELL: '/bin/bash',
-      PLAN_APP_ROOT: runtime,
-      PLAN_EXECUTOR_ROOT: machine,
+      REGULAR_STAFF_APP_ROOT: runtime,
+      REGULAR_STAFF_EXECUTOR_ROOT: machine,
       PATH: bin + ':/usr/bin:/bin',
     };
     const staff_ready = async (input: NodeJS.ProcessEnv, url: string) =>

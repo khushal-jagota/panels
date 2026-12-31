@@ -3,13 +3,13 @@
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { attachmentSurface } from "./composer/attachmentSurface";
   import ComposerAttachments from "./composer/ComposerAttachments.svelte";
-  import PreviewCapture from "../capture/PreviewCapture.svelte";
-  import { viewerFor } from "../../lib/capture/preview.svelte";
+  import { point } from "../../lib/capture/pointing.svelte";
   import ComposerAddMenu from "./composer/ComposerAddMenu.svelte";
   import ComposerSend from "./composer/ComposerSend.svelte";
   import type { ComposerAttachment } from "./composer/attachments";
   import { createComposerTextareaMeasurement } from "./composer/textareaMeasurement";
   import type { PendingAttachment } from "../../lib/conversation/attachmentUploads/contracts";
+  import VoiceBars from "./composer/VoiceBars.svelte";
   import { formatVoiceTime, voiceFailureText, type VoiceCaptureState } from "../../lib/conversation/voiceCapture";
   import { makePhoneRoom } from "./composer/phoneRoom";
   import { isDesktopWindow, wideLayout } from "../../lib/stage/frame.svelte";
@@ -386,14 +386,6 @@
     textareaMeasurement = null;
   });
 
-  const VOICE_BAR_COUNT = 24;
-  function voiceBars(levels: readonly number[] | undefined): number[] {
-    const recent = (levels ?? []).slice(-VOICE_BAR_COUNT);
-    return [...Array<number>(VOICE_BAR_COUNT - recent.length).fill(0), ...recent];
-  }
-
-  let viewer = $derived(!addHidden && !asking ? viewerFor(box) : undefined);
-  let capture = $state<PreviewCapture>();
   export function chooseFiles(): void {
     fileInput?.click();
   }
@@ -403,12 +395,6 @@
   }
 </script>
 
-{#if viewer}
-  {#key viewer}
-    <PreviewCapture bind:this={capture} host={viewer.slot} disabled={disabled || attachmentsDisabled}
-      dismissMenu={() => addMenuOpen = false} defer={deferCapture} files={givenAttachments} add={onFiles} remove={onRemoveAttachment} {focus} />
-  {/key}
-{/if}
 <svelte:window
   onkeydowncapture={(event) => { swallowNextClick = false; inputModality(event); }}
   onpointerdowncapture={(event) => {
@@ -459,11 +445,7 @@
     <div class="chat-voice-line" data-conversation-voice={voicePhase}>
       {#if voice.state.phase === "recording"}
         <span class="chat-voice-word cv-visually-hidden" role="status">Recording</span>
-        <span class="chat-voice-bars" aria-hidden="true">
-          {#each voiceBars(voice.state.levels) as level, index (index)}
-            <span class="chat-voice-bar" style:--voice-level={level}></span>
-          {/each}
-        </span>
+        <VoiceBars levels={voice.state.levels} />
         <span class="chat-voice-clock">{formatVoiceTime(voice.state.elapsedMs)}</span>
       {:else if voice.state.phase === "transcribing"}
         <span class="chat-voice-word chat-voice-shimmer" role="status">Transcribing…</span>
@@ -534,7 +516,7 @@
       {#if !addHidden}
         <ComposerAddMenu bind:open={addMenuOpen} bind:root={addMenuElement}
           disabled={disabled || attachmentsDisabled} fileCount={attachments.length}
-          onPoint={viewer ? () => { void capture?.start(); } : undefined}
+          onPoint={asking ? undefined : () => { void point({ add: (picture) => onFiles([picture], deferCapture), focus: () => void focus() }); }}
           onFile={() => fileInput?.click()} {onCommand}
         />
         <input bind:this={fileInput} class="chat-image-input" data-conversation-file-input type="file" multiple
@@ -673,24 +655,6 @@
     animation: chat-voice-shimmer var(--cv-shimmer) linear infinite;
   }
   @keyframes chat-voice-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-  .chat-voice-bars {
-    flex: 1;
-    min-width: 0;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 3px;
-    overflow: hidden;
-  }
-  .chat-voice-bar {
-    flex: none;
-    width: 2px;
-    height: max(2px, calc(var(--voice-level, 0) * 22px));
-    border-radius: 1px;
-    background: var(--cv-t2);
-    transition: height var(--cv-dur-fast) linear;
-  }
   .chat-voice-clock {
     flex: none;
     margin-inline-start: auto;

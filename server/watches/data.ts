@@ -1,3 +1,4 @@
+import { has_user_rights } from '../core/authority/user_rights.ts';
 import { schedule_name_key } from '../schedules/logic/names.ts';
 import { is_record } from '../core/records.ts';
 import { occurrences, timing } from '../schedules/logic/timing.ts';
@@ -49,7 +50,7 @@ export interface WatchRow {
   last_usage: string | null;
   timer_revision: number;
   enabled: number;
-  off_by: 'owner' | 'agent' | null;
+  off_by: 'owner' | 'agent' | 'chief' | null;
   off_at: number | null;
   memory: string;
   next_at: number | null;
@@ -119,9 +120,16 @@ function summary(row: NamedRow): WatchSummary {
   };
 }
 /** Names that a person reads as the same one: capitals, spaces and invisible marks do not count. */
-/** An agent names its own script by name. A person has the ID from the list. */
+/** An agent names its own script by name. The User, and The Boss for the script of another agent,
+ * have the ID from the list. */
 function find(sql: ReadSql, actor: Principal, named: string): NamedRow | undefined {
-  if (actor.kind === 'owner') return sql.get<NamedRow>(NAMED + ' WHERE s.id=?', [named]);
+  return (
+    find_own(sql, actor, named) ??
+    (has_user_rights(actor) ? sql.get<NamedRow>(NAMED + ' WHERE s.id=?', [named]) : undefined)
+  );
+}
+/** The text of a script belongs to its agent. */
+function find_own(sql: ReadSql, actor: Principal, named: string): NamedRow | undefined {
   return sql
     .all<NamedRow>(NAMED + ' WHERE s.actor_kind=? AND s.actor_id=?', [actor.kind, actor.id])
     .find(({ name }) => schedule_name_key(name) === schedule_name_key(named));
@@ -212,6 +220,8 @@ function change_timer(
     ],
   );
 }
+const is_own = (actor: Principal, row: WatchRow) =>
+  row.actor_kind === actor.kind && row.actor_id === actor.id;
 /** Resolve the record by ID before using the existing agent or User switch. */
 export function control_script(
   tx: TransactionSql,
@@ -223,14 +233,14 @@ export function control_script(
   const row = tx.get<WatchRow>('SELECT * FROM watch_scripts WHERE id=?', [id]);
   if (
     !row ||
-    (actor.kind !== 'owner' && (row.actor_id !== actor.id || row.actor_kind !== actor.kind))
+    (!has_user_rights(actor) && (row.actor_id !== actor.id || row.actor_kind !== actor.kind))
   )
     return fail('Script not found.');
   if ('on' in body)
     return switch_script(
       tx,
       actor,
-      actor.kind === 'owner' ? id : row.name,
+      has_user_rights(actor) ? id : row.name,
       body.on as boolean,
       now,
     );
@@ -259,7 +269,7 @@ export function save(
   for (const key of Object.keys(body))
     if (!['text', 'every_minutes', 'timing', 'create'].includes(key))
       fail('Unknown script field: ' + key);
-  const before = find(tx, actor, name);
+  const before = find_own(tx, actor, name);
   if (body.create === true && before) fail('That script name is in use.');
   if (body.create === false && !before) fail('Script not found.');
   const text = 'text' in body ? body.text : before?.text;
@@ -295,7 +305,7 @@ export function save(
       ],
     );
   }
-  const { id } = find(tx, actor, name)!;
+  const { id } = find_own(tx, actor, name)!;
   record_commands(tx, { kind: 'watch_script', owner_id: id }, [script_command(name, text)], {
     author: actor,
     now,
@@ -339,10 +349,10 @@ export function switch_script(
   const row = require_row(tx, actor, named);
   const by_owner = actor.kind === 'owner';
   if (on && !row.enabled) {
-    if (row.off_by === 'owner' && !by_owner)
+    if (row.off_by === 'owner' && !has_user_rights(actor))
       throw new PlannerError(
         'agent_forbidden',
-        'The User turned this script off. Only the User can turn it on again.',
+        'The User turned this script off. Only the User or The Boss can turn it on again.',
       );
     if (row.tested_text === null)
       fail('Test this script first. Only a script with a good test can go on the timer.');
@@ -353,14 +363,14 @@ export function switch_script(
   } else if (!on && (row.enabled || (by_owner && row.off_by !== 'owner')))
     tx.run(
       'UPDATE watch_scripts SET enabled=0,off_by=?,off_at=?,next_at=NULL,timer_revision=timer_revision+1 WHERE id=?',
-      [by_owner ? 'owner' : 'agent', now, row.id],
+      [by_owner ? 'owner' : is_own(actor, row) ? 'agent' : 'chief', now, row.id],
     );
   return summary(require_row(tx, actor, named));
 }
 export function remove(tx: TransactionSql, actor: Principal, named: string): { name: string } {
   const row = require_row(tx, actor, named);
-  if (row.off_by === 'owner' && actor.kind !== 'owner')
-    throw new PlannerError('agent_forbidden', 'Only the User can end this pause.');
+  if (row.off_by === 'owner' && !has_user_rights(actor))
+    throw new PlannerError('agent_forbidden', 'Only the User or The Boss can end this pause.');
   tx.run('DELETE FROM watch_scripts WHERE id=?', [row.id]);
   return { name: row.name };
 }
@@ -372,7 +382,8 @@ export function ask_for_test(
   memory: string | null,
   now: number,
 ): WatchTest {
-  const row = require_row(tx, actor, named);
+  const row = find_own(tx, actor, named);
+  if (!row) throw new PlannerError('not_found', 'Script not found.');
   const test: WatchTest = { state: 'waiting', id: randomUUID(), asked_at: now, memory };
   tx.run('UPDATE watch_scripts SET test=? WHERE id=?', [JSON.stringify(test), row.id]);
   return test;

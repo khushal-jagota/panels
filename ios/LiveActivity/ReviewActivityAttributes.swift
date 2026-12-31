@@ -8,5 +8,7 @@ struct ReviewActivityAttributes: ActivityAttributes {
     /// Older pushes omit this attribute.
     var generation: Int64? = nil
 
-    static let reviewURL = URL(string: "panels://review")!
+    static let reviewURL = URL(string: "regularstaff://review")!
+    /// iOS can still show a card that it drew before the update.
+    static let earlierReviewURL = URL(string: "panels://review")!
 }

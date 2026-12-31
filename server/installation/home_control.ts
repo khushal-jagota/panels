@@ -85,7 +85,7 @@ const HOME_COMMANDS = [
   'remove',
   /** Only a removal that passed the rename. It never touches a home that is there again. */
   'finish_removal',
-  /** Linux only, for scripts/panels_server_setup.sh: go on with an install that lost its power. */
+  /** Linux only, for scripts/regular_staff_server_setup.sh: go on with an install that lost its power. */
   'finish_setup',
 ] as const;
 export type HomeControlRequest =
@@ -468,7 +468,7 @@ async function stop_all(
         still_running,
       };
 }
-/** The options that scripts/panels_server_setup.sh installs with. */
+/** The options that scripts/regular_staff_server_setup.sh installs with. */
 async function complete_setup(
   root: string,
   port: number,

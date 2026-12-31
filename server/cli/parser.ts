@@ -17,7 +17,7 @@ export function ticket_argument(
   environment: NodeJS.ProcessEnv,
 ): string | undefined {
   if (positional !== null && positional !== undefined && positional !== '-') return positional;
-  const value = (environment.PLAN_TICKET_ID ?? '').trim();
+  const value = (environment.REGULAR_STAFF_TICKET_ID ?? '').trim();
   return value && value !== '-' ? value : undefined;
 }
 
@@ -103,10 +103,7 @@ export function parse(
   return selected;
   function help_for(command: CliCommand, commander_help: string): string {
     const role = role_of(environment);
-    const help = command === root && role ? role_card(root, role) : commander_help;
-    return environment.PLAN_COMMAND_NAME === 'staff'
-      ? help.replace(/(?<![\w./-])panels(?=\s|$)/g, 'staff')
-      : help;
+    return command === root && role ? role_card(root, role) : commander_help;
   }
 }
 function unknown_command(group: CliCommand, commander_message: string) {

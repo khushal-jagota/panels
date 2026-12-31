@@ -47,7 +47,7 @@ test('the file catalog reads one folder, whatever the size of the owner folder',
       ]),
     ),
   );
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' });
   const app = await createApp(config, { database, areas: [{ prefix: '', routes }] });
   const read = async (directory: string) => {
     const response = await app.inject({

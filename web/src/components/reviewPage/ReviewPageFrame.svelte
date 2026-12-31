@@ -6,6 +6,7 @@
   import type { VirtualElement } from "@floating-ui/dom";
   import type { ReviewPageFacts } from "../../lib/reviewPage/facts";
   import { frameFont, type FrameAct } from "../../lib/proposalCard/frame";
+  import { frameSays, frameWord } from "../../lib/proposalCard/frameWords";
   import { filedHtml, isClosedPage } from "../../lib/proposalCard/filedHtml";
   import { chartPlaces, placesKept, type ChartPlace, type ChartSize } from "../../lib/reviewPage/chartPlaces";
   import inside from "../../lib/reviewPage/insidePage.js?raw";
@@ -29,10 +30,10 @@
   /** The page gets the titles of all cards, so it must not load anything that can carry them away. */
   const POLICY = "default-src data: blob: 'unsafe-inline' 'unsafe-eval'";
   /* Without `break-inside`, WebKit measures with the heights that the rows had before their last change. */
-  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer panels{[data-panels=message] {
+  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer regular-staff{:is([data-regular-staff=message],[data-panels=message]) {
     opacity:0!important; pointer-events:none!important; padding:0!important; border:0!important;
     height:var(--message-height, 0px)!important; min-height:var(--message-height, 0px)!important; max-height:none!important;
-  }html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}[data-panels=figure]{display:inline-block;min-width:2ch;white-space:nowrap}}html[data-measured],html[data-measured] body{height:auto!important}html[data-measured] body>*{break-inside:avoid!important}</style><script>${inside}<\/script>`;
+  }html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}:is([data-regular-staff=figure],[data-panels=figure]){display:inline-block;min-width:2ch;white-space:nowrap}}html[data-measured],html[data-measured] body{height:auto!important}html[data-measured] body>*{break-inside:avoid!important}</style><script>${inside}<\/script>`;
   type Box = { left: number; top: number; width: number; height: number };
 
   /** Both return buttons stand where a person can press them. */
@@ -74,11 +75,11 @@
   $effect(() => {
     if (!answer) return;
     const staff = facts.staff.map(({ face, ...one }) => sent.get(one.id) === face ? one : { ...one, face });
-    answer({ panels: "facts", facts: $state.snapshot({ ...facts, staff }) });
+    answer(frameSays("facts", { facts: $state.snapshot({ ...facts, staff }) }));
     sent = new Map(facts.staff.map(({ id, face }) => [id, face]));
   });
   let recipientHeight = $state(0);
-  $effect(() => { if (written) answer?.({ panels: "message", height: written / scale, above: recipientHeight / scale, grown: writes }); });
+  $effect(() => { if (written) answer?.(frameSays("message", { height: written / scale, above: recipientHeight / scale, grown: writes })); });
 
   let places = $state.raw<ChartPlace[]>([]);
   let sizes = $state.raw<Record<string, ChartSize>>({});
@@ -91,7 +92,7 @@
     const known = sizes[id];
     if (known?.width === size.width && known.height === size.height) return;
     sizes = { ...sizes, [id]: size };
-    answer?.({ panels: "chart", id, ...size });
+    answer?.(frameSays("chart", { id, ...size }));
   }
   /** The page waits for its charts, so that nothing in it jumps, but never long. */
   const WAIT_MS = 3000;
@@ -106,7 +107,7 @@
   $effect(() => { if (!answer) return; const wait = setTimeout(() => { still = true; }, WAIT_MS); return () => clearTimeout(wait); });
 
   function onsay({ data }: MessageEvent, say: (message: object) => void): void {
-    if (data?.panels === "layout") {
+    if (frameWord(data) === "layout") {
       measured = { window: Number(data.window) || 0, height: Number(data.height) || 0 };
       const messageWent = !!box && data.message?.height < box.height - 1;
       box = data.message;
@@ -119,7 +120,7 @@
         sent.clear();
         answer = (message) => say(message);
       }
-    } else if (data?.panels === "missing" && Array.isArray(data.names)) {
+    } else if (frameWord(data) === "missing" && Array.isArray(data.names)) {
       if (data.names.length) onstop(`does not show ${data.names.join(" and ")}`, false);
       else checked = true;
     }

@@ -1,29 +1,25 @@
-import type { CaptureAnswer, CaptureReceipt, CaptureRequest, CaptureWorker } from "../../../../desktop/src/bridge";
+import type { CaptureAnswer, CaptureReceipt, CaptureRequest, CaptureSend, CaptureWorker } from "../../../../desktop/src/bridge";
 import { attachmentUploadAdapter } from "../conversation/attachmentUploads/adapter";
 import { attachmentTransfersFor } from "../conversation/attachmentUploads/uploads";
 import { mintSentMessageId } from "../conversation/outgoing";
 import { sentMessageLedgerFor } from "../conversation/sentMessages/ledger.svelte";
-import type { NavigationTicket } from "../navigation/presentation";
 import { pictureFile } from "./picture";
-import { requestPoint } from "./preview.svelte";
+import { pointingKnown } from "./offer";
+import { point } from "./pointing.svelte";
 
-export function captureWorkers(tickets: Iterable<NavigationTicket>, current: string | null): CaptureWorker[] {
-  return Array.from(tickets).sort((a,b) => (b.activity_at ?? 0) - (a.activity_at ?? 0))
-    .flatMap(row => row.terminal || row.integrity_error || row.conversation_id === undefined ? [] : [{
-      id: row.id, conversation: row.conversation_id, title: row.title, manager: row.manager_title ?? "The Boss", current: row.id === current,
-    }]);
+/** The Mac app asks for the list, and later sends one picture. It can also press the keys for this window. */
+export async function answerCapture(request: CaptureRequest, people: () => CaptureWorker[]): Promise<CaptureAnswer> {
+  if (request.kind === "point") { void point(); return null; }
+  if (request.kind === "workers") return people();
+  return sendPicture(request.send, people());
 }
 
-export async function answerCapture(request: CaptureRequest, tickets: Iterable<NavigationTicket>, current: string | null): Promise<CaptureAnswer> {
-  if (request.kind === "point") { requestPoint(); return null; }
-  const workers = captureWorkers(tickets, current);
-  if (request.kind === "workers") return workers;
-  const { worker, png, note } = request.send;
-  const destination = workers.find(w => w.id === worker.id && w.conversation === worker.conversation);
-  if (!destination) return { status: "error", reason: "This conversation changed. Choose another Worker or reopen capture." };
+export async function sendPicture({ worker, png, note }: CaptureSend, people: readonly CaptureWorker[]): Promise<CaptureReceipt> {
+  const destination = people.find(p => p.id === worker.id && p.conversation === worker.conversation);
+  if (!destination) return { status: "error", reason: "This conversation changed. Choose someone else, or start again." };
 
   const conversationId = destination.conversation;
-  const owner = { kind: "ticket" as const, id: destination.id };
+  const owner = { kind: destination.kind ?? "ticket", id: destination.id };
   const ledger = sentMessageLedgerFor(owner);
   const transfers = attachmentTransfersFor("capture", attachmentUploadAdapter);
   const sentAt = Date.now(), messageId = mintSentMessageId(sentAt);
@@ -43,6 +39,7 @@ export async function answerCapture(request: CaptureRequest, tickets: Iterable<N
     fate: { kind: "waiting" },
   }, { draftKey: "capture:" + messageId });
   if (reason) { transfers.remove(file); return { status: "error", reason }; }
+  pointingKnown();
 
   return new Promise<CaptureReceipt>(resolve => {
     function finish(answer: CaptureReceipt) {

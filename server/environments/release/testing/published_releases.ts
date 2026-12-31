@@ -13,6 +13,7 @@ interface ReleaseCase {
   name: string;
   revision?: string;
   padding?: number;
+  padding_after?: number;
   releases: Entry[];
   answers: Record<ReleaseTarget, number | 'none' | 'refused'>;
 }
@@ -50,10 +51,12 @@ export const release_cases = fixture.cases.map((item) => {
   const list = [
     ...Array.from({ length: item.padding ?? 0 }, () => ({ tag_name: 'desktop-v1.0.0' })),
     ...built.map(({ release }) => release),
+    ...Array.from({ length: item.padding_after ?? 0 }, () => ({ tag_name: 'desktop-v1.0.0' })),
   ];
   return {
     ...item,
-    read_page: (page: number) => list.slice((page - 1) * 100, page * 100),
+    /** Null: GitHub refuses the page with status 422. */
+    read_page: (page: number) => (page > 10 ? null : list.slice((page - 1) * 100, page * 100)),
     read_proof: (id: number) =>
       built[item.releases.findIndex(({ number }) => number * 10 === id)]?.publication,
   };

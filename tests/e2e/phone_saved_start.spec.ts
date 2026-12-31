@@ -21,7 +21,7 @@ const pageIsSaved = (page: Page, key: string) => expect.poll(() => page.evaluate
 
 // Risk: a phone keeps an old release after an update, or loses what was typed when the old one leaves.
 test('the app on a phone starts with no server, and an old saved release gives way to the new one', async ({ serverFactory, newContext }) => {
-  const server = await serverFactory({ host: 'test_host', environment: { PLAN_APP_SHA: A } });
+  const server = await serverFactory({ host: 'test_host', environment: { REGULAR_STAFF_APP_SHA: A } });
   const manager = await api.post(server, '/api/managers', { title: 'Seed catalog' });
   await startConversation(server, 'saved-start');
   await bindConversation(server, 'manager', String(manager.id), 'saved-start');
@@ -48,7 +48,7 @@ test('the app on a phone starts with no server, and an old saved release gives w
   await expect(fromSaved(other)).toHaveCount(1);
 
   for (const next of [B, A]) {
-    server.environment.PLAN_APP_SHA = next;
+    server.environment.REGULAR_STAFF_APP_SHA = next;
     await restartServer(server);
     for (const window of [page, other]) {
       await expect(release(window)).toHaveAttribute('content', next, { timeout: 30_000 });

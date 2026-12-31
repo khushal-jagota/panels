@@ -2,6 +2,9 @@ export const NEAR_NEWEST_LINE_PIXELS = 48;
 
 export const SENT_MESSAGE_TOP_GAP_PIXELS = 32;
 
+/** Between the field of a page in which a person types and the message box. */
+export const FIELD_GAP_PIXELS = 16;
+
 /**
  * The newest line's bottom gap keeps a message's hover time and Copy unclipped, and
  * ConversationViewport's thread bottom padding matches it.

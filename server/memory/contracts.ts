@@ -59,15 +59,15 @@ export interface AgentsLogin {
 }
 export const MAC_SOURCES = ['imessage', 'contacts'] as const;
 export type MacSource = (typeof MAC_SOURCES)[number];
-/** Each source comes from one Mac. The person can choose it before the memory is on. */
+/** Their names in GBrain. */
+export const MAC_SOURCE_IDS: Readonly<Record<MacSource, string>> = {
+  imessage: 'messages',
+  contacts: 'contacts-mac',
+};
+/** What a home saved before iMessage was one connection. `memory_sources` makes that connection of it. */
 export type MacSourceChoices = {
   readonly [source in MacSource]?: { readonly machine_id: string; readonly on: boolean };
 };
-export type MacSourceState =
-  /** `not_asked`: macOS asks for the contacts, but only once. */
-  | { readonly kind: 'checking' | 'ready' | 'not_asked' | 'no_access' | 'away' }
-  | { readonly kind: 'failed'; readonly reason: string };
-
 /** What the brain keeps for itself, with the secrets of this one database. */
 export interface BrainState {
   readonly personal_pages_created?: boolean;
@@ -106,12 +106,10 @@ export interface FrontState {
   readonly first_on?: number;
   readonly on_since: number | null;
 }
-/** What the home end of the Mac part keeps for itself. */
+/** What the address of the Mac sources keeps for itself. */
 export interface MacState {
   readonly mac_key?: string;
   readonly mac_ports?: MacPorts;
-  /** The sources that each Mac last turned on, so that a Mac that was away hears of a change. */
-  readonly mac_told?: Readonly<Record<string, readonly MacSource[]>>;
 }
 /** Where GBrain reads a source: a port of this machine. */
 export type MacPorts = { readonly [source in MacSource]?: number };
@@ -171,17 +169,6 @@ export interface MemoryTokens {
   readonly month: number;
   readonly quarter: number;
 }
-export interface MacChoice {
-  readonly machine_id: string;
-  readonly name: string;
-  readonly is_away: boolean;
-}
-export interface MacSourceView {
-  readonly machine_id: string;
-  readonly machine_name: string;
-  readonly on: boolean;
-  readonly state: MacSourceState;
-}
 /** What the page shows. */
 export interface MemoryView {
   readonly available: boolean;
@@ -201,10 +188,9 @@ export interface MemoryView {
   readonly last_night: MemoryNight | null;
   readonly problem: (MemoryProblem & ProblemWords) | null;
   readonly agents: readonly MemoryAgentOption[];
-  /** The Macs that can give messages and contacts. */
-  readonly macs: readonly MacChoice[];
-  /** Null when this release has no signed GBrain Helper. */
-  readonly mac_sources: { readonly [source in MacSource]: MacSourceView | null } | null;
+  /** Both stay empty. An iPhone app from before iMessage was one connection reads them. */
+  readonly macs: readonly never[];
+  readonly mac_sources: null;
 }
 /** What the page of the memory gets. */
 export interface PastLoad {
@@ -231,11 +217,9 @@ export interface LearningView {
   readonly waiting: number;
   /** Work that failed five times. */
   readonly set_aside: number;
-  /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
-  readonly first_removal: string | null;
 }
-/** Earlier homes can also hold the first three reasons. */
-export type WhyNotUsed = 'meaning' | 'permission' | 'one_case' | 'not_filed';
+/** Only earlier homes hold the first two reasons. */
+export type WhyNotUsed = 'meaning' | 'one_case' | 'not_filed';
 /** Words of the User that did not go into the memory. */
 export interface LessonNotUsed {
   readonly title: string;
@@ -319,7 +303,14 @@ export interface MemoryReading {
   readonly time_zone: string;
   /** Ends when GBrain has all that is new. */
   read(source: OutsideSource): Promise<void | SummaryFallback>;
+  /** Takes what is new on a Mac. GBrain knows it by the name of the source. */
+  read_mac(source: MacSource, read: MacRead): Promise<void>;
 }
+/** One read that GBrain asks of its helper, and the answer of the connection. */
+export type MacRead = (
+  endpoint: string,
+  query: Readonly<Record<string, string>>,
+) => Promise<{ readonly status: number; readonly data: unknown }>;
 
 /** What is said in a conversation when a message goes to its agent. */
 export interface Talk {
@@ -391,8 +382,12 @@ export interface WorkingText {
   /** In use now. Empty when there is none. */
   readonly text: string;
   readonly locked: boolean;
-  /** Not in use before the User says yes. */
+  /** A text that a lock keeps out, or that waits for the yes of the User. */
   readonly waiting: WaitingWorkingText | null;
+  /** Unix seconds. */
+  readonly waiting_since?: number;
+  /** The waiting words that the User skipped in Review. */
+  readonly skipped?: string;
   /** The newest first. */
   readonly versions: readonly WorkingTextVersion[];
 }

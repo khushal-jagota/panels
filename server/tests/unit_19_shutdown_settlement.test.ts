@@ -75,7 +75,10 @@ test('four service deadlines reject without completing their actual settlement',
   });
   const backend = create_backend_runtime({
     database: f.database,
-    config: loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
+    config: loadConfig(undefined, {
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: f.database_path,
+    }),
     now: () => new Date(100_000),
     environment: Object.assign(new RecordingBackendProbeEnvironment(), {
       shutdown: () => {

@@ -1,6 +1,6 @@
 /* Runs in the frame first. The page around it says so when something of the page did not work. */
 (() => {
-  const leftOut = () => { parent.postMessage({ panels: "left-out" }, "*"); };
+  const leftOut = () => { parent.postMessage({ panels: "left-out", regularStaff: "left-out" }, "*"); };
   addEventListener("securitypolicyviolation", leftOut);
   // A script of the page stopped. A notice of the browser has no error.
   addEventListener("error", ({ error }) => { if (error) leftOut(); });
@@ -13,7 +13,7 @@
   };
   addEventListener("error", seen, true);
   addEventListener("load", seen, true);
-  addEventListener("load", () => parent.postMessage({ panels: "here" }, "*"));
+  addEventListener("load", () => parent.postMessage({ panels: "here", regularStaff: "here" }, "*"));
 
   // A closed page makes no calls.
   for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"])

@@ -1,3 +1,4 @@
+import { bothNames } from '../shared/renamedHeaders.ts';
 import { createHash } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
 import { open, stat, type FileHandle } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { file_version } from '../core/http/static.ts';
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { child_lifetime, signal_child } from '../lifecycle/owned_processes.ts';
 
-const PREVIEW_HEADER = 'x-panels-chat-preview';
+const PREVIEW_HEADER = 'x-regular-staff-chat-preview';
 const MAX_ENTRIES = 64;
 const MAX_JOBS = 16;
 const PARALLEL_JOBS = 2;
@@ -34,7 +35,7 @@ type Entry = {
 
 export async function preview_missing(reply: FastifyReply): Promise<void> {
   await reply
-    .header(PREVIEW_HEADER, 'missing')
+    .headers(bothNames({ [PREVIEW_HEADER]: 'missing' }))
     .header('cache-control', 'no-store')
     .code(404)
     .send();
@@ -130,10 +131,11 @@ export class ChatPreviews {
     }
     reply
       .header('cache-control', 'private, no-cache')
-      .header(PREVIEW_HEADER, 'ready')
+      .headers(bothNames({ [PREVIEW_HEADER]: 'ready' }))
       .header('x-content-type-options', 'nosniff')
       .header('etag', media.tag);
-    if (media.duration) reply.header('x-panels-video-duration', media.duration);
+    if (media.duration)
+      reply.headers(bothNames({ 'x-regular-staff-video-duration': media.duration }));
     const validators = request.headers['if-none-match']?.split(',');
     if (validators?.some((tag) => ['*', media.tag].includes(tag.trim().replace(/^W\//, '')))) {
       await reply.code(304).send();

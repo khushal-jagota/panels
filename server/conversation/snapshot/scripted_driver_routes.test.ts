@@ -145,8 +145,8 @@ test('a scripted driver gets its card, sign-in routes, driver list entry, icon a
   );
   const database = fixture();
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   const writes = new ConversationHttpWriteScope();
   const runtime = create_backend_runtime({ database, config, now: () => new Date(), registry });

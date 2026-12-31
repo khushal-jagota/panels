@@ -393,7 +393,7 @@ test(
     });
     expect(chosen.status).toBe(200);
     await world.settle();
-    expect(world.take().at(-1)!.text).toContain(`panels send-message --manager ${manager}`);
+    expect(world.take().at(-1)!.text).toContain(`staff send-message --manager ${manager}`);
     expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
     await world.end_turn(ticket);
     await world.settle({ busy_supervisors: true });
@@ -631,7 +631,7 @@ test('a Worker hears once of changed stages, with the next message of anyone, an
   });
   await world.settle();
   const [first] = world.take().filter(({ to }) => to === `ticket:${ticket}`);
-  expect(first!.text).toContain(`panels send-message --manager ${manager}`);
+  expect(first!.text).toContain(`staff send-message --manager ${manager}`);
   expect(first!.text).not.toContain('[Stages changed]');
   const change = async (body: Record<string, unknown>) => {
     const answer = await world.manager(manager).edit(ticket, body);

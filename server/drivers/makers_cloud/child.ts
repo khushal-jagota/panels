@@ -43,7 +43,7 @@ export function cloud_child_factory(
           inherited_environment: host.environment,
           environment_overrides: [
             ...conversation_settings(host.environment, manifest),
-            ['PLAN_SERVER_URL', host.panels_server_url],
+            ['REGULAR_STAFF_SERVER_URL', host.panels_server_url],
             ...(worker_process_root ? [worker_process_root_environment(worker_process_root)] : []),
           ],
         };

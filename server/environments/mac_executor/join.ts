@@ -1,3 +1,4 @@
+import { is_setting } from '../../core/setting_names.ts';
 import { lstat, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -67,7 +68,7 @@ function join_environment(home: string, ambient: Readonly<NodeJS.ProcessEnv>) {
   const environment = copy_environment(ambient);
   for (const name of Object.keys(environment))
     if (
-      name.startsWith('PLAN_') ||
+      is_setting(name) ||
       name.startsWith('DYLD_') ||
       ['NODE_OPTIONS', 'NODE_PATH'].includes(name)
     )
@@ -235,7 +236,7 @@ async function wait_for_lease(
     performance.now() / 1000 + JOIN_LEASE_TIMEOUT_SECONDS,
     execution.deadline ?? Infinity,
   );
-  const health_environment = { ...environment, PLAN_EXECUTOR_ROOT: paths.state };
+  const health_environment = { ...environment, REGULAR_STAFF_EXECUTOR_ROOT: paths.state };
   let detail = 'The machine code did not report an accepted lease';
   while (performance.now() / 1000 < deadline) {
     assert_release_execution(execution);

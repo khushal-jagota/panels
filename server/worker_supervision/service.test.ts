@@ -151,9 +151,9 @@ async function setup(
     isolated: true,
   };
   const environment = {
-    PLAN_TICKET_ID: 'ticket',
-    PLAN_CONVERSATION_ID: 'conversation',
-    PLAN_WORKER_PROCESS_ROOT: root,
+    REGULAR_STAFF_TICKET_ID: 'ticket',
+    REGULAR_STAFF_CONVERSATION_ID: 'conversation',
+    REGULAR_STAFF_WORKER_PROCESS_ROOT: root,
   };
   const worker = { runtime, conversation_id: 'conversation', worker_ticket_id: 'ticket' };
   const agent = (conversation_id: string) => ({ runtime, conversation_id, worker_ticket_id: null });
@@ -183,7 +183,7 @@ test('journals reject nonprivate files and invalid process evidence before signa
     ['manager', 'manager:m_one'],
     ['chief', 'chief'],
   ]) {
-    const env = { ...f.environment, PLAN_ACTOR: actor, PLAN_MANAGER_ID: 'm_one' };
+    const env = { ...f.environment, REGULAR_STAFF_ACTOR: actor, REGULAR_STAFF_MANAGER_ID: 'm_one' };
     other.native.worker_identity.mockReturnValue({ agent_key: key });
     await expect(WorkerSupervisor.create(env, f.root, other.agent('same'))).rejects.toThrow(
       'agent PID 20',
@@ -503,7 +503,8 @@ test('a failed first check still kills, and a hung process holds its scratch fol
   const f = await setup({ cgroups, clock });
   const home = join(f.root, 'home');
   const processes = new ChildProcesses();
-  const scratch = () => WorkerScratch.create({ PLAN_TICKET_ID: 'ticket' }, { home, processes });
+  const scratch = () =>
+    WorkerScratch.create({ REGULAR_STAFF_TICKET_ID: 'ticket' }, { home, processes });
   await mkdir(home);
   const old = await scratch();
   const worker = await WorkerSupervisor.create(f.environment, f.root, f.worker);
@@ -543,7 +544,7 @@ test('a failed first check still kills, and a hung process holds its scratch fol
   expect(again).toMatchObject({ complete: true, remains: true });
   expect(restarted.killed_children.has('child')).toBe(true);
   const second = { ...f.worker, runtime: restarted };
-  const environment = { ...f.environment, PLAN_EXECUTOR_CHILD_ID: 'child' };
+  const environment = { ...f.environment, REGULAR_STAFF_EXECUTOR_CHILD_ID: 'child' };
   await WorkerSupervisor.create(environment, f.root, second);
   // The kill of the old process says nothing about a retried start of the same child.
   expect(restarted.killed_children.has('child')).toBe(false);
@@ -592,7 +593,7 @@ test('native transport failure does not skip owned-process escalation and reconc
   );
   expect((await records.read(sibling)).boot_ended).toBe(true);
   const pending = await WorkerSupervisor.create(
-    { ...f.environment, PLAN_TICKET_ID: 'pending-native' },
+    { ...f.environment, REGULAR_STAFF_TICKET_ID: 'pending-native' },
     f.root,
     { ...f.worker, worker_ticket_id: 'pending-native' },
   );

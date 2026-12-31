@@ -1,6 +1,7 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
-  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+  import { keepPreviousData } from '@tanstack/svelte-query';
+  import { createQuery } from '../../lib/createQuery';
   import { jsonQuery } from '../../lib/queryCatalogue';
   import type { HistoryOwnerKind, ConversationHistoryPage } from '../../lib/catalogs/history';
   import { CATALOG_PAGE_SIZE, CATALOG_ROW_HEIGHT, CATALOG_WINDOW_STEP, CATALOG_OVERSCAN_ROWS } from '../../lib/catalogs/config';

@@ -1,15 +1,17 @@
 import SwiftUI
 
-/// One reply box and read action per message.
+/// The waiting messages of one conversation, in order, with one reply box and one Mark read.
+/// A message that arrives while the User looks at the page has a card of its own.
 /// The read and reply logic is ReviewMessageDecision's.
 struct ReviewMessageCard: View {
+    let box: ReviewBox
+    /// The first message that still waits.
     let item: ReviewItem
     let isActive: Bool
     /// Owned by the session so the next message can be read ahead, like proposals.
     let decision: ReviewMessageDecision
     /// The server's reason for refusing this card's latest Mark read.
     let refusal: String?
-    let arrived: Bool
     let onResolve: ReviewMessageActions.Resolution
     @Environment(AppStore.self) private var store
     @Environment(\.reviewEnded) private var ended
@@ -25,14 +27,21 @@ struct ReviewMessageCard: View {
                     ReviewInlineNote(tone: .refused, title: "Refused", text: refusal)
                 }
                 if decision.loaded {
-                    if arrived {
+                    if box.arrived {
                         Text("New message").regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(RegularStaffTheme.Web.secondary)
                     }
                     ForEach(decision.messages) { message in
-                        let waiting = session?.waitingCard(item.id)
+                        let part = box.items.first { $0.messageSequence == message.sequence } ?? item
+                        let waiting = session?.waitingCard(part.id)
                         let canAnswer = live.addressCurrent && waiting?.conversationId == item.conversationId && waiting?.messageSequence == message.sequence
+                        if message.sequence != decision.messages.first?.sequence {
+                            Rectangle().fill(RegularStaffTheme.Web.tertiary.opacity(0.45)).frame(width: 24, height: 0.5)
+                                .padding(.vertical, 2).accessibilityHidden(true)
+                        }
                         ReviewMessageContent(message: message, conversationID: item.conversationId ?? "", owner: canAnswer ? item.owner : nil, pages: pages)
                             .accessibilityIdentifier("review.message.\(message.sequence)")
+                            // A file that opens from a message names it, so its answers go with that message.
+                            .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: part.id)))
                     }
                     if !live.addressCurrent {
                         Text("Historical conversation, read only").regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
@@ -40,7 +49,7 @@ struct ReviewMessageCard: View {
                 } else if decision.error == nil, decision.windowBound == nil { ScreenLoadingView(title: "messages") }
                 if let error = decision.error {
                     Text(error).textSelection(.enabled).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.error).cardError(error)
-                    if !decision.loaded { Button("Try again") { Task { await decision.load(item: live, api: store.client) } }.regularStaffScaledFont(size: 13) }
+                    if !decision.loaded { Button("Try again") { Task { await decision.load(item: live, members: box.items, api: store.client) } }.regularStaffScaledFont(size: 13) }
                 }
             }
         } dock: {
@@ -49,6 +58,7 @@ struct ReviewMessageCard: View {
         }
         .environment(\.pageReply, .review(item, isActive, decision, actions, onResolve))
         .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))
+        .onChange(of: decision.movesDrafts) { _, moves in if !moves { decision.gather() } }
         .onChange(of: isActive && decision.loaded ? decision.messages.last?.sequence : nil, initial: true) { _, through in
             if let through, through > 0 { decision.present(through: through) }
         }

@@ -86,11 +86,17 @@ const MEMORY: Readonly<Record<string, ServiceReads>> = {
     ],
   },
   circleback: { tools: ['list_meetings', 'get_transcript'] },
+  imessage: { direct: ['/v1/imessage/threads', '/v1/imessage/thread'] },
 };
 const BUILT_IN_SCRIPTS: Readonly<
   Record<string, { own_switch: boolean; reads: Readonly<Record<string, ServiceReads>> }>
 > = {
   memory: { own_switch: true, reads: MEMORY },
+  // The same Mac gives the contacts, and the person turns them on by themselves.
+  memory_contacts: {
+    own_switch: true,
+    reads: { imessage: { direct: ['/v1/contacts/changes'] } },
+  },
 };
 
 /** Has a switch of its own on the page of the account, so the list of scripts leaves it out. */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { untrack } from "svelte";
   import type { CloudView, KeptCloudWork } from "../../../../server/shared/cloud";
   import { askToPush, changedWork, deleteWithWork, startNew, tryAgain } from "../../lib/cloud/requests";

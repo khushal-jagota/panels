@@ -18,6 +18,7 @@ struct SealedHTMLView<Instead: View>: View {
     @State private var inFull = false
     @State private var wait = FileWait()
     @Environment(\.conversationRowViewport) private var row
+    @Environment(\.conversationRowTap) private var rowTap
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     @Environment(\.inReviewCard) private var inCard
@@ -130,7 +131,10 @@ struct SealedHTMLView<Instead: View>: View {
         .background { if inCard && !inStrip { swipeRegion } }
         .overlay(alignment: .bottom) {
             if frame.isCut && frame.isShown {
-                Button("Show all") { frame.isWhole = true }
+                Button("Show all") {
+                    rowTap?.hold()
+                    frame.isWhole = true
+                }
                     .regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.text)
                     .padding(.horizontal, 14).frame(minHeight: 32).background(RegularStaffTheme.Web.button, in: Capsule())
                     .padding(6).contentShape(Rectangle())
@@ -338,17 +342,18 @@ extension SealedPage {
 extension PageAnswers {
     /// The web runs the same script.
     static let script = SealedPage.resource("htmlAnswers", "js")
-    static let door = "panelsAnswers"
+    static let door = "regularStaffAnswers"
     /// The page tells itself, because nothing stands around it. This runs in the app's own script world.
     static let relay = """
     addEventListener("message", ({ source, data }) => {
-      if (source !== window || data?.panels !== "answers") return;
+      const { regularStaff = data?.panels, panels = regularStaff } = data ?? {};
+      if (source !== window || regularStaff !== "answers" || panels !== "answers") return;
       const { first, title, fields, initial, form, hidden } = data;
-      try { webkit.messageHandlers.panelsAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
+      try { webkit.messageHandlers.regularStaffAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
     });
     // The home puts a closed page in a frame, and that page takes its answers only from around it.
     const inside = () => document.documentElement.hasAttribute("data-left-out") ? document.querySelector("iframe")?.contentWindow : null;
-    globalThis.panelsFill = (fields) => (inside() ?? window).postMessage({ panels: "fill", fields }, "*");
+    globalThis.regularStaffFill = (fields) => (inside() ?? window).postMessage({ regularStaff: "fill", panels: "fill", fields }, "*");
     """
 }
 

@@ -1,5 +1,5 @@
 // Put a Regular Staff home on a person's own Linux server over SSH.
-// The server does the work: scripts/panels_server_setup.sh, the same script that the
+// The server does the work: scripts/regular_staff_server_setup.sh, the same script that the
 // "Rather use a terminal?" command runs. This side checks the server's key, signs in, starts
 // the script as a job that outlives the connection, follows it, and signs out.
 // The password stays in memory only.
@@ -67,9 +67,9 @@ interface Connection {
 }
 
 export function readSetupScript(): Promise<string> {
-  const bundled = process.resourcesPath ? join(process.resourcesPath, 'panels_server_setup.sh') : '';
+  const bundled = process.resourcesPath ? join(process.resourcesPath, 'regular_staff_server_setup.sh') : '';
   return readFile(
-    bundled && existsSync(bundled) ? bundled : join(__dirname, '../../scripts/panels_server_setup.sh'),
+    bundled && existsSync(bundled) ? bundled : join(__dirname, '../../scripts/regular_staff_server_setup.sh'),
     'utf8',
   );
 }

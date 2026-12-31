@@ -140,13 +140,13 @@ export async function run_server_supervisor(options: SupervisorOptions): Promise
     if (stopping || finished) return;
     const environment = { ...options.application.environment };
     delete environment.RUNTIME_DIRECTORY;
-    delete environment.PLAN_SERVER_LISTENER_FD;
-    environment.PLAN_SERVER_CONTROL_SOCKET = options.control_socket_path;
+    delete environment.REGULAR_STAFF_SERVER_LISTENER_FD;
+    environment.REGULAR_STAFF_SERVER_CONTROL_SOCKET = options.control_socket_path;
     // Only this supervisor holds the other end of fd 4, so APP sees it close when the supervisor
     // dies, even by SIGKILL.
-    environment.PLAN_SERVER_SUPERVISOR_PIPE_FD = '4';
+    environment.REGULAR_STAFF_SERVER_SUPERVISOR_PIPE_FD = '4';
     const listener = options.application.listener;
-    if (listener) environment.PLAN_SERVER_LISTENER_FD = '3';
+    if (listener) environment.REGULAR_STAFF_SERVER_LISTENER_FD = '3';
     const process_child = children.spawn(
       options.application.node_executable,
       [options.application.entrypoint],

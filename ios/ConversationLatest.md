@@ -8,9 +8,9 @@ the keyboard or draft. New output must not move someone reading older messages.
 ## Diagnosis
 
 Baseline: `39a8786973c44c6fb679a730bbae98eb1b5a4ae5`, also the freshly fetched
-`origin/ios-app` at investigation time. Recorded on already-booted PanelsLaneB,
-under `lockf /tmp/panels-PanelsLaneB.lock`, using
-`app.panels.ios.pios-latest-button` and a loopback-only HTTP stub. The thread has
+`origin/ios-app` at investigation time. Recorded on already-booted RegularStaffLaneB,
+under `lockf /tmp/regular-staff-RegularStaffLaneB.lock`, using
+`com.regularstaff.ios.pios-latest-button` and a loopback-only HTTP stub. The thread has
 18 history messages and a reply that streams, then completes with seven long
 paragraphs. No live writes or simulator lifecycle changes were used.
 
@@ -134,8 +134,8 @@ Run the host checks with `ios/scripts/test-offline.sh`. Run the native proof:
 ```sh
 REGULAR_STAFF_CONVERSATION_OUTPUT=/path/outside/worktree \
 REGULAR_STAFF_CONVERSATION_DEVICE=566D051B-B6BB-4046-9038-66C05CCC2B96 \
-REGULAR_STAFF_CONVERSATION_LANE=PanelsLaneB \
-REGULAR_STAFF_CONVERSATION_BUNDLE=app.panels.ios.pios-latest-button \
+REGULAR_STAFF_CONVERSATION_LANE=RegularStaffLaneB \
+REGULAR_STAFF_CONVERSATION_BUNDLE=com.regularstaff.ios.pios-latest-button \
 REGULAR_STAFF_CONVERSATION_TEST=ConversationLatestTests \
 python3 ios/scripts/test-conversation-simulator.py
 ```
@@ -151,3 +151,10 @@ the baseline clips; `final/` contains the final distance, streaming, and keyboar
 clips and the Xcode result bundle. Host output is in `host.log`. This is stub and
 simulator evidence. Physical-device smoothness, VoiceOver operation, and runtime
 Reduce Motion remain unverified. The change does not alter server read markers.
+
+## A page in a message
+
+A tap in a live page keeps the thread still, also at the newest line, so new output does not move
+the page while the person fills it in. The thread follows again when the person taps outside the
+page, scrolls to the end without the keyboard in the page, uses the message box, or taps Latest.
+**Show all** keeps the start of the page in view, as an opened step does.

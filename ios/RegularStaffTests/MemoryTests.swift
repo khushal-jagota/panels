@@ -48,7 +48,7 @@ private final class MemoryHomeStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var saved: [Int] = []
 
     static func page(days: Int, step: String = "null", problem: String = "null") -> String {
-        #"{"available":true,"choices":{"enabled":true,"only_my_taste":false,"notes_model":null,"memory_model":null,"days_between_nights":\#(days),"brings_at_start":true,"brings_with_messages":true,"suggests_claims":false,"setup_step":\#(step)},"search_service":null,"search_key_refused":false,"activity":"on","problem":\#(problem),"agents":[],"macs":[],"mac_sources":null,"learning":{"set_aside":0,"first_removal":null}}"#
+        #"{"available":true,"choices":{"enabled":true,"only_my_taste":false,"notes_model":null,"memory_model":null,"days_between_nights":\#(days),"brings_at_start":true,"brings_with_messages":true,"suggests_claims":false,"setup_step":\#(step)},"search_service":null,"search_key_refused":false,"activity":"on","problem":\#(problem),"agents":[],"learning":{"set_aside":0}}"#
     }
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix("memory.invalid") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

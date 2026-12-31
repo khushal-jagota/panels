@@ -30,7 +30,7 @@ test('a new home gets the initial files and folders for its role, and the frame 
   // Risk: a rule that the agent took out comes back at the next start.
   rmSync(join(home, 'rules', 'start-rules.md'));
   const edited = Buffer.from(
-    'Regular Staff\r\n/work/Panels/staff\r\nRun `panels manager list`.\r\n',
+    'Regular Staff\r\n/work/Panels/staff\r\nRun `staff manager list`.\r\n',
   );
   writeFileSync(join(home, 'CLAUDE.md'), edited);
   await prepare_agent_home(home, 'manager');

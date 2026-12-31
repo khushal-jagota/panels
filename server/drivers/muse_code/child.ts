@@ -55,7 +55,7 @@ import { MusePermissions, type Request } from './permissions.ts';
 type Options = Parameters<BackendChildFactory>[0];
 type Host = Omit<ExecutorDriverHost, 'home'>;
 function muse_config_root(env: Host['environment']) {
-  return env.PLAN_MUSE_CONFIG_ROOT || env.XDG_CONFIG_HOME;
+  return env.REGULAR_STAFF_MUSE_CONFIG_ROOT || env.XDG_CONFIG_HOME;
 }
 
 function storage_paths(env: Host['environment']) {
@@ -117,7 +117,7 @@ export class MuseChild implements BackendChild {
     this.host = host;
     this.options = options;
     this.environment = muse_environment(host.environment, options.resolved_start.role_materials);
-    this.environment.PLAN_SERVER_URL = host.panels_server_url;
+    this.environment.REGULAR_STAFF_SERVER_URL = host.panels_server_url;
     const records = root ?? host.environment[RECORD_ROOT_ENV];
     if (records) this.environment[RECORD_ROOT_ENV] = records;
   }

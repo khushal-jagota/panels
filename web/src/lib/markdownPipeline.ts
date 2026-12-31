@@ -170,9 +170,9 @@ export function parseMarkdown(source: string): ParsedMarkdown {
     if (node.type !== "code") return;
     let chart: MarkdownChart | undefined;
     const start = node.position?.start?.offset, end = node.position?.end?.offset;
-    if (node.lang === "panels-chart" && !node.meta && start !== undefined && end !== undefined) {
+    if (/^(?:regular-staff|panels)-chart$/.test(node.lang ?? "") && !node.meta && start !== undefined && end !== undefined) {
       const token = source.slice(start, end);
-      const opening = /^(`{3,}|~{3,})panels-chart[ \t]*\r?\n/.exec(token);
+      const opening = /^(`{3,}|~{3,})(?:regular-staff|panels)-chart[ \t]*\r?\n/.exec(token);
       const closing = /^[ \t]*(?:>[ \t]*)*(`+|~+)[ \t]*\r?$/.exec(token.split("\n").at(-1) || "");
       if (opening && closing && closing[1][0] === opening[1][0] && closing[1].length >= opening[1].length) {
         const block = parseChatChart(node.value || "");
@@ -181,7 +181,7 @@ export function parseMarkdown(source: string): ParsedMarkdown {
           // standalone fence instead of a fragment.
           const lastLine = token.split("\n").at(-1)?.replace(/\r$/, "");
           const copiedSource = lastLine === closing[1] ? token :
-            `${opening[1]}panels-chart\n${node.value || ""}\n${closing[1]}`;
+            `${opening[1]}${node.lang}\n${node.value || ""}\n${closing[1]}`;
           chart = { block, source: copiedSource };
         }
       }

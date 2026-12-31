@@ -84,7 +84,10 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     await uploads.transfer(upload_id, Readable.from([bytes]));
     return upload_id;
   };
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db_path, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_DB_PATH: db_path,
+    REGULAR_STAFF_TEST_MODE: '1',
+  });
   const app = await createApp(config, {
     database,
     clock,
@@ -100,7 +103,12 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
   });
   const url = '/api/managers/chief/page';
   const iphone = {
-    'x-panels-client': JSON.stringify({ kind: 'ios', device_id: 'fern', version: '1', build: 99 }),
+    'x-regular-staff-client': JSON.stringify({
+      kind: 'ios',
+      device_id: 'fern',
+      version: '1',
+      build: 99,
+    }),
   };
   const save = (payload: object, headers = {}) =>
     app.inject({ method: 'PATCH', url, headers, payload });

@@ -28,11 +28,12 @@ export function reviewQuestion({ id, conversation_id }: ReviewAskItem) {
 
 /** Everything that a page shows, by kind of read. */
 export function cardReads(item: NavigationReviewItem) {
-  const parts = item.review_item_type === 'claims' ? [] : item.parts;
+  const parts = item.review_item_type === 'page' ? item.parts : [];
   const messages = parts.flatMap((part) => part.review_item_type === 'message' ? [reviewMessages(part)] : []);
   return {
     proposals: parts.flatMap((part) => part.review_item_type === 'proposal' ? [queries.workspaceTicket(part.ticket_id)] : []),
     messages: [...new Map(messages.map((read) => [JSON.stringify(read.queryKey), read])).values()],
+    workingText: item.review_item_type === 'working_text' ? [queries.workingText()] : [],
     claims: item.review_item_type === 'claims' ? [queries.claims()] : [],
     questions: parts.flatMap((part) => part.review_item_type === 'ask' ? [reviewQuestion(part)] : []),
   };

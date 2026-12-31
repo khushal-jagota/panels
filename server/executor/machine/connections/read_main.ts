@@ -2,6 +2,7 @@
  * The process that reads the MCP files. A read can wait for a question of macOS, for iCloud or for
  * a network folder, and a waiting thread would hold the exit of the whole service.
  */
+import '../../../core/take_settings.ts';
 import { scan_servers } from './discovery.ts';
 import type { ReadReply, ReadRequest } from './reader.ts';
 

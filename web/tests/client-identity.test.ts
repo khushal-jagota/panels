@@ -22,9 +22,9 @@ it('retains browser identity across module reloads, keeps it on Regular Staff re
   vi.stubGlobal('document', { querySelector: () => ({ content: 'boot-sha' }) });
   const request = vi.fn<typeof fetch>(async () => new Response('{}'));
   vi.stubGlobal('fetch', request);
-  const sent = (index: number) => JSON.parse((request.mock.calls[index][1]?.headers as Record<string, string>)['X-Panels-Client']);
+  const sent = (index: number) => JSON.parse((request.mock.calls[index][1]?.headers as Record<string, string>)['X-Regular-Staff-Client']);
   const first = await import('../src/lib/clientIdentity');
-  await first.clientFetch('/api/meta', { headers: { 'X-Panels-Client': 'renderer override' } });
+  await first.clientFetch('/api/meta', { headers: { 'X-Regular-Staff-Client': 'renderer override' } });
   const identity = sent(0);
   expect(identity).toMatchObject({ kind: 'browser', version: 'boot-sha', device_id: expect.any(String) });
   vi.resetModules();
@@ -94,7 +94,7 @@ it('offers a new address only from the server that this page came from', async (
   const { movedAddress, noteServer, openMovedServer } = await import('../src/lib/serverMove');
   const answer = (state: string, move_number: number, server_url: string | null, server_id = 'own') =>
     new Response('{}', { status: state === 'moved' ? 503 : 200, headers: {
-      'x-panels-server-location': btoa(JSON.stringify({ server_id, move_number, server_url, state })),
+      'x-regular-staff-server-location': btoa(JSON.stringify({ server_id, move_number, server_url, state })),
     } });
   noteServer(answer('moved', 4, 'https://new.example'));
   expect(get(movedAddress)).toBe(null);

@@ -1,3 +1,4 @@
+import { has_user_rights } from '../../core/authority/user_rights.ts';
 import { remove_watches } from '../../watches/lifecycle.ts';
 import { isReviewerKind, reviewerLabel } from '../../shared/identity.ts';
 import { require_account } from '../../agent_accounts/choice.ts';
@@ -1296,8 +1297,8 @@ export function edit_ticket(
         'agent_forbidden',
         `You can move this review only to the User or to ${supervisor_with_id(t.manager_id).kind === 'chief' ? 'The Boss' : 'the Manager'} of the Ticket.`,
       );
-  } else if (e.review_note && o.principal.kind !== 'owner')
-    throw new PlannerError('agent_forbidden', 'Only the User can write a review note.');
+  } else if (e.review_note && !has_user_rights(o.principal))
+    throw new PlannerError('agent_forbidden', 'Only the User or The Boss can write a review note.');
   const title = e.title ?? t.title,
     deadline = 'deadline' in e ? e.deadline! : t.deadline;
   let manager_id = 'manager_id' in e ? (e.manager_id ?? CHIEF_ID) : t.manager_id;
@@ -1372,7 +1373,7 @@ export function edit_ticket(
     changes,
     manager_id,
     e,
-    o.principal.kind === 'reviewer' ? reviewerLabel(o.principal) : undefined,
+    o.principal.kind === 'owner' ? undefined : reviewerLabel(o.principal),
   );
   if (e.add_stages) record_ticket_commands(tx, edited_ticket, o, t.workflow);
   return edited_ticket;

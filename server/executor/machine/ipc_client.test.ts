@@ -36,21 +36,21 @@ test('refuses unsafe sockets before child capability emission', async () => {
   });
   const environment = {
     ...process.env,
-    PLAN_EXECUTOR_CHILD_ID: 'child',
-    PLAN_EXECUTOR_CAPABILITY: 'private',
+    REGULAR_STAFF_EXECUTOR_CHILD_ID: 'child',
+    REGULAR_STAFF_EXECUTOR_CAPABILITY: 'private',
   };
   try {
     await expect(
-      request('health', {}, { ...environment, PLAN_EXECUTOR_ROOT: linked_run }),
+      request('health', {}, { ...environment, REGULAR_STAFF_EXECUTOR_ROOT: linked_run }),
     ).rejects.toThrow('run directory is a symbolic link');
     await expect(
-      request('health', {}, { ...environment, PLAN_EXECUTOR_ROOT: linked_socket }),
+      request('health', {}, { ...environment, REGULAR_STAFF_EXECUTOR_ROOT: linked_socket }),
     ).rejects.toThrow('must be an owned socket');
     const uid = process.getuid!();
     const owner = vi.spyOn(process, 'getuid').mockReturnValue(uid + 1);
     try {
       await expect(
-        request('health', {}, { ...environment, PLAN_EXECUTOR_ROOT: actual }),
+        request('health', {}, { ...environment, REGULAR_STAFF_EXECUTOR_ROOT: actual }),
       ).rejects.toThrow('must be an owned socket');
     } finally {
       owner.mockRestore();

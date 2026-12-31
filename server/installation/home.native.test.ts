@@ -294,7 +294,7 @@ test.skipIf(!admitted)(
           account_home: account,
           node_executable: await realpath(process.execPath),
           uid: process.getuid!(),
-          environment: { PATH: process.env.PATH, PLAN_SERVER_URL: 'http://127.0.0.1:1' },
+          environment: { PATH: process.env.PATH, REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:1' },
           execution: execution(),
           command,
           service: async (value, host) => {
@@ -326,13 +326,13 @@ test.skipIf(!admitted)(
                 MAC_HOME,
               );
             await mkdir(join(destination, 'bin'), { recursive: true });
-            const wrapper = `#!${process.execPath}\nimport{run_server_supervisor}from ${JSON.stringify(supervisor)};\nimport{native_control_socket_path}from ${JSON.stringify(paths)};\nimport{join}from'node:path';\nif(process.argv[2]!=='serve')process.exit(0);\nconst root=process.cwd();process.exitCode=await run_server_supervisor({mode:{kind:'foreground'},application:{node_executable:process.execPath,entrypoint:join(root,'app/app.mjs'),launch_root:root,environment:{...process.env}},control_socket_path:native_control_socket_path(join(root,'data/control.sock')),lease_path:join(root,'data/lease'),port:Number(process.env.PLAN_PORT)});\n`;
+            const wrapper = `#!${process.execPath}\nimport{run_server_supervisor}from ${JSON.stringify(supervisor)};\nimport{native_control_socket_path}from ${JSON.stringify(paths)};\nimport{join}from'node:path';\nif(process.argv[2]!=='serve')process.exit(0);\nconst root=process.cwd();process.exitCode=await run_server_supervisor({mode:{kind:'foreground'},application:{node_executable:process.execPath,entrypoint:join(root,'app/app.mjs'),launch_root:root,environment:{...process.env}},control_socket_path:native_control_socket_path(join(root,'data/control.sock')),lease_path:join(root,'data/lease'),port:Number(process.env.REGULAR_STAFF_PORT)});\n`;
             await writeFile(join(destination, 'package.json'), '{"type":"module"}\n');
             for (const name of ['panels', 'panels-launcher'])
               await writeFile(join(destination, 'bin', name), wrapper, { mode: 0o700 });
             await writeFile(
               join(destination, 'app.mjs'),
-              `import{createServer}from'node:http';const server=createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({app_sha:${JSON.stringify(revision)},ready:${fault !== 'health'}}));});server.listen(Number(process.env.PLAN_PORT),'127.0.0.1');process.on('SIGTERM',()=>server.close(()=>process.exit(0)));\n`,
+              `import{createServer}from'node:http';const server=createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({app_sha:${JSON.stringify(revision)},ready:${fault !== 'health'}}));});server.listen(Number(process.env.REGULAR_STAFF_PORT),'127.0.0.1');process.on('SIGTERM',()=>server.close(()=>process.exit(0)));\n`,
             );
             return {
               app_sha: revision,
@@ -435,7 +435,7 @@ test.skipIf(!admitted)(
                   info.stdout,
                   home_path,
                   job,
-                  ['PLAN_DB_PATH', 'PLAN_CONFIG_PATH'],
+                  ['REGULAR_STAFF_DB_PATH', 'REGULAR_STAFF_CONFIG_PATH'],
                   realpathSync,
                 ),
               ).toBe(snapshot.get(old.parent.pid)?.parent);

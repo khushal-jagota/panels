@@ -63,7 +63,7 @@ extension ConversationItemIconName {
         case .key: [.stroke(circle(5.5, 10.5, 2.8), width: 1.5), .stroke("m7.5 8.5 5-5M11 5l1.5 1.5", width: 1.5)]
         case .command: [.stroke(rect(2.5, 2.5, 11, 11, 2.5), width: 1.5), .stroke("M9.5 5 6.5 11", width: 1.5)]
         case .info: [.stroke(circle(8, 8, 5.5), width: 1.5), .stroke("M8 7.3v3.4", width: 1.5), .fill(circle(8, 5.2, 0.85))]
-        case .panels: [.stroke(rect(2.5, 3, 4.5, 10, 1.5), width: 1.5), .stroke(rect(9, 3, 4.5, 10, 1.5), width: 1.5)]
+        case .regularStaff: [.stroke(rect(2.5, 3, 4.5, 10, 1.5), width: 1.5), .stroke(rect(9, 3, 4.5, 10, 1.5), width: 1.5)]
         case .message: [.stroke("M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5V11h.5", width: 1.5), .stroke("M3 4.5V11", width: 1.5)]
         case .model: [.stroke(rect(4, 4, 8, 8, 2), width: 1.5), .stroke("M6.5 2v2M9.5 2v2M6.5 12v2M9.5 12v2M2 6.5h2M2 9.5h2M12 6.5h2M12 9.5h2", width: 1.3)]
         case .compact: [.stroke("M8 2v4M6 4.5 8 6.5l2-2M8 14v-4M6 11.5 8 9.5l2 2M3 8h10", width: 1.5)]

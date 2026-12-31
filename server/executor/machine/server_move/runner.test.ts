@@ -130,7 +130,7 @@ function fixture(
     const text = (paused ? files_after : files_before) as Record<string, string | undefined>;
     const bytes = text[path];
     if (bytes === undefined) return { status: 404, body: { error: { code: 'missing' } } };
-    return { body: bytes, headers: { 'x-panels-file-sha256': sha(bytes) } };
+    return { body: bytes, headers: { 'x-regular-staff-file-sha256': sha(bytes) } };
   };
   const routes: Record<string, Route> = {
     [`${OLD} GET /api/executor/server-move`]: () => ({ body: instruction }),
@@ -253,7 +253,7 @@ function fixture(
             join(home, options.own_server, 'data/executor-link/server.sock'),
           ),
     files,
-    authentication_headers: () => ({ 'X-Panels-Executor-ID': 'machine-b' }),
+    authentication_headers: () => ({ 'X-Regular-Staff-Executor-ID': 'machine-b' }),
     server_address: () => OLD,
     server_session: () => new ScriptedSession(OLD, true),
     session: (address) => new ScriptedSession(address, false),

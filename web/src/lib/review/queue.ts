@@ -4,6 +4,7 @@ import type {
   ReviewQueueEntry,
   ReviewQueueResponse,
 } from '../../../../server/navigation/views/review_queue_contracts.ts';
+import { WORKING_TEXT_NAME } from '../memory/memory';
 import { decisionIdentity } from './decision';
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../../../server/review_skips/contracts.ts';
 import type {
@@ -13,7 +14,7 @@ import type {
   ReviewSummary,
 } from '../navigation/contracts';
 
-/** One page of Review: everything that waits from one person, or the claims. */
+/** One page of Review: everything that waits from one person, or one card of the memory. */
 export interface WebReviewCard {
   key: string;
   item: NavigationReviewItem;
@@ -21,7 +22,7 @@ export interface WebReviewCard {
   skipped: boolean;
   /** The parts that the owner skipped before. A new part brings them back with it. */
   skippedParts: ReadonlySet<string>;
-  /** Null for the claims, which have one skip of their own on the server. */
+  /** Null for a card of the memory, which has a skip of its own on the server. */
   skipTarget: {
     kind: 'ticket' | 'conversation';
     id: string;
@@ -47,7 +48,7 @@ export const pageKey = ({ owner_kind, owner_id }: Pick<NavigationReviewPageItem,
   `${owner_kind}:${owner_id}`;
 
 export function itemKey(item: NavigationReviewItem): string {
-  return item.review_item_type === 'claims' ? 'claims' : pageKey(item);
+  return item.review_item_type === 'page' ? pageKey(item) : item.review_item_type;
 }
 
 /** The skip of a page as the owner saw it. A part that the owner never saw stays new. */
@@ -178,7 +179,11 @@ export function projectWebReviewQueue(
     };
   }
   const cards = visibleCards(response.entries, outbox);
-  const { claims } = response;
+  const { working_text, claims } = response;
+  if (working_text) {
+    const { text, waiting_since, skipped } = working_text;
+    cards.push({ key: 'working_text', item: { review_item_type: 'working_text', title: WORKING_TEXT_NAME, waiting_since, text }, manager_id: null, skipped, skippedParts: new Set(), skipTarget: null });
+  }
   if (claims) {
     const { newest, waiting_since, skipped } = claims;
     const title = `${claims.claims} ${claims.claims === 1 ? 'claim' : 'claims'} from the night`;

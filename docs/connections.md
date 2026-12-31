@@ -12,7 +12,7 @@ Connections holds the logins and keys that people and agents use for outside ser
 - **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. Each way to sign in has the same shape (`ways/contracts.ts`): start, connect with a key, check, end. `ways/connector.ts` holds the ways of the connector. `ways/program.ts` holds the ways of a service with its own program, such as the short code of GitHub. The rest of Accounts does not know which one it uses.
 - **The logins.** `accounts/logins.ts` gives a login only for a permit, so no action or read of an account can reach a service without the question. In the same step it compares the login of the account with the login of the decision (`logic/made_for.ts`). The same login is good, and so is another login of the same known person. Any other login is refused before the permit is used, so the action surely did not happen. It is also the one place that decides if a refused login is dead. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools.
 - **The two ways in.** Both are in `server/connections/service.ts`. Agents and scripts call `run`, and the connector acts. A program of ours, such as `git`, calls `use` and acts itself: `use` asks, gives the login to one function and judges the answer. No permit is visible outside. `native_style.ts` refuses code that goes around this. Other areas read the accounts of a service with `connected_accounts` in `connected.ts`.
-- **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
+- **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `set` saves, replaces or removes a key of the home by its name. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
 - **Private texts.** `server/connections/private_texts.ts` seals a secret that the home itself needs, such as its sign-in or key for an agent: `save`, `open`, `remove`. The names have two fixed forms in the code. No list shows one. Only `server/agent_sign_ins/` reads them, and it gives a sign-in only to a machine that the home marked. `open` says that nothing is there if the key was lost.
 - **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Only a backup, a restore and a move of the server get the key or its place, through `home_files.ts`.
 - **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `server/tools/native_style.ts` has a list of the files that other code can use, and refuses each other import and each use of these tables. It reads the text of the code, so it stops a mistake and not a trick.
@@ -21,10 +21,10 @@ Connections holds the logins and keys that people and agents use for outside ser
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
 - **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/SavedKeys.svelte` is its "Keys" part. It shows names, and never a saved value. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
 - **The iPhone app.** It has the same page, sheet, cards and sidebar card as the web. [The app’s README](../ios/README.md) says how.
-- **The commands.** Start with `staff service search "send email"`. Use `--service gmail` to narrow the search and `staff service tools gmail` to inspect the catalog before sign-in. A separate thread searches local action names and descriptions. The home and the offline machine use their own account lists. Only `staff service request` asks for a sign-in and `staff service run` runs a tool. `panels credential` lists the names of saved keys, asks for a key and renames one.
+- **The commands.** Start with `staff service search "send email"`. Use `--service gmail` to narrow the search and `staff service tools gmail` to inspect the catalog before sign-in. A separate thread searches local action names and descriptions. The home and the offline machine use their own account lists. Only `staff service request` asks for a sign-in and `staff service run` runs a tool. `staff credential` lists the names of saved keys, asks for a key and renames one.
 
 ```
- agent ── panels service run ──► permissions ─ permit ─► connector ──► service
+ agent ── staff service run ──► permissions ─ permit ─► connector ──► service
                                     │                    ▲
                                     ├──► blocked         │
                                     └──► card ── Allow ──┘──► result prompt ──► agent
@@ -56,7 +56,7 @@ A built-in script that only reads has its own list in `permissions/logic/built_i
 
 The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time. "Off" and the choices for each tool are for agents. They do not stop the memory, and only its own switch does.
 
-The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `panels service permissions`, and the chat shows the change with "Undo".
+The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `staff service permissions`, and the chat shows the change with "Undo".
 
 A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.
 
@@ -92,7 +92,7 @@ A service brings its program as a `ServiceProgram` (`contracts.ts`): its tools, 
 A program with `for_the_home_only` keeps its login at the home. Fly is the first one (`server/fly/compose.ts`). The rest of Connections asks for this one property, and never for the name of the service.
 
 - The connector gets no copy, and no [copy on a machine](#while-the-home-is-away) names the account. The sign-in says whose login it is.
-- `panels service` does not show the account, and a tool there has no choice of a person. The screens read it in `cloud_accounts` of `GET /api/connections`, which is empty for an agent. Only the User can connect or disconnect it, and `use` refuses an agent.
+- `staff service` does not show the account, and a tool there has no choice of a person. The screens read it in `cloud_accounts` of `GET /api/connections`, which is empty for a Manager and a Worker. Only the User or The Boss can connect or disconnect it, and `use` refuses an agent.
 - The sign-in saves the approval for the one script of Regular Staff that can use it. That script calls `use` with its name.
 - The home renews the login itself: after `renew_after_seconds`, and when the service refuses the login during `use`. The same request then goes one more time, because the service did nothing with the first one. It goes only with a login of the same person. The earlier login must go on working after a renewal, so running calls need no lock.
 - `task_count` holds a disconnect back while Tickets need the account and it is active. The home asks for it before anything changes.
@@ -119,9 +119,9 @@ The connector takes the address of the home only when it starts. If a sign-in br
 
 Google Contacts is not in the connector. `connector/google_contacts.ts` adds it as one more service, with tools to read and to change, and it follows the same rules as the others. Circleback is not there either. `connector/circleback.ts` adds it with a pasted key and three tools that only read. The marks of both are in the last places of our icon pictures, and `tools/build_catalog.ts` holds their entries.
 
-**Both are hidden**, because nobody tried them with a real account yet. `catalog/shown.ts` has one line for each. A hidden service is not in the list, and a person or an agent cannot connect it or ask for it. The page of self-improving staff reads the same list. If the home has an account of it already, that account works, and the service shows as before. A test home shows both with `PLAN_SHOW_UNTRIED_SERVICES=1`.
+**Both are hidden**, because nobody tried them with a real account yet. `catalog/shown.ts` has one line for each. A hidden service is not in the list, and a person or an agent cannot connect it or ask for it. The page of self-improving staff reads the same list. If the home has an account of it already, that account works, and the service shows as before. A test home shows both with `REGULAR_STAFF_SHOW_UNTRIED_SERVICES=1`.
 
-A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow. Its approved scripts ask again. Its waiting cards and each "Allow once" that no agent used yet end, and the agents hear it.
+A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to the address of that app, `regularstaff://` or `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow. Its approved scripts ask again. Its waiting cards and each "Allow once" that no agent used yet end, and the agents hear it.
 
 For one account, the sign-in or key that the User started last counts, also if an older one finishes later. A Disconnect counts like a newer sign-in: a sign-in or key that started before it does not bring the account back, and the person reads why. A sign-in that starts after it works, also while the Disconnect still runs. Accounts of different people at one service do not touch each other. If the service gives no name for the person, only a new sign-in to an account in the list is for the same account. Each other sign-in is a new account. `adopt` in `accounts/index.ts` looks at this in the same transaction as the save. The order is in memory only, because a restart ends each open sign-in. The home removes the login that does not count from the connector. It ends that login at the service only if that cannot end the newer one, so not at GitHub.
 
@@ -154,9 +154,9 @@ What an agent did with a copy goes to the log of the home: when, which conversat
 
 ## Files of a tool
 
-A tool can give a file, such as a mail attachment. Its result then has a link `/files/connections/<file>`, and `panels file get <link>` copies the file on each machine. A result above 768 KB comes as such a file too, because a machine carries 1 MB at most. Only the agent that asked and the User can get the file. The User gets a download, never a page.
+A tool can give a file, such as a mail attachment. Its result then has a link `/files/connections/<file>`, and `staff file get <link>` copies the file on each machine. A result above 768 KB comes as such a file too, because a machine carries 1 MB at most. Only the agent that asked and the User can get the file. The User gets a download, never a page.
 
-To give a file to a tool, an agent runs `panels service file <path>` and puts the printed object in the input of the tool. The home looks up each ID of a stored file in the input, in any field, at any depth and inside a link. It refuses the file of another agent, and it puts its own name of the file in place of the text of the agent, so the card shows what goes out. The connector keeps each file for one day, 100 MB at most. The code is in `server/connections/files/`.
+To give a file to a tool, an agent runs `staff service file <path>` and puts the printed object in the input of the tool. The home looks up each ID of a stored file in the input, in any field, at any depth and inside a link. It refuses the file of another agent, and it puts its own name of the file in place of the text of the agent, so the card shows what goes out. The connector keeps each file for one day, 100 MB at most. The code is in `server/connections/files/`.
 
 ## An update of the connector
 
@@ -164,23 +164,33 @@ To give a file to a tool, an agent runs `panels service file <path>` and puts th
 
 ## From the command of a stage
 
-The command of a [command stage](worker-steps.md#command-stages) can use `panels service` too, on each machine. It acts as its Ticket while it runs, with the permissions of the account. It has no chat, so an action that needs an approval is refused with the reason. To use such an action, put it in a script and let the Worker run the script one time with `--script`. After the User approves the script, the command can run it. A command cannot ask for a sign-in.
+The command of a [command stage](worker-steps.md#command-stages) can use `staff service` too, on each machine. It acts as its Ticket while it runs, with the permissions of the account. It has no chat, so an action that needs an approval is refused with the reason. To use such an action, put it in a script and let the Worker run the script one time with `--script`. After the User approves the script, the command can run it. A command cannot ask for a sign-in.
 
 ## Saved keys
 
-A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.
+A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. The keys in `HOME_KEY_NAMES` (`server/connections/keys/configuration.ts`) are only for the home. No script gets them, and they keep their name. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.
 
-An agent asks with `panels credential request`, and a card appears in its chat. The User or The Boss can save the value. Anyone above the requesting work can decline. The request does not stop the agent, and it learns the result through an ordinary prompt. A saved value does not prove that the service accepts it. The User can also replace one value of a key and keep the others.
+An agent asks with `staff credential request`, and a card appears in its chat. The User or The Boss can save the value. Anyone above the requesting work can decline. The request does not stop the agent, and it learns the result through an ordinary prompt. A saved value does not prove that the service accepts it. The User can also replace one value of a key and keep the others.
 
 Regular Staff does not know the token rules of a service. A script that needs a signed or exchanged token makes it from the saved values.
 
 ### The voice key
 
-Voice input sends a recording to Groq. The home uses the saved key with the name `Voice transcription`. If that key is missing, the voice button says so. Before this release the key was the variable `PLAN_GROQ_API_KEY`, or a file after a server move. The first start saves it as a key one time, so a key that the User removes later stays removed. The file goes together with the old key file. A transcription service on the home itself (`voice_transcription_base_url` at a loopback address) is not an outside service, and it still uses the variable. The code is `server/conversation/voice_transcription/key.ts`.
+Voice input sends a recording to Groq. The home uses the saved key with the name `Voice transcription`. If that key is missing, the voice button says so. Before this release the key was the variable `REGULAR_STAFF_GROQ_API_KEY`, or a file after a server move. The first start saves it as a key one time, so a key that the User removes later stays removed. The file goes together with the old key file. A transcription service on the home itself (`voice_transcription_base_url` at a loopback address) is not an outside service, and it still uses the variable. The code is `server/conversation/voice_transcription/key.ts`.
+
+### The Slack key of The Boss
+
+[Talking with The Boss from Slack](boss-chat.md) uses the saved key with the name `The Boss in Slack`. It holds the two tokens of the private Slack app of the User. Only the home reads it. The home posts straight to Slack with it, without `run`, without `use` and without a card, and only in the direct chat with the User. It also loads the files that the User sends there. If the User changes or removes the key, the home closes the connection. This key is not the account "Slack", which agents use through permissions. "Disconnect" on the card "The Boss in Slack" removes it.
+
+### The Telegram key of The Boss
+
+[Talking with The Boss from Telegram](boss-chat.md) uses the saved key with the name `The Boss in Telegram`, the key of the User's own bot, in the same way. The key is a part of each address that the home calls, so no log and no error shows that address. This key is not the account "Telegram Bot".
+
+The User can answer a card of Connections and a request for a key from both places. The answer goes through the operations that the app uses, and the key goes to this store and to no other place. See [Cards](boss-chat.md#cards).
 
 ### Keys for command runs
 
-A command stage declares the names of the keys that its command uses (see [Worker steps](worker-steps.md#command-stages)). The command reads one with `panels credential read NAME`, which prints the value with no newline, so `KEY="$(panels credential read NAME)"` gives it to the command without a file. A bearer key prints its token and a header key its value. A fields or basic key needs `--field` to name one value.
+A command stage declares the names of the keys that its command uses (see [Worker steps](worker-steps.md#command-stages)). The command reads one with `staff credential read NAME`, which prints the value with no newline, so `KEY="$(staff credential read NAME)"` gives it to the command without a file. A bearer key prints its token and a header key its value. A fields or basic key needs `--field` to name one value.
 
 The call goes to the command's machine code, which sends it to the home as "the command run of this Ticket and attempt". The home serves the value only when all of these hold:
 
@@ -193,7 +203,7 @@ Otherwise the command gets the reason, for example "This command stage does not 
 
 ## Keys that an agent prints
 
-Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`), AWS (`AKIA…`) and Google (`AIza…`, `AQ.Ab…`) keys, Google access and refresh tokens (`ya29.…`, `1//0…`), private key blocks, and signed tokens (`eyJ…`) with a long signature. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. `[redacted:AGENT_SIGN_IN]` stands for a token of a [sign-in of the home](agent-sign-ins.md). The text of a failed delivery gets the check for the forms too.
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`), AWS (`AKIA…`) and Google (`AIza…`, `AQ.Ab…`) keys, Google access and refresh tokens (`ya29.…`, `1//0…`), private key blocks, and signed tokens (`eyJ…`) with a long signature. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces exact values. `[redacted:REGULAR_STAFF_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. `[redacted:AGENT_SIGN_IN]` stands for a token of a [sign-in of the home](agent-sign-ins.md). The text of a failed delivery gets the check for the forms too.
 
 These stay as they are:
 
@@ -202,7 +212,7 @@ These stay as they are:
 - a piece of a key that an agent adapter cut before the check, such as the end of a long error text;
 - the agent's own files on the machine;
 - text that is saved already;
-- text that an agent sends with a `panels` command, such as a proposal or a message.
+- text that an agent sends with a `staff` command, such as a proposal or a message.
 
 ## The logins and the key
 
@@ -220,7 +230,7 @@ A move of the server to another machine takes the logins and the key with it. Th
 
 Before this release, saved keys had their own table and their own key file, `credential-secrets/key`. The update copies the rows. The first start opens each value with the old file, seals it with the connections key and reads it again. A value that does not open keeps its name and shows that it is needed.
 
-The old file stays after the move, because a backup from before the update can only be read with it. Each hour the home looks at its backups. When no backup from before the update is left, and no value still waits to move, it deletes the old file. If it cannot read a backup, it keeps the file. Nothing saves or reads a key through the old file after the move. `PLAN_CREDENTIAL_KEY_PATH` only says where that file is.
+The old file stays after the move, because a backup from before the update can only be read with it. Each hour the home looks at its backups. When no backup from before the update is left, and no value still waits to move, it deletes the old file. If it cannot read a backup, it keeps the file. Nothing saves or reads a key through the old file after the move. `REGULAR_STAFF_CREDENTIAL_KEY_PATH` only says where that file is.
 
 `server/connections/keys/fixtures/python-cipher.json` checks that the move can open old values. An earlier server made it, and nothing makes it again. Its key and values are public invented test data.
 
@@ -260,13 +270,13 @@ The shared tools, history and draft checks live in `server/connections/messages`
 
 ## iMessage
 
-Choose a joined Mac in Connections. Keep it awake with Messages open and signed in. Choose **Allow sending** or **Allow reading** first. Return to **Mac permissions** to add access later. Regular Staff Messages Helper checks each permission on that Mac.
+Choose a joined Mac in Connections, or on the page of self-improving staff. It is one connection, and both pages show the same state. Keep the Mac awake, and to send also keep Messages open and signed in. Choose **Allow reading**, **Allow names** or **Allow sending** first. Return to **Mac permissions** to add access later. Regular Staff Messages Helper checks each permission on that Mac.
 
-- **Allow sending** asks for Automation to control Messages. This alone lets an agent send text to an exact iMessage address.
+- **Allow sending** asks for Automation to control Messages. This alone lets an agent send text to an exact iMessage address. Agents can send only after this press, also if macOS allowed it before.
 - **Allow reading** uses Full Disk Access for history, chat recipients and files. This permission also covers other files. Without Automation the connection reads the Mac’s local history and cannot send.
 - **Allow names** asks for Contacts. Without it, you see addresses and group titles.
 
-[Memory](memory.md#imessage-and-apple-contacts) uses a separate reader with separate access. Disconnecting either leaves the other one alone. The person can remove the app’s permissions in Privacy & Security.
+[Memory](memory.md#imessage-and-apple-contacts) learns from the same connection when the person turns that on. The person can remove the app’s permissions in Privacy & Security.
 
 Agents use the same permission choices and Review card as WhatsApp. Each call reads a page from the Mac. The home keeps no separate history. What an agent reads can stay in its conversation.
 

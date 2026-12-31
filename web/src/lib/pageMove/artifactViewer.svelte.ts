@@ -12,6 +12,7 @@ import { managedFileTargetFromLinkHref } from "../artifactStrip";
 import { previewHashHref } from "../filePreview";
 import { askOutside } from "../outsideLink.svelte";
 import { frameFont, frameLink, readFrameMessage, type FramePress } from "../proposalCard/frame";
+import { frameSays, frameWord } from "../proposalCard/frameWords";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "../linkHover.svelte";
 import { watchPagesAhead } from "../pagesAhead";
 
@@ -28,8 +29,18 @@ import { watchPagesAhead } from "../pagesAhead";
 const LAYOUT_JUMP = "data-artifact-viewer-swap";
 let layoutJumpHolds = 0;
 
+/** The sidebar's colors and marks jump too. A rule that stops their transitions would name each
+ *  element of the sidebar, and the browser would style all of them again, twice for each file. */
+function endSidebarTransitions(event?: Event): void {
+  const sidebar = document.querySelector(".workspace-rail");
+  const changed = event ? event.target as Element : sidebar;
+  if (!sidebar?.contains(changed)) return;
+  for (const animation of changed!.getAnimations({ subtree: true })) if (animation instanceof CSSTransition) animation.finish();
+}
+
 function holdLayoutJump(): () => void {
   if (typeof document === "undefined") return () => undefined;
+  if (layoutJumpHolds === 0) document.addEventListener("transitionrun", endSidebarTransitions);
   layoutJumpHolds += 1;
   document.documentElement.setAttribute(LAYOUT_JUMP, "");
   let released = false;
@@ -37,7 +48,9 @@ function holdLayoutJump(): () => void {
     if (released) return;
     released = true;
     layoutJumpHolds -= 1;
-    if (layoutJumpHolds === 0) document.documentElement.removeAttribute(LAYOUT_JUMP);
+    if (layoutJumpHolds > 0) return;
+    document.documentElement.removeAttribute(LAYOUT_JUMP);
+    document.removeEventListener("transitionrun", endSidebarTransitions);
   };
 }
 
@@ -126,7 +139,7 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   if (!page || typeof page.startViewTransition !== "function" || !viewerFades()) {
     const release = wide() ? holdLayoutJump() : null;
     update();
-    return tick().finally(() => release?.());
+    return tick().finally(() => { if (release) endSidebarTransitions(); release?.(); });
   }
   // A close that turns an opening around starts from where the file is now. An opening always
   // starts from nothing, even over a file that is still fading out.
@@ -136,7 +149,7 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   const release = holdLayoutJump();
   const root = document.documentElement;
   root.setAttribute("data-artifact-viewer-fade", direction);
-  const transition = page.startViewTransition(fileChange(() => flushSync(update)));
+  const transition = page.startViewTransition(fileChange(() => { flushSync(update); endSidebarTransitions(); }));
   fade.skip = () => {
     if ("skipTransition" in transition) (transition as ViewTransition).skipTransition();
     if (runningFade === fade) {
@@ -413,12 +426,12 @@ export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => 
     if (origin !== "null" || source !== frame.contentWindow) return;
     // Our script speaks first in each sealed page. A closed page has one around it, which can open
     // the page again.
-    if (!presses && data?.panels === "closed") {
+    if (!presses && frameWord(data) === "closed") {
       isClosed = true;
       // The line over the page has the font of the app.
-      void frameFont().then((bytes) => { if (bytes) frame.contentWindow?.postMessage({ panels: "font", bytes }, "*"); });
+      void frameFont().then((bytes) => { if (bytes) frame.contentWindow?.postMessage(frameSays("font", { bytes }), "*"); });
     }
-    if (isClosed && data?.panels === "again") { presses?.close(); presses = null; }
+    if (isClosed && frameWord(data) === "again") { presses?.close(); presses = null; }
     if (presses || readFrameMessage(data)?.kind !== "start" || !ports[0]) return;
     presses = ports[0];
     presses.onmessage = ({ data: press }: MessageEvent<FramePress>) => {

@@ -48,7 +48,7 @@ export function keep_proposal_message(
     'INSERT OR IGNORE INTO proposal_messages(message_id,worker_type,stage,words,sent_at) VALUES(?,?,?,?,?)',
     [o.message_id, o.place.worker_type, o.place.stage, words.join('\n\n'), o.now],
   );
-  const line = `Sent from the Proposal part of the Stage "${stage.label}" (${stage.id}) of the Worker type ${o.place.worker_type}. Answer with: panels structure answer ${o.message_id}`;
+  const line = `Sent from the Proposal part of the Stage "${stage.label}" (${stage.id}) of the Worker type ${o.place.worker_type}. Answer with: staff structure answer ${o.message_id}`;
   const at = o.content.findIndex((piece) => piece.piece === 'text');
   if (at < 0) return [{ piece: 'text', text: line }, ...o.content];
   return o.content.map((piece, index) =>
@@ -159,7 +159,7 @@ export function answer_proposal_message(
   if (is_old_edit(version, version_of(before), version_of(proposal_of(next))))
     throw new PlannerError(
       'revision_conflict',
-      `The Stage changed since you read it. Run panels structure show ${message_id} again, and make the change on the new file.`,
+      `The Stage changed since you read it. Run staff structure show ${message_id} again, and make the change on the new file.`,
     );
   const submitted: WorkerTypeDefinition = {
     ...definition,

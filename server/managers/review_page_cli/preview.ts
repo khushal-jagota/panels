@@ -109,8 +109,9 @@ export async function run_review_page_preview(
 async function unmatched_charts(page: Page, charts: readonly { id: string }[]): Promise<string[]> {
   const frame = await (await page.$('[data-review-page-state] iframe'))?.contentFrame();
   if (!frame) return [];
-  const places = await frame.$$eval('[data-panels="chart"],[data-panels="figure"]', (found) =>
-    found.map((place) => place.getAttribute('data-chart') ?? ''),
+  const places = await frame.$$eval(
+    '[data-regular-staff="chart"],[data-regular-staff="figure"],[data-panels="chart"],[data-panels="figure"]',
+    (found) => found.map((place) => place.getAttribute('data-chart') ?? ''),
   );
   const ids = charts.map(({ id }) => id);
   return [

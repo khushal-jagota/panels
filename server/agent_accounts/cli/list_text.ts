@@ -1,4 +1,4 @@
-/** The text of `panels account list`. */
+/** The text of `staff account list`. */
 import { scalar_text as scalar } from '../../cli/text.ts';
 import type { AccountList, AccountOnMachine } from '../contracts.ts';
 

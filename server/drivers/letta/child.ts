@@ -120,7 +120,7 @@ export class LettaChild implements BackendChild {
     this.host = host;
     this.options = options;
     this.environment = letta_environment(host.environment, options.resolved_start.role_materials);
-    this.environment.PLAN_SERVER_URL = host.panels_server_url;
+    this.environment.REGULAR_STAFF_SERVER_URL = host.panels_server_url;
     const home =
       this.environment.LETTA_CONFIG_DIR || join(this.environment.HOME ?? homedir(), '.letta');
     const key = createHash('sha256').update(options.resolved_start.conversation_id).digest('hex');

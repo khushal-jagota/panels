@@ -61,11 +61,13 @@ struct ConnectionsView: View {
                 ForEach(services) { service in
                     NavigationLink(value: AppRoute.settingsPage(.connection(service: service.service))) {
                         ConnectionRow(service: service.service, name: service.name, title: service.name,
-                                      detail: service.stopped == nil ? nil : "Signed out") {
+                                      detail: service.stopped != nil ? "Signed out" : service.withoutAccess != nil ? "No access" : nil) {
                             if let stopped = service.stopped {
                                 SignInAgainKey(name: service.name) { connecting = .again(stopped, in: catalog.index?.byID[service.service]) }
+                            } else if let account = service.withoutAccess {
+                                AllowOnMacKey(name: service.name) { connecting = .again(account, in: catalog.index?.byID[service.service]) }
                             } else {
-                                let value = service.accounts.count > 1 ? "\(service.accounts.count) accounts" : service.accounts[0].name
+                                let value = service.accounts.count > 1 ? "\(service.accounts.count) accounts" : service.accounts[0].mac?.line ?? service.accounts[0].name
                                 if let value { Text(value).font(.subheadline).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).truncationMode(.middle) }
                             }
                         }

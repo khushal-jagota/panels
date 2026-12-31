@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import '../core/take_settings.ts';
+import { with_both_setting_names } from '../core/setting_names.ts';
 import { CLI_COMMAND } from './command_name.ts';
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
@@ -15,7 +17,7 @@ export async function run(
   stdin?: () => Promise<Buffer>,
   write_stderr?: Invocation['write_stderr'],
 ): Promise<CommandResult> {
-  environment = with_kept_identity(environment);
+  environment = with_both_setting_names(with_kept_identity(with_both_setting_names(environment)));
   const stdin_is_terminal = stdin === undefined && process.stdin.isTTY === true;
   stdin ??= async () => {
     const chunks: Buffer[] = [];
@@ -27,9 +29,9 @@ export async function run(
     const parsed = parse(argv, create_commands, environment);
     if (parsed.help) return { exit_code: 0, stdout: parsed.help, stderr: '' };
     invocation = { ...parsed, environment, stdin, stdin_is_terminal, write_stderr };
-    if (environment.PLAN_LAUNCH_TOKEN || environment.PLAN_EXECUTOR_CAPABILITY) {
+    if (environment.REGULAR_STAFF_LAUNCH_TOKEN || environment.REGULAR_STAFF_EXECUTOR_CAPABILITY) {
       const { shared_service_above } = await import('./shared_service.ts');
-      const service = shared_service_above(Number(environment.PLAN_EXECUTOR_PROCESS));
+      const service = shared_service_above(Number(environment.REGULAR_STAFF_EXECUTOR_PROCESS));
       if (service !== null) {
         const { fail_validation } = await import('./http.ts');
         fail_validation(
@@ -38,6 +40,9 @@ export async function run(
         );
       }
     }
+    const { run_user_command, user_command } = await import('./user_commands.ts');
+    const for_the_user = user_command(parsed.command.path);
+    if (for_the_user) return await run_user_command(invocation, for_the_user);
     switch (parsed.command.path[0]) {
       case 'api':
         return await (await import('./api.ts')).run_api_command(invocation);

@@ -39,7 +39,7 @@ export function added_account_environment(
       }
   return [
     ['HOME', own_home],
-    ['PLAN_OMP_REAL_HOME', real_home],
+    ['REGULAR_STAFF_OMP_REAL_HOME', real_home],
     // Loaded from two paths, its native code fails. Its path must not follow the home.
     ['PI_NATIVES_DIR', join(shared, 'natives')],
     ['OMP_AUTH_ENCRYPT', '0'],
