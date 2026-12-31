@@ -1,0 +1,48 @@
+name: Mac link browser proof (temporary)
+on:
+  push:
+    branches: [proof/t_7hdupx70-mac-browser]
+permissions:
+  contents: read
+jobs:
+  mac-browser:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+          architecture: arm64
+      - run: npm ci --prefix server
+      - name: Run links.test.ts on macos-15
+        run: cd server && npx vitest run memory/learning/links.test.ts
+      - name: Probe discovered and downloaded browsers on macos-15
+        run: |
+          node --input-type=module -e "
+            import { mkdtempSync, rmSync } from 'node:fs';
+            import { tmpdir, userInfo } from 'node:os';
+            import { join } from 'node:path';
+            import { MemoryFolder } from './server/memory/folder.ts';
+            import { discover_browser_candidates, MemoryBrowserManager, probe_browser_candidate } from './server/memory/learning/link_browser_manager.ts';
+            const root = mkdtempSync(join(tmpdir(), 'mac-browser-proof-'));
+            try {
+              const folder = new MemoryFolder(join(root, 'planner.db'));
+              const found = discover_browser_candidates({ folder, environment: { ...process.env, HOME: userInfo().homedir } });
+              console.log('DISCOVERED_ON_MAC:', JSON.stringify(found.map(c => ({ label: c.label, source: c.source, path: c.path }))));
+              for (const c of found) {
+                const res = await probe_browser_candidate(c);
+                console.log('MAC_PROBE:', c.label, JSON.stringify({ ok: res.ok, reason: res.reason, ws_endpoint: res.ws_endpoint, has_no_sandbox: res.cmdline?.includes('--no-sandbox'), cmdline_head: res.cmdline?.slice(0, 12) }));
+              }
+              const mgr = new MemoryBrowserManager({ folder, discover_candidates: () => [], log: (l) => console.log(l) });
+              const r = await mgr.acquire_browser();
+              console.log('MAC_DOWNLOAD_START:', JSON.stringify(r));
+              await mgr.wait_for_download();
+              console.log('MAC_DOWNLOAD_VIEW:', JSON.stringify(mgr.view()));
+              console.log('MAC_DOWNLOAD_TRIALS:', JSON.stringify(mgr.trials));
+            } finally {
+              rmSync(root, { recursive: true, force: true });
+            }
+          "
