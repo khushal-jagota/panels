@@ -1,3 +1,4 @@
+import { has_user_rights } from '../core/authority/user_rights.ts';
 import { ticket_manager_fields } from '../managers/supervisors.ts';
 import { createHash } from 'node:crypto';
 import type { ConversationSystem } from '../conversation/contracts.ts';
@@ -141,7 +142,7 @@ export function delete_ticket(
           return { value: apply(tx, 'delete', id, { principal, now: now() }), conversation_ids };
         }),
     );
-    if (cloud !== null && principal.kind === 'owner')
+    if (cloud !== null && has_user_rights(principal))
       await delete_cloud_computer(database, machine_id);
     return deleted;
   });
