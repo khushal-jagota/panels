@@ -59,11 +59,11 @@ A Ticket can work without the memory: the switch is in its menu, or `without_mem
 
 ## Add past work
 
-Use a checked folder of finished work on the machine that holds it. Keep the report separate from the folder.
+Use a folder of finished work on the machine that holds it.
 
-1. Run `panels memory preview FOLDER`. A Worker can do this. The home checks file names, sizes, counts, SHA-256 values, keys, note addresses, exact quotations and links. The preview lists skipped notes and reasons. It saves nothing.
-2. After checking keys and passwords offline, a Manager or The Boss runs `panels memory confirm FOLDER SHA256 REPORT` with the manifest SHA-256 from the check and the report link under `/files/`. The server verifies the bytes again. The confirmation attests to the offline check. The server does not read the report or ask a model to repeat that check.
-3. In Settings, the User sees the dates, counts and who checked the work. Only **Add** starts the load. A change to the original folder cannot change the saved copy. The server plans again against the current home when the User presses Add. The final counts show what entered. Use `panels memory report LOAD` with the ID from confirmation to read the result.
+1. Run `panels memory preview FOLDER`. The home checks file names, sizes, counts, SHA-256 values, keys and passwords, note addresses, exact quotations and links. The preview lists skipped notes and reasons. It saves nothing.
+2. Run `panels memory offer FOLDER`. A Worker can do this. The home makes the same checks again and saves a copy of the set. No Manager has to confirm it.
+3. In Settings, the User sees the dates and counts, and can press **Add** at once. Only **Add** starts the load. A change to the original folder cannot change the saved copy. The server plans again against the current home when the User presses Add. The final counts show what entered. A Manager or The Boss can read the result with `panels memory report LOAD` and the ID from step 2.
 4. **Take back** restores earlier page text and withdraws new pages. It keeps changed pages and just the notes their remarks need. An edited GBrain page also keeps its cited notes. Its text can stay after the link goes. Settings lists the titles that stayed. History and backups remain.
 
 If Add or Take back stops partway through, the home keeps the unfinished work. The User can turn memory off even during a load. When memory is on, it checks again for missing models. If a model is gone, choose another one. Press **Try again** to finish. Until then, memory permits reads and pauses writes, learning and the night.
