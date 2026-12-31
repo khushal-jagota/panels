@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
+import { claude_saved_paths } from '../../drivers/claude/saved_paths.ts';
 import { INSTALLED_NAMES } from '../names.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../lifecycle/configuration.ts';
 import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
@@ -362,15 +363,34 @@ async function home_moves(url: string, ticket_folder: string, machine_id: string
   const to = join(home, newest_folder.newest);
   await rmdir(to);
   const list = join(to + '.move', 'move.json');
-  const until = performance.now() + 5 * 60_000;
-  let result: string | null = null;
-  while (result === null) {
-    assert.ok(performance.now() < until, 'The home did not end its move');
-    await delay(2_000);
-    result = existsSync(list) ? JSON.parse(await readFile(list, 'utf8')).result : null;
-  }
-  report.home_move = await readFile(join(to + '.move', 'report.txt'), 'utf8');
-  assert.equal(result, 'moved', String(report.home_move));
+  const move_ends = async () => {
+    const until = performance.now() + 5 * 60_000;
+    for (;;) {
+      const record = existsSync(list) ? JSON.parse(await readFile(list, 'utf8')) : null;
+      if (record?.result) {
+        const text = await readFile(join(to + '.move', 'report.txt'), 'utf8');
+        return { result: String(record.result), text };
+      }
+      assert.ok(performance.now() < until, 'The home did not end its move');
+      await delay(2_000);
+    }
+  };
+  // Something else has the port of the home while it is away, so it goes back.
+  await take_port_of_the_moving_home(join(to + '.move', 'report.txt'));
+  const back = await move_ends();
+  report.home_way_back = back.text;
+  assert.equal(back.result, 'went back', back.text);
+  await absent(to);
+  await directory_identity(root);
+  for (const job of system === 'linux' ? linux_jobs : home_jobs)
+    assert.ok(existsSync(start_file(job)), job);
+  await check_logins({ joined: 'new', home: 'old' });
+  await turns_after_the_move(url, machine_id, 'workspace-after-way-back');
+  // The home tries it again only with another release, or without the list of the first try.
+  await rm(to + '.move', { recursive: true });
+  const { result, text } = await move_ends();
+  report.home_move = text;
+  assert.equal(result, 'moved', text);
   moved = true;
   assert.equal(await realpath(root), await realpath(to));
   for (const job of system === 'linux' ? linux_jobs : home_jobs) {
@@ -383,11 +403,79 @@ async function home_moves(url: string, ticket_folder: string, machine_id: string
   assert.ok(response.ok, `The moved home answers HTTP ${response.status}`);
   assert.ok(existsSync(join(to, ticket_folder)), 'The files of a Ticket moved too');
   // The machine of the home and the joined one must take work again.
-  await turns_after_the_move(url, machine_id);
+  await check_logins({ joined: 'new', home: 'new' });
+  await turns_after_the_move(url, machine_id, 'workspace-after-move');
   if (system === 'linux') await check_comeback_lines();
 }
-async function turns_after_the_move(url: string, joined_machine: string) {
-  const workspace = join(base, 'workspace-after-move');
+/** It gives the port free again when the home goes back. */
+async function take_port_of_the_moving_home(move_report: string): Promise<void> {
+  const taken = createServer();
+  const until = performance.now() + 5 * 60_000;
+  for (;;) {
+    const listens = await new Promise<boolean>((done, reject) => {
+      taken.once('listening', () => done(true));
+      taken.once('error', (error: NodeJS.ErrnoException) =>
+        error.code === 'EADDRINUSE' ? done(false) : reject(error),
+      );
+      taken.listen(port, '127.0.0.1');
+    });
+    taken.removeAllListeners('listening').removeAllListeners('error');
+    if (listens) break;
+    assert.ok(performance.now() < until, 'The home did not start its move');
+    await delay(20);
+  }
+  while (!(await readFile(move_report, 'utf8')).includes('so it goes back')) {
+    assert.ok(performance.now() < until, 'The home did not see that its port is taken');
+    await delay(200);
+  }
+  await new Promise((done) => taken.close(done));
+}
+/** An invented login of an added Claude account, for the joined Mac and for the home. */
+const LOGIN = 'invented-login';
+const login_places = () => {
+  const account = 'agent-accounts/claude/acc_proof';
+  const place = (old: string, now: string) => ({
+    old: join(old, account),
+    new: join(now, account),
+  });
+  return {
+    joined: place(mac.state, join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.newest)),
+    home: place(join(root, 'machine/data'), join(home, newest_folder.newest, 'machine/data')),
+  };
+};
+const login_entry = (folder: string) => claude_saved_paths.keychain_entries!(folder)[0]!;
+const keychain = (...args: string[]) =>
+  run_release_command(
+    ['/usr/bin/security', ...args],
+    { timeout_seconds: 30, environment, allow_nonzero: true },
+    execution,
+  );
+async function add_logins() {
+  if (system !== 'darwin') return;
+  for (const { old } of Object.values(login_places())) {
+    await mkdir(old, { recursive: true, mode: 0o700 });
+    const added = await keychain(
+      ...['add-generic-password', '-a', userInfo().username, '-s', login_entry(old), '-w', LOGIN],
+    );
+    assert.equal(added.code, 0, added.stderr);
+  }
+}
+/** Each login is in the keychain under one name, which fits the place of its folder. */
+async function check_logins(at: Record<'joined' | 'home', 'old' | 'new'>) {
+  if (system !== 'darwin') return;
+  const places = login_places();
+  for (const who of ['joined', 'home'] as const)
+    for (const name of ['old', 'new'] as const) {
+      const found = await keychain(
+        ...['find-generic-password', '-a', userInfo().username],
+        ...['-s', login_entry(places[who][name]), '-w'],
+      );
+      const wanted = at[who] === name ? LOGIN : '';
+      assert.equal(found.stdout.trim(), wanted, `${who}, ${name} name`);
+    }
+}
+async function turns_after_the_move(url: string, joined_machine: string, folder: string) {
+  const workspace = join(base, folder);
   await mkdir(workspace, { mode: 0o700 });
   for (const machine_id of [joined_machine, HOME_MACHINE_ID]) {
     const seen = performance.now() + 120_000;
@@ -768,6 +856,7 @@ try {
         if (phase === 'before') {
           await mkdir(folder, { recursive: true });
           await writeFile(marker, conversation, { flag: 'wx' });
+          if (old_names) await add_logins();
         }
         const observed = await installed_names(ticket, conversation, file);
         assert.equal(await readFile(marker, 'utf8'), conversation);
@@ -782,6 +871,8 @@ try {
               phase === 'after' ? newest_joined_job : original!.starts.at(-1)!.label,
             );
         }
+        if (old_names)
+          await check_logins({ joined: phase === 'after' ? 'new' : 'old', home: 'old' });
         await writeFile(
           join(evidence, 'names-' + phase + '.json'),
           JSON.stringify(observed, null, 2),
@@ -796,6 +887,7 @@ try {
       async verify_rollback() {
         await launcher?.verify_rollback();
         if (!current_candidate) return;
+        if (old_names) await check_logins({ joined: 'old', home: 'old' });
         const old = await run('rollback-panels', [join(bin, 'panels'), 'ticket', '--help']);
         const other = await run('rollback-staff', [join(bin, 'staff'), 'ticket', '--help']);
         // After the update of the home, a joined machine can still go back. The old command then
