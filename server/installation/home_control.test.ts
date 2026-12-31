@@ -32,9 +32,10 @@ import type { HomeInstallHost } from './contracts.ts';
 import { create_darwin_home_service, darwin_home_control } from './darwin.ts';
 import { control_home } from './home_control.ts';
 import type { HomeControlDependencies, HomeControlRequest } from './home_control.ts';
+import { home_move_folder } from './names.ts';
 import {
   ask_way_back,
-  home_move_folder,
+  home_move_problem,
   planned_home_move,
   read_home_move,
   run_home_move,
@@ -49,6 +50,12 @@ import {
   joined_machine_unit,
   unit_command,
 } from './service_definition.ts';
+
+// The temporary folder of a computer can be longer than any account folder.
+vi.mock('../core/http/private_socket.ts', async (original) => ({
+  ...(await original<object>()),
+  socket_path_excess: (path: string) => (path.includes('/long-account/') ? 1 : 0),
+}));
 
 type System = 'linux' | 'darwin';
 const ports = new Set<number>();
@@ -553,7 +560,7 @@ async function home_moves(system: System): Promise<void> {
   });
   const held = Object.entries(files_in(f.account)).filter(
     ([path, text]) =>
-      !path.startsWith(home_move_folder(plan)) &&
+      !path.startsWith(home_move_folder(plan.root.to)) &&
       !/planner\.db|\.sqlite/.test(path) &&
       path !== from &&
       (text.includes(from) || text.includes('com.panels.home')),
@@ -567,6 +574,19 @@ async function home_moves(system: System): Promise<void> {
     [to + '/data/files/managers/m', from + '-other/x'].map(claude_name).sort(),
   );
   assert.equal(planned_home_move(to, 'com.regularstaff.home', 'r1', f.deps.host), null);
+  // A server that moved back to this computer has a number. A new path that is too long stays old.
+  mkdirSync(from + '-2');
+  const numbered = planned_home_move(from + '-2', 'com.panels.home-2', 'r1', f.deps.host)!;
+  assert.deepEqual([numbered.root.to, numbered.service.to], [to + '-2', 'com.regularstaff.home-2']);
+  const long = join(f.account, 'long-account');
+  const long_home = join(long, from.slice(f.account.length));
+  mkdirSync(long_home, { recursive: true });
+  assert.equal(
+    planned_home_move(long_home, 'com.panels.home', 'r1', { ...f.deps.host, account_home: long }),
+    null,
+  );
+  rmSync(from + '-2', { recursive: true });
+  rmSync(long, { recursive: true });
   const after = files_in(f.account);
   assert.equal(await run(), 'moved');
   assert.deepEqual(files_in(f.account), after);
@@ -598,7 +618,18 @@ async function home_moves(system: System): Promise<void> {
             if (/planner\.db|\.sqlite|update-admission|\.lock/.test(path)) delete all[path];
         assert.deepEqual(now, clean, `${at}`);
         assert.equal(planned_home_move(t.f.usual, 'com.panels.home', 'r1', t.f.deps.host), null);
-        assert.notEqual(planned_home_move(t.f.usual, 'com.panels.home', 'r2', t.f.deps.host), null);
+        const again = planned_home_move(t.f.usual, 'com.panels.home', 'r2', t.f.deps.host)!;
+        assert.match(home_move_problem(t.f.usual)!, /The home does not answer/);
+        // The second try is the last one.
+        if (at % 5 === 0) {
+          write_home_move(again, 'r2');
+          assert.equal(await t.run(), 'went back');
+          for (const later of ['r2', 'r3'])
+            assert.equal(
+              planned_home_move(t.f.usual, 'com.panels.home', later, t.f.deps.host),
+              null,
+            );
+        }
       }
       if (!(first instanceof Error)) break;
     }

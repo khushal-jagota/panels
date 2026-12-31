@@ -15,6 +15,8 @@ import {
   rmSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { socket_path_excess } from '../core/http/private_socket.ts';
 import { is_record } from '../core/records.ts';
 import {
   atomic_write_json,
@@ -31,14 +33,14 @@ import {
   change_machine_paths,
   copy_keychain_logins,
   each_apart,
-  new_keychain_logins,
   remove_keychain_logins,
+  return_keychain_logins,
 } from '../executor/machine/runtime/moved_paths.ts';
 import { HOME_COMMAND } from './configuration.ts';
 import type { HomeInstallHost } from './contracts.ts';
 import { control_home, refuse_busy_home } from './home_control.ts';
 import type { HomeControlDependencies } from './home_control.ts';
-import { every_form, INSTALLED_NAMES } from './names.ts';
+import { every_form, home_move_folder, INSTALLED_NAMES } from './names.ts';
 import { refusal_words } from './refusal_words.ts';
 import {
   add_newest_settings,
@@ -83,8 +85,9 @@ type HomeMoveRecord = {
   readonly way: Way;
   /** Set at the end. Nothing of the move runs after that. */
   readonly result: 'moved' | 'went back' | null;
-  /** The release that tried it. A home that went back tries again only with another release. */
+  /** The release that tried it. A home that went back tries once more, with a later release. */
   readonly revision: string;
+  readonly tries: number;
   readonly reason: string | null;
   /** The other units before the move, by their old names. */
   readonly units: Readonly<Record<string, UnitState>>;
@@ -116,9 +119,6 @@ export interface HomeMoveDependencies {
   };
 }
 
-/** Beside the home, so a person can read the report also if the home does not start. */
-export const home_move_folder = ({ folders }: Pick<HomeMovePlan, 'folders'>) =>
-  folders[0]!.to + '.move';
 const RECORD = 'move.json';
 export const HOME_MOVE_REPORT = 'report.txt';
 /** The paths that the move changed in the files of Claude Code and Codex. */
@@ -134,7 +134,19 @@ export function read_home_move(folder: string): HomeMoveRecord | null {
 }
 const ended = (record: HomeMoveRecord) => record.result !== null;
 
-/** Null for a home with the newest names, in a folder that a person chose, or that went back. */
+const MOST_TRIES = 2;
+/** For the log of the home, at each start. Null if the last move worked, or if there was none. */
+export function home_move_problem(root: string): string | null {
+  const folder = home_move_folder(root);
+  const last = read_home_move(folder);
+  if (last?.result === 'went back' && last.plan.root.from === root)
+    return `This home keeps its old folder ${root}. ${last.reason} See ${join(folder, HOME_MOVE_REPORT)}.`;
+  return null;
+}
+/**
+ * Null for a home with the newest names, in a folder that a person chose, or that went back too
+ * often. Also for one whose new path is too long for the socket of its machine code.
+ */
 export function planned_home_move(
   root: string,
   service: string,
@@ -143,23 +155,33 @@ export function planned_home_move(
 ): HomeMovePlan | null {
   const folder =
     host.system === 'darwin' ? INSTALLED_NAMES.mac_home_folder : INSTALLED_NAMES.linux_home_folder;
-  if (!folder.earlier.some((name) => join(host.account_home, name) === root)) return null;
-  const to = join(host.account_home, folder.newest);
+  // A server that moved back to this computer has a number after its names.
+  const number = /(-\d+)?$/.exec(root)![1] ?? '';
+  const usual = folder.earlier.map((name) => join(host.account_home, name) + number);
+  if (!usual.includes(root)) return null;
+  const to = join(host.account_home, folder.newest) + number;
+  if (socket_path_excess(executor_link_socket_path(join(to, 'data/planner.db'))) > 0) return null;
   if (lstatSync(root).isSymbolicLink() || lstatSync(to, { throwIfNoEntry: false })) return null;
   const folders = [{ from: root, to }];
-  const last = read_home_move(home_move_folder({ folders }));
-  if (last?.result === 'went back' && last.revision === revision) return null;
+  const last = read_home_move(home_move_folder(to));
+  if (last?.result === 'went back' && (last.revision === revision || last.tries >= MOST_TRIES))
+    return null;
   const name = INSTALLED_NAMES.home_service;
   return {
     folders,
     root: { from: root, to },
-    service: { from: service, to: name.earlier.includes(service) ? name.newest : service },
+    service: {
+      from: service,
+      to: name.earlier.some((earlier) => earlier + number === service)
+        ? name.newest + number
+        : service,
+    },
     other_units: [],
   };
 }
 
 export function write_home_move(plan: HomeMovePlan, revision: string): string {
-  const folder = home_move_folder(plan);
+  const folder = home_move_folder(plan.folders[0]!.to);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const last = read_home_move(folder);
   if (last !== null && !ended(last)) return folder;
@@ -169,6 +191,7 @@ export function write_home_move(plan: HomeMovePlan, revision: string): string {
     way: 'to the new names',
     result: null,
     revision,
+    tries: last?.result === 'went back' ? last.tries + 1 : 1,
     reason: null,
     units: {},
     machine_roots: [],
@@ -195,6 +218,8 @@ export async function ask_way_back(
     ...record,
     way: 'back to the old names',
     result: null,
+    // The next release does not move it again.
+    tries: MOST_TRIES,
     reason: 'A person asked for it.',
   } satisfies HomeMoveRecord);
   return record.plan;
@@ -351,7 +376,7 @@ async function go_back(
   for (const [path, file] of Object.entries(record.start_files!)) write_start_file(path, file);
   if (host.system === 'darwin')
     for (const from of record.machine_roots)
-      if (record.copied_logins.length) remove_keychain_logins(new_keychain_logins(from, plan.root));
+      return_keychain_logins(from, record.copied_logins, plan.root);
   forget_update_unit(plan.root.to, plan.root.from, host);
   await services.forget_files();
   await turn('on', plan.root.from, deps);

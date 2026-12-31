@@ -3,7 +3,12 @@ import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { local_action } from './contracts.ts';
 import { update_advisory, updates_beside_active_files } from './advisory.ts';
 import { BackendLaunchGuard } from '../../executor/machine/runner/backend_launch_guard.ts';
-import { move_agent_programs } from './account_folder.ts';
+import {
+  move_agent_programs,
+  move_agent_programs_back,
+  moves_agent_programs,
+} from './account_folder.ts';
+import { prune_releases, retain_release } from './releases.ts';
 import { install_bundled, person_program } from './bundled.ts';
 import { RecordingBackendProbeEnvironment } from './recording_environment.ts';
 import {
@@ -319,10 +324,39 @@ test('a first install is the last choice, only a right program counts as found, 
     const earlier = join(home, '.local/share/panels/backends');
     mkdirSync(dirname(earlier));
     renameSync(dirname(root), earlier);
+    const at_old_name = find()!;
+    expect(at_old_name.startsWith(earlier)).toBe(true);
+    // Only an installed home or join moves the folder of the account, and never a test home.
+    const mac = process.platform === 'darwin';
+    const usual = (name: string) =>
+      join(home, mac ? 'Library/Application Support' : '.local/share', name);
+    const homes = mac ? ['RegularStaff', 'PanelsHome'] : ['regular-staff-home', 'panels-home'];
+    const [now, before] = homes.map((name) => join(usual(name), 'machine/data'));
+    expect(moves_agent_programs(join(home, 'try/machine/data'), home)).toBe(false);
+    expect(moves_agent_programs(now!, home)).toBe(true);
+    expect(moves_agent_programs(before!, home)).toBe(true);
+    mkdirSync(before!, { recursive: true });
+    expect(moves_agent_programs(before!, home)).toBe(true);
+    expect(moves_agent_programs(now!, home)).toBe(false);
+    mkdirSync(join(dirname(before!), 'providers'));
+    expect(moves_agent_programs(before!, home)).toBe(false);
+    rmSync(usual(homes[1]!), { recursive: true });
+    // An agent that runs during the move keeps its program also after an update of it.
+    const used = join(earlier, 'claude/release-used00');
+    mkdirSync(used);
+    writeFileSync(join(used, 'source'), 'x');
+    const end_run = retain_release(join(used, 'bin/claude'));
+    move_agent_programs(join(home, '.local'));
+    move_agent_programs_back(join(home, '.local'));
+    expect(realpathSync(earlier)).toBe(earlier);
     move_agent_programs(join(home, '.local'));
     move_agent_programs(join(home, '.local'));
     expect(find()).toBe(copy);
     expect(realpathSync(join(earlier, 'claude/current/bin/claude'))).toBe(realpathSync(copy));
+    await prune_releases(root);
+    expect(existsSync(join(root, 'release-used00'))).toBe(true);
+    end_run();
+    await vi.waitFor(() => expect(existsSync(join(root, 'release-used00'))).toBe(false));
     // The person's own copy wins as soon as it is there, and ours stays for when it goes.
     const own = install('.volta/bin');
     expect(find()).toBe(own);

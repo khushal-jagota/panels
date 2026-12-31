@@ -106,5 +106,15 @@ export const INSTALLED_NAMES = {
   },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },
 } satisfies Record<string, InstalledName>;
+/** Beside the home, so a person can read the report of a move also if the home does not start. */
+export function home_move_folder(root: string): string {
+  const { mac_home_folder: mac, linux_home_folder: linux } = INSTALLED_NAMES;
+  return (
+    [mac, linux].reduce((path, { newest, earlier }) => {
+      const old = earlier.find((name) => path.replace(/-\d+$/, '').endsWith('/' + name));
+      return old ? path.replace('/' + old, () => '/' + newest) : path;
+    }, root) + '.move'
+  );
+}
 /** Every form that a reader must find, with the newest first. */
 export const every_form = (name: InstalledName): string[] => [name.newest, ...name.earlier];

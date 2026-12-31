@@ -335,6 +335,10 @@ test('setup opens the server that is active in any folder, or offers the address
     mac.servers[first] = undefined;
     const problem = (await start()).problem;
     assert(problem.includes(old) && problem.includes(root));
+    // After a move, the earlier name is a link to the new folder. That is one home.
+    rmSync(old,{recursive:true});
+    symlinkSync(root,old);
+    assert.doesNotMatch((await start()).problem, /found homes in|Setup found/);
     mac.servers['http://127.0.0.1:48123'] = 'here';
   }
   assert.equal(mac.requests(), 0);

@@ -5,6 +5,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cp, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import {
+  move_agent_programs_back,
+  moves_agent_programs,
+} from '../../../conversation/snapshot/account_folder.ts';
 import { exchange_names, flock } from '../../../core/locks/flock.ts';
 import { fsync_path } from '../../../core/fsync.ts';
 import { digest_machine_build } from '../../../environments/release/machine_identity.ts';
@@ -47,8 +51,8 @@ import {
   change_machine_paths,
   copy_keychain_logins,
   each_apart,
-  new_keychain_logins,
   remove_keychain_logins,
+  return_keychain_logins,
 } from './moved_paths.ts';
 
 type Launcher = {
@@ -285,7 +289,11 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       await remove_record(join(move.root, MOVED_FOLDERS_FILE));
     move_folders_back(move.folders);
     if (move.app) await rm(move.app.to, { force: true, recursive: true });
-    if (data_move && !linux) remove_keychain_logins(new_keychain_logins(joined_root, data_move));
+    if (data_move && !linux)
+      return_keychain_logins(joined_root, trial!.copied_logins ?? [], data_move);
+    const account_home = userInfo().homedir;
+    if (moves_agent_programs(joined_root, account_home))
+      move_agent_programs_back(join(account_home, '.local'));
     replace_existing_text(service.path, service.previous);
     if (service.path !== move.path) await remove_record(move.path);
     if (linux) {

@@ -50,7 +50,7 @@ import type { HomeInstallHost, HomePlace, HomeServiceControl, LeftThing } from '
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { home_paths } from './home_work.ts';
 import { remove_leftovers } from './leftovers.ts';
-import { every_form, INSTALLED_NAMES } from './names.ts';
+import { every_form, home_move_folder, INSTALLED_NAMES } from './names.ts';
 import { HomeRefusal, refusal_words } from './refusal_words.ts';
 
 export interface HomeRemovalDependencies {
@@ -400,7 +400,7 @@ async function find_outside(
       usual_links.map(async (path) => ({ path, proof: await proof_of(path) })),
     ),
     comeback_units: starts.comeback_units,
-    scratch,
+    scratch: present(home_move_folder(root)) ? [...scratch, home_move_folder(root)] : scratch,
     simulators: host.system === 'darwin' ? await own_simulators(paths) : [],
     tailscale_port: same_port || port_in_use ? null : port,
     left,

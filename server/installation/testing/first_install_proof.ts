@@ -20,6 +20,7 @@ import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { claude_saved_paths } from '../../drivers/claude/saved_paths.ts';
+import { KEYCHAIN_LOGINS } from '../../executor/machine/runtime/moved_paths.ts';
 import { INSTALLED_NAMES } from '../names.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../lifecycle/configuration.ts';
 import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
@@ -362,6 +363,18 @@ async function survive_manager_end() {
 async function home_moves(url: string, ticket_folder: string, machine_id: string) {
   const to = join(home, newest_folder.newest);
   await rmdir(to);
+  // A home starts its move only in the first minutes after a start.
+  await run(
+    'restart-before-move',
+    system === 'linux'
+      ? ['systemctl', '--user', 'restart', service + '.service']
+      : ['/bin/launchctl', 'kickstart', '-k', `gui/${userInfo().uid}/${service}`],
+  );
+  const answers_until = performance.now() + 120_000;
+  while (!(await fetch(url + '/api/health').catch(() => null))?.ok) {
+    assert.ok(performance.now() < answers_until, 'The home did not start again');
+    await delay(500);
+  }
   const list = join(to + '.move', 'move.json');
   const move_ends = async () => {
     const until = performance.now() + 5 * 60_000;
@@ -460,7 +473,7 @@ async function add_logins() {
     assert.equal(added.code, 0, added.stderr);
   }
 }
-/** Each login is in the keychain under one name, which fits the place of its folder. */
+/** Each login is in the keychain under one name: its first one, or the one for its place now. */
 async function check_logins(at: Record<'joined' | 'home', 'old' | 'new'>) {
   if (system !== 'darwin') return;
   const places = login_places();
@@ -470,7 +483,7 @@ async function check_logins(at: Record<'joined' | 'home', 'old' | 'new'>) {
         ...['find-generic-password', '-a', userInfo().username],
         ...['-s', login_entry(places[who][name]), '-w'],
       );
-      const wanted = at[who] === name ? LOGIN : '';
+      const wanted = (KEYCHAIN_LOGINS === 'copy' ? at[who] : 'old') === name ? LOGIN : '';
       assert.equal(found.stdout.trim(), wanted, `${who}, ${name} name`);
     }
 }

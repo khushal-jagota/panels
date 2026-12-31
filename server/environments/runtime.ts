@@ -32,6 +32,8 @@ import { create_server_move } from '../server_move/composition.ts';
 import type { ServerPackageSource } from '../server_move/packages/cache.ts';
 
 const NAMES_CHECK_MILLISECONDS = 60_000;
+/** A move stops the home, so it starts only soon after a start, and never in the middle of work. */
+const NAMES_CHECKS = 10;
 export interface EnvironmentOperations {
   app_root: string;
   service_unit: string | null;
@@ -225,13 +227,13 @@ export async function createEnvironmentRuntime(
         await metrics.start();
         if (closing) return;
         updates.start();
-        names_timer = setInterval(
-          () =>
-            void move_to_newest_names().catch((error: unknown) =>
-              console.error('The home keeps its old folder for now', error),
-            ),
-          NAMES_CHECK_MILLISECONDS,
-        ).unref();
+        let checks = 0;
+        names_timer = setInterval(() => {
+          if (++checks === NAMES_CHECKS) clearInterval(names_timer);
+          void move_to_newest_names().catch((error: unknown) =>
+            console.error('The home keeps its old folder for now', error),
+          );
+        }, NAMES_CHECK_MILLISECONDS).unref();
       });
       return starting;
     },

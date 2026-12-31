@@ -94,36 +94,66 @@ function entry_changes(root: string, move: NameChange): NameChange[] {
     return (names?.(folder) ?? []).map((from, index) => ({ from, to: now[index]! }));
   });
 }
+/**
+ * The one place that chooses what happens to the login of an added account on a Mac, whose entry in
+ * the keychain has the path of its folder in its name.
+ * - `stay`: nothing reads or changes the entry. The person signs in to that account once again.
+ * - `copy`: the entry gets a copy under its new name, and the old one goes when all works.
+ */
+export const KEYCHAIN_LOGINS: 'stay' | 'copy' = 'stay';
+/** `security -i` cuts a longer line. */
+const MAX_KEYCHAIN_LINE_BYTES = 4000;
 /** `security` made these entries, so it reads them without a question. The login is in no file. */
 const security = (args: readonly string[], input?: string) =>
   spawnSync('/usr/bin/security', args, { encoding: 'utf8', input, timeout: 15_000 });
 
-/** Call it with the folders at their old place. It gives the names of the entries that it copied. */
-export function copy_keychain_logins(root: string, move: NameChange): string[] {
-  const account = userInfo().username;
-  const copied: string[] = [];
-  for (const { from, to } of entry_changes(root, move)) {
-    const found = security(['find-generic-password', '-a', account, '-s', from, '-w']);
-    if (found.status !== 0) continue;
-    const secret = Buffer.from(found.stdout.replace(/\n$/, '')).toString('hex');
-    // On standard input, because every program of the account can read an argument.
-    const saved = security(
-      ['-i'],
-      `add-generic-password -U -a "${account}" -s "${to}" -X "${secret}"\n`,
-    );
-    const check = security(['find-generic-password', '-a', account, '-s', to, '-w']);
-    if (saved.status !== 0 || check.stdout !== found.stdout) {
-      console.error('The login of an added account was not copied. It must sign in again.');
-      continue;
-    }
-    copied.push(from);
+const read_entry = (name: string): string | null => {
+  const found = security(['find-generic-password', '-a', userInfo().username, '-s', name, '-w']);
+  return found.status === 0 ? found.stdout.replace(/\n$/, '') : null;
+};
+function copy_entry(from: string, to: string): boolean {
+  const login = read_entry(from);
+  if (login === null) return false;
+  // On standard input, because every program of the account can read an argument.
+  const secret = Buffer.from(login).toString('hex');
+  const line = `add-generic-password -U -a "${userInfo().username}" -s "${to}" -X "${secret}"\n`;
+  if (Buffer.byteLength(line) <= MAX_KEYCHAIN_LINE_BYTES) {
+    security(['-i'], line);
+    if (read_entry(to) === login) return true;
+    remove_keychain_logins([to]);
   }
-  return copied;
+  console.error('The login of an added account was not copied. It must sign in again.');
+  return false;
 }
+
+/** Call it with the folders at their old place. It gives the names of the entries that it copied. */
+export const copy_keychain_logins = (
+  root: string,
+  move: NameChange,
+  way: typeof KEYCHAIN_LOGINS = KEYCHAIN_LOGINS,
+): string[] =>
+  way === 'stay'
+    ? []
+    : entry_changes(root, move)
+        .filter(({ from, to }) => copy_entry(from, to))
+        .map(({ from }) => from);
 export function remove_keychain_logins(entries: readonly string[]): void {
   for (const entry of entries)
     security(['delete-generic-password', '-a', userInfo().username, '-s', entry]);
 }
-/** The entries that `copy_keychain_logins` can make, for the way back. */
-export const new_keychain_logins = (root: string, move: NameChange): string[] =>
-  entry_changes(root, move).map(({ to }) => to);
+/**
+ * Call it with the folders at their old place again. An agent can have a newer login since the copy,
+ * and then the old one does not work any more.
+ */
+export function return_keychain_logins(
+  root: string,
+  copied: readonly string[],
+  move: NameChange,
+): void {
+  for (const { from, to } of entry_changes(root, move)) {
+    if (!copied.includes(from)) continue;
+    const now = read_entry(to);
+    if (now === null || now === read_entry(from) || copy_entry(to, from))
+      remove_keychain_logins([to]);
+  }
+}

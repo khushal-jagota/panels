@@ -3,11 +3,13 @@
 import { basename, dirname, join, resolve } from 'node:path';
 import { lstat, readFile, readlink, readdir, rm, writeFile } from 'node:fs/promises';
 
-import { account_folder } from './account_folder.ts';
+import { is_in_account_folder } from './account_folder.ts';
 
+/** By program and release, because the folder above them can get a new name during a hold. */
 const releases = new Map<string, { users: number; retired: boolean }>();
 const release_name = /^release-[a-zA-Z0-9]{6}$/;
 const retiring = new Map<string, Promise<void>>();
+const key_of = (prefix: string) => join(basename(dirname(prefix)), basename(prefix));
 
 async function remove_old(prefix: string) {
   const root = dirname(prefix);
@@ -15,7 +17,7 @@ async function remove_old(prefix: string) {
   if (current === prefix || dirname(current) !== root || !release_name.test(basename(current)))
     return;
   if (!(await lstat(join(prefix, 'source'))).isFile()) return;
-  const held = releases.get(prefix);
+  const held = releases.get(key_of(prefix));
   if (held) {
     held.retired = true;
     return;
@@ -36,17 +38,15 @@ function retire(prefix: string) {
 
 export function retain_release(executable: string): () => void {
   const prefix = dirname(dirname(executable));
-  if (
-    !release_name.test(basename(prefix)) ||
-    !prefix.includes(account_folder('/', 'backends') + '/')
-  )
+  if (!release_name.test(basename(prefix)) || !is_in_account_folder(prefix, 'backends'))
     return () => {};
-  const held = releases.get(prefix) ?? { users: 0, retired: false };
+  const key = key_of(prefix);
+  const held = releases.get(key) ?? { users: 0, retired: false };
   held.users++;
-  releases.set(prefix, held);
+  releases.set(key, held);
   return () => {
     if (--held.users) return;
-    releases.delete(prefix);
+    releases.delete(key);
     if (held.retired) {
       // The final close can coincide with the scan that marked this release.
       const scan = retiring.get(prefix);

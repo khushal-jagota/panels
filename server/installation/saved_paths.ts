@@ -41,6 +41,8 @@ export interface ChangedPaths {
   /** The way back changes only the paths in the list. */
   readonly back: boolean;
 }
+/** The next try comes at once, so only a program that never stops can use all of them. */
+const MOST_WRITES = 50;
 export function change_program_files(
   account_home: string,
   files: readonly string[],
@@ -53,7 +55,8 @@ export function change_program_files(
     const path = join(account_home, name);
     if (!existsSync(path)) continue;
     const file = realpathSync(path);
-    for (let written = false; !written;) {
+    for (let written = false, tries = 0; !written; tries++) {
+      if (tries === MOST_WRITES) throw new Error(`Another program writes ${file} all the time.`);
       const text = readFileSync(file, 'utf8');
       const found = new Set(listed);
       const changed = changes.reduce(
