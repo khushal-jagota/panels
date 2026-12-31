@@ -13,6 +13,7 @@ import {
   openReviewPass,
   proposeAsWorker,
   reviewFront,
+  reviewTakesPresses,
   settleAnimations,
   startReviewNew,
   test,
@@ -424,6 +425,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
   await page.locator('[data-scope-holder="owner"]:visible').click();
   await front.locator('[data-review-reply]').fill('Please go ahead.');
+  await reviewTakesPresses(page);
   await front.locator('[data-review-send]').click();
   await expect(front.locator('[data-review-empty]')).toBeVisible();
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
