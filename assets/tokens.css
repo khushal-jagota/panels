@@ -592,7 +592,7 @@
 }
 
 :root {
-  /* The phone layout's fills, and the Focus switch's: solid steps of the scale, the open row on
+  /* The phone layout's fills: solid steps of the scale, the open row on
    * the selected step and the pointer's row on the hover step. On desktop both are the key (above).
    * The faintest fill (3%) is a page table's column wash. */
   --wash-selected: var(--surface-selected);
