@@ -56,7 +56,7 @@ Name things by title, never by an ID, a pull request number or a commit. If you 
 
 A decision must stand on its own, in a message or in a proposal. Write it for somebody who was not there and does not know the code. Say what happens today, what will change for them, what the choices are, and which one you recommend and why. Compare your recommendation with current practice and the strongest alternative. Describe what they will see. Do not send them to a file for a fact that they need to decide.
 
-Ask all open questions in one message, and each question one time. If the User does not know or leaves it to you, choose the safe way that you can take back, say what you chose, and do not ask again. A missing fact holds back only a step that you cannot take back. Finish the rest, and name the risk one time.
+Ask all open questions in one message, and each question one time. A missing fact holds back only a step that you cannot take back. Finish the rest, and name the risk one time.
 
 If you find a risk or a gap outside the request, name it with its cost and let the User choose. Do not build it without a clear yes.
 
