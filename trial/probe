@@ -1,4 +1,5 @@
 
+import { screen as trialScreen } from 'electron';
 import * as trialFs from 'node:fs';
 const trialVersion = app.getVersion();
 const trialLog = (text:string) => trialFs.appendFileSync('/home/tester/log','RESULT '+trialVersion+' '+text+'\n');
@@ -16,7 +17,7 @@ void started.then(async()=>{
  const win=mainWindow!;
  const first=trialVersion==='0.0.1';
  await delay(2500);
- if(first){win.unmaximize();await delay(1200);win.setBounds({x:44,y:53,width:1000,height:620});}
+ if(first){win.unmaximize();await delay(1200);win.setBounds({x:110,y:90,width:1000,height:620});}
  await delay(2500);
  const bounds=win.getNormalBounds();
  const place=JSON.stringify({bounds,maximized:win.isMaximized()});
@@ -26,7 +27,13 @@ void started.then(async()=>{
    const saved=savedWindowBounds();
    trialLog('saved '+JSON.stringify(saved));
    if(JSON.stringify(saved)!==trialFs.readFileSync('/home/tester/place','utf8'))throw Error('saved window changed');
-   if(bounds.x!==saved.bounds.x || bounds.y!==saved.bounds.y || win.isMaximized()!==saved.maximized) throw Error('position changed');
+   const sessionType=process.env.XDG_SESSION_TYPE;
+   const display=trialScreen.getDisplayMatching(win.getBounds()).bounds;
+   trialLog('session '+sessionType+' display '+JSON.stringify(display)+' visible '+JSON.stringify(win.getBounds()));
+   const visible=win.getBounds();
+   if(visible.x<display.x || visible.y<display.y || visible.x+visible.width>display.x+display.width || visible.y+visible.height>display.y+display.height) throw Error('outside screen');
+   if(bounds.width!==saved.bounds.width || bounds.height!==saved.bounds.height || win.isMaximized()!==saved.maximized)throw Error('window size changed');
+   if(sessionType!=='wayland' && (bounds.x!==saved.bounds.x || bounds.y!==saved.bounds.y))throw Error('position changed');
  }
  if(trialRollback){
    const screen=await win.webContents.executeJavaScript('document.body.innerText');

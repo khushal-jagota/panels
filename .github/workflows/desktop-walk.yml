@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [fedora45, ubuntu24.04, ubuntu26.04]
+        system: [fedora45, ubuntu24.04, ubuntu26.04, ubuntu24.04-x11]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -43,6 +43,9 @@ jobs:
           rpm -qp --provides ./*.rpm | awk '/^lib.*[.]so/ { print; exit 1 }'
       - name: Check desktop starts
         run: |
+          if [ "${{ matrix.system }}" = ubuntu24.04-x11 ]; then
+            sed -i '/^printf .*AutomaticLoginEnable/a echo WaylandEnable=false >>"$config"' trial/start
+          fi
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           mkdir pictures
           systemd-run --user --unit=linux-proof --wait --pipe --working-directory="$PWD" --setenv=RUNNER_TEMP --setenv=GITHUB_WORKSPACE nice -n 15 bash trial/run.sh ${{ matrix.system }}

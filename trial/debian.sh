@@ -18,6 +18,7 @@ else
     check=sha512sum
   else
     ver=${system#ubuntu}
+    ver=${ver%-x11}
     base=https://cloud-images.ubuntu.com/releases/$ver/release
     image=ubuntu-$ver-server-cloudimg-amd64.img
     curl -fsSL --retry 4 --retry-all-errors "$base/SHA256SUMS" |grep "$image$" >sum

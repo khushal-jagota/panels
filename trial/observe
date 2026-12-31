@@ -87,6 +87,7 @@ measure restart "$dir"
 until_log '0.0.2 read send tomorrow'
 echo "RESULT updated $(cat "$root/update.json")"
 cat "$home/log"
+if test -f /opt/x11; then grep -q 'session x11' "$home/log"; fi
 echo SCREEN
 sleep 8
 XDG_RUNTIME_DIR=/run/user/1000 runuser -u tester -- systemctl --user stop proof-feed

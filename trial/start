@@ -48,5 +48,6 @@ if test "$ID" = debian; then
  systemctl enable NetworkManager
  systemctl disable systemd-networkd.service systemd-networkd.socket || true
 fi
+if grep -q WaylandEnable=false "$config"; then touch /opt/x11; fi
 echo DESKTOP_READY
 systemctl reboot
