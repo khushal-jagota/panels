@@ -151,3 +151,10 @@ the baseline clips; `final/` contains the final distance, streaming, and keyboar
 clips and the Xcode result bundle. Host output is in `host.log`. This is stub and
 simulator evidence. Physical-device smoothness, VoiceOver operation, and runtime
 Reduce Motion remain unverified. The change does not alter server read markers.
+
+## A page in a message
+
+A tap in a live page keeps the thread still, also at the newest line, so new output does not move
+the page while the person fills it in. The thread follows again when the person taps outside the
+page, scrolls to the end without the keyboard in the page, uses the message box, or taps Latest.
+**Show all** keeps the start of the page in view, as an opened step does.
