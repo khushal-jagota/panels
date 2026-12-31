@@ -1875,9 +1875,9 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
     const entry = tag => ({ tag_name: tag, draft: false, prerelease: false,
       html_url: `https://github.com/${repository}/releases/tag/${tag}` });
     for (let version = 12500; version > 12000; version--) years.push(entry(`mac-v0.0.${version}`));
-    years.push(entry('desktop-v0.0.12000'), entry('desktop-v0.0.11433'));
+    years.push(entry('desktop-v0.0.12000'), entry('desktop-v0.0.11442'));
     assert.match(await updateFeed(), /\/mac-v0\.0\.12500\/$/);
-    // The rule in version 0.0.11433, the last one with the old ID.
+    // The rule in version 0.0.11442, the last one with the old ID.
     const old = years.map(({ tag_name }) => /^desktop-v0\.0\.(\d+)$/.exec(tag_name)?.[1]).filter(Boolean);
     assert.equal(Math.max(...old), 12000);
     // GitHub answers page 11 with an error. The last package under the old ID is on page 10 then.
@@ -1903,7 +1903,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
     fill('with-old/old-app', ['Panels-mac-arm64.zip', 'latest-mac.yml']);
     const uploaded = (name, size = 9) => ({ name, size, state: 'uploaded' });
     const github = () => {
-      const all = [{ id: 1, tag_name: 'desktop-v0.0.11433', draft: false, prerelease: false,
+      const all = [{ id: 1, tag_name: 'desktop-v0.0.11442', draft: false, prerelease: false,
         assets: ['Panels-mac-arm64.zip', 'latest-mac.yml', 'Regular-Staff.dmg'].map(name => uploaded(name)) }];
       let id = 1;
       const failures = [], steps = [];
@@ -1917,7 +1917,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
         if (fails) failures.shift();
         if (fails && moment === 'late') late.set(changed.id, JSON.stringify(changed));
         if (!fails || moment !== 'before') work(fails && moment === 'short');
-        assert(!shown(/^mac-v/) || shown(/^desktop-v0\.0\.(?!11433$)/), 'mac-v must not be public alone');
+        assert(!shown(/^mac-v/) || shown(/^desktop-v0\.0\.(?!11442$)/), 'mac-v must not be public alone');
         if (fails && moment !== 'short') throw new Error(`HTTP 500 at ${name}`);
       };
       const remove = number => all.splice(all.findIndex(release => release.id === number), 1);
@@ -1987,7 +1987,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
           assert.equal(movePackageNeeded(site.gh), false, label);
           assert(publicBefore.every(id => site.all.some(release => release.id === id)), label);
           if (!nextRun) assert.deepEqual(site.all.map(release => [release.tag_name, release.draft]),
-            [['desktop-v0.0.11433', false], ['desktop-v0.0.12000', false], ['mac-v0.0.12000', false]], label);
+            [['desktop-v0.0.11442', false], ['desktop-v0.0.12000', false], ['mac-v0.0.12000', false]], label);
         }
     } finally { rmSync(folder, { recursive: true, force: true }); }
   } finally {

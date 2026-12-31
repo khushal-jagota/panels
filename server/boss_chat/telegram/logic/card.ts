@@ -1,5 +1,7 @@
 /** Cards and forms as inline keyboards. */
+import { cut } from '../../logic/answer_parts.ts';
 import type { CardButton, CardLink } from '../../place.ts';
+import { LONGEST_PLAIN_TEXT } from '../configuration.ts';
 import type { OpenForm, SavedValue } from '../contracts.ts';
 
 type Key = { text: string; style?: string } & ({ callback_data: string } | { url: string });
@@ -60,6 +62,8 @@ const REPLY_HERE = 'Reply to this question';
 export const asks_for_words = (text: string): boolean => text.startsWith(REPLY_HERE);
 const empty_value = (): SavedValue => ({ chosen: [], words: '', files: [] });
 
+/** A form without the place of its question in the chat. */
+export type FormStep = Omit<OpenForm, 'message_id' | 'asked_after'>;
 /** The next question of a form. Null at its end. */
 export function first_question(form: OpenForm['form'], field: number): OpenForm['asks'] | null {
   const next = form.fields[field];
@@ -67,7 +71,7 @@ export function first_question(form: OpenForm['form'], field: number): OpenForm[
   if (next.choices.length) return 'choice';
   return next.optional || next.initial !== undefined ? 'maybe_words' : 'words';
 }
-export function question(open: Omit<OpenForm, 'message_id'>): {
+export function question(open: FormStep): {
   text: string;
   reply_markup: object;
 } {
@@ -115,12 +119,32 @@ export function question(open: Omit<OpenForm, 'message_id'>): {
     ]),
   };
 }
+/** The text as the chat has it. */
+export const question_text = (open: FormStep): string =>
+  cut(question(open).text, LONGEST_PLAIN_TEXT)[0] ?? '';
+/**
+ * The form of a question whose number the home did not get. Null if two forms fit, because the
+ * answer must not go to the wrong card.
+ */
+export function form_of_lost_question(
+  forms: readonly OpenForm[],
+  { message_id: asked, text = '' }: { message_id: number; text?: string },
+): OpenForm | null {
+  const fits = forms.filter(
+    (open) =>
+      open.asked_after < asked &&
+      (open.message_id === null || asked < open.message_id) &&
+      // Telegram takes the spaces at the ends away.
+      question_text(open).trim() === text.trim(),
+  );
+  return fits.length === 1 ? fits[0]! : null;
+}
 export interface Step {
-  readonly open: Omit<OpenForm, 'message_id'>;
+  readonly open: FormStep;
   /** `same` changes the buttons of the present question. */
   readonly then: 'same' | 'next' | 'cancel' | { readonly notice: string };
 }
-function to_next_field(open: Omit<OpenForm, 'message_id'>): Step {
+function to_next_field(open: FormStep): Step {
   const field = open.field + 1;
   return {
     open: { ...open, field, asks: first_question(open.form, field) ?? 'words' },

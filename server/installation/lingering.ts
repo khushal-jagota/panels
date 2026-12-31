@@ -24,8 +24,5 @@ export async function turn_on_lingering(
       'This computer does not let Regular Staff run after you log out. Allow it with this ' +
         `command, then ${next_try} again: sudo loginctl enable-linger ${shell_quote(username)}`,
     );
-  host.report_step?.(
-    'Turned on a setting of this computer (lingering), so that Regular Staff keeps running ' +
-      'after you log out.',
-  );
+  host.report_step?.('Regular Staff keeps running after you log out.');
 }

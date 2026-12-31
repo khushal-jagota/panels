@@ -197,6 +197,15 @@ function learning_with(answer: (asked: Asked) => unknown) {
         pages.set(input.slug!, input.content!);
         return reply({ state: 'committed', status: 'created_or_updated', slug: input.slug });
       }
+      // The receipts of GBrain for a fact: one fact or a list names a `page`, a take a `slug`.
+      if (name === 'remember')
+        return reply(
+          input.items
+            ? { items: [{ status: 'inserted', page: 'people/pia' }] }
+            : { state: 'committed', status: 'duplicate', page: 'memory/members/home-owner' },
+        );
+      if (name === 'takes_add')
+        return reply({ state: 'committed', status: 'created_or_updated', slug: input.slug });
       if (name === 'restore_page') pages.set(input.slug!, gone!);
 
       if (name === 'delete_page') {
@@ -218,7 +227,11 @@ function learning_with(answer: (asked: Asked) => unknown) {
       if (name === 'list_pages')
         return reply(
           [...pages.keys()]
-            .filter((slug) => slug.startsWith(input.slug_prefix ?? input.type!))
+            .filter(
+              (slug) =>
+                slug.startsWith(input.slug_prefix ?? '') &&
+                (!input.type || page(slug)!.includes(`\ntype: ${input.type}\n`)),
+            )
             .slice(Number(input.offset), Number(input.offset) + Number(input.limit))
             .map((slug) => ({ slug })),
         );
@@ -685,7 +698,11 @@ async function a_message_that_is_not_saved() {
         { by: 'user', text: 'I prefer pears.' },
         { by: 'user', text: 'The ladder is broken. Do not save this.' },
         { to: OWNER, text: 'I do not save that the ladder is broken.' },
+        { by: 'agent', text: 'The lower step needs a nail.' },
+        { by: 'agent', text: 'Done.' },
         { by: 'user', text: 'Use red.' },
+        { by: 'agent', text: 'Done. The door is red.' },
+        { by: 'user', text: 'Paint it twice.' },
       ],
     }),
   );
@@ -696,8 +713,9 @@ async function a_message_that_is_not_saved() {
     return JSON.stringify([[...pages], [...originals], words, filed]);
   };
   expect(saved()).toMatch(/> I prefer pears\.[^]*> Use red\./);
+  expect(saved()).toMatch(/wrote in this conversation: \\*"Done\. The door is red\./);
   expect(saved()).toContain('conversation-1');
-  expect(saved()).not.toContain('ladder');
+  expect(saved()).not.toMatch(/ladder|nail/);
   // A new result saves the original again.
   originals.clear();
   database.write((tx) =>
@@ -708,7 +726,7 @@ async function a_message_that_is_not_saved() {
   );
   await work_after(DAY);
   expect(saved()).toContain('conversation-1');
-  expect(saved()).not.toContain('ladder');
+  expect(saved()).not.toMatch(/ladder|nail/);
   // A day with nothing else gets no note.
   const notes = pages.size;
   add_invented_day(
@@ -719,7 +737,7 @@ async function a_message_that_is_not_saved() {
   await work_after(DAY);
   await work_after(DAY);
   expect(pages.size).toBe(notes);
-  expect(saved()).not.toContain('ladder');
+  expect(saved()).not.toMatch(/ladder|nail/);
   await close();
 }
 
@@ -1039,6 +1057,8 @@ test('filing retries only missing receipts and imports checked pages', async () 
     'Add gold.',
     'Keep purple.',
     'Try pink.',
+    'Away May.',
+    'Red bike.',
   ];
   const item = learning_with(async ({ use, text }) => {
     if (!use) return { things: words.map(point) };
@@ -1046,6 +1066,9 @@ test('filing retries only missing receipts and imports checked pages', async () 
     if (questions.length === 1) {
       await use('put_page', { slug: 'ideas/blocked', content: 'Red.' });
       await use('put_page', { slug: 'ideas/pink', content: 'Pink.' });
+      await use('remember', { fact: 'Away May.' });
+      await use('remember', { items: [] });
+      await use('takes_add', { slug: 'people/nora' });
       return {
         things: [
           { thing: 1, did: 'skip', reason: 'duplicate' },
@@ -1056,6 +1079,8 @@ test('filing retries only missing receipts and imports checked pages', async () 
           { thing: 6, did: 'update', pages: ['ideas/unwritten'] },
           { thing: 7, did: 'unknown' },
           { thing: 8, did: 'write', pages: ['ideas/pink'] },
+          { thing: 9, did: 'write', pages: ['memory/members/home-owner'] },
+          { thing: 10, did: 'write', pages: ['people/pia', 'people/nora'] },
         ],
       };
     }
@@ -1077,9 +1102,10 @@ test('filing retries only missing receipts and imports checked pages', async () 
   await item.start_again();
   await item.work_after(60);
   expect(item.state(id)).toMatchObject({ state: 'done' });
-  for (const n of [2, 3, 4, 5, 6, 7]) expect(questions[1]).toContain('### Thing ' + n);
-  expect(questions[1]).not.toContain('### Thing 8');
-  expect(questions[1]).not.toMatch(/^### Thing 1$/m);
+  const again = questions.at(-1)!;
+  for (const n of [2, 3, 4, 5, 6, 7]) expect(again).toContain('### Thing ' + n);
+  for (const n of [8, 9, 10]) expect(again).not.toContain('### Thing ' + n);
+  expect(again).not.toMatch(/^### Thing 1$/m);
   await close();
   await file_past_work();
   await recover_past_work();
@@ -1568,13 +1594,13 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
       .stages.find(({ id }) => id === 'needs_what_changes')!;
   const learned = () =>
     database.read((sql) => read_worker_type_learning(sql, 'coding')).stages.needs_what_changes!;
-  const edit = (change: object, by: { kind: string; id: string } = OWNER) => {
+  const edit = (change: object, by: { kind: string; id: string } = OWNER, id = stage().id) => {
     const stored = database.read((sql) => read_definition(sql, 'coding'));
     save_worker_type_definition(
       database,
       {
         ...stored,
-        stages: stored.stages.map((one) => (one.id === stage().id ? { ...one, ...change } : one)),
+        stages: stored.stages.map((one) => (one.id === id ? { ...one, ...change } : one)),
       },
       null,
       { ...options(), author: OWNER, change: { by } },
@@ -1611,11 +1637,18 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
   pages.set('taste/colors', lesson('Bright colors.', link, quiet));
   for (let n = 0; n < 41; n++) pages.set('how-we-work/long-' + n, lesson('Long. '.repeat(700)));
   add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: 'Show me the flow.' }] }));
+  database.write((tx) =>
+    tx.run('UPDATE attention_history_metadata SET started_at=?', [START - DAY]),
+  );
   await work_after();
   // The first text of a stage goes live by itself, and the history keeps the text before it.
   expect(stage()).toMatchObject({ learned: 'Show the flow.', version: 2 });
   expect(learned()).toMatchObject({ waiting: null, versions: [{ saved_by: 'memory' }, {}] });
-  expect(learned().versions[1]).toMatchObject({ learned: '', instructions: before.instructions });
+  expect(learned().versions[1]).toMatchObject({
+    saved_at: START - DAY,
+    learned: '',
+    instructions: before.instructions,
+  });
   expect(last_question()).toContain('in no list');
   expect(asked.find(({ text }) => text.startsWith('File these items'))?.text).toContain(
     'lessons/coding/what-changes/',
@@ -1942,6 +1975,12 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
     review_questions: ['My own question?'],
   });
   expect(learned().versions.some((one) => one.learned.endsWith('Keep it small.'))).toBe(true);
+  // The first text of a stage keeps its date when another stage changed before it.
+  edit({ learned: 'Try it.' }, OWNER, 'needs_implementation');
+  const { needs_implementation } = database.read((sql) =>
+    read_worker_type_learning(sql, 'coding'),
+  ).stages;
+  expect(needs_implementation!.versions.at(-1)).toMatchObject({ saved_at: START - DAY });
   // Two lines of the User without a period stay two lines, and so they stay the User's.
   edit({ learned: 'Show cost\nList risks' });
   edit({ learned: 'Show cost\nList risks\nAdd more' }, { kind: 'chief', id: 'chief' });

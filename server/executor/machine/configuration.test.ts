@@ -21,6 +21,15 @@ test('physical Python-root aliases refuse through absent tails without folding d
     state: previous,
     job: 'com.panels.executor.typescript',
   });
+  // An update gives the job its newest name, and the data folder can still have the earlier one.
+  const jobs = join(home, 'Library/LaunchAgents');
+  fs.mkdirSync(jobs, { recursive: true });
+  fs.writeFileSync(join(jobs, 'com.regularstaff.machine.plist'), '');
+  expect(mac_installation_paths(home, previous)).toMatchObject({
+    state: previous,
+    job: 'com.regularstaff.machine',
+    plist: join(jobs, 'com.regularstaff.machine.plist'),
+  });
   const legacy = python_executor_root(home),
     alias = join(dirname(legacy), 'EXECUTOR');
   fs.mkdirSync(legacy, { recursive: true });

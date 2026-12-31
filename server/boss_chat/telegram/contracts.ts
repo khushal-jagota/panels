@@ -18,11 +18,15 @@ export interface TelegramLink {
   sealed_forms?: string;
   /** The questions of forms and the replies to them, also of forms that are over. */
   form_messages?: number[];
+  /** The newest update whose work is done. Telegram gives it again if the home stops before the next request. */
+  settled_update?: number;
 }
 /** Telegram has no forms, so the bot asks one thing after the other. */
 export interface OpenForm {
-  /** The question that stands in the chat now. */
-  message_id: number;
+  /** The question that stands in the chat now. Null until Telegram says its number. */
+  message_id: number | null;
+  /** The newest message of a form before this question. The question has a higher number. */
+  asked_after: number;
   card_id: string;
   button_id: string;
   form: CardForm;
@@ -79,7 +83,7 @@ export interface TelegramPress {
   id: string;
   from: { id: number };
   data?: string;
-  message?: { message_id: number };
+  message?: { message_id: number; text?: string };
 }
 export interface TelegramUpdate {
   update_id: number;

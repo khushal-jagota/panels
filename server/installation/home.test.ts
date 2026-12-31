@@ -60,6 +60,10 @@ vi.mock('../executor/machine/platform.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../executor/machine/platform.ts')>()),
   sync_volume: () => disk.forced(),
 }));
+vi.mock('../environments/updates/darwin/configuration.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../environments/updates/darwin/configuration.ts')>()),
+  DARWIN_HOME_POLL_MILLISECONDS: 5,
+}));
 
 let inherited_mask: number;
 beforeEach(() => {
@@ -221,7 +225,7 @@ test('Mac rollback boots out the authenticated failed candidate while launchd ha
 });
 
 // Distinct gap: a scheduled job's own process churn during stop failed release PR #1326's update.
-test('Mac stop captures again when the stall watchdog starts during it, but not when the home changes', async () => {
+test('Mac stop captures again when the stall watchdog starts during it, and refuses a changed home only before the update stopped it', async () => {
   const f = await fixture();
   try {
     const { root, service: label } = f.request;
@@ -265,7 +269,9 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       tearing_down = new Set<string>();
     let snapshots = 0,
       watchdog_reads = 0,
-      start_watchdog_on_read = 0;
+      start_watchdog_on_read = 0,
+      home_reads = 0,
+      restart_home_on_reads: number[] = [];
     const ok = { code: 0, stdout: '', stderr: '' };
     const overrides = {
       processes: () => (snapshots++ === 0 ? new Map([[100, home_process]]) : new Map(running)),
@@ -278,6 +284,12 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
           if (job_label === watchdog && ++watchdog_reads === start_watchdog_on_read) {
             running.set(201, { ...watchdog_process, pid: 201, birth: 'second watchdog' });
             pids.set(watchdog, 201);
+          }
+          if (job_label === label && restart_home_on_reads.includes(++home_reads)) {
+            const pid = 1000 + home_reads;
+            running.delete(pids.get(label)!);
+            running.set(pid, { ...home_process, pid, birth: `home ${pid}` });
+            pids.set(label, pid);
           }
           if (tearing_down.delete(job_label)) loaded.delete(job_label);
           else if (!loaded.has(job_label))
@@ -349,6 +361,48 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
     assert.deepEqual(bootouts, [maintenance, watchdog, label]);
     assert.equal(snapshots, 3);
     assert.equal(loaded.size, 0);
+    // The home job is read once for the capture and once more before its bootout.
+    const load_home = (restarts: number[]) => {
+      bootouts.length = 0;
+      home_reads = 0;
+      restart_home_on_reads = restarts;
+      loaded.add(label);
+      running.clear();
+      running.set(100, home_process);
+      pids.set(label, 100);
+    };
+    for (const [restarts, refusal] of [
+      [[1], /process identity is unavailable/],
+      [[2], /changed before stop/],
+    ] as const) {
+      load_home([...restarts]);
+      await assert.rejects(new DarwinHomeService(root, `${domain}/${label}`, io).stop(), refusal);
+      assert.deepEqual(bootouts, []);
+    }
+    // A failed new version restarts at both reads, and more often than a helper job is allowed to.
+    load_home([1, 2, 3, 4, 5, 7]);
+    const failed_update = new DarwinHomeService(root, `${domain}/${label}`, io);
+    failed_update.phase = 'started';
+    await failed_update.stop();
+    assert.equal(home_reads, 10);
+    assert.deepEqual(bootouts, [label]);
+    assert.equal(failed_update.phase, 'stopped');
+    // A process of another user is never stopped, also when the stop can look again.
+    load_home([]);
+    running.set(100, { ...home_process, uid: uid + 1 });
+    const foreign = new DarwinHomeService(
+      root,
+      `${domain}/${label}`,
+      create_darwin_home_io(
+        { ...f.deps.execution, deadline: performance.now() / 1000 + 0.3 },
+        f.deps.environment,
+        overrides,
+      ),
+    );
+    foreign.phase = 'started';
+    await assert.rejects(foreign.stop());
+    assert(home_reads > 1);
+    assert.deepEqual(bootouts, []);
   } finally {
     await f.close();
   }
@@ -678,7 +732,14 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert.deepEqual(steps, []);
     may_linger = true;
     assert.equal(await install_home(f.request, deps), `http://127.0.0.1:${f.request.port}`);
-    assert.match(steps[0]!, /^Turned on a setting of this computer \(lingering\)/);
+    // The app shows only the steps that it knows by name.
+    const { HOME_INSTALL_STEPS } = (await import(
+      new URL('../../desktop/src/this_computer/install_steps.ts', import.meta.url).href
+    )) as { HOME_INSTALL_STEPS: readonly string[] };
+    assert.deepEqual(steps, [
+      'Regular Staff keeps running after you log out.',
+      ...HOME_INSTALL_STEPS,
+    ]);
     const units = Object.fromEntries(
       readdirSync(unit_directory).map((name) => [
         name,

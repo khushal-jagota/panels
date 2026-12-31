@@ -34,7 +34,7 @@ permissions:
   contents: read
 env:
   # The last release whose app has the old ID. The proof installs its code first.
-  LAST_OLD_RELEASE: desktop-v0.0.11433
+  LAST_OLD_RELEASE: desktop-v0.0.11442
 jobs:
   app-checks:
     if: github.event.action != 'closed'

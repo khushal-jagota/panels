@@ -364,7 +364,6 @@ const night_with = async (program: string) => {
     memory.start();
     const night_runs = async () => (await memory.front.view()).night_runs;
     note('A night with the real Claude starts by itself', await until(night_runs, 150));
-    const before = await pages_of_gbrain();
     // The night goes on when the model list goes away, also after a change of the person.
     has_models = false;
     await memory.front.change({ ...choices, only_my_taste: true });
@@ -379,13 +378,14 @@ const night_with = async (program: string) => {
     }
     const { last_night, next_night } = await memory.front.view();
     note(
-      'The night ends well without the model list and makes no page of its own',
-      last_night?.completed === true && (await pages_of_gbrain()).join() === before.join(),
+      'The night ends well without the model list and writes a theme from the notes',
+      last_night?.completed === true &&
+        (await pages_of_gbrain()).some((slug) => slug.includes('"wiki/personal/patterns/')),
       await pages_of_gbrain(),
     );
     note('The next night has a plan', next_night > day(0), next_night);
     note('Saves work during the night', ok === all && all > 0, `${ok} of ${all}`);
-    // These two pages have no field that stops their facts. GBrain skips a page under 80 letters.
+    // GBrain skips a page under 80 letters.
     has_models = true;
     await memory.front.change({ ...choices, only_my_taste: false });
     await memory.settled();
@@ -409,8 +409,8 @@ const night_with = async (program: string) => {
     // The two pages have the same words, so GBrain can keep one fact for both.
     const sources = await from();
     note(
-      'GBrain makes facts, but none from a note of the learning',
-      sources.length > 0 && sources.every((slug) => slug.startsWith('notes/')),
+      'GBrain makes facts, also from a note of the learning',
+      sources.some((slug) => slug.startsWith('sources/notes/')),
       sources,
     );
   } finally {
@@ -566,7 +566,7 @@ note('No new download starts by itself', ...(await refused(1)));
 mkdirSync(packed_folder, { recursive: true });
 writeFileSync(join(packed_folder, `${PUBLIC_FILE.sha256}.tar.zst`), one_byte_changed);
 await send(m, 'POST', '/memory/try-again');
-await until(async () => packed().length === 0 && (await is_damaged()), 60);
+await until(async () => (await refused(1))[0], 60);
 note('The same for a file that changed on the disk later', ...(await refused(1)));
 sends = packed_programs;
 loses_the_line = true;
