@@ -88,7 +88,12 @@ type Schedule = (
 
 async function rows<T>(inv: Invocation, path: string): Promise<T[]> {
   // The machine relay wraps non-object JSON answers in a data field.
-  const response: T[] | { data: T[] } = await send(inv, 'GET', path);
+  const response: T[] | { data: T[] } = await send(
+    inv,
+    'GET',
+    path,
+    inv.values.all ? { params: { all: 1 } } : {},
+  );
   return Array.isArray(response) ? response : response.data;
 }
 
@@ -146,7 +151,7 @@ async function select(inv: Invocation): Promise<Schedule> {
 async function control(
   inv: Invocation,
   row: Schedule,
-  change: { on: boolean } | { times: string[] } | { every_minutes: number },
+  change: { on: boolean } | { times: string[]; once?: string } | { every_minutes: number },
 ): Promise<CommandResult> {
   if (!row.id) fail_validation(inv, 'This schedule has no ID.');
   const result = await send(inv, 'POST', root + '/edit/control', {
@@ -168,7 +173,12 @@ export async function run_schedule_command(inv: Invocation): Promise<CommandResu
   if (action === 'list') {
     const list = await schedules(inv);
     const text = list
-      .map((row) => (row.manager ? row.manager + ' · ' : '') + describe(row))
+      .map(
+        (row) =>
+          (row.manager ? row.manager + ' · ' : '') +
+          describe(row) +
+          (v.all && row.id ? '\n  ID · ' + row.id : ''),
+      )
       .join('\n\n');
     return emit(list, v.as_json, text || 'No schedules.');
   }
@@ -183,8 +193,9 @@ export async function run_schedule_command(inv: Invocation): Promise<CommandResu
   if (current && (action === 'on' || action === 'off'))
     return control(inv, current, { on: action === 'on' });
   if (current && action === 'show') {
-    if (current.kind === 'script') return run_watch_command(inv);
-    if (current.kind === 'chart') return emit(current, v.as_json, describe(current));
+    if (current.kind === 'script')
+      return run_watch_command(v.all ? { ...inv, values: { ...v, name: current.id } } : inv);
+    if (v.all || current.kind === 'chart') return emit(current, v.as_json, describe(current));
     const row = await send(inv, 'GET', path);
     return emit(row, v.as_json, detail(row, true));
   }
@@ -226,6 +237,23 @@ export async function run_schedule_command(inv: Invocation): Promise<CommandResu
   }
   if (v.script != null || v.every != null)
     fail_validation(inv, 'Only scripts take --script or --every.');
+  if (current && v.all) {
+    // As the User does: the text of a schedule belongs to its agent, and its time does not.
+    if (
+      !v.at ||
+      v.note != null ||
+      v.input_json != null ||
+      Object.keys(body).some((key) => !['times', 'once'].includes(key))
+    )
+      fail_validation(
+        inv,
+        'With --all, change only the time: --at, and --once for a one-time schedule.',
+      );
+    return control(inv, current, {
+      times: v.at.split(','),
+      ...(v.once == null ? {} : { once: v.once }),
+    });
+  }
   if (v.note != null) body.note = v.note;
   if (v.input_json != null || (action === 'create' && v.note == null))
     body.ticket = await read_json_input(inv, 'Ticket');

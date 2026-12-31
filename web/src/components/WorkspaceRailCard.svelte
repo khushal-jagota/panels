@@ -203,10 +203,11 @@
    .dye,.letter,.own,.print,.illustration :global(svg){transition:none!important}
   }
   .illustration{display:block;position:absolute;inset:0 0 auto;height:100%;overflow:clip;--shadow:var(--stage-ground)}
-  .illustration :global(svg){mask-image:var(--print-mask,none);display:block;width:100%;height:100%;opacity:.64;transition:opacity var(--timing-move-duration) var(--timing-ease)}
+  .illustration :global(svg){mask-image:var(--print-mask,none);display:block;width:100%;height:100%;opacity:.64;transition:opacity var(--timing-move-duration) var(--timing-ease),content-visibility var(--timing-move-duration) allow-discrete}
   .illustration :global(svg:not(:only-child)){position:absolute;right:0;top:0}
+  /* The drawing that waits for the other layout takes no part in the colour fades. */
   .identity:global([data-stacked]) .illustration :global(svg:first-child:not(:only-child)),
-  .identity:not(:global([data-stacked])) .illustration :global(svg + svg){opacity:0!important}
+  .identity:not(:global([data-stacked])) .illustration :global(svg + svg){opacity:0!important;content-visibility:hidden}
   .illustration:after{content:'';position:absolute;inset:0;background-image:url("../lib/storybook/grain.png");background-size:120px;opacity:.13;mix-blend-mode:soft-light;transition:opacity var(--timing-move-duration) var(--timing-ease)}
   .illustration :global(.drift),.illustration :global(.plume){transition:transform var(--timing-move-duration) var(--timing-ease)}
   .illustration :global(.plume){transform:translateY(5px)}

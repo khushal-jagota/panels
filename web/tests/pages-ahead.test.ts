@@ -28,7 +28,7 @@ function open(html: string, address = "panels://app/"): void {
     if (serverAway) { reads.push({ url, signal, finish }); throw new TypeError("Failed to fetch"); }
     const body = new ReadableStream({ start(controller) { finish = () => controller.close(); signal.addEventListener("abort", () => controller.error(signal.reason)); } });
     reads.push({ url, signal, finish });
-    return new Response(body, { headers: { "x-panels-file-bytes": url.includes("large") ? "5000001" : "3000000" } });
+    return new Response(body, { headers: { "x-regular-staff-file-bytes": url.includes("large") ? "5000001" : "3000000" } });
   });
   vi.useFakeTimers();
   stop = startPagesAhead();

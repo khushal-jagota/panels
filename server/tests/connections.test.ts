@@ -33,6 +33,11 @@ import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
 import { check_shared_sign_in } from '../connections/testing/shared_sign_in.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
+import { on_a_machine } from '../connections/testing/machine_program.ts';
+import { NEAR_DOOR } from '../connections/testing/near_door.ts';
+import { agent_response_json } from '../executor/home_agent_writes.ts';
+import { MAX_ENVELOPE_BYTES } from '../executor/configuration.ts';
+import type { JsonObject, LiveReadRequest } from '../executor/wire.generated.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
 import { check_found_connections } from '../connections/testing/found_connections.ts';
 import { found_items } from '../executor/machine/connections/discovery.ts';
@@ -54,7 +59,7 @@ import { HomeGitHub } from '../github/compose.ts';
 import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { check_named_is_sent } from '../github/testing/plain_requests.ts';
 import { FoundMarks } from '../connections/found_marks.ts';
-import { createConnectionRoutes } from '../connections/routes.ts';
+import { createConnectionRoutes, createSignInReturnRoute } from '../connections/routes.ts';
 import { setup_steps } from '../connections/setup_steps.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
@@ -141,7 +146,10 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   const found_marks = new FoundMarks({ ask_discovery: async () => ({ connections: [row] }) });
   const app = await createApp(config, {
     database: f.database,
-    areas: [{ prefix: '/api', routes: createConnectionRoutes(operations, found_marks) }],
+    areas: [
+      { prefix: '/api', routes: createConnectionRoutes(operations, found_marks) },
+      { prefix: '', routes: createSignInReturnRoute(operations) },
+    ],
   });
   cleanups.push(async () => {
     await app.close();
@@ -171,6 +179,7 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
       ),
     );
   return {
+    app,
     ticket_id: ticket.id,
     f,
     operations,
@@ -194,18 +203,53 @@ test('an action reaches the service only as the permissions of its account say',
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = fixture;
   {
     // Search must not run a tool, request access or reveal a hidden service before sign-in.
-    const results = (await call('GET', '/search?query=what+is+on+my+calendar')).json();
+    const results = (await call('GET', '/search?query=what+is+on+my+calendar')).json().services;
     expect(results[0]).toMatchObject({ service: 'googlecalendar', accounts: [] });
     expect(results[0].tools[0].tool).toContain('list_events');
     expect(results.length).toBeLessThanOrEqual(5);
     for (const result of results) expect(result.tools.length).toBeLessThanOrEqual(3);
-    const common = (await call('GET', '/search?query=send+email+Monday')).json();
+    // Risk: an answer that the machine program cannot pass on stops it and all its agents.
+    const wrong: Record<string, unknown> = {
+      '/api/list': [],
+      '/api/large': { text: 'x'.repeat(MAX_ENVELOPE_BYTES) },
+    };
+    const client = {
+      read: async ({ path, params }: LiveReadRequest) => {
+        if (path in wrong) return wrong[path] as JsonObject;
+        const address = path.replace('/api/connections', '');
+        const { statusCode, body, headers } = await call(
+          'GET',
+          `${address}?${new URLSearchParams(params as Record<string, string>)}`,
+        );
+        return agent_response_json(statusCode, body, headers);
+      },
+      service_call: async () => [] as unknown as JsonObject,
+    };
+    await on_a_machine({ connections: NEAR_DOOR, client }, async (command) => {
+      const refused = async (message: string, ...words: string[]) => {
+        const { exit_code, stderr } = await command(...words);
+        expect(exit_code).not.toBe(0);
+        expect(stderr).toContain('This machine could not pass on the answer: ' + message);
+        expect(stderr.includes('The change can have happened.')).toBe(words[0] === 'service');
+        expect(await command('service', 'search', 'what is on my calendar')).toMatchObject({
+          exit_code: 0,
+          stdout: expect.stringContaining('[googlecalendar] · Needs sign-in'),
+        });
+      };
+      await refused('Invalid IpcResponse: data/result must be object', 'api', 'GET', '/api/list');
+      await refused('value exceeds its encoded size limit', 'api', 'GET', '/api/large');
+      await refused(
+        'Invalid IpcResponse: data/result must be object',
+        ...['service', 'run', 'notes', 'add_note'],
+      );
+    });
+    const common = (await call('GET', '/search?query=send+email+Monday')).json().services;
     expect(common.map((hit: { service: string }) => hit.service)).toEqual(
       expect.arrayContaining(['gmail', 'monday']),
     );
     const narrowed = (
       await call('GET', '/search?query=list+events&service=Outlook+Calendar')
-    ).json();
+    ).json().services;
     expect(narrowed).toHaveLength(1);
     expect(narrowed[0].tools[0].tool).toBe('list_events');
     expect(
@@ -218,7 +262,7 @@ test('an action reaches the service only as the permissions of its account say',
       404,
     );
     expect((await call('GET', '/accounts/googlecontacts/tools')).statusCode).toBe(404);
-    const chats = (await call('GET', '/search?query=imessage')).json();
+    const chats = (await call('GET', '/search?query=imessage')).json().services;
     expect(chats.find((hit: { service: string }) => hit.service === 'imessage')).toMatchObject({
       accounts: [],
       tools: expect.arrayContaining([
@@ -1767,6 +1811,21 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
     return (await call('GET', '/sign-ins/' + started.attempt_id)).json().account_id;
   };
   const client = (clientId: string) => ({ client: { clientId, clientSecret: KEY } });
+  // Risk: the browser of a person opens an address that their iPhone app does not have.
+  for (const [header, scheme, address] of [
+    ['x-panels-client', {}, 'panels://'],
+    ['x-regular-staff-client', { address_scheme: 'regularstaff' }, 'regularstaff://'],
+  ] as const) {
+    const phone = { kind: 'ios', device_id: 'phone', version: '1', build: 99999, ...scheme };
+    await fixture.app.inject({
+      method: 'POST',
+      url: '/api/connections/sign-ins',
+      headers: { [header]: JSON.stringify(phone) },
+      payload: { service: 'gmail', return_to: 'iphone_app', ...client('of-ada') },
+    });
+    const back = await fixture.app.inject({ url: '/connections/oauth/callback?state=x' });
+    expect(back.headers.location).toBe(address + 'connections/sign-in-returned');
+  }
   const ada = await sign_in('gmail', 'ada@invented.example', client('of-ada'));
   await sign_in('gmail', 'ben@invented.example', client('of-ben'));
   expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);
@@ -2031,8 +2090,8 @@ async function check_personal_replies(
     return connected.json().account_id as string;
   };
   const discover = async (query: string) => {
-    const matches = (await call('GET', '/search?query=' + encodeURIComponent(query))).json();
-    return matches.find((hit: { service: string }) => hit.service === 'whatsapp_personal');
+    const found = (await call('GET', '/search?query=' + encodeURIComponent(query))).json();
+    return found.services.find((hit: { service: string }) => hit.service === 'whatsapp_personal');
   };
   const preview = await discover('whatsapp');
   expect(preview.accounts).toEqual([]);

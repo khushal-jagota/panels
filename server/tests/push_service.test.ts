@@ -1393,6 +1393,7 @@ test('the sender of a home and this service understand each other', async () => 
     registration_version: 1,
     updated_at: seconds,
     message_key,
+    address_scheme: null,
   };
   const edge = {
     subject_kind: 'ticket',

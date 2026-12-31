@@ -68,18 +68,10 @@ struct MemoryPage: View {
                 }
             }.listRowBackground(RegularStaffTheme.raised).accessibilityIdentifier("memory.problem")
         }
-        if view.learning.setAside > 0 || view.learning.firstRemoval != nil {
+        if view.learning.setAside > 0 {
             Section {
-                if view.learning.setAside > 0 {
-                    MemoryActionRow(title: view.learning.setAside == 1 ? "One piece of learning failed" : "\(view.learning.setAside) pieces of learning failed",
-                                    text: "Regular Staff tried five times. Nothing is lost.", button: "Try again", failed: "Could not try again.", change: .readNotesAgain)
-                }
-                if let removal = view.learning.firstRemoval {
-                    MemoryActionRow(title: "Remove weak ideas",
-                                    text: "Once a month, your staff removes ideas that say nothing. This list is a test on a few of them. Your yes counts for all weak ideas, also in later months.",
-                                    button: "Yes, remove", failed: "Could not start this. Nothing is removed.", change: .allowRemoval)
-                    Text(removal).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted).textSelection(.enabled)
-                }
+                MemoryActionRow(title: view.learning.setAside == 1 ? "One piece of learning failed" : "\(view.learning.setAside) pieces of learning failed",
+                                text: "Regular Staff tried five times. Nothing is lost.", button: "Try again", failed: "Could not try again.", change: .readNotesAgain)
             }.listRowBackground(RegularStaffTheme.raised)
         }
     }

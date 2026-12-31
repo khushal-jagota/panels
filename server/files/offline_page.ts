@@ -1,3 +1,4 @@
+import { bothNames } from '../shared/renamedHeaders.ts';
 import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -12,7 +13,7 @@ import { PACKED_BYTES } from './closed_page/configuration.ts';
 
 export const wants_offline_page = (services: AreaServices, request: FastifyRequest) =>
   request.method === 'GET' &&
-  request.headers['x-panels-offline'] === '1' &&
+  request.headers['x-regular-staff-offline'] === '1' &&
   services.identity(request).principal.kind === 'owner';
 
 /** Use the author's source, before the viewer adds its frame and temporary media links. */
@@ -96,7 +97,7 @@ export async function offline_page(
     .header('content-security-policy', 'sandbox')
     .header('x-content-type-options', 'nosniff')
     .header('content-disposition', 'attachment')
-    .header('x-panels-offline', encodeURIComponent(warning || 'complete'))
+    .headers(bothNames({ 'x-regular-staff-offline': encodeURIComponent(warning || 'complete') }))
     .type('text/plain; charset=utf-8')
     .send('\uFEFF' + html);
 }

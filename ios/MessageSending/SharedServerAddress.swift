@@ -1,18 +1,68 @@
 import Foundation
 import Security
 
-/// Both targets list the same keychain access group, named in their Info.plist.
+/// Both targets list the same keychain access groups, named in their Info.plist.
 enum SharedServerAddress {
-    private static let service = "Panels home address"
+    private static let service = "Regular Staff home address"
     private static let account = "baseURL"
 
     private static var accessGroup: String? {
-        Bundle.main.object(forInfoDictionaryKey: "PanelsKeychainGroup") as? String
+        Bundle.main.object(forInfoDictionaryKey: "RegularStaffKeychainGroup") as? String
     }
     private static func query(_ key: String) -> [CFString: Any] {
         var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: key]
         if let accessGroup { query[kSecAttrAccessGroup] = accessGroup }
         return query
+    }
+
+    /// An earlier build saved the same item under another service, in the group of the app ID.
+    private static func earlierQuery(_ key: String) -> [CFString: Any] {
+        let account = key.hasPrefix(EarlierNames.settingsPrefix)
+            ? EarlierNames.earlierSettingsPrefix + key.dropFirst(EarlierNames.settingsPrefix.count) : key
+        var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "Panels home address", kSecAttrAccount: account]
+        if let group = Bundle.main.object(forInfoDictionaryKey: "RegularStaffEarlierKeychainGroup") as? String { query[kSecAttrAccessGroup] = group }
+        return query
+    }
+
+    /// The share sheet can start before the app, so each read looks here when there is no new item.
+    /// It only adds: the app can save a newer value at the same moment, and that one stays.
+    private static func takeEarlier(_ key: String) -> OSStatus {
+        var request = earlierQuery(key)
+        request[kSecReturnData] = true
+        var result: CFTypeRef?
+        let found = SecItemCopyMatching(request as CFDictionary, &result)
+        guard found == errSecSuccess, let data = result as? Data else { return found }
+        var item = query(key)
+        item[kSecValueData] = data
+        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
+        let added = SecItemAdd(item as CFDictionary, nil)
+        guard added == errSecSuccess || added == errSecDuplicateItem else { return added }
+        SecItemDelete(earlierQuery(key) as CFDictionary)
+        return errSecSuccess
+    }
+
+    /// Reads the new item, and first takes over the item of an earlier build if there is no new one.
+    private static func copy(_ key: String, _ result: inout CFTypeRef?) -> OSStatus {
+        var request = query(key)
+        request[kSecReturnData] = true
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        guard status == errSecItemNotFound else { return status }
+        let taken = takeEarlier(key)
+        return taken == errSecSuccess ? SecItemCopyMatching(request as CFDictionary, &result) : taken
+    }
+
+    /// For the items that nothing reads at the start of the app. The new item stays if there are two.
+    static func takeAllEarlier() {
+        var request = earlierQuery("")
+        request[kSecAttrAccount] = nil
+        request[kSecMatchLimit] = kSecMatchLimitAll
+        request[kSecReturnAttributes] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess, let items = result as? [[CFString: Any]] else { return }
+        for case let name as String in items.map({ $0[kSecAttrAccount] }) {
+            _ = takeEarlier(name.hasPrefix(EarlierNames.earlierSettingsPrefix)
+                ? EarlierNames.settingsPrefix + name.dropFirst(EarlierNames.earlierSettingsPrefix.count) : name)
+        }
     }
 
 #if targetEnvironment(simulator)
@@ -31,10 +81,8 @@ enum SharedServerAddress {
     }
 
     static func data(for key: String) -> Data? {
-        var request = query(key)
-        request[kSecReturnData] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
+        guard copy(key, &result) == errSecSuccess,
               let data = result as? Data else { return nil }
         return data
     }
@@ -48,7 +96,8 @@ enum SharedServerAddress {
 
     /// Throws unless the item is gone, so an erase never reports success while it stays.
     static func remove(_ key: String) throws {
-        let status = SecItemDelete(query(key) as CFDictionary)
+        var status = SecItemDelete(query(key) as CFDictionary)
+        if status == errSecSuccess || status == errSecItemNotFound { status = SecItemDelete(earlierQuery(key) as CFDictionary) }
 #if targetEnvironment(simulator)
         UserDefaults.standard.removeObject(forKey: simulatorKey(key))
         if status == errSecMissingEntitlement { return }
@@ -64,10 +113,8 @@ enum SharedServerAddress {
     /// Nil only when there is no such item. Any other failure, such as a read before the
     /// first unlock, throws, so that a caller never mistakes it for a missing item.
     static func read(_ key: String) throws -> Data? {
-        var request = query(key)
-        request[kSecReturnData] = true
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        let status = copy(key, &result)
 #if targetEnvironment(simulator)
         if status == errSecMissingEntitlement { return UserDefaults.standard.data(forKey: simulatorKey(key)) }
 #endif
@@ -125,7 +172,7 @@ struct HomeLocation: Equatable, Codable, Sendable {
         let server_url: String?
 
         static func header(_ response: URLResponse) -> Self? {
-            guard let encoded = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-panels-server-location") else { return nil }
+            guard let encoded = (response as? HTTPURLResponse)?.value(for: .serverLocation) else { return nil }
             var text = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
             while !text.count.isMultiple(of: 4) { text += "=" }
             guard let data = Data(base64Encoded: text) else { return nil }

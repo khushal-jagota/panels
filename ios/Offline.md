@@ -38,10 +38,10 @@ The phone says why it cannot reach the home, from three facts it can see:
   quiet Continue offline. After Continue offline, a banner says "Tailscale is off.
   Messages will send when it’s back on." Tapping it opens Tailscale. When the home
   answers again, "Back online." shows briefly.
-- **The home does not answer.** Anything else. A banner says "Can’t reach panels-vps.
+- **The home does not answer.** Anything else. A banner says "Can’t reach studio-vps.
   It may be asleep, or its internet is down. Work waits until it’s back." The name is
   the first part of the server address. "Tell me when it’s back" changes to "We’ll tell
-  you when it’s back." Only then, when the home answers, "panels-vps is back." shows
+  you when it’s back." Only then, when the home answers, "studio-vps is back." shows
   briefly.
 
 When decisions alone wait to be sent, each banner says what they do in place of its
@@ -152,7 +152,8 @@ and then keeps them in memory, so a save does not read the other pages. The phon
 keeps API answers out of the web cache of iOS. Everything is partitioned by server origin;
 changing the server address cannot send one server's work to another server.
 
-The store has one schema, in the `PanelsPhoneStore` folder. At launch the app
+The store has one schema, in the `RegularStaffStore` folder. An update renames the
+`PanelsPhoneStore` folder of an earlier build. At launch the app
 deletes the older `PanelsPhone` folder with its store and recordings, so drafts and
 unsent work from builds before this one are dropped once.
 
@@ -192,7 +193,8 @@ file whose Content-Length is over the limit is not read, and a read with no such
 stops once it passes the limit. The copy opens only when the load
 of the artifact's own page cannot reach the server, or at once while the app is
 reconnecting. A failed link inside the page never switches to the copy. The copy loads
-through the app's `panels-artifact` scheme, with one host for each server. That scheme
+through the app's `regular-staff-artifact` scheme, with one host for each server. The first time, it copies what the page kept in
+`localStorage` under the earlier `panels-artifact` scheme. That scheme
 serves only saved files and forwards nothing, so any other request fails quietly. When the
 app follows the server again, the same viewer loads the server's page, changed or not. A
 file that the server no longer has leaves the copy. When the server no longer has the

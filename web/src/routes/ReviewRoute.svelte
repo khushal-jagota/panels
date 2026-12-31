@@ -36,7 +36,7 @@
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots, swipeCard } from "../lib/review/deckMotion";
   import { waitingPart, revealWork } from "../lib/review/work";
   import { fetchJson } from "../lib/api";
-  import { withPositions, earlierWaits, finishParts, partsOnPage, withNews, type PagePart, type ReviewPage } from "../lib/review/arrivals";
+  import { cardsOnPage, finishParts, messagesOf, partsOnPage, positionsOnPage, readsThrough, withNews, withPositions, type PagePart, type ReviewPage } from "../lib/review/arrivals";
   import { gatherLateDrafts } from "../lib/review/lateDrafts";
   import type { SendOwner } from "../lib/conversation/ownerSend";
   import { reviewItemHref } from "../lib/review/itemHref";
@@ -209,6 +209,10 @@
   const landing = $derived(landingPage !== null);
 
   let visibleSince = $state<number | null>(document.hidden ? null : Date.now());
+  // An open file covers the page. Its own end starts the next visit.
+  function visibilityChanged(): void {
+    if (!heldFile) visibleSince = document.hidden ? null : Date.now();
+  }
   const returned = back?.place.page ?? null;
   let heldPage = $state.raw<ReviewPage | null>(returned);
   // The queue and the server hold only the newest version, so the text of each version stays here.
@@ -262,7 +266,7 @@
     // Start before paint. A late answer belongs only to this visible visit.
     const path = `/api/review/message-positions/${owner.owner_kind}/${encodeURIComponent(owner.owner_id)}`;
     void fetchJson<Record<string, number>>(path, { signal, cache: "no-store" })
-      .catch(() => ({}))
+      .catch(() => positionsOnPage(heldPage))
       .then(positions => {
         if (!signal.aborted && heldPage?.card.key === key && heldPage.visibleSince === start) {
           heldPage = withPositions(heldPage, positions);
@@ -282,9 +286,12 @@
 
   const numberParts = partSlots();
   // The queue can drop a part before the owner's own answer comes back.
-  const cardParts = $derived(numberParts(partsOnPage(currentPage).map((part) => ({ ...part, ended: part.ended && !busyParts[part.id] }))));
+  const cardGroups = $derived(cardsOnPage(currentPage));
+  const cardParts = $derived(numberParts(cardGroups.flat().map((card) => ({ ...card, ended: card.ended && !busyParts[card.id] }))));
   type CardPart = (typeof cardParts)[number];
   const topPart = $derived(cardParts.at(0));
+  /** The messages of a box that closes still stand on the page, in the one box. */
+  const joins = (card: CardPart) => messagesOf(card).some((message) => partsOnPage(currentPage).some(({ id }) => id === message.id));
   /** The newest version of the proposal. An older one above it leads here. */
   const newestProposal = $derived(cardParts.findLast(({ proposal, ended }) => proposal && !ended));
   const messageBusy = $derived(cardParts.some(({ id }) => busyParts[id]));
@@ -315,16 +322,16 @@
   });
 
   // The own reply box of a message goes with its card. What it still holds moves to the owner's draft.
-  const sharesDraft = ({ id, conversation_id }: { id: string; conversation_id: string }) => currentPage?.sharesDraft[conversation_id] === id;
   let lateBoxes = new Map<string, { owner: SendOwner; live: number[] }>();
   $effect(() => {
     if (!currentItem && !showFinal) return;
     const boxes: typeof lateBoxes = new Map();
-    for (const { message } of cardParts) {
+    for (const { late, parts } of cardParts) {
+      const message = parts[0]!.message;
       if (!message) continue;
       const { conversation_id, owner_kind, owner_id, sequence } = message;
       const box = boxes.get(conversation_id) ?? { owner: { kind: owner_kind, id: owner_kind === 'chief' ? 'chief' : owner_id }, live: [] };
-      if (!sharesDraft(message)) box.live.push(sequence);
+      if (late) box.live.push(sequence);
       boxes.set(conversation_id, box);
     }
     const before = lateBoxes;
@@ -334,7 +341,7 @@
       if (before.get(conversation)?.live.join() !== live.join()) void gatherLateDrafts(owner, live).catch(() => undefined);
   });
   // The key hints stand below the parts that arrived with the top part.
-  const keysBelow = $derived(currentPage?.groups[0]?.at(-1)?.id);
+  const keysBelow = $derived(cardGroups[0]?.at(-1)?.id);
 
   const passActionDisabled = $derived(returning || (showFinal ? finalMessageBusy : messageBusy));
   const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass !== 'new')
@@ -498,7 +505,7 @@
 
   /** Whether the owner saw this part. One that came in behind an open file is not seen. */
   function partSeen(id: string): boolean {
-    const part = cardParts.find((each) => each.id === id);
+    const part = partsOnPage(currentPage).find((each) => each.id === id);
     return Boolean(part && (!part.message || messagesShown.has(id)) && (!artifact.shown || partsBeforeFile.has(id)));
   }
 
@@ -556,7 +563,7 @@
     if (!page || page.card.key !== before?.card.key || heldFile || landing) return;
     const parts = partsOnPage(page);
     if (!partsOnPage(before).some(old => !parts.some(part => part.id === old.id))) return;
-    const target = waitingPart(parts);
+    const target = waitingPart(cardParts);
     if (!target) return;
     const frame = requestAnimationFrame(() => {
       const part = [...screenElement?.querySelectorAll<HTMLElement>("[data-deck-part]:not([data-deck-leaving])") ?? []]
@@ -567,11 +574,11 @@
   });
 
   /** The owner is done with a part that ended elsewhere. Alone on the page, it makes room for the next card. */
-  function leaveEnded(partId: string): void {
+  function leaveEnded(card: CardPart): void {
     const item = currentItem;
-    const leaves = lastToAct(partId);
+    const leaves = lastToAct(card.id);
     void afterTheFile(() => {
-      partsActedOn.add(partId);
+      for (const { id } of card.parts) partsActedOn.add(id);
       if (item && leaves) chooseNext(itemKey(item));
     }, leaves ? 'under' : 'drop');
   }
@@ -591,24 +598,28 @@
   function messagesResolved(messages: readonly NonNullable<PagePart["message"]>[], serverHas: boolean): void {
     const item = currentItem;
     const ids = messages.map(({ id }) => id);
-    const leaves = lastToAct(...ids);
+    const done = cardParts.filter(({ parts }) => parts.every(({ id, message, ended }) => message && (ended || ids.includes(id))) && parts.some(({ id }) => ids.includes(id)));
+    const leaves = lastToAct(...done.map(({ id }) => id));
+    // What ended before in the same box goes with it.
+    const together = done.flatMap(({ parts }) => parts.map(({ id }) => id));
     void afterTheFile(() => {
-      if (heldPage) heldPage = finishParts(heldPage, ids);
+      if (heldPage) heldPage = finishParts(heldPage, [...ids, ...together]);
       const byConversation = new Map<string, number[]>();
       for (const { conversation_id, sequence } of messages) byConversation.set(conversation_id, [...(byConversation.get(conversation_id) ?? []), sequence]);
       if (skipScope !== null)
         for (const [conversation, sequences] of byConversation) readMarks[serverHas ? "accept" : "add"](skipScope, conversation, messagesRead(conversation, sequences));
       kept = withoutMessages(kept, ({ id }) => ids.includes(id));
       if (item && leaves) chooseNext(itemKey(item));
-      busyParts = { ...busyParts, ...Object.fromEntries(ids.map((id) => [id, false])) };
+      busyParts = { ...busyParts, ...Object.fromEntries(done.map(({ id }) => [id, false])) };
       void reviewQueueQuery.refetch();
     }, leaves ? 'under' : 'drop');
   }
 
   /** The messages that wait on the page and that the owner saw. */
-  const unreadShown = $derived(cardParts.flatMap(({ message, ended }) => message && !ended && messagesShown.has(message.id) ? [message] : []));
-  const pageMenu = $derived<PageMenuEntry[]>(unreadShown.length < 2 ? []
-    : [{ id: "mark-all-read", label: "Mark all read", disabled: messageBusy || landing || unreadShown.some(({ id }) => drafting.has(id)), run: () => messagesResolved(unreadShown, false) }]);
+  const unreadShown = $derived(partsOnPage(currentPage).flatMap(({ message, ended }) => message && !ended && messagesShown.has(message.id) ? [message] : []));
+  const unreadCards = $derived(cardParts.filter(({ parts }) => parts.some(({ id }) => unreadShown.some((message) => message.id === id))));
+  const pageMenu = $derived<PageMenuEntry[]>(unreadCards.length < 2 ? []
+    : [{ id: "mark-all-read", label: "Mark all read", disabled: messageBusy || landing || unreadCards.some(({ id }) => drafting.has(id)), run: () => messagesResolved(unreadShown, false) }]);
 
   function askResolved(partId: string): void {
     const item = currentItem;
@@ -635,7 +646,11 @@
 
   const artifact = createArtifactOnThePage({
     shown: () => heldFile,
-    keep: (file) => { heldFile = file; },
+    keep: (file) => {
+      // The page comes back into view, so what arrived behind the file was waiting.
+      if (heldFile && !file && visibleSince !== null) visibleSince = Date.now();
+      heldFile = file;
+    },
     conversationState: () => "rest",
     dismissConversation: () => undefined,
     root: () => screenElement,
@@ -732,7 +747,7 @@
       if (!wasCovered && isCovered) {
         layerOpening += 1;
         hasPageOfCard = openPage(artifact.shown!) !== undefined;
-        partsBeforeFile = new Set(cardParts.map(({ id }) => id));
+        partsBeforeFile = new Set(partsOnPage(currentPage).map(({ id }) => id));
       }
       wasCovered = isCovered;
     });
@@ -742,12 +757,17 @@
   let partsBeforeFile = $state.raw<ReadonlySet<string>>(new Set());
   const barPart = $derived.by<CardPart | null>(() => {
     if (!artifact.shown) return null;
-    const parts = cardParts.filter(({ id }) => partsBeforeFile.has(id));
-    return (artifact.origin ? parts.find(({ origin }) => origin === artifact.origin) : parts[0]) ?? null;
+    const cards = cardParts.flatMap((card) => {
+      const parts = card.parts.filter(({ id }) => partsBeforeFile.has(id));
+      return parts.length ? [{ ...card, parts }] : [];
+    });
+    return (artifact.origin ? cards.find(({ parts }) => parts.some(({ origin }) => origin === artifact.origin)) : cards[0]) ?? null;
   });
+  /** The message that the file opened from. */
+  const barMessage = $derived(barPart && (barPart.parts.find(({ origin }) => origin === artifact.origin) ?? barPart.parts[0]!).message);
   /** Where the answers in an open page go. */
   const answersTo = $derived.by(() => {
-    const sender = barPart?.message ?? barPart?.ask;
+    const sender = barMessage ?? barPart?.ask;
     if (sender) return { kind: sender.owner_kind, id: sender.owner_kind === "chief" ? "chief" : sender.owner_id };
     if (!barPart?.proposal) return artifact.origin === "proposal" ? "" : null;
     const { ticket_id } = barPart.proposal;
@@ -904,43 +924,46 @@
 {#snippet proposalKeys(field: string)}{#if field}<HandHints kind="proposal" canGoBack={cardBefore !== undefined} />{/if}{/snippet}
 
 {#snippet partKeys(part: CardPart)}
-  {#if part.ended}{@render askKeys()}{:else if part.proposal}{@render proposalKeys(part.proposal.field)}{:else if part.message}{@render messageKeys()}{:else}{@render askKeys()}{/if}
+  {#if part.ended}{@render askKeys()}{:else if part.proposal}{@render proposalKeys(part.proposal.field)}{:else if messagesOf(part).length}{@render messageKeys()}{:else}{@render askKeys()}{/if}
 {/snippet}
 
-{#snippet proposalCard({ id, ended }: CardPart, proposal: import("../lib/types").NavigationReviewProposalItem, composerOnly: boolean)}
+{#snippet proposalCard(card: CardPart, proposal: import("../lib/types").NavigationReviewProposalItem, composerOnly: boolean)}
+  {@const { id, ended } = card}
   {#key id}
     <ReviewProposalCard identity={proposal} embedded {composerOnly} ticketId={proposal.ticket_id} field={proposal.field}
       title={proposal.title} text={proposalTexts[id]} onText={(detail) => proposalShown(id, detail)}
       newVersion={!ended && cardParts.some((part) => part.proposal && part.ended)}
       ended={!ended ? undefined : newestProposal ? { newVersion: true, label: "Go to the new version", leave: goToNewVersion }
-        : { newVersion: false, label: leaveLabel(id), leave: () => leaveEnded(id) }}
+        : { newVersion: false, label: leaveLabel(id), leave: () => leaveEnded(card) }}
       onResolved={(waits) => proposalResolved(id, waits)} />
   {/key}
 {/snippet}
 
-{#snippet askCard({ id, ended }: CardPart, ask: NonNullable<CardPart["ask"]>)}
-  <ReviewAskCard item={ask} onResolved={()=>askResolved(id)} onBusy={partBusyChanged}
-    onAnswered={()=>{ partsActedOn.add(id); }} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(id) } : undefined}/>
+{#snippet askCard(card: CardPart, ask: NonNullable<CardPart["ask"]>)}
+  <ReviewAskCard item={ask} onResolved={()=>askResolved(card.id)} onBusy={partBusyChanged}
+    onAnswered={()=>{ partsActedOn.add(card.id); }} ended={card.ended ? { label: leaveLabel(card.id), leave: () => leaveEnded(card) } : undefined}/>
 {/snippet}
 
-{#snippet messageCard({ id, late, ended }: CardPart, message: NonNullable<CardPart["message"]>, embedded: boolean, replyOnly: boolean)}
-  <ReviewMessageCard item={message} {late} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(id) } : undefined} {embedded} {replyOnly}
-    sharesDraft={sharesDraft(message)} earlierWaits={currentPage !== null && earlierWaits(currentPage, message)} kept={keptHere?.messages.some((each) => each.id === id) ?? false}
-    onShown={(shownId) => { messagesShown.add(shownId); }}
+{#snippet messageCard(card: CardPart, embedded: boolean, replyOnly: boolean)}
+  {@const { id, late, ended, parts } = card}
+  {@const kept = messagesOf(card).filter((message) => keptHere?.messages.some((each) => each.id === message.id)).map(({ sequence }) => sequence)}
+  <ReviewMessageCard cardId={id} {parts} {late} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(card) } : undefined} {embedded} {replyOnly}
+    readsThrough={(sequences) => readsThrough(currentPage, parts[0]!.message!.conversation_id, sequences)} keptFrom={kept.length ? Math.min(...kept) : undefined}
+    onShown={(shownIds) => { for (const each of shownIds) messagesShown.add(each); }}
     onDraft={active => active ? drafting.add(id) : drafting.delete(id)}
-    onResolved={(serverHas) => messagesResolved([message], serverHas)} onBusy={partBusyChanged}/>
+    onResolved={messagesResolved} onBusy={partBusyChanged}/>
 {/snippet}
 
 <!-- The card's own controls, under an artifact opened from it. -->
 {#snippet reviewBar()}
-  {#if barPart?.message}
-    {#key barPart.id}{@render messageCard(barPart, barPart.message, true, true)}{/key}
+  {#if barPart && barMessage}
+    {#key barPart.id}{@render messageCard(barPart, true, true)}{/key}
   {:else if barPart?.proposal}
     {@render proposalCard(barPart, barPart.proposal, true)}
   {/if}
 {/snippet}
 
-<svelte:document onvisibilitychange={() => visibleSince = document.hidden ? null : Date.now()} />
+<svelte:document onvisibilitychange={visibilityChanged} />
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 {#each proposals as proposal (reviewProposalIdentity(proposal))}
@@ -968,11 +991,11 @@
               {#key itemKey(person)}
                 <ReviewPersonCard item={person} onSkip={()=>skip(person)} busy={messageBusy} part={topPart?.id} menu={pageMenu}>
                   {#each cardParts as part (part.slot)}
-                    <div data-deck-part={part.id} out:deckPartOut={{ deck }}>
+                    <div data-deck-part={part.id} out:deckPartOut={{ deck, joins: () => joins(part) }}>
                       {#if part.ask}
                         {@render askCard(part, part.ask)}
-                      {:else if part.message}
-                        {@render messageCard(part, part.message, false, false)}
+                      {:else if !part.claims}
+                        {@render messageCard(part, false, false)}
                       {/if}
                     </div>
                   {/each}
@@ -987,13 +1010,13 @@
               {#key ticket.owner_id}
                 <ReviewTicketCard item={ticket} onSkip={()=>skip(ticket)} busy={messageBusy} part={topPart?.id} menu={pageMenu}>
                   {#each cardParts as part (part.slot)}
-                    <div data-deck-part={part.id} out:deckPartOut={{ deck }}>
+                    <div data-deck-part={part.id} out:deckPartOut={{ deck, joins: () => joins(part) }}>
                       {#if part.ask}
                         {@render askCard(part, part.ask)}
                       {:else if part.proposal}
                         {@render proposalCard(part, part.proposal, false)}
-                      {:else if part.message}
-                        {@render messageCard(part, part.message, true, false)}
+                      {:else if !part.claims}
+                        {@render messageCard(part, true, false)}
                       {/if}
                       {#if topPart && part.id === keysBelow && part !== cardParts.at(-1)}{@render partKeys(topPart)}{/if}
                     </div>
@@ -1017,7 +1040,7 @@
       in:deckLayerIn|global={{ deck }} out:deckLayerOut={{ deck }} onclick={artifact.claimPress}>
       <ArtifactPreview target={artifact.shown} reloadSignal={artifact.reloadSignal} bind:element={artifact.element}
         history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar} {answersTo}
-        answersMessage={barPart?.message && { conversationId: barPart.message.conversation_id, sequence: barPart.message.sequence }}
+        answersMessage={barMessage ? { conversationId: barMessage.conversation_id, sequence: barMessage.sequence } : undefined}
         revealed={artifact.revealed} onReveal={artifact.reveal} />
     </div>
   {/if}

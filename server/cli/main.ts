@@ -38,6 +38,9 @@ export async function run(
         );
       }
     }
+    const { run_user_command, user_command } = await import('./user_commands.ts');
+    const for_the_user = user_command(parsed.command.path);
+    if (for_the_user) return await run_user_command(invocation, for_the_user);
     switch (parsed.command.path[0]) {
       case 'api':
         return await (await import('./api.ts')).run_api_command(invocation);

@@ -233,7 +233,7 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
           headers: Readonly<Record<string, string>>,
           consume: ReplyReader<T>,
         ): Promise<T> {
-          expect(headers['X-Panels-Executor-Credential']).toBe(credential);
+          expect(headers['X-Regular-Staff-Executor-Credential']).toBe(credential);
           expect(input.method).toBe('POST');
           expect(input.path).toBe('/api/executor/update');
           const response = new IncomingMessage(new Socket());
@@ -272,7 +272,7 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
           ready_path: join(root, 'controller-ready.json'),
           handoff_path: null,
         },
-        authentication_headers: () => ({ 'X-Panels-Executor-Credential': credential }),
+        authentication_headers: () => ({ 'X-Regular-Staff-Executor-Credential': credential }),
         session_factory: () => new Home(),
         request_exit() {},
         on_failure: failure,

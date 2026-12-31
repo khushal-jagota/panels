@@ -19,7 +19,7 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
   app.get<{ Params: { ticket_id: string; operation_id: string } }>(path, async (request) => {
     const principal = services.identity(request).principal;
     return readable_decision(
-      declared_client(request.headers['x-panels-client']),
+      declared_client(request.headers['x-regular-staff-client']),
       services.database.read((sql) =>
         operations.lookup(sql, request.params.ticket_id, request.params.operation_id, principal),
       ),
@@ -65,7 +65,7 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
         },
         () => services.database.write(decide),
       );
-      return readable_decision(declared_client(request.headers['x-panels-client']), result);
+      return readable_decision(declared_client(request.headers['x-regular-staff-client']), result);
     },
   );
 };

@@ -113,6 +113,26 @@ struct ReviewVisit {
     }
 }
 
+/// One box on the page. All waiting messages of a conversation stand in one box, and a message that
+/// arrives while the User looks at the page has a box of its own below it.
+struct ReviewBox: Identifiable, Equatable {
+    let items: [ReviewItem]
+    var arrived = false
+    var together: Bool { !arrived && items[0].messageSequence != nil }
+    var id: String { together ? "together:\(items[0].conversationId ?? "")" : items[0].id }
+
+    static func boxes(of items: [ReviewItem], arrived: (ReviewItem) -> Bool) -> [ReviewBox] {
+        var boxes: [ReviewBox] = []
+        for item in items {
+            let box = ReviewBox(items: [item], arrived: item.isMessage && arrived(item))
+            if box.together, let place = boxes.firstIndex(where: { $0.id == box.id }) {
+                boxes[place] = ReviewBox(items: (boxes[place].items + [item]).sorted { ($0.messageSequence ?? 0) < ($1.messageSequence ?? 0) })
+            } else { boxes.append(box) }
+        }
+        return boxes
+    }
+}
+
 /// Only the User leaves the card on screen. When the server drops it, it stays with its decision
 /// off and a notice says what happened. A proposal that the live view still shows with the owner
 /// keeps its decision until that view answers.
@@ -122,10 +142,11 @@ struct ReviewQueue: Equatable, Sendable {
         /// Each unanswered form and whether it has unsent input.
         var forms: [Int: Bool] = [:]
 
-        func waitsAfter(_ submitted: Set<Int>, typedReply: Bool = false) -> Bool {
+        /// `answering` is true when the reply has the answers of a form, also of a form in another message.
+        func waitsAfter(_ submitted: Set<Int>, typedReply: Bool = false, answering: Bool = false) -> Bool {
             if draft && !typedReply { return true }
             return forms.contains { place, edited in
-                !submitted.contains(place) && (edited || (!submitted.isEmpty && !typedReply))
+                !submitted.contains(place) && (edited || ((answering || !submitted.isEmpty) && !typedReply))
             }
         }
     }
@@ -136,6 +157,8 @@ struct ReviewQueue: Equatable, Sendable {
     var pinned: ReviewItem? { page.first }
     var notice: ReviewNotice? { pinned.flatMap { notices[$0.id] } }
     private(set) var leaving: ReviewItem?
+    /// The other messages of the box that leaves.
+    private var leavingTogether: [ReviewItem] = []
     private(set) var skipped: Set<String> = []
     /// The server does not know the cards of refused decisions, so the skip holds for this run.
     private(set) var setAside: Set<String> = []
@@ -289,7 +312,7 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     mutating func showSummary() {
-        summary = true; page = []; notices = [:]; leaving = nil
+        summary = true; page = []; notices = [:]; leaving = nil; leavingTogether = []
         returned = []; readBeforeRefusal = nil
     }
 
@@ -305,10 +328,11 @@ struct ReviewQueue: Equatable, Sendable {
         dismiss(item)
     }
 
-    mutating func resolve(_ item: ReviewItem, coverage: Coverage = .card) {
+    mutating func resolve(_ item: ReviewItem, with others: [ReviewItem] = [], coverage: Coverage = .card) {
         guard let shown = page.first(where: { $0.id == item.id }), leaving == nil else { return }
         leaving = item
-        handled[item.id] = coverage
+        leavingTogether = others
+        for item in [item] + others { handled[item.id] = coverage }
         // The messages that the owner has not seen are the next card.
         if case .messages(let through) = coverage, (shown.latestOwnerMessageSequence ?? 0) > through {
             returned.removeAll { $0 == item.id }
@@ -328,8 +352,8 @@ struct ReviewQueue: Equatable, Sendable {
 
     mutating func finishExit(_ item: ReviewItem) {
         guard leaving?.id == item.id else { return }
-        dismiss(item)
-        leaving = nil
+        for item in [item] + leavingTogether { dismiss(item) }
+        leaving = nil; leavingTogether = []
     }
 
     mutating func startPass(_ next: ReviewPass, in cards: [ReviewItem]) {
@@ -338,7 +362,7 @@ struct ReviewQueue: Equatable, Sendable {
         pass = next
         let groups = Dictionary(grouping: cards, by: \.historyKey)
         passSkippedIDs = next == .skipped ? Set(groups.values.filter { $0.allSatisfy(isSkipped) }.flatMap { $0.map(\.id) }) : []
-        page = []; notices = [:]; leaving = nil
+        page = []; notices = [:]; leaving = nil; leavingTogether = []
         returned = []; readBeforeRefusal = nil
     }
 }
@@ -384,7 +408,16 @@ private extension ReviewItem {
         self.skipStores = skipStores
     }
 
-    private(set) var exits = 0
+    private(set) var exits = 0 { didSet { visit = ReviewVisit() } }
+    private(set) var visit = ReviewVisit()
+    /// The User opens the page or returns to it.
+    func beginVisit() { visit = ReviewVisit() }
+    func confirmVisit(_ review: ReviewResponse) { visit.confirm(review, on: page) }
+    var boxes: [ReviewBox] { ReviewBox.boxes(of: page, arrived: visit.arrived) }
+    func box(with id: String) -> ReviewBox? { boxes.first { $0.items.contains { $0.id == id } } }
+    /// The part of a box that still waits, or its first part once all of them ended.
+    func lead(of box: ReviewBox) -> ReviewItem { box.items.first { queue.notices[$0.id] == nil } ?? box.items[0] }
+    func hasEnded(_ box: ReviewBox) -> Bool { box.items.allSatisfy { queue.notices[$0.id] != nil } }
     var shown: ReviewItem? { queue.shown }
     var page: [ReviewItem] { queue.page }
     /// A card that ended elsewhere can still be on the page.
@@ -395,8 +428,8 @@ private extension ReviewItem {
     }
     private(set) var presented: Set<String> = []
     func present(_ ids: [String]) { presented.formUnion(ids) }
-    var shownMessages: [ReviewItem] {
-        page.filter { $0.isMessage && presented.contains($0.id) && queue.notices[$0.id] == nil }
+    var shownMessages: [ReviewBox] {
+        boxes.filter { box in box.items[0].isMessage && !hasEnded(box) && box.items.contains { presented.contains($0.id) } }
     }
     var notice: ReviewNotice? { queue.notice }
     var summary: ReviewSummary {
@@ -580,22 +613,38 @@ private extension ReviewItem {
         sendSkips(store: store)
     }
 
-    func canMarkRead(_ item: ReviewItem) -> Bool {
-        guard let decision = messageDecisions.loaded(item.id) else { return false }
+    func canMarkRead(_ box: ReviewBox) -> Bool {
+        guard let decision = messageDecisions.loaded(box.items[0].id) else { return false }
         return !decision.busy && !decision.holdsDraft
     }
 
-    func markAllRead(_ messages: [ReviewItem], api: APIClient) {
-        for item in messages {
-            guard presented.contains(item.id), let decision = messageDecisions.loaded(item.id),
-                  canMarkRead(item), let sequence = item.messageSequence else { continue }
+    func markAllRead(_ messages: [ReviewBox], api: APIClient) {
+        for box in messages {
+            guard canMarkRead(box), let decision = messageDecisions.loaded(box.items[0].id) else { continue }
             do {
-                try decision.finishMessage(item, sequence: sequence, api: api)
-                queue.resolve(item)
-                queue.finishExit(item)
+                try decision.finishShown(box.items.filter { presented.contains($0.id) }, api: api)
+                let finished = finished(in: box)
+                queue.resolve(finished[0], with: Array(finished.dropFirst()))
+                queue.finishExit(finished[0])
+                messageDecisions.drop(finished[0].id)
             } catch { decision.error = error.localizedDescription }
         }
+        if page.isEmpty { exits += 1 }
         reconcile()
+    }
+
+    /// What leaves with a reply or a read mark: the messages that it finishes, and those that ended before.
+    /// The reply of a late box can be saved after the box joined the others, and finishes its own message alone.
+    func finished(in shown: ReviewBox) -> [ReviewItem] {
+        guard shown.together, let decision = messageDecisions.loaded(shown.items[0].id) else { return shown.items }
+        // The rows can change behind an open menu, so the box is read again.
+        let box = self.box(with: shown.items[0].id) ?? shown
+        let done = box.items.filter { decision.finishes($0) || queue.notices[$0.id] != nil }
+        return done.isEmpty ? [lead(of: box)] : done
+    }
+
+    func close(_ box: ReviewBox) {
+        for item in box.items { close(item) }
     }
 
     func close(_ item: ReviewItem) {
@@ -607,10 +656,12 @@ private extension ReviewItem {
     }
 
     func resolve(_ item: ReviewItem, coverage: ReviewQueue.Coverage = .card) { queue.resolve(item, coverage: coverage) }
+    /// Each message of a box has its own identity, so nothing newer can hide behind it.
+    func resolve(together items: [ReviewItem]) { queue.resolve(items[0], with: Array(items.dropFirst())) }
 
     func finishExit(_ item: ReviewItem) {
         guard queue.leaving?.id == item.id else { return }
-        if item.isMessage { messageDecisions.drop(item.id) }
+        if item.isMessage { messageDecisions.finish(item) }
         queue.finishExit(item)
         if page.isEmpty { exits += 1 }
         reconcile()
@@ -664,7 +715,8 @@ private extension ReviewItem {
         let item = notice.item
         switch item.reviewItemType {
         case "message":
-            guard let owner = item.owner, let decision = messageDecisions.loaded(item.id),
+            // The box can still hold messages that wait, and its words with them.
+            guard let owner = item.owner, let decision = messageDecisions.loaded(item.id), box(with: item.id).map({ hasEnded($0) }) != false,
                   decision.returnedWords == nil, !decision.accepted else { return }
             decision.composer.moveToMessageBox(of: owner)
         case "ask":
@@ -713,6 +765,12 @@ private extension ReviewItem {
         return page + waiting.prefix(max(0, page.isEmpty ? count : count - 1))
     }
 
+    /// All waiting messages of the conversations of these cards, as they stand when their page opens.
+    func boxesAhead(_ items: [ReviewItem]) -> [ReviewBox] {
+        let conversations = Set(items.map(\.conversationId))
+        return ReviewBox.boxes(of: cards.filter { $0.isMessage && conversations.contains($0.conversationId) }, arrived: { _ in false })
+    }
+
     func retainLoaded() {
         let ids = Set(cards.map(\.id)).union(page.map(\.id))
         decisions.retain(ids)
@@ -739,24 +797,36 @@ private extension ReviewItem {
 
 @MainActor final class ReviewMessageDecisions {
     private var decisions: [String: ReviewMessageDecision] = [:]
-    func decision(for item: ReviewItem, savedWork: ReviewSavedWork) -> ReviewMessageDecision {
-        if let existing = decisions[item.id] { return existing }
-        let decision = ReviewMessageDecision(refreshSavedWork: savedWork.refresh)
-        decisions[item.id] = decision
+    /// Every message of a box leads to the one decision of that box.
+    func decision(for box: ReviewBox, savedWork: ReviewSavedWork) -> ReviewMessageDecision {
+        let held = box.items.compactMap { decisions[$0.id] }.first { $0.together == box.together }
+        let decision = held ?? ReviewMessageDecision(together: box.together, refreshSavedWork: savedWork.refresh)
+        for item in box.items where decisions[item.id] !== decision {
+            if let own = decisions[item.id] { decision.join(own, of: item) }
+            decisions[item.id] = decision
+        }
         return decision
     }
-    func load(_ items: [ReviewItem], savedWork: ReviewSavedWork, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
+    func load(_ boxes: [ReviewBox], savedWork: ReviewSavedWork, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
         let reads = ReviewMessageReads()
-        for item in items {
+        for box in boxes {
             guard !Task.isCancelled else { return }
-            let decision = decision(for: item, savedWork: savedWork)
-            await decision.load(item: item, api: api, shownAt: shownAt, reads: reads)
+            let decision = decision(for: box, savedWork: savedWork)
+            await decision.load(item: box.items[0], members: box.items, api: api, shownAt: shownAt, reads: reads)
         }
     }
     func loaded(_ id: String) -> ReviewMessageDecision? { decisions[id] }
     func refreshAttempts() { for decision in decisions.values { decision.refreshAttempt() } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }
-    func drop(_ id: String) { decisions[id] = nil }
+    /// A message can leave the one box with the reply of its own earlier box. The one box then stays as it is.
+    func finish(_ item: ReviewItem) {
+        if let box = decisions[item.id], box.together, !box.hasFinished { decisions[item.id] = nil }
+        else { drop(item.id) }
+    }
+    func drop(_ id: String) {
+        guard let decision = decisions[id] else { return }
+        decisions = decisions.filter { $0.value !== decision }
+    }
 }
 
 @MainActor final class ReviewAskDecisions {

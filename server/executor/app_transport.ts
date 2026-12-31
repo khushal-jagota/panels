@@ -1,3 +1,4 @@
+import { bothNames } from '../shared/renamedHeaders.ts';
 import { accounts_on_machine } from '../agent_accounts/index.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -71,12 +72,12 @@ import {
   MAX_MACHINE_UPDATE_RESPONSE_BYTES,
 } from './configuration.ts';
 
-const EXECUTOR_ID = 'x-panels-executor-id';
-const INCARNATION = 'x-panels-executor-incarnation';
-const PROTOCOL = 'x-panels-executor-protocol';
-const CREDENTIAL = 'x-panels-executor-credential';
-const PLATFORM = 'x-panels-executor-platform';
-const DESCRIPTION = 'x-panels-file-upload';
+const EXECUTOR_ID = 'x-regular-staff-executor-id';
+const INCARNATION = 'x-regular-staff-executor-incarnation';
+const PROTOCOL = 'x-regular-staff-executor-protocol';
+const CREDENTIAL = 'x-regular-staff-executor-credential';
+const PLATFORM = 'x-regular-staff-executor-platform';
+const DESCRIPTION = 'x-regular-staff-file-upload';
 const SINGLETON = new Set([
   'tailscale-user-login',
   'origin',
@@ -347,11 +348,14 @@ async function input_response(reply: FastifyReply, file: InputFile): Promise<voi
   reply.hijack();
   const response = reply.raw;
   try {
-    open_stream(reply, {
-      'content-type': 'application/octet-stream',
-      'content-length': String(file.byte_count),
-      'x-panels-file-sha256': file.sha256,
-    });
+    open_stream(
+      reply,
+      bothNames({
+        'content-type': 'application/octet-stream',
+        'content-length': String(file.byte_count),
+        'x-regular-staff-file-sha256': file.sha256,
+      }),
+    );
     for await (const chunk of file.chunks)
       for (let offset = 0; offset < chunk.length; offset += TRANSFER_CHUNK_BYTES)
         await send_chunk(response, chunk.subarray(offset, offset + TRANSFER_CHUNK_BYTES));

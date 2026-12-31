@@ -1,5 +1,6 @@
 import { usedOnAnotherDay } from "../src/lib/phone/installedApp.svelte";
 import { showStoppedCard } from "../src/lib/connections/stopped";
+import { blinks, due } from "../src/lib/wrapped/draw";
 import { wrappedCard } from "../src/lib/wrapped/month.svelte";
 import { agentProgramCard } from "../src/lib/updates/agentPrograms.svelte";
 import { releasePageCard, RELEASE_PAGE_HREF } from "../src/lib/updates/releasePage.svelte";
@@ -164,6 +165,16 @@ describe("the update cover and sidebar", () => {
       .toMatchObject({ title: "December is not wrapped yet", line: "Sample reached its limit.", action: "Try again" });
     expect(month({ failed: { month: "2026-12", name: "December", problem: "signed_out", agent: "Other" } }))
       .toMatchObject({ title: "Other is signed out", line: "Sample uses about 25,000 tokens" });
+    // A finished page sleeps until the next blink. No eye can move before it wakes, and it must sleep most of the time.
+    let wakes = 0, drawn = 0, eye = 0;
+    for (let life = 0; life < 30; life += 1 / 60) {
+      due.at = Infinity;
+      const now = blinks(life, 3);
+      if (life < wakes) expect(now).toBe(eye); else { drawn++; wakes = due.at; }
+      eye = now;
+    }
+    expect(eye).toBe(0);
+    expect(drawn).toBeLessThan(120);
     const made = { offer: null, months: [{ ...december, type: "The Goat Keeper", tokens: null }] };
     expect(month(made)).toBeNull();
     const ready = month(made, "2026-12")!;
@@ -365,7 +376,7 @@ describe("owner update actions", () => {
       ["/api/updates/install", { app_sha: "2".repeat(40) }],
       ["/api/updates/attempts/a1/retry", null],
     ]);
-    for (const [, init] of fetch.mock.calls) expect(init?.headers).toMatchObject({ "X-Panels-App-SHA": "1".repeat(40) });
+    for (const [, init] of fetch.mock.calls) expect(init?.headers).toMatchObject({ "X-Regular-Staff-App-SHA": "1".repeat(40) });
   });
 
   it("retries a retained machine target rather than the latest server attempt, without a global restart", async () => {

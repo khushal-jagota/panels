@@ -302,7 +302,7 @@ test('agent list agrees with navigation and large POST snapshots remain reads du
     const read = () =>
       fetch(`${base}/api/navigation/view/snapshot`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-panels-app-sha': 'stale' },
+        headers: { 'content-type': 'application/json', 'x-regular-staff-app-sha': 'stale' },
         body,
       });
     const response = await read();

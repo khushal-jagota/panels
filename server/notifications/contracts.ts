@@ -1,3 +1,4 @@
+import type { AppScheme } from '../shared/appAddress.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { USER_REVIEW, USER_ANSWER, PAIRED, ERRORED } from '../tickets/logic/status_presentation.ts';
 import type { Principal } from '../core/contracts.ts';
@@ -184,6 +185,8 @@ export interface APNsDevice {
   updated_at: number;
   /** Set when device_token is an address at the notification service. It locks the words. */
   message_key: string | null;
+  /** The address scheme that the app on the phone names, or null for an earlier app. */
+  address_scheme: AppScheme | null;
 }
 export interface PendingAPNsDelivery {
   edge: EdgeKey;
