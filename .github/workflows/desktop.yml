@@ -177,12 +177,12 @@ jobs:
           BUILD_KIND: ${{ matrix.build }}
         run: |
           set -euo pipefail
-          # Proof A brings the old app to the new ID. The first release with the new ID does the same.
+          # Proof A brings the old app to the new ID. A release does the same until
+          # a mac-v release and that package are both public.
           needed=false
           if [ "$BUILD_KIND" = proof-a ]; then needed=true
           elif [ "$BUILD_KIND" = release ]; then
-            tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
-            grep -q '^mac-v' <<< "$tags" || needed=true
+            needed=$(node desktop/scripts/publish_mac.mjs needed)
           fi
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
       - name: Build, sign and notarize the last package under the old app ID
@@ -287,6 +287,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: regular-staff-mac-release
@@ -295,26 +298,13 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/desktop-release"
           cp Regular-Staff.dmg Panels-mac-arm64.dmg
-      - name: Create the Release
+      - name: Create the Release, after the package for apps with the old ID is public
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           DESKTOP_VERSION="0.0.$((GITHUB_RUN_NUMBER * 3))"
-          # NEVER DELETE THIS RELEASE, and never make another one with this tag form. An installed app
-          # with the old ID sees only the newest desktop-v release, also after years. This package
-          # brings it to the new ID. See ops/desktop/signing.md.
-          old="$RUNNER_TEMP/desktop-release/old-app"
-          if [ -d "$old" ] && ! gh release view "desktop-v$DESKTOP_VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "desktop-v$DESKTOP_VERSION" "$old"/* \
-              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-              --title "Regular Staff for Mac $DESKTOP_VERSION, for apps from before the new app ID" \
-              --notes "Do not delete this release. Older installed Mac apps update to it first, and it brings them to the new app ID. Built from $GITHUB_SHA."
-          fi
-          gh release create "mac-v$DESKTOP_VERSION" $(find "$RUNNER_TEMP/desktop-release" -maxdepth 1 -type f) \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Regular Staff for Mac $DESKTOP_VERSION" \
-            --notes "The Regular Staff desktop app for Apple silicon Macs, signed and notarized. Built from $GITHUB_SHA."
+          node desktop/scripts/publish_mac.mjs publish "$RUNNER_TEMP/desktop-release" "$DESKTOP_VERSION" "$GITHUB_SHA"
 
   linux-build:
     if: github.repository == 'regularstaff/regular-staff' && github.event_name == 'push' && github.ref == 'refs/heads/main'
