@@ -36,7 +36,7 @@ struct MessagesSetup: View {
         VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
             if let error = action.error ?? failure { Text(error).font(.subheadline).foregroundStyle(RegularStaffTheme.error) }
             if let mac, let access {
-                if let linked, let ending, request.source.isAllowed(access) { ending(linked) }
+                if let linked, let ending, request.right.isGranted(access) { ending(linked) }
                 HStack {
                     Text(mac.name).foregroundStyle(RegularStaffTheme.strong)
                     Spacer()

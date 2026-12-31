@@ -11,8 +11,8 @@ struct ConnectRequest: Identifiable, Sendable, Equatable {
     /// The page that asks cannot use an account with a pasted key.
     var withoutKey = false
     /// What the page of the memory waits for on the Mac.
-    var source = MemoryMacSource.imessage
-    var id: String { (service ?? "mcp") + "|" + (account?.accountId ?? "") + "|" + source.id }
+    var right = MessagesRight.disk
+    var id: String { (service ?? "mcp") + "|" + (account?.accountId ?? "") + "|" + right.rawValue }
     var isMessages: Bool { service == "imessage" }
     var title: String { service == nil ? "Something else" : name }
 

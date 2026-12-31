@@ -91,7 +91,7 @@ struct MemorySourceRows: View {
     // MARK: Mac
 
     @ViewBuilder private func mac(_ source: MemoryMacSource, _ account: MemoryAccount?) -> some View {
-        if let account, let mac = account.mac, account.state == "active", !mac.lacksAccess(source) {
+        if let account, let mac = account.mac, account.state == "active", !mac.lacksAccess(source.right) {
             MemorySwitchRow(title: source.name, description: [mac.line, source == .imessage ? account.notes : nil].compactMap { $0 }.joined(separator: "\n"),
                             lead: AnyView(MemoryMacIcon(source: source).frame(minWidth: 24)),
                             isOn: source.learns(account), identifier: "memory.learn.\(source.id)") { source.change(account.accountId, $0) }
@@ -100,7 +100,7 @@ struct MemorySourceRows: View {
             SettingsRow(title: source.name, detail: mac.map { "\($0.line), no access" }, lead: { MemoryMacIcon(source: source).frame(minWidth: 24) }) {
                 Button(mac == nil ? "Connect" : "Allow") {
                     var request = account.map(signInAgain) ?? .init(service: "imessage", name: MemoryMacSource.imessage.name)
-                    request.source = source
+                    request.right = source.right
                     sheets.connecting = request
                 }
                 .buttonStyle(ConnectionKeyStyle()).accessibilityLabel((mac == nil ? "Connect " : "Allow ") + source.name)
@@ -157,7 +157,7 @@ private struct MemorySourceSheetViews: ViewModifier {
             .resourceDemand(store.resources.handle(ConnectionResources.accounts))
             .task(id: store.baseURL) { await store.connectionCatalog.load(using: store.client) }
             .sheet(item: $sheets.connecting) { request in
-                ConnectSheet(request, store: store, ending: { AnyView(MemoryNowLearns(account: $0, source: request.source, hasChannels: request.service == "slack", isSetup: isSetup)) })
+                ConnectSheet(request, store: store, ending: { AnyView(MemoryNowLearns(account: $0, source: request.right == .contacts ? .contacts : .imessage, hasChannels: request.service == "slack", isSetup: isSetup)) })
             }
             .sheet(item: $sheets.channels) { account in
                 NavigationStack {
@@ -315,7 +315,7 @@ struct LearnFromAccountSection: View {
                     : (choices.enabled ? "Self-improving staff only reads it." : "Reads nothing now, because self-improving staff is off.") + " All your agents can use what it learns."
                 if let mac = source.mac {
                     ForEach(MemoryMacSource.allCases) { part in
-                        MemorySwitchRow(title: "Learn from \(part.name)", description: mac.lacksAccess(part) ? "No access. Allow it in Mac permissions." : about,
+                        MemorySwitchRow(title: "Learn from \(part.name)", description: mac.lacksAccess(part.right) ? "No access. Allow it in Mac permissions." : about,
                                         isOn: part.learns(source), identifier: "connection.learn.\(part.id)") { part.change(account.accountId, $0) }
                     }
                 } else {

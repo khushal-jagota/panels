@@ -70,7 +70,7 @@ enum MemoryMacSource: String, Sendable, CaseIterable, Identifiable {
     var name: String { self == .imessage ? "iMessage" : "Apple Contacts" }
     func learns(_ account: MemoryAccount) -> Bool { self == .imessage ? account.learns : account.mac?.learnsContacts == true }
     func change(_ account: String, _ learns: Bool) -> MemoryChange { self == .imessage ? .learn(account: account, learns) : .learnContacts(account: account, learns) }
-    func isAllowed(_ access: MessagesAccess) -> Bool { self == .imessage ? access.disk : access.contacts }
+    var right: MessagesRight { self == .imessage ? .disk : .contacts }
 }
 struct MemoryLearning: Codable, Sendable, Equatable {
     let setAside: Int

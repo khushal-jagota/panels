@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import type { SpawnOptions } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -6,8 +7,11 @@ import { create_connections } from '../../connections/compose.ts';
 import { invented_mac } from '../../connections/testing/messages_mac.ts';
 import { ConversationHttpWriteScope } from '../../conversation/http/writes.ts';
 import { loadConfig } from '../../core/config.ts';
+import { remove_gbrain_helper } from '../../executor/imessage/gbrain_helper.ts';
+import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { MemorySources } from '../../memory_sources/index.ts';
+import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import { saved_keys_at } from '../../testing/saved_keys.ts';
 import { setup } from '../../tests/conversation_core_fixture.ts';
 import type { MacAddress, MacSource, MemoryReading } from '../contracts.ts';
@@ -180,4 +184,38 @@ test('a home that read with GBrain Helper gets the same Mac as one connection', 
   await connections.imessage.setup('mac', 'disk');
   await wait(1);
   expect(addresses).toEqual([{ port: 23_457, key: 'saved' }]);
+});
+
+// Risk: a start deletes an app that the person installed, or one that another program still uses.
+test('only the GBrain Helper that Regular Staff installed goes away', async () => {
+  const children = new OneShotChildren();
+  stops.push(async () => {
+    children.seal();
+    await children.settled();
+  });
+  for (const [team, tokens, stays] of [
+    ['OURTEAM123', ['panels'], false],
+    ['OURTEAM123', ['panels', 'another program'], true],
+    ['OTHERTEAM1', ['panels'], true],
+  ] as const) {
+    const home = mkdtempSync(join(tmpdir(), 'gbrain-helper-'));
+    stops.push(() => rmSync(home, { recursive: true, force: true }));
+    const app = join(home, 'Applications/GBrain Helper.app');
+    const folder = join(home, 'Library/Application Support/GBrain Helper');
+    for (const path of [app, folder]) mkdirSync(path, { recursive: true });
+    const config = { tokens: tokens.map((name) => ({ name })) };
+    writeFileSync(join(folder, 'config.json'), JSON.stringify(config));
+    const ran: string[] = [];
+    const mac = {
+      signal: children.signal,
+      spawn: (command: string, args: readonly string[], options: SpawnOptions) => {
+        ran.push(command.split('/').at(-1)!);
+        const says = `TeamIdentifier=${args.at(-1) === app ? team : 'OURTEAM123'}`;
+        return children.spawn('/bin/sh', ['-c', `echo ${says} >&2`], options);
+      },
+    } as OwnedOneShotChildren;
+    await remove_gbrain_helper('ours.app', home, mac);
+    expect([existsSync(app), existsSync(folder)]).toEqual([stays, stays]);
+    expect(ran.slice(2)).toEqual(stays ? [] : ['gbrain-apple-helper', 'tccutil']);
+  }
 });

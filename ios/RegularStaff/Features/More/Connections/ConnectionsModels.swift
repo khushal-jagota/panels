@@ -62,9 +62,9 @@ struct ConnectedMac: Codable, Sendable, Equatable {
     var learnsContacts: Bool?
     var line: String { (name ?? "Your Mac") + (isAway ? ", away" : "") }
     /// An away Mac cannot be asked, so it is never shown as a Mac without access.
-    func lacksAccess(_ source: MemoryMacSource) -> Bool {
+    func lacksAccess(_ right: MessagesRight) -> Bool {
         guard let access, !isAway else { return false }
-        return source == .imessage ? !access.disk : !access.contacts
+        return right == .disk ? !access.disk : right == .contacts && !access.contacts
     }
 }
 /// One Mac that can read and send with Messages.
@@ -110,7 +110,7 @@ struct ConnectedService: Identifiable, Equatable {
     var id: String { service }
     var name: String { accounts[0].serviceName }
     var stopped: ConnectionAccount? { accounts.first(where: \.isStopped) }
-    var withoutAccess: ConnectionAccount? { accounts.first { $0.mac?.lacksAccess(.imessage) == true } }
+    var withoutAccess: ConnectionAccount? { accounts.first { $0.mac?.lacksAccess(.disk) == true } }
 
     static func group(_ accounts: [ConnectionAccount]) -> [ConnectedService] {
         var order: [String] = [], byService: [String: [ConnectionAccount]] = [:]

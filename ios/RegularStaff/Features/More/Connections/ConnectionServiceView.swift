@@ -96,7 +96,7 @@ private struct ConnectionAccountSections: View {
         }
         if let mac = account.mac, !account.isStopped {
             Section {
-                SettingsRow(mac.line, detail: mac.lacksAccess(.imessage) ? "No access" : nil) {
+                SettingsRow(mac.line, detail: mac.lacksAccess(.disk) ? "No access" : nil) {
                     Button("Mac permissions", action: signInAgain).buttonStyle(ConnectionKeyStyle())
                 }
             }.listRowBackground(RegularStaffTheme.raised)
