@@ -838,7 +838,11 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
       // These reports stay until dismissed. Neither can hide a stale update on the second load.
       if (!alreadyQuiet) {
-        if (settled.agent_programs?.some((m: AgentProgramReport) => m.programs.length)) {
+        if (
+          settled.agent_programs?.some((m: AgentProgramReport) =>
+            m.programs.some((p) => p.state === 'failed'),
+          )
+        ) {
           await slot.locator('[data-status-state="agent-programs"] button.dismiss').click();
         }
         if (settled.release_page?.waits) {

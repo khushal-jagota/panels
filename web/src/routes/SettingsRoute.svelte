@@ -43,7 +43,7 @@
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />
   {:else if section === "devices"}<DeviceSettings {detail} />
   {:else if section === "machines"}<MachineSettings {detail} />
-  {:else if section === "backends"}<BackendSettings />
+  {:else if section === "backends"}<BackendSettings {detail} />
   {:else if section === "connections"}<ConnectionSettings />
   {:else if section === "stickers"}<StickerSettings />
   {:else}<DiagnosticsSettings />{/if}

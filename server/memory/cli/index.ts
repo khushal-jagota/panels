@@ -14,14 +14,14 @@ export async function run_memory_command(inv: Invocation): Promise<CommandResult
     );
     return emit(result, inv.values.as_json as boolean, JSON.stringify(result, null, 2));
   }
-  if (['preview', 'confirm'].includes(inv.command.path[1]!)) {
-    const { folder, digest, report } = inv.values;
+  if (['preview', 'offer'].includes(inv.command.path[1]!)) {
+    const { folder } = inv.values;
     let result;
     for (const piece of parts(read_set(String(folder)))) {
       result = await send(inv, 'POST', '/api/memory/past-work', {
         json_body: {
           ...piece,
-          ...(piece.last && inv.command.path[1] === 'confirm' ? { digest, report } : {}),
+          ...(piece.last && inv.command.path[1] === 'offer' ? { offer: true } : {}),
         },
         transport_limits: { connect_ms: 30000, write_ms: 30000, read_ms: 420000 },
       });

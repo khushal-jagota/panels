@@ -129,6 +129,7 @@ async function connect_mac(state: string) {
 
 // Risk: the helper trusts each request from its own Mac, so the home could send a message there.
 // Risk: the first read of the messages takes long, and connecting the contacts meanwhile ends it.
+// Risk: the helper does not find a chat with a space in its id, so its messages are never read.
 test('only reads reach the helper, and a change for one source does not end a read of the other', async () => {
   const { home, folder, asked } = await connect_mac('ok');
   const { port } = await home.address('imessage');
@@ -162,6 +163,11 @@ test('only reads reach the helper, and a change for one source does not end a re
   ] as const)
     expect(await ask(method, path)).toBe(403);
   expect(asked()).toEqual(reads);
+  // GBrain writes a space as "+" and a plus as "%2B". The helper reads "+" as a plus.
+  const with_id = (id: string) => `/v1/imessage/thread?thread_id=${id}&limit=500`;
+  expect(await ask('GET', with_id('Garden+Shop'))).toBe(200);
+  expect(await ask('GET', with_id('%2B15550100001'))).toBe(200);
+  expect(asked().slice(-2)).toEqual([with_id('Garden%20Shop'), with_id('%2B15550100001')]);
   expect(await home.state('imessage')).toEqual({ kind: 'ready' });
   const before = asked().length;
 
