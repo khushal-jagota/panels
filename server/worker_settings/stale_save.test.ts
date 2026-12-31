@@ -1,7 +1,11 @@
 import { skill_settings_fixture } from '../skills/testing/personal.ts';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import Fastify from 'fastify';
 import { expect, test } from 'vitest';
+import type { AreaServices } from '../core/authority/register.ts';
+import { buildClock } from '../core/clock.ts';
+import { CHIEF, type PlannerError } from '../core/contracts.ts';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { create, fixture, fixture_path, read } from '../tests/ticket_fixture.ts';
@@ -90,6 +94,29 @@ test('preset saves keep independent model and workflow edits and reject competin
     ).toBe(200);
     expect((await app.inject({ url })).json().stages[0].review_questions).toEqual([question]);
     expect(read(database, ticket.id).workflow.stages[0]).not.toHaveProperty('review_questions');
+    // Risk: a Manager opens a lock on what the memory learned, or The Boss cannot.
+    for (const [principal, status] of [
+      [{ kind: 'manager', id: 'm_garden' }, 400],
+      [CHIEF, 200],
+    ] as const) {
+      const guidance_app = Fastify();
+      guidance_app.setErrorHandler((error: PlannerError, _request, reply) =>
+        reply.code(error.statusCode).send(error.message),
+      );
+      guidance_app.register(routes, {
+        database,
+        config,
+        clock: buildClock(config),
+        identity: () => ({ principal, conversationId: null }),
+      } as unknown as AreaServices);
+      const lock = await guidance_app.inject({
+        method: 'PUT',
+        url: '/worker-types/research/learning/lock',
+        payload: { stage: opened.stages[0].id, locked: true },
+      });
+      expect(lock.statusCode).toBe(status);
+      await guidance_app.close();
+    }
     // Skills, machines and the models of the Chief and new Managers follow the same rule. An agent or a
     // command sends no `edited_from`, and its save must still work.
     database.write((tx) =>

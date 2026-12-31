@@ -555,7 +555,7 @@ export class MemoryService {
           : '';
       throw new PlannerError(
         'memory_off',
-        `The memory is off.${why} The User turns it on in Settings.`,
+        `The memory is off.${why} The User or The Boss can turn it on.`,
       );
     }
     if (this.#options.works_without(caller))

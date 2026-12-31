@@ -108,8 +108,12 @@ test('a text for Managers waits for the User, keeps their edits and comes once',
   expect(locked).toMatchObject({ text: 'Never write at night.', waiting: {} });
   expect(() => store.change({ use: locked.waiting! })).toThrow();
   store.change({ locked: false });
-  store.change({ back_to: 1 });
-  expect(store.read()).toMatchObject({ text: 'Write short.', waiting: null });
+  store.change({ back_to: 1 }, 'chief');
+  expect(store.read()).toMatchObject({
+    text: 'Write short.',
+    waiting: null,
+    versions: [{ saved_by: 'chief', reason: 'The Boss went back to version 1.' }, {}, {}, {}],
+  });
   // The memory wrote the version that came back, so its words are not the User's.
   expect((await learns('Write one line.')).waiting).toMatchObject({ reason: 'New words.' });
 

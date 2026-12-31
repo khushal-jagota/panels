@@ -14,6 +14,7 @@ import {
   readable_file,
   type Audience,
 } from './declarations.ts';
+import { MAC_SOURCES, SEARCH_SERVICES } from '../memory/contracts.ts';
 import { TICKET_NEEDS } from '../tickets/contracts.ts';
 import { SEARCH_SENDER_KINDS, SEARCH_SORTS } from '../conversation/search/contracts.ts';
 
@@ -1129,6 +1130,176 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_input(),
     json_output(),
   ]);
+
+  const for_the_boss = (words: string) => `${words} User and The Boss only.`;
+  const change_input = (description: string) =>
+    option('input_json', '--input-json <FILE>', readable_file, { description });
+  command(
+    'memory on',
+    for_the_boss('Turn the memory on. The first time, choose two models before this.'),
+    [json_output()],
+  );
+  command('memory off', for_the_boss('Turn the whole memory off. What it has stays.'), [
+    json_output(),
+  ]);
+  command(
+    'memory choices',
+    'Show the state and the choices of the memory, or change the ones that you pass. Only the User and The Boss can change them.',
+    [
+      option('notes_model', '--notes-model <AGENT[/MODEL]>', text, {
+        description: 'The small model that reads finished work. Without MODEL, the newest one.',
+      }),
+      option('memory_model', '--memory-model <AGENT[/MODEL]>', text, {
+        description: 'The middle model that writes the pages. Without MODEL, the newest one.',
+      }),
+      option('only_my_taste', '--only-my-taste <BOOLEAN>', boolean, {
+        description: 'Learn only how the User judges work.',
+      }),
+      option('saves_during_chat', '--save-during-chats <BOOLEAN>', boolean, {
+        description: 'Let agents save facts and decisions while they talk.',
+      }),
+      option('brings_at_start', '--pages-at-start <BOOLEAN>', boolean, {
+        description: 'Bring pages when a conversation starts or is compacted.',
+      }),
+      option('brings_with_messages', '--pages-with-messages <BOOLEAN>', boolean, {
+        description: 'Bring pages with each message.',
+      }),
+      option('suggests_claims', '--suggest-claims <BOOLEAN>', boolean, {
+        description: 'Let each night suggest claims for Review.',
+      }),
+      option('days_between_nights', '--days-between-nights <DAYS>', choice(['1', '2', '7']), {
+        description: 'How often the memory tidies its pages at night.',
+      }),
+      option('time_zone', '--time-zone <ZONE>', text, {
+        description: 'The time zone of the User, for example Europe/Paris.',
+      }),
+      option('search_service', '--search-service <SERVICE>', choice(Object.keys(SEARCH_SERVICES)), {
+        description: 'The service for search by meaning. It needs --search-key-file.',
+      }),
+      option('search_key_file', '--search-key-file <FILE>', readable_file, {
+        description: 'Read the key of that service from this file, or - for stdin.',
+      }),
+      option('remove_search_key', '--remove-search-key', boolean, {
+        default: false,
+        description: 'Remove the key. Search by meaning stops.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory try-again',
+    for_the_boss('Try again what failed: the start, the lessons and the night.'),
+    [
+      option('only_lessons', '--only-lessons', boolean, {
+        default: false,
+        description: 'Try only the work that the memory could not read. No night starts.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory allow-removal',
+    for_the_boss('Say yes to the first removal of weak ideas that waits.'),
+    [json_output()],
+  );
+  command(
+    'memory lessons-not-used',
+    for_the_boss('Show the words of the User that the memory could not file.'),
+    [json_output()],
+  );
+  command(
+    'memory load',
+    for_the_boss('Add a checked load of past work, take it back (undo), or finish it (retry).'),
+    [
+      argument('load', '<LOAD>', text),
+      argument('action', '<ACTION>', choice(['add', 'undo', 'retry'])),
+      json_output(),
+    ],
+  );
+  command(
+    'memory claims',
+    'Show the claims of the night that wait, or answer them. Only the User and The Boss can answer.',
+    [
+      option('accept', '--accept <CLAIM_ID>', integer(1), {
+        repeat: true,
+        description: 'Accept this claim. Repeat for more.',
+      }),
+      option('reject', '--reject <CLAIM_ID>', integer(1), {
+        repeat: true,
+        description: 'Reject this claim. Repeat for more.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory sources',
+    'Show the accounts and links that the memory reads, or change one. Only the User and The Boss can change them.',
+    [
+      change_input(
+        'One change as JSON, from this file or - for stdin: {"account_id","learns":true}, {"account_id","channels":[ID]}, {"account_id","calendars":"all" or [ID]}, {"add_link":URL} or {"remove_link":ID}.',
+      ),
+      json_output(),
+    ],
+  );
+  command(
+    'memory source',
+    for_the_boss('Show the channels, calendars or archive status of a source, or archive it.'),
+    [
+      argument('source', '<SOURCE>', text, {
+        description: 'An account ID, link-LINK_ID, messages or contacts-mac.',
+      }),
+      argument(
+        'action',
+        '<ACTION>',
+        choice(['channels', 'calendars', 'status', 'archive', 'restore']),
+        {
+          description:
+            'channels, calendars, status, archive or restore. GBrain can delete an archive after 72 hours.',
+        },
+      ),
+      json_output(),
+    ],
+  );
+  command(
+    'memory mac-source',
+    for_the_boss('Choose the Mac that gives iMessage or Apple Contacts to the memory.'),
+    [
+      argument('source', '<SOURCE>', choice([...MAC_SOURCES])),
+      option('machine_id', '--machine <MACHINE_ID>', text, { description: 'Read from this Mac.' }),
+      option('off', '--off', boolean, {
+        default: false,
+        description: 'Stop reading. What the memory has stays.',
+      }),
+      option('allow', '--allow', boolean, {
+        default: false,
+        description: 'Open the place on the Mac where a person allows the access.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory working-text',
+    for_the_boss('Show or change the text on how The Boss and Managers work with the User.'),
+    [
+      change_input(
+        'One change as JSON, from this file or - for stdin: {"text","replaces":TEXT_NOW}, {"locked":true}, {"use":WAITING} with the waiting text as shown, or {"back_to":VERSION}.',
+      ),
+      json_output(),
+    ],
+  );
+  command(
+    'memory guidance',
+    'Show what the memory learned for a Worker type, or lock it, use the waiting text or go back to a version. Only the User and The Boss can change it.',
+    [
+      argument('worker_type', '<WORKER_TYPE>', text),
+      argument('action', '[ACTION]', choice(['lock', 'use', 'back'])),
+      option('input_json', '--input-json <FILE>', readable_file, {
+        description:
+          'The change as JSON. lock: {"stage","locked":true}, with "question" for one question. use: {"read":{STAGE:WAITING}} with the waiting text as shown. back: {"stage","version"}. Default: stdin.',
+      }),
+      json_output(),
+    ],
+  );
 
   group(
     'review-page',

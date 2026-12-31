@@ -231,9 +231,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                 save_note: async () => {},
               },
               {
-                read: () => {
-                  throw new Error('No text');
-                },
+                read: () => ({ text: '', locked: false, waiting: null, versions: [] }),
                 change: () => {},
               },
             ),
@@ -293,7 +291,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       expect((await app.inject({ method, url, headers })).statusCode, `${method} ${url}`).toBe(
         status,
       );
-    // Risk: the rule refuses every agent the commands of the memory, or lets one change its settings.
+    // Risk: the rule refuses every agent the commands of the memory, or lets a Worker or a Manager
+    // change its settings.
     // Risk: an agent of the memory that is gone stops all searches, or holds the memory on.
     const choices = {
       enabled: true,
@@ -364,9 +363,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         ['POST', '/api/memory/past-work/example/add'],
         ['POST', '/api/memory/past-work/example/undo'],
         ['GET', '/api/memory/learning/not-used'],
+        ['GET', '/api/memory/working-text'],
         ['PUT', '/api/memory/working-text'],
         ['POST', '/api/memory/claims/judge'],
       ] as const) {
+        if (headers === chiefHeaders) continue;
         const refused = await app.inject({
           method,
           url,
@@ -382,6 +383,28 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(refused.json().error.code).toBe('agent_forbidden');
       }
     }
+    // Risk: The Boss cannot do on the memory what the User can do.
+    const by_the_boss = async (method: 'GET' | 'POST' | 'PUT', path: string, payload?: object) => {
+      const url = `/api/memory${path}`;
+      const answer = await app.inject({ method, url, headers: chiefHeaders, payload });
+      await memory.settled();
+      return answer.statusCode;
+    };
+    expect(await by_the_boss('PUT', '', { enabled: false })).toBe(200);
+    expect(memory_activity).toBe('off');
+    expect(await by_the_boss('PUT', '', { enabled: true })).toBe(200);
+    expect(memory_activity).toBe('on');
+    expect(await by_the_boss('PUT', '', { days_between_nights: 7 })).toBe(200);
+    expect(memory_folder.read_choices()).toMatchObject({
+      enabled: true,
+      days_between_nights: 7,
+      only_my_taste: true,
+    });
+    for (const path of ['/try-again', '/learning/try-again', '/allow-removal'])
+      expect(await by_the_boss('POST', path), path).toBe(200);
+    expect(await by_the_boss('GET', '/learning/not-used')).toBe(200);
+    expect(await by_the_boss('GET', '/working-text')).toBe(200);
+    expect(await by_the_boss('PUT', '/working-text', { locked: true })).toBe(200);
     // Risk: the memory and the search of Regular Staff open different conversations.
     const original_of = async (slug: string) =>
       Promise.all(

@@ -3,7 +3,7 @@ import { sendFile } from '../core/http/static.ts';
 import { Transfers } from './transfers.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { require_user_or_chief } from '../core/contracts.ts';
 import {
   MAC_SOURCES,
   NIGHT_INTERVALS,
@@ -107,14 +107,7 @@ export function create_memory_routes({
 }: Memory): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     const caller = (request: FastifyRequest) => services.identity(request).principal;
-    // The shared rule already refuses a Worker and a Manager here, but not The Boss.
-    const only_the_user = (request: FastifyRequest) => {
-      const { kind } = caller(request);
-      if (kind !== 'owner')
-        throw new PlannerError('agent_forbidden', 'Only the User can do this', {
-          principal_kind: kind,
-        });
-    };
+    const user_or_chief = (request: FastifyRequest) => require_user_or_chief(caller(request));
     const view = async () => ({
       ...(await memory.view()),
       learning: learning.view(),
@@ -131,50 +124,51 @@ export function create_memory_routes({
       return input ? past!.preview(actor, input) : { received: true };
     });
     app.post('/memory/past-work/:id/:action', async (request) => {
-      only_the_user(request);
+      user_or_chief(request);
       const { id, action } = request.params as { id: string; action: string };
       past!.decide(caller(request), id, action);
       return view();
     });
     app.get('/memory/tokens', async () => ({ tokens: await memory.tokens() }));
     app.put('/memory', { schema: { body: CHOICES_SCHEMA } }, async (request) => {
-      only_the_user(request);
+      user_or_chief(request);
       const { search_key, ...choices } = request.body as ChoicesBody;
       await memory.change(choices, search_key);
       return view();
     });
     app.post('/memory/try-again', async (request) => {
-      only_the_user(request);
+      user_or_chief(request);
       memory.try_again();
       learning.try_again();
       return view();
     });
     app.post('/memory/learning/try-again', async (request) => {
-      only_the_user(request);
+      user_or_chief(request);
       learning.try_again();
       return view();
     });
     app.get('/memory/learning/not-used', async (request) => {
-      only_the_user(request);
+      user_or_chief(request);
       return { lessons: learning.not_used() };
     });
     app.get('/memory/working-text', (request) => {
-      only_the_user(request);
+      user_or_chief(request);
       return working_text.read();
     });
     app.put('/memory/working-text', { schema: { body: WORKING_TEXT_SCHEMA } }, (request) => {
-      only_the_user(request);
-      working_text.change(request.body as WorkingTextChange);
+      user_or_chief(request);
+      const by = caller(request).kind === 'chief' ? 'chief' : 'owner';
+      working_text.change(request.body as WorkingTextChange, by);
       return working_text.read();
     });
     app.post('/memory/allow-removal', async (request) => {
-      only_the_user(request);
+      user_or_chief(request);
       learning.allow_removal();
       return view();
     });
     app.get('/memory/claims', async () => ({ claims: memory.claims() }));
     app.post('/memory/claims/judge', { schema: { body: JUDGE_SCHEMA } }, async (request) => {
-      only_the_user(request);
+      user_or_chief(request);
       const { claims, accepted } = request.body as { claims: number[]; accepted: boolean };
       memory.judge(claims, accepted);
       return { claims: memory.claims() };
@@ -183,7 +177,7 @@ export function create_memory_routes({
       '/memory/mac-sources/:source',
       { schema: { params: SOURCE_SCHEMA, body: MACHINE_SCHEMA } },
       async (request) => {
-        only_the_user(request);
+        user_or_chief(request);
         const { source } = request.params as { source: MacSource };
         memory.connect(source, (request.body as { machine_id: string | null }).machine_id);
         return view();
@@ -193,7 +187,7 @@ export function create_memory_routes({
       '/memory/mac-sources/:source/allow',
       { schema: { params: SOURCE_SCHEMA } },
       async (request) => {
-        only_the_user(request);
+        user_or_chief(request);
         memory.allow((request.params as { source: MacSource }).source);
         return view();
       },

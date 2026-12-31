@@ -15,7 +15,7 @@ import { clean_text, clean_write } from '../secrets.ts';
 import { cpSync, readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { basename, join, dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { OWNER, type Principal } from '../../core/contracts.ts';
+import { CHIEF, OWNER, type Principal } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/index.ts';
 import { is_record } from '../../core/records.ts';
 import {
@@ -1722,7 +1722,8 @@ test('later words, and work from after a restored copy, are read once, in one no
       });
     } else {
       const { id: load } = await past.preview({ kind: 'chief', id: 'chief' }, input);
-      past.decide(OWNER, load!, 'add');
+      expect(() => past.decide(INVENTED_MANAGER, load!, 'add')).toThrow('The Boss');
+      past.decide(CHIEF, load!, 'add');
       await past.settled();
       expect(past.view()[0]?.state).toBe('added');
     }

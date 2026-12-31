@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import { PlannerError, type Principal } from '../../core/contracts.ts';
+import { PlannerError, require_user_or_chief, type Principal } from '../../core/contracts.ts';
 import type { Database, TransactionSql } from '../../core/database/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import type { PastLoad } from '../contracts.ts';
@@ -198,8 +198,7 @@ export class PastWork {
     if (s) this.#start(s);
   }
   decide(actor: Principal, id: string, action: string) {
-    if (actor.kind !== 'owner')
-      throw new PlannerError('agent_forbidden', 'Only the User can do this.');
+    require_user_or_chief(actor);
     const s = this.view().find((row) => row.id === id);
     require_that(
       s &&

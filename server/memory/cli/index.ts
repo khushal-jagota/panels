@@ -1,11 +1,14 @@
 import { parts } from '../transfers.ts';
 import { read_set } from './past.ts';
+import { run_memory_setting } from './settings.ts';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, send } from '../../cli/http.ts';
 import { read_json_input } from '../../cli/input.ts';
 import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
 export async function run_memory_command(inv: Invocation): Promise<CommandResult> {
+  const setting = await run_memory_setting(inv);
+  if (setting !== null) return setting;
   if (inv.command.path[1] === 'report') {
     const result = await send(
       inv,

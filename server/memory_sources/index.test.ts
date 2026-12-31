@@ -1,4 +1,4 @@
-import { OWNER, CHIEF } from '../core/contracts.ts';
+import { OWNER, CHIEF, type Principal } from '../core/contracts.ts';
 import Fastify from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { create_memory_source_routes } from './routes.ts';
@@ -262,7 +262,7 @@ async function check_calendars() {
   await wait(5);
   expect(read[4]!.slice(-2)).toEqual(['--calendar-id', shared.id]);
   const app = Fastify();
-  let principal = CHIEF;
+  let principal: Principal = { kind: 'manager', id: 'm_garden' };
   app.register(create_memory_source_routes(sources), {
     identity: () => ({ principal, conversationId: null }),
   } as Pick<AreaServices, 'identity'> as AreaServices);
@@ -275,7 +275,7 @@ async function check_calendars() {
   expect((await archive('archive')).body).toContain('Only the User');
   expect((await list()).body).toContain('Only the User');
   expect((await pick([holiday])).body).toContain('Only the User');
-  principal = OWNER;
+  principal = CHIEF;
   expect((await list()).json().calendars).toHaveLength(3);
   expect((await pick([holiday])).json().accounts[0].calendars).toBe(1);
   await expect(sources.change({ account_id, calendars: ['missing'] })).rejects.toThrow('changed');

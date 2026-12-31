@@ -29,8 +29,8 @@ export class WorkingTextStore {
   read(): WorkingText {
     return this.#database.read(read);
   }
-  /** Of the User. */
-  change(change: WorkingTextChange): void {
+  /** Of the User or The Boss. */
+  change(change: WorkingTextChange, by: 'owner' | 'chief' = 'owner'): void {
     this.#database.write((tx) => {
       const present = read(tx);
       const { text, versions, waiting } = present;
@@ -44,18 +44,18 @@ export class WorkingTextStore {
         const old = versions.find(({ version }) => version === change.back_to);
         if (!old || old === versions[0])
           throw new PlannerError('not_found', 'There is no such older version');
-        const reason = `You went back to version ${old.version}.`;
+        const reason = `${by === 'chief' ? 'The Boss' : 'You'} went back to version ${old.version}.`;
         return this.#save(tx, present, {
           text: old.text,
           reason,
-          saved_by: 'owner',
+          saved_by: by,
           went_back_to: old.version,
         });
       }
       if (text !== change.replaces)
         throw new PlannerError('revision_conflict', 'The memory wrote a newer text');
       if (text !== change.text.trim())
-        this.#save(tx, present, { text: change.text.trim(), reason: null, saved_by: 'owner' });
+        this.#save(tx, present, { text: change.text.trim(), reason: null, saved_by: by });
     });
   }
   /**
