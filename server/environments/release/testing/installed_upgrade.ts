@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,7 +11,7 @@ import { createDatabase, createReadAccess } from '../../../core/database/index.t
 import { event_json } from '../../../conversation/record/data/tool_results.ts';
 import { COMMAND_COMPACTION_START_DELAY_MS } from '../../../conversation/runtime/configuration.ts';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
-import { chromium, type Request } from 'playwright';
+import { chromium, type Page, type Request } from 'playwright';
 import {
   check_large_conversation,
   archive_histories,
@@ -55,6 +55,12 @@ interface Options {
   joined_label(): string;
   predecessor: string;
   verify_rollback?(): Promise<void>;
+  /** The home can take a new name at the end of its update. */
+  service_now(): string;
+  /** An agent works on the computer of the home when the update begins. */
+  before_update?(page: Page): Promise<void>;
+  /** The home works at its place after the update. */
+  after_update?(): Promise<void>;
 }
 
 async function wait_for(
@@ -260,7 +266,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const database = join(o.root, 'data/planner.db');
   seed_tool_result(database, before.conversation_id);
   const first_job = o.joined_label();
-  const services = () => [o.service + '.service', o.joined_label()];
+  const services = () => [o.service_now() + '.service', o.joined_label()];
   await add_as_a_person(url, database, services());
   await promisify(execFile)('python3', [
     'server/environments/release/testing/configure_feed.py',
@@ -562,6 +568,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
       return next;
     };
+    await o.before_update?.(page);
     let retryAttempt = await pressRetry(rolledBackAttempt);
     phase = 'checking the release feed, home and enrolled machines';
     const enrolled = [HOME_MACHINE_ID, o.machine_id];
@@ -661,6 +668,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
             candidate_trial = running;
           return false;
         }
+        // The home waited for this trial, and moves now.
+        await o.after_update?.();
         await wait_for(
           async () =>
             readFile(join(joined_updates, MACHINE_SERVICE_TRIAL_FILE)).then(
@@ -703,7 +712,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           overlap = await overlap_installed_linux_trial({
             base: o.base,
             root: o.root,
-            home_service: o.service,
+            home_service: o.service_now(),
             machine_service: joined_label(),
             machine_id: o.machine_id,
             joined_updates,
@@ -734,12 +743,13 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         )
       );
     }, 'waiting for the checked release and both enrolled machines to run the committed candidate');
+    await o.after_update?.();
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
     assert.equal(retryRequests.length, presses, 'Expected one server Retry POST per press');
     page.off('request', recordRetry);
     if (machine_service_evidence) {
       const home_label =
-        o.service + (process.platform === 'linux' ? '.machine.service' : '.machine');
+        o.service_now() + (process.platform === 'linux' ? '.machine.service' : '.machine');
       for (const label of [joined_label(), home_label]) {
         const service = await machine_service_snapshot(label);
         assert.ok(service.pid > 0);
@@ -813,7 +823,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       url,
       services(),
       true,
-      [first_job].filter((job) => job !== o.joined_label()),
+      [first_job, o.service + '.service'].filter((job) => !services().includes(job)),
     );
     await conversation_goes_on(url, before.conversation_id, DEFAULT_BACKEND_PEER_REPLY);
     const home_setup = await fetch(url + '/api/home-setup', {
@@ -900,8 +910,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         'server/environments/release/testing/configure_feed.py',
         o.base,
         '--restore',
-        o.service,
-        o.root,
+        o.service_now(),
+        // The new service file has the new folder.
+        await realpath(o.root),
       ]);
       assert.ok(
         await healthy(
