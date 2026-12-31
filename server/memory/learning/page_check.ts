@@ -16,11 +16,11 @@ export function entries(page: string): string[] {
     .map(one_line)
     .filter(Boolean);
 }
-const REMARK =
-  /^- \*\*[^*]+\*\* \| \[\[([^\]]+)\]\](?: \([^)]*\))? [—–-]+ (?:removed[^"“]*)?["“](.+)["”] \[Source: User\b[^\]]*\]\.?$/i;
+/** A line of the User that names its note, in any words. */
 export function read_remark(entry: string): { note: string; words: string } | null {
-  const [, note, words] = REMARK.exec(entry) ?? [];
-  return note && words ? { note, words: plain(words) } : null;
+  const note = /\[\[(sources\/notes\/[^\]|]+)/.exec(entry)?.[1];
+  if (!note || !/\[Source: User\b/i.test(entry)) return null;
+  return { note, words: plain(/["“](.+)["”] \[Source: User\b/i.exec(entry)?.[1] ?? entry) };
 }
 /** A page for a question: without the blocks of GBrain, and no heading looks like a part of the question. */
 export const page_text = (content: string): string =>

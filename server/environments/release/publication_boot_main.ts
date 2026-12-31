@@ -230,7 +230,9 @@ try {
       const response = await fetch(`${url}?expected_sha=${sha}`, {
         signal,
         redirect: 'error',
-        ...(identity === undefined ? {} : { headers: { 'x-plan-actor': identity } }),
+        ...(identity === undefined
+          ? {}
+          : { headers: { 'x-regular-staff-actor': identity, 'x-plan-actor': identity } }),
       });
       const health: unknown = await response.json();
       if (

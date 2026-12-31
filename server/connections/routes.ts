@@ -1,3 +1,5 @@
+import { declared_client } from '../client_versions/identity.ts';
+import { EARLIEST_APP_SCHEME, type AppScheme } from '../shared/appAddress.ts';
 import { IMESSAGE, message_service } from '../shared/message_replies.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -25,7 +27,7 @@ import {
 import {
   CONNECTION_WAITS_PATH,
   CONNECTOR_MOUNT_PATH,
-  IPHONE_RETURN_ADDRESS,
+  iphone_return_address,
   SIGN_IN_RETURN_PATH,
 } from './configuration.ts';
 import type { ConnectorField } from './connector/client.ts';
@@ -226,7 +228,11 @@ export function createConnectionRoutes(
           ...target,
           client: body.client == null ? null : fields(body.client),
           setup_of: optional_text(body, 'setup_of'),
-          from_iphone: body.return_to === 'iphone_app',
+          iphone_scheme:
+            body.return_to === 'iphone_app'
+              ? (declared_client(request.headers['x-regular-staff-client'])?.address_scheme ??
+                EARLIEST_APP_SCHEME)
+              : null,
           found_marks: await marks_of_row(body),
         },
         public_origin(request),
@@ -399,7 +405,10 @@ export function createSignInReturnRoute(
         .type('text/html; charset=utf-8')
         .header('cache-control', 'no-store')
         .header('referrer-policy', 'no-referrer');
-      let finished = { connected: false, from_iphone: false };
+      let finished: { connected: boolean; iphone_scheme: AppScheme | null } = {
+        connected: false,
+        iphone_scheme: null,
+      };
       try {
         if (operations)
           finished = await operations.accounts.finish_sign_in(
@@ -416,8 +425,8 @@ export function createSignInReturnRoute(
             return_page('Regular Staff pauses for a moment.', 'This page tries again by itself.'),
           );
       }
-      const { connected, from_iphone } = finished;
-      if (from_iphone) return reply.redirect(IPHONE_RETURN_ADDRESS, 302);
+      const { connected, iphone_scheme } = finished;
+      if (iphone_scheme) return reply.redirect(iphone_return_address(iphone_scheme), 302);
       return return_page(
         connected ? 'You can close this page.' : 'The sign-in did not finish.',
         connected ? 'Regular Staff shows the result.' : 'Go back to Regular Staff and try again.',

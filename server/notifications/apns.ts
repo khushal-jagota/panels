@@ -58,7 +58,7 @@ export class TokenAPNsAdapter implements APNsAdapter {
     if (!origin || !this.config.bundle_ids.includes(device.bundle_id))
       return { delivered: false, error: 'Native delivery configuration does not match' };
     const intent = delivery.intent;
-    const payload = notification_payload(intent, origin);
+    const payload = notification_payload(intent, origin, device.address_scheme);
     if (payload.length > APNS_PAYLOAD_MAX_BYTES)
       return { delivered: false, error: 'Native notification payload exceeds the size limit' };
     return this.deliver(

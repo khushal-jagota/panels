@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../../server/shared/appAddress";
   import MessagesSetup from "./MessagesSetup.svelte";
   import { IMESSAGE, PERSONAL_WHATSAPP, message_service } from "../../../../server/shared/message_replies";
   import { renderSVG } from "uqr";
@@ -150,7 +151,7 @@
     phase = "busy";
     error = null;
     // A browser opens a page only on the press itself. The Mac app opens it outside, and needs its address first.
-    const inApp = location.protocol === "panels:";
+    const inApp = isAppProtocol(location.protocol);
     const page = inApp ? null : window.open("", "_blank");
     if (page) page.opener = null;
     try {

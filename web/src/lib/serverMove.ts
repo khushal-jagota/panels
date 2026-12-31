@@ -1,3 +1,4 @@
+import { eitherName } from "../../../server/shared/renamedHeaders";
 import { writable } from "svelte/store";
 import { CONNECTION_PROBE_TIMEOUT_MS } from "./updates/config";
 
@@ -9,7 +10,7 @@ let known: Pick<ServerLocation, "server_id" | "move_number"> | null = null;
 let moved = false;
 
 function locationOf(response: Response): ServerLocation | null {
-  const header = response.headers?.get("x-panels-server-location");
+  const header = eitherName(name => response.headers?.get(name), "x-regular-staff-server-location");
   if (!header) return null;
   try { return JSON.parse(atob(header.replace(/-/g, "+").replace(/_/g, "/"))) as ServerLocation; }
   catch { return null; }

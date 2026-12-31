@@ -59,11 +59,6 @@ export class Media {
   readonly saved = new Set<string>();
   /** When the User last got or reviewed a file. */
   newest = 0;
-  readonly #is_private: boolean;
-  /** The User asked not to save a part of this work, so the name of a missing file can be private. */
-  constructor(is_private = false) {
-    this.#is_private = is_private;
-  }
   add(name: string, path: string, where: string, words: string) {
     if (media_file(name)) this.keep(path, { name, where, words, read: () => readFile(path) });
   }
@@ -90,7 +85,7 @@ export class Media {
         this.links.set(href, { where, words: around(text.indexOf(href)) });
     }
     for (const match of text.matchAll(
-      /data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)/gi,
+      /data:image\/(png|jpeg|gif|webp|hei[cf]|avif);base64,([A-Za-z0-9+/=]+)/gi,
     )) {
       const [address, type, data] = match;
       this.keep(address, {
@@ -224,10 +219,7 @@ export class Media {
         unavailable.push({
           ...ref,
           is_final: gone || is_locked,
-          line:
-            (!item && this.#is_private ? 'A file' : ref.name.replace(/[\r\n[\]<>]/g, ' ')) +
-            ' ' +
-            reason,
+          line: ref.name.replace(/[\r\n[\]<>]/g, ' ') + ' ' + reason,
         });
       }
     }

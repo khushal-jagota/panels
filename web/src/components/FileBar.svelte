@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bothNames, eitherName } from "../../../server/shared/renamedHeaders";
   import type { Snippet } from "svelte";
   import { clientFetch } from "../lib/clientIdentity";
   import { withoutHome } from "../../../server/shared/offlinePage";
@@ -30,9 +31,9 @@
         blob = new Blob(["\uFEFF", text], { type: "text/html" });
       } else {
         const response = await clientFetch(href, {
-          headers: { "X-Panels-Offline": "1" }, cache: "no-store", redirect: "error"
+          headers: bothNames({ "X-Regular-Staff-Offline": "1" }), cache: "no-store", redirect: "error"
         }, FILE_READ_LIMIT_MS, "http");
-        const result = response.headers.get("X-Panels-Offline");
+        const result = eitherName(name => response.headers.get(name), "x-regular-staff-offline");
         if (!response.ok || !result) throw new Error();
         if (result !== "complete" && !window.confirm(decodeURIComponent(result) + "\nSave the page without these files?")) {
           await response.body?.cancel();

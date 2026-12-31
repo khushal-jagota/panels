@@ -1,5 +1,6 @@
 /** The sealed page that holds HTML of an agent or an author. It has no login, no storage and no
  *  view of Regular Staff. All that it says is a message, which the page reads with care. */
+import { isAppProtocol } from "../../../../server/shared/appAddress";
 import baseCss from "./insideFrame.css?raw";
 import partsCss from "./frameParts.css?raw";
 import foldCss from "./fold.css?raw";
@@ -116,7 +117,7 @@ export function pressedAction<Action extends { name: string; label: string }>(sa
 export function frameLink(href: string, home: string, page: Pick<Location, "protocol" | "host"> = location) {
   let url: URL;
   try { url = new URL(href, home); } catch { return null; }
-  if (url.protocol === "panels:" && url.protocol === page.protocol && url.host === page.host)
+  if (isAppProtocol(url.protocol) && url.protocol === page.protocol && url.host === page.host)
     url = new URL(home + url.pathname + url.search + url.hash);
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   const hash = appPageHash(url, page, home);
