@@ -37,7 +37,12 @@ import {
 import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/configuration.ts';
 
 import { MACHINE_SERVICE_STOP_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '../configuration.ts';
-import { folders_to_move, with_new_names, type NameChange } from './installation_move.ts';
+import {
+  folders_to_move,
+  unit_changes,
+  with_new_names,
+  type NameChange,
+} from './installation_move.ts';
 const linux_control = '/usr/bin/systemctl';
 const mac_control = '/bin/launchctl';
 const domain = () => 'gui/' + process.getuid!();
@@ -60,6 +65,7 @@ export type MachineService = {
 export type MachineMove = {
   label: string;
   path: string;
+  root: string;
   folders: NameChange[];
   /** The signed app. The old one starts the job of the update, so it stays until the end. */
   app?: NameChange;
@@ -123,8 +129,11 @@ export async function installed_machine_service(
         ...{ label, path, previous },
         candidate: home_machine_unit(dirname(dirname(root)), start, environment),
       };
-    const move = move_to(INSTALLED_NAMES.linux_joined_machine_service.newest, label, path);
-    const candidate = joined_machine_unit(start, environment);
+    const move = move_to(INSTALLED_NAMES.linux_joined_machine_service.newest, label, path, root);
+    const candidate = with_new_names(
+      joined_machine_unit(start, environment),
+      unit_changes(move?.folders ?? [], userInfo().homedir),
+    );
     return { label, path, previous, candidate, ...(move && { move }) };
   }
 
@@ -157,7 +166,7 @@ export async function installed_machine_service(
     throw new Error('The installed Mac machine service has different startup inputs.');
   const newest_app = join(dirname(joined.app), MAC_APP_NAME);
   const move = at_joined_path
-    ? move_to(INSTALLED_NAMES.mac_joined_machine_job.newest, label, path, {
+    ? move_to(INSTALLED_NAMES.mac_joined_machine_job.newest, label, path, root, {
         from: joined.app,
         to: newest_app,
       })
@@ -216,9 +225,10 @@ function move_to(
   label: string,
   old_label: string,
   old_path: string,
+  root: string,
   app?: NameChange,
 ): MachineMove | undefined {
-  const folders = folders_to_move(userInfo().homedir);
+  const folders = folders_to_move(root, userInfo().homedir);
   const new_app = app && app.from !== app.to ? app : undefined;
   if (label === old_label && !folders.length && !new_app) return undefined;
   return {
@@ -227,6 +237,7 @@ function move_to(
       dirname(old_path),
       basename(old_path).replace(old_label, () => label),
     ),
+    root: with_new_names(root, folders),
     folders,
     ...(new_app && { app: new_app }),
   };

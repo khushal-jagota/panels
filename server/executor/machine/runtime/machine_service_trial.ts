@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cp, open, readFile, rename, rm } from 'node:fs/promises';
+import { cp, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exchange_names, flock } from '../../../core/locks/flock.ts';
 import { fsync_path } from '../../../core/fsync.ts';
@@ -33,9 +34,14 @@ import {
 import { remove_service_manager_comeback } from './service_manager_comeback.ts';
 import {
   backwards,
+  copy_claude_logins,
   move_folders,
   move_folders_back,
+  MOVED_FOLDERS_FILE,
+  new_claude_logins,
+  remove_claude_logins,
   rewrite_file,
+  unit_changes,
   with_new_names,
   type NameChange,
 } from './installation_move.ts';
@@ -54,6 +60,8 @@ type ServiceTrial = {
   previous: MacRuntimeSelection | null;
   launcher?: Launcher;
   started: boolean;
+  /** The names of the keychain entries that got a copy under a new name. */
+  copied_logins?: string[];
 };
 
 const service_trial_path = (updates: string) => join(updates, MACHINE_SERVICE_TRIAL_FILE);
@@ -181,8 +189,10 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   );
 
   const { move } = service;
+  const joined_root = dirname(updates);
   const next = move ? { label: move.label, path: move.path } : service;
   const changes = move ? [...move.folders, ...(move.app ? [move.app] : [])] : [];
+  const data_move = move && move.root !== joined_root ? { from: joined_root, to: move.root } : null;
   const at_new_place = <T extends MacRuntimeSelection>(selection: T): T => ({
     ...selection,
     runtime_path: with_new_names(selection.runtime_path, changes),
@@ -196,12 +206,21 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   };
 
   async function move_to_new_names(move: MachineMove) {
+    if (data_move && process.platform === 'darwin') {
+      trial!.copied_logins = copy_claude_logins(joined_root, data_move);
+      atomic_write_json(path, trial!);
+    }
     if (process.platform === 'linux') {
       await machine_unit_at_login(service.label, false);
-      if (service.path !== move.path && existsSync(additions(service.path)))
+      if (service.path !== move.path && existsSync(additions(service.path))) {
+        const units = unit_changes(changes, userInfo().homedir);
         await cp(additions(service.path), additions(move.path), { recursive: true });
+        for (const name of await readdir(additions(move.path)))
+          rewrite_file(join(additions(move.path), name), units);
+      }
     }
     move_folders(move.folders);
+    atomic_write_json(join(move.root, MOVED_FOLDERS_FILE), { folders: move.folders });
     console_script(changes);
     if (move.app && !existsSync(move.app.to)) {
       await rename(launcher!.staged, move.app.to);
@@ -224,8 +243,11 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       await rm(additions(move.path), { force: true, recursive: true });
     }
     console_script(backwards(changes));
+    if (existsSync(join(move.root, MOVED_FOLDERS_FILE)))
+      await remove_record(join(move.root, MOVED_FOLDERS_FILE));
     move_folders_back(move.folders);
     if (move.app) await rm(move.app.to, { force: true, recursive: true });
+    if (data_move && !linux) remove_claude_logins(new_claude_logins(joined_root, data_move));
     replace_existing_text(service.path, service.previous);
     if (service.path !== move.path) await remove_record(move.path);
     if (linux) {
@@ -236,6 +258,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   /** The update holds, so nothing starts from the old names any more. The links stay. */
   async function finish_move(move: MachineMove) {
     if (move.app) await rm(move.app.from, { force: true, recursive: true });
+    remove_claude_logins(trial!.copied_logins ?? []);
     if (process.platform !== 'linux' || service.path === move.path) return;
     await rm(additions(service.path), { force: true, recursive: true });
     remove_service_manager_comeback(service.path);

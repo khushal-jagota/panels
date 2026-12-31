@@ -320,7 +320,9 @@ function home_port(
 /** Turn off can hold the start file of the Mac in a home, but its folder is fixed. */
 function joined_machine_roots(host: HomeInstallHost): string[] {
   if (host.system === 'darwin')
-    return mac_joined_machines(host.account_home).map((machine) => machine.state);
+    return [
+      ...new Set(mac_joined_machines(host.account_home).map(({ state }) => real(state))),
+    ];
   const roots: string[] = [];
   for (const name of every_form(INSTALLED_NAMES.linux_joined_machine_service)) {
     const path = join(unit_directory(host.account_home), name);
