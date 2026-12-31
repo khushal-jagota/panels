@@ -5,6 +5,7 @@ import ConversationTranscript from '../src/components/conversation/ConversationT
 import { rowForBody } from '../src/lib/conversation/view/presentation';
 import { dockPreviewText, latestUnreadReply } from '../src/lib/conversation/dockPresentation';
 import type { TranscriptRow } from '../src/lib/conversation/transcript';
+import { createComposerTextareaMeasurement } from '../src/components/conversation/composer/textareaMeasurement';
 import { conversationDock, dockEdgeOpacity, DOCK_EDGE_FADE_SHARE, DOCK_TRANSITION_END } from '../src/lib/conversation/layout/dock';
 
 describe('dock unread reply', () => {
@@ -112,4 +113,23 @@ it("opens and closes a file-only answer, drawn as the existing file card with th
   expect(press()).toBe("false");
   expect(answers.closest("[inert]")).not.toBeNull();
   void unmount(thread);
+});
+
+it('lays out the measure of the message field once for each key', async () => {
+  const field = document.createElement('textarea');
+  field.style.cssText = 'line-height: 20px; padding: 0; border-width: 0; box-sizing: border-box; width: 200px';
+  document.body.append(field);
+  const measurement = createComposerTextareaMeasurement(field);
+  const layouts = vi.spyOn(field.nextElementSibling as HTMLTextAreaElement, 'scrollHeight', 'get').mockReturnValue(40);
+  // One key asks before the text is written, and again after it.
+  const press = (text: string) => { const before = measurement.measure(getComputedStyle(field), text); field.value = text; return [before, measurement.measure(getComputedStyle(field))]; };
+  const [before, after] = press('two lines');
+  expect(before).toEqual({ height: 40, overflowY: 'hidden', growth: 20 });
+  expect(after).toEqual(before);
+  expect(layouts).toHaveBeenCalledTimes(1);
+  await Promise.resolve();
+  press('two lines');
+  expect(layouts).toHaveBeenCalledTimes(2);
+  measurement.dispose();
+  field.remove();
 });
