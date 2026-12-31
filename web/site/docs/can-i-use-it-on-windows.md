@@ -11,7 +11,7 @@ Regular Staff also runs your agents, and that part works on a Mac with Apple sil
 
 **In the cloud.** Rent a Linux server and [[Install it|run one command on it]]. Your agents then work day and night, also when your PC is off.
 
-**On a Mac that you have.** [[Install it|Download the app]] there. Your agents work while that Mac is awake.
+**On a Mac or a Linux computer that you have.** [[Install it|Download the app]] there. Your agents work while that computer is awake.
 
 In both cases, your PC reaches it through Tailscale, a private network for your own devices. [[Your other devices]] shows how to connect.
 

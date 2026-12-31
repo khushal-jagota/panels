@@ -56,7 +56,7 @@ export const SEARCH_TITLES = {
   "How the work gets good": "How AI agents check each other's work",
   "How Regular Staff becomes more autonomous without you losing control": "Autonomous AI agents that you stay in control of",
   "Example workflows": "AI agent workflows: examples for email, marketing and support",
-  "Install it": "Install Regular Staff on a Mac or a Linux server",
+  "Install it": "Install Regular Staff on a Mac, Linux or a server",
   "Your first piece of work": "Give your first task to an AI agent",
   "Who does what": "How to run many AI agents without managing each one",
   "The Boss": "The Boss: the AI agent that runs your other agents",

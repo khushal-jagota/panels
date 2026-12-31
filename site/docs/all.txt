@@ -945,16 +945,24 @@ Download the app, press **Set up**, and say what you want done. Your agents star
 
 [Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg)
 
-The app downloads about 160 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
+**On Linux?** Choose the one for your computer:
 
-It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. The file is called Panels.
+[Ubuntu, Debian, Mint](https://github.com/regularstaff/regular-staff/releases/download/linux-v0.0.0/Regular-Staff.deb)
 
-## On your Mac, in the cloud, or both
+[Fedora](https://github.com/regularstaff/regular-staff/releases/download/linux-v0.0.0/Regular-Staff.rpm)
+
+On Linux, open the file, press **Install**, and open Regular Staff from the menu.
+
+The app downloads about 170 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
+
+It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer, where the file is called Panels. On Linux, it runs on computers with an Intel or AMD processor (64 bit).
+
+## On your computer, in the cloud, or both
 
 The app asks one question, and you pick:
 
-- **This Mac.** Your agents work with your files and apps. It is ready at once.
-- **My server + this Mac.** Your agents also work in the cloud, day and night, with your laptop closed.
+- **This Mac,** or **This computer** on Linux. Your agents work with your files and apps. It is ready at once.
+- **My server + this Mac,** or **+ this computer.** Your agents also work in the cloud, day and night, with your laptop closed.
 
 You can also give a single task its own computer in the cloud. Does my computer have to stay on? says more about the choice.
 
@@ -964,9 +972,9 @@ Rent a Linux server from any company that you like. Choose **My server + this Ma
 
 Choose a new server with a current Linux, for example Ubuntu 24.04 or Debian 13, an Intel or AMD processor, and at least 2 GB of memory and 5 GB of free disk. If your Mac already has an SSH key for it, leave the password empty.
 
-## In the cloud, without a Mac
+## In the cloud, without the app
 
-From Windows, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
+From Windows, another kind of Linux, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
 curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
@@ -979,6 +987,10 @@ It prints a sign-in address. Open it and sign in to Tailscale, or make a free ac
 When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it. The same press updates your agents, such as Claude Code and Codex, on all your computers. A few agents you update yourself.
 
 After an update, a card at the bottom left says **What has changed**. Press it to see what is new. You find the same page later in **Settings**, **Devices**.
+
+## Remove the app on Linux
+
+Remove it in the software app of your system. Your Regular Staff and your work stay on the computer.
 
 ---
 
@@ -2949,9 +2961,7 @@ If you have several ChatGPT accounts in Regular Staff, Codex Cloud uses the firs
 
 ## The first time with Claude
 
-The chat of the task asks you one time: "May Regular Staff start Claude in the cloud with your account?" Press **Yes, start Claude in the cloud**. Your yes counts for all later tasks on that computer.
-
-Regular Staff then makes two things for you:
+A task for Claude's cloud starts at once. At the first one, Regular Staff makes two things for you:
 
 - **In your Claude account, a scheduled task** for each project and model. It is switched off and never starts by itself. Regular Staff uses it to start the Worker.
 - **On your GitHub account, the private project `regular-staff-answers`.** The answers of your Workers come back through it. Keep it private, because Regular Staff sends nothing while it is public. If you let Claude see only some of your projects, add this one too.
@@ -2959,6 +2969,7 @@ Regular Staff then makes two things for you:
 ## What a Worker can do there
 
 - **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in Connections.
+- **It merges when you allow it.** It can bring its finished change into your code, also into the main branch. **Merge a pull request** in Connections decides that, as for every other Worker: it goes ahead, asks you first, or is off.
 - **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`. If the answers of one project must stay apart, run that project somewhere else, for example on your own computer.
 
 ## How it feels different
@@ -3148,7 +3159,7 @@ If you wrote a note, **⌘ Return** first shows **Approve**, and approves when y
 - **Hold ⌘,** and each button that has such a key shows it.
 - **You do not need this page open.** A line under each card in Review says what the keys do there, and **?** shows the list.
 - **On other computers,** use Ctrl for ⌘.
-- **The keys work in the Mac app and in the browser.** The iPhone app has none.
+- **The keys work in the app on your computer and in the browser.** The iPhone app has none.
 
 ---
 
@@ -3949,7 +3960,7 @@ Regular Staff also runs your agents, and that part works on a Mac with Apple sil
 
 **In the cloud.** Rent a Linux server and run one command on it. Your agents then work day and night, also when your PC is off.
 
-**On a Mac that you have.** Download the app there. Your agents work while that Mac is awake.
+**On a Mac or a Linux computer that you have.** Download the app there. Your agents work while that computer is awake.
 
 In both cases, your PC reaches it through Tailscale, a private network for your own devices. Your other devices shows how to connect.
 
@@ -4027,7 +4038,7 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 
 - **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach.
 - **See each change before it goes in.** Tell The Boss: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
-- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**. Workers in Claude's cloud or Codex Cloud push without that question, so give such a project to a Worker on your own computer.
+- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**. The merge of a Worker in Claude's cloud or Codex Cloud then waits for your yes too.
 
 When you add the Coding package, its Manager asks what must always wait for you. That is a good time to say all this.
 

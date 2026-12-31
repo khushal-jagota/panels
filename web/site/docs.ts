@@ -13,6 +13,25 @@ if (navigator.platform.startsWith("Mac") && !navigator.maxTouchPoints) {
   get.textContent = "Download for macOS";
 }
 
+/** GitHub's "latest" address is always the Mac release. A press on a Linux button finds the newest Linux one. */
+const RELEASES = "https://api.github.com/repos/regularstaff/regular-staff/releases?per_page=100", LINUX = /\/linux-v([\d.]+)\/(Regular-Staff\.(?:deb|rpm))$/;
+type Release = { draft: boolean; prerelease: boolean; assets: { name: string; browser_download_url: string }[] };
+for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="/linux-v"]')) link.addEventListener("click", async (event) => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  let newest = link.href;
+  try {
+    const answer = await fetch(RELEASES, { signal: AbortSignal.timeout(4000) });
+    const file = LINUX.exec(link.href)![2];
+    const version = (url: string) => LINUX.exec(url)?.[1] ?? "";
+    for (const release of answer.ok ? await answer.json() as Release[] : []) {
+      const url = release.draft || release.prerelease ? "" : release.assets.find((one) => one.name === file)?.browser_download_url ?? "";
+      if (version(url).localeCompare(version(newest), "en", { numeric: true }) > 0) newest = url;
+    }
+  } catch { /* The version in the page also works, because the app updates itself. */ }
+  location.assign(newest);
+});
+
 /** The reader chooses light or dark. A script in the head of the page sets a saved choice before the first paint. */
 const APPEARANCE_KEY = "docs.appearance", looks = find(".looks")!;
 function show_look(): void {

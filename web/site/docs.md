@@ -21,7 +21,7 @@ The docs are at `/docs/` on the website. Each page is one Markdown file in `docs
 
 The build also lists the page in `/sitemap.xml`, unless it is held. The build makes the menu, the list "On this page", the list "Pages that link here" and `/docs/all.txt`, every page in one text for the AI tools that look for one. The Ask AI button does not use that text. It asks the AI to read `/docs/` and open the pages that it needs.
 
-In a guide, start the heading of a step with its number: `## 1. Ask for the change`. A quotation (`>`) looks like a message that you write in the app. A link to a `.dmg` file, alone on its line, is a button.
+In a guide, start the heading of a step with its number: `## 1. Ask for the change`. A quotation (`>`) looks like a message that you write in the app. A link to a `.dmg`, `.deb` or `.rpm` file, alone on its line, is a button. A Linux link names one released version, because the "latest" address of GitHub is always the Mac release. When a reader presses it, `docs.ts` asks GitHub for the newest Linux release, and uses the written version if there is no answer.
 
 ## Link to a page
 

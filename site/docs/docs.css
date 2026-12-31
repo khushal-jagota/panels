@@ -85,7 +85,7 @@ h2 .n{display:inline-block;width:28px;color:var(--mark)}
 :is(.in,.intro) pre{padding:14px 18px;border-radius:12px;background:var(--control);white-space:pre-wrap}
 :is(.in,.intro) pre code{padding:0;background:none}
 /* A link to a download, alone on its line, is a button. */
-:is(.in,.intro) p>.w[href$=".dmg"]:only-child{display:inline-flex;align-items:center;height:44px;padding:0 20px;border-radius:10px;background:var(--strong);color:var(--page);font-size:16px;letter-spacing:0;font-weight:500;text-decoration:none;box-shadow:none}
+:is(.in,.intro) p>.w:is([href$=".dmg"],[href$=".deb"],[href$=".rpm"]):only-child{display:inline-flex;align-items:center;height:44px;padding:0 20px;border-radius:10px;background:var(--strong);color:var(--page);font-size:16px;letter-spacing:0;font-weight:500;text-decoration:none;box-shadow:none}
 /* A request looks like the words that you write in the app. */
 blockquote{margin:22px 0!important;padding:16px 20px;border-radius:18px 18px 5px 18px;background:var(--control);color:var(--strong)}
 blockquote>*+*{margin-top:14px}
