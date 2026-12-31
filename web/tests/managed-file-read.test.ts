@@ -75,8 +75,9 @@ describe("reading a managed file", () => {
   it("lets go after a failure, so a retry is a retry", async () => {
     const { calls, gates } = stubFetch();
     const failed = readManagedFile("/f/b.md", reader().signal);
-    gates[0].fail(new Error("the link went down"));
-    await expect(failed).rejects.toThrow("the link went down");
+    // Chrome's own words for an answer that stops part-way.
+    gates[0].fail(new TypeError("network error"));
+    await expect(failed).rejects.toThrow("The server did not answer.");
 
     const retried = readManagedFile("/f/b.md", reader().signal);
     expect(calls).toHaveLength(2);

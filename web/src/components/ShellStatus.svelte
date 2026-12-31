@@ -10,12 +10,13 @@
   import { isMoving, move, release } from "../lib/motion/engine";
   import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
   import { TIMINGS, timingProgress } from "../lib/motion/timings";
+  import type { UpdateActionError } from "../lib/updates/logic/actionError";
 
   let { connectionState, request, attempt, actionError, ondismiss, oninstall, onretry }: {
     connectionState: ConnectionStatus;
     request: SidebarCard | null;
     attempt?: string;
-    actionError: string | null;
+    actionError: UpdateActionError | null;
     ondismiss: (card: SidebarCard) => void;
     oninstall: () => void; onretry: (action: "retry" | "retry_machines") => void;
   } = $props();
@@ -230,7 +231,7 @@
         {/if}
       </div>
       {#if !desktop && onTailscale && reachFailed && card.id === "unreachable"}<span class="status-error" role="alert">Still no answer. If the Mac that runs Regular Staff has a new name, open the app on that Mac first. Then open the new address here. The app shows it under Change server address.</span>{/if}
-      {#if actionError && card.statusAction}<span class="status-error" role="alert">{actionError}</span>{/if}
+      {#if actionError?.card === card.id}<span class="status-error" role="alert">{actionError.text}</span>{/if}
     {/if}
   </div>
 </div>

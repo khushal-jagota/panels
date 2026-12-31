@@ -1,6 +1,7 @@
 <script lang="ts">
   import "./reviewMessage.css";
   import { isPastUnreachable, shownConnection } from "../lib/connectionSign";
+  import { repeatOnReturn } from "../lib/repeatedReads";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import { onMount, setContext, untrack, type Snippet } from 'svelte';
@@ -116,7 +117,11 @@
       finishedBefore = !message;
       cardLoaded = true;
       if (message) onShown?.(partId);
-    } catch (problem) { if (!destroyed) error = problem; }
+    } catch (problem) {
+      if (destroyed) return;
+      error = problem;
+      repeatOnReturn(problem, () => { if (!destroyed && !cardLoaded) void load(); });
+    }
   }
 
   onMount(() => {
