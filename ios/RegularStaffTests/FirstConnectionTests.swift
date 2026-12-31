@@ -231,12 +231,35 @@ final class FirstConnectionTests: XCTestCase {
         SavedDataAccess.restoreSettings(from: file, to: defaults)
         XCTAssertEqual(defaults.string(forKey: FirstConnection.pendingKey), home)
 
-        try write(["panels.baseURL": home, "panels.appearance": "dark", "kept": "old"])
+        try write(["regularstaff.baseURL": home, "regularstaff.appearance": "dark", "kept": "old"])
         defaults.set("new", forKey: "kept")
         SavedDataAccess.restoreSettings(from: file, to: defaults)
         XCTAssertEqual(SettingsServerAddress.saved(in: defaults)?.absoluteString, home)
-        XCTAssertEqual(defaults.string(forKey: "panels.appearance"), "dark")
+        XCTAssertEqual(defaults.string(forKey: "regularstaff.appearance"), "dark")
         XCTAssertEqual(defaults.string(forKey: "kept"), "new", "A value that is there stays")
+
+        // An update takes over what an earlier build saved under the old product name, and only once.
+        defaults.removePersistentDomain(forName: suite)
+        defaults.set(home, forKey: "panels.baseURL")
+        defaults.set("light", forKey: "panels.appearance")
+        defaults.set("dark", forKey: "regularstaff.appearance")
+        for _ in 0..<2 { EarlierNames.moveSettings(in: defaults, domain: suite) }
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults)?.absoluteString, home)
+        XCTAssertEqual(defaults.string(forKey: "regularstaff.appearance"), "dark", "A newer value stays")
+        XCTAssertEqual(defaults.persistentDomain(forName: suite)?.keys.sorted(), ["regularstaff.appearance", "regularstaff.baseURL"])
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let earlier = folder.appendingPathComponent("Earlier")
+        LocalStore(url: earlier.appendingPathComponent("phone.store")).saveDraft("Unsent words", server: "a", id: "text")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        XCTAssertEqual(EarlierNames.moved("Store", from: "Earlier", in: folder).path, earlier.path, "A failed rename never opens an empty store")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        for _ in 0..<2 {
+            let store = EarlierNames.moved("Store", from: "Earlier", in: folder)
+            XCTAssertEqual(store.lastPathComponent, "Store")
+            XCTAssertEqual(LocalStore(url: store.appendingPathComponent("phone.store")).draft(server: "a", id: "text"), "Unsent words")
+        }
     }
 }
 
@@ -251,15 +274,15 @@ final class FirstConnectionTests: XCTestCase {
     override func setUp() async throws {
         HomesStub.reset()
         session = HomesStub.session()
-        savedBefore = UserDefaults.standard.object(forKey: "panels.baseURL")
-        UserDefaults.standard.set(old.absoluteString, forKey: "panels.baseURL")
+        savedBefore = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
+        UserDefaults.standard.set(old.absoluteString, forKey: "regularstaff.baseURL")
     }
 
     override func tearDown() async throws {
         // The session stays open: work that a test left behind must not end the process.
         HomesStub.reset()
         DeviceRemoval.startAgain()
-        UserDefaults.standard.set(savedBefore, forKey: "panels.baseURL")
+        UserDefaults.standard.set(savedBefore, forKey: "regularstaff.baseURL")
     }
 
     func testAHomeThatRemovedThisPhoneTakesItAsANewOneAndTheOldHomesUnsentWorkStays() async throws {
@@ -402,7 +425,7 @@ final class FirstConnectionTests: XCTestCase {
         let shares = root.appendingPathComponent("FailedShares")
         try FailedShares.save(FailedShare(home: old, owner: .chief, message: ConversationSend(conversationId: nil, content: [.init(text: "Fictional share")],
             senderMessageId: "share", sentAtUnixMilliseconds: 1), result: .neverLeft, note: ""), files: temporary, in: shares)
-        let steps = DeviceErase.steps(store: store, directory: storeFolder, copies: copies, defaults: defaults, domain: suite, temporary: temporary, shares: shares)
+        let steps = DeviceErase.steps(store: store, directory: storeFolder, copies: copies, defaults: defaults, domain: suite, temporary: temporary, shares: [shares])
         // In the Simulator the keychain items sit in the app's settings, so look after the first step.
         try await steps[0].run()
         XCTAssertNil(try SharedServerAddress.read("Share portraits"), "The share sheet's Manager names")
@@ -410,7 +433,7 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertNil(SettingsServerAddress.saved(in: defaults))
         XCTAssertNotEqual(try NativeClientIdentity.deviceID(), id)
 
-        let marker = root.appendingPathComponent("PanelsDeviceRemoved")
+        let marker = root.appendingPathComponent("RegularStaffDeviceRemoved")
         let erased = await DeviceErasePlan(marker: marker, steps: steps).run()
         XCTAssertTrue(erased)
         XCTAssertNil(store.draft(server: "a", id: "chief"))
@@ -670,7 +693,7 @@ extension HomeChangeTests {
             XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(request.url?.path, "/api/server-link")
             XCTAssertNil(request.httpBody)
-            for name in ["Cookie", "Authorization", "X-Panels-Client"] { XCTAssertNil(request.value(forHTTPHeaderField: name)) }
+            for name in ["Cookie", "Authorization", "X-Regular-Staff-Client", "X-Panels-Client"] { XCTAssertNil(request.value(forHTTPHeaderField: name)) }
         }
         for url in ["http://oak.example", "https://user@oak.example", "https://oak.example/", "https://oak.example:443",
                     "https://oak.example/path", "https://oak.example?q", "https://oak.example#x"] {

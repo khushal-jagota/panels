@@ -132,10 +132,10 @@ enum TailscaleTunnel {
 }
 
 enum ConnectionTestHooks {
-    static let networkOff = "app.panels.test.network.off"
-    static let networkOn = "app.panels.test.network.on"
-    static let tunnelOff = "app.panels.test.tailscale.off"
-    static let tunnelOn = "app.panels.test.tailscale.on"
+    static let networkOff = "com.regularstaff.ios.test.network.off"
+    static let networkOn = "com.regularstaff.ios.test.network.on"
+    static let tunnelOff = "com.regularstaff.ios.test.tailscale.off"
+    static let tunnelOn = "com.regularstaff.ios.test.tailscale.on"
     private struct State { var network: Bool?; var tunnel: Bool? }
     private static let state = OSAllocatedUnfairLock(initialState: State())
 
@@ -148,7 +148,7 @@ enum ConnectionTestHooks {
     nonisolated static var tunnelUp: Bool? { state.withLock { $0.tunnel } }
     nonisolated static var networkAvailable: Bool? { state.withLock { $0.network } }
 
-    static let changed = Notification.Name("app.panels.test.connection.changed")
+    static let changed = Notification.Name("com.regularstaff.ios.test.connection.changed")
 
     nonisolated static func start() {
         guard active else { return }
@@ -278,7 +278,7 @@ enum ConnectionTestHooks {
         let monitor = NWPathMonitor()
         let (paths, continuation) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
         monitor.pathUpdateHandler = { continuation.yield($0.status == .satisfied) }
-        monitor.start(queue: DispatchQueue(label: "app.panels.connection"))
+        monitor.start(queue: DispatchQueue(label: "com.regularstaff.ios.connection"))
         defer { monitor.cancel(); continuation.finish() }
         for await available in paths { networkAvailable = available }
     }

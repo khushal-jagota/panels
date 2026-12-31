@@ -38,7 +38,6 @@ import {
   filing_instruction,
   FINISH,
   finished_work,
-  FIRST_REMOVAL_INSTRUCTION,
   guided_stages,
   JOIN_INSTRUCTION,
   link_instruction,
@@ -194,15 +193,10 @@ export class Learning {
     this.#queue.try_again();
     this.#check();
   }
-  /** The User read the list of the first removal and said yes. */
-  allow_removal(): void {
-    this.#queue.allow_removal(this.#now);
-    this.#check();
-  }
   view(): LearningView {
     return this.#options.memory.enabled
       ? this.#queue.view(this.#now)
-      : { waiting: 0, set_aside: 0, first_removal: null };
+      : { waiting: 0, set_aside: 0 };
   }
   /** Words that could not be filed. Only the User and The Boss get them. */
   not_used(): readonly LessonNotUsed[] {
@@ -398,10 +392,7 @@ export class Learning {
         await this.#pages_changed(work.updated_at, ready);
         break;
       case 'remove':
-        if (work.state === 'read' && !this.#queue.removal_allowed()) {
-          const list = await this.#work_in_pages(FIRST_REMOVAL_INSTRUCTION);
-          if (!list.endsWith('NONE')) return this.#queue.ask_first(work, list);
-        } else await this.#work_in_pages(REMOVAL_INSTRUCTION);
+        await this.#work_in_pages(REMOVAL_INSTRUCTION);
         break;
       case 'day_end':
         this.#end_day(moment, ready);
@@ -652,9 +643,8 @@ export class Learning {
       text: instruction + '\n\n' + FINISH,
       uses_memory: true,
     });
-    const done = finished_work(answer.text);
+    finished_work(answer.text);
     await this.#repair_links();
-    return done;
   }
   async #repair_links(): Promise<void> {
     const { memory } = this.#options;
@@ -664,7 +654,6 @@ export class Learning {
       size: 'middle',
       text: link_instruction(missing),
       uses_memory: true,
-      commands: ['get_page', 'put_page'],
     });
     const remaining = await memory.check_links();
     if (remaining.length) console.warn('Missing memory references', remaining.length);
