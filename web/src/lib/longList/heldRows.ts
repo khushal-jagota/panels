@@ -8,6 +8,8 @@ const PAGES_AHEAD = 3;
 const PAGES_BEHIND = 1;
 /** The scroll rests when the rows on the screen stay the same for this time. */
 const REST_MS = 250;
+/** A page that did not come is read once more after this time, also when the person holds still. */
+const READ_AGAIN_MS = 1_000;
 /** No answer has this start, so the list knows that the place it asked for is not complete yet. */
 const NOT_COMPLETE = -1;
 
@@ -37,6 +39,9 @@ export function createHeldRows<Row>({ pageRows, key, read, draw, onrest }: {
   let backward = false;
   let lost = false;
   let rest: ReturnType<typeof setTimeout> | undefined;
+  let again: ReturnType<typeof setTimeout> | undefined;
+  /** The pages that did not come since the last scroll. */
+  const missed = new Set<number>();
 
   function put(order: Order<Row>, answer: RowsAnswer<Row>): void {
     answer.rows.forEach((row, index) => {
@@ -124,8 +129,13 @@ export function createHeldRows<Row>({ pageRows, key, read, draw, onrest }: {
     const answer = await read(start, controller.signal).catch(() => undefined);
     if (controller.signal.aborted) return;
     reading.delete(start);
-    // A page that did not come is read again at the next scroll or live change.
-    if (!answer?.rows.length) return;
+    if (!answer?.rows.length) {
+      if (missed.has(start)) return;
+      missed.add(start);
+      again ??= setTimeout(() => { again = undefined; readAround(); }, READ_AGAIN_MS);
+      return;
+    }
+    missed.delete(start);
     accept(answer);
     show();
     readAround();
@@ -146,6 +156,7 @@ export function createHeldRows<Row>({ pageRows, key, read, draw, onrest }: {
     ask(start: number): void {
       backward = place !== undefined && start < place;
       place = start;
+      missed.clear();
       show();
       readAround();
     },
@@ -157,6 +168,7 @@ export function createHeldRows<Row>({ pageRows, key, read, draw, onrest }: {
     },
     destroy(): void {
       clearTimeout(rest);
+      clearTimeout(again);
       stopReads();
     },
   };

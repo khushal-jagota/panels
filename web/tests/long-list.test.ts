@@ -33,7 +33,7 @@ type Row = { id: string; title: string };
 /** A server with 600 rows. Each change is one revision. A read answers with the list at the time of the read. */
 function scrolledList() {
   let list: Row[] = Array.from({ length: 600 }, (_, index) => ({ id: `t${index}`, title: `Job ${index}` }));
-  let revision = 1, live = 0, connected = true;
+  let revision = 1, live = 0, connected = true, readsFail = false, liveMoves = true;
   let drawn: DrawnRows<Row> | undefined;
   let seen = { first: 0, last: 19 };
   const waiting: (() => void)[] = [];
@@ -44,11 +44,11 @@ function scrolledList() {
     pageRows: LIMIT, key: (row) => row.id,
     read(start, signal) {
       reads.push(start);
-      const value = answer(start), sent = connected;
+      const value = answer(start), sent = connected && !readsFail;
       return new Promise((resolve, reject) => { waiting.push(() => { if (signal.aborted || !sent) reject(new Error("lost")); else resolve(value); }); });
     },
     draw(next) { drawn = next; },
-    onrest(rows) { live = Math.max(0, rows.first - 20); moves.push(live); held.live(answer(live), true); },
+    onrest(rows) { live = Math.max(0, rows.first - 20); moves.push(live); if (liveMoves) held.live(answer(live), true); },
   });
   held.live(answer(0), true);
   return {
@@ -57,6 +57,8 @@ function scrolledList() {
     async arrive() { for (const come of waiting.splice(0).reverse()) come(); for (let turn = 0; turn < 5; turn++) await Promise.resolve(); },
     scrollTo(first: number) { seen = { first, last: first + 19 }; held.see(seen); held.ask(Math.max(0, first - 50)); },
     change(edit: (rows: Row[]) => Row[], tellLive = true) { list = edit(list); revision++; if (tellLive && connected) held.live(answer(live), true); },
+    /** The connection stays, but reads fail, and the live request brings nothing new. */
+    failReads(fail: boolean) { readsFail = fail; liveMoves = !fail; },
     connect(on: boolean) { connected = on; held.live(answer(live), on); },
     screen: () => drawn!.rows.slice(seen.first - drawn!.first, seen.last + 1 - drawn!.first),
     drawn: () => drawn!,
@@ -134,6 +136,31 @@ async function correctsAHiddenSwapAtRest() {
   expect(list.screen()).toEqual(list.server(420, 440));
 }
 
+async function readsAMissedPageOnceMoreWhileThePersonHoldsStill() {
+  const list = scrolledList();
+  await list.arrive();
+  list.failReads(true);
+  list.scrollTo(300);
+  await list.arrive();
+  expect(list.screen()).toEqual([]);
+  const read = list.reads.length;
+  vi.advanceTimersByTime(900);
+  expect(list.reads.length).toBe(read);
+  list.failReads(false);
+  vi.advanceTimersByTime(200);
+  expect(list.reads.length).toBe(read + 1);
+  await list.arrive();
+  expect(list.screen()).toEqual(list.server(300, 320));
+
+  // A page that fails again waits for the next scroll, so a server in trouble gets no steady stream of reads.
+  const broken = scrolledList();
+  await broken.arrive();
+  broken.failReads(true);
+  broken.scrollTo(300);
+  for (let turn = 0; turn < 5; turn++) { await broken.arrive(); vi.advanceTimersByTime(2_000); }
+  expect(broken.reads.filter((start) => start === 279 || start === 280)).toHaveLength(2);
+}
+
 async function showsWhatChangedAtRestAndAfterALostConnection() {
   const list = scrolledList();
   await list.arrive();
@@ -185,6 +212,7 @@ describe("long lists", () => {
     vi.advanceTimersByTime(1_000);
     expect(view.ask.mock.calls).toEqual([[35], [215]]);
     await correctsAHiddenSwapAtRest();
+    await readsAMissedPageOnceMoreWhileThePersonHoldsStill();
     await showsWhatChangedAtRestAndAfterALostConnection();
   });
 
