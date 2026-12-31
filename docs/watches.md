@@ -26,7 +26,7 @@ A pause of the User stays until the User ends it. The User can delete a script t
 
 ## A script is not in a sandbox
 
-A script is a program of an agent. It runs in its own process with limits of time, memory and output, but it has files and network like the agent itself. It gets no login and no key.
+A script is a program of an agent. It runs in its own process with limits of time, memory and output, but it has files and network like the agent itself. It gets no login and no key. A `panels` command in it calls the home that runs the script, also when another home on the computer has the standard address. A chart script gets the same address.
 
 `read` is the part that cannot change a service. It goes through the [permissions](connections.md) of the account in the name of the owner of the script, and it refuses each tool that does not say that it reads, also under "No permissions" and in Dangerous mode. This is a promise of `read`, not of the script.
 

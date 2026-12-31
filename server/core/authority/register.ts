@@ -41,6 +41,8 @@ export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
   readonly small_agent?: AskSmallAgent;
   readonly check_waits?: SlotParticipant;
   changes: ChangeSignal;
+  /** The address at which this home listens, for the programs that it starts. */
+  readonly home_address?: Promise<string | null>;
   assert_database_owned(): void;
 }
 export interface Area {

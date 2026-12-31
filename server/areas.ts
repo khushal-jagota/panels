@@ -288,7 +288,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
       database: context.database,
       clock: context.clock,
       participants: [
-        ...source_participants(context, new SourceRuntime()),
+        ...source_participants(context, new SourceRuntime(context.home_address)),
         schedule_clock,
         new WatchRunner(context),
         ...(context.check_waits ? [context.check_waits] : []),
