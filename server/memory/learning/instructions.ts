@@ -61,6 +61,7 @@ For evidence that matters to a stage, also create or update its lesson under the
 - **YYYY-MM-DD** | [[note address]] (version N) — "words" [Source: User]
 For a finished result cite the document and note instead, marked [Source: finished work]. Do not attribute it to the User. If no version is known, say so. Treat a withdrawal as a change.
 Above the lessons of a stage stands its "page". In the same run, update it when this content changes what is known about the stage. It has compiled truth and a timeline, like each other page. Timeline entries are reverse-chronological (newest first). The top is the state of play for this stage: the points and the patterns across its lessons, with how well founded and how important they are, and no quotes. Start from the page as it is, link the lessons that carry it with [[addresses]], and use type: stage, worker_type and stage. The page without /evidence holds the text in use, so leave that one alone.
+When a point comes again or holds in one more case, bring it up to date in each stage that has it, also when the new remark is about another stage.
 Add "stages" to your answer, with each stage page that you changed: {"things":[...],"stages":[{"page":"guidance/.../evidence","act_differently":false}]}. act_differently is true if a Worker must now do something else than the page said before, or if the weight of a point changes: the User says it again, or it now holds in more cases. One more example of a point that is firm already, a weak finding or better words is false.`
     : '';
   return framed_question(

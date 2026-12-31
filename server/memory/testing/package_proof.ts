@@ -566,7 +566,7 @@ note('No new download starts by itself', ...(await refused(1)));
 mkdirSync(packed_folder, { recursive: true });
 writeFileSync(join(packed_folder, `${PUBLIC_FILE.sha256}.tar.zst`), one_byte_changed);
 await send(m, 'POST', '/memory/try-again');
-await until(async () => packed().length === 0 && (await is_damaged()), 60);
+await until(async () => (await refused(1))[0], 60);
 note('The same for a file that changed on the disk later', ...(await refused(1)));
 sends = packed_programs;
 loses_the_line = true;
