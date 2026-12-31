@@ -189,6 +189,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         };
       },
       read_media: async () => ({ text: '', pictures: 0 }),
+      remove_picture: async () => {},
+      index_picture: async () => {},
       store_file: async (path, target) => {
         expect(saved).toContain('voice-' + voice.id);
         expect(target).toBe(slug);
@@ -429,6 +431,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       brings_at_start: true,
       brings_with_messages: true,
       suggests_claims: false,
+      publish_skills: true,
+      publish_advisor: true,
       setup_step: null,
     };
     const change_memory = async (change: Partial<typeof choices>) => {

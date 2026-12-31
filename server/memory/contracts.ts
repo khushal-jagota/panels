@@ -31,6 +31,8 @@ export interface MemoryChoices {
   readonly notes_model: ModelChoice | null;
   /** The middle model. */
   readonly memory_model: ModelChoice | null;
+  readonly deep_model?: ModelChoice | null;
+  readonly subagent_model?: ModelChoice | null;
   readonly days_between_nights: NightInterval;
   readonly time_zone: string;
   /** Regular Staff brings pages at the start of a conversation and after it is compacted. */
@@ -39,6 +41,8 @@ export interface MemoryChoices {
   readonly brings_with_messages: boolean;
   /** Each night lists who believes what. The User judges each claim in Review. */
   readonly suggests_claims: boolean;
+  readonly publish_skills: boolean;
+  readonly publish_advisor: boolean;
   readonly saves_during_chat: boolean;
   /** Where the person is in the setup. Null after the first good start. */
   readonly setup_step: SetupStep | null;
@@ -83,6 +87,8 @@ export interface BrainState {
   readonly applied_search_service: SearchService | null;
   /** The pass, not the key, with which GBrain last sent all pages to the service. */
   readonly applied_search_key: string | null;
+  /** A failed picture import must not restart the text migration. */
+  readonly applied_picture_key?: string | null;
   /** The address that each added source of a Mac reads from. */
   readonly source_ports?: MacPorts;
   /** `doctor --alert` answered "unknown" the last time. The second time in a row counts. */
@@ -157,6 +163,7 @@ export interface MemoryAgentOption {
   readonly models: readonly MemoryModelOption[];
   readonly newest_small_model: string | null;
   readonly newest_middle_model: string | null;
+  readonly newest_deep_model?: string | null;
 }
 export interface MemoryTokens {
   readonly day: number;
@@ -349,6 +356,8 @@ export interface SearchAccess {
 export interface ModelChoices {
   readonly small: ModelChoice | null;
   readonly middle: ModelChoice | null;
+  readonly deep?: ModelChoice | null;
+  readonly subagent?: ModelChoice | null;
 }
 /** A model that answers now. */
 export interface AgentModel {
@@ -358,6 +367,8 @@ export interface AgentModel {
 export interface ChosenModels {
   readonly small: AgentModel;
   readonly middle: AgentModel;
+  readonly deep?: AgentModel;
+  readonly subagent?: AgentModel;
   readonly small_model_takes_facts: boolean;
 }
 
