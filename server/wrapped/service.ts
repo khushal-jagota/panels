@@ -3,13 +3,8 @@ import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { read_answer, type DatabaseReaders } from '../database_readers/index.ts';
 import { AgentAnswerRefused } from '../drivers/core/question.ts';
-import type {
-  MonthFacts,
-  WrappedMonth,
-  WrappedPage,
-  WrappedProblem,
-  WrappedView,
-} from './contracts.ts';
+import type { WrappedMonth, WrappedPage, WrappedProblem, WrappedView } from './contracts.ts';
+import type { MonthCount } from './data.ts';
 import { month_at, month_before, month_name } from './logic/months.ts';
 import {
   drop_unfinished,
@@ -20,8 +15,7 @@ import {
   save_page,
   save_start,
 } from './pages.ts';
-import { held_question, judge_question } from './logic/judge.ts';
-import { ENOUGH_FACTS, recipe } from './recipe.ts';
+import { ENOUGH_FACTS } from './recipe.ts';
 import type { FindWriter } from './writer.ts';
 import { judge, read_answers, write_page } from './writing.ts';
 
@@ -44,8 +38,15 @@ type Failed = { month: string; problem: WrappedProblem; agent: string | null };
 export class WrappedMonths {
   readonly #options: WrappedOptions;
   /** The first count of each ended month, or null for a month with too little to tell. */
-  readonly #counts = new Map<string, Promise<MonthFacts | null>>();
-  /** A search through every message of the home finds it, so it is read once. */
+  readonly #counts = new Map<string, Promise<MonthCount | null>>();
+  /** The counts that ended. */
+  readonly #counted = new Map<string, MonthCount | null>();
+  /** The months that a view showed before their count, each with its time zone. */
+  readonly #wanted = new Map<string, string>();
+  #counts_wanted = false;
+  /** The next view reports it, and the one after that counts again. */
+  #count_error: { error: unknown } | null = null;
+  /** It never changes, so it is read once. */
   #first_message: number | null = null;
   readonly #stopping = new AbortController();
   #running: Running | null = null;
@@ -55,8 +56,16 @@ export class WrappedMonths {
     this.#options = options;
   }
 
-  /** The shelf also counts the older months, so only its own page asks for it. */
+  /**
+   * It waits for no count, because a count can take a minute. The shelf also counts the older months,
+   * so only its own page asks for it.
+   */
   async view(zone: string, with_shelf: boolean): Promise<WrappedView> {
+    if (this.#count_error) {
+      const { error } = this.#count_error;
+      this.#count_error = null;
+      throw error;
+    }
     const { database, now } = this.#options;
     const [types, unfinished] = database.read((sql) => {
       this.#first_message ??= first_message_at(sql);
@@ -71,26 +80,22 @@ export class WrappedMonths {
     const open = waiting.filter((month) => !types.has(month));
     const months: WrappedMonth[] = [...types].map(([month, type]) => ({
       ...{ month, name: month_name(month), type },
-      tokens: null,
+      ...{ tokens: null, counting: false },
     }));
-    const with_enough: { month: string; facts: MonthFacts }[] = [];
+    const with_enough: ({ month: string } & MonthCount)[] = [];
     for (const month of open) {
-      const facts = await this.#count(month, zone);
-      if (facts) with_enough.push({ month, facts });
+      const count = this.#counted.get(month);
+      if (count) with_enough.push({ month, ...count });
+      if (count !== undefined) continue;
+      months.push({ month, name: month_name(month), type: null, tokens: null, counting: true });
+      this.#wanted.set(month, zone);
     }
+    void this.#count_wanted();
     const found = with_enough.length > 0 ? await this.#options.find_writer() : null;
     const writer = found?.writer ?? null;
-    for (const { month, facts } of with_enough) {
-      const question = recipe(facts).length;
-      const nos = facts.answers_to_no;
-      // The judge, the reader of the answers, the draft and the editor.
-      const lengths = [
-        judge_question(facts.to_judge).length,
-        ...(nos.length ? [held_question(nos).length] : []),
-        ...[question, question],
-      ];
-      const tokens = writer?.tokens_for(lengths) ?? null;
-      months.push({ month, name: month_name(month), type: null, tokens });
+    for (const { month, question_lengths } of with_enough) {
+      const tokens = writer?.tokens_for(question_lengths) ?? null;
+      months.push({ month, name: month_name(month), type: null, tokens, counting: false });
     }
     months.sort((a, b) => (a.month < b.month ? 1 : -1));
     const stopped: Failed | null =
@@ -106,7 +111,8 @@ export class WrappedMonths {
               silent: [...found.silent],
             }
           : null,
-      offer: months.find(({ month, type }) => month === ended && type === null) ?? null,
+      offer:
+        months.find(({ month, type, counting }) => month === ended && !type && !counting) ?? null,
       months,
       running: this.#running && { ...this.#running, name: month_name(this.#running.month) },
       failed: failed && { ...failed, name: month_name(failed.month) },
@@ -144,26 +150,46 @@ export class WrappedMonths {
     await this.#work;
   }
 
-  async #facts(
+  async #read_month(
     month: string,
     zone: string,
     judged?: { harmless: string[]; held?: number[] },
-  ): Promise<MonthFacts> {
+  ): Promise<MonthCount> {
     const input = { month, zone, ...judged };
-    const answer = await read_answer(this.#options, 'wrapped_month', input, 'long');
-    return JSON.parse(answer.toString()) as MonthFacts;
+    const answer = await read_answer(this.#options, 'wrapped_month', input, 'month');
+    return JSON.parse(answer.toString()) as MonthCount;
   }
   /** A month that ended changes no more, so one count is enough while the server runs. */
-  #count(month: string, zone: string): Promise<MonthFacts | null> {
+  #count(month: string, zone: string): Promise<MonthCount | null> {
     let count = this.#counts.get(month);
     if (!count) {
-      count = this.#facts(month, zone).then((facts) =>
-        facts.facts.length < ENOUGH_FACTS ? null : facts,
-      );
+      count = this.#read_month(month, zone).then((read) => {
+        const enough = read.facts.facts.length < ENOUGH_FACTS ? null : read;
+        this.#counted.set(month, enough);
+        return enough;
+      });
       count.catch(() => this.#counts.delete(month));
       this.#counts.set(month, count);
     }
     return count;
+  }
+  /** One after the other, the newest first. So the page that an agent writes waits for one count at most. */
+  async #count_wanted(): Promise<void> {
+    if (this.#counts_wanted) return;
+    this.#counts_wanted = true;
+    try {
+      while (this.#wanted.size > 0 && !this.#stopping.signal.aborted) {
+        const month = [...this.#wanted.keys()].sort().at(-1)!;
+        const zone = this.#wanted.get(month)!;
+        this.#wanted.delete(month);
+        await this.#count(month, zone);
+      }
+    } catch (error) {
+      this.#wanted.clear();
+      this.#count_error = { error };
+    } finally {
+      this.#counts_wanted = false;
+    }
   }
   async #make(month: string, zone: string, agent: string): Promise<void> {
     const { database, find_writer } = this.#options;
@@ -181,9 +207,9 @@ export class WrappedMonths {
       this.#running = { month, step: 'writing' };
       const signal = AbortSignal.any([this.#stopping.signal, AbortSignal.timeout(LIMIT_MS)]);
       const ask = (text: string) => writer.ask(text, signal);
-      const { harmless, tokens } = await judge(count.to_judge, ask);
-      const { held, tokens: for_answers } = await read_answers(count.answers_to_no, ask);
-      const facts = await this.#facts(month, zone, { harmless, ...(held && { held }) });
+      const { harmless, tokens } = await judge(count.facts.to_judge, ask);
+      const { held, tokens: for_answers } = await read_answers(count.facts.answers_to_no, ask);
+      const { facts } = await this.#read_month(month, zone, { harmless, ...(held && { held }) });
       if (facts.facts.length < ENOUGH_FACTS) return fail('little');
       const written = await write_page(facts, ask);
       if (!written) return fail('failed');
