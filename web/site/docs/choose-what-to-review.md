@@ -9,12 +9,12 @@ As an example, you ask for a new sign-up screen.
 
 ## Two moments that are worth your time
 
-The sign-up screen is built in steps. First the Worker says what it will change. This is the plan. Then it builds the screen and shows it to you. In the last step it merges the change into your code.
+The sign-up screen is built in steps. First the Worker says what will be different, in the stage **What Changes**. Then it builds the screen and shows it to you, in the stage **Implementation**. In the last step it merges the change into your code.
 
 At two of these moments, a word from you does the most:
 
-- **The plan.** It says that new users must confirm their email address before they see anything. You did not want that. You say so in one sentence, and the Worker builds what you want.
-- **The finished change, before the merge.** You look at the screen and see that the button is hidden on a phone. The Worker moves it, and the screen goes in the way you like it.
+- **What Changes.** It says that new users must confirm their email address before they see anything. You did not want that. You say so in one sentence, and the Worker builds what you want.
+- **Implementation, before the merge.** You look at the screen and see that the button is hidden on a phone. The Worker moves it, and the screen goes in the way you like it.
 
 With the [[Packages|Coding package]], the last stage does the merge, and you see its result after the merge. So give your yes on the finished change, the stage called **Implementation**. That is the last point before the change goes in.
 
@@ -31,15 +31,7 @@ For each stage, ask: does this need me? It does when it is about your taste or y
 
 ## Give new work more of your time
 
-How much you keep depends on how well you know the work.
-
-| The work | What comes to you |
-| --- | --- |
-| **New.** The first screen that an agent builds for you. | The plan and the finished change. |
-| **Known.** This kind of work went well before. | The finished change only. |
-| **Big.** You change how all your users sign in. | Every stage. |
-
-Move work between these as you learn. If the plans are good each time, stop reading them. If a result surprises you, read the plans again.
+Look closely the first time, and let go of what went well. [[How involved do you want to be?]] shows four ways, from both What Changes and Implementation to only the large and strange changes, with what you say to get each one.
 
 ## Read the card against what you asked
 
@@ -53,10 +45,8 @@ If something is wrong, press **Send back**. Say what you saw and what you want t
 
 ## Change it at any time
 
-The easy way is to tell the Manager, in your own words:
+The easy way is to tell The Boss or the Manager, in your own words: "Always ask me before you change stored data."
 
-> For screens, show me the plan and the finished screen. Check small fixes yourself. Always ask me before you change stored data.
-
-You can also change one piece of work yourself. Open its [[Workers|Worker]] and choose the **Reviewer** next to a stage that is not finished. **You** is you, and with **No review** the work goes on by itself.
+You can also change one piece of work yourself. Open its [[Workers|Worker]] and select the words next to a stage that is not finished, such as **Your review**. With **No review** the work goes on by itself.
 
 With fewer cards to read, you have room for more work. [[Run many Workers at once]] shows how to use it.

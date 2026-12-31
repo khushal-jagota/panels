@@ -1,4 +1,5 @@
 import type { Principal } from '../core/contracts.ts';
+import type { AnsweredPage } from '../conversation/message_pages/data.ts';
 import type { PromptDeliveryFate, RefusalCode } from '../conversation/contracts.ts';
 export class MessageRecordedToOwner {}
 export class MessageAcceptedForDelivery {}
@@ -22,6 +23,9 @@ export interface OwnerSendOutcome {
   readonly conversation_removed: boolean | null;
   /** Present when only a new conversation can continue. A retry cannot succeed. */
   readonly saved_session_missing?: true;
+  /** The page that a refused or uncertain message answers. A retry must name it again. */
+  readonly answers_page?: AnsweredPage;
+  answers_pages?: AnsweredPage[];
   /** Present when the iPhone that sent this reply gets a push of the refusal. */
   readonly refusal_has_push?: true;
 }

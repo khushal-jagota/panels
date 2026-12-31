@@ -1,9 +1,9 @@
 ---
 description: Get a staff that builds your app with you. It finds the work, does it and checks it, in one calm app on your Mac and in the cloud.
 ---
-With Regular Staff, you get a staff that builds your app with you. Agents such as Claude Code and Codex find the work, do it and check each other. You say what you want, and go into the detail where you want to.
+With Regular Staff, you run more coding agents and watch less. Agents such as Claude Code and Codex find the work, do it and check each other, like a staff that builds your app with you. You say what you want, and go into the detail where you want to.
 
-One agent in a chat is easy. With ten, you go from chat to chat: read this one, answer that one, tell the third what comes next. The agents are fast, and you have become the slow part. A [[Managers|Manager]] takes that over.
+One agent in a chat is easy. With ten, you go from chat to chat: read this one, answer that one, tell the third what comes next. The agents are fast, and you have become the slow part. [[The Boss]] takes that over, and you can add a [[Managers|Manager]] for one app.
 
 ## A morning with a staff
 
@@ -25,6 +25,21 @@ Meanwhile, three other Workers did three other things. You saw one page and wrot
 - **More than code.** The same staff answers your users, writes the news of the release and plans the launch.
 - **You are never far away.** Open any Worker, see each step and [[Talk to an agent|write to it while it works]].
 
+## Everything around the code
+
+| You want | What your staff does |
+| --- | --- |
+| Agents that run other agents | [[The Boss]] or a [[Managers\|Manager]] hands out the work, checks it and brings you what needs you. |
+| Many changes at once | [[Run many Workers at once\|Ten Workers]], each on its own copy of your code. |
+| Work in the cloud | [[Cloud computers\|A cloud computer]] for one task, or a server for the whole staff. |
+| To try a change before you say yes | [[See the change running\|The changed app opens from a link]], also on your phone. |
+| An app tested on a phone | An agent [[Test your iPhone or Android app\|taps through your app]] in the iPhone simulator or the Android emulator. |
+| Checks that pass | A Worker [[Tests that run and get repaired\|repairs what fails]], also when [[Failed checks on GitHub get repaired\|a check fails later on GitHub]]. |
+| A second pair of eyes | [[Reviewers\|Another agent]] reads the change and sends it back if it is not right. |
+| Pull requests | The Worker opens the pull request, and you find it on the Worker's page. |
+| Work that starts by itself | [[Schedules]] for a time, and [[Scripts that watch for you\|a watch]] for something that happens. |
+| Agents that know your project | A Manager [[Self-improving staff\|writes down]] how you like it, and uses it in the next job. |
+
 ## An app that keeps your head clear
 
 What needs you comes one card at a time in [[Review]], with the design, the plan or the result in front of you. The rest stays quiet. That is why you can add an agent without one more chat to follow. [[How Regular Staff reduces cognitive load]] shows how it looks.
@@ -41,6 +56,7 @@ Start on your Mac. Add a server in the cloud, and the app sets it up for you. [[
 | [[Regular Staff and Claude desktop\|Claude desktop]] | You want to work with Claude yourself, in chat and in code. |
 | [[Regular Staff and ChatGPT with Codex\|ChatGPT with Codex]] | You want to steer Codex yourself, next to your other chats. |
 | [[Regular Staff and Conductor\|Conductor]] | You want to read each change yourself, line by line. |
+| [[Regular Staff and Capy\|Capy]] | Your engineering team wants to share its agents. |
 | [[Regular Staff and T3 Code\|T3 Code]] | You like to steer each agent yourself. |
 | [[Regular Staff and Orca\|Orca]] | You want to edit the code yourself, beside the agent. |
 | [[Regular Staff and Herdr\|Herdr]] | You live in the terminal. |

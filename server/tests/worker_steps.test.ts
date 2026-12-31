@@ -1,3 +1,4 @@
+import type { SqlParameters, TransactionSql } from '../core/database/contracts.ts';
 import { setup as core_setup } from './conversation_core_fixture.ts';
 import { copy_writers } from '../files/page_writers.ts';
 import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
@@ -1015,7 +1016,22 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
       conversation_id,
       JSON.stringify({ sender_message_id: 'notice_taken' }),
     ]);
-    expect(pre_dispatch_validate(tx, 'notice_taken', now)).toBeNull();
+    // Risk: without the name of its index, this search reads every prompt of the home and holds up
+    // each save. Gap: a small test database answers at once either way.
+    const plans: string[] = [];
+    const watched: TransactionSql = {
+      ...tx,
+      get<Row>(query: string, parameters?: SqlParameters): Row | undefined {
+        for (const { detail } of tx.all<{ detail: string }>(
+          `EXPLAIN QUERY PLAN ${query}`,
+          parameters,
+        ))
+          if (detail.includes('conversation_events')) plans.push(detail);
+        return tx.get<Row>(query, parameters);
+      },
+    };
+    expect(pre_dispatch_validate(watched, 'notice_taken', now)).toBeNull();
+    expect(plans).toEqual([expect.stringContaining('INDEX conversation_owner_sender_message')]);
   });
   expect(read(db, ticket.id).step_attempt).toMatchObject({ attempt_id, state: 'active' });
   advance(db, opened);
@@ -1162,6 +1178,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   const { GIT_MISSING, github_not_connected, github_no_access } =
     await import('../ticket_workspaces/start_failures.ts');
   for (const [cause, sentence] of [
+    ['model_required', 'Choose a model first'],
     ['git_missing', GIT_MISSING],
     ['github_no_access', github_no_access('acorn-books/shop', 'mira')],
   ]) {
@@ -1239,7 +1256,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   void system;
 
   // A Stop refused the opener before a machine fetched it. The step waits, as after a Stop of its
-  // turn, and Panels does not send it again.
+  // turn, and Regular Staff does not send it again.
   const stopped = create_ticket(db);
   await start_ready_worker_step(stopped.id, options);
   const attempt = read(db, stopped.id).step_attempt!;

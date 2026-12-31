@@ -17,7 +17,7 @@ export function isMessageDraft(key: string): boolean {
 }
 const LATE = ":late:";
 /** A message that came in under an open Review card has a box of its own. */
-export const lateDraftKey = (key: string, after: number) => key + LATE + after;
+export const lateDraftKey = (key: string, after: number | "") => key + LATE + after;
 export const draftWords = new SvelteMap<string, string>();
 export const draftFiles = new SvelteMap<string, PendingAttachment[]>();
 type Owned = {
@@ -133,9 +133,13 @@ function writeDraft(key: string, value: Draft): Promise<void> {
   return put(draftPrefix(key) + value.id, value.words || value.files.length || value.edit ? value : undefined);
 }
 
+/** A `blob:` address ends with its page. The address of a file on the server stays. */
+export function withoutLocalMedia(field: string, entry: unknown): unknown {
+  return field === "file" || (["previewUrl", "localVideoUrl"].includes(field) && String(entry).startsWith("blob:")) ? undefined : entry;
+}
+
 function snapshot(draft: Draft): Draft {
-  return JSON.parse(JSON.stringify(draft, (field, entry) =>
-    ["file", "previewUrl", "localVideoUrl"].includes(field) ? undefined : entry));
+  return JSON.parse(JSON.stringify(draft, withoutLocalMedia));
 }
 
 /** A withdrawal from another conversation must not replace the current words. */
@@ -202,6 +206,11 @@ export async function savedEdit(key: string): Promise<HeldEdit | undefined> {
 
 export async function flushDrafts(): Promise<void> {
   await Promise.all([...opened.values()].map(owned => owned.tail));
+}
+
+/** A write that is still on its way would put the sent words back after the send. */
+export async function draftWritten(key: string): Promise<void> {
+  await opened.get(key)?.tail.catch(() => undefined);
 }
 
 /** The committed message replaces only the submitting window's unchanged draft.

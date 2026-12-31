@@ -17,7 +17,7 @@ struct StageReviewerSheet: View {
     var body: some View {
         SheetForm(title: "Reviewer", action: action) {
             Section {
-                CheckRow(label: "None", selected: selected == nil, face: ReviewerAvatar.none) { choose(nil) }
+                CheckRow(label: ReviewWords.waiting(nil), selected: selected == nil, face: ReviewerAvatar.none) { choose(nil) }
                     .accessibilityIdentifier("decision.reviewer.none")
                 ForEach(ticket.holders(chosen: selected), id: \.self) { person in
                     CheckRow(label: ticket.reviewerRole(person), selected: selected == person, face: .forReviewer(person)) { choose(person) }
@@ -112,10 +112,10 @@ struct ReviewMoveSheet: View {
             if choice.kind != "owner" {
                 if moves, ticket.canNoteReview {
                     Section {
-                        TextField("Any notes for \(name)'s review", text: $note, axis: .vertical)
+                        TextField("Any notes for the review", text: $note, axis: .vertical)
                             .lineLimit(4...10)
                             .disabled(action.unconfirmed)
-                            .accessibilityLabel("Notes for \(name)")
+                            .accessibilityLabel("Notes for the review")
                             .accessibilityIdentifier("review-move.note")
                     }
                 } else if !moves, case .text(let text) = ticket.reviewNote {
@@ -220,14 +220,19 @@ private struct ReviewerAgentSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var read = ModelListRead()
     @State private var picks = ModelChoice()
-    private var saved: ModelChoice { start.agentRun ?? ModelChoice() }
+    private var saved: ModelChoice {
+        guard var run = start.agentRun else { return ModelChoice() }
+        run.backend = catalog.value?.row(run.backend, account: start.agentAccount, in: store.agentAccounts) ?? run.backend
+        return run
+    }
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(.ticket(ticket.id), machineID: ticket.machineId) }
 
     var body: some View {
         NavigationStack {
             Form {
-                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: saved.backend) { card in
-                    choose(.agent(backend: card.id, model: picks.model, effort: picks.effort))
+                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: saved.backend, machine: store.machineName(ticket.machineId)) { card in
+                    let account = card.accountToSave(replacing: start.agentAccount, of: start.agentRun?.backend ?? "", in: store.agentAccounts)
+                    choose(.agent(backend: PickerRow.id(card.backendKey, account: account), model: picks.model, effort: picks.effort))
                     dismiss()
                 }
             }

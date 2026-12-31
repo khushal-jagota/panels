@@ -69,8 +69,7 @@
   }));
   const cardOf = (cards: readonly BackendSnapshot[], row: Row): AccountCard | undefined =>
     accountCards(cards).find(card => card.backend_key === row.key && card.account_id === row.id);
-  const offersAdd = (row: Row) => row.first && addAccountIsShown()
-    && drivers.data?.drivers.find(driver => driver.driver_kind === row.key)?.several_accounts === true;
+  const offersAdd = (row: Row) => row.first && addAccountIsShown(driverFor(row.key, drivers.data?.drivers));
   const hasBackends = $derived(drivers.data !== undefined || backends.length > 0);
   const driversFailed = $derived(shownReadError(drivers.error, hasBackends) !== null);
   let refreshing = $state(false);
@@ -120,10 +119,12 @@
     return drivers.data?.drivers.find(driver => driver.driver_kind === key)?.signs_out === true;
   }
   function openSheet(row: Row, action: SheetAction, tick?: ReadonlySet<string>): void {
+    const driver = driverFor(row.key, drivers.data?.drivers);
     // A new try starts here. What the last one said is over.
     if (results[row.key]?.outcome === "failed") delete results[row.key];
     sheetAccount = row.first ? undefined : row.id;
-    sheet.open({ key: row.key, label: nameOf(row), canAddAccount: offersAdd({ ...row, first: true }) }, action, sheetChoices(row, action), tick);
+    sheet.open({ key: row.key, label: nameOf(row), canAddAccount: offersAdd({ ...row, first: true }),
+      providerCanListLogin: driver?.provider_can_list_login === true, signOutWarning: driver?.sign_out_warning }, action, sheetChoices(row, action), tick);
   }
   const nameOf = (row: Row) => row.account === null ? row.label : `${row.label} ${row.account.name}`;
   async function changeAccount(row: Row, change: () => Promise<unknown>): Promise<void> {
@@ -148,7 +149,9 @@
     if (backend) openSheet({ ...backend, id: account.account_id, account, first: false }, "sign_in");
   }
   let noticeError = $state<string | null>(null);
-  const notices = $derived(accounts.data?.removal_notices?.filter(notice => notice.machine_name === machine?.name) ?? []);
+  // A removed machine has no page of its own, so its notices show on each page.
+  const notices = $derived(!machines.data ? [] : accounts.data?.removal_notices?.filter(notice => notice.machine_name === machine?.name
+    || !machines.data.machines.some(listed => listed.name === notice.machine_name)) ?? []);
   async function closeNotice(noticeId: string): Promise<void> {
     noticeError = null;
     try { await closeRemovalNotice(noticeId); } catch (error) { noticeError = errorMessage(error); }
@@ -216,6 +219,13 @@
         }
       }
       refreshError = result.error;
+      // This page reads update information outside the live model picker.
+      while (!closed && !refreshError && snapshots.some(card => card.readiness.models.loading || card.accounts?.some(account => account.readiness.models.loading))) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (!closed) show(await readBackends(false, machineId));
+      }
+    } catch (problem) {
+      refreshError = problem instanceof Error ? problem.message : "The request did not succeed.";
     } finally {
       refreshing = false;
     }
@@ -345,7 +355,7 @@
           {#snippet description()}
             {@const logins = loginLine(backend)}
             {#if backend.first}<div><LinkedText text={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} standalone /></div>{/if}
-            {#if backend.first && snapshot?.installed === false && !updating[backend.key]}
+            {#if backend.first && snapshot?.installed === false && !snapshot.readiness.models.loading && !updating[backend.key]}
               {@const note = snapshot.install_note ?? (backendCanBeInstalled(snapshot) ? null : snapshot.diagnoses[0])}
               {#if snapshot.install_failure}<div data-backend-install-failure={backend.key}>The last install failed. {snapshot.install_failure}</div>{/if}
               {#if note}
@@ -363,7 +373,7 @@
             {#if snapshot?.refresh_failure && !refreshing}
               <div role="status" data-backend-card-failure={backend.id}>{cardFailureSentence(nameOf(backend), machineName, snapshot.read_at)}</div>
             {/if}
-            {#if !snapshot?.refresh_failure && !refreshing}
+            {#if !snapshot?.refresh_failure && (!refreshing || !backend.first && snapshot?.readiness.models.loading)}
               {#if snapshot?.readiness.login.reason}<div class="backend-note" role="status">{@render withCommands(readWarning(snapshot.readiness.login) ?? "")}</div>{/if}
               {#if snapshot?.readiness.models.reason}<div role="status">{readWarning(snapshot.readiness.models)}</div>{/if}
             {/if}

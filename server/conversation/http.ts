@@ -71,6 +71,8 @@ export function sent_upload_size(piece: SentUploadPiece): MediaSize | null {
 export interface OwnerSendBody {
   conversation_id: string | null;
   owner_read_through_sequence: number | null;
+  /** The messages that this reply answers, also when an older one still waits. */
+  owner_finished_sequences?: number[];
   backend_key: string | null;
   /** Absent, not null, when the client named none: a repeated send compares this record. */
   account_id?: string | null;
@@ -88,6 +90,7 @@ export interface OwnerSendBody {
   notification_name?: string;
   /** The live page that this message answers. */
   answers_page?: AnsweredPage;
+  answers_pages?: AnsweredPage[];
   provided_fields: Set<string>;
 }
 function answered_page(value: unknown): AnsweredPage | null {
@@ -226,6 +229,20 @@ export function parse_owner_send_body(
   };
   const conversation_id = text(raw, 'conversation_id', [], true);
   const owner_read_through_sequence = integer('owner_read_through_sequence', 0);
+  const owner_finished_sequences = raw.owner_finished_sequences as number[] | undefined;
+  if (
+    owner_finished_sequences !== undefined &&
+    !(
+      Array.isArray(owner_finished_sequences) &&
+      owner_finished_sequences.every((sequence) => Number.isSafeInteger(sequence))
+    )
+  )
+    add(
+      'list_type',
+      ['owner_finished_sequences'],
+      'Input should be a list of integers',
+      owner_finished_sequences,
+    );
   const backend_key = text(raw, 'backend_key', [], true);
   const account_id = text(raw, 'account_id', [], true);
   const model = text(raw, 'model', [], true);
@@ -297,6 +314,23 @@ export function parse_owner_send_body(
     worker_type: text(place, 'worker_type', ['proposal_stage'], false, true)!,
     stage: text(place, 'stage', ['proposal_stage'], false, true)!,
   };
+  const answers_pages = Array.isArray(raw.answers_pages)
+    ? raw.answers_pages.map(answered_page)
+    : [];
+  if (
+    raw.answers_pages !== undefined &&
+    (raw.answers_page !== undefined ||
+      !answers_pages.length ||
+      answers_pages.includes(null) ||
+      new Set(answers_pages.map((page) => page && page.sequence + ':' + page.place)).size !==
+        answers_pages.length)
+  )
+    add(
+      'value_error',
+      ['answers_pages'],
+      'Input should name distinct pages and their answers',
+      raw.answers_pages,
+    );
   const answers_page = answered_page(raw.answers_page);
   if (raw.answers_page !== undefined && answers_page === null)
     add(
@@ -312,6 +346,7 @@ export function parse_owner_send_body(
   return {
     conversation_id,
     owner_read_through_sequence,
+    ...(owner_finished_sequences && { owner_finished_sequences }),
     backend_key,
     ...('account_id' in raw && { account_id }),
     model,
@@ -325,6 +360,7 @@ export function parse_owner_send_body(
     ...(proposal_stage && { proposal_stage }),
     ...(notification_name && { notification_name }),
     ...(answers_page && { answers_page }),
+    ...(answers_pages.length && { answers_pages: answers_pages as AnsweredPage[] }),
     provided_fields: new Set(Object.keys(raw)),
   };
 }

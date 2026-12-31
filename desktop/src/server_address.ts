@@ -1,11 +1,13 @@
-// The one server address the app holds, and the check that a Panels server answers there.
+// The one server address the app holds, and the check that a Regular Staff server answers there.
+import { words } from './this_computer/system';
 import { net } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { desktopIdentityHeaders } from './client_identity';
+import { noteAddress } from './first_start';
 import { readJson, removeJson, writeJson } from './stored_json';
 import { DEVICE_REMOVED_CODE } from './removal_check';
 
-/** A Panels server on this Mac listens here unless its owner chose another port. */
+/** A Regular Staff server on this Mac listens here unless its owner chose another port. */
 const DEFAULT_LOCAL_SERVER_ADDRESS = 'http://127.0.0.1:8767';
 const CHECK_TIMEOUT_MS = 5_000;
 
@@ -40,6 +42,7 @@ export function serverScope(): string | null {
 export function storeServerAddress(address: string, sameServer = false): void {
   const next = scope === null || (!sameServer && address !== scope) ? address
     : sameServer ? scope : `${address}#${randomUUID()}`;
+  noteAddress();
   writeJson('server.json', { address, ...(next !== address && { scope: next }) } satisfies StoredServer);
   current = address;
   scope = next;
@@ -91,7 +94,7 @@ function normalize(typed: string): string | null {
  */
 export type CheckedAddress = { ok: true; address: string } | { ok: false; problem: string; removed?: true; moved?: string };
 
-/** Ask the address for `/api/meta`. A Panels server answers with its release in `app_sha`. */
+/** Ask the address for `/api/meta`. A Regular Staff server answers with its release in `app_sha`. */
 async function checkServer(address: string): Promise<CheckedAddress> {
   try {
     const response = await net.fetch(`${address}/api/meta`, {
@@ -102,7 +105,7 @@ async function checkServer(address: string): Promise<CheckedAddress> {
     });
     const body: unknown = await response.json().catch(() => null);
     if (response.status === 410 && (body as { error?: { code?: unknown } } | null)?.error?.code === DEVICE_REMOVED_CODE)
-      return { ok: false, removed: true, problem: 'This Mac was removed from this Regular Staff. Connect again to add it as a new device.' };
+      return { ok: false, removed: true, problem: `This ${words.computer} was removed from this Regular Staff. Connect again to add it as a new device.` };
     if (response.status === 503 && (body as { state?: unknown } | null)?.state === 'moved')
       return { ok: false, moved: address, problem: 'This Regular Staff moved to another address.' };
     if (!response.ok) return { ok: false, problem: `The address answered ${response.status}.` };
@@ -114,7 +117,7 @@ async function checkServer(address: string): Promise<CheckedAddress> {
   }
 }
 
-/** Check that a Panels server answers at a typed address. The caller stores it. */
+/** Check that a Regular Staff server answers at a typed address. The caller stores it. */
 export async function checkServerAddress(typed: string): Promise<CheckedAddress> {
   const address = normalize(typed);
   if (!address) return { ok: false, problem: 'Enter an address such as https://panels.example.ts.net.' };

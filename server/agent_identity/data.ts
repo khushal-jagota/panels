@@ -5,6 +5,7 @@ import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
 import type { AgentIdentity } from './contracts.ts';
+import { SUBAGENT_KEY_PREFIX, subagent_of_key } from './subagents.ts';
 
 export function actor_name(sql: ReadSql, principal: Principal): string {
   if (principal.kind === 'owner') return 'User';
@@ -32,6 +33,11 @@ export function canonical_principal(sql: ReadSql, conversation_id: string): Prin
   );
   if (reviewer)
     return { kind: 'reviewer', id: reviewer.agent_key.slice(REVIEWER_KEY_PREFIX.length) };
+  const subagent = sql.get<{ agent_key: string }>(
+    `SELECT agent_key FROM agents WHERE conversation_id=? AND agent_key GLOB '${SUBAGENT_KEY_PREFIX}*'`,
+    [conversation_id],
+  );
+  if (subagent) return subagent_of_key(subagent.agent_key);
   const supervisor = sql.get<{ id: string }>(
     "SELECT managers.id FROM managers JOIN agents ON agents.agent_key='manager_' || managers.id WHERE agents.conversation_id=?",
     [conversation_id],
@@ -39,8 +45,8 @@ export function canonical_principal(sql: ReadSql, conversation_id: string): Prin
   return supervisor ? supervisor_with_id(supervisor.id) : null;
 }
 /**
- * Whether the Ticket or the Manager that this conversation was made for is deleted. A reviewer
- * goes with its Ticket. The answer
+ * Whether the Ticket or the Manager that this conversation was made for is deleted. A reviewer and
+ * a sub-agent go with their Ticket. The answer
  * comes from the saved rows, so it stays true after a restart. The Boss and a conversation that
  * was made for nobody are never gone.
  */
@@ -53,7 +59,10 @@ export function conversation_owner_is_gone(sql: ReadSql, conversation_id: string
   const identity = new Map(JSON.parse(row.identity) as [string, string][]);
   const ticket_id = identity.get('PLAN_TICKET_ID');
   const manager_id = identity.get('PLAN_MANAGER_ID');
-  if (['worker', 'reviewer'].includes(identity.get('PLAN_ACTOR') ?? '') && ticket_id !== undefined)
+  if (
+    ['worker', 'reviewer', 'subagent'].includes(identity.get('PLAN_ACTOR') ?? '') &&
+    ticket_id !== undefined
+  )
     return sql.get('SELECT 1 FROM tickets WHERE id=?', [ticket_id]) === undefined;
   if (identity.get('PLAN_ACTOR') === 'manager' && manager_id !== undefined)
     return (

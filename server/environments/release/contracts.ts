@@ -48,8 +48,6 @@ export interface AppBuildOptions {
 }
 export interface ReleaseBuildDependencies {
   readonly public_cli_entrypoint: string;
-  /** The packed programs of an earlier build with the same pinned files. They take minutes to make. */
-  readonly packed_programs?: string;
 }
 export interface ReleaseExecution {
   readonly child_processes: OwnedChildProcesses;
@@ -114,7 +112,7 @@ export type InactiveNativeFile = {
 );
 export interface NativeInventory {
   readonly version: 2;
-  readonly node_major: 22;
+  readonly node_major: 26;
   readonly package_metadata: 'npm package.json files remain in payload';
   readonly cpu_policy: 'conservative x86-64-v3 support boundary, not vendor minimum';
   readonly native_files: readonly (NativeElfFile | InactiveNativeFile)[];

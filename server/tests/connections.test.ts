@@ -1,3 +1,4 @@
+import { subagent_key } from '../agent_identity/subagents.ts';
 import { SourceDispatcher } from '../measure_sources/dispatcher.ts';
 import { create_source, submit_script } from '../measure_sources/actions.ts';
 import { read_run_detail, read_source } from '../measure_sources/data.ts';
@@ -21,6 +22,7 @@ import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
+import { check_shared_sign_in } from '../connections/testing/shared_sign_in.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
@@ -30,9 +32,12 @@ import { check_request_words } from '../connections/testing/request_words.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
+import { GitHubClient } from '../github/client.ts';
+import { HomeGitHub } from '../github/compose.ts';
 import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { check_named_is_sent } from '../github/testing/plain_requests.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
+import { setup_steps } from '../connections/setup_steps.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
   ConversationRoleMaterials,
@@ -40,11 +45,14 @@ import {
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
 import { insert_cloud_computer, tasks_on } from '../cloud/data.ts';
+import type { Database } from '../core/database/contracts.ts';
+import type { ConnectionOperations } from '../connections/service.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { loadConfig } from '../core/config.ts';
 import { NotTaken } from '../core/http/not_taken.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { InventedConnector } from '../connections/testing/invented_connector.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { create, fixture_path } from './ticket_fixture.ts';
@@ -59,140 +67,6 @@ afterEach(async () => {
 const KEY = 'invented-key';
 const ADDRESS = 'https://invented.example/mcp';
 
-/** Answers as the connector does. Its logins are gone when the home opens it with another key. */
-class InventedConnector implements Connector {
-  readonly calls: string[] = [];
-  /** The login of each action. */
-  readonly used: string[] = [];
-  readonly logins = new Map<string, { key: string; service: string; person?: string }>();
-  accepts = true;
-  /** The one tool that the service refuses, while the login still works. */
-  refuses = '';
-  /** The one tool that the service does, before the home gets an error that nobody expected. */
-  breaks = '';
-  /** How the connector gives the end of each action: its status, code, words and details. */
-  ends: { status: number; errorCode: string; message: string; data?: object } | null = null;
-  /** The person who signs in next, and the ID that the last sign-in used. */
-  person = '';
-  client = '';
-  /** Runs one time, after the connector made the list of its logins and before the home gets it. */
-  after_list: (() => Promise<unknown>) | null = null;
-  private made = 0;
-  private key: string | null = null;
-  readonly settings: () => ConnectorSettings;
-  constructor(settings: () => ConnectorSettings) {
-    this.settings = settings;
-  }
-  async stop() {
-    this.key = null;
-  }
-  async rest() {
-    await this.stop();
-  }
-  async call(
-    _origin: string | null,
-    { method, path, headers, body }: Parameters<Connector['call']>[1],
-  ) {
-    this.key ??= this.settings().encryption_key;
-    const sent = body === null ? {} : JSON.parse(body);
-    const login = (id: string) => ({
-      id,
-      service: this.logins.get(id)!.service,
-      status: 'active',
-      alias: id,
-      authType: 'custom_credential',
-      displayName: this.logins.get(id)!.person ?? 'invented',
-      providerAccountId: this.logins.get(id)!.person ?? 'custom_credential',
-    });
-    const data = (value: unknown) => ({
-      refusal: null,
-      unanswered: false,
-      status: 200,
-      body: JSON.stringify(path.startsWith('/v1/') ? { success: true, data: value } : value),
-    });
-    if (path.startsWith('/api/oauth/configs/')) {
-      this.client = sent.clientId;
-      return data({});
-    }
-    if (path.endsWith('/connect'))
-      return data({
-        connectionRequestId: path.split('/').at(-2),
-        authorizationUrl: 'https://invented.example/?state=x',
-      });
-    if (path.startsWith('/v1/connection-requests/')) {
-      const id = 'login-' + ++this.made;
-      const service = path.split('/').at(-1)!;
-      this.logins.set(id, { key: this.key, service, person: this.person });
-      return data({ status: 'connected', appId: id });
-    }
-    if (path === '/api/custom-mcp') return data(method === 'GET' ? [] : { service: 'invented' });
-    if (path.endsWith('/sync')) return data(this.accepts ? {} : { syncError: 'no' });
-    if (method === 'DELETE') {
-      this.logins.delete(sent.connectionName);
-      return data({});
-    }
-    if (path.endsWith('/connect/api-key')) {
-      const id = 'login-' + ++this.made;
-      const service = path.split('/')[3]!;
-      this.logins.set(id, { key: this.key, service, person: this.person });
-      return data(login(id));
-    }
-    if (path.endsWith('/connect/custom-credential')) {
-      const id = 'login-' + ++this.made;
-      this.logins.set(id, { key: this.key, service: 'invented' });
-      return data(login(id));
-    }
-    if (path.startsWith('/v1/connections/by-id/')) return data(login(path.split('/').at(-1)!));
-    if (path === '/v1/connections') {
-      const list = [...this.logins]
-        .filter(([, saved]) => saved.key === this.key)
-        .map(([id]) => login(id));
-      const { after_list } = this;
-      this.after_list = null;
-      await after_list?.();
-      return data(list);
-    }
-    if (path.startsWith('/api/providers/') || path.startsWith('/v1/actions?')) {
-      const actions = [
-        ['list_notes', 'read'],
-        ['list_conversations', 'read'],
-        ['add_note', 'write'],
-        ['unlabelled', 'destructive'],
-      ].map(([name, operationType]) => ({
-        name,
-        operationType,
-        description: name,
-        inputSchema: { type: 'object' },
-      }));
-      return data(path.startsWith('/api/') ? { actions } : actions);
-    }
-    if (method === 'POST' && this.logins.has(headers['x-oo-connector-app-id']!)) {
-      const called = path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!;
-      if (!this.accepts || called === this.refuses)
-        return {
-          status: 403,
-          unanswered: false,
-          refusal: { status: this.accepts ? 403 : 401, retry_after: '30' },
-          body: JSON.stringify({
-            success: false,
-            errorCode: 'authorization_failed',
-            message: 'You cannot read this one.',
-            data: { headers: { link: '<https://invented.example/2>; rel="next"' } },
-          }),
-        };
-      this.calls.push(called);
-      this.used.push(headers['x-oo-connector-app-id']!);
-      if (called === this.breaks) throw new Error('invented fault');
-      if (this.ends) {
-        const { status, ...said } = this.ends;
-        const body = JSON.stringify({ success: false, ...said });
-        return { status, unanswered: false, refusal: null, body };
-      }
-      return data({ done: path, sent: sent.input });
-    }
-    throw new Error(`unexpected ${method} ${path}`);
-  }
-}
 async function home(programs: Record<string, ServiceProgram> = {}) {
   const f = setup();
   const ticket = create(f.database);
@@ -347,6 +221,51 @@ test('an action reaches the service only as the permissions of its account say',
   expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('invented.add_note');
   expect(JSON.stringify(sent.mock.calls)).not.toContain(KEY);
 
+  disconnect_names_a_machine_that_is_away(f.database, operations);
+  expect((await call('GET', '')).json().accounts[0].disconnect_note).toBeNull();
+
+  // A sub-agent asks in the chat of its agent. One answer never counts for both.
+  const asking = 'connections-conversation';
+  const subagent_id = 'subagent_00000001';
+  const sub_conversation = 'connections-subagent';
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: sub_conversation,
+      account_id: null,
+      model: 'model',
+      workspace_folder: '/workspace',
+    }),
+  );
+  f.database.write((tx) =>
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
+      subagent_key(asking, subagent_id),
+      sub_conversation,
+    ]),
+  );
+  const own = await run('add_note');
+  const of_subagent = await operations.run(
+    {
+      principal: { kind: 'subagent', id: `${asking}/${subagent_id}` },
+      conversationId: sub_conversation,
+    },
+    { account, tool: 'add_note', input: { text: 'x' } },
+  );
+  const sub_card = (of_subagent as { card_id: string }).card_id;
+  expect(sub_card).not.toBe(own.card_id);
+  expect((await card(sub_card)).words.line).toMatch(/^The sub-agent “.*” asks\./);
+  expect(
+    f.database.read((sql) =>
+      sql.get('SELECT conversation_id FROM connection_cards WHERE card_id=?', [sub_card]),
+    ),
+  ).toEqual({ conversation_id: asking });
+  await answer(sub_card, 'once');
+  await operations.cards.settled();
+  expect((await card(own.card_id)).state).toBe('pending');
+  expect(sent.mock.calls.at(-1)![0]).toBe(sub_conversation);
+  await answer(own.card_id, 'decline');
+  await operations.cards.settled();
+  connector.calls.pop();
+
   // A fault after the action began ends the card, and nobody says that the action failed.
   connector.breaks = 'add_note';
   const broken = await run('add_note');
@@ -380,6 +299,13 @@ test('an action reaches the service only as the permissions of its account say',
     code: 'no_answer',
     message: expect.stringMatching(/invented is down\. It can have happened\./),
   });
+  // A timeout says nothing about the work, also when the service calls it a refusal.
+  for (const refused of [503, 408, 499]) {
+    connector.ends = { ...provider_error(502, 'invented is slow.'), refused };
+    expect(await run('add_note')).toMatchObject({ code: 'no_answer' });
+    expect(await run('list_notes')).toMatchObject({ code: 'provider_error', status: refused });
+  }
+  connector.ends = provider_error(500, 'invented is down.', { status: 503 });
   expect(await run('list_notes')).toMatchObject({ code: 'provider_error' });
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
   for (const [method, code] of [
@@ -521,6 +447,22 @@ test('a program signs in with a short code, and acts only through one allowed us
   let approved = false;
   const dead = new Set<string>();
   const ended: string[] = [];
+  // The real program of GitHub ends the login, and this pretend GitHub confirms only the first.
+  const call_github = GitHubClient.prototype.call;
+  const pretend_github = vi
+    .spyOn(GitHubClient.prototype, 'call')
+    .mockImplementation(async function (this: GitHubClient, login, request) {
+      if (request.path !== '/credentials/revoke')
+        return await call_github.call(this, login, request);
+      const { credentials } = JSON.parse(request.body!) as { credentials: string[] };
+      return { status: ended.push(...credentials) < 2 ? 202 : 500, text: '', headers: {} };
+    });
+  cleanups.push(async () => pretend_github.mockRestore());
+  const { sign_in: github_sign_in } = new HomeGitHub({
+    child_processes: {} as never,
+    home_machine: () => null,
+  }).program;
+  let login_number = '';
   // The login of `rented` is for the home only.
   let renewed = 0;
   const sent_late: unknown[] = [];
@@ -546,16 +488,16 @@ test('a program signs in with a short code, and acts only through one allowed us
       login_works: async (login) => !dead.has(login),
       facts_for_machine: () => null,
       sign_in: {
+        ...github_sign_in,
         start: async () => ({
           user_code: 'ABCD-1234',
           sign_in_url: 'https://invented.example/device',
           expires_at: 1000,
           poll: async () =>
             approved
-              ? { state: 'approved', login: `${KEY}-of-${connector.person}` }
+              ? { state: 'approved', login: `${KEY}-of-${connector.person}${login_number}` }
               : { state: 'waiting' },
         }),
-        end: async (login) => ended.push(login) < 2,
       },
     },
     rented: {
@@ -740,6 +682,16 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(await accounts.disconnect('left')).toEqual({ ended: false });
   expect(ended).toEqual([`${KEY}-of-sam`, `${KEY}-of-mira`]);
   expect(accounts.list()).toEqual([]);
+
+  // Risk: a second sign-in to the same account ends the old login, and at GitHub the new one with it.
+  ended.length = 0;
+  login_number = '-1';
+  const again = await sign_in('sam');
+  login_number = '-2';
+  expect(await sign_in('sam')).toBe(again);
+  expect(ended).toEqual([]);
+  await accounts.disconnect(again);
+  expect(ended).toEqual([`${KEY}-of-sam-2`]);
 
   // The home alone uses this one. The connector has no copy, and no agent finds the account.
   ended.length = 0;
@@ -1166,7 +1118,108 @@ test('a watch script asks once, with the account that it uses', async () => {
   expect(shown()).toEqual([1, 0]);
 });
 
+// Risk: the User disconnects a key, and does not hear that a lost computer can go on with it.
+function disconnect_names_a_machine_that_is_away(
+  database: Database,
+  { accounts, copies }: ConnectionOperations,
+): void {
+  const DAY = 24 * 60 * 60_000;
+  const NOW = 100_000;
+  const mac =
+    'Mac 1 is away. Its agents can use this account until it is back, for seven days at most.';
+  const key = accounts.list()[0]!.account_id;
+  const run = (text: string, ...values: (string | number)[]) =>
+    database.write((tx) => tx.run(text, values));
+  const add = (id: string, service: string, person: string) =>
+    run(
+      `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,connector_id,provider_account_id,auth_type,permission,state,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,'oauth2','none','active',0,0)`,
+      ...[id, service, service, service, id, person],
+    );
+  const copy = (machine: string, account_id: string) =>
+    run("INSERT INTO connection_copies VALUES(?,?,'any',NULL,0)", machine, account_id);
+  const last_contact = (at_ms: number) =>
+    run('UPDATE machine_presence SET last_contact_at_ms=?,last_lease_at_ms=?', at_ms, at_ms);
+  const notes = () =>
+    Object.fromEntries(
+      copies
+        .with_disconnect_notes(accounts.list())
+        .map(({ account_id, disconnect_note }) => [account_id, disconnect_note]),
+    );
+  for (const [id, name] of [
+    ['far', 'Mac 1'],
+    ['far_too', 'Studio'],
+  ] as const) {
+    run(
+      "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES(?,?,'server','cyan',0)",
+      id,
+      name,
+    );
+    run('INSERT INTO machine_presence(machine_id) VALUES(?)', id);
+  }
+  // Google ends a sign-in at once. Nobody can end a sign-in of Airtable, or a key.
+  add('google', 'gmail', 'mira');
+  add('airtable', 'airtable', 'mira of Airtable');
+  for (const id of [key, 'google', 'airtable']) copy('far', id);
+  last_contact(NOW - DAY);
+  expect(notes()).toEqual({ [key]: mac, google: null, airtable: mac });
+  for (const without of [NOW, NOW - 8 * DAY]) {
+    last_contact(without);
+    expect(notes()).toEqual({ [key]: null, google: null, airtable: null });
+  }
+  // A login at Google stays while another account is the same person.
+  last_contact(NOW - DAY);
+  add('drive', 'googledrive', 'mira');
+  copy('far', 'drive');
+  copy('far_too', 'google');
+  expect(notes()).toMatchObject({
+    google: expect.stringMatching(/^Mac 1 and Studio are away/),
+    drive: mac,
+  });
+  copy('far_too', key);
+  expect(notes()[key]).toBe(
+    'Mac 1 and Studio are away. Their agents can use this account until they are back, for seven days at most.',
+  );
+  run("DELETE FROM connection_accounts WHERE service IN ('gmail','airtable','googledrive')");
+  run("DELETE FROM connection_copies WHERE machine_id IN ('far','far_too')");
+}
+
+// Risk: a person copies an address that the page of the service refuses, and is stuck there.
+function setup_addresses_are_taken(): void {
+  const PATH = '/connections/oauth/callback';
+  const gmail = { service: 'gmail', name: 'Gmail', google: true };
+  for (const origin of [
+    'https://home.example.com',
+    'http://localhost:8020',
+    'http://127.0.0.1:8020',
+  ]) {
+    const { steps, setup_problem } = setup_steps(gmail, origin + PATH);
+    expect(setup_problem).toBeNull();
+    expect(steps.flatMap(({ copy }) => copy ?? [])).toEqual([origin + PATH]);
+    expect(steps.filter(({ fields }) => fields)).toHaveLength(1);
+    const page = new URL(steps[0]!.page!.address);
+    expect(new URL(page.searchParams.get('continue')!).searchParams.get('clientType')).toBe('web');
+  }
+  for (const origin of [
+    'http://home.example.com',
+    'https://100.64.0.1',
+    'http://100.64.0.1:8020',
+    'https://[fd7a::1]',
+  ]) {
+    const { steps, setup_problem } = setup_steps(gmail, origin + PATH);
+    expect(steps).toEqual([]);
+    expect(setup_problem).toContain('https address');
+  }
+  const copied = (service: string) =>
+    setup_steps(
+      { service, name: service, google: false },
+      'https://home.example.com:8443' + PATH,
+    ).steps.map(({ copy }) => copy);
+  expect(copied('spotify')).toEqual(['https://home.example.com:8443' + PATH]);
+  expect(copied('strava')).toEqual(['home.example.com']);
+}
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
+  setup_addresses_are_taken();
   const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
     await home();
   const { account_id: account, service: name } = (await connect()).json();
@@ -1311,6 +1364,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();
+  await check_shared_sign_in();
   check_what_travels();
   await check_machine_without_home();
   // Risk: the connector changes a login after a move of the home copied it, or never works again.

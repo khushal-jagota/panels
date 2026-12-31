@@ -6,6 +6,7 @@ import { open, mkdir, readdir, rename, rmdir, unlink } from 'node:fs/promises';
 import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import { basename, dirname, join } from 'node:path';
 import { record_checkout } from './checkout_record.ts';
+import { open_closed_folders } from './closed_folders.ts';
 import { clean_mirrors } from './mirror.ts';
 import { further_checkouts } from './further_folders.ts';
 import { clean_npm_dependency_cache } from '../npm_dependency_cache.ts';
@@ -364,6 +365,7 @@ export async function retry_retired_workspaces(
         await unlink(record_path);
         continue;
       }
+      await open_closed_folders(target, options.signal);
       const reason = await remove_retired(target, options);
       if (reason === null) {
         result.removed.push(target);
@@ -444,6 +446,10 @@ async function cleanup_pass(
       report: { build_cache: string };
     }[] = [];
   const active = options.active_ticket_ids ?? new Set<string>();
+  const open_ended = async (path: string, state: WorkspaceState) => {
+    if (options.apply !== false && !state.is_backlogged)
+      await open_closed_folders(path, options.signal);
+  };
   const cache_hold = (path: string, state: WorkspaceState) =>
     reason_to_keep(path, states, active, options, state.is_backlogged ? 'cache' : 'discard');
   for (let root of [tickets_root, ...(options.extra_roots ?? [])]) {
@@ -455,7 +461,10 @@ async function cleanup_pass(
       const entry = await entry_stat(path);
       if (entry?.isSymbolicLink()) continue;
       const ticket_id = ticket_match.exec(name)?.[1] ?? null,
-        state = states.get(ticket_id ?? ''),
+        state =
+          process.platform === 'darwin' && name !== ticket_id
+            ? undefined
+            : states.get(ticket_id ?? ''),
         eligible_at = state?.done_at == null ? null : state.done_at + RETENTION_SECONDS,
         expired = state?.deleted || (eligible_at !== null && now >= eligible_at);
       let published: TicketHeads | undefined;
@@ -482,11 +491,18 @@ async function cleanup_pass(
           reason = 'Ticket is active';
         else if (
           !(await entry_stat(join(path, OWNERSHIP_FILE))) &&
-          !(await checkouts(path)).length
+          // Before day seven only Regular Staff' own checkout or a build cache can change the answer.
+          // The walk through every served file waits until the folder can go.
+          ((!expired &&
+            !state.is_backlogged &&
+            !output?.isDirectory() &&
+            !(await entry_stat(join(ticket_worktree(path), '.git')))) ||
+            !(await open_ended(path, state).then(() => checkouts(path))).length)
         ) {
           served_files = true;
           reason = expired ? null : 'Ticket artifacts remain for seven days';
         } else {
+          await open_ended(path, state);
           if (output?.isDirectory()) {
             identity = read_workspace_identity(path, state.ticket_id);
             // A repository inside the cache can still own another Ticket's worktree.

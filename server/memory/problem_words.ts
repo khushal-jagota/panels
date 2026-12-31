@@ -51,6 +51,18 @@ export function problem_words(problem: MemoryProblem, choices: MemoryChoices): P
         'The memory needs 1 GB of free space. Regular Staff tries again each minute.',
         'The home machine does not have enough free disk space. The memory needs 1 GB. Nothing was read.',
       );
+    case 'programs_did_not_come':
+      return words(
+        'Learning has stopped: the home machine could not download its programs.',
+        'Check its internet connection. Regular Staff tries again later by itself.',
+        'The home machine could not download the programs of the memory. Check its internet connection. Nothing was read.',
+      );
+    case 'programs_are_damaged':
+      return words(
+        'Learning has stopped: the file with its programs was damaged.',
+        'Regular Staff deleted it. Nothing of it was started. "Try again" downloads it again.',
+        'The file with the programs of the memory was damaged, so Regular Staff deleted it. Nothing of it was started, and nothing was read.',
+      );
     case 'too_little_ram': {
       const ram = free_ram(problem.free_bytes, problem.needed_bytes);
       return words(

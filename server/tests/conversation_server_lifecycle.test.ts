@@ -410,6 +410,37 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
         ],
       );
   });
+  // A stop came before this result was sent. The start tries it, and its chat is not current now.
+  f.database.write((tx) => {
+    const request_id = '19000000-0000-4000-8000-000000000020';
+    const request = {
+      kind: 'credential_request',
+      request_id,
+      name: 'Synthetic unsent key',
+      provider: 'Synthetic service',
+      use: 'Continue authorized synthetic work',
+      auth_kind: 'bearer',
+      header_name: null,
+      help: null,
+      help_url: null,
+      replacement: null,
+      state: 'rejected',
+      credential: null,
+      delivery: { attempt_id: 'unsent', status: 'pending', refusal_reason: null },
+    };
+    tx.run(
+      `INSERT INTO connection_key_requests
+        (request_id,conversation_id,requester_kind,requester_id,request_json,body,created_at,updated_at)
+        VALUES(?,'retained','chief','chief','{}',?,0,0)`,
+      [request_id, JSON.stringify(request)],
+    );
+    tx.run(
+      `INSERT INTO connection_key_request_delivery_attempts
+        (attempt_id,request_id,sender_message_id,prompt,status,created_at)
+        VALUES('unsent',?,'credential-request:unsent','Declined.','intent',0)`,
+      [request_id],
+    );
+  });
   const upload_root = join(dirname(f.path), 'files/video-uploads');
   mkdirSync(upload_root, { recursive: true });
   const video_bytes = Buffer.from('synthetic ready video');
@@ -504,6 +535,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
             stage_snapshot: async () => unavailable(),
             prepare: unavailable,
             launch: async () => unavailable(),
+            has_ended: async () => unavailable(),
           },
           create_machine: (mac_context) => ({
             service: create_machine_update_composition(mac_context).service,
@@ -720,6 +752,13 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
         ]),
       ),
     ).toEqual({ status: 'injected' });
+    expect(
+      f.database.read((sql) =>
+        sql.get(
+          "SELECT status,refusal_reason FROM connection_key_request_delivery_attempts WHERE attempt_id='unsent'",
+        ),
+      ),
+    ).toEqual({ status: 'refused', refusal_reason: 'requesting_conversation_retired' });
     features_verified = true;
     const settle_backend_events = async () => {
       await child.flush_events();

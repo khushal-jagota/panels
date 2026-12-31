@@ -1,15 +1,14 @@
-/**
- * A lesson or a taste page speaks for the User. Each new remark in one has the User's exact words from
- * the note that the agent files, and a second model says that the page means the same.
- */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
-import type { LessonNotUsed } from '../contracts.ts';
+import type { MemoryTools } from '../agents/tools.ts';
+import { is_record } from '../../core/records.ts';
+import { clean_text } from '../secrets.ts';
+import { randomUUID } from 'node:crypto';
+import { with_free_addresses } from './taken_back.ts';
 import type { OwnWords } from './contracts.ts';
-import { are_words_of, place_of, plain } from './exact_words.ts';
+import { are_words_of, exact_words, place_of, plain } from './exact_words.ts';
 import { one_line, TIMELINE } from './page_parts.ts';
 import { above_timeline, IS_JOINED, type LearnedPages } from './pages.ts';
-import { means_the_same } from './second_reader.ts';
 
 type Pages = ReadonlyMap<string, string>;
 export type AllowedChange =
@@ -27,7 +26,7 @@ const without_blocks = (page: string) => page.replace(BLOCK_OF_GBRAIN, '');
 const text_of = (pages: Pages): Pages =>
   new Map([...pages].map(([slug, page]) => [slug, without_blocks(page)]));
 /** Each point of a list and each paragraph below the line, in one line. */
-function entries(page: string): string[] {
+export function entries(page: string): string[] {
   const below = page.split(TIMELINE).slice(1).join('\n');
   return below
     .split(/\n\s*\n|\n(?=[-*#] ?)/)
@@ -48,7 +47,7 @@ function is_link_line(entry: string): boolean {
   return around.search(LINK) >= 0 && words.length <= WORDS_AROUND_A_LINK;
 }
 const remarks_of = (page = '') => entries(page).filter((one) => SPEAKS_FOR_THE_USER.test(one));
-function read_remark(entry: string): { note: string; words: string } | null {
+export function read_remark(entry: string): { note: string; words: string } | null {
   const [, note, words] = REMARK.exec(entry) ?? [];
   return note && words ? { note, words: plain(words) } : null;
 }
@@ -109,26 +108,30 @@ const title_of = (page: string) =>
     .replace(/^[>|][-+]? /, '')
     .replace(/^(['"])(.*)\1$/, '$2');
 
-const guides = (slug: string) => /^(lessons|taste)\//.test(slug);
+const guides = (slug: string) => /^(lessons|taste|how-we-work|in-projects)\//.test(slug);
 const folder_of = (slug: string) => slug.slice(0, slug.lastIndexOf('/'));
+interface WrongChange {
+  readonly slug: string;
+  readonly what: string;
+}
 /** What is wrong with the changes. Empty when each one is allowed. */
-export function wrong_changes(
+function wrong_changes(
   old_pages: Pages,
   pages: Pages,
   allowed: AllowedChange,
   messages: readonly string[],
-): string[] {
+): WrongChange[] {
   const [before, after] = [text_of(old_pages), text_of(pages)];
   const in_folder = (pages: Pages, folder: string) =>
     [...pages].flatMap(([slug, page]) =>
       folder_of(slug) === folder && !slug.includes(IS_JOINED) ? remarks_of(page) : [],
     );
   const remarks_before = [...before.values()].flatMap(remarks_of);
-  const wrong: string[] = [];
+  const wrong: WrongChange[] = [];
   for (const slug of new Set([...before.keys(), ...after.keys()])) {
     const [old, page] = [before.get(slug), after.get(slug)];
     if (old === page) continue;
-    const say = (what: string) => wrong.push(`${slug}: ${what}`);
+    const say = (what: string) => wrong.push({ slug, what });
     const joins = allowed.kind === 'join' && guides(slug);
     const old_remarks = remarks_of(old);
     const remarks = remarks_of(page);
@@ -174,69 +177,414 @@ export function wrong_changes(
   return wrong;
 }
 
-/** What a second model reads: each page that speaks for the User and that says something new. */
-function pages_to_read(old_pages: Pages, pages: Pages): string[] {
-  const [before, after] = [text_of(old_pages), text_of(pages)];
-  const old_points = new Set([...before.values()].map(point_of));
-  return [...after].flatMap(([slug, page]) => {
-    const old = before.get(slug);
-    // The weekly join keeps a copy of each page that it joined. A search still finds it.
-    const is_copy = slug.includes(IS_JOINED) && old_points.has(point_of(page));
-    if (!guides(slug) || is_copy || old === page) return [];
-    const old_remarks = remarks_of(old);
-    const is_new =
-      old === undefined ||
-      point_of(old) !== point_of(page) ||
-      remarks_of(page).some((one) => !old_remarks.includes(one));
-    return is_new ? [slug] : [];
-  });
-}
-/** The weekly join moves remarks inside a folder, so the folder goes back, with the copies of its pages. */
-function all_of_a_join(
-  old_pages: Pages,
-  pages: Pages,
-  stopped: readonly string[],
-): readonly string[] {
-  const [before, after] = [text_of(old_pages), text_of(pages)];
-  const has_one = (page: string | undefined, remarks: ReadonlySet<string>) =>
-    remarks_of(page).some((one) => remarks.has(one));
-  const moved = new Set(stopped.flatMap((slug) => remarks_of(after.get(slug))));
-  const old = [...before].filter(([slug]) => !slug.includes(IS_JOINED));
-  const folders = new Set(
-    old.filter(([, page]) => has_one(page, moved)).map(([slug]) => folder_of(slug)),
-  );
-  const in_folders = old.filter(([slug]) => folders.has(folder_of(slug)));
-  const remarks = new Set(in_folders.flatMap(([, page]) => remarks_of(page)));
-  return [...new Set([...before.keys(), ...after.keys()])].filter((slug) =>
-    slug.includes(IS_JOINED) ? has_one(after.get(slug), remarks) : folders.has(folder_of(slug)),
-  );
-}
-/** GBrain wants this behind each statement. */
-const CITATION = / ?\[Source:[^\]]*\]/g;
-/** The page without each line below its text that names one of these pages. */
-function without_links_to(page: string, gone: readonly string[]): string {
-  const [top, ...below] = page.split(TIMELINE);
-  const lines = below.join(TIMELINE).split('\n');
-  return [top, lines.filter((line) => !gone.some((slug) => line.includes(slug))).join('\n')].join(
-    TIMELINE,
-  );
+const links = (slug: string) => slug.startsWith('taste/links/');
+const available = (slug: string) =>
+  guides(slug) && !slug.includes(IS_JOINED) && /^[-a-z0-9_]+(?:\/[-a-z0-9_]+)+$/.test(slug);
+const fail = (text: string) => ({ is_error: true, text, notices: [] });
+const reply = (value: unknown) => ({ is_error: false, text: JSON.stringify(value), notices: [] });
+
+/** A back-link appends a short reference to an existing page. */
+export function link_tools(
+  pages: LearnedPages,
+  missing: readonly string[],
+  use: MemoryTools['use'],
+): MemoryTools['use'] {
+  const targets = new Map<string, Set<string>>();
+  for (const line of missing) {
+    const [slug, target] = line.split(' <- ');
+    if (!slug || !target || !available(slug) || links(slug)) continue;
+    if (!targets.has(slug)) targets.set(slug, new Set());
+    targets.get(slug)!.add(target);
+  }
+  return async (name, input) => {
+    if (
+      !is_record(input) ||
+      typeof input.slug !== 'string' ||
+      (input.source_id && input.source_id !== 'default')
+    )
+      return fail('Choose a listed page.');
+    const { slug } = input;
+    const allowed = targets.get(slug);
+    if (!allowed || (name !== 'get_page' && name !== 'put_page'))
+      return fail('Use get_page and put_page on the listed pages.');
+    const page = await pages.current(slug);
+    if (!page || page.from_outside || page.trust_tier === 'external_untrusted')
+      return fail('This page is not available.');
+    if (name === 'get_page') return reply({ slug, content: page.content, revision: page.revision });
+    if (page.revision !== input.expected_revision)
+      return fail('revision_conflict: read the page again.');
+    const before = page.content.trimEnd();
+    if (
+      !before.includes(TIMELINE) ||
+      typeof input.content !== 'string' ||
+      !input.content.startsWith(before + '\n') ||
+      clean_text(input.content) !== input.content
+    )
+      return fail('Append the reference below the timeline.');
+    const added = input.content.slice(before.length).trim().split('\n');
+    for (const line of added) {
+      const refs = [...line.matchAll(/\[\[([^\]\s]+)\]\]|\[[^\[\]]+\]\(([^)\s]+)\)/g)];
+      if (
+        !/^[-*] /.test(line) ||
+        refs.length !== 1 ||
+        !allowed.has(refs[0]![1] ?? refs[0]![2]!) ||
+        !is_link_line(line) ||
+        SPEAKS_FOR_THE_USER.test(line) ||
+        /[<>]/.test(line)
+      )
+        return fail('Add only a short link to the requested page.');
+    }
+    return use('put_page', {
+      slug,
+      expected_revision: page.revision,
+      request_id: randomUUID(),
+      content: input.content,
+      content_origin: 'inferred',
+    });
+  };
 }
 
-/** A page that did not go into the memory, because the second model gave no clear yes. */
-export interface StoppedPage {
-  readonly slug: string;
-  readonly title: string;
-  readonly text: string;
-  /** The new words of the User in it. */
-  readonly said: LessonNotUsed['said'];
+const addresses = (page: string) => [
+  ...new Set(
+    (page.match(/https?:\/\/[^\s<>"'\x60\])]+/gi) ?? []).map((url) =>
+      url.replace(/[.,;:!?]+$/, ''),
+    ),
+  ),
+];
+function proved_links(content: string, own_words: OwnWordsOf) {
+  return content.split('\n').flatMap((line) => {
+    const item = read_remark(line);
+    if (!item) return [];
+    const exact = exact_words(
+      own_words(item.note).map((one) => one.text),
+      item.words,
+    );
+    return exact ? [exact] : [];
+  });
 }
+async function add_links(
+  pages: LearnedPages,
+  use: MemoryTools['use'],
+  slug: string,
+  old: string,
+  content: string,
+  lines: string[],
+  note: string,
+) {
+  const known = new Set(addresses(old));
+  const links = addresses(content);
+  if (!links.length) return fail('A link needs its address.');
+  if (links.length > 1 && lines.some((line) => !addresses(line).some((url) => links.includes(url))))
+    return fail('Each remark needs its link.');
+  let current = old;
+  for (const address of links) {
+    const matched = lines.filter((line) => addresses(line).includes(address));
+    const remarks = links.length === 1 ? lines : matched;
+    if (!remarks.length) return fail('Each link needs its remark.');
+    for (const line of remarks) {
+      const parts = /^- \*\*(\d{4}-\d\d-\d\d)\*\* \| .+? — (.+)$/.exec(line);
+      if (!parts) return fail('Use a dated remark.');
+      const [, date, summary] = parts;
+      const source = '[[' + note + ']] (' + address + ')';
+      const entry = '- **' + date + '** | ' + source + ' — ' + summary;
+      if (current.split('\n').includes(entry)) continue;
+      const result = await use('add_timeline_entry', {
+        slug,
+        date,
+        source,
+        summary,
+        request_id: randomUUID(),
+        ...(!known.has(address) ? { detail: one_line(above_timeline(content)) } : {}),
+      });
+      const saved = await pages.current(slug);
+      if (result.is_error || !saved?.content.split('\n').includes(entry))
+        return fail('Read the link page again.');
+      current = saved.content;
+      known.add(address);
+    }
+  }
+  return reply({ slug, revision: (await pages.current(slug))?.revision });
+}
+
+/** Searches only supply pointers. Open a page separately to check its origin. */
+async function read_for_filing(
+  use: MemoryTools['use'],
+  name: string,
+  input: Record<string, unknown>,
+  note: string,
+  own_words: OwnWordsOf,
+) {
+  if (name === 'get_page') {
+    const { slug } = input;
+    if (typeof slug !== 'string' || (slug !== note && !available(slug)))
+      return fail('This page is not available.');
+    const answer = await use(name, { slug, source_id: 'default', include_content: true });
+    if (answer.is_error) return fail('page_not_found');
+    const page = JSON.parse(answer.text);
+    if (page.slug !== slug || page.source_id !== 'default')
+      return fail('This page is not available.');
+    if (!links(slug) && (page.from_outside || page.trust_tier === 'external_untrusted'))
+      return fail('This page is not available.');
+    const remark_times = newest_first(
+      page.content.split(TIMELINE).slice(1).join('\n').split('\n'),
+      own_words,
+    ).flatMap(({ words, message }) =>
+      message ? [{ words, utc: new Date(message.at * 1000).toISOString() }] : [],
+    );
+    if (links(slug))
+      return reply({
+        remark_times,
+        revision: page.revision,
+        addresses: addresses(page.content),
+        quotations: proved_links(page.content, own_words),
+      });
+    return reply({
+      slug,
+      title: page.title,
+      revision: page.revision,
+      content: page.content,
+      remark_times,
+    });
+  }
+  if (!['list_pages', 'search', 'search_exact', 'find_pages'].includes(name))
+    return fail('Use list_pages, search, get_page or put_page.');
+  const result = await use(name, { ...input, source_ids: undefined, source_id: 'default' });
+  if (result.is_error) return fail('The lookup failed.');
+  const rows = JSON.parse(result.text);
+  if (!Array.isArray(rows)) return reply([]);
+  return reply(
+    rows.flatMap((row) =>
+      is_record(row) &&
+      row.source_id === 'default' &&
+      typeof row.slug === 'string' &&
+      available(row.slug) &&
+      (links(row.slug) || (!row.from_outside && row.trust_tier !== 'external_untrusted'))
+        ? [{ slug: row.slug }]
+        : [],
+    ),
+  );
+}
+/** Validate a single replacement before GBrain commits it. Another filing can change the same page. */
+export function filing_tools(
+  pages: LearnedPages,
+  note: string,
+  own_words: OwnWordsOf,
+  only_taste: boolean,
+  use: MemoryTools['use'],
+  routes: readonly {
+    words: string[];
+    folder: string | undefined;
+    project: boolean;
+    craft: boolean;
+  }[],
+  projects: ReadonlySet<string>,
+) {
+  const refused = new Set<string>();
+  const held = new Map<string, { words: string[]; saved: boolean }>();
+  const unsaved = new Map<string, Set<string>>();
+  const unidentified = new Set<string | null>();
+  function track_write(slug: string, items: ReturnType<typeof read_remark>[]) {
+    const words = unsaved.get(slug) ?? new Set<string>();
+    if (!items.length) unidentified.add(slug);
+    for (const item of items) {
+      if (item?.note === note && routes.some((route) => route.words.includes(item.words)))
+        words.add(item.words);
+      else unidentified.add(slug);
+    }
+    unsaved.set(slug, words);
+  }
+  const filed = new Map<string, string[]>();
+  const record = (slug: string, content: string) => {
+    unidentified.delete(slug);
+    filed.set(
+      slug,
+      remarks_of(content).flatMap((line) => {
+        const item = read_remark(line);
+        return item?.note === note ? [item.words] : [];
+      }),
+    );
+    // A corrected project can put the same words on another page. A held summary still needs its own repair.
+    for (const [address, words] of unsaved) {
+      if (!held.has(address)) for (const quote of filed.get(slug)!) words.delete(quote);
+    }
+  };
+  const save = with_free_addresses(use);
+  const command: MemoryTools['use'] = async (name, input) => {
+    if (!is_record(input)) {
+      if (name === 'put_page') unidentified.add(null);
+      return fail('A command needs its arguments.');
+    }
+    if (name !== 'put_page') {
+      const result = await read_for_filing(use, name, input, note, own_words);
+      if (
+        name === 'get_page' &&
+        result.is_error &&
+        result.text === 'This page is not available.' &&
+        typeof input.slug === 'string' &&
+        available(input.slug) &&
+        !links(input.slug)
+      ) {
+        refused.add(input.slug);
+        held.set(input.slug, { words: own_words(note).map((one) => one.text), saved: false });
+      }
+      return result;
+    }
+    if (typeof input.content !== 'string' || typeof input.slug !== 'string') {
+      unidentified.add(typeof input.slug === 'string' ? input.slug : null);
+      return fail('Use put_page with the complete page.');
+    }
+    const { slug } = input;
+    if (
+      !available(slug) ||
+      (only_taste && slug.startsWith('lessons/')) ||
+      (input.source_id && input.source_id !== 'default')
+    ) {
+      const quotes = remarks_of(input.content).map(read_remark);
+      track_write(slug, quotes);
+      return fail('This folder is not available.');
+    }
+    refused.add(slug);
+    const content = clean_text(input.content);
+    const old = await pages.current(slug);
+    const lines = remarks_of(content);
+    const existing = remarks_of(old?.content);
+    const added = lines.filter((line) => !existing.includes(line)).map((line) => read_remark(line));
+    track_write(
+      slug,
+      added.length ? added : lines.map(read_remark).filter((item) => item?.note === note),
+    );
+    const folder = slug.startsWith('in-projects/') ? slug.split('/')[1] : undefined;
+    if (folder !== undefined && !projects.has(folder)) return fail('Use a saved project folder.');
+    const chosen = new Set<(typeof routes)[number]>();
+    for (const item of added) {
+      const matches = routes.filter((route) => item && route.words.includes(item.words));
+      if (!matches.length) return fail('Use a complete quotation from the list.');
+      if (!folder) {
+        if (matches.every((route) => route.project))
+          return fail('This remark needs a project page.');
+        continue;
+      }
+      const project = matches.filter((route) => route.project);
+      const specific = project.length ? project : matches;
+      const fixed = specific.find((route) => route.folder && route.folder !== folder);
+      if (fixed) return fail(`Use in-projects/${fixed.folder}/ for this remark.`);
+      for (const route of specific) chosen.add(route);
+    }
+    const known = new Set(addresses(old?.content ?? ''));
+    const sources = own_words(note).flatMap((one) => [one.text, one.answered ?? '', one.answers]);
+    const supplied = new Set(sources.flatMap(addresses));
+    if (addresses(content).some((url) => !known.has(url) && !supplied.has(url)))
+      return fail('Use a link from the conversation.');
+    if (!links(slug) && (old?.from_outside || old?.trust_tier === 'external_untrusted')) {
+      held.set(slug, { words: own_words(note).map((one) => one.text), saved: false });
+      return fail('This page is not available.');
+    }
+    if ((old?.revision ?? null) !== (input.expected_revision ?? null))
+      return fail(
+        'revision_conflict: read get_page with include_content and use its revision as expected_revision.',
+      );
+    if (!links(slug) && /^trust_tier:\s*['"]?external_untrusted/m.test(content))
+      return fail('This page contains material from outside.');
+    const problems = wrong_changes(
+      new Map(old && !links(slug) ? [[slug, old.content]] : []),
+      new Map([[slug, content]]),
+      { kind: 'filing', note },
+      own_words(note).map((one) => one.text),
+    );
+    if (problems.length) return fail(problems.map((one) => one.what).join('\n'));
+    if (
+      !lines.length ||
+      !lines.every((line) => {
+        const item = read_remark(line);
+        return (
+          item &&
+          are_words_of(
+            own_words(item.note).map((one) => one.text),
+            item.words,
+          )
+        );
+      })
+    )
+      return fail('Each remark must quote the User in its own note.');
+    if (links(slug) && old) {
+      const appended = await add_links(pages, use, slug, old.content, content, lines, note);
+      if (!appended.is_error) {
+        record(slug, (await pages.current(slug))?.content ?? '');
+        refused.delete(slug);
+      }
+      return appended;
+    }
+    for (const route of chosen) {
+      route.folder = folder;
+      if (!route.craft) route.project = true;
+    }
+    const result = await save(name, {
+      slug,
+      content,
+      source_id: 'default',
+      request_id: input.request_id ?? randomUUID(),
+      ...(old ? { expected_revision: old.revision } : {}),
+      content_origin: links(slug) ? 'tool_output' : 'inferred',
+      refuse_lowering: true,
+    });
+    if (result.is_error) {
+      if (old && !links(slug) && result.text.includes('trust_lowering_refused')) {
+        const additions = lines.filter((line) => !existing.includes(line));
+        const status = {
+          words: lines.flatMap((line) => {
+            const one = read_remark(line);
+            return one?.note === note ? [one.words] : [];
+          }),
+          saved: false,
+        };
+        for (const quote of status.words) unsaved.get(slug)!.add(quote);
+        held.set(slug, status);
+        for (const line of additions) {
+          const match = /^- \*\*(\d{4}-\d\d-\d\d)\*\* \| (.+?) — (.+)$/.exec(line);
+          if (!match) return fail('The dated remark was not filed.');
+          const [, date, source, summary] = match;
+          const added = await use('add_timeline_entry', {
+            slug,
+            date,
+            source,
+            summary,
+            request_id: randomUUID(),
+          });
+          if (added.is_error || !remarks_of((await pages.current(slug))?.content).includes(line))
+            return fail('The dated remark was not filed.');
+        }
+        status.saved = true;
+        return fail('The remarks are saved. The summary still needs an update.');
+      }
+      return fail(
+        result.text.includes('revision_conflict')
+          ? 'revision_conflict: read the page again.'
+          : 'The page was not saved.',
+      );
+    }
+    const saved = await pages.current(slug);
+    if (!saved || !lines.every((line) => remarks_of(saved.content).includes(line)))
+      return fail('Read the page again. A remark is missing.');
+    held.delete(slug);
+    refused.delete(slug);
+    record(slug, saved.content);
+    return reply({ slug, revision: saved.revision });
+  };
+  const held_for = (words: string[]) =>
+    [...held.keys()].some((slug) => {
+      const quotes = unsaved.get(slug);
+      return !quotes || unidentified.has(slug) || words.some((quote) => quotes.has(quote));
+    });
+  const failed = (words: string[]) =>
+    unidentified.size > 0 ||
+    [...unsaved.values()].some((quotes) => words.some((quote) => quotes.has(quote)));
+  return { command, failed, refused, filed, held, held_for };
+}
+
 export interface PageCheckOptions {
   readonly pages: LearnedPages;
   /** The file keeps the pages from before the agent, so a stop in the middle loses nothing. */
   readonly file: string;
-  readonly own_words: OwnWordsOf;
-  /** Asks the second model. */
-  ask(text: string): Promise<string>;
 }
 /** Runs each agent that can change the pages, and takes back what it must not change. */
 export class PageCheck {
@@ -245,29 +593,19 @@ export class PageCheck {
     this.#options = options;
   }
   async run<T>(
-    allowed: AllowedChange,
-    work: (before: Pages) => Promise<T>,
-  ): Promise<{ readonly answer: T; readonly stopped: readonly StoppedPage[] }> {
-    const { pages, file, own_words } = this.#options;
-    const note = allowed.kind === 'filing' ? [allowed.note] : [];
-    const before = await pages.read_guiding(note);
+    allowed: Exclude<AllowedChange, { kind: 'filing' }>,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const { pages, file } = this.#options;
+    const before = await pages.read_guiding([]);
     atomic_write_json(file, Object.fromEntries(before));
     try {
-      const answer = await work(before);
-      const after = await pages.read_guiding(note);
-      const messages = note.flatMap(own_words).map(({ text }) => text);
-      const wrong = wrong_changes(before, after, allowed, messages);
-      if (wrong.length) throw new Error(`The pages go back, because ${wrong.join('\n')}`);
-      const stopped = await this.#read_again(before, after);
-      if (stopped.length)
-        await this.#take_back(
-          before,
-          after,
-          stopped.map(({ slug }) => slug),
-          allowed,
-        );
+      const answer = await work();
+      const wrong = wrong_changes(before, await pages.read_guiding([]), allowed, []);
+      if (wrong.length)
+        throw new Error(wrong.map(({ slug, what }) => slug + ': ' + what).join('\n'));
       rmSync(file);
-      return { answer, stopped };
+      return answer;
     } catch (error) {
       // When this fails too, the next work starts with it.
       await this.put_back().catch((problem: unknown) => {
@@ -275,45 +613,6 @@ export class PageCheck {
       });
       throw error;
     }
-  }
-  async #read_again(before: Pages, after: Pages): Promise<StoppedPage[]> {
-    const { own_words, ask } = this.#options;
-    const stopped: StoppedPage[] = [];
-    for (const slug of pages_to_read(before, after)) {
-      const page = without_blocks(after.get(slug)!);
-      const title = title_of(page);
-      const text = above_timeline(page).replace(CITATION, '');
-      const old = remarks_of(before.get(slug));
-      const quoted = newest_first(remarks_of(page), own_words);
-      if (await means_the_same({ title, text, quoted }, ask)) continue;
-      const said = quoted
-        .filter(({ line }) => !old.includes(line))
-        .map(({ words, message }) => ({ words, answered: message?.answered ?? null }));
-      stopped.push({ slug, title, text, said });
-    }
-    return stopped;
-  }
-  /** The other pages stay. */
-  async #take_back(
-    before: Pages,
-    after: Pages,
-    stopped: readonly string[],
-    { kind }: AllowedChange,
-  ): Promise<void> {
-    const { pages } = this.#options;
-    const slugs = kind === 'join' ? all_of_a_join(before, after, stopped) : stopped;
-    for (const slug of slugs) {
-      const old = before.get(slug);
-      if (old === undefined) await pages.remove(slug);
-      else if (old !== after.get(slug)) await pages.bring_back(slug, old);
-    }
-    const gone = slugs.filter((slug) => !before.has(slug));
-    if (!gone.length) return;
-    const names_one = [...after].filter(
-      ([slug, page]) => !slugs.includes(slug) && gone.some((one) => page.includes(one)),
-    );
-    for (const { slug, content } of await pages.read(names_one.map(([slug]) => slug)))
-      await pages.write(slug, without_links_to(content, gone));
   }
   /** Does nothing when the last agent ended and its changes were good. */
   async put_back(): Promise<void> {

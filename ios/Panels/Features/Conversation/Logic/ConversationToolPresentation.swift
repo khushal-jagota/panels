@@ -78,6 +78,7 @@ struct ConversationToolLine: Equatable, Sendable {
     var previewIsLiteral: Bool
     var ended: String?
     var running: Bool
+    var failed: Bool
     var subagent: Bool
     var ownDetail: String??
 }
@@ -104,10 +105,10 @@ enum ConversationToolPresentation {
         let kind = ConversationToolKind(named: namedTool(call))
         let subagent = call.launchesSubagent || line.title == subagentLabel
         let title = subagent ? subagentLabel : call.status == "running" ? presentTense(line.title) : line.title
-        let ended: String? = call.status == "failed" && !noMatches ? "Failed" : noMatches ? "No matches" : searchCount(line, call)
+        let ended = noMatches ? "No matches" : ConversationItemPresentation.taskEnding(call.status) ?? searchCount(line, call)
         return ConversationToolLine(mark: subagent ? .icon(.agent) : kind.mark, kind: kind, label: title, preview: line.summary,
             previewInFull: line.summaryInFull, previewIsLiteral: line.summary != nil && line.literal, ended: ended, running: call.status == "running",
-            subagent: subagent, ownDetail: line.detail)
+            failed: !noMatches && (call.status == "failed" || call.status == "timed_out"), subagent: subagent, ownDetail: line.detail)
     }
 
     static func runSentence(calls: [ConversationToolCall], total: Int, counted: ConversationItem.CallSummary?) -> (sentence: String, failed: Int, kind: ConversationToolKind, counted: Bool) {

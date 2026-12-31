@@ -10,7 +10,7 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 ## Choose what waits for you
 
 - **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. [[Permissions]] shows how to choose what it can reach.
-- **See each change before it goes in.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to [[Review]] and waits for your yes.
-- **If a merge publishes, tell your Manager.** An agent needs no release key to merge, so this is where your yes belongs. In [[Connections]], you can also set GitHub to **Ask before changes**.
+- **See each change before it goes in.** Tell The Boss: "Show me the finished change before you merge it." The change then comes to [[Review]] and waits for your yes.
+- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In [[Connections]], you can also set GitHub to **Ask before changes**. Workers in [[Claude's cloud and Codex Cloud|Claude's cloud or Codex Cloud]] push without that question, so give such a project to a Worker on your own computer.
 
-When you add the Coding package, the Manager asks what must always wait for you. That is a good time to say all this.
+When you add the Coding package, its Manager asks what must always wait for you. That is a good time to say all this.

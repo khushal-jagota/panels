@@ -5,12 +5,19 @@ import { is_record } from '../../core/records.ts';
 export const cut = (text: string, limit: number) =>
   text.length <= limit ? text : `${text.slice(0, limit / 2)} […] ${text.slice(-limit / 2)}`;
 
+export const text_of = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
 /** A model can put words around its JSON. */
 export function json_answer(text: string): Record<string, unknown> {
   const from = text.indexOf('{');
-  const value: unknown = from < 0 ? null : JSON.parse(text.slice(from, text.lastIndexOf('}') + 1));
-  if (!is_record(value)) throw new Error('The model gave no JSON');
-  return value;
+  try {
+    const value: unknown =
+      from < 0 ? null : JSON.parse(text.slice(from, text.lastIndexOf('}') + 1));
+    if (is_record(value)) return value;
+  } catch {
+    /* Use the same message for every incomplete answer. */
+  }
+  throw new Error('The model gave no JSON');
 }
 
 /**

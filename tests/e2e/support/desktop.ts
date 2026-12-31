@@ -28,7 +28,7 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
   // Tailscale is on, and names no account: setup asks for nothing, finds no home and offers the address.
   const tailscale = join(userData, 'tailscale');
   writeFileSync(tailscale, `#!/bin/sh\necho '{"BackendState":"Running"}'\n`, { mode: 0o755 });
-  const hook = process.env.PANELS_DESKTOP_MAIN_HOOK;
+  const hook = process.env.REGULAR_STAFF_DESKTOP_MAIN_HOOK;
   const executablePath = createRequire(join(DESKTOP, 'package.json'))('electron') as string;
   const app = await _electron.launch({
     executablePath,
@@ -66,7 +66,7 @@ export async function leaveHello(page: Page): Promise<void> {
 /** First launch always requires the person's explicit choice. This Mac finds the server that already answers. */
 export async function connectThisMac(page: Page): Promise<void> {
   await leaveHello(page);
-  await page.getByRole('button', { name: /^This Mac/ }).click();
+  await page.getByRole('button', { name: process.platform === 'linux' ? /^This computer/ : /^This Mac/ }).click();
   await page.getByRole('button', { name: 'Connect to it', exact: true }).click();
 }
 

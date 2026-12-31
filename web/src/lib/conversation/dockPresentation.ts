@@ -76,6 +76,8 @@ export type ConversationStateFacts = {
   readOnly: boolean;
   activityUncertain: boolean;
   activity: ConversationActivity | null;
+  /** No turn and no background task runs. The home wakes the agent when its checks end. */
+  waitingForChecks?: boolean;
   waitingFor?: AskWaitingFor;
   waitingOnPage?: 'approval' | null;
   workerSetup: boolean;
@@ -87,10 +89,11 @@ export type ConversationStateFacts = {
   interrupted?: boolean;
 };
 
+export const WAITING_FOR_CHECKS = 'Waiting for GitHub checks';
 export const FIRST_COPY = 'Getting the code for the first time';
 
 /** Precedence: waiting > failed / not delivered > working > running command > setting up > interrupted > idle.
- * A machine Panels cannot read, and a past conversation, say only that: "Machine offline",
+ * A machine Regular Staff cannot read, and a past conversation, say only that: "Machine offline",
  * the dock's words, with a still dot and no clock, also while its setup is recorded. */
 export function conversationState(facts: ConversationStateFacts): ConversationStateReading {
   if (facts.readOnly) return { state: 'read-only', text: 'Past conversation, read only', mark: null };
@@ -99,6 +102,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.waitingOnPage) return { state: 'waiting', text: USER_REVIEW, mark: 'dot' };
   if (facts.failure === 'turn_failed') return { state: 'failed', text: TURN_FAILED, mark: 'alert' };
   if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
+  if (facts.activity === 'background' && facts.waitingForChecks) return { state: 'working', text: WAITING_FOR_CHECKS, mark: 'spinner' };
   if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
   if (facts.runningCommand) return { state: 'running-command', text: 'Running command', mark: 'spinner' };
   if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: facts.firstCopy ? FIRST_COPY : 'Setting up', mark: 'spinner' };
@@ -107,6 +111,11 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
 }
 
 export type AskWaitingFor = 'approval' | 'answer' | null;
+/** A background task that runs says more than the wait beside it. */
+export function waitsForChecks(status: Pick<ConversationViewStatus, 'activity' | 'background_tasks' | 'waiting_for_checks'> | null | undefined): boolean {
+  return status?.activity === 'background' && status.waiting_for_checks === true && status.background_tasks.length === 0;
+}
+
 export function askWaitingFor(status: Pick<ConversationViewStatus, 'pending_permission' | 'pending_user_input'> | null | undefined): AskWaitingFor {
   if (!status) return null;
   // The view gives the newest of each kind. Restore the publication's event order.
@@ -131,10 +140,11 @@ export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | 
 }
 
 /** The dock's status line says one of these things: the agent working, waiting on the person's
- * answer or approval, being set up, idle, the Ticket's command running, what its cloud computer does, or a machine Panels cannot read, which it says with
+ * answer or approval, being set up, idle, the Ticket's command running, what its cloud computer does, or a machine Regular Staff cannot read, which it says with
  * no motion and no clock. A failed send or turn can coexist with live background work. */
 export type DockStatus =
   | { kind: 'working'; clock: string | null; failure?: string }
+  | { kind: 'waiting-for-checks'; clock: null; failure?: string }
   | { kind: 'waiting'; waitingFor: AskWaitingFor; clock: null }
   | { kind: 'first-copy'; clock: string | null }
   | { kind: 'cloud'; line: CloudStatusLine; clock: string | null }
@@ -152,12 +162,12 @@ export function dockStatusFrom(facts: {
   // The turn or message shows its failure. It must not hide a live clock or setup.
   const activity = { ...facts.conversation, waitingOnPage: null };
   const { state, text } = conversationState({ ...activity, failure: null });
-  if (state === 'working' && activity.failure)
-    return { kind: 'working', clock: facts.turnClock, failure: conversationState(activity).text };
+  const failure = state === 'working' && activity.failure ? { failure: conversationState(activity).text } : {};
+  if (text === WAITING_FOR_CHECKS) return { kind: 'waiting-for-checks', clock: null, ...failure };
   if (state === 'waiting') return { kind: 'waiting', waitingFor: facts.conversation.waitingFor ?? null, clock: null };
   if (text === FIRST_COPY) return { kind: 'first-copy', clock: facts.setupClock ?? null };
   if (state === 'setting-up' || state === 'running-command') return { kind: state, clock: null };
-  if (state === 'working') return { kind: 'working', clock: facts.turnClock };
+  if (state === 'working') return { kind: 'working', clock: facts.turnClock, ...failure };
   return { kind: 'idle', clock: null };
 }
 

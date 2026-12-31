@@ -12,10 +12,12 @@ import {
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import WebSocket from 'ws';
 import type { LiveEnvelope, LiveResponse } from '../live_updates/contracts.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { settle_message_without_row } from '../message_delivery/data/messages.ts';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { startServer } from '../core/start.ts';
@@ -357,6 +359,11 @@ test('a repeated first message reaches each owner once and the repeat is answere
     const folder = `/files/tickets/${ticket.id}/artifacts`;
     const question =
       '<title>Pick</title>\n<form data-answers><button name="Size">Small</button></form>';
+    const conversation = `/conversation/conversations/${conversation_id}`;
+    const rows = async (build?: number) =>
+      (await call('GET', `${conversation}/view?lens=full`, undefined, build)).body.page.items;
+    // The test server starts the conversation reader on the first read, before the timed wait for new pages.
+    expect((await rows()).some((item: { pages?: number[] }) => item.pages)).toBe(false);
     await registry.child(conversation_id).emit(
       new AgentMessageCompleted({
         content: text_message_content(
@@ -365,9 +372,6 @@ test('a repeated first message reaches each owner once and the repeat is answere
       }),
     );
     await registry.child(conversation_id).flush_events();
-    const conversation = `/conversation/conversations/${conversation_id}`;
-    const rows = async (build?: number) =>
-      (await call('GET', `${conversation}/view?lens=full`, undefined, build)).body.page.items;
     const message = await vi.waitFor(async () => {
       const row = (await rows()).find((item: { pages?: number[] }) => item.pages);
       expect(row?.pages).toEqual([0, 1]);
@@ -402,6 +406,27 @@ test('a repeated first message reaches each owner once and the repeat is answere
         text: `Two pages:\n\n[Pick.html](${file}_0)\n\n[Plan.html](${file}_1)\n\nEnd.`,
       },
     ]);
+    // A message from before the home kept pages. Its HTML is in its text, but its file can be another now.
+    database.write((tx) =>
+      tx.run('DELETE FROM conversation_message_pages WHERE sequence=?', [message.source_sequence]),
+    );
+    const old = (await rows(MINIMUM_SUPPORTED_BUILD)).find(
+      (item: { source_sequence: number }) => item.source_sequence === message.source_sequence,
+    );
+    expect(old.body.value.content[0].text).toBe(
+      `Two pages:\n\n[Pick.html](${file}_0)\n\n![Plan](${folder}/plan.html)\n\nEnd.`,
+    );
+    await rm(
+      join(root, 'files', 'conversations', conversation_id, `page_${message.source_sequence}_0`),
+    );
+    expect(await copy(0)).toBe(question);
+    database.write((tx) => {
+      for (const place of [0, 1])
+        tx.run(
+          'INSERT INTO conversation_message_pages(conversation_id,sequence,place) VALUES (?,?,?)',
+          [conversation_id, message.source_sequence, place],
+        );
+    });
     // Each page in a message has the access of the agent that wrote it, also from an open old tab.
     const browser = (closed_pages?: number) => ({
       'x-panels-client': JSON.stringify({
@@ -425,8 +450,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await part_of(0)).not.toHaveProperty('closed');
     database.write((tx) => choose_program_modes(tx, { codex: 'ask_for_approval' }, 2));
     expect(await part_of(0)).toMatchObject({ closed: true, size: question.length });
-    const old = await part_of(0, browser());
-    expect(Buffer.from(old.base64, 'base64').toString()).toContain('update the app');
+    const old_app = await part_of(0, browser());
+    expect(Buffer.from(old_app.base64, 'base64').toString()).toContain('update the app');
     expect(await text_for(browser())).toContain(`[Pick.html](${file}_0)`);
     expect(await text_for(browser(3))).toContain(question);
     expect((await open_copy(0)).headers.get('connection-allowlist')).toBe('()');
@@ -461,6 +486,38 @@ test('a repeated first message reaches each owner once and the repeat is answere
           },
         }),
       );
+    const answers_pages = [0, 1].map((place) => ({
+      sequence: message.source_sequence,
+      place,
+      fields: [['Size', ['Small']]],
+    }));
+    const both = (id: string) =>
+      call(
+        'POST',
+        worker.base + '/send',
+        JSON.stringify({
+          conversation_id,
+          content: [{ piece: 'text', text: 'Both small' }],
+          sender_label: 'You',
+          mode: 'queue',
+          sender_message_id: id,
+          answers_pages,
+        }),
+      );
+    expect((await both('pair')).status).toBe(200);
+    settle_message_without_row(
+      database,
+      conversation_id,
+      'pair',
+      new PromptDeliveryRefused({ refusal_reason: 'stopped_before_delivery' }),
+    );
+    expect(await settled(worker.kind, worker.id, 'pair')).toMatchObject({
+      outcome: 'refused',
+      answers_pages,
+    });
+    await call('DELETE', conversation + '/held-prompts/pair');
+    expect((await both('pair-again')).status).toBe(200);
+    await call('DELETE', conversation + '/held-prompts/pair-again');
     const answers = await Promise.all([answer('laptop', 'Small'), answer('phone', 'Large')]);
     expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
     const [taken, refused] = answers[0].status === 200 ? ['laptop', 'phone'] : ['phone', 'laptop'];
@@ -474,6 +531,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect((await call('GET', `${conversation}/view`)).body.status.answered_pages).toEqual([
       `${message.source_sequence}:0`,
     ]);
+    expect((await both('pair-late')).status).toBe(409);
     expect((await answer('no-page', 'Small', 7)).status).toBe(400);
     // A message that the User withdraws gives its page back.
     expect((await answer('withdrawn', 'Small', 1, 'queue')).status).toBe(200);
@@ -482,6 +540,49 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await answered()).toBe(2);
     await call('DELETE', `${conversation}/held-prompts/answer-withdrawn`);
     expect(await answered()).toBe(1);
+    // A refused answer keeps its page and its fields, so a retry can answer only that page.
+    expect((await answer('refused', 'Small', 1, 'queue')).status).toBe(200);
+    settle_message_without_row(
+      database,
+      conversation_id,
+      'answer-refused',
+      new PromptDeliveryRefused({ refusal_reason: 'stopped_before_delivery' }),
+    );
+    expect(await answered()).toBe(1);
+    expect(await settled(worker.kind, worker.id, 'answer-refused')).toMatchObject({
+      outcome: 'refused',
+      answers_page: {
+        sequence: message.source_sequence,
+        place: 1,
+        fields: [['Size', ['Small']]],
+      },
+    });
+    await call('DELETE', `${conversation}/held-prompts/answer-refused`);
+    // Gap: a second tab could send an uncertain answer again after the first tab did.
+    expect((await answer('uncertain', 'Small', 1, 'queue')).status).toBe(200);
+    database.write((tx) =>
+      tx.run(
+        "UPDATE messages SET state='uncertain',outcome=? WHERE message_id='answer-uncertain'",
+        [JSON.stringify({ fate: 'uncertain' })],
+      ),
+    );
+    expect((await answer('again', 'Small', 1, 'queue')).status).toBe(200);
+    const page_of_uncertain = async () =>
+      (await settled(worker.kind, worker.id, 'answer-uncertain')).answers_page;
+    expect(await page_of_uncertain()).toEqual({
+      sequence: message.source_sequence,
+      place: 1,
+      fields: [['Size', ['Small']]],
+    });
+    expect((await answer('second-tab', 'Small', 1)).status).toBe(409);
+    settle_message_without_row(
+      database,
+      conversation_id,
+      'answer-uncertain',
+      new PromptDeliveryRefused({ refusal_reason: 'stopped_before_delivery' }),
+    );
+    expect(await page_of_uncertain()).toMatchObject({ place: 1 });
+    await call('DELETE', `${conversation}/held-prompts/answer-again`);
     // A list can lose a model that still runs, as Claude's did after an account switch. Each
     // owner route must still deliver to an agent on that model.
     for (const owner of owners) {

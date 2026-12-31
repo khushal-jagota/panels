@@ -31,6 +31,8 @@ import { stored_file_ids } from './input_files.ts';
 import { now_ms } from './clock.ts';
 import { ProtocolRefused, ExecutorValidationError } from './protocol.ts';
 import { inspect } from 'node:util';
+import { skill_text } from '../skills/agent_text.ts';
+import { role_text, prompt_text } from './agent_instructions.ts';
 import { validate_skill_snapshot } from './skills.ts';
 import type { WireTypes, ChildCommandArguments, ChildOperation } from './wire.generated.ts';
 
@@ -49,6 +51,7 @@ export interface RemoteChildCommands {
     options: { signal: AbortSignal },
   ): Promise<WireTypes['CommandOutcome']>;
   machine_is_present(): boolean;
+  supports_staff_command?(child: ChildReference): boolean;
   supports_steer_file_preparation?(child: ChildReference): boolean;
   prepare_steer_files?(
     command: WireTypes['ChildCommand'],
@@ -141,6 +144,7 @@ export class MachineRemoteChild implements BackendChild {
   private readonly delivery_cancellation = new AbortController();
   private readonly pending_prompt: WireTypes['ChildCommand'] | null;
   private readonly previous_manager_id: string | null;
+  private ends_work = false;
   private stop_task: Promise<void> | null = null;
   private stop_settlement: Promise<void> = Promise.resolve();
   constructor(
@@ -215,9 +219,17 @@ export class MachineRemoteChild implements BackendChild {
     start: ResolvedConversationStart,
     options: { vendor_session_cursor: string | null; require_session_load?: boolean },
   ): Promise<void> {
+    const staff = this.commands.supports_staff_command?.(this.reference) === true;
     let snapshot: WireTypes['CanonicalSkillSnapshot'];
     try {
-      snapshot = this.skill_snapshot_supplier(start);
+      const saved = this.skill_snapshot_supplier(start);
+      snapshot = {
+        ...saved,
+        sources: saved.sources.map(({ skill_name, source_text }) => ({
+          skill_name,
+          source_text: skill_text(skill_name, source_text, staff),
+        })),
+      };
       validate_skill_snapshot(snapshot);
     } catch (error) {
       throw new backend.BackendSpawnFailed(
@@ -255,6 +267,7 @@ export class MachineRemoteChild implements BackendChild {
             ? null
             : {
                 ...start.role_materials,
+                role_text: role_text(start.role_materials.role_text, staff),
                 identity_environment_variables:
                   start.role_materials.identity_environment_variables.map(([name, value]) => [
                     name,
@@ -292,6 +305,13 @@ export class MachineRemoteChild implements BackendChild {
       );
     if (typeof outcome.result.process_session_identity === 'string')
       this.process_session_identity = outcome.result.process_session_identity;
+  }
+  get instructions() {
+    const staff = this.commands.supports_staff_command?.(this.reference) === true;
+    return {
+      role: (text: string) => role_text(text, staff),
+      message: staff ? prompt_text : undefined,
+    };
   }
   async write_prompt(
     turn: TurnToken,
@@ -596,10 +616,16 @@ export class MachineRemoteChild implements BackendChild {
   private observe_stop(task: Promise<void>, options?: StopOptions): Promise<void> {
     return options === undefined ? task : observe_shutdown(task, options, 'remote child stop');
   }
+  end_work(): void {
+    this.ends_work = true;
+  }
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void> {
     if (this.stop_task === null) {
       const task = (async () => {
-        const command = this.command({ kind: 'stop' }, cancellation?.turn);
+        const command = this.command(
+          { kind: 'stop', ...(this.ends_work ? { ends_work: true } : {}) },
+          cancellation?.turn,
+        );
         raise_for(
           await this.commands.stop(
             cancellation ? { ...command, command_id: cancellation.command_id } : command,

@@ -80,11 +80,12 @@
   let right = $state<HTMLElement>();
 
   const activeRow = () => rail?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? null;
-  /** The card keeps the height of its taller side, and the mark goes to the row that shows. */
+  /** The card keeps the height of its taller side, up to the height that CSS allows, and the mark goes to the row that shows. */
   function settle(before: number | null): void {
     if (!box || !rail || !right) return;
-    const to = Math.max(rail.scrollHeight > rail.clientHeight ? rail.offsetHeight : rail.scrollHeight, right.offsetHeight);
-    box.style.height = `${to}px`;
+    const content = Math.max(rail.scrollHeight, right.offsetHeight);
+    box.style.height = `${content}px`;
+    const to = Math.min(content, parseFloat(getComputedStyle(box).maxHeight));
     if (before !== null && Math.abs(before - to) > .5) move(box, { height: to }, "move", { from: isMoving(box) ? undefined : { height: before } });
     const row = activeRow();
     if (!row || !thumb) return;
@@ -229,9 +230,9 @@
   .chevron { flex:none; width:16px; height:16px; margin-left:auto; fill:none; stroke:var(--tone-secondary); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; transition:transform var(--timing-move-duration) var(--timing-ease); }
   [aria-expanded="true"] .chevron { transform:rotate(180deg); }
   .fold { overflow:clip; }
-  .box { position:relative; display:grid; grid-template-columns:158px minmax(0, 1fr); box-sizing:content-box; overflow:clip; border-top:1px solid var(--popover-line); }
+  .box { position:relative; display:grid; grid-template:minmax(0, 1fr) / 158px minmax(0, 1fr); box-sizing:content-box; max-height:min(238px, max(110px, var(--reviewer-list-room, 238px))); overflow:clip; border-top:1px solid var(--popover-line); }
   .box::after { content:""; position:absolute; top:0; bottom:0; left:158px; width:1px; background:var(--popover-line); }
-  .rail { position:relative; align-self:start; box-sizing:border-box; max-height:312px; padding:3px; overflow:hidden auto; scrollbar-width:none; }
+  .rail { position:relative; align-self:start; box-sizing:border-box; max-height:100%; padding:3px; overflow:hidden auto; scrollbar-width:none; }
   .thumb { position:absolute; top:0; left:3px; right:3px; height:36px; border-radius:9px; background:var(--popover-choice-fill); box-shadow:var(--popover-choice-shadow); }
   .row { position:relative; display:flex; align-items:center; gap:9px; width:100%; min-height:36px; padding:0 10px; border-radius:9px; color:var(--tone-secondary); font-size:var(--type-row); white-space:nowrap; transition:color var(--timing-state-duration) var(--timing-ease); }
   .row:is(:hover:not(:disabled), .held, [aria-pressed="true"]) { color:var(--tone-strong); }
@@ -244,7 +245,7 @@
   .tools::before { content:""; position:absolute; top:-4px; left:7px; right:7px; height:1px; background:var(--popover-line); }
   .tool { display:grid; flex:none; width:16px; height:16px; place-items:center; }
   .bars { width:16px; height:16px; fill:currentColor; }
-  .side { position:relative; max-height:312px; overflow:hidden auto; scrollbar-width:none; }
+  .side { position:relative; overflow:hidden auto; scrollbar-width:none; }
   .view { box-sizing:border-box; padding:3px 3px 3px 4px; }
   .view .row { white-space:normal; }
   .tick { flex:none; width:16px; height:16px; margin-left:auto; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }

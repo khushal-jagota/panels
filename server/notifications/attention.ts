@@ -2,8 +2,7 @@ import { CHIEF_AGENT_KEY, ticket_is_archived } from '../managers/supervisors.ts'
 import type { ConversationAttention } from '../conversation/contracts.ts';
 import { shown_question } from '../conversation/activity.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
-import { has_connection_permission_ask, waits_for_a_person } from '../connections/waiting.ts';
-import { conversation_awaiting_answer } from '../conversation/publication/coordinator.ts';
+import { has_connection_permission_ask, has_key_request } from '../connections/waiting.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { notice_after_commit } from '../core/database/index.ts';
 import { ATTENTION_CHANGED } from '../core/changes/index.ts';
@@ -32,6 +31,20 @@ export const DELIVERY_IS_URGENT = `(${URGENT_MESSAGES_ENABLED} AND EXISTS (
   WHERE e.subject_kind=d.subject_kind AND e.subject_id=d.subject_id
     AND e.notification_type=d.notification_type AND e.generation=d.generation
     AND json_extract(e.context_json,'$.urgent_message') IS NOT NULL))`;
+/** Whether the alert was for a missing sign-in. A question after it makes an alert of its own. */
+function alerted_for_sign_in(
+  sql: ReadSql,
+  subject_kind: string,
+  subject_id: string,
+  generation: number,
+): boolean {
+  return !!sql.get(
+    `SELECT 1 FROM notification_attention_edges
+     WHERE subject_kind=? AND subject_id=? AND notification_type='awaiting_answer'
+       AND generation=? AND json_extract(context_json,'$.sign_in')`,
+    [subject_kind, subject_id, generation],
+  );
+}
 export function record_attention(
   sql: TransactionSql,
   subject_kind: string,
@@ -43,6 +56,7 @@ export function record_attention(
   conversation?: ConversationAttention,
   connection_permission_ask = false,
   alerts = true,
+  new_sign_in = false,
 ): void {
   const prior = sql.get<{ active: number; generation: number }>(
     `SELECT active,generation FROM notification_attention_state
@@ -53,25 +67,42 @@ export function record_attention(
     active && notification_type === 'awaiting_reply'
       ? (conversation?.unread_urgent_message ?? null)
       : null;
-  if (prior && !!prior.active === active) {
-    if (urgent_message === null) return;
-    // An urgent message makes its own edge while an older message is still unread.
-    const alerted = sql.get<{ urgent_message: string | null; enabled: number }>(
-      `SELECT json_extract(context_json,'$.urgent_message') AS urgent_message,
-         ${URGENT_MESSAGES_ENABLED} AS enabled FROM notification_attention_edges
-       WHERE subject_kind=? AND subject_id=? AND notification_type=? AND generation=?`,
-      [subject_kind, subject_id, notification_type, prior.generation],
-    );
-    if (alerted?.urgent_message === urgent_message) return;
-    if (alerted && !alerted.enabled) {
-      // Keep it as seen, so that turning the switch on later does not replay it.
-      sql.run(
-        `UPDATE notification_attention_edges
-         SET context_json=json_set(COALESCE(context_json,'{}'),'$.urgent_message',?)
+  const for_sign_in = conversation?.review_ask?.kind === 'sign_in';
+  // A sign-in that comes while a question waits makes an alert of its own.
+  const only_sign_in_is_new =
+    notification_type === 'awaiting_answer' && new_sign_in && !!prior?.active;
+  if (prior && !!prior.active === active && !(active && only_sign_in_is_new)) {
+    if (active && notification_type === 'awaiting_answer') {
+      const after_sign_in = alerted_for_sign_in(sql, subject_kind, subject_id, prior.generation);
+      if (for_sign_in && !after_sign_in)
+        // The question ended and the sign-in still waits, so the next question alerts again.
+        sql.run(
+          `UPDATE notification_attention_edges
+           SET context_json=json_set(COALESCE(context_json,'{}'),'$.sign_in',json('true'))
+           WHERE subject_kind=? AND subject_id=? AND notification_type=? AND generation=?`,
+          [subject_kind, subject_id, notification_type, prior.generation],
+        );
+      if (for_sign_in || !after_sign_in) return;
+    } else {
+      if (urgent_message === null) return;
+      // An urgent message makes its own edge while an older message is still unread.
+      const alerted = sql.get<{ urgent_message: string | null; enabled: number }>(
+        `SELECT json_extract(context_json,'$.urgent_message') AS urgent_message,
+           ${URGENT_MESSAGES_ENABLED} AS enabled FROM notification_attention_edges
          WHERE subject_kind=? AND subject_id=? AND notification_type=? AND generation=?`,
-        [urgent_message, subject_kind, subject_id, notification_type, prior.generation],
+        [subject_kind, subject_id, notification_type, prior.generation],
       );
-      return;
+      if (alerted?.urgent_message === urgent_message) return;
+      if (alerted && !alerted.enabled) {
+        // Keep it as seen, so that turning the switch on later does not replay it.
+        sql.run(
+          `UPDATE notification_attention_edges
+           SET context_json=json_set(COALESCE(context_json,'{}'),'$.urgent_message',?)
+           WHERE subject_kind=? AND subject_id=? AND notification_type=? AND generation=?`,
+          [urgent_message, subject_kind, subject_id, notification_type, prior.generation],
+        );
+        return;
+      }
     }
   }
   notice_after_commit(sql, ATTENTION_CHANGED);
@@ -89,18 +120,21 @@ export function record_attention(
         notification_type,
         generation,
         now,
-        notification_type === 'awaiting_answer' &&
-        (conversation?.open_questions.length
-          ? shown_question(conversation.open_questions)?.kind === 'permission'
-          : connection_permission_ask)
-          ? JSON.stringify({ permission: true })
-          : optional_edge_context_json(
-              sql,
-              subject_kind,
-              subject_id,
-              notification_type,
-              urgent_message,
-            ),
+        notification_type === 'awaiting_answer' && for_sign_in
+          ? JSON.stringify({ sign_in: true })
+          : notification_type === 'awaiting_answer' &&
+              !only_sign_in_is_new &&
+              (conversation?.open_questions.length
+                ? shown_question(conversation.open_questions)?.kind === 'permission'
+                : connection_permission_ask)
+            ? JSON.stringify({ permission: true })
+            : optional_edge_context_json(
+                sql,
+                subject_kind,
+                subject_id,
+                notification_type,
+                urgent_message,
+              ),
         // The delivery pass reads only undecided edges.
         Number(!alerts),
       ],
@@ -135,7 +169,6 @@ export function forget_notification_subject(
 }
 export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
   (SELECT m.settled FROM managers m WHERE m.id=tickets.manager_id) parent_settled,
-  ${waits_for_a_person('tickets.conversation_id')} pending_key,
   (SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') step_attempt_state,
   EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
     WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker
@@ -153,7 +186,6 @@ export interface TicketAttentionRow {
   is_backlogged: number;
   has_live_blocker: number;
   parent_settled: number | null;
-  pending_key: number;
   integrity_error_reason: string | null;
 }
 export type TicketAttentionFlags = Record<
@@ -186,8 +218,7 @@ export function ticket_attention_flags(
   );
   return {
     awaiting_reply: conversation?.signal.message_for_owner ?? false,
-    awaiting_answer:
-      review_requests && (!!conversation?.open_questions.length || !!row.pending_key),
+    awaiting_answer: review_requests && !!conversation?.review_ask,
     awaiting_approval: review_proposal,
     assigned,
     errored: row.step_attempt_state === 'errored' || (conversation?.last_turn_failed ?? false),
@@ -202,6 +233,7 @@ export function capture_ticket_attention(
   now: number,
   conversation_result?: ConversationAttention,
   returning: readonly string[] = [],
+  new_sign_in = false,
 ): void {
   const row = sql.get<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} WHERE tickets.id=?`, [id]);
   if (!row) return;
@@ -224,6 +256,7 @@ export function capture_ticket_attention(
       conversation,
       connection_ask,
       !returning.includes(kind),
+      new_sign_in,
     );
 }
 export function agent_attention_flags(
@@ -236,9 +269,11 @@ export function agent_attention_flags(
     !!attention?.open_questions.length ||
     (conversation_id !== null && has_connection_permission_ask(sql, conversation_id));
   const awaiting_answer =
-    agent_key === CHIEF_AGENT_KEY && conversation_id !== null
-      ? conversation_awaiting_answer(sql, conversation_id, open_question)
-      : open_question;
+    open_question ||
+    (agent_key === CHIEF_AGENT_KEY
+      ? !!attention?.review_ask
+      : !!attention?.review_sign_ins.length ||
+        (conversation_id !== null && has_key_request(sql, conversation_id)));
   return [
     ['awaiting_reply', attention?.signal.message_for_owner ?? false],
     ['awaiting_answer', awaiting_answer],
@@ -252,12 +287,19 @@ export function capture_conversation_attention(
   conversation_id: string,
   now: number,
   attention: ConversationAttention,
+  before?: ConversationAttention,
 ): void {
+  // The User already had an alert for a sign-in that waited here before it got the row.
+  const new_sign_in = attention.review_sign_ins.some(
+    ({ card_id }) => !before?.waiting_sign_ins.includes(card_id),
+  );
+  const returning =
+    attention.review_ask?.kind === 'sign_in' && !new_sign_in ? ['awaiting_answer'] : [];
   for (const row of sql.all<{ id: string }>(
     'SELECT id FROM tickets WHERE conversation_id=? ORDER BY id',
     [conversation_id],
   ))
-    capture_ticket_attention(sql, row.id, now, attention);
+    capture_ticket_attention(sql, row.id, now, attention, returning, new_sign_in);
   for (const row of sql.all<{ agent_key: string; manager_id: string }>(
     `SELECT a.agent_key,i.id manager_id FROM agents a
      JOIN managers i ON a.agent_key='manager_' || i.id WHERE a.conversation_id=? ORDER BY i.id`,
@@ -280,6 +322,8 @@ export function capture_conversation_attention(
         true,
         attention,
         connection_ask,
+        !returning.includes(kind),
+        new_sign_in,
       );
   }
 }

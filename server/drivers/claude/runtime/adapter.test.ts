@@ -40,6 +40,7 @@ import {
   NativeTimersReported,
 } from '../../../conversation/backends/contracts.ts';
 import { MessageImage, text_message_content } from '../../../conversation/message_content.ts';
+import type { ClaudeAccess } from './access.ts';
 import { ClaudeAgentSdkBackendChild } from './adapter.ts';
 import type { ClaudeSdkClient, ClaudeSdkMessage, ClaudeSdkOptions } from './query_contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
@@ -356,7 +357,7 @@ async function live_child(
 
 it('Claude Code that asks first uses its sandbox only where it can start, and takes a change while it runs', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'claude-asks-first-'));
-  const change_access = vi.fn(async () => {});
+  const change_access = vi.fn((_access: ClaudeAccess) => {});
   try {
     const without = await live_child('no-sandbox', { asks_first_with_path: folder });
     const settings = without.sdk_options.settings as Settings;
@@ -369,7 +370,7 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
       await writeFile(join(folder, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const state = await live_child('sandbox', {
       asks_first_with_path: `${folder}:/usr/bin:/bin`,
-      client: { change_access },
+      client: { change_access: async (resolve_access) => change_access(await resolve_access()) },
     });
     expect((state.sdk_options.settings as Settings).sandbox).toMatchObject({
       enabled: true,
@@ -702,8 +703,8 @@ function check_account_limits(): void {
 }
 
 // Risk: after a restart killed background tasks, the resumed CLI answers its own task notice
-// with an empty result after the Panels prompt is queued. That result ended the Panels turn,
-// and the real answer then ran with no turn open, so Panels dropped it.
+// with an empty result after the Regular Staff prompt is queued. That result ended the Regular Staff turn,
+// and the real answer then ran with no turn open, so Regular Staff dropped it.
 it('ends a resumed turn on the result for its prompt, not on the CLI result before it', async () => {
   check_account_limits();
   const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
@@ -1719,10 +1720,10 @@ it('preserves system notices before and after a turn without a second ending', a
   }
 });
 
-// Risk: Claude runs a timer's prompt in its own process. Before this, the fire left no Panels turn,
+// Risk: Claude runs a timer's prompt in its own process. Before this, the fire left no Regular Staff turn,
 // and its tool use and reply went nowhere. The frames follow a CronCreate fire that CLI 2.1.341
 // recorded: the lifecycle frame names the scheduler before any other frame of the command.
-it('records a timer fire as one agent turn and stops a fire that Panels refuses', async () => {
+it('records a timer fire as one agent turn and stops a fire that Regular Staff refuses', async () => {
   const fire = (command_uuid: string, text: string): ClaudeSdkMessage[] => [
     { type: 'command_lifecycle', command_uuid, state: 'started', wakeup_source: 'schedule_wakeup' },
     { type: 'system', subtype: 'init', session_id: 'session' },

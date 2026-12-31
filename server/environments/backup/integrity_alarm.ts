@@ -1,13 +1,10 @@
-/**
- * The nightly backup and update snapshot run outside the server, so neither can raise an
- * attention edge; the alarm never throws.
- */
+/** The nightly backup runs outside the server and cannot raise an attention edge. */
 import { NOTIFICATION_DESTINATIONS } from '../../notifications/logic/destinations.ts';
 import { createReadAccess } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import {
   BACKUP_FAILED_NOTIFICATION_TYPE,
-  PANELS_NOTIFICATION_SUBJECT_KEY,
+  REGULAR_STAFF_NOTIFICATION_SUBJECT_KEY,
 } from '../../notifications/contracts.ts';
 import type { NotificationIntent } from '../../notifications/contracts.ts';
 import { preference_key, resolved_preferences } from '../../notifications/data.ts';
@@ -27,20 +24,6 @@ export const BACKUP_ALARM_INTENT: NotificationIntent = {
   tag: BACKUP_ALARM_PUSH_TAG,
   reply: null,
 };
-export function update_snapshot_alarm_text(restore_point: string | null): string {
-  return (
-    'An update finished, but the snapshot it took of the Regular Staff database then failed its ' +
-    'integrity check. The live database may be damaged. ' +
-    (restore_point === null
-      ? 'No earlier verified snapshot remains to restore. '
-      : `The restore point is now the previous verified snapshot, ${restore_point}. `) +
-    'Next: run the nightly backup command now. If its check fails too, stop Regular Staff' +
-    (restore_point === null ? ' and ask for help.' : ` and restore ${restore_point}`) +
-    (restore_point === null
-      ? ''
-      : ' as the backup and restore runbook describes. Data written after that snapshot is lost.')
-  );
-}
 export interface BackupAlarmOutcome {
   pushes_delivered: number;
   chief_accepted: boolean;
@@ -59,7 +42,7 @@ export async function raise_backup_integrity_alarm(
     try {
       reading = reader.read((sql) => ({
         enabled: resolved_preferences(sql).get(
-          preference_key(PANELS_NOTIFICATION_SUBJECT_KEY, BACKUP_FAILED_NOTIFICATION_TYPE),
+          preference_key(REGULAR_STAFF_NOTIFICATION_SUBJECT_KEY, BACKUP_FAILED_NOTIFICATION_TYPE),
         )!,
         targets: read_push_targets(sql),
       }));
@@ -117,12 +100,4 @@ export async function alarm_backup_integrity_failure(
       console.warn('backup alarm transport did not close', error);
     });
   }
-}
-
-export function alarm_update_snapshot_failure(
-  database: string,
-  restore_point: string | null,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<void> {
-  return alarm_backup_integrity_failure(database, env, update_snapshot_alarm_text(restore_point));
 }

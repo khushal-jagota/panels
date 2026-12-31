@@ -37,8 +37,10 @@
     attachments: givenAttachments,
     attachmentProgress,
     attachmentsDisabled = false,
+    beforeAttachments: givenBefore,
     addHidden = false,
     onFiles,
+    onFilesRefused,
     onRemoveAttachment,
     onRetryAttachment,
     voice,
@@ -75,8 +77,12 @@
     attachments: readonly ComposerAttachment[];
     attachmentProgress: (upload: PendingAttachment) => string;
     attachmentsDisabled?: boolean;
+    /** Goes with the words as the files do, and stands before them. */
+    beforeAttachments?: Snippet;
     addHidden?: boolean;
     onFiles: (files: File[]) => void;
+    /** The person tried to add files while `attachmentsDisabled` holds. */
+    onFilesRefused?: () => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
     onRetryAttachment: (upload: PendingAttachment) => void;
     voice?: {
@@ -215,8 +221,9 @@
   /** The box takes its files in its own step. A caller can change them inside an effect, and
    *  Svelte then redraws what reads them at once, before the old positions below are read. */
   let attachments = $state.raw<readonly ComposerAttachment[]>(untrack(() => givenAttachments));
-  $effect.pre(() => { attachments = givenAttachments; });
-  let hasAttachments = $derived(attachments.length > 0);
+  let beforeAttachments = $state.raw<Snippet | undefined>(untrack(() => givenBefore));
+  $effect.pre(() => { attachments = givenAttachments; beforeAttachments = givenBefore; });
+  let hasAttachments = $derived(attachments.length > 0 || beforeAttachments !== undefined);
   let compact = $derived(!textWraps && !hasAttachments && voicePhase === "idle");
   let textareaMeasurement: ReturnType<typeof createComposerTextareaMeasurement> | null = null;
 
@@ -408,7 +415,7 @@
   class={["chat-box", boxClass]}
   bind:this={box}
   class:drag={dragging}
-  class:has-attachments={attachments.length > 0}
+  class:has-attachments={hasAttachments}
   class:keyboard-focus={keyboardFocus}
   class:is-voice={voicePhase !== "idle"}
   class:is-compact={compact}
@@ -419,7 +426,7 @@
   style:min-height={held !== null ? `${held.box}px` : undefined}
   role="group"
   aria-label={label ?? "Composer"}
-  use:attachmentSurface={{ disabled: disabled || attachmentsDisabled || addHidden, onFiles, onDragChange: (active) => dragging = active }}
+  use:attachmentSurface={{ disabled: disabled || attachmentsDisabled || addHidden, onFiles, onRefused: disabled ? undefined : onFilesRefused, onDragChange: (active) => dragging = active }}
   onmousedown={keepTheFieldFocused}
   onclick={focusTheFieldFromTheBox}
   {...boxAttributes}
@@ -430,7 +437,7 @@
     </div>
   {/if}
   {#if sentText !== null && sentAttachmentNames.length}<div class="sending-attachments" aria-label="Attachments being sent">{#each sentAttachmentNames as name}<span>{name}</span>{/each}</div>{/if}
-  <ComposerAttachments {attachments} inputDisabled={disabled || attachmentsDisabled} uploadProgress={attachmentProgress}
+  <ComposerAttachments {attachments} first={beforeAttachments} inputDisabled={disabled || attachmentsDisabled} uploadProgress={attachmentProgress}
     onChooseAgain={() => fileInput?.click()}
     onRetry={onRetryAttachment}
     onRemove={onRemoveAttachment}
@@ -502,7 +509,7 @@
             title="Stop recording and transcribe"
             onclick={voice.stop}
           ><span class="chat-send-fill" aria-hidden="true"></span></button>
-        {:else if voice.state.phase === "failed" && voice.state.canRetry}
+        {:else if voice.state.phase === "failed"}
           <button
             type="button"
             class="cv-btn cv-btn--primary chat-voice-again"

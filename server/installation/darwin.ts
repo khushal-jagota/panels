@@ -11,12 +11,14 @@ import { create_darwin_home_io } from '../environments/updates/darwin/service.ts
 import {
   authenticate_loaded_job,
   launchd_field,
+  loaded_job_file,
 } from '../environments/updates/darwin/logic/launchd.ts';
 import { DARWIN_HOME_POLL_MILLISECONDS } from '../environments/updates/darwin/configuration.ts';
 import {
   assert_release_execution,
   ReleaseCommandTimedOut,
 } from '../environments/release/process.ts';
+import { path_is_within } from '../core/path_containment.ts';
 import { mac_installation_paths } from '../executor/machine/platform.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import { service_answer } from './service_answer.ts';
@@ -31,8 +33,10 @@ import {
   home_jobs,
   home_machine_job,
   home_service_names,
+  home_start_files,
   home_update_label,
   login_link,
+  mac_job_start,
   MACHINE_SUFFIX,
 } from './service_definition.ts';
 import type {
@@ -54,15 +58,20 @@ export function darwin_home_jobs(
   environment: Readonly<Record<string, string>>,
   machine_environment: Readonly<Record<string, string>> | null,
   host: HomeInstallHost,
+  names_app: boolean,
 ): Record<string, Record<string, unknown>> {
   const { root, service } = request;
   return {
-    ...home_jobs(root, service, environment),
+    ...home_jobs(root, service, environment, names_app),
     ...(machine_environment && {
       [service + MACHINE_SUFFIX]: home_machine_job(
         root,
         service + MACHINE_SUFFIX,
-        first_machine_arguments(request, host),
+        mac_job_start(
+          join(root, 'machine/runtime'),
+          first_machine_arguments(request, host),
+          names_app,
+        ),
         machine_environment,
       ),
     }),
@@ -80,6 +89,7 @@ export async function create_darwin_home_service(
   request: HomeInstallRequest,
   host: HomeInstallHost,
   machine = true,
+  names_app = false,
   define_jobs = darwin_home_jobs,
 ): Promise<HomeServicePlan> {
   if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(request.service))
@@ -89,6 +99,7 @@ export async function create_darwin_home_service(
     await home_service_environment(request, host),
     machine ? await machine_service_environment(request, host) : null,
     host,
+    names_app,
   );
   const labels = [
     ...darwin_home_labels(request.service),
@@ -299,7 +310,7 @@ function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
     );
     if (code !== 0) return false;
     if (
-      ![job.stored, job.login].includes(launchd_field(stdout, 'path') ?? '') ||
+      ![job.stored, job.login].includes(loaded_job_file(stdout, job.login)) ||
       (job.folder !== null && launchd_field(stdout, 'working directory') !== job.folder)
     )
       throw new Error(`The LaunchAgent belongs to another installation: ${job.label}`);
@@ -383,6 +394,20 @@ const names_of = (folder: string): string[] => (present(folder) ? readdirSync(fo
 const plist_text = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
+function plist_environment(plist: string): Record<string, string> {
+  const values =
+    /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(plist)?.[1] ?? '';
+  const plain = (text: string) =>
+    text.replace(
+      /&(lt|gt|quot|apos|amp);/g,
+      (_, name: string) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[name]!,
+    );
+  return Object.fromEntries(
+    [...values.matchAll(/<key>([^<]*)<\/key>\s*<string>([^<]*)<\/string>/g)].map(
+      ([, name, value]) => [plain(name!), plain(value!)],
+    ),
+  );
+}
 /** The job of a home update has the name of its attempt, and its login link has a fixed name. */
 function darwin_update_job(home: HomePlace, account_home: string): LoginJob | null {
   const stored = join(home.root, 'data/update-agent/installer.plist');
@@ -407,7 +432,7 @@ function darwin_machine_jobs(
   const login_folder = dirname(login_link(account_home, ''));
   const found: { role: HomePartRole; job: LoginJob }[] = [];
   if (machine.installed_with === null) {
-    const { job: label, plist: login } = mac_installation_paths(account_home);
+    const { job: label, plist: login } = mac_installation_paths(account_home, machine.root);
     const job = { label, login, stored: stored_here(label), linked: false, folder: null };
     if (present(login) || present(job.stored)) found.push({ role: 'machine', job });
   } else {
@@ -503,5 +528,31 @@ export function darwin_home_control(
       await (job.linked ? symlink(job.stored, job.login) : rename(job.stored, job.login));
     },
     start: (part) => jobs.start(job_of(part)),
+    async start_files(home) {
+      // A job of a home is a link in the login folder, and turn off took it away. The proof is the
+      // place that it leads to, so it does not matter which program the job starts.
+      const own: string[] = [],
+        unsure: string[] = [];
+      for (const { path, inside_home } of home_start_files({
+        system: 'darwin',
+        account_home: host.account_home,
+        root: home.root,
+        service: home.service,
+      })) {
+        if (inside_home || !present(path)) continue;
+        const target = await readlink(path).catch(() => '');
+        (path_is_within(home.root, target) ? own : unsure).push(path);
+      }
+      return { own, comeback_units: [], unsure };
+    },
+    async environment(home, part) {
+      const file = home_job_file(
+        home.root,
+        home.service + (part === 'machine' ? MACHINE_SUFFIX : ''),
+      );
+      return present(file) ? plist_environment(readFileSync(file, 'utf8')) : {};
+    },
+    // launchd reads the login folder only at login.
+    forget_files: async () => {},
   };
 }

@@ -19,6 +19,6 @@ A long command that the agent runs in the background can go on after the agent s
 
 **If it went the wrong way,** tell it what to do instead. On a computer, you can do both in one step: while the agent works, write your correction, choose **Send now** and send it. On iPhone, press the stop button first, then write. [[Talk to an agent]] explains the other ways to send a message.
 
-**If you want the work later,** stop the Worker first. Then open its ••• menu and choose **Move to backlog**. Regular Staff starts no next step for it until you choose **Resume**. The backlog alone does not stop work that already runs.
+**If you want the work later,** stop the Worker first. Then open its ••• menu and choose **Save for later**. Regular Staff starts no next step for it until you choose **Resume**. This alone does not stop work that already runs.
 
-**If you do not want the work at all,** choose **Delete Worker…** in the same menu. It stops the Worker and removes its files and any work that it did not push. You cannot undo this. [[Tickets]] says more about both.
+**If you do not want the work at all,** choose **Delete task…** in the same menu. It stops the Worker and removes its files and any work that it did not push. You cannot undo this. [[Tickets]] says more about both.

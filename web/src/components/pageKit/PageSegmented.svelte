@@ -1,22 +1,23 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { kept } from "../../lib/keptPage.svelte";
   import type { Snippet } from "svelte";
   import type { Block, SegmentedView } from "../../lib/pageKit";
 
   let {
     views,
-    selected = $bindable(""),
+    blockId,
     body
   }: {
     views: SegmentedView[];
-    blockId?: string;
-    selected?: string;
+    blockId: string;
     body?: Snippet<[Block[]]>;
   } = $props();
 
   const id = $props.id();
-  let current = $derived(views.find((item) => item.id === selected) ?? views[0]);
+  const selected = kept(`tab:${untrack(() => blockId)}`, "");
+  let current = $derived(views.find((item) => item.id === selected.value) ?? views[0]);
   let currentId = $derived(current?.id);
   let currentIndex = $derived(views.indexOf(current));
   let strip: HTMLDivElement;
@@ -26,7 +27,7 @@
   let positioned = false;
 
   $effect(() => {
-    if (!views.some((item) => item.id === selected)) selected = views[0]?.id ?? "";
+    if (!views.some((item) => item.id === selected.value)) selected.value = views[0]?.id ?? "";
   });
 
   function updateEdges(): void {
@@ -88,7 +89,7 @@
   function select(index: number): void {
     const view = views[index];
     if (!view) return;
-    selected = view.id;
+    selected.value = view.id;
     tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus({ preventScroll: true });
   }
 

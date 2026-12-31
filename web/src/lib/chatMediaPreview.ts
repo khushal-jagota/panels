@@ -32,7 +32,7 @@ export async function readLinkedMedia(href: string, signal: AbortSignal): Promis
 
 /**
  * The server sends an SVG from chat only as a download, so the app builds the picture. It is a
- * data address because a script in it can never run on the Panels origin.
+ * data address because a script in it can never run on the Regular Staff origin.
  */
 export async function readSvgPicture(href: string, signal: AbortSignal): Promise<string> {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await readManagedFile(href, signal))}`;
@@ -51,18 +51,48 @@ function delay(milliseconds: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function readChatMediaPreview(href: string, signal: AbortSignal, visible: () => boolean) {
+type Preview = { blob: Blob; duration: number };
+const ahead = new Map<string, Preview>();
+
+export function forgetPreviews(): void {
+  ahead.clear();
+}
+
+/** Only completed copies survive the move to the next card. */
+export async function preparePreviews(hrefs: string[], signal: AbortSignal): Promise<void> {
+  ahead.clear();
+  let bytes = 0;
+  // The home can make two copies at once. Stop after the first half megabyte.
+  for (let at = 0; at < hrefs.length; at += 2) {
+    if (signal.aborted || document.hidden || bytes >= 512 * 1024) return;
+    await Promise.all(hrefs.slice(at, at + 2).map(async href => {
+      const copy = await readChatMediaPreview(href, signal, undefined, "low").catch(() => null);
+      if (copy && !signal.aborted) {
+        bytes += copy.blob.size;
+        ahead.set(href, copy);
+      }
+    }));
+  }
+}
+
+/** Only a visible strip waits for a missing file to arrive. Designs and reads ahead try once. */
+export async function readChatMediaPreview(href: string, signal: AbortSignal, visible?: () => boolean, priority: RequestPriority = "auto") {
+  const prepared = ahead.get(href);
+  if (prepared) {
+    ahead.delete(href);
+    return prepared;
+  }
   let wait = 500;
   while (!signal.aborted) {
-    if (visible()) {
-      const response = await fetch(href, { signal: signalWithLimit(REQUEST_LIMIT_MS, signal), redirect: "error" });
+    if (!visible || visible()) {
+      const response = await fetch(href, { signal: signalWithLimit(REQUEST_LIMIT_MS, signal), redirect: "error", priority });
       const preview = response.headers.get("x-panels-chat-preview");
       if (response.ok && preview === "ready") {
         const duration = Number(response.headers.get("x-panels-video-duration"));
         return { blob: await response.blob(), duration };
       }
       void response.body?.cancel().catch(() => undefined);
-      if (response.status !== 404 || preview !== "missing") return null;
+      if (!visible || response.status !== 404 || preview !== "missing") return null;
     }
     await delay(wait, signal);
     wait = Math.min(wait * 2, 8000);

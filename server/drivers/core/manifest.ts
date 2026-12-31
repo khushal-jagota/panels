@@ -26,6 +26,8 @@ export interface DriverManifest {
      * the real program: an agent that skips our skills can stay silent.
      */
     readonly skills: { readonly directory: string; readonly form: SkillForm };
+    /** Folders in it that only our driver makes. They stay after a home is removed, and it names them. */
+    readonly driver_folders?: readonly string[];
     /** The provider behaves differently when the variable names the default path than when unset. */
     readonly leave_default_unset?: boolean;
     /** Each other folder setting that the login needs, with its folder below the home. */
@@ -40,9 +42,16 @@ export interface DriverManifest {
   /** Absent: the program has no modes here, and it can ask. */
   readonly access?: DriverAccess;
   readonly launcher_environment_names: readonly string[];
+  /**
+   * Settings that every conversation starts with, whichever agent it runs, because each agent can
+   * also start this program from its shell.
+   */
+  readonly conversation_environment?: Readonly<Record<string, string>>;
+  /** The first argument of the background service of this program, and others that only it has. */
+  readonly shared_service_arguments?: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];
-  /** The oldest CLI that has a native feature Panels consumes. No floor: no check. */
+  /** The oldest CLI that has a native feature Regular Staff consumes. No floor: no check. */
   readonly cli_floor?: {
     readonly minimum_version: string;
     readonly feature: string;
@@ -64,7 +73,9 @@ export interface DriverManifest {
     /** Release-root paths that no package holds, because the app never loads them. */
     readonly pruned_paths?: readonly string[];
   };
-  /** What the memory of Panels knows about this agent. Absent: the person chooses the models. */
+  /** It says when it shortened a conversation. Without this, nobody knows what it still has. */
+  readonly reports_compaction?: true;
+  /** What the memory of Regular Staff knows about this agent. Absent: the person chooses the models. */
   readonly memory?: {
     /** Words in the names of the models. The newest model with the word is the default. */
     readonly small_model_family: string;
@@ -81,12 +92,19 @@ export interface DriverManifest {
      * out of the sessions of the person.
      */
     readonly one_question_arguments?: readonly string[];
+    /**
+     * What one question costs beside its own text: the instructions of the agent and a page of
+     * answer. Measured, and shown to the person as “about”.
+     */
+    readonly tokens_beside_question?: number;
   };
   readonly status_recipe: ProbeRecipe;
   /** The kind that this agent takes on a machine without a sign-in of its own. Absent: none. */
   readonly home_sign_in?: HomeSignInKind;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
+  /** One more sentence that a person reads before `sign_out`. */
+  readonly sign_out_warning?: string;
   /**
    * What `sign_out` ends when a person removes an added account. Absent: the removal only deletes
    * the login folder. Say `every_login` only with proof, because the person then reads no warning.
@@ -98,5 +116,7 @@ export interface DriverManifest {
      * link, it can be the login of the person, so no sign-out runs.
      */
     readonly login_files: readonly string[];
+    /** One more sentence that a person reads before the removal. */
+    readonly warning?: string;
   };
 }

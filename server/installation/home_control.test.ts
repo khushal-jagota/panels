@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -20,11 +25,15 @@ import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { ReleaseCommandTimedOut } from '../environments/release/process.ts';
 import { with_installer_lock } from '../environments/write_admission.ts';
 import { mac_installation_paths, plist } from '../executor/machine/platform.ts';
+import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { free_loopback_port } from '../testing/free_port.ts';
 import type { HomeInstallHost } from './contracts.ts';
 import { create_darwin_home_service, darwin_home_control } from './darwin.ts';
 import { control_home } from './home_control.ts';
 import type { HomeControlDependencies, HomeControlRequest } from './home_control.ts';
+import { count_running_agents, type HomeWorkPart } from './home_work.ts';
+import { home_command_wrapper } from './logic/home.ts';
 import { create_linux_home_service, linux_home_control } from './linux.ts';
 import {
   home_update_unit,
@@ -34,11 +43,20 @@ import {
 } from './service_definition.ts';
 
 type System = 'linux' | 'darwin';
+const ports = new Set<number>();
+while (ports.size < 4) ports.add(await free_loopback_port());
+// In order, because the list of homes is compared in the order of its addresses.
+const [USUAL_PORT, SECOND_PORT, BACK_PORT, INNER_PORT] = [...ports].sort((a, b) => a - b) as [
+  number,
+  number,
+  number,
+  number,
+];
 const NOW = Date.parse('2026-12-25T12:00:00Z');
 const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
 
 /** The state that launchd or systemd keeps, changed only by the commands of the real code. */
-function fixture(system: System) {
+function fixture(system: System, future_home = false) {
   const account = realpathSync(mkdtempSync(join(tmpdir(), 'hc-')));
   onTestFinished(() => rmSync(account, { recursive: true, force: true }));
   const login = join(
@@ -51,15 +69,25 @@ function fixture(system: System) {
   const enabled = new Set<string>();
   const linked = new Map<string, string>();
   const changes: string[] = [];
+  let steps = 0;
+  let on_step = () => {};
+  /** A stopped process does nothing more. */
+  const step = () => {
+    if (steps >= crash_at) throw new Error('crash');
+    steps++;
+    on_step();
+  };
   /** Services that do not end in the time of a stop. */
   const stuck = new Set<string>();
+  /** The jobs that the switch in Login Items started again. */
+  const by_switch = new Set<string>();
   let crash_at = Infinity;
   /** The number of commands that launchd or systemd still answers. */
   let answers_left = Infinity;
   const label_of = (path: string) =>
     /<key>Label<\/key>\s*<string>([^<]+)/.exec(readFileSync(path, 'utf8'))![1]!;
   const changed = (argv: readonly string[]) => {
-    if (changes.length >= crash_at) throw new Error('crash');
+    step();
     changes.push(argv.join(' '));
   };
   const launchctl = (argv: readonly string[]) => {
@@ -70,7 +98,9 @@ function fixture(system: System) {
       const folder = /WorkingDirectory<\/key>\s*<string>([^<]+)/.exec(
         existsSync(path) ? readFileSync(path, 'utf8') : '',
       )?.[1];
-      return ok(`path = ${path}\n${folder ? `working directory = ${folder}\n` : ''}`);
+      return ok(
+        `path = ${by_switch.has(label) ? '(submitted by smd.87)' : path}\n${folder ? `working directory = ${folder}\n` : ''}`,
+      );
     }
     changed(argv);
     if (argv[1] === 'bootout' && stuck.has(label)) throw new ReleaseCommandTimedOut('stop');
@@ -90,7 +120,7 @@ function fixture(system: System) {
     if (verb === 'show-environment') return ok();
     changed(argv);
     if (verb === 'enable') enabled.add(name);
-    else if (verb === 'start') running.set(name, join(login, name));
+    if (verb === 'start' || argv.includes('--now')) running.set(name, join(login, name));
     else if (verb === 'stop' && stuck.has(name)) throw new ReleaseCommandTimedOut('stop');
     else if (verb === 'stop') running.delete(name);
     else if (verb === 'disable') {
@@ -116,12 +146,18 @@ function fixture(system: System) {
   };
   const execution = {
     child_processes: new ChildProcesses(),
-    signal: new AbortController().signal,
+    signal: Object.assign(new AbortController().signal, { throwIfAborted: step }),
     deadline: null,
   };
   const usual = join(
     account,
-    system === 'darwin' ? 'Library/Application Support/PanelsHome' : '.local/share/panels-home',
+    future_home
+      ? system === 'darwin'
+        ? 'Library/Application Support/RegularStaff'
+        : '.local/share/regular-staff-home'
+      : system === 'darwin'
+        ? 'Library/Application Support/PanelsHome'
+        : '.local/share/panels-home',
   );
   const file = (path: string, content: string) => {
     mkdirSync(dirname(path), { recursive: true });
@@ -147,13 +183,14 @@ function fixture(system: System) {
       root,
       service,
       port,
-      isolated_providers: true,
+      isolated_providers: false,
       archive: '',
       archive_sha256: '',
       revision: 'a'.repeat(40),
     };
     const create = system === 'darwin' ? create_darwin_home_service : create_linux_home_service;
-    const plan = await create(request, host, machine);
+    // The usual home is a new one. The other homes have the start files of an earlier install.
+    const plan = await create(request, host, machine, root === usual);
     for (const { path, content, format } of plan.files) {
       file(path, format ? plist(JSON.parse(content)) : content);
       if (system === 'linux' && !/\.(backup|maintenance|stall-watchdog)\.service$/.test(path)) {
@@ -165,17 +202,30 @@ function fixture(system: System) {
     return root;
   }
   /** The machine code of a join. It works for the server at `server_url`. */
-  function joined(server_url: string): string {
-    const paths = mac_installation_paths(account);
+  function joined(server_url: string, current = false): string {
+    const paths = mac_installation_paths(
+      account,
+      current ? undefined : join(account, 'Library/Application Support/Panels/executor-typescript'),
+    );
     const state =
       system === 'darwin'
         ? paths.state
-        : join(account, '.local/share/panels/executor-typescript/data');
+        : join(
+            account,
+            current
+              ? '.local/share/regular-staff-machine/data'
+              : '.local/share/panels/executor-typescript/data',
+          );
     file(
       join(state, 'server-link.json'),
       JSON.stringify({ server_id: 's', highest_move_number: 1, server_url }),
     );
-    const label = system === 'darwin' ? paths.job : 'panels-executor-typescript.service';
+    const label =
+      system === 'darwin'
+        ? paths.job
+        : current
+          ? 'regular-staff-machine.service'
+          : 'panels-executor-typescript.service';
     const path = system === 'darwin' ? paths.plist : join(login, label);
     const environment = { PLAN_EXECUTOR_ROOT: state };
     file(
@@ -201,7 +251,23 @@ function fixture(system: System) {
     running: [...running.keys()].sort(),
     login: [...(system === 'darwin' ? readdirSync(login) : enabled)].sort(),
   });
+  /** Much faster than turning the home off or on again, so a case with many steps stays short. */
+  const save = () => {
+    const [was_running, was_enabled, was_linked] = [[...running], [...enabled], [...linked]];
+    const files = files_in(account);
+    return () => {
+      for (const kept of [running, enabled, linked]) kept.clear();
+      for (const [label, path] of was_running) running.set(label, path);
+      for (const name of was_enabled) enabled.add(name);
+      for (const [name, path] of was_linked) linked.set(name, path);
+      const now = files_in(account);
+      for (const path of Object.keys(now)) if (!(path in files)) rmSync(path);
+      for (const [path, content] of Object.entries(files))
+        if (now[path] !== content) put_back(path, content);
+    };
+  };
   const agents: string[] = [];
+  const reported: HomeWorkPart[] = [];
   const deps: HomeControlDependencies = {
     host,
     execution,
@@ -209,8 +275,19 @@ function fixture(system: System) {
     stop_agents: async () => agents,
     answers: async () => true,
     now_ms: () => NOW,
+    work: {
+      children: new OneShotChildren(execution.child_processes),
+      running_agents: (root) => count_running_agents(root, execution.child_processes),
+      report: (part) => reported.push(part),
+    },
+    sign_out: async () => (step(), []),
+    remove_tailscale_entries: async () => (step(), []),
+    mount_points: async () => ['/', '/mnt/backup'],
+    remove_simulators: async () => step(),
+    go_on_in: () => null,
   };
   return {
+    reported,
     account,
     usual,
     login,
@@ -220,20 +297,53 @@ function fixture(system: System) {
     changes,
     agents,
     stuck,
+    by_switch,
     deps,
     file,
     home,
     joined,
     snapshot,
+    save,
+    each_step: (action: () => void) => {
+      on_step = action;
+    },
     crash: (at: number) => {
-      crash_at = changes.length + at;
+      crash_at = steps + at;
     },
     answers_only: (commands: number) => {
       answers_left = commands;
     },
     ask: (command: HomeControlRequest['command'], root = usual) =>
-      control_home(command === 'list' ? { command } : { command, root }, deps),
+      control_home(
+        command === 'list'
+          ? { command }
+          : command === 'finish_setup'
+            ? { command, root, port: USUAL_PORT }
+            : { command, root },
+        deps,
+      ),
   };
+}
+/** Each file and each link of a folder, with what is in it. */
+function files_in(folder: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const name of readdirSync(folder)) {
+    const path = join(folder, name);
+    const info = lstatSync(path);
+    if (info.isDirectory()) Object.assign(found, files_in(path));
+    else
+      found[path] = info.isSymbolicLink()
+        ? `-> ${readlinkSync(path)}`
+        : readFileSync(path, 'latin1');
+  }
+  return found;
+}
+/** The opposite of `files_in`. */
+function put_back(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  rmSync(path, { force: true });
+  if (content.startsWith('-> ')) symlinkSync(content.slice(3), path);
+  else writeFileSync(path, content, 'latin1');
 }
 const attempt = (state: string, seconds_ago: number, steps = {}) =>
   JSON.stringify({
@@ -243,13 +353,83 @@ const attempt = (state: string, seconds_ago: number, steps = {}) =>
     updated_at: new Date(NOW - seconds_ago * 1000).toISOString(),
   });
 
+/** The power went at some moment between the removal of the installer's mark and the end of the install. */
+async function setup_goes_on(): Promise<void> {
+  const command_link = (f: ReturnType<typeof fixture>) => join(f.account, '.local/bin/panels');
+  /** The first `whole` start files are there, and the next one has only its first bytes. */
+  const lost = async (whole: number, future = false) => {
+    const f = fixture('linux', future);
+    await f.home(f.usual, future ? 'com.regularstaff.home' : 'com.panels.home', USUAL_PORT, true);
+    const all = f.snapshot();
+    const units = files_in(f.login);
+    f.running.clear();
+    f.enabled.clear();
+    rmSync(join(f.usual, 'machine/data/updates'), { recursive: true });
+    f.file(join(f.usual, 'app/manifest.json'), JSON.stringify({ app_sha: 'a'.repeat(40) }));
+    for (const [index, path] of Object.keys(units).entries())
+      if (index === whole) writeFileSync(path, units[path]!.slice(0, 20));
+      else if (index > whole) rmSync(path);
+    const finished = () => {
+      assert.deepEqual(f.snapshot(), all);
+      assert.deepEqual(files_in(f.login), units);
+      assert.equal(readFileSync(command_link(f), 'utf8'), home_command_wrapper(f.usual));
+    };
+    return { f, finished, first: Object.keys(units)[0]!, count: Object.keys(units).length };
+  };
+  const { count } = await lost(0);
+  for (const whole of [0, count - 1, count]) {
+    const { f, finished } = await lost(whole, whole === count - 1);
+    assert.equal((await f.ask('finish_setup')).answer, 'on');
+    finished();
+  }
+  // This try can end hard too, and systemd can stop to answer. The other tests cover `turn_on`.
+  for (const stop of ['crash', 'answers_only'] as const) {
+    let steps = 0;
+    for (; ; steps++) {
+      const { f, finished } = await lost(1);
+      f[stop](steps);
+      const done = await f.ask('finish_setup').catch((error: Error) => error);
+      f[stop](Infinity);
+      if (f.running.size > 0) break;
+      assert(done instanceof Error || done.answer !== 'on');
+      assert.equal((await f.ask('finish_setup')).answer, 'on');
+      finished();
+    }
+    assert(steps > 1, `${steps} steps`);
+  }
+  // What a person did since then stays.
+  const { f, first } = await lost(count);
+  const refused = async (words: RegExp) => {
+    const before = [f.snapshot(), files_in(f.login)];
+    const answer = await f.ask('finish_setup');
+    assert(answer.answer === 'refused', JSON.stringify(answer));
+    assert.match(answer.reason, words);
+    assert.deepEqual([f.snapshot(), files_in(f.login)], before);
+  };
+  const unit = readFileSync(first, 'utf8');
+  f.file(first, unit + '# mine\n');
+  await refused(/A person changed this file/);
+  f.file(first, unit);
+  assert.equal((await f.ask('finish_setup')).answer, 'on');
+  f.file(join(f.usual, 'data/dispatcher.lock'), '');
+  assert.equal((await f.ask('turn_off')).answer, 'off');
+  await refused(/is not running\. Start it, then try again/);
+}
+
 for (const system of ['linux', 'darwin'] as const) {
   test(`${system}: off and on leave a second home and a joined machine whole, and go on after a crash at any step`, async () => {
     const f = fixture(system);
-    await f.home(join(f.account, 'my home'), 'com.example.second', 45001, true);
+    const future = join(
+      f.account,
+      system === 'linux'
+        ? '.local/share/regular-staff-home'
+        : 'Library/Application Support/RegularStaff',
+    );
+    f.file(join(future, 'personal'), 'kept');
+    await f.home(join(f.account, 'my home'), 'com.example.second', SECOND_PORT, true);
     f.joined('https://elsewhere.example');
     const others = f.snapshot();
-    await f.home(f.usual, 'com.panels.home', 45000, true);
+    await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
     // The job of a machine update that hangs is part of the home too.
     const helper = 'panels-machine-update-abc' + (system === 'linux' ? '.service' : ''),
       updates = join(f.usual, 'machine/data/updates');
@@ -268,6 +448,7 @@ for (const system of ['linux', 'darwin'] as const) {
       ['turn_off', others, 'off'],
       ['turn_on', all, 'on'],
     ] as const) {
+      const restore = f.save();
       let steps = 0;
       for (; ; steps++) {
         f.crash(steps);
@@ -277,7 +458,7 @@ for (const system of ['linux', 'darwin'] as const) {
         assert.equal(done.message, 'crash');
         assert.equal((await f.ask(command)).answer, answer);
         assert.deepEqual(f.snapshot(), end);
-        await f.ask(command === 'turn_off' ? 'turn_on' : 'turn_off');
+        restore();
       }
       assert(steps > 5, `${steps} steps`);
       const before = f.changes.length;
@@ -294,20 +475,33 @@ for (const system of ['linux', 'darwin'] as const) {
           .map(({ address, state, usual_folder }) => [address, state, usual_folder])
           .sort(),
         [
-          ['http://127.0.0.1:45000', answer, true],
-          ['http://127.0.0.1:45001', 'on', false],
+          [`http://127.0.0.1:${USUAL_PORT}`, answer, true],
+          [`http://127.0.0.1:${SECOND_PORT}`, 'on', false],
         ],
       );
     }
+    assert.equal((await f.ask('turn_off')).answer, 'off');
+    const other_program = createServer().listen(USUAL_PORT, '127.0.0.1');
+    await once(other_program, 'listening');
+    const busy = await f.ask('turn_on');
+    other_program.close();
+    await once(other_program, 'close');
+    assert(busy.answer === 'refused', JSON.stringify(busy));
+    assert.match(busy.reason, new RegExp(`Another program uses port ${USUAL_PORT}\\.`));
+    assert.deepEqual(f.snapshot(), others);
+    assert.equal((await f.ask('turn_on')).answer, 'on');
   });
 
-  test(`${system}: a home that moved back stops the machine code that works for it, wherever it is`, async () => {
+  test(`${system}: a home that moved back stops the machine code that works for it, and a setup without its last steps goes on`, async () => {
     const f = fixture(system);
-    await f.home(f.usual, 'com.panels.home', 45000, true, true);
-    const back = await f.home(f.usual + '-2', 'com.panels.home-2', 45002, false);
+    await f.home(f.usual, 'com.panels.home', USUAL_PORT, true, true);
+    const back = await f.home(f.usual + '-2', 'com.panels.home-2', BACK_PORT, false);
     const address = executor_link_socket_path(join(back, 'data/planner.db'));
-    const joined = f.joined(address);
+    const joined = f.joined(address, true);
     const all = f.snapshot();
+    const removal = await f.ask('remove', back);
+    assert(removal.answer === 'refused' && removal.reason.includes('is in another folder'));
+    assert.deepEqual(f.snapshot(), all);
     assert.equal((await f.ask('turn_off', back)).answer, 'off');
     assert(!f.running.has(joined));
     // The old home still tells other machines the new address.
@@ -322,6 +516,39 @@ for (const system of ['linux', 'darwin'] as const) {
     assert([...f.running.keys()].every((name) => !name.includes('.machine')));
     const answer = await f.ask('turn_off');
     assert(answer.answer === 'refused' && answer.reason.includes('moved to another computer'));
+    for (const earlier_active of [true, false]) {
+      const next = fixture(system);
+      const current = join(
+        next.account,
+        system === 'linux'
+          ? '.local/share/regular-staff-home'
+          : 'Library/Application Support/RegularStaff',
+      );
+      const path = earlier_active ? next.usual : current;
+      const moved = earlier_active ? current : next.usual;
+      const service = (folder: string) =>
+        folder === current ? 'com.regularstaff.home' : 'com.panels.home';
+      await next.home(moved, service(moved), USUAL_PORT, true, true);
+      next.file(join(moved, 'personal'), 'kept');
+      const before = files_in(moved);
+      await next.home(path, service(path), BACK_PORT, true);
+      const list = await next.ask('list');
+      assert(
+        list.answer === 'homes' &&
+          [path, moved].every((root) =>
+            list.homes.some((home) => home.root === root && home.usual_folder),
+          ),
+      );
+      assert.equal((await next.ask('turn_off', path)).answer, 'off');
+      assert(next.running.has(service(moved) + (system === 'linux' ? '.service' : '')));
+      assert.equal((await next.ask('turn_on', path)).answer, 'on');
+      next.file(join(path, 'data/update-installer.lock'), '');
+      next.file(join(path, 'app/program'), '');
+      const removed = await next.ask('remove', path);
+      assert.equal(removed.answer, 'removed', JSON.stringify(removed));
+      assert.deepEqual(files_in(moved), before);
+    }
+    if (system === 'linux') await setup_goes_on();
   });
 }
 
@@ -329,13 +556,14 @@ test.each(['linux', 'darwin'] as const)(
   '%s: a system that does not answer, at any point, never makes a home off or on',
   async (system) => {
     const f = fixture(system);
-    await f.home(f.usual, 'com.panels.home', 45000, true);
-    for (const [command, back, end] of [
-      ['turn_off', 'turn_on', 'off'],
-      ['turn_on', 'turn_off', 'on'],
+    await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+    for (const [command, end] of [
+      ['turn_off', 'off'],
+      ['turn_on', 'on'],
     ] as const) {
       if (command === 'turn_on') await f.ask('turn_off');
       const before = f.snapshot();
+      const restore = f.save();
       const seen: string[] = [];
       for (let commands = 0; ; commands++) {
         f.answers_only(commands);
@@ -345,9 +573,12 @@ test.each(['linux', 'darwin'] as const)(
         if (answer.answer === end) break;
         assert(answer.answer === 'refused' || answer.answer === 'not_finished');
         assert.match(answer.reason, /does not answer\. Log in to this computer again/);
+        // After a refusal, the next try starts from the same state.
         if (answer.answer === 'refused') assert.deepEqual(f.snapshot(), before);
-        assert.equal((await f.ask(command)).answer, end);
-        await f.ask(back);
+        else {
+          assert.equal((await f.ask(command)).answer, end);
+          restore();
+        }
       }
       assert.equal(seen[0], 'refused');
       assert(seen.includes('not_finished'));
@@ -362,8 +593,8 @@ test.each(['linux', 'darwin'] as const)(
 
 test('turn off refuses a live update or move without any change, and goes on after a stuck one', async () => {
   const f = fixture('linux');
-  await f.home(f.usual, 'com.panels.home', 45000, true);
-  const chosen = await f.home(join(f.account, 'mine'), 'com.example.mine', 45001, false);
+  await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+  const chosen = await f.home(join(f.account, 'mine'), 'com.example.mine', SECOND_PORT, false);
   const data = join(f.usual, 'data'),
     all = f.snapshot();
   const refused = async (words: RegExp, root = f.usual) => {
@@ -378,10 +609,29 @@ test('turn off refuses a live update or move without any change, and goes on aft
   };
   await refused(/chose the folder/, chosen);
   await refused(/no Regular Staff home/, join(f.account, 'nothing'));
+  const removal_refused = async (words: RegExp, root = f.usual) => {
+    const answer = await f.ask('remove', root);
+    assert(answer.answer === 'refused', JSON.stringify(answer));
+    assert.match(answer.reason, words);
+    assert.deepEqual(f.snapshot(), all);
+  };
+  const { mount_points } = f.deps;
+  Object.assign(f.deps, { mount_points: async () => ['/', join(f.usual, 'workspaces/disk')] });
+  await removal_refused(/connected at .*workspaces\/disk/);
+  Object.assign(f.deps, { mount_points });
+  f.file(f.usual + '.removed/mine', '');
+  await removal_refused(/is in the way/);
+  rmSync(f.usual + '.removed', { recursive: true });
+  await removal_refused(/part that runs its agents is in another folder/, chosen);
+  await f.home(join(f.usual, 'inner'), 'com.example.inner', INNER_PORT, true);
+  Object.assign(all, f.snapshot());
+  await removal_refused(/inner is inside the folder of this home/);
+  await removal_refused(/is inside the folder/, join(f.usual, 'inner'));
 
   const update = join(data, 'update-attempt.json');
   f.file(update, attempt('preparing', 600));
   await refused(/An update of Regular Staff runs\. Try again/);
+  await removal_refused(/An update of Regular Staff runs\. Try again/);
   f.file(update, attempt('installing', 5));
   await refused(/An update of Regular Staff runs/);
   await with_installer_lock(data, 'u1', async () => {
@@ -428,12 +678,13 @@ test('turn off takes away the crontab line of each machine code that it stopped,
   const remove_comeback = (unit: string) => {
     assert(!f.running.has(basename(unit)), 'the machine code can still write its line');
     lines.delete(unit);
+    return true;
   };
   const host = { ...f.deps.host, remove_comeback };
   Object.assign(f.deps, { host, services: linux_home_control(host, f.deps.execution) });
   const line_of = (name: string) => join(f.login, name);
-  await f.home(join(f.account, 'mine'), 'com.example.mine', 45001, true);
-  await f.home(f.usual, 'com.panels.home', 45000, true);
+  await f.home(join(f.account, 'mine'), 'com.example.mine', SECOND_PORT, true);
+  await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
   const joined = f.joined(executor_link_socket_path(join(f.usual, 'data/planner.db')));
   const own = line_of('com.panels.home.machine.service');
   const other = line_of('com.example.mine.machine.service');
@@ -453,7 +704,8 @@ test('turn off takes away the crontab line of each machine code that it stopped,
 // The crontab test has the Linux service that does not stop.
 test('darwin: a part or an agent that still runs is named, and the home stays out of the login', async () => {
   const f = fixture('darwin');
-  await f.home(f.usual, 'com.panels.home', 45000, true);
+  await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+  for (const label of f.running.keys()) f.by_switch.add(label);
   f.agents.push('the agent of "Paint the fence"');
   const answer = await f.ask('turn_off');
   assert(answer.answer === 'not_finished');
@@ -477,8 +729,8 @@ test.each(['linux', 'darwin'] as const)(
   '%s: a damaged home does not hide the others',
   async (system) => {
     const f = fixture(system);
-    await f.home(f.usual, 'com.panels.home', 45000, true);
-    const root = await f.home(join(f.account, 'mine'), 'com.example.mine', 45001, false);
+    await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+    const root = await f.home(join(f.account, 'mine'), 'com.example.mine', SECOND_PORT, false);
     // The name of one of its services belongs to another installation.
     if (system === 'linux') f.file(join(f.login, 'com.example.mine.backup.service'), '[Service]\n');
     else f.running.set('com.example.mine.backup', join(f.account, 'other.plist'));
@@ -502,4 +754,246 @@ test('the program answers when the app folder is a link, as after an update', ()
   const result = spawnSync(process.execPath, [program], { input: '{}', encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Home control stopped: The request must be list/);
+});
+
+// Risk: a removal that stops half way loses the work of a home that stays, or of its neighbors.
+test('a removal that stops at any step leaves the home whole or goes on to the end, and touches nothing of others', async () => {
+  const prepare = async (system: System) => {
+    const f = fixture(system);
+    const lines = new Set<string>();
+    const host = {
+      ...f.deps.host,
+      remove_comeback: (unit: string) => (lines.delete(unit), true),
+    };
+    const services = (system === 'darwin' ? darwin_home_control : linux_home_control)(
+      host,
+      f.deps.execution,
+    );
+    Object.assign(f.deps, { host, services });
+    f.file(
+      join(
+        f.account,
+        system === 'linux'
+          ? '.local/share/regular-staff-home'
+          : 'Library/Application Support/RegularStaff',
+        'unrelated',
+      ),
+      'kept',
+    );
+    const second = await f.home(
+      join(f.account, 'my home'),
+      'com.example.second',
+      SECOND_PORT,
+      true,
+    );
+    f.joined('https://elsewhere.example');
+    const project = join(f.account, 'project');
+    const skills = join(f.account, '.claude/skills');
+    f.file(join(project, 'kept.txt'), 'kept');
+    f.file(join(project, '.git/worktrees/other/gitdir'), join(second, 'work/.git\n'));
+    f.file(join(f.account, '.pw/t_33333333-0a1b2c/x'), '');
+    mkdirSync(skills, { recursive: true });
+    symlinkSync(join(second, 'machine/data/skills/a'), join(skills, 'theirs'));
+    for (const ticket of ['t_22222222', 't_33333333'])
+      mkdirSync(join(second, 'data/files/tickets', ticket), { recursive: true });
+    f.file(join(f.account, '.pw/t_22222222-0a1b2c/x'), '');
+    lines.add('another line');
+    const [others, before] = [f.snapshot(), files_in(f.account)];
+
+    // One home is on another disk, with a link at the usual place. The person names the link.
+    const place = system === 'darwin' ? join(f.account, 'disk/home') : f.usual;
+    const root = await f.home(place, 'com.panels.home', USUAL_PORT, true);
+    if (place !== f.usual) {
+      mkdirSync(dirname(f.usual), { recursive: true });
+      symlinkSync(place, f.usual);
+    }
+    const work = join(root, 'data/files/tickets/t_11111111/worktree');
+    const entry = join(project, '.git/worktrees/own');
+    f.file(join(work, 'work.txt'), 'only here');
+    f.file(join(work, '.git'), `gitdir: ${entry}\n`);
+    f.file(join(entry, 'gitdir'), join(work, '.git\n'));
+    f.file(join(entry, 'HEAD'), 'ref: refs/heads/own\n');
+    f.file(join(entry, 'commondir'), '../..\n');
+    mkdirSync(join(root, 'data/files/tickets/t_22222222'));
+    f.file(join(f.account, '.pw/t_11111111-0a1b2c/x'), '');
+    f.file(join(f.account, '.local/bin/panels'), home_command_wrapper(root));
+    f.file(join(f.account, '.local/bin/staff'), home_command_wrapper(root, 'staff'));
+    symlinkSync(join(root, 'machine/data/skills/a'), join(skills, 'own'));
+    symlinkSync(project, join(root, 'data/link-out'));
+    f.file(join(root, 'app/program'), '');
+    // A home that ran has them.
+    f.file(join(root, 'data/update-installer.lock'), '');
+    f.file(join(root, 'machine/data/updates/machine-service-trial.json.lock'), '');
+    if (system === 'linux') {
+      lines.add(join(f.login, 'com.panels.home.machine.service'));
+      f.file(join(f.account, '.local/share/systemd/timers/stamp-com.panels.home.backup.timer'), '');
+    }
+    const [all, whole] = [f.snapshot(), files_in(f.account)];
+    return { f, root, lines, others, before, all, whole };
+  };
+  /** False when the removal needed no step after this one. */
+  const stops_at = async (system: System, at: number): Promise<boolean> => {
+    const { f, root, lines, others, before, all, whole } = await prepare(system);
+    f.crash(at);
+    const first = await f.ask('remove').catch((error: Error) => error);
+    f.crash(Infinity);
+    const where = `${system}, step ${at}`;
+    if (first instanceof Error) {
+      assert.equal(first.message, 'crash', where);
+      if (existsSync(root)) {
+        assert.equal((await f.ask('turn_on')).answer, 'on', where);
+        rmSync(join(root, 'home-removal.json'), { force: true });
+        assert.deepEqual(files_in(f.account), whole, where);
+        assert.deepEqual(f.snapshot(), all, where);
+      } else {
+        const listed = await f.ask('list');
+        assert(listed.answer === 'homes');
+        assert.deepEqual(listed.removals, [{ root, state: 'removing' }], where);
+      }
+    }
+    if (first instanceof Error && !existsSync(root))
+      assert.equal((await f.ask('finish_removal')).answer, 'removed', where);
+    // At the end, the link is gone too.
+    const done = await f.ask('remove', existsSync(f.usual) ? f.usual : root);
+    assert(done.answer === 'removed', `${where}: ${JSON.stringify(done)}`);
+    assert.deepEqual(
+      done.left.map(({ what }) => what).filter((what) => what.startsWith(f.account)),
+      [join(f.account, '.pw/t_22222222-0a1b2c')],
+    );
+    assert.deepEqual(readdirSync(done.folder).sort(), ['app', 'home-removal.json'], where);
+    rmSync(done.folder, { recursive: true });
+    assert.deepEqual(files_in(f.account), before, where);
+    assert.deepEqual(f.snapshot(), others, where);
+    assert.deepEqual([...lines], ['another line'], where);
+    assert.equal((await f.ask('remove')).answer, 'refused');
+    return first instanceof Error;
+  };
+  /**
+   * A person puts the home back from a backup, with the same files, while its removal is stopped or
+   * still runs. False when the removal needed no step after this one.
+   */
+  const comes_back_at = async (
+    system: System,
+    at: number,
+    is_stopped: boolean,
+  ): Promise<boolean> => {
+    const { f, root, lines, whole } = await prepare(system);
+    const own_line = join(f.login, 'com.panels.home.machine.service');
+    let steps = 0;
+    let is_back = false;
+    f.each_step(() => {
+      if (is_back || !existsSync(root + '.removing') || steps++ < at) return;
+      if (is_stopped) f.crash(0);
+      for (const [path, content] of Object.entries(whole)) put_back(path, content);
+      if (system === 'linux') lines.add(own_line);
+      is_back = true;
+    });
+    const where = `${system}, back at step ${at}, ${is_stopped ? 'stopped' : 'running'}`;
+    let done = await f.ask('remove').catch((error: Error) => error);
+    f.crash(Infinity);
+    if (!is_back) return false;
+    if (is_stopped && done instanceof Error) {
+      const wrong = await f.ask('remove');
+      assert(
+        wrong.answer === 'refused' && /older removal/.test(wrong.reason),
+        `${where}: ${JSON.stringify(wrong)}`,
+      );
+      done = await f.ask('finish_removal');
+    }
+    assert(!(done instanceof Error) && done.answer === 'removed', `${where}: ${String(done)}`);
+    rmSync(done.folder, { recursive: true });
+    assert.deepEqual(files_in(f.account), whole, where);
+    assert.deepEqual(
+      [...lines].sort(),
+      ['another line', ...(system === 'linux' ? [own_line] : [])].sort(),
+      where,
+    );
+    // What went before the home came back is not in the answer.
+    const left = new Set(done.left.map(({ what }) => what));
+    for (const kept of [
+      '.local/bin/panels',
+      '.local/bin/staff',
+      '.claude/skills/own',
+      '.pw/t_11111111-0a1b2c',
+    ])
+      assert(at > 0 || left.has(join(f.account, kept)), `${where}: ${kept} is not named`);
+    assert.equal((await f.ask('finish_removal')).answer, 'refused');
+    return true;
+  };
+  // The account owns the link even when the target contains our exact wrapper.
+  {
+    const { f, root } = await prepare('linux');
+    const link = join(f.account, '.local/bin/panels');
+    const target = join(f.account, 'my-command');
+    f.file(target, home_command_wrapper(root));
+    rmSync(link);
+    symlinkSync(target, link);
+    const done = await f.ask('remove');
+    assert(done.answer === 'removed');
+    assert(done.left.some(({ what }) => what === link));
+    assert.equal(readlinkSync(link), target);
+    assert.equal(readFileSync(target, 'utf8'), home_command_wrapper(root));
+  }
+  const at_each_step = async (try_at: (at: number) => Promise<boolean>, least: number) => {
+    for (let reached = 0, at = 0; ; at += 8) {
+      const tries = await Promise.all([...Array(8).keys()].map((step) => try_at(at + step)));
+      reached += tries.filter(Boolean).length;
+      if (tries.every(Boolean)) continue;
+      assert(reached >= least, `${reached} steps`);
+      return;
+    }
+  };
+  for (const system of ['linux', 'darwin'] as const)
+    await Promise.all([
+      at_each_step((at) => stops_at(system, at), 16),
+      at_each_step((at) => comes_back_at(system, at, true), 6),
+      at_each_step((at) => comes_back_at(system, at, false), 6),
+    ]);
+}, 60_000);
+
+// Risk: a person reads the zero of a failed check as "nothing to lose".
+test('the look at the work names each check that fails, and never shows a zero for it', async () => {
+  const f = fixture('linux');
+  const root = await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+  const path = join(root, 'data/planner.db');
+  const database = new DatabaseSync(path);
+  database.exec(`CREATE TABLE tickets(stage,manager_id);
+    CREATE TABLE managers(id,archived_at);
+    CREATE TABLE machines(is_home,removed_at_ms);
+    INSERT INTO managers VALUES ('m_old',1);
+    INSERT INTO tickets VALUES ('needs_brief','m_a'),('done','m_a'),('needs_brief','m_old');
+    INSERT INTO machines VALUES (1,NULL),(0,NULL),(0,5);`);
+  database.close();
+  const folder = join(root, 'data/files/tickets/t_own/worktree');
+  f.file(join(folder, 'notes.txt'), 'only here');
+  f.file(join(root, 'workspaces/w1/draft.txt'), 'only here');
+  const before = files_in(f.account);
+  const counts = async () => {
+    const answer = await f.ask('look_at_work');
+    assert(answer.answer === 'work');
+    assert.deepEqual(new Set(f.reported.splice(0)), new Set(answer.parts));
+    return Object.fromEntries(
+      answer.parts.map((part) => [part.what, 'count' in part ? part.count : 'failed']),
+    );
+  };
+  // Files beside a checkout count too, and Git fails on this one.
+  f.file(join(root, 'workspaces/w2/repository/.git'), 'broken');
+  f.file(join(root, 'workspaces/w2/beside.txt'), 'only here');
+  Object.assign(before, files_in(f.account));
+  const good = { open_tickets: 1, other_machines: 1, running_agents: 0, folders: 4 };
+  assert.deepEqual(await counts(), good);
+  assert.deepEqual(files_in(f.account), before);
+
+  const record = join(root, `machine/data/run/worker-processes/${'a'.repeat(32)}.json`);
+  f.file(record, 'broken');
+  assert.deepEqual(await counts(), { ...good, running_agents: 'failed' });
+  rmSync(record);
+  for (const unread of [join(root, 'data/files/tickets'), join(root, 'workspaces')]) {
+    chmodSync(unread, 0);
+    const found = await counts();
+    chmodSync(unread, 0o700);
+    assert.deepEqual(found, { ...good, folders: 'failed' });
+  }
+  f.file(path, 'broken');
+  assert.deepEqual(await counts(), { ...good, open_tickets: 'failed', other_machines: 'failed' });
 });

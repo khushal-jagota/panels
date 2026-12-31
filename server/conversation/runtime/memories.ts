@@ -13,7 +13,7 @@ import type { ConversationState } from './state.ts';
 /** GBrain's hook reads this many turns after a compaction. */
 const TURNS = 20;
 
-/** What the memory brings for the messages that go now, as one more message from Panels. */
+/** What the memory brings for the messages that go now, as one more message from Regular Staff. */
 export async function bring_memories(
   host: Pick<DeliveryServices, 'options'>,
   state: ConversationState,
@@ -26,7 +26,7 @@ export async function bring_memories(
     const memories = await bring(() => {
       const talk = store.start_admission_database.read((sql) => read_talk(sql, conversation_id));
       const now = turns_of(messages);
-      // A notice of Panels alone is about nothing that the memory knows.
+      // A notice of Regular Staff alone is about nothing that the memory knows.
       if (talk.moment === 'message' && now.length === 0) return null;
       const turns = [...talk.turns, ...now].slice(-TURNS);
       return turns.length === 0
@@ -34,7 +34,10 @@ export async function bring_memories(
         : {
             ...talk,
             turns,
-            asks_first: !host.options.acts_without_a_yes?.(state.record.backend_key),
+            asks_first: !host.options.acts_without_a_yes?.(
+              state.record.backend_key,
+              state.record.conversation_id,
+            ),
           };
     });
     return (
@@ -53,7 +56,7 @@ export async function bring_memories(
 
 type Said = Pick<PromptEventPayload, 'content' | 'sender' | 'recipient' | 'sender_label'> &
   Partial<Pick<PromptEventPayload, 'step_decisions'>>;
-/** Empty for the text that Panels writes itself. The guide of a step is such text. */
+/** Empty for the text that Regular Staff writes itself. The guide of a step is such text. */
 function words_of(said: Said): string {
   const text = message_content_text(said.content);
   const step_decisions = said.step_decisions ?? [];
@@ -95,20 +98,27 @@ function read_talk(sql: ReadSql, conversation_id: string): Talk {
   ]
     .sort((one, other) => one.sequence - other.sequence)
     .flatMap(({ payload }) => turn_of(payload));
-  const brought = sql.all<{ payload: string }>(
-    `SELECT payload FROM conversation_events WHERE conversation_id=? AND kind='prompt' AND sequence>?
+  const brought = sql
+    .all<{ payload: string; created_at: number }>(
+      `SELECT payload,created_at FROM conversation_events WHERE conversation_id=? AND kind='prompt' AND sequence>?
        AND json_extract(payload,'$.memory_pages') IS NOT NULL ORDER BY sequence`,
-    [conversation_id, compacted],
-  );
+      [conversation_id, compacted],
+    )
+    .map(({ payload, created_at }) => ({
+      created_at,
+      text: message_content_text(
+        (conversation_event_payload_from_canonical_json('prompt', payload) as PromptEventPayload)
+          .content,
+      ),
+    }));
+  const yesterday = Date.now() / 1000 - 86_400;
   return {
     conversation_id,
     moment: prompted === 0 ? 'start' : compacted > prompted ? 'after_compaction' : 'message',
     turns,
-    brought: brought.map(({ payload }) =>
-      message_content_text(
-        (conversation_event_payload_from_canonical_json('prompt', payload) as PromptEventPayload)
-          .content,
-      ),
+    brought: brought.map(({ text }) => text),
+    brought_today: brought.flatMap(({ text, created_at }) =>
+      created_at > yesterday ? [text] : [],
     ),
   };
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   // Mechanical translation of T3 mobile UsageRouteScreen.tsx:392–620.
   import { type UsageSummaryInput, type UsageProviderKind } from "../../lib/usage/contracts";
   import { calculateUsageTotals } from "../../lib/usage/usageTotals";
@@ -14,6 +15,7 @@
     /** The tokens of the memory in the same window. Null when it is off. */
     memoryTokens: number | null;
   } = $props();
+  const sourcesOpen = kept("sources-open", false);
   const namesMachines = $derived(new Set(summary.sources.map(source => source.machineId)).size > 1);
   const selected = $derived({ ...summary,
     buckets: summary.buckets.filter(bucket => providers.includes(bucket.provider)),
@@ -76,7 +78,7 @@
       <article class="model-row"><i style:background={usageSourceColor(model.provider, drivers)}></i><div><span>{model.model}</span><small>{formatPercent(model.costShare)} of cost, {formatTokens(model.totalTokens)} tokens</small></div><strong>{formatUsd(model.costUsd)}</strong></article>
     {/each}
   </section>{/if}
-  <details class="sources"><summary>Sources ({summary.scanDurationMs} ms)</summary>
+  <details class="sources" bind:open={sourcesOpen.value}><summary>Sources ({summary.scanDurationMs} ms)</summary>
     <p>Observed {formatDateTimeShort(summary.readAt, input.timeZone)}</p>
     {#each summary.sources as source (`${source.machineId}:${source.fingerprint.provider}:${source.fingerprint.resolvedHomePath}`)}
       <p>{namesMachines ? `${source.machineName}: ` : ""}{usageSourceLabel(source.fingerprint.provider, drivers)}, {source.status}, {source.scannedFiles} files, {source.distinctSessions} sessions{source.message ? `, ${source.message}` : ""}</p>

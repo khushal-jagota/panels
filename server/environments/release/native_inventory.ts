@@ -27,6 +27,7 @@ import {
 import type { ReleaseExecution } from './contracts.ts';
 import {
   GLIBC_LIBRARIES,
+  MINIMUM_GLIBC,
   MINIMUM_NODE_VERSION,
   RuntimeContractError,
   SUPPORTED_CPU_FEATURES,
@@ -41,6 +42,7 @@ import {
   read_dynamic,
   read_elf,
 } from './native/elf.ts';
+import { at_least } from './logic/host.ts';
 import {
   copied_component,
   copy_with_metadata,
@@ -50,7 +52,6 @@ import {
 } from './native/providers.ts';
 import {
   GLIBC_INTERPRETER,
-  MAXIMUM_GLIBC,
   NATIVE_TOOL_SECONDS,
   PRIVATE_LIBRARY_DIRECTORY,
 } from './native/configuration.ts';
@@ -61,6 +62,7 @@ export async function complete_node_runtime(
   app_root: string,
   execution: ReleaseExecution,
   target: RuntimeTarget,
+  contents: 'application' | 'memory programs' = 'application',
 ): Promise<NodeRuntimeContract> {
   assert_release_execution(execution);
   app_root = await realpath(app_root);
@@ -70,10 +72,9 @@ export async function complete_node_runtime(
     throw new RuntimeContractError('Node runtime packaging requires Linux x86_64');
   if (target.system !== 'linux' || target.architecture !== 'x86_64')
     throw new RuntimeContractError('Linux native packaging requires a Linux x86_64 target');
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  if (major !== 22 || minor < 18)
+  if (!process.versions.node.startsWith('26.'))
     throw new RuntimeContractError(
-      `Node runtime packaging requires host Node ${MINIMUM_NODE_VERSION} or newer in major 22`,
+      `Node runtime packaging requires host Node ${MINIMUM_NODE_VERSION} or newer in major 26`,
     );
   const readelf = await find_release_executable('readelf'),
     patchelf = await find_release_executable('patchelf');
@@ -98,7 +99,7 @@ export async function complete_node_runtime(
     return object;
   }
   const node = await source_object(process.execPath);
-  if (target.role === 'home') {
+  if (contents === 'application') {
     const bundled_node = join(app_root, BUNDLED_NODE_PATH);
     await mkdir(dirname(bundled_node), { recursive: true });
     await copy_with_metadata(node.path, bundled_node, execution);
@@ -208,14 +209,10 @@ export async function complete_node_runtime(
     const versions = [
       ...new Set([...version_notes.matchAll(/\bGLIBC_(\d+\.\d+)\b/g)].map((match) => match[1])),
     ].sort();
-    if (
-      !inactive &&
-      versions.some((version) => {
-        const [major, minor] = version.split('.').map(Number);
-        return major > MAXIMUM_GLIBC[0] || (major === MAXIMUM_GLIBC[0] && minor > MAXIMUM_GLIBC[1]);
-      })
-    )
-      throw new RuntimeContractError(`ELF exceeds supported glibc 2.39 boundary: ${name}`);
+    if (!inactive && versions.some((version) => !at_least(MINIMUM_GLIBC, version)))
+      throw new RuntimeContractError(
+        `ELF exceeds supported glibc ${MINIMUM_GLIBC} boundary: ${name}`,
+      );
     drafts.set(path, {
       path: name,
       format: 'ELF',
@@ -290,7 +287,7 @@ export async function complete_node_runtime(
     copied_components[path] = await copied_component(source, app_root, execution);
   const document: NativeInventory = {
     version: 2,
-    node_major: 22,
+    node_major: 26,
     package_metadata: 'npm package.json files remain in payload',
     cpu_policy: 'conservative x86-64-v3 support boundary, not vendor minimum',
     native_files: inventory.sort((a, b) =>
@@ -307,11 +304,12 @@ export async function complete_node_runtime(
     system: 'linux',
     architecture: 'x86_64',
     platforms: SUPPORTED_PLATFORMS.map((platform) => ({ ...platform })),
-    node_major: 22,
+    minimum_glibc: MINIMUM_GLIBC,
+    node_major: 26,
     minimum_node_version: MINIMUM_NODE_VERSION,
     cpu_features: [...SUPPORTED_CPU_FEATURES],
     external_libraries: [...GLIBC_LIBRARIES],
-    external_executables: target.role === 'home' ? ['sh'] : ['sh', 'node'],
+    external_executables: ['sh'],
     inventory_sha256: createHash('sha256').update(bytes).digest('hex'),
   };
   assert_release_execution(execution);

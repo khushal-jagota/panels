@@ -379,6 +379,9 @@ export class ConnectorClient {
     return !is_record(record) || record.syncError === undefined;
   }
 }
+/** A timeout says nothing about the work, also when the service calls it a refusal. */
+const is_unclear_status = (status: number): boolean =>
+  status >= 500 || status === 408 || status === 499;
 const is_refusal = (status: unknown): boolean =>
   typeof status === 'number' && status >= 400 && status < 500;
 function outcome({
@@ -426,7 +429,7 @@ function outcome({
     link: typeof headers.link === 'string' ? headers.link : null,
     unclear:
       // An answer that the connector cannot read has no refusal, and a status of the connector.
-      ((refusal?.status ?? 0) >= 500 || (status >= 500 && !is_refusal(details.status))) &&
+      (is_unclear_status(refusal?.status ?? 0) || (status >= 500 && !is_refusal(details.status))) &&
       code !== 'executor_unavailable' &&
       !code.startsWith('oauth_') &&
       !NOT_SENT.test(message) &&

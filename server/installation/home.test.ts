@@ -1,9 +1,11 @@
+import { update_home_command } from './commands.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createServer as http_server } from 'node:http';
 import { shell_quote } from '../conversation/worker_unit/logic.ts';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   linkSync,
@@ -25,7 +27,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { healthy } from '../environments/updates/installer/health.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
+import { PREVIOUS_RELEASE_REPOSITORY } from '../environments/release/source.ts';
 import { install_home, check_home_port } from './home.ts';
 import { UNFINISHED_FILE } from './unfinished.ts';
 import { begin_home_setup } from '../home_setup/data.ts';
@@ -125,74 +127,96 @@ test('Mac job conversion refuses pre-existing and late hard links before either 
 });
 
 test('Mac rollback boots out the authenticated failed candidate while launchd has no supervisor PID', async () => {
-  const f = await fixture();
-  try {
-    const { root, service: label } = f.request;
-    mkdirSync(join(root, 'app/node/bin'), { recursive: true });
-    writeFileSync(join(root, 'app/node/bin/node'), '', { mode: 0o700 });
-    const plan = await create_darwin_home_service(f.request, f.deps, false);
-    for (const file of plan.files) {
-      mkdirSync(dirname(file.path), { recursive: true });
-      writeFileSync(file.path, file.content, { mode: file.mode });
-    }
-    const target = `gui/${f.deps.uid}/${label}`;
-    const plist = join(root, 'agents', label + '.plist');
-    const program = join(root, 'app/bin/panels');
-    let loaded = true,
-      foreign = false,
-      bootouts = 0;
-    const ok = { code: 0, stdout: '', stderr: '' };
-    const io = create_darwin_home_io(f.deps.execution, f.deps.environment, {
-      processes: () => new Map(),
-      process: () => {
-        throw new Error('This launchd job has no process');
-      },
-      async command(argv) {
-        if (argv[0] === '/usr/bin/plutil')
-          return { ...ok, stdout: readFileSync(argv.at(-1)!, 'utf8') };
-        if (argv[1] === 'print') {
-          if (!loaded || argv[2] !== target)
-            return { code: 113, stdout: '', stderr: 'Could not find service' };
-          const fields = [
-            `path = ${plist}`,
-            `program = ${foreign ? '/foreign' : program}`,
-            `working directory = ${root}`,
-            'arguments = {',
-            program,
-            'serve',
-            '}',
-            'environment = {',
-            `PLAN_DB_PATH => ${root}/data/planner.db`,
-            `PLAN_CONFIG_PATH => ${root}/data/config.yaml`,
-            '}',
-          ];
-          return { ...ok, stdout: fields.join('\n') };
-        }
-        if (argv[1] === 'bootstrap') {
-          assert.equal(argv[3], plist);
-          loaded = true;
+  for (const names_app of [false, true]) await rollback(names_app);
+  async function rollback(names_app: boolean) {
+    const f = await fixture();
+    try {
+      const { root, service: label } = f.request;
+      mkdirSync(join(root, 'app/node/bin'), { recursive: true });
+      writeFileSync(join(root, 'app/node/bin/node'), '', { mode: 0o700 });
+      const plan = await create_darwin_home_service(f.request, f.deps, false, names_app);
+      for (const file of plan.files) {
+        mkdirSync(dirname(file.path), { recursive: true });
+        writeFileSync(file.path, file.content, { mode: file.mode });
+      }
+      const target = `gui/${f.deps.uid}/${label}`;
+      const plist = join(root, 'agents', label + '.plist');
+      const command: string[] = JSON.parse(plan.files[0]!.content).ProgramArguments;
+      const launcher = join(root, 'app/launcher/Panels TypeScript.app/Contents/MacOS/Panels');
+      assert.deepEqual(command, [
+        ...(names_app ? [launcher, '--panels-worker-spawn-v2'] : []),
+        join(root, 'app/bin/panels'),
+        'serve',
+      ]);
+      let loaded = true,
+        foreign = false,
+        bootouts = 0;
+      const ok = { code: 0, stdout: '', stderr: '' };
+      const io = create_darwin_home_io(f.deps.execution, f.deps.environment, {
+        processes: () => new Map(),
+        process: () => {
+          throw new Error('This launchd job has no process');
+        },
+        async command(argv) {
+          if (argv[0] === '/usr/bin/plutil')
+            return { ...ok, stdout: readFileSync(argv.at(-1)!, 'utf8') };
+          if (argv[1] === 'print') {
+            if (!loaded || argv[2] !== target)
+              return { code: 113, stdout: '', stderr: 'Could not find service' };
+            const fields = [
+              // The switch in Login Items started the job again.
+              `path = ${names_app ? '(submitted by smd.87)' : plist}`,
+              `program = ${foreign ? '/foreign' : command[0]}`,
+              `working directory = ${root}`,
+              'arguments = {',
+              ...command,
+              '}',
+              'environment = {',
+              `PLAN_DB_PATH => ${root}/data/planner.db`,
+              `PLAN_CONFIG_PATH => ${root}/data/config.yaml`,
+              '}',
+            ];
+            return { ...ok, stdout: fields.join('\n') };
+          }
+          if (argv[1] === 'bootstrap') {
+            assert.equal(argv[3], plist);
+            loaded = true;
+            return ok;
+          }
+          assert.deepEqual(argv, ['/bin/launchctl', 'bootout', target]);
+          bootouts++;
+          loaded = false;
           return ok;
-        }
-        assert.deepEqual(argv, ['/bin/launchctl', 'bootout', target]);
-        bootouts++;
-        loaded = false;
-        return ok;
-      },
-    });
-    const home = new DarwinHomeService(root, target, io);
-    await assert.rejects(home.validate_running_home(), /no running supervisor/);
-    await assert.rejects(home.stop(), /no running supervisor/);
-    loaded = false;
-    await home.start();
-    foreign = true;
-    await assert.rejects(home.stop(), /different program/);
-    assert.equal(bootouts, 0);
-    foreign = false;
-    await home.stop();
-    assert.equal(bootouts, 1);
-    assert.equal(loaded, false);
-  } finally {
-    await f.close();
+        },
+      });
+      const home = new DarwinHomeService(root, target, io);
+      // A job with parts of both forms is not a job of this home.
+      const whole = readFileSync(plist, 'utf8');
+      const { AssociatedBundleIdentifiers: _app, ...unnamed } = JSON.parse(whole);
+      writeFileSync(
+        plist,
+        JSON.stringify(
+          names_app
+            ? unnamed
+            : { ...unnamed, AssociatedBundleIdentifiers: ['com.khushaljagota.panels.desktop'] },
+        ),
+      );
+      await assert.rejects(home.stop(), /does not bind the expected installation/);
+      writeFileSync(plist, whole);
+      await assert.rejects(home.validate_running_home(), /no running supervisor/);
+      await assert.rejects(home.stop(), /no running supervisor/);
+      loaded = false;
+      await home.start();
+      foreign = true;
+      await assert.rejects(home.stop(), /different program/);
+      assert.equal(bootouts, 0);
+      foreign = false;
+      await home.stop();
+      assert.equal(bootouts, 1);
+      assert.equal(loaded, false);
+    } finally {
+      await f.close();
+    }
   }
 });
 
@@ -207,6 +231,7 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       f.request,
       { ...f.deps, system: 'darwin' },
       false,
+      true,
     );
     for (const file of plan.files) {
       mkdirSync(dirname(file.path), { recursive: true });
@@ -301,6 +326,13 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
     running.set(200, watchdog_process);
     pids.set(watchdog, 200);
     const io = create_darwin_home_io(f.deps.execution, f.deps.environment, overrides);
+    // The signed program of a new home is between launchd and the supervisor, so launchd's process
+    // is the parent of the supervisor.
+    const running_home = new DarwinHomeService(root, `${domain}/${label}`, io);
+    running.set(101, { ...home_process, pid: 101, parent: 100, birth: 'supervisor' });
+    await running_home.validate_running_home(101);
+    await assert.rejects(running_home.validate_running_home(100), /differs from this process/);
+    running.delete(101);
     await new DarwinHomeService(root, `${domain}/${label}`, io).stop();
     assert.equal(snapshots, 2);
     assert.deepEqual(bootouts, [watchdog, label]);
@@ -486,8 +518,14 @@ test('replacement root and changed service files retain their trees before any u
         ...darwin.deps,
         system: 'darwin',
         architecture: 'arm64',
-        service: async (request, host) =>
-          (plan = await create_darwin_home_service(request, host, true, crash_restart_jobs)),
+        service: async (request, host, { names_app }) =>
+          (plan = await create_darwin_home_service(
+            request,
+            host,
+            true,
+            names_app,
+            crash_restart_jobs,
+          )),
         async command(argv) {
           if (argv[0] === '/usr/bin/plutil')
             return { code: 0, stdout: readFileSync(argv.at(-1)!, 'utf8'), stderr: '' };
@@ -526,6 +564,17 @@ test('replacement root and changed service files retain their trees before any u
     const path = loaded,
       bytes = readFileSync(path);
     assert.deepEqual(JSON.parse(bytes.toString()).KeepAlive, { SuccessfulExit: false });
+    // Login Items shows one row only if every job names the app and starts through the program.
+    for (const { path, format, content } of plan!.files)
+      if (format) {
+        const job = JSON.parse(content);
+        assert.deepEqual(job.AssociatedBundleIdentifiers, ['com.khushaljagota.panels.desktop']);
+        const folder = path.endsWith('.machine.plist') ? 'machine/runtime' : 'app';
+        assert.equal(
+          job.ProgramArguments[0],
+          join(darwin.request.root, folder, 'launcher/Panels TypeScript.app/Contents/MacOS/Panels'),
+        );
+      }
     const assert_owned = async (current: string) => {
       assert.equal(current, path);
       assert.deepEqual(readFileSync(current), bytes);
@@ -566,21 +615,68 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const root = join(realpathSync(f.base), 'new-parent', 'home'),
       unit_directory = join(f.account, '.config/systemd/user'),
       command_link = join(f.account, '.local/bin/panels');
+    let lingers = false,
+      may_linger = false;
+    const steps: string[] = [];
     const deps: HomeInstallDependencies = {
       ...f.deps,
-      service: create_linux_home_service,
+      service: (request, host) => create_linux_home_service(request, host),
       healthy: async () => true,
+      report_step: (text) => steps.push(text),
       async command(argv) {
         commands.push(argv.join(' '));
+        if (argv.includes('enable-linger')) lingers = may_linger;
         const stdout = argv.includes('--property=Linger')
-          ? 'yes\n'
+          ? lingers
+            ? 'yes\n'
+            : 'no\n'
           : argv.includes('--property=LoadState')
             ? 'not-found\n'
             : '';
         return { code: 0, stdout, stderr: '' };
       },
     };
+    const usual = {
+      ...f.request,
+      root: join(f.account, '.local/share/panels-home'),
+      service: 'com.panels.home',
+    };
+    const other = join(f.account, '.local/share/regular-staff-home');
+    mkdirSync(other, { recursive: true });
+    await assert.rejects(install_home(usual, deps), /regular-staff-home/);
+    assert.deepEqual(readdirSync(other), []);
+    rmSync(other, { recursive: true });
+    mkdirSync(unit_directory, { recursive: true });
+    const other_unit = join(unit_directory, 'com.regularstaff.home.service');
+    writeFileSync(other_unit, 'kept');
+    await assert.rejects(install_home(usual, deps), /com.regularstaff.home.service/);
+    assert.equal(readFileSync(other_unit, 'utf8'), 'kept');
+    rmSync(other_unit);
+    const own_unit = join(unit_directory, 'com.panels.home.service');
+    writeFileSync(own_unit, 'kept');
+    await assert.rejects(
+      install_home({ ...usual, service: 'com.example.custom' }, deps),
+      /then install again: sudo loginctl enable-linger /,
+    );
+    assert.equal(readFileSync(own_unit, 'utf8'), 'kept');
+    rmSync(own_unit);
+    const before = readdirSync(f.base, { recursive: true }).sort();
+    await assert.rejects(
+      install_home(
+        { ...f.request, root: join(f.account, '.local/share/regular-staff/home') },
+        deps,
+      ),
+      /outside the Linux app folder/,
+    );
+    await assert.rejects(
+      install_home(f.request, deps),
+      /then install again: sudo loginctl enable-linger /,
+    );
+    assert.deepEqual(readdirSync(f.base, { recursive: true }).sort(), before);
+    assert.deepEqual(steps, []);
+    may_linger = true;
     assert.equal(await install_home(f.request, deps), `http://127.0.0.1:${f.request.port}`);
+    assert.match(steps[0]!, /^Turned on a setting of this computer \(lingering\)/);
     const units = Object.fromEntries(
       readdirSync(unit_directory).map((name) => [
         name,
@@ -654,7 +750,9 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
       } else if (name.endsWith('.service')) {
         assert(!content.includes('CODEX_HOME'));
         assert(!content.includes('CLAUDE_CONFIG_DIR'));
-        assert(content.includes(`Environment="PLAN_UPDATE_REPOSITORY=${RELEASE_REPOSITORY}"`));
+        assert(
+          content.includes(`Environment="PLAN_UPDATE_REPOSITORY=${PREVIOUS_RELEASE_REPOSITORY}"`),
+        );
         assert(content.includes(`Environment="PLAN_UPDATE_TOKEN_FILE=${token_file}"`));
       }
     }
@@ -663,6 +761,14 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const wrapper = `#!/bin/sh\nexec ${shell_quote(join(root, 'app/bin/panels'))} "$@"\n`;
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
     assert.equal(statSync(command_link).mode & 0o777, 0o755 & ~process.umask());
+    const staff = join(f.account, '.local/bin/staff');
+    const app = join(root, 'app/bin/panels');
+    mkdirSync(dirname(app), { recursive: true });
+    writeFileSync(app, '#!/bin/sh\nprintf "%s\\n" "$PLAN_COMMAND_NAME" "$@"\n', { mode: 0o755 });
+    assert.equal(
+      spawnSync(staff, ['two words', '*'], { encoding: 'utf8' }).stdout,
+      'staff\ntwo words\n*\n',
+    );
     const second = { ...f.request, root: join(f.base, 'second'), service: 'com.panels.other' };
     await assert.rejects(
       install_home(second, { ...deps, service: async () => f.service }),
@@ -670,6 +776,24 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     );
     assert(!existsSync(second.root));
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
+    update_home_command(f.account, second.root);
+    const original = readFileSync(staff, 'utf8');
+    assert(original.includes(app));
+    writeFileSync(staff, original + '# personal');
+    chmodSync(staff, 0o444);
+    const note = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      update_home_command(f.account, root);
+      assert.equal(readFileSync(staff, 'utf8'), original + '# personal');
+      assert.equal(note.mock.calls.length, 1);
+      assert.match(note.mock.calls[0]![0], /cannot add staff.*use panels/);
+      rmSync(staff);
+      symlinkSync(join(f.account, 'missing'), staff);
+      update_home_command(f.account, root);
+      assert.equal(readlinkSync(staff), join(f.account, 'missing'));
+    } finally {
+      note.mockRestore();
+    }
     // The first machine writes a crontab line when it starts, so an install that stops after that
     // takes the line away, and only after the machine stopped.
     commands.length = 0;
@@ -693,6 +817,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
           remove_comeback(unit) {
             assert(commands.includes('systemctl --user stop com.panels.other.machine.service'));
             removed.push(unit);
+            return true;
           },
         },
       ),

@@ -25,6 +25,7 @@ import {
   BackendSpawnFailed,
   DeliveryCancelled,
   MachineProcessReplaced,
+  MachineTakesNoManagers,
   NeedsRebind,
   PromptAttachmentUnsupported,
   PromptWriteRefused,
@@ -260,6 +261,7 @@ async function compose(
   host: DeliveryServices,
   state: ConversationState,
   content: MessageContent,
+  instructions: BackendChild['instructions'],
 ): Promise<MessageContent> {
   const role = state.record.role_text;
   if (role === null || state.has_delivered_prompt) return content;
@@ -278,7 +280,11 @@ async function compose(
     state.has_delivered_prompt = true;
     return content;
   }
-  return prefix_message_content_text(content, role, ROLE_TEXT_PROMPT_SEPARATOR);
+  return prefix_message_content_text(
+    content,
+    instructions?.role(role) ?? role,
+    ROLE_TEXT_PROMPT_SEPARATOR,
+  );
 }
 /** The machine refuses a whole prompt that names a file it cannot get. */
 function with_notice_in_front(
@@ -417,7 +423,12 @@ export async function deliver_prompt(
   try {
     child = await prepare_child();
   } catch (error) {
-    if (state.interrupted_session || hold_on_load_failure(error)) throw error;
+    if (
+      state.interrupted_session ||
+      error instanceof MachineTakesNoManagers ||
+      hold_on_load_failure(error)
+    )
+      throw error;
     if (!(error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)) throw error;
     if (recovery_turn_number === undefined) return refusal_or_throw(state, error);
     // A definite failure to prepare the child still settles eligible recovery attempts.
@@ -526,8 +537,9 @@ export async function deliver_prompt(
       const memories = await brought;
       if (memories !== null) survivors = [...survivors, memories];
     }
-    const sender_content = one_prompt_from(survivors);
-    let wire_content = await compose(host, state, sender_content);
+    const instructions = target.instructions;
+    const sender_content = one_prompt_from(survivors, instructions?.message);
+    let wire_content = await compose(host, state, sender_content, instructions);
     if (interruption_notice !== null)
       wire_content = with_notice_in_front(host, state, interruption_notice, wire_content);
     // Each message goes to an agent with the access of now. It starts a new turn, so a new child for
@@ -652,7 +664,12 @@ export async function deliver_prompt(
       return await write(child);
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
-      if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
+      if (
+        next instanceof PromptWriteFailed ||
+        next instanceof MachineTakesNoManagers ||
+        hold_on_load_failure(next)
+      )
+        throw next;
       // A refused ensure_child built no replacement, or already quarantined and discarded it. The
       // exception is a remote child whose start failed: it stays assigned in state.child.
       if (
@@ -1041,6 +1058,9 @@ async function deliver_and_record(
         state.child_is_quarantined = true;
         return return_to_queue(host, state, reservation, batch, []);
       });
+    // The update began after the send looked at the machine.
+    if (error instanceof MachineTakesNoManagers)
+      return state.lock.run(() => return_to_queue(host, state, reservation, batch, []));
     const attempted = reservation.prompt_write_attempted ? reservation.messages : batch;
     // Python records ordinary post-write errors as possible emission, while
     // business cancellation keeps its existing path.

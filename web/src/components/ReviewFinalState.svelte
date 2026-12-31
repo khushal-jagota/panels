@@ -80,9 +80,11 @@
 <style>
   .column { width:100%; padding-inline:var(--page-gutter); }
   .review-final { flex:1; min-height:0; display:flex; flex-direction:column; width:100%; }
-  .review-final-hero { flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; }
-  .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top) - var(--page-band-height))); }
-  @media (min-width:721px) { .review-final-hero .column { padding-top:max(var(--space-7), calc(30cqh - var(--page-top))); } }
+  .review-final-hero { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; scrollbar-width:none; }
+  /* This space shrinks when a long message takes the room, so that the return buttons stay whole. */
+  .review-final-hero::before { content:""; flex:0 1 max(var(--space-7), calc(30cqh - var(--page-top) - var(--page-band-height))); }
+  @media (min-width:721px) { .review-final-hero::before { flex-basis:max(var(--space-7), calc(30cqh - var(--page-top))); } }
+  .review-final-hero .column { flex:none; padding-bottom:var(--space-4); }
   h2 { margin:0; font-size:var(--type-review-hero); line-height:1.1; letter-spacing:var(--tracking-review-hero); font-variant-numeric:tabular-nums; }
   h2 span { display:block; }
   .lead { color:var(--tone-strong); font-weight:700; }
@@ -94,6 +96,9 @@
   .review-final-working { margin:0 0 var(--space-3); color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
   @container (max-width:720px) {
     .column { padding-inline:var(--space-4); }
+  }
+  @container (max-height:480px) {
+    h2 { font-size:var(--type-review-hero-compact); }
   }
   @container (max-width:600px) {
     h2 { font-size:var(--type-review-hero-compact); }

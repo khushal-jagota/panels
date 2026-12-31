@@ -361,6 +361,10 @@ export class ConnectionOperations {
     this.timer.unref();
     this.copies.start();
     run();
+    cards.start_deliveries(async () => {
+      // A restored account can turn out to be signed out, so its cards stay.
+      if (this.runtime.unsettled_restore() === null) await this.accounts.end_finished_sign_ins();
+    });
     void cards
       .shield_operation(() => cards.tell_unknown_outcomes())
       .catch((error: unknown) =>

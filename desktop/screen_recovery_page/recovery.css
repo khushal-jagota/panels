@@ -6,5 +6,6 @@ p { color: var(--tone-secondary); margin: var(--space-3) 0 var(--space-5); }
 #result { font-size: var(--type-small); }
 /* A normal start replaces this page sooner, so only a slow one says anything. */
 .opening { animation: say-opening 2s step-end; }
+[data-slow] .opening { animation: none; }
 [data-stopped] .opening { display: none; }
 @keyframes say-opening { from { visibility: hidden; } }

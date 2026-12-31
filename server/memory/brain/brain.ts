@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -47,7 +47,7 @@ import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { free_port } from '../command.ts';
 import { RecordedProcesses } from './processes.ts';
-import type { ShippedPrograms } from './programs.ts';
+import type { ProgramsDownload, ShippedPrograms } from './programs.ts';
 import { TooLittleRam } from './ram.ts';
 
 /** GBrain got no answer from this model. */
@@ -68,6 +68,8 @@ export interface BrainSettings {
   /** The private address where GBrain asks a model. */
   readonly answers: { readonly address: string; readonly key: string };
   readonly suggests_claims: boolean;
+  /** Ends when the person turns the memory off, so that a download stops at once. */
+  readonly getting_programs?: AbortSignal;
 }
 export interface BrainOptions {
   readonly folder: MemoryFolder;
@@ -131,8 +133,13 @@ export class Brain {
     return this.#activity;
   }
 
+  /** What the first start must download. Null when it is here. */
+  get programs_download(): ProgramsDownload | null {
+    return this.#options.programs?.download ?? null;
+  }
+
   /** Does nothing while GBrain runs. A start without enough RAM stops the whole home from answering. */
-  async check_ram(): Promise<void> {
+  async check_room(): Promise<void> {
     if (this.#running !== null) return;
     const { folder, gbrain_version, free_ram } = this.#options;
     const state = this.#state;
@@ -141,6 +148,7 @@ export class Brain {
     const needed = is_ready ? LATER_START_BYTES : FIRST_START_BYTES;
     const free = await free_ram(needed, this.#closing.signal);
     if (free < needed) throw new TooLittleRam(free, needed);
+    await this.#options.programs?.check_disk();
   }
   /** Starts GBrain, or changes only what differs. After a failure, nothing runs. */
   async run(settings: BrainSettings): Promise<void> {
@@ -201,17 +209,14 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
-  /** Keeps a picture with a page. The bytes stay out of the search. */
-  async keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
-    const { gbrain } = this.#ready();
-    const folder = mkdtempSync(join(this.#options.folder.temporary, 'file-'));
-    try {
-      const path = join(folder, name);
-      writeFileSync(path, bytes, { mode: 0o600 });
-      await gbrain.must(['files', 'upload', path, '--page', slug]);
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
+  async save_copy() {
+    await renew_copy(this.#options.folder, this.#ready().postgres);
+  }
+  async extract_links() {
+    await this.#ready().gbrain.must(
+      ['extract', 'links', '--source', 'db', '--source-id', 'default', '--json'],
+      { limit_seconds: 180 },
+    );
   }
   /**
    * GBrain counts a link in the text of a page only after its sweep. The answer has one line for
@@ -317,14 +322,17 @@ export class Brain {
   }
 
   async #start(settings: BrainSettings): Promise<void> {
+    const { getting_programs } = settings;
     const { folder, programs, children } = this.#options;
     if (programs === null) throw new Error('This package has no programs for the memory');
     this.#set_activity('starting');
     folder.make();
     // Programs of a home that ended suddenly still hold RAM.
     await this.#recorded.end_leftovers();
-    await this.check_ram();
-    await programs.unpack(this.#closing.signal);
+    await this.check_room();
+    await programs.unpack(
+      AbortSignal.any([this.#closing.signal, ...(getting_programs ? [getting_programs] : [])]),
+    );
     const postgres = new MemoryPostgres(
       folder,
       programs,
@@ -360,11 +368,7 @@ export class Brain {
     const silent = sizes.find((_, index) => !answers[index]);
     if (silent) throw new SilentModel(silent);
   }
-  #gbrain(
-    postgres: MemoryPostgres,
-    { search, answers }: BrainSettings,
-    models: ChosenModels | null,
-  ): GBrain {
+  #gbrain(postgres: MemoryPostgres, { search, answers }: BrainSettings): GBrain {
     const { programs, folder, children, home_environment } = this.#options;
     return new GBrain({
       program: programs!.gbrain,
@@ -375,7 +379,6 @@ export class Brain {
       home_environment,
       answers,
       search,
-      models,
     });
   }
 
@@ -386,7 +389,7 @@ export class Brain {
     const { gbrain_version: version, database_is_changing } = this.#state!;
     const restored = folder.loads_copy;
     const version_before_update = folder.read_copy_facts(folder.copy_before_update)?.gbrain_version;
-    // The way back of a Panels update: this older GBrain gets the data that it had. Or a stop cut
+    // The way back of a Regular Staff update: this older GBrain gets the data that it had. Or a stop cut
     // off a change of the database, and then only this copy is whole.
     const goes_back =
       !restored &&
@@ -426,7 +429,7 @@ export class Brain {
         source_ports: {},
       });
     } else if (version === null) await postgres.create_database();
-    const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
+    const gbrain = (running.gbrain = this.#gbrain(postgres, settings));
     const init = ['init', '--no-embedding', '--non-interactive', '--json'];
     if (restored) {
       // The setup refuses a database whose record still names the old page folder.
@@ -484,7 +487,7 @@ export class Brain {
   async #configure(running: RunningBrain, settings: BrainSettings): Promise<void> {
     const are_first_models = settings.models !== null && running.models === null;
     const models = (running.models = settings.models ?? running.models);
-    const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings, models));
+    const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings));
     const wanted: Record<string, string> = {
       'memory.auto_writeback': 'off',
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
@@ -581,11 +584,7 @@ export class Brain {
   async #change_search_service(running: RunningBrain, settings: BrainSettings): Promise<void> {
     const service = settings.search?.service ?? null;
     try {
-      const without_key = this.#gbrain(
-        running.postgres,
-        { ...settings, search: null },
-        running.models,
-      );
+      const without_key = this.#gbrain(running.postgres, { ...settings, search: null });
       await without_key.allow_search_data(service !== null);
       if (service !== null) await running.gbrain.move_search_data(service, 'prepare');
       this.#update_state({ applied_search_service: service, applied_search_key: null });

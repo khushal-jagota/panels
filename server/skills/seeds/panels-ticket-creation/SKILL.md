@@ -5,9 +5,9 @@ description: "How to create a Ticket: its Brief, stages, Reviewers, supervisor, 
 
 # Create a Ticket
 
-A Ticket is one concrete job that one Worker can finish. Before you create one, search with `panels ticket list --all --search <text>`. If a Ticket already covers the job, update it.
+A Ticket is one concrete job that one Worker can finish. Before you create one, search with `staff ticket list --all --search <text>`. If a Ticket already covers the job, update it.
 
-`panels ticket schema create` lists all keys, with examples. Create the Ticket with `panels ticket create --input-json <file>`. Then read it back and correct what does not match.
+`staff ticket schema create` lists all keys, with examples. Create the Ticket with `staff ticket create --input-json <file>`. Then read it back and correct what does not match.
 
 ## If an answer is missing
 
@@ -32,7 +32,7 @@ You can leave the Brief empty. Then the Worker writes it.
 
 ## Stages
 
-Choose the Worker type that fits: `panels worker-type list`. If none fits, or the User names their own stages, give the Ticket its own `workflow`. You then also name its backend and model. `panels machine models <machine-id>` lists them.
+Choose the Worker type that fits: `staff worker-type list`. If none fits, or the User names their own stages, give the Ticket its own `workflow`. You then also name its backend and model. `staff machine models <machine-id>` lists them.
 
 - The first stage is always the Brief, and the last one is Done.
 - Make each other stage a real step with a result that somebody will check. Give it a name, an owner, a result field and instructions.
@@ -45,7 +45,7 @@ If the User wants something checked at a stage, add it to `stage_review_question
 
 Each stage before Done has one Reviewer: the User, the supervisor, an agent, or None. With None, Regular Staff accepts the proposal by itself. At least one stage needs a review. A Paired stage always needs the User.
 
-Choose the User for what they must decide, see or try. Choose the supervisor for the other stages that need judgment.
+Choose the User for what they must decide, see or try. Choose an agent that did not do the work to check that it is right. Choose the supervisor to judge the intent and the bigger picture. Avoid reviews that duplicate tests.
 
 Set `stage_reviewers` with each stage ID except Done:
 
@@ -60,13 +60,13 @@ A Brief that you write is not approved yet. It waits for review, unless its Revi
 
 ## Supervisor
 
-Set `manager` to the Manager that is responsible for this kind of work: `{"kind":"manager","id":"<manager-id>"}`. See `panels manager list`. If none fits, use The Boss: `{"kind":"chief","id":"chief"}`.
+Set `manager` to the Manager that is responsible for this kind of work: `{"kind":"manager","id":"<manager-id>"}`. See `staff manager list`. If none fits, use The Boss: `{"kind":"chief","id":"chief"}`.
 
 ## Code and machine
 
-A Ticket gets the code of its Project: the main repository and each one with the use `every_ticket`. Name one with the use `when_needed` in `repositories`. `panels project show <project-id>` lists them. A new Ticket takes the Project of its Manager. If the Manager has none, name one from `panels project list` in `project_id`, or the Worker gets no code. One Ticket can change several repositories, so do not split a job for that reason.
+A Ticket gets the code of its Project: the main repository and each one with the use `every_ticket`. Name one with the use `when_needed` in `repositories`. `staff project show <project-id>` lists them. A new Ticket takes the Project of its Manager. If the Manager has none, name one from `staff project list` in `project_id`, or the Worker gets no code. One Ticket can change several repositories, so do not split a job for that reason.
 
-The Ticket runs on the home machine unless you set `machine_id` from `panels machine list`. It waits while its machine is away. `panels machine move-work <machine-id> --ticket <ticket-id>` moves it later, with a fresh conversation.
+The Ticket runs on the home machine unless you set `machine_id` from `staff machine list`. It waits while its machine is away. `staff machine move-work <machine-id> --ticket <ticket-id>` moves it later, with a fresh conversation.
 
 ## Timing
 

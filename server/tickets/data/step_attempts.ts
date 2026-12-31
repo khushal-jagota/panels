@@ -6,12 +6,15 @@
  * moves forward: queued, then active, then waiting or closed, or errored and then closed. A late
  * event names the attempt it belongs to, and an attempt that has moved on ignores it.
  *
+ * An errored attempt whose Worker starts another turn is active again.
+ *
  * The attempt's opener carries its decision notes into the conversation. The attempt marks a note
  * `received` once the agent read it: the opener started a turn, the turn that it joined completed,
  * or a proposal named the note. An unread note travels with the next attempt.
  */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { read_safe_backend_failure } from '../../conversation/backends/safe_failures.ts';
+import { PROMPT_OUTCOMES } from '../../conversation/record/data/sender.ts';
 import { read_machine } from '../../machines/data.ts';
 import { worker_step_message_id_for_attempt } from '../../runtime/worker_memory.ts';
 import { read_start_failure } from '../../ticket_workspaces/start_failures.ts';
@@ -192,8 +195,9 @@ function opener_delivery(sql: ReadSql, row: AttemptRow): string {
   return (
     opener_message_state(sql, row) ??
     (sql.get(
-      'SELECT 1 FROM ticket_conversations c JOIN conversation_events e USING(conversation_id) ' +
-        "WHERE c.ticket_id=? AND e.kind='prompt' AND json_extract(e.payload,'$.sender_message_id')=?",
+      'SELECT 1 FROM ticket_conversations c JOIN conversation_events e INDEXED BY conversation_owner_sender_message USING(conversation_id) ' +
+        `WHERE c.ticket_id=? AND e.${PROMPT_OUTCOMES} AND e.kind='prompt' ` +
+        "AND json_extract(e.payload,'$.sender_message_id')=?",
       [row.ticket_id, row.opener_message_id],
     )
       ? 'delivered'
@@ -651,7 +655,8 @@ export function release_for_move(
 /**
  * A turn started in the Ticket's conversation while this attempt is open on a Worker-owned stage:
  * the opener's own turn, or a later one, such as a person's message to a Worker that waits. The
- * attempt is active and follows that turn. A queued or errored attempt is not the turn's.
+ * attempt is active and follows that turn. A later turn also takes up an errored attempt, and its
+ * error ends. A queued attempt is not the turn's.
  */
 export function attempt_started(
   tx: TransactionSql,
@@ -660,13 +665,14 @@ export function attempt_started(
   now: number,
 ): void {
   const row = attempt_row(tx, attempt_id);
-  if (row === undefined || (row.state !== 'active' && row.state !== 'waiting')) return;
-  if (row.state === 'active' && row.turn_number === turn_number) return;
+  if (row === undefined || !['active', 'waiting', 'errored'].includes(row.state)) return;
+  // A failed restart can error the attempt while its turn still runs. That turn does not repair it.
+  if (row.state !== 'waiting' && row.turn_number === turn_number) return;
   // A Paired stage's attempt waits once its opener ran. Its turns are the conversation's. A
   // command stage's attempt follows its run, so a person's talk with the Worker never moves it.
   if (is_paired_stage(tx, row.ticket_id) || is_command_stage(tx, row)) return;
   tx.run(
-    "UPDATE ticket_step_attempts SET state='active',turn_number=?,updated_at=? WHERE attempt_id=?",
+    "UPDATE ticket_step_attempts SET state='active',error_reason=NULL,turn_number=?,updated_at=? WHERE attempt_id=?",
     [turn_number, now, attempt_id],
   );
   touch(tx, row.ticket_id, now);

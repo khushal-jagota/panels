@@ -2,6 +2,11 @@ name: TypeScript Mac executor rehearsal
 
 on:
   workflow_call:
+    outputs:
+      tested:
+        value: ${{ jobs.rehearsal.outputs.tested }}
+      attempt:
+        value: ${{ jobs.rehearsal.outputs.attempt }}
     inputs:
       machine_artifact_id: {required: true, type: string}
   workflow_dispatch:
@@ -21,6 +26,9 @@ concurrency:
 
 jobs:
   rehearsal:
+    outputs:
+      tested: ${{ steps.packages.outputs.tested }}
+      attempt: ${{ github.run_attempt }}
     name: ${{ matrix.case && format('Join a clean Apple Silicon machine with the Mac app ({0})', matrix.case) || matrix.script == 'native_join_rehearsal.ts' && 'Join a clean Apple Silicon machine with the join command' || 'Packaged Mac executor against a local TypeScript server' }}
     runs-on: macos-15
     timeout-minutes: 25
@@ -35,7 +43,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: "22"
+          node-version-file: .node-version
           architecture: arm64
       - name: Prepare the local server and test dependencies
         shell: bash
@@ -67,12 +75,12 @@ jobs:
           npm ci --prefix desktop --ignore-scripts
           desktop/node_modules/.bin/tsc -p desktop --outDir "$RUNNER_TEMP/mac-executor-rehearsal/desktop"
       - name: Use the release machine package
+        id: packages
         if: inputs.machine_artifact_id
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          artifact-ids: ${{ inputs.machine_artifact_id }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/mac-executor-rehearsal/package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACHINE_ID: ${{ inputs.machine_artifact_id }}
+        run: python3 server/environments/release/testing/release_inputs.py join "$RUNNER_TEMP/mac-executor-rehearsal/package" "$MACHINE_ID"
       - name: Fetch the previous published Mac runtime for the launcher transition
         if: matrix.script == 'native_join_rehearsal.ts'
         shell: bash

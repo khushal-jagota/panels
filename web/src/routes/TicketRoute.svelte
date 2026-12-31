@@ -51,6 +51,7 @@
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import ReturnedDecision from "../components/ReturnedDecision.svelte";
   import { forgetReturnedDecisions, returnedDecisions } from "../lib/review/decision";
+  import { keepsPage, kept } from "../lib/keptPage.svelte";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import CodeBand from "../components/CodeBand.svelte";
@@ -84,6 +85,8 @@
     onOpenFile?: ((file: ViewerTarget | null) => void) | null;
   } = $props();
   const stableId = untrack(() => id);
+  keepsPage(`ticket:${stableId}`);
+  const slowedDownOpen = kept("slowed-down:open", false);
 
   const navigation=(()=>{
     const context=navigationApplication();
@@ -467,14 +470,14 @@
                 onOpenReview={(id) => { selectedPastConversationId = id; conversationState = "opened"; }}
                 {reviewer} live={current && sectionFacts ? {...sectionFacts, stage_display:sidebarRow?.stage === detail.stage && sidebarRow.group === sectionFacts.group ? sidebarRow.stage_display : undefined, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:sectionFacts.group === "backlog", blocked:sectionFacts.group === "blocked", conversation_id:conversationId, machine_id:detail.machine_id, locale:detail.locale} : undefined}
                 onSaveValue={(raw, replaced) => saveSettled(settledFieldEdit(name, raw, replaced))}
-                onSaveParts={(raw, replaced) => saveSettled(settledPartsEdit(name, raw, replaced))} />
+                onSaveParts={(raw, replaced) => saveSettled(settledPartsEdit(name, raw, replaced))} partDraft={(key) => fieldDraft(`${name} ${key}`)} />
             {/each}
           </div>
           <div class="page-list worker-bands">
             <CodeBand ticketId={stableId} ticketReadAt={ticket.dataUpdatedAt} />
             <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
             {#if detail.slowed_down?.length}
-              <PageCardRow icon="flag" name="What slowed this down" data-slowed-down
+              <PageCardRow icon="flag" name="What slowed this down" bind:open={slowedDownOpen.value} data-slowed-down
                 meta={`${detail.slowed_down.length} ${detail.slowed_down.length === 1 ? "thing" : "things"}`}>
                 <ul class="slowed-down">
                   {#each detail.slowed_down as thing, index (index)}<li>{linkLabels(thing)}</li>{/each}

@@ -1,10 +1,12 @@
+import { database_mark, stage_matches } from './stopped_check.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { Worker } from 'node:worker_threads';
+import { fsync_path } from '../../core/fsync.ts';
 import { basename, dirname, join } from 'node:path';
 import {
+  holdDatabaseSnapshot,
   onlineBackup,
-  readStoppedDatabaseFile,
+  replayStoppedDatabaseWal,
   verifyDatabaseIntegrity,
 } from '../../core/database/index.ts';
 import { memory_backup } from '../../memory/backup.ts';
@@ -13,18 +15,9 @@ import {
   CONNECTIONS_DATABASE_FILE,
   CONNECTIONS_DIRECTORY,
 } from '../../connections/configuration.ts';
+import { alarm_backup_integrity_failure } from './integrity_alarm.ts';
+import type { ManagedRootName, ManagedFilesManifest, ManagedFilesEvidence } from './contracts.ts';
 import {
-  alarm_backup_integrity_failure,
-  alarm_update_snapshot_failure,
-} from './integrity_alarm.ts';
-import type {
-  ManagedRootName,
-  ManagedFilesManifest,
-  SnapshotMetadata,
-  ManagedFilesEvidence,
-} from './contracts.ts';
-import {
-  expand_path,
   resolved_path,
   is_symlink,
   is_file,
@@ -32,11 +25,11 @@ import {
   managed_files_valid,
   sha256_file,
   SNAPSHOT_FORMAT,
-  check_snapshot,
+  UPDATE_FORMAT,
   apply_retention,
+  prune_failed_updates,
   file_version,
   snapshot_version,
-  type CheckedSnapshot,
   verified_snapshots,
   missing,
 } from './evidence.ts';
@@ -46,8 +39,6 @@ export type IntegrityAlarm = (sourceDatabase: string) => Promise<void>;
 const TEMPORARY_PREFIX = '.backup-';
 // Under the temporary prefix, so cleanup of expired temporary folders also covers it.
 const STAGED_PREFIX = TEMPORARY_PREFIX + 'staged-';
-const CATCH_UP_READ_BYTES = 1024 * 1024;
-const CATCH_UP_BLOCK_BYTES = 4096;
 
 export async function managed_file_roots(
   databasePath: string,
@@ -83,9 +74,10 @@ async function refresh_memory(source: string): Promise<void> {
 async function capture_managed_files(
   source: string,
   destination: string,
+  fresh_memory = false,
 ): Promise<ManagedFilesEvidence | undefined> {
   const roots = await managed_file_roots(source);
-  await refresh_memory(source);
+  if (!fresh_memory) await refresh_memory(source);
   const logins = join(dirname(await resolved_path(source)), CONNECTIONS_DATABASE_FILE);
   const present: Exclude<ManagedRootName, 'files'>[] = [];
   for (const name of ['worker-settings', 'skills', 'memory'] as const) {
@@ -101,6 +93,7 @@ async function capture_managed_files(
         throw error;
     }
   }
+  if (fresh_memory && !present.includes('memory')) throw Error('The fresh memory copy is missing.');
   if (await is_file(logins)) present.push('connections');
   if (!present.length) return undefined;
   await fs.mkdir(destination, { recursive: true });
@@ -138,7 +131,19 @@ export async function stage_database_copy(
   const temporary = await fs.mkdtemp(join(root, STAGED_PREFIX));
   try {
     const image = join(temporary, 'database.sqlite');
-    await onlineBackup(source, image);
+    const reader = holdDatabaseSnapshot(source);
+    let mark;
+    try {
+      mark = await database_mark(source);
+      await reader.backup(image);
+    } finally {
+      reader.close();
+    }
+    await fs.writeFile(
+      join(temporary, 'stage.json'),
+      JSON.stringify({ ...mark, image: await file_version(image) }),
+      { flag: 'wx' },
+    );
     return temporary;
   } catch (error) {
     await remove_temporary(temporary);
@@ -170,97 +175,20 @@ export async function is_staged_copy(path: string, backupDirectory: string): Pro
   );
 }
 
-function stopped_reader(source: string, job: 'integrity' | 'digest'): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./stopped_check.ts', import.meta.url), {
-      workerData: { source, job },
-    });
-    let result: string | undefined;
-    let failure: unknown;
-    worker.once('message', (message) => {
-      result = message;
-    });
-    worker.once('error', (error) => {
-      failure = error;
-    });
-    worker.once('exit', (code) => {
-      if (
-        code === 0 &&
-        result &&
-        !failure &&
-        (job === 'digest' ? /^[a-f0-9]{64}$/.test(result) : result === 'ok')
-      )
-        resolve(result);
-      else reject(failure ?? new Error('The stopped database check did not finish'));
-    });
-  });
+async function catch_up_staged_image(source: string, image: string) {
+  const before = await database_mark(source);
+  if (!(await replayStoppedDatabaseWal(source, image, () => stage_matches(source, image, before))))
+    throw new Error('The staged copy could not account for all stopped database writes');
+  await fs.rm(join(dirname(image), 'stage.json'), { force: true });
 }
 
-/** Alert only once the read transaction closes; the alarm itself can write. */
-async function catch_up_staged_image(
-  source: string,
-  image: string,
-  alarm: IntegrityAlarm,
-): Promise<string> {
-  let failed_check = false;
-  try {
-    return await readStoppedDatabaseFile(source, async () => {
-      const [check, copy, digest] = await Promise.allSettled([
-        stopped_reader(source, 'integrity'),
-        copy_differing_blocks(source, image).then(() => sha256_file(image)),
-        stopped_reader(source, 'digest'),
-      ]);
-      if (check.status === 'rejected') {
-        failed_check = true;
-        throw check.reason;
-      }
-      if (copy.status === 'rejected') throw copy.reason;
-      if (digest.status === 'rejected') throw digest.reason;
-      if (copy.value !== digest.value) {
-        failed_check = true;
-        throw new Error('The snapshot checksum differs from the stopped database');
-      }
-      return digest.value;
-    });
-  } catch (error) {
-    if (failed_check) await alarm(source);
-    throw error;
+async function sync_tree(path: string): Promise<void> {
+  for (const entry of await fs.readdir(path, { withFileTypes: true })) {
+    const child = join(path, entry.name);
+    if (entry.isDirectory()) await sync_tree(child);
+    else if (entry.isFile()) await fsync_path(child);
   }
-}
-async function copy_differing_blocks(source: string, image: string): Promise<void> {
-  const stopped = await fs.open(source, 'r');
-  try {
-    const staged = await fs.open(image, 'r+');
-    try {
-      const wanted = Buffer.alloc(CATCH_UP_READ_BYTES),
-        present = Buffer.alloc(CATCH_UP_READ_BYTES);
-      let offset = 0;
-      for (;;) {
-        const { bytesRead: length } = await stopped.read(wanted, 0, CATCH_UP_READ_BYTES, offset);
-        if (length === 0) break;
-        const { bytesRead: existing } = await staged.read(present, 0, length, offset);
-        if (existing === length && wanted.subarray(0, length).equals(present.subarray(0, length))) {
-          offset += length;
-          continue;
-        }
-        for (let block = 0; block < length; block += CATCH_UP_BLOCK_BYTES) {
-          const end = Math.min(block + CATCH_UP_BLOCK_BYTES, length);
-          if (end > existing || wanted.compare(present, block, end, block, end) !== 0) {
-            const written = await staged.write(wanted, block, end - block, offset + block);
-            if (written.bytesWritten !== end - block)
-              throw new Error('Short write to the staged snapshot');
-          }
-        }
-        offset += length;
-      }
-      await staged.truncate(offset);
-      await staged.sync();
-    } finally {
-      await staged.close();
-    }
-  } finally {
-    await stopped.close();
-  }
+  await fsync_path(path);
 }
 
 async function remove_temporary(temporary: string): Promise<void> {
@@ -269,10 +197,6 @@ async function remove_temporary(temporary: string): Promise<void> {
   });
 }
 
-/**
- * With a staged copy the source must be stopped, and retention waits for verify_update_snapshot
- * after the home serves again.
- */
 export async function create_database_backup(
   sourceDatabase: string,
   backupDirectory: string,
@@ -280,7 +204,7 @@ export async function create_database_backup(
   options: {
     integrity_alarm?: IntegrityAlarm;
     staged_copy?: string;
-    checked_digest?: (sha256: string) => void;
+    fresh_memory?: boolean;
   } = {},
 ): Promise<string> {
   const stagedCopy = options.staged_copy;
@@ -297,7 +221,7 @@ export async function create_database_backup(
   }
   try {
     const image = join(temporary, 'database.sqlite');
-    let sha256: string;
+    let evidence;
     let imageVersion: string | undefined;
     if (stagedCopy === undefined) {
       await onlineBackup(source, image);
@@ -308,36 +232,29 @@ export async function create_database_backup(
         throw error;
       }
       imageVersion = await file_version(image);
-      sha256 = await sha256_file(image);
+      evidence = { format: SNAPSHOT_FORMAT, verified: true, sha256: await sha256_file(image) };
     } else {
-      if (
-        (await is_symlink(image)) ||
-        !(await is_file(image)) ||
-        (await fs.stat(image)).nlink !== 1
-      )
-        throw new Error('the staged copy has no private database image');
-      sha256 = await catch_up_staged_image(
-        source,
-        image,
-        options.integrity_alarm ?? alarm_backup_integrity_failure,
-      );
+      await catch_up_staged_image(source, image);
+      evidence = { format: UPDATE_FORMAT, database_bytes: (await fs.stat(image)).size };
     }
-    options.checked_digest?.(sha256);
-    const metadata: SnapshotMetadata = {
-      format: SNAPSHOT_FORMAT,
+    const metadata = {
+      ...evidence,
       created_at: parseIsoDatetime(new Date().toISOString()).iso,
       deployed_revision: deployedRevision,
-      sha256,
-      verified: true,
     };
-    const managed = await capture_managed_files(source, join(temporary, 'files'));
+    const managed = await capture_managed_files(
+      source,
+      join(temporary, 'files'),
+      options.fresh_memory,
+    );
     await fs.writeFile(
       join(temporary, 'metadata.json'),
       JSON.stringify({ ...metadata, ...(managed ? { managed_files: managed } : {}) }, null, 2) +
         '\n',
+      { flag: 'wx' },
     );
     const version =
-      stagedCopy === undefined
+      imageVersion !== undefined
         ? await snapshot_version(temporary, managed !== undefined)
         : undefined;
     if (imageVersion !== undefined && imageVersion !== (await file_version(image)))
@@ -352,85 +269,21 @@ export async function create_database_backup(
       root,
       `snapshot-${timestamp}-${randomUUID().replaceAll('-', '').slice(0, 8)}`,
     );
+    if (version === undefined) {
+      if (managed) await sync_tree(join(temporary, 'files'));
+      await fsync_path(join(temporary, 'metadata.json'));
+      await fsync_path(temporary);
+    }
     await fs.rename(temporary, snapshot);
+    if (version === undefined) await fsync_path(root);
     if (version !== undefined) {
       const current = { path: snapshot, created: metadata.created_at, managed, version };
       await apply_retention(root, await verified_snapshots(root, { current }));
+      await prune_failed_updates(root, source);
     }
     return snapshot;
   } catch (error) {
     await remove_temporary(temporary);
     throw error;
   }
-}
-
-export class UpdateSnapshotCheckFailure extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = 'UpdateSnapshotCheckFailure';
-  }
-}
-
-export async function verify_update_snapshot(
-  snapshot: string,
-  backupDirectory: string,
-  options: {
-    readonly database: string;
-    readonly expected_sha256: string;
-    readonly timed?: (part: 'late_check' | 'retention', seconds: number) => void;
-    readonly integrity_alarm?: (database: string, restore_point: string | null) => Promise<void>;
-  },
-): Promise<void> {
-  const timed = options.timed ?? (() => {});
-  const started = performance.now();
-  const path = expand_path(snapshot);
-  const root = expand_path(backupDirectory);
-  let current: CheckedSnapshot | undefined;
-  try {
-    if (
-      !basename(path).startsWith('snapshot-') ||
-      (await is_symlink(root)) ||
-      (await is_symlink(path)) ||
-      (await resolved_path(dirname(path))) !== (await resolved_path(root))
-    )
-      throw new UpdateSnapshotCheckFailure('unexpected update snapshot path');
-    current = await check_snapshot(path, options.expected_sha256);
-    if (!current) {
-      // A replacement can carry its own consistent metadata. Do not select it for restore.
-      const metadata_path = join(path, 'metadata.json');
-      if ((await is_file(metadata_path)) && !(await is_symlink(metadata_path))) {
-        const metadata = JSON.parse(await fs.readFile(metadata_path, 'utf8')) as SnapshotMetadata;
-        const replacement = metadata_path + '.unverified';
-        await fs.writeFile(
-          replacement,
-          JSON.stringify({ ...metadata, verified: false }, null, 2) + '\n',
-          { flag: 'wx' },
-        );
-        await fs.rename(replacement, metadata_path);
-      }
-      throw new UpdateSnapshotCheckFailure(
-        'the update snapshot no longer matches the stopped database',
-      );
-    }
-  } catch (error) {
-    const points = await verified_snapshots(root, { exclude: basename(path) }).catch(
-      (cause: unknown) => {
-        console.warn('Could not identify an earlier restore point', cause);
-        return [];
-      },
-    );
-    const restore_point = points[0]?.path;
-    await (options.integrity_alarm ?? alarm_update_snapshot_failure)(
-      options.database,
-      restore_point === undefined ? null : basename(restore_point),
-    );
-    throw new UpdateSnapshotCheckFailure('The stored update snapshot failed its check', {
-      cause: error,
-    });
-  } finally {
-    timed('late_check', (performance.now() - started) / 1000);
-  }
-  const retention = performance.now();
-  await apply_retention(root, await verified_snapshots(root, { current }));
-  timed('retention', (performance.now() - retention) / 1000);
 }

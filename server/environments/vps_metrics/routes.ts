@@ -315,7 +315,7 @@ export function create_metrics_routes(
       } catch (error) {
         throw new HttpError(400, (error as Error).message);
       }
-      if (!client) throw new HttpError(400, 'Send an X-Panels-Client header.');
+      if (!client) throw new HttpError(400, 'Send a client identity header.');
       const runtime = current();
       return accept(runtime, reply, client.device_id, client.kind, request.body, false);
     });

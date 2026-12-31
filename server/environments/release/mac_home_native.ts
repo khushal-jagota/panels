@@ -153,7 +153,7 @@ export async function collect_mac_home_inventory(
     system: 'darwin',
     architecture: 'arm64',
     role: 'home',
-    node_major: 22,
+    node_major: 26,
     native_files,
   });
 }
@@ -178,8 +178,8 @@ export async function complete_mac_home_runtime(
     architecture: 'arm64',
     role: 'home',
     minimum_os: MAC_HOME_MINIMUM_OS,
-    node_major: 22,
-    minimum_node_version: '22.18.0',
+    node_major: 26,
+    minimum_node_version: '26.0.0',
     inventory_sha256: createHash('sha256').update(bytes).digest('hex'),
     external_libraries: [...MAC_HOME_SYSTEM_LIBRARIES],
   };

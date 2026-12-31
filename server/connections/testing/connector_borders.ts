@@ -5,9 +5,11 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
 import { expect, vi } from 'vitest';
 import { OWNER } from '../../core/contracts.ts';
+import { ENDS_SIGN_INS } from '../accounts/ways/connector.ts';
 import { service_catalog } from '../catalog/index.ts';
 import {
   ConnectorClient,
@@ -18,6 +20,7 @@ import {
   NOT_SENT,
   OTHER_WAY_IN,
 } from '../connector/client.ts';
+import { google_contacts } from '../connector/google_contacts.ts';
 import type { Connector } from '../connector/process.ts';
 import { MAXIMUM_ANSWER_BYTES } from '../configuration.ts';
 import type { ServiceFiles } from '../files/index.ts';
@@ -43,6 +46,14 @@ export async function check_connector_borders(
   for (const [service, names] of Object.entries(matched)) {
     const listed = new Set((await client.tools(service, false)).map(({ tool }) => tool));
     expect(names.filter((name) => !listed.has(name))).toEqual([]);
+  }
+
+  const github = await client.tools('github', false);
+  for (const tool of ['get_workflow_run', 'list_workflow_run_jobs']) {
+    expect(github.find((item) => item.tool === tool)).toMatchObject({
+      effect: 'read',
+      input_schema: { required: ['owner', 'repo', 'runId'] },
+    });
   }
 
   const checks = (await client.tools('gmail', false)).filter(({ tool }) =>
@@ -166,6 +177,26 @@ export async function check_connector_borders(
     state: 'done',
     result: { url: '/files/connections/' + fileId },
   });
+
+  // Risk: the question before Disconnect says nothing about a login that goes on at the service.
+  const loader = await import(pathToFileURL(source_path('providers/registry.generated.js')).href);
+  const { executorModules } = loader as {
+    executorModules: Record<string, () => Promise<{ oauth?: { revokeAccessToken?: unknown } }>>;
+  };
+  const apps = join(getConnectorAssetDirectory(), 'catalog', 'apps');
+  const ends: string[] = [];
+  for (const { service, auth } of [
+    ...readdirSync(apps).map((file) => JSON.parse(readFileSync(join(apps, file), 'utf8'))),
+    google_contacts.definition,
+  ] as { service: string; auth: { type: string; revocationUrl?: string }[] }[]) {
+    const way = auth.find(({ type }) => type === 'oauth2');
+    if (
+      way?.revocationUrl ||
+      (way && (await executorModules[service]?.())?.oauth?.revokeAccessToken)
+    )
+      ends.push(service);
+  }
+  expect([...ENDS_SIGN_INS].sort()).toEqual(ends.sort());
 
   // Our list also has categories and icons, so it is a saved copy.
   expect(

@@ -5,9 +5,14 @@ export const RETENTION_SECONDS = 7 * 24 * 60 * 60;
 export const MIRROR_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const NPM_DEPENDENCY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const OWNERSHIP_FILE = '.panels-workspace.json';
+export interface OriginCommits {
+  readonly branches_and_tags: ReadonlySet<string>;
+  /** Only the exact heads count, so that no check downloads every pull request. */
+  readonly pull_requests: ReadonlySet<string>;
+}
 export interface WorkspaceSafetyInspection {
   readonly reason: string | null;
-  readonly advertised_refs: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  readonly origin_commits: ReadonlyMap<string, OriginCommits>;
 }
 export interface WorkspaceState {
   readonly ticket_id: string;
@@ -35,6 +40,9 @@ export interface ProjectRepository {
   readonly name?: string;
   readonly further?: readonly FurtherRepository[];
 }
+/** For a Worker that did not ask for the repository itself. */
+export const added_repository_notice = (name: string): string =>
+  `The repository ${name} is now part of this Ticket. Its checkout is in the folder ${name}/, beside worktree/. If you change it, open a pull request there too.`;
 /** One more repository of the Ticket. Its checkout has its name, beside `worktree`. */
 export interface FurtherRepository {
   readonly name: string;
@@ -44,12 +52,15 @@ export interface FurtherRepository {
   readonly published_revision?: string | null;
 }
 export interface WorkspaceOptions {
+  staff_command?: boolean;
   signal?: AbortSignal;
   admit_path?: (path: string) => string;
   mirror_root?: string;
   on_fresh_copy?: (delivered: () => void) => void;
   /** The Ticket moved here. Its start must not wait for a starting branch that is gone. */
   after_move?: boolean;
+  /** The ID of the last move whose files are in this Ticket folder. */
+  arrived_move?: string;
   /** The agent that starts here asks first. */
   checkout_asks_first?: boolean;
   /** The Ticket folder of a call that also works in a repository outside of it. */
@@ -105,6 +116,8 @@ export interface TicketHeads extends CheckoutHeads {
 export interface RecoveredMove {
   recovered_published_revision?: string;
   recovered_published_branch?: string;
+  /** Older machine code did not write it. */
+  recovered_move_id?: string;
 }
 /** `branch` without a folder: cleanup took the checkout at `revision`, or the folder is lost. */
 export interface FurtherCheckout extends RecoveredMove {

@@ -1,7 +1,7 @@
 import type { PendingAttachment } from "../conversation/attachmentUploads/contracts";
 import { identity } from "./files";
 import { messageUploads } from "../conversation/sentMessages/parts";
-import { prepareEdit, releaseSubmitted } from "./drafts";
+import { draftWritten, prepareEdit, releaseSubmitted } from "./drafts";
 import { recalled, saved } from "../conversation/sentMessages/codec";
 import { holdsTheLine, type SentMessage } from "../conversation/sentMessages/fate";
 import { items, list, messagesReady, nameOf, range, read } from "./storage";
@@ -54,22 +54,23 @@ export class MessageQueue {
   }
 
   /** A new text message can claim an empty line in the same commit that admits it. */
-  begin(message: SentMessage, admit: (sending: SentMessage) => void): Promise<SentMessage | undefined> {
-    const next = this.#tail.then(() => this.#begin(message, admit));
+  begin(message: SentMessage, draftKey: string, admit: (sending: SentMessage) => void): Promise<SentMessage | undefined> {
+    const next = this.#tail.then(() => this.#begin(message, draftKey, admit));
     this.#tail = next.then(() => true, () => false);
     return next;
   }
 
-  async #begin(message: SentMessage, admit: (sending: SentMessage) => void): Promise<SentMessage | undefined> {
+  async #begin(message: SentMessage, draftKey: string, admit: (sending: SentMessage) => void): Promise<SentMessage | undefined> {
     const destination = this.destination;
     const key = messageKey(destination, message.messageId);
+    await draftWritten(draftKey);
     const entry = await items<Entry | undefined>("readwrite", store => {
       const first = store.get(range(line(destination)));
       let confirmed: IDBRequest | undefined;
       first.onsuccess = () => {
         if (first.result) return;
         const sending: SentMessage = { ...message, fate: { kind: "sending" }, postedAtUnixMilliseconds: Date.now() };
-        releaseSubmitted(store, destination, message);
+        releaseSubmitted(store, draftKey, message);
         store.add({ destination, message: saved(sending), revision: 1 }, key);
         store.put(message.messageId, position(destination, sending));
         confirmed = store.get(key);
@@ -122,8 +123,9 @@ export class MessageQueue {
   forget(id: string): void { this.#seen.delete(id); }
   revision(id: string): number | undefined { return this.#seen.get(id)?.revision; }
 
-  save(messages: () => SentMessage[], admit?: { message: SentMessage; publish(): void }, filesChanged?: ReadonlySet<string>): Promise<boolean> {
+  save(messages: () => SentMessage[], admit?: { message: SentMessage; draftKey: string; publish(): void }, filesChanged?: ReadonlySet<string>): Promise<boolean> {
     const next = this.#tail.then(async () => {
+      if (admit) await draftWritten(admit.draftKey);
       const current = new Map(messages().map(message => [message.messageId, message]));
       const dirty = [...new Set([...current.keys(), ...this.#seen.keys()])].filter(id => {
         const message = current.get(id);
@@ -150,7 +152,7 @@ export class MessageQueue {
             }
             if (!message) { store.delete(key); return; }
             const entry = { destination: this.destination, revision: (previous?.revision ?? 0) + 1, message: saved(message) };
-            if (message === admit?.message) releaseSubmitted(store, this.destination, message);
+            if (admit && message === admit.message) releaseSubmitted(store, admit.draftKey, message);
             store.put(entry, key);
             if (holdsTheLine(message)) store.put(id, position(this.destination, message));
           };

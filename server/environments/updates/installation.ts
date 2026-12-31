@@ -16,10 +16,17 @@ import {
 } from './installer/configuration.ts';
 import { AppValidationError } from '../release/contracts.ts';
 import { home_update_unit } from '../../installation/service_definition.ts';
-import { INSTALLER_LAUNCH_TIMEOUT_SECONDS } from './configuration.ts';
+import {
+  INSTALLER_LAUNCH_TIMEOUT_SECONDS,
+  INSTALLER_OBSERVATION_SECONDS,
+} from './configuration.ts';
 import { DATABASE_SNAPSHOT_TIMEOUT_SECONDS } from './installer/configuration.ts';
 import { is_staged_copy } from '../backup/capture.ts';
-import { installer_unit, selected_installer_environment } from './installation_command.ts';
+import {
+  installer_unit,
+  installer_unit_ended,
+  selected_installer_environment,
+} from './installation_command.ts';
 
 export function create_installer_operations(inputs: {
   readonly application_root: string;
@@ -30,6 +37,7 @@ export function create_installer_operations(inputs: {
 }): InstallerOperations {
   const environment = Object.freeze({ ...inputs.environment });
   const prepared = new Map<string, readonly string[]>();
+  let launched_unit: string | null = null;
   return {
     ...create_migration_status(),
     async stage_snapshot(database, backup_directory) {
@@ -126,7 +134,24 @@ export function create_installer_operations(inputs: {
         throw new AppValidationError('The recovery service belongs to another home');
       new InstallationRecord({ data_directory: data, attempt_id }).record('coordinator_registered');
       await systemctl('restart', '--no-block', unit);
+      launched_unit = unit;
       inputs.signal.throwIfAborted();
+    },
+    async has_ended(attempt_id) {
+      if (inputs.darwin_home) {
+        const { darwin_installer_ended } = await import('./darwin/launch.ts');
+        return darwin_installer_ended(inputs.darwin_home, attempt_id);
+      }
+      if (launched_unit === null) return false;
+      const { stdout } = await run_release_command(
+        ['systemctl', '--user', 'show', launched_unit, '--property=ActiveState,Job'],
+        {
+          timeout_seconds: INSTALLER_OBSERVATION_SECONDS,
+          environment: selected_installer_environment(environment),
+        },
+        { child_processes: inputs.child_processes, signal: inputs.signal, deadline: null },
+      );
+      return installer_unit_ended(stdout);
     },
   };
 }

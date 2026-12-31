@@ -9,9 +9,14 @@ import type {
   WorkspaceSafetyInspection,
 } from '../contracts.ts';
 import type { FurtherProof, WorkMoveProof } from '../../work_moves/contracts.ts';
-import { pending_move } from './checkout_recovery.ts';
+import { pending_move, with_arrived_move } from './checkout_recovery.ts';
 import { further_checkouts } from './further_folders.ts';
-import { inspect_workspace_safety, stashed_work } from './safety.ts';
+import {
+  has_unpublished_commits,
+  inspect_workspace_safety,
+  stashed_work,
+  unpushed_branches,
+} from './safety.ts';
 import { CHECKOUT_RECORD, read_checkout_record } from './checkout_record.ts';
 import { admit, checkouts, entry_stat, git, json, read_workspace_machine } from './shared.ts';
 
@@ -121,7 +126,7 @@ async function cleaned_checkout(
   options: WorkspaceOptions,
 ): Promise<CheckoutProof> {
   // The Ticket was elsewhere after this checkout. What the home recorded there is newer.
-  if (pending_move(repository, record) !== null) return NO_CHECKOUT;
+  if (pending_move(repository, record, options) !== null) return NO_CHECKOUT;
   const { branch, revision } = record;
   const heads = await origin_heads(root, repository.repository_url, options);
   if (heads === null)
@@ -169,7 +174,8 @@ export async function inspect_work_move(
   repository: ProjectRepository | null = null,
 ): Promise<CheckoutProof> {
   root = admit(root, options);
-  const { reason, advertised_refs } = await inspect_workspace_safety(
+  options = await with_arrived_move(root, options);
+  const { reason, origin_commits } = await inspect_workspace_safety(
     root,
     undefined,
     new Set(),
@@ -179,6 +185,8 @@ export async function inspect_work_move(
   for (const checkout of await checkouts(root)) {
     const stashed = await stashed_work(checkout, options);
     if (stashed) throw new Error(stashed);
+    const unpushed = await unpushed_branches(checkout, origin_commits.get(checkout), options);
+    if (unpushed) throw new Error(unpushed);
   }
   const checkout = ticket_worktree(root);
   if (!ticket) return NO_CHECKOUT;
@@ -192,22 +200,22 @@ export async function inspect_work_move(
   const further: FurtherProof[] = [];
   for (const [name, folder] of await further_checkouts(root)) {
     const known = repository?.further?.find((item) => item.name === name) ?? null;
-    if (pending_move(known, marker.further?.[name] ?? {}) === null)
+    if (pending_move(known, marker.further?.[name] ?? {}, options) === null)
       further.push({
         name,
-        ...(await published_head(folder, advertised_refs, ` of ${name}`, options)),
+        ...(await published_head(folder, origin_commits, ` of ${name}`, options)),
       });
   }
   return {
-    ...(pending_move(repository, marker) === null
-      ? await published_head(checkout, advertised_refs, '', options)
+    ...(pending_move(repository, marker, options) === null
+      ? await published_head(checkout, origin_commits, '', options)
       : NO_CHECKOUT),
     ...(further.length ? { further } : {}),
   };
 }
 async function published_head(
   checkout: string,
-  advertised_refs: WorkspaceSafetyInspection['advertised_refs'],
+  origin_commits: WorkspaceSafetyInspection['origin_commits'],
   of_repository: string,
   options: WorkspaceOptions,
 ): Promise<{ published_branch: string; published_revision: string }> {
@@ -219,15 +227,9 @@ async function published_head(
   const published_revision = revision.stdout.trim();
   // Recheck the captured HEAD against the same advertisement. The local branch
   // can advance after the safety check, but it need not share a remote ref name.
-  const remote_revisions = [...new Set(advertised_refs.get(checkout)?.values() ?? [])];
-  if (!remote_revisions.length)
-    throw new Error(`Cannot verify the published Ticket revision${of_repository}.`);
-  const unpublished = await git(
-    checkout,
-    ['rev-list', '-n', '1', published_revision, '--not', ...remote_revisions],
-    options,
-  );
-  if (unpublished.returncode || unpublished.stdout.trim())
+  const published = origin_commits.get(checkout);
+  if (!published) throw new Error(`Cannot verify the published Ticket revision${of_repository}.`);
+  if ((await has_unpublished_commits(checkout, [published_revision], published, options)) !== false)
     throw new Error(`Push the current Ticket branch${of_repository} before the move.`);
   return { published_branch, published_revision };
 }

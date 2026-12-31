@@ -3,7 +3,7 @@
 import { untrack } from "svelte";
 import { inDesktopApp } from "../savedSession";
 import { textDraft } from "./composerDraft";
-import { forgetVoiceRecording, recallVoiceRecording, saveVoiceRecording } from "../outbox/draftPieces";
+import { forgetVoiceRecording, lateVoiceKeys, recallVoiceRecording, saveVoiceRecording } from "../outbox/draftPieces";
 import {
   createVoiceCapture,
   joinSpokenWords,
@@ -30,10 +30,15 @@ class VoiceNote {
   #leaving: ReturnType<typeof setTimeout> | undefined;
   /** Set from the start of a recording. It answers with the sound that could not be saved, or null. */
   #unsaved: { promise: Promise<VoiceRecording | null>; resolve: (recording: VoiceRecording | null) => void } | null = null;
-  /** This tab saved or found the sound, so this tab may remove it. */
-  #owns = false;
+  /** The draft whose sound this tab saved or found, so this tab may remove it. */
+  #owned: string | null = null;
+  /** The drafts whose recordings a reload can have left behind. This box shows them one at a time. */
+  readonly #left = new Set<string>();
+  readonly #toRecall: string[] = [];
+  #recalledOne = false;
+  #recalling: Promise<unknown> = Promise.resolve();
   #storage: Promise<unknown> = Promise.resolve();
-  readonly #recalled: Promise<unknown>;
+  #recalled: Promise<unknown> = Promise.resolve();
   /** Not in the Mac app: there the window stays open, and nothing tells the person why. Each note
    *  has its own, because the browser keeps one copy of a shared one. */
   readonly #askBeforeUnload = (event: BeforeUnloadEvent): void => event.preventDefault();
@@ -44,17 +49,38 @@ class VoiceNote {
       onState: state => this.#follow(state),
       onRecorded: recording => {
         const unsaved = this.#unsaved;
-        this.#owns = true;
+        this.#owned = key;
         this.#store(async () => unsaved?.resolve(await saveVoiceRecording(key, recording) ? null : recording));
       },
       onTranscript: words => this.#land(words)
     }, overrides);
-    const recall = recallVoiceRecording(key).then(recording => {
-      if (!recording || this.state.phase !== "idle") return;
-      this.#owns = true;
-      this.capture.restore(recording, "The page was reloaded before the words arrived.");
-    });
-    this.#recalled = Promise.race([recall, new Promise(resolve => setTimeout(resolve, RECALL_WAIT_MS))]);
+    this.recall([key]);
+  }
+
+  /** Show what a reload left under these drafts, each after the one before it is done. */
+  recall(keys: readonly string[]): void {
+    for (const key of keys) if (!this.#left.has(key)) {
+      this.#left.add(key);
+      this.#toRecall.push(key);
+    }
+    this.#recalling = this.#recalling.then(() => this.#recallNext()).catch(() => undefined);
+    this.#recalled = Promise.race([this.#recalling, new Promise(resolve => setTimeout(resolve, RECALL_WAIT_MS))]);
+  }
+
+  async #recallNext(): Promise<void> {
+    await this.#storage;
+    while (this.state.phase === "idle" && this.#toRecall.length) {
+      const key = this.#toRecall[0];
+      const recording = await recallVoiceRecording(key);
+      // A recording can start while this one is read. This one then waits for its end.
+      if (recording && this.state.phase !== "idle") return;
+      this.#toRecall.shift();
+      if (!recording) continue;
+      this.#owned = key;
+      this.capture.restore(recording, this.#recalledOne ? "This is another recording from before the reload."
+        : "The page was reloaded before the words arrived.");
+      this.#recalledOne = true;
+    }
   }
 
   #store(act: () => Promise<unknown>): void {
@@ -75,13 +101,14 @@ class VoiceNote {
     if (state.phase === "idle") {
       this.#unsaved?.resolve(null);
       this.#unsaved = null;
-      if (this.#owns) this.#store(() => forgetVoiceRecording(this.#key));
-      this.#owns = false;
+      const owned = this.#owned;
+      if (owned !== null) this.#store(() => forgetVoiceRecording(owned));
+      this.#owned = null;
+      this.recall([]);
     }
   }
 
   #land(words: string): void {
-    if (words === "") return;
     const draft = [...this.#boxes].findLast(box => box.draft)?.draft ?? textDraft(this.#key);
     draft.text = joinSpokenWords(draft.text, words);
   }
@@ -117,7 +144,14 @@ export function voiceNoteFor(key: string, overrides: Partial<VoiceCaptureDeps> =
   return note;
 }
 
-/** Panels is about to reload the page: end each recording, and wait until its sound is saved. */
+/** The recordings of late boxes that a reload took away show in the owner's own box. `kept` names
+ *  the boxes on screen. A late box of this page still holds its own recording. */
+export async function gatherLateVoiceNotes(key: string, kept: readonly string[]): Promise<void> {
+  const left = (await lateVoiceKeys(key)).filter(late => !kept.includes(late) && !notes.has(late));
+  if (left.length) voiceNoteFor(key).recall(left);
+}
+
+/** Regular Staff is about to reload the page: end each recording, and wait until its sound is saved. */
 export async function keepVoiceNotesForReload(): Promise<void> {
   await Promise.all([...notes.values()].map(note => note.keepForReload()));
 }

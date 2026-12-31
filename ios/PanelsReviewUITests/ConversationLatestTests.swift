@@ -45,7 +45,7 @@ final class ConversationLatestTests: XCTestCase {
 
         try await proof(base, "start/link-back")
         try await proof(base, "link")
-        let proposal = app.descendants(matching: .any).matching(identifier: "conversation-proposal").firstMatch
+        let proposal = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Proposed What Changes'")).firstMatch
         XCTAssertTrue(proposal.waitForExistence(timeout: 5))
         app.buttons["conversation-actions"].tap()
         app.buttons["Focus"].tap()

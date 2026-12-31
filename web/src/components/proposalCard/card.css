@@ -16,9 +16,9 @@
 .sp-label em { color: var(--sp-quiet); font-size: 12.5px; font-style: normal; font-weight: 450; }
 .sp-part:is([data-kind="text"], [data-kind="anything"]) > .sp-label { margin-bottom: 4px; }
 .sp-part[data-kind="html"] > .sp-label { max-width: 580px; }
-.sp-full, .sp-close { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; margin-block: -5px; margin-left: auto; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sp-quiet); cursor: pointer; }
+.sp-open { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; margin-block: -5px; margin-left: auto; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sp-quiet); cursor: pointer; }
 /* On a computer "The key" in app.css lights them. */
-@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :is(.sp-full, .sp-close):hover { background: var(--sp-fill); color: var(--sp-strong); } }
+@media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .sp-open:hover { background: var(--sp-fill); color: var(--sp-strong); } }
 .sp-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
 .sp-text { max-width: 580px; }
@@ -68,8 +68,8 @@
 .sp-track { min-width: 0; }
 .sp-images figure { min-width: 0; margin: 0; }
 .sp-picture { display: block; width: 100%; height: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; cursor: zoom-in; }
-/* The web app gives each picture its limit in its style (lib/pictureSize.ts). Without one, as on the
- * iPhone, this height holds for each shape. A limit in % would make a picture in a design with
+/* The app gives each picture its limit in its style (lib/pictureSize.ts, and PictureSize.swift on the
+ * iPhone). This height holds until then. A limit in % would make a picture in a design with
  * `width: min-content` around it 0 wide. */
 .sp-images img { display: block; width: auto; max-width: 100cqw; height: auto; max-height: 160px; object-fit: cover; object-position: top; border-radius: 8px; box-shadow: 0 0 0 1px rgb(var(--lift-rgb, 128 128 128) / 10%); }
 /* A caption breaks at the width of its picture. */
@@ -100,29 +100,20 @@
 .sp-items[data-as="strip"] > .sp-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(232px, 1fr); gap: 22px; padding-right: var(--card-bleed, 0px); }
 .sp-items[data-as="strip"] .sp-item { scroll-snap-align: start; }
 
-.sp-fold summary { display: flex; align-items: center; gap: 6px; width: max-content; max-width: 100%; color: var(--sp-strong); font-size: 15px; font-weight: 600; line-height: 20px; cursor: pointer; list-style: none; }
-.sp-fold summary::-webkit-details-marker { display: none; }
-.sp-fold summary::after { content: ""; width: 6px; height: 6px; margin: 0 3px 3px; border: solid var(--sp-quiet); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-.sp-fold[open] summary { margin-bottom: 8px; }
-.sp-fold[open] summary::after { margin-bottom: -3px; transform: rotate(225deg); }
-
 .sp-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; color: var(--sp-quiet); font-size: 12.5px; line-height: 18px; }
 .sp-part > .sp-note { margin: -7px 0 11px; }
 
-.sp-part:has([data-frame-stopped]) .sp-full { display: none; }
+.sp-part:has([data-frame-stopped]) .sp-open { display: none; }
 .sp-html:not(:last-child) { margin-bottom: 20px; }
-.sp-html:popover-open .sp-stopped { padding: 4px 16px; }
+.sp-html[data-in-viewer] .sp-stopped { padding: 4px 16px; }
 .sp-html { position: relative; }
-.sp-html[data-part]:not(:popover-open) { max-width: 580px; }
+.sp-html[data-part]:not([data-in-viewer]) { max-width: 580px; }
 .sp-frame { display: block; width: 100%; height: 120px; border: 0; border-radius: 8px; background: transparent; }
 .sp-html[data-more] .sp-frame { mask: linear-gradient(#000 calc(100% - 72px), transparent); }
-.sp-more { position: absolute; bottom: 2px; left: 50%; height: 32px; min-height: 0; padding: 0 14px; border: 0; border-radius: 99px; background: var(--sp-fill); color: var(--sp-text); font: 450 13px/1 inherit; font-family: inherit; transform: translateX(-50%); cursor: pointer; }
-.sp-bar { display: none; }
-/* The whole screen, with the frame where it was, so that the HTML keeps its state. */
-.sp-html:popover-open { position: fixed; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; background: var(--page-ground, var(--stage-ground)); color: var(--sp-text); }
-.sp-html:popover-open .sp-bar { display: flex; align-items: center; flex: none; height: 52px; padding: 0 16px; color: var(--sp-strong); font-size: 15px; font-weight: 600; }
-.sp-html:popover-open .sp-bar button { margin-block: 0; }
-.sp-html:popover-open .sp-frame { flex: 1; box-sizing: border-box; width: 100%; max-width: 1080px; height: auto !important; min-height: 0; margin: 0 auto; padding: 4px 20px 20px; border-radius: 0; mask: none; }
+.sp-more { position: absolute; bottom: 2px; left: 50%; height: 32px; min-height: 0; padding: 0 14px; border: 0; border-radius: var(--radius-md, 8px); background: var(--sp-fill); color: var(--sp-text); font: 450 13px/1 inherit; font-family: inherit; transform: translateX(-50%); cursor: pointer; }
+.sp-html[data-in-viewer] { flex: 1; display: flex; flex-direction: column; min-height: 0; margin: 0; }
+.sp-html[data-in-viewer] .sp-frame { flex: 1; height: auto !important; min-height: 0; border-radius: 0; mask: none; }
+.sp-html[data-in-viewer]:not([data-has-margins]) .sp-frame { box-sizing: border-box; padding: 20px 20px 0; }
 
 /* Two or three things stand beside each other on a wide card. */
 @container sp (min-width: 481px) {

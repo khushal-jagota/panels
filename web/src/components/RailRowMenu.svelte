@@ -11,7 +11,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { copyToClipboard } from "../lib/clipboard";
-  import { panelsOrigin } from "../lib/appPreview";
+  import { regularStaffOrigin } from "../lib/appPreview";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
   import TicketLifecycleControls from "./TicketLifecycleControls.svelte";
   import HolderActions from "./pageHeader/HolderActions.svelte";
@@ -33,7 +33,7 @@
 
   async function copyLink(href: string): Promise<void> {
     error = null;
-    if (!await copyToClipboard(new URL(href, `${panelsOrigin()}/`).href)) {
+    if (!await copyToClipboard(new URL(href, `${regularStaffOrigin()}/`).href)) {
       error = new Error("The link could not be copied.");
     }
   }

@@ -1,4 +1,6 @@
 /** Structural inputs only. These fixtures are not executable Darwin artifacts. */
+import { execFileSync } from 'node:child_process';
+import { MAC_STAFF_CONSOLE } from '../../../installation/commands.ts';
 import { expect, test } from 'vitest';
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -43,7 +45,7 @@ test('Mac package carries every file that it is given and the shared launcher, n
     await put(join(node, 'LICENSE'), 'fixture');
     await put(
       join(node, 'include/node/node_version.h'),
-      '#define NODE_MAJOR_VERSION 24\n#define NODE_MINOR_VERSION 1\n#define NODE_PATCH_VERSION 0\n',
+      '#define NODE_MAJOR_VERSION 26\n#define NODE_MINOR_VERSION 1\n#define NODE_PATCH_VERSION 0\n',
     );
     for (const [name, version] of Object.entries(dependencies))
       await put(join(modules, name, 'package.json'), JSON.stringify({ name, version }));
@@ -64,6 +66,14 @@ test('Mac package carries every file that it is given and the shared launcher, n
         await complete_mac_runtime(runtime, options),
       );
     };
+    // The manual console of an updated Mac still starts the supervisor installed at join.
+    const manual = join(root, 'manual console');
+    await put(join(manual, 'panels'), '#!/bin/sh\necho "Usage: panels $*"\n');
+    await put(join(manual, 'staff'), MAC_STAFF_CONSOLE);
+    for (const name of ['panels', 'staff']) await chmod(join(manual, name), 0o755);
+    expect(execFileSync(join(manual, 'staff'), ['executor', '--help'], { encoding: 'utf8' })).toBe(
+      'Usage: staff executor --help\n',
+    );
     const output = join(root, 'output');
     const built = await build('output');
     const manifest = JSON.parse(await readFile(join(output, 'runtime/mac-runtime.json'), 'utf8'));
@@ -85,6 +95,7 @@ test('Mac package carries every file that it is given and the shared launcher, n
     expect(members).toEqual(
       expect.arrayContaining([
         'bin/panels',
+        'bin/staff',
         'launcher/Panels TypeScript.app/Contents/Info.plist',
         'launcher/Panels TypeScript.app/Contents/MacOS/Panels',
         'node/bin/node',

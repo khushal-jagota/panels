@@ -1,7 +1,6 @@
 import { readConversation, readUnreadMessages } from '../conversation/wire';
 import type { NavigationReviewItem, ReviewAskItem, ReviewMessageItem } from '../navigation/contracts';
 import { queries } from '../queryCatalogue';
-import { askKey } from './queue';
 
 const snapshot = {
   gcTime: 0,
@@ -10,34 +9,31 @@ const snapshot = {
   meta: { followsChangeStream: false },
 };
 
-export function reviewMessages(item: ReviewMessageItem) {
-  const id = item.conversation_id;
+/** One read holds all the waiting messages of a conversation. */
+export function reviewMessages({ conversation_id, latest_sequence }: ReviewMessageItem) {
   return {
     ...snapshot,
-    queryKey: ['review-messages', id, item.owner_read_through_sequence, item.latest_sequence, item.waiting_since],
-    queryFn: () => readUnreadMessages(id),
+    queryKey: ['review-messages', conversation_id, latest_sequence],
+    queryFn: () => readUnreadMessages(conversation_id),
   };
 }
 
-export function reviewQuestion(item: ReviewAskItem) {
+export function reviewQuestion({ id, conversation_id }: ReviewAskItem) {
   return {
     ...snapshot,
-    queryKey: ['review-question', askKey(item)],
-    queryFn: () => readConversation(item.conversation_id),
+    queryKey: ['review-question', id],
+    queryFn: () => readConversation(conversation_id),
   };
 }
 
-export function messagesOf(item: NavigationReviewItem): ReviewMessageItem[] {
-  return item.review_item_type === 'message' ? [item] : item.review_item_type === 'ticket' ? item.messages : [];
-}
-
-/** Everything that a card shows, by kind of read. */
+/** Everything that a page shows, by kind of read. */
 export function cardReads(item: NavigationReviewItem) {
-  const ask = item.review_item_type === 'ticket' ? item.ask : item.review_item_type === 'ask' ? item : null;
+  const parts = item.review_item_type === 'claims' ? [] : item.parts;
+  const messages = parts.flatMap((part) => part.review_item_type === 'message' ? [reviewMessages(part)] : []);
   return {
-    proposals: item.review_item_type === 'ticket' && item.proposal ? [queries.workspaceTicket(item.ticket_id)] : [],
-    messages: messagesOf(item).map(reviewMessages),
+    proposals: parts.flatMap((part) => part.review_item_type === 'proposal' ? [queries.workspaceTicket(part.ticket_id)] : []),
+    messages: [...new Map(messages.map((read) => [JSON.stringify(read.queryKey), read])).values()],
     claims: item.review_item_type === 'claims' ? [queries.claims()] : [],
-    questions: ask ? [reviewQuestion(ask)] : [],
+    questions: parts.flatMap((part) => part.review_item_type === 'ask' ? [reviewQuestion(part)] : []),
   };
 }

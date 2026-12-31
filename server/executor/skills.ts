@@ -1,6 +1,6 @@
 import { BackendSpawnFailed } from '../conversation/backends/contracts.ts';
 import { skill_description } from '../skills/logic.ts';
-import { RETIRED_PANELS_SKILL_NAMES } from '../skills/native_publication.ts';
+import { RETIRED_REGULAR_STAFF_SKILL_NAMES } from '../skills/native_publication.ts';
 import type { CanonicalSkillSnapshot } from './wire.generated.ts';
 function invalid(message: string): never {
   throw new Error(message);
@@ -10,6 +10,7 @@ export const ROLE_SKILL_NAMES = {
   chief: 'panels-chief-of-staff',
   manager: 'panels-manager',
   reviewer: null,
+  subagent: null,
   conversation: null,
 } as const;
 export function validate_skill_snapshot(
@@ -43,7 +44,7 @@ export function validate_skill_snapshot(
     if (!required.includes('panels')) invalid('the base Regular Staff skill is not required');
     const role = owner_kind === undefined ? null : ROLE_SKILL_NAMES[owner_kind];
     if (role !== null && !required.includes(role)) invalid(`the ${role} skill is not required`);
-    if (required.some((name) => RETIRED_PANELS_SKILL_NAMES.has(name)))
+    if (required.some((name) => RETIRED_REGULAR_STAFF_SKILL_NAMES.has(name)))
       invalid('required canonical skill is retired');
     if (required.some((name) => !names.has(name))) invalid('required canonical skill is absent');
   } catch (error) {

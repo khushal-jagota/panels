@@ -14,6 +14,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+from release_inputs import record_inputs
+
 ROOT = Path(os.environ["FIRST_INSTALL_ROOT"])
 FEED = ROOT / "feed"
 REPO = os.environ["GITHUB_REPOSITORY"]
@@ -170,6 +172,8 @@ def main():
     else:
         ids = [os.environ[name] for name in ["HOME_ARTIFACT_ID", "HOME_BUILD_ARTIFACT_ID", "MACHINE_ARTIFACT_ID"]]
     manifest, home_digest, machine, boot = actions_build(ids, FEED)
+    if not manual:
+        record_inputs(zip(ids, [FEED / SERVER_ASSET, FEED / "metadata.zip", FEED / "machine.zip"], strict=True))
     sha = manifest["app_sha"]
     if manual:
         verify_run_commit(candidate_run, sha)
@@ -189,7 +193,7 @@ def main():
     app = {"manifest": manifest, "archive_sha256": home_digest, "artifact_id": 2,
            "artifact_source": "github-release"}
     source = {"workflow_path": PUBLISH_WORKFLOW, "event": "push", "ref": "refs/heads/main",
-              "repository": "khushal-jagota/panels", "source_sha": sha,
+              "repository": REPO, "source_sha": sha,
               "run_id": os.environ["GITHUB_RUN_ID"], "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"]}
     source["workflow_ref"] = source["repository"] + "/" + source["workflow_path"] + "@refs/heads/main"
     policy = json.loads(subprocess.check_output([
@@ -213,6 +217,7 @@ def main():
         target["mac_home"] = {**app, "artifact_id": 4}
     tag = f'server-{sha}-{source["run_id"]}-{source["run_attempt"]}'
     (FEED / "releases.json").write_text(json.dumps([{"tag_name": tag, "target_commitish": sha,
+        "html_url": f"https://github.com/{REPO}/releases/tag/{tag}",
         "published_at": "2026-01-01T00:00:00Z", "draft": False, "prerelease": False, "assets": assets}]))
     (FEED / "publication.json").write_text(json.dumps(target))
     (ROOT / "predecessor.sha").write_text(old_sha)

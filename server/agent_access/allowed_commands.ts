@@ -3,7 +3,7 @@
  * the home, or write a new folder in the temporary folder. A rule matches the start of a command,
  * so a command with an option that writes elsewhere cannot be here. Every other command asks.
  */
-export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
+export const ALLOWED_STAFF_COMMANDS: readonly string[] = [
   ...[
     'show',
     'list',
@@ -54,6 +54,8 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
   'dataset list',
   'dataset show',
   'dataset read',
+  // A sub-agent asks first too.
+  ...['start', 'message', 'stop', 'list'].map((name) => `subagent ${name}`),
   ...['guide', 'list', 'show', 'save', 'test', 'on', 'off', 'delete'].map(
     (name) => `watch ${name}`,
   ),
@@ -75,6 +77,8 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
   ),
   'credential list',
   'credential request',
+  'schedule guide',
+  'schedule test',
   'schedule list',
   'schedule show',
   'schedule stop',
@@ -85,7 +89,7 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
 ];
 
 /** For the instructions of an agent that asks first. */
-export const ASKS_FIRST_NOTE =
+export const asks_first_note = (staff = false) =>
   'A command that changes something outside your folder or uses the internet needs a yes first. ' +
-  'Run a `panels` command alone, without a pipe, a redirect, a heredoc or a variable. Only then does it reach Regular Staff without a question. ' +
+  `Run a \`${staff ? 'staff' : 'panels'}\` command alone, without a pipe, a redirect, a heredoc or a variable. Only then does it reach Regular Staff without a question. ` +
   'Write a long text to a file in your folder, then give that file to the command.';

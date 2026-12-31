@@ -11,6 +11,22 @@ function block(text: string, name: string): string[] {
 export function launchd_field(text: string, name: string): string | null {
   return new RegExp('^\\s*' + name + ' = (.+)$', 'm').exec(text)?.[1] ?? null;
 }
+/** A job that launchd has not started yet is also "not running", but it has no exit code. */
+export function loaded_job_ended(text: string): boolean {
+  return (
+    launchd_field(text, 'state') === 'not running' &&
+    /^\d+/.test(launchd_field(text, 'last exit code') ?? '')
+  );
+}
+/**
+ * The file of a loaded job. When the switch in Login Items turns a job on again, launchd reports
+ * "(submitted by smd.87)" until the next login. macOS took it from the login folder, so its file is
+ * `login_file`.
+ */
+export function loaded_job_file(text: string, login_file: string): string {
+  const path = launchd_field(text, 'path') ?? '';
+  return /^\(submitted by smd\.\d+\)$/.test(path) ? login_file : path;
+}
 export function authenticate_loaded_job(
   text: string,
   path: string,
@@ -25,7 +41,7 @@ export function authenticate_loaded_job(
   ])
     if (
       key === 'path'
-        ? canonical(launchd_field(text, key) ?? '') !== canonical(expected!)
+        ? canonical(loaded_job_file(text, path)) !== canonical(expected!)
         : launchd_field(text, key!) !== expected
     )
       throw new Error(`Loaded Mac job has a different ${key}`);

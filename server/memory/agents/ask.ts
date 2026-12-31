@@ -15,5 +15,11 @@ export async function ask_agent(
   if (driver === undefined) throw new AgentAnswerRefused('failed', `${backend_key} is not known`);
   if (driver.executor.answer_question === undefined)
     throw new AgentAnswerRefused('failed', `${backend_key} cannot answer without its tools`);
-  return driver.executor.answer_question(driver.host, question);
+  const environment = { ...driver.host.environment };
+  for (const name of Object.keys(environment))
+    if (/^(PLAN_|PANELS_)/.test(name)) delete environment[name];
+  return driver.executor.answer_question(
+    { ...driver.host, environment, panels_server_url: '' },
+    question,
+  );
 }

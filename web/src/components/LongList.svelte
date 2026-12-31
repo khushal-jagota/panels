@@ -4,12 +4,14 @@
   import type { HTMLAttributes } from "svelte/elements";
   import { createLongList, holdTopRow } from "../lib/longList/longList";
   import LongListGap from "./LongListGap.svelte";
-  type Props = Omit<HTMLAttributes<HTMLDivElement>, "onkeydown"> & {
+  type Props = Omit<HTMLAttributes<HTMLDivElement>, "onkeydown" | "onscroll"> & {
     rows: readonly Row[]; first: number; total: number; limit: number; answered: number; rowHeight: number;
     failed?: boolean; key: (row: Row) => string; row: Snippet<[Row]>;
     ask: (start: number) => void; onretry: () => void;
+    /** Where the list opens, and where the person scrolled it to. */
+    top?: number; onmoved?: (top: number) => void;
   };
-  let { rows, first, total, limit, answered, rowHeight, failed = false, key, row, ask, onretry, class: className, ...rest }: Props = $props();
+  let { rows, first, total, limit, answered, rowHeight, failed = false, key, row, ask, onretry, top = 0, onmoved, class: className, ...rest }: Props = $props();
   let surface: HTMLDivElement;
   let list: ReturnType<typeof createLongList> | undefined;
   let waiting = $state(false);
@@ -32,6 +34,7 @@
     void tick().then(() => { release?.(); release = undefined; list?.look(); });
   });
   onMount(() => {
+    surface.scrollTop = top;
     list = createLongList(surface, nodes, () => ({ first: drawn.first, count: drawn.rows.length, limit, total: drawn.total, rowHeight, answered: drawn.answered, ask }),
       (value) => { waiting = value; });
     list.look();
@@ -49,7 +52,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div {...rest} class={["long-list", className]} tabindex="-1" bind:this={surface} onkeydown={tabFromHere} data-long-list aria-busy={waiting && !failed}>
+<div {...rest} class={["long-list", className]} tabindex="-1" bind:this={surface} onkeydown={tabFromHere} onscroll={() => onmoved?.(surface.scrollTop)} data-long-list aria-busy={waiting && !failed}>
   <LongListGap rows={drawn.first} {rowHeight} failed={failed && waiting} {onretry} />
   {#each drawn.rows as item (key(item))}
     <div class="long-list-row" style:height={`${rowHeight}px`}>{@render row(item)}</div>

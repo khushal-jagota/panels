@@ -21,7 +21,7 @@ stop)
   [[ "$pid" =~ ^[1-9][0-9]*$ ]]
   grep -Fq "/$UNIT" "/proc/$pid/cgroup"
   grep -q "executor-id" "/proc/$pid/cmdline"
-  kill -TERM "$pid"
+  /usr/bin/systemctl --user stop "$UNIT"
   for i in $(seq 1 300); do [ -e /proc/$pid ] || break; sleep 0.1; done
   [ -e /proc/$pid ] && { echo "machine $pid still running"; exit 1; } || echo "machine $pid stopped";;
 esac

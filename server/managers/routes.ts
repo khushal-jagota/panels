@@ -1,5 +1,7 @@
 import { instruction_files } from '../agent_homes/agent_home.ts';
-import type { ReadSql } from '../core/database/contracts.ts';
+import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
+import { ManagerCreatedEventPayload } from '../conversation/events.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { with_saved_account } from '../agent_accounts/choice.ts';
 import { runs_on_first_account } from '../agent_accounts/index.ts';
 import { CHIEF_ID } from './supervisors.ts';
@@ -247,7 +249,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         configuration.employee_launch_model,
         configuration.employee_account_id,
       );
-    const item = database.write((tx) => {
+    const create = (tx: TransactionSql) => {
       if (configuration !== null) validate_launch_configuration(tx, configuration);
       const resolved = resolveProject(tx, project_id, project);
       const created = data.create_manager(tx, {
@@ -263,7 +265,21 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             clock,
             explicit_choice: true,
           });
-    });
+    };
+    const item = await write_with_chat_rows(
+      services.conversationSystem,
+      services.identity(request).conversationId,
+      (tx) => {
+        const manager = create(tx);
+        return {
+          value: manager,
+          payloads: [
+            new ManagerCreatedEventPayload({ manager_id: manager.id, title: manager.title }),
+          ],
+        };
+      },
+      () => database.write(create),
+    );
     let startup: Record<string, unknown> | null = null;
     if (frame.trim()) {
       try {

@@ -32,6 +32,7 @@ import {
   EXECUTOR_ROOT_ENV,
   EXECUTOR_CHILD_ID_ENV,
   EXECUTOR_CAPABILITY_ENV,
+  EXECUTOR_PROCESS_ENV,
   NATIVE_SKILLS_DIR_ENV,
 } from '../configuration.ts';
 import type { ExecutorPaths } from '../configuration.ts';
@@ -50,6 +51,7 @@ const removed_environment = [
   EXECUTOR_ROOT_ENV,
   EXECUTOR_CHILD_ID_ENV,
   EXECUTOR_CAPABILITY_ENV,
+  EXECUTOR_PROCESS_ENV,
   'PLAN_TICKET_ARTIFACTS_DIR',
   NATIVE_SKILLS_DIR_ENV,
   'XCODE_XCCONFIG_FILE',
@@ -142,7 +144,7 @@ async function localize_ticket_folder(
   ticket_id: string,
   identity: ReadonlyMap<string, string>,
   options: LocalizationOptions,
-  review = false,
+  guest?: 'reviewer' | 'subagent',
 ): Promise<LocalizedFolder> {
   const folder = ticket_folder(options.paths.ticket_folders, safe_component(ticket_id));
   const artifacts = ticket_artifacts_folder(folder);
@@ -161,6 +163,7 @@ async function localize_ticket_folder(
       }
       workspace = await prepare_workspace(folder, ticket_id, repository, {
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
+        staff_command: options.staff_command,
         on_fresh_copy: options.on_fresh_copy,
         tell_worker: options.tell_worker,
         after_move: input.bring_ticket_files === true,
@@ -174,34 +177,39 @@ async function localize_ticket_folder(
     throw new BackendSpawnFailed(`Ticket worktree unavailable: ${workspace_failure(error)}`);
   }
   const link = served_ticket_link(ticket_id, '<relative-path>');
-  const open_file =
-    'To open a file that your Brief or a message names, run `panels file get <link>`. ';
-  const role_text = review
-    ? `\n\nThe Ticket folder is ${folder}. The code is in ${workspace}. The artifacts are in ${artifacts}. ` +
-      open_file +
-      'Read what you want there. The Worker continues in this folder, so change nothing in it. ' +
-      'If a check must write files, copy what it needs to TMPDIR first.'
-    : managed
-      ? `\n\nRegular Staff starts you in the Ticket folder at ${folder}. ` +
-        'Regular Staff owns this Ticket workspace. ' +
-        `Use the supplied worktree at ${workspace}. ` +
-        'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
-        `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
+  const open_file = `To open a file that your Brief or a message names, run \`${options.staff_command ? 'staff' : 'panels'} file get <link>\`. `;
+  const role_text =
+    guest === 'subagent'
+      ? `\n\nYou work in the Ticket folder ${folder}, next to the Worker that asked for you. The code is in ${workspace}. ` +
+        `Put a file that a person must see under ${artifacts}, and link it as ${link}. ` +
         open_file +
-        'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
-        'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
-        'Regular Staff can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
-        'Before Done, check that origin holds your commits. ' +
-        'Regular Staff clears all but logs seven days after Done or on deletion.'
-      : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
-        'Continue the work there, including any unpublished changes. ' +
-        `Write reviewable output under ${artifacts}, and link it as ${link}. ` +
-        open_file.trimEnd();
+        'Do not create or remove worktrees. Use TMPDIR for files that you can lose.'
+      : guest === 'reviewer'
+        ? `\n\nThe Ticket folder is ${folder}. The code is in ${workspace}. The artifacts are in ${artifacts}. ` +
+          open_file +
+          'Read what you want there. The Worker continues in this folder, so change nothing in it. ' +
+          'If a check must write files, copy what it needs to TMPDIR first.'
+        : managed
+          ? `\n\nRegular Staff starts you in the Ticket folder at ${folder}. ` +
+            'Regular Staff owns this Ticket workspace. ' +
+            `Use the supplied worktree at ${workspace}. ` +
+            'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
+            `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
+            open_file +
+            'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
+            'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
+            'Regular Staff can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
+            'Before Done, check that origin holds your commits. ' +
+            'Regular Staff clears all but logs seven days after Done or on deletion.'
+          : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
+            'Continue the work there, including any unpublished changes. ' +
+            `Write reviewable output under ${artifacts}, and link it as ${link}. ` +
+            open_file.trimEnd();
   return {
     workspace_folder: managed ? folder : workspace,
     role_text,
     ticket_artifacts: artifacts,
-    managed_ticket_folder: managed && !review ? folder : null,
+    managed_ticket_folder: managed && guest === undefined ? folder : null,
   };
 }
 export type Supervisor = Extract<MachineChildOwner, { kind: 'chief' | 'manager' }>;
@@ -237,7 +245,7 @@ async function supervisor_home(
       options.paths.manager_workspaces.existing_folder(owner.id) === undefined;
     await create_directory(options, home, new_home);
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
-    await prepare_agent_home(home, owner.kind);
+    await prepare_agent_home(home, owner.kind, undefined, options.staff_command);
     if (input.manager_frame !== undefined)
       // The home keeps the frame and sends it with the next start.
       await write_manager_frame(home, input.manager_frame).then(
@@ -263,7 +271,16 @@ async function child_folder(
     case 'ticket':
       return localize_ticket_folder(input, owner.id, identity, options);
     case 'reviewer':
-      return localize_ticket_folder(input, owner.ticket_id, identity, options, true);
+      return localize_ticket_folder(input, owner.ticket_id, identity, options, 'reviewer');
+    case 'subagent':
+      if (owner.asker.kind === 'ticket')
+        return localize_ticket_folder(input, owner.asker.id, identity, options, 'subagent');
+      return {
+        workspace_folder: supervisor_folder(options.paths, owner.asker, { resuming: true }),
+        role_text: `\nThe repositories on this machine are under ${options.workspace_home}.`,
+        ticket_artifacts: null,
+        managed_ticket_folder: null,
+      };
     case 'chief':
     case 'manager':
       return {
@@ -295,9 +312,9 @@ export async function localize_start(
   let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
     role_text +=
-      '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Record the exact UDID of every simulator you create, including direct simctl devices. ' +
+      `\nFor a disposable simulator, use \`${options.staff_command ? 'staff' : 'panels'} simulator clone <SOURCE_UDID>\`. Record the exact UDID of every simulator you create, including direct simctl devices. ` +
       'After last use, shut down and delete each by UDID. Never select by name or delete the source device. ' +
-      'If a Manager requests a handoff, keep that device active. For a Regular Staff clone, first run `panels simulator handoff <UDID>` and check that it succeeds. ' +
+      `If a Manager requests a handoff, keep that device active. For a Regular Staff clone, first run \`${options.staff_command ? 'staff' : 'panels'} simulator handoff <UDID>\` and check that it succeeds. ` +
       'Pass its UDID and deletion duty to the next Worker. Delete any device you receive after last use.';
     identity.set(
       'XCODE_XCCONFIG_FILE',
@@ -310,12 +327,16 @@ export async function localize_start(
   }
   identity.set(EXECUTOR_CHILD_ID_ENV, reference.child_id);
   identity.set(EXECUTOR_CAPABILITY_ENV, capability);
+  identity.set(EXECUTOR_PROCESS_ENV, String(process.pid));
   identity.set(EXECUTOR_ROOT_ENV, options.paths.root);
   if (folder.ticket_artifacts !== null)
     identity.set('PLAN_TICKET_ARTIFACTS_DIR', folder.ticket_artifacts);
   identity.set(RECORD_ROOT_ENV, join(options.paths.run, 'worker-processes'));
   identity.set('PLAN_EXECUTOR_SOURCE_INCARNATION', reference.executor_incarnation);
   identity.set(NATIVE_SKILLS_DIR_ENV, join(generation, 'skills'));
+  for (const { manifest } of BUILT_IN_MANIFESTS)
+    for (const [name, value] of Object.entries(manifest.conversation_environment ?? {}))
+      identity.set(name, value);
   for (const [name, value] of Object.entries(
     (await options.github?.environment_for(reference.child_id, capability)) ?? {},
   ))

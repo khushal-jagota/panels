@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { computer } from "../../desktop/computer";
+  import { kept } from "../../lib/keptPage.svelte";
   import { onMount, tick } from "svelte";
   import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
   import { copyToClipboard } from "../../lib/clipboard";
@@ -67,6 +69,11 @@
   let addError = $state<string | null>(null);
   let grant = $state<JoinGrant | null>(null);
   let copied = $state<string | null>(null);
+  /** The machines with their address part open. */
+  const addresses = kept<string[]>("addresses", []);
+  function keepAddress(id: string, open: boolean): void {
+    if (addresses.value.includes(id) !== open) addresses.value = open ? [...addresses.value, id] : addresses.value.filter((other) => other !== id);
+  }
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let sheet: SettingsSheet;
   let nameField = $state<HTMLInputElement | null>(null);
@@ -215,7 +222,7 @@
                   data-server-move-phase={move.phase} aria-busy={serverMoveActive(move)}>{serverMovePhaseText(move)}</div>
               {/if}
               {#if machine.server_address_command}
-                <details class="machine-address">
+                <details class="machine-address" open={addresses.value.includes(machine.machine_id)} ontoggle={(event) => keepAddress(machine.machine_id, event.currentTarget.open)}>
                   <summary>Does Regular Staff have a new address?</summary>
                   <p>Then {machine.name} needs it too. Run this line there, in the account that runs Regular Staff:</p>
                   <pre class="settings-code">{machine.server_address_command}<Button variant="ghost" onclick={() => copy(machine.machine_id, machine.server_address_command!)} aria-label="Copy address command">{copied === machine.machine_id ? "Copied" : "Copy"}</Button></pre>
@@ -266,7 +273,7 @@
 
 <SettingsSheet bind:this={sheet} title={grant ? `Join ${newName.trim()} to Regular Staff` : "Add a machine"} wide={!!grant} scrimCancels onCancel={cancelAdding} data-add-machine>
   {#if share}
-    <p>Other machines reach this Mac through Tailscale. Regular Staff sets it up for you, and restarts once.</p>
+    <p>Other machines reach this {computer} through Tailscale. Regular Staff sets it up for you, and restarts once.</p>
     <div class="settings-actions">
       <Button variant="ghost" onclick={() => void finishAdding()}>Cancel</Button>
       <Button variant="primary" onclick={() => void startHomeSharing("computer")}>Continue</Button>

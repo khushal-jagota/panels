@@ -1,4 +1,5 @@
 import { supervised_installer } from '../installation_command.ts';
+import { mac_job_start, names_mac_app } from '../../../installation/service_definition.ts';
 import { InstallationRecord } from '../installer/record.ts';
 import { fstatSync, lstatSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -22,7 +23,7 @@ import {
   ensure_home_login_link,
 } from './jobs.ts';
 import { DARWIN_HOME_COMMAND_SECONDS, DARWIN_HOME_OBSERVATION_SECONDS } from './configuration.ts';
-import { authenticate_loaded_job } from './logic/launchd.ts';
+import { authenticate_loaded_job, loaded_job_ended } from './logic/launchd.ts';
 import type { DarwinHomeIO } from './contracts.ts';
 
 export async function current_darwin_home(
@@ -134,7 +135,11 @@ export async function launch_darwin_installer(
     path,
     {
       Label: identity.label + '.update-' + attempt_id,
-      ProgramArguments: supervised_installer(command),
+      ...mac_job_start(
+        runtime,
+        supervised_installer(command),
+        names_mac_app(await service.plist(identity.label)),
+      ),
       WorkingDirectory: join(identity.root, 'data'),
       RunAtLoad: true,
       KeepAlive: { Crashed: true },
@@ -163,4 +168,22 @@ export async function launch_darwin_installer(
     io.execution,
     DARWIN_HOME_COMMAND_SECONDS,
   );
+}
+export async function darwin_installer_ended(
+  { identity, io }: DarwinHomeService,
+  attempt: string,
+): Promise<boolean> {
+  const job = await io.command(
+    [
+      '/bin/launchctl',
+      'print',
+      `${identity.domain}/${identity.label}.update-${installer_attempt_id(attempt)}`,
+    ],
+    io.execution,
+    DARWIN_HOME_OBSERVATION_SECONDS,
+    true,
+  );
+  return job.code === 0
+    ? loaded_job_ended(job.stdout)
+    : job.stderr.includes('Could not find service');
 }

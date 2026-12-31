@@ -56,6 +56,10 @@ export interface WaysToSignIn {
    * nothing to end, because a key belongs to the person.
    */
   end(row: AccountRow): Promise<boolean | null>;
+  /** Whether `Disconnect` surely tries to end this login at the service. `others`: the other accounts. */
+  can_end(row: AccountRow, others: readonly AccountRow[]): boolean;
+  /** Ends the login that a new sign-in replaced, if the new one surely stays alive. */
+  end_replaced(row: AccountRow): Promise<void>;
   /** Only for a login that the home itself must renew. */
   renew?(login: string): Promise<LoginRenewal>;
 }

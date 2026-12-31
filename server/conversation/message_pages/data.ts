@@ -56,8 +56,11 @@ export function read_message_page(
   conversation_id: string,
   { sequence, place }: MessagePageKey,
 ): MessagePage | null {
-  if (!message_page_places(sql, conversation_id, sequence).includes(place)) return null;
-  return saved_pages(sql, conversation_id, sequence)[place] ?? null;
+  const page = saved_pages(sql, conversation_id, sequence)[place];
+  if (!page) return null;
+  return 'html' in page || message_page_places(sql, conversation_id, sequence).includes(place)
+    ? page
+    : null;
 }
 /** Names the kept copy where the home keeps who wrote it. */
 export const copy_id_of = (conversation_id: string, page: MessagePageKey) =>
@@ -114,6 +117,12 @@ export function save_page_answers(
   message_id: string,
 ): void {
   require_unanswered(tx, conversation_id, page);
+  // The page can name one message only. An uncertain one that loses it can still be sent again.
+  tx.run(
+    `UPDATE messages SET outcome=json_insert(json_insert(outcome,'$.answers_pages',json('[]')),'$.answers_pages[#]',json(?)) WHERE message_id=
+      (SELECT message_id FROM conversation_message_pages WHERE conversation_id=? AND sequence=? AND place=?)`,
+    [JSON.stringify(page), conversation_id, page.sequence, page.place],
+  );
   tx.run(
     `INSERT INTO conversation_message_pages(conversation_id,sequence,place,answers,message_id) VALUES (?,?,?,?,?)
       ON CONFLICT(conversation_id,sequence,place) DO UPDATE SET answers=excluded.answers,message_id=excluded.message_id`,
@@ -133,6 +142,28 @@ export function require_unanswered(sql: ReadSql, conversation_id: string, page: 
   );
   if (!in_doubt || JSON.stringify(answer) !== JSON.stringify(page.fields))
     throw new PlannerError('page_answered', 'this page has its answer already', {});
+}
+/** An uncertain send can lose some or all of its pages to a retry. */
+export function pages_answered_by(
+  sql: ReadSql,
+  message_id: string,
+  previous?: string | null,
+): AnsweredPage[] {
+  const outcome =
+    previous === undefined
+      ? sql.get<{ outcome: string | null }>('SELECT outcome FROM messages WHERE message_id=?', [
+          message_id,
+        ])?.outcome
+      : previous;
+  const kept = JSON.parse(outcome ?? '{}');
+  const pages: AnsweredPage[] =
+    kept?.answers_pages ?? (kept?.answers_page ? [kept.answers_page] : []);
+  for (const row of sql.all<MessagePageKey & { answers: string }>(
+    'SELECT sequence,place,answers FROM conversation_message_pages WHERE message_id=? ORDER BY sequence,place',
+    [message_id],
+  ))
+    pages.push({ sequence: row.sequence, place: row.place, fields: JSON.parse(row.answers) });
+  return pages;
 }
 /** The agent never got this message, so its page takes an answer again. */
 export function drop_page_answers(tx: TransactionSql, message_id: string): void {

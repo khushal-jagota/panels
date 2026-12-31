@@ -3,7 +3,7 @@ description: Say "run this in the cloud", and the task gets a computer of its ow
 ---
 Give any task or [[Managers|Manager]] its own computer in the cloud. You ask for it in one sentence, and Regular Staff makes the computer, puts it to sleep when it has nothing to do, and removes it when the task is done.
 
-For example, you tell your Manager: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, and your own computer stays free.
+For example, you tell The Boss: "Let people reset their password. Run this task in the cloud, and show me the plan first." The task gets a computer of its own and works there, and your own computer stays free.
 
 ## What goes on when your computer is off
 
@@ -27,7 +27,7 @@ You set up Fly.io and GitHub once. The agent step is once for each kind of agent
 
 Regular Staff makes one computer for each task or Manager that runs in the cloud. It sleeps when there is nothing to do and wakes when you send a message. The computer of a task goes away when the task is done. The computer of a Manager stays, asleep, while the Manager is archived, and goes away when the Manager moves off it or is deleted.
 
-To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see [[More machines]].
+To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see [[More machines]]. To use the computers of Anthropic or OpenAI with your plan, see [[Claude's cloud and Codex Cloud]].
 
 ## What is on it
 

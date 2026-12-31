@@ -17,7 +17,6 @@ extension PanelsTheme {
         static let failureOutline = Item.failure
         static let radius: CGFloat = 18
         static let spinnerTrack = Item.ringTrack
-        static let pictureWidth: CGFloat = 220
         static let threadInset: CGFloat = 16
         static let bubbleInset: CGFloat = 13
         /// Measured before a reply is drawn, so both read these.
@@ -26,7 +25,6 @@ extension PanelsTheme {
         // Aim for about one screen of prose per selectable view at the default size.
         static let proseLength = 360
         static let width: CGFloat = 0.76
-        static let itemWidth: CGFloat = 0.88
     }
     static let composer = Color(dark: 0x151515, light: Paper.card)
     static let bubble = Color(dark: 0x1c1c1c, light: Paper.card)
@@ -106,7 +104,6 @@ extension PanelsTheme {
         static let radius: CGFloat = 12
         static let innerRadius: CGFloat = 8
     }
-    static let inlineArtifactMediaHeight: CGFloat = 320
     enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let hero: CGFloat = 48 }
     enum Radius { static let sm: CGFloat = 4; static let md: CGFloat = 8; static let lg: CGFloat = 12 }
     enum TypeScale {
@@ -148,10 +145,11 @@ extension PanelsTheme {
 }
 
 struct PanelsScreen: ViewModifier {
+    @Environment(PageFrame.self) private var frame: PageFrame?
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden)
             .textCase(nil)
-            .background(PanelsTheme.surface)
+            .background(frame?.beside == true ? PanelsTheme.Web.surface : PanelsTheme.surface)
             .foregroundStyle(PanelsTheme.text)
     }
 }

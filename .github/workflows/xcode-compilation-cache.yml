@@ -2,6 +2,7 @@ name: Xcode compilation cache
 on:
   pull_request:
     branches: [feature/typescript-backend, staging]
+    types: [opened, synchronize, reopened, closed]
     paths:
       - server/executor/machine/runner/xcode_cache.ts
       - server/executor/machine/runner/localization.ts
@@ -15,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   cross-checkout:
+    if: github.event.action != 'closed'
     name: Xcode cross-checkout cache and concurrent builds
     runs-on: macos-26
     timeout-minutes: 30
@@ -24,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Prove cache reuse through production configuration
         shell: bash
         run: |

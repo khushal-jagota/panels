@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One local HTTP stub and the existing UI test host; never operates simulator lifecycle."""
 
+import base64
 import copy
 import http.server
 import json
@@ -266,6 +267,7 @@ def main() -> int:
         "agent_messages": 0,
     }
     state.update(
+        finished_sequences=[],
         read_through=1,
         historical_read=False,
         new_message=False,
@@ -405,7 +407,7 @@ def main() -> int:
             "Read [Migration verification]"
             "(/files/tickets/t_8rmd1ebk/artifacts/migration-verification.txt) before approval."
             "\n\n[HTML preview](/files/tickets/t_8rmd1ebk/artifacts/merge-preview.html)"
-            "\n\n[Review photo](/files/tickets/t_8rmd1ebk/artifacts/review-photo.png)"
+            "\n\n![Review photo](/files/tickets/t_8rmd1ebk/artifacts/review-photo.png)"
             "\n\n[Ticket notes](/files/tickets/t_8rmd1ebk/artifacts/ticket-notes.md)"
         )
     lock = threading.RLock()
@@ -554,6 +556,11 @@ def main() -> int:
             wren=holder_page([
                 copy.deepcopy(checklist),
                 dict(type="text", id="evidence", text="[Release evidence](/files/tickets/offline-1/kit-proof.md)"),
+                dict(type="buttons", id="drawn", file="/files/tickets/offline-1/buttons.html", actions=[
+                    dict(name="notes", label="Start the notes", do=dict(kind="create_ticket")),
+                ]),
+                # Longer than the screen, so that a return to the page can prove its scroll position.
+                dict(type="text", id="long", text="\n\n".join(["The release waits for its notes."] * 24)),
             ], checklist["id"], "bad"),
             science=holder_page([copy.deepcopy(words_chart)], "words", "good"),
         )
@@ -728,6 +735,12 @@ def main() -> int:
             },
         }
 
+    def unread_sequences(conversation: str) -> list[int]:
+        if conversation == "history":
+            return [] if state["historical_read"] else [8]
+        return [n for n in range(2, 5 if state["new_message"] else 4)
+                if n > state["read_through"] and n not in state["finished_sequences"]]
+
     def review_fixture() -> tuple[dict[tuple[str, str], dict[str, Any]], list[tuple[str, str]], dict[tuple[str, str], dict[str, Any]]]:
         """This fixture's records, its Review entries in queue order, and the waiting parts of each entry."""
         records = {
@@ -771,7 +784,7 @@ def main() -> int:
                 part(("ticket", ticket["id"]))["proposal"] = True
         conversations = [("stub", state["read_through"], None)]
         if REVIEW_MESSAGES:
-            unread = state["read_through"] < (4 if state["new_message"] else 3)
+            unread = bool(unread_sequences("stub"))
             stub_owner = {
                 "chief": "chief",
                 "ticket": "offline-1",
@@ -914,33 +927,20 @@ def main() -> int:
             skip = state["review_skips"].get(skip_key)
             return skip is not None and not shows_newer(skip["marks"], card)
 
-        def count(is_skipped: bool, entry: bool) -> None:
-            counts["skipped_cards" if is_skipped else "new_cards"] += 1
-            if entry:
-                counts["skipped_entries" if is_skipped else "new_entries"] += 1
+        def messages(key, conversation, address):
+            return [dict(kind="message", identity=f"message:{conversation}:{n}", conversation_id=conversation,
+                         address_id=address, sequence=n, waiting_since=records[("conversation", conversation)]["value"]["first_unread_owner_message_at"],
+                         skipped=skipped(key, stamp), skip_mark=stamp)
+                    for n in unread_sequences(conversation) for stamp in [mark(messages={conversation: n})]]
 
-        def message(skip_key: tuple[str, str], conversation: str, address_id: str,
-                    owner_kind: str, owner_id: str, title: str, recap: str) -> dict[str, Any]:
+        def question(key, conversation, address):
             value = records[("conversation", conversation)]["value"]
-            sequence = value.get("latest_owner_message_sequence")
-            skip_mark = mark(messages={conversation: sequence})
-            return dict(conversation_id=conversation, address_id=address_id,
-                        address_current=bool(records[("address", address_id)]["value"]["current"]),
-                        owner_kind=owner_kind, owner_id=owner_id, title=title,
-                        waiting_since=value["first_unread_owner_message_at"],
-                        owner_read_through_sequence=value["owner_read_through_sequence"],
-                        latest_sequence=sequence, recap=recap, recap_reference=None,
-                        skipped=skipped(skip_key, skip_mark), skip_mark=skip_mark)
-
-        def ask(skip_key: tuple[str, str], conversation: str, address_id: str | None,
-                owner_kind: str, owner_id: str, title: str, recap: str) -> dict[str, Any]:
-            value = records[("conversation", conversation)]["value"]
-            raised = value["latest_ask_at"]
-            skip_mark = mark(asks={conversation: raised})
-            return dict(conversation_id=conversation, address_id=address_id, owner_kind=owner_kind,
-                        owner_id=owner_id, title=title, waiting_since=raised, recap=recap,
-                        recap_reference=None, pending_ask=value.get("pending_ask"),
-                        skipped=skipped(skip_key, skip_mark), skip_mark=skip_mark)
+            raised, ask = value["latest_ask_at"], value["pending_ask"]
+            request = ask.get("request_id") or ask["ask_id"]
+            stamp = mark(asks={request: raised})
+            return dict(kind="ask", identity="ask:" + request, conversation_id=conversation, address_id=address,
+                        request_id=request, pending_ask=ask, also_waiting=[], waiting_since=raised,
+                        skipped=skipped(key, stamp), skip_mark=stamp)
 
         def address_of(conversation: str, owner_kind: str, owner_id: str) -> str:
             return next(record["id"] for record in records.values()
@@ -952,66 +952,42 @@ def main() -> int:
         entries = []
         for key in order:
             waiting = parts[key]
+            held = []
             if key[0] == "ticket":
                 value = records[key]["value"]
-                skip_key = ("ticket", key[1])
-                title, recap = value["title"], value["recap"]
-                proposal = None
+                skip_key = key
+                entry = dict(kind="ticket", id=key[1], title=value["title"], recap=value["recap"], stage=value["stage"])
+                for conversation in waiting["messages"]:
+                    held.extend(messages(key, conversation, address_of(conversation, "ticket", key[1])))
                 if waiting["proposal"]:
                     identity = json.dumps([key[1], value["gating_field"], value["proposal_field"],
-                                           value["proposal_created_at"], value["proposal_id"]],
-                                          separators=(",", ":"))
-                    skip_mark = mark(proposal={"identity": identity, "order": [
-                        value["proposal_created_at"], value["proposal_id"]]})
-                    proposal = dict(identity=identity, ticket_id=key[1], field=value["gating_field"],
-                                    proposal_field=value["proposal_field"], title=title,
-                                    waiting_since=value["proposal_created_at"],
-                                    proposal_id=value["proposal_id"],
-                                    skipped=skipped(skip_key, skip_mark), skip_mark=skip_mark)
-                messages = [message(skip_key, conversation, address_of(conversation, "ticket", key[1]),
-                                    "ticket", key[1], title, recap)
-                            for conversation in waiting["messages"]]
-                question = (ask(skip_key, waiting["ask"], None, "ticket", key[1], title, recap)
-                            if waiting["ask"] else None)
-                held = ([proposal] if proposal else []) + messages + ([question] if question else [])
-                for item in held:
-                    count(item["skipped"], False)
-                entry_skipped = all(item["skipped"] for item in held)
-                counts["skipped_entries" if entry_skipped else "new_entries"] += 1
-                combined = mark()
-                for item in held:
-                    held_mark = item["skip_mark"]
-                    combined["proposal"] = held_mark["proposal"] or combined["proposal"]
-                    combined["messages"].update(held_mark["messages"])
-                    combined["asks"].update(held_mark["asks"])
-                entries.append(dict(kind="ticket", id=key[1], title=title, stage=value["stage"],
-                                    waiting_since=min(item["waiting_since"] for item in held),
-                                    skipped=entry_skipped, skip_mark=combined, proposal=proposal,
-                                    messages=messages, ask=question))
+                                           value["proposal_created_at"], value["proposal_id"]], separators=(",", ":"))
+                    stamp = mark(proposal={"identity": identity, "order": [value["proposal_created_at"], value["proposal_id"]]})
+                    held.append(dict(kind="proposal", identity="proposal:" + identity, ticket_id=key[1], field=value["gating_field"],
+                                     proposal_field=value["proposal_field"], waiting_since=value["proposal_created_at"],
+                                     proposal_id=value["proposal_id"], skipped=skipped(key, stamp), skip_mark=stamp))
+                if waiting["ask"]:
+                    held.append(question(key, waiting["ask"], None))
+            else:
+                address = records[key]["value"]
+                conversation = address["conversation_id"]
+                owner_kind, owner_id = address["owner_kind"], address["owner_id"]
+                owner = records[(owner_kind, owner_id)]["value"]
+                skip_key = ("conversation", conversation)
+                entry = dict(kind="conversation", id=conversation, address_id=key[1], owner_kind=owner_kind, owner_id=owner_id,
+                             title=owner.get("title") or owner.get("label") or "", recap=owner.get("recap") or "")
+                if waiting["messages"]:
+                    held.extend(messages(skip_key, conversation, key[1]))
+                if waiting["ask"]:
+                    held.append(question(skip_key, conversation, key[1]))
+            held.sort(key=lambda item: item["waiting_since"])
+            if not held:
                 continue
-            address = records[key]["value"]
-            conversation = address["conversation_id"]
-            owner_kind, owner_id = address["owner_kind"], address["owner_id"]
-            owner_value = records[(owner_kind, owner_id)]["value"]
-            title = owner_value.get("title") or owner_value.get("label") or ""
-            recap = owner_value.get("recap", "") if owner_kind != "chief" else ""
-            skip_key = ("conversation", conversation)
-            unread = (message(skip_key, conversation, key[1], owner_kind, owner_id, title, recap)
-                      if waiting["messages"] else None)
-            question = (ask(skip_key, conversation, key[1], owner_kind, owner_id, title, recap)
-                        if waiting["ask"] else None)
-            held = ([unread] if unread else []) + ([question] if question else [])
+            entry.update(cards=held, waiting_since=held[0]["waiting_since"], skipped=all(item["skipped"] for item in held))
+            counts["skipped_entries" if entry["skipped"] else "new_entries"] += 1
             for item in held:
-                count(item["skipped"], True)
-            combined = mark()
-            for item in held:
-                combined["messages"].update(item["skip_mark"]["messages"])
-                combined["asks"].update(item["skip_mark"]["asks"])
-            entries.append(dict(kind="conversation", id=conversation, address_id=key[1],
-                                owner_kind=owner_kind, owner_id=owner_id, title=title,
-                                waiting_since=min(item["waiting_since"] for item in held),
-                                skipped=all(item["skipped"] for item in held), skip_mark=combined,
-                                message=unread, ask=question))
+                counts["skipped_cards" if item["skipped"] else "new_cards"] += 1
+            entries.append(entry)
         return dict(available=True, installation_id="fixture", counts=counts, entries=entries)
 
     def window_contents(window):
@@ -1705,6 +1681,10 @@ def main() -> int:
                 response["date"] = query.get("date", [manual["date"]])[0]
                 self.respond(response)
                 return
+            if state.get("workspace_fixture") and path == "/files/tickets/offline-1/buttons.html":
+                content = b'<button data-panels="notes">Start the notes</button>'
+                self.respond(dict(base64=base64.b64encode(content).decode(), size=len(content)))
+                return
             if state.get("workspace_fixture") and path == "/files/tickets/offline-1/kit-proof.md":
                 content = b"# Release evidence\nNative page artifact."
                 self.send_response(200)
@@ -1850,7 +1830,7 @@ def main() -> int:
             elif path == "/files/tickets/offline-1/proof.html" and REVIEW_MESSAGES:
                 content = (
                     b"<!doctype html><html><body><h1>Inline artifact proof</h1>"
-                    b"<img src='shots/proof-shot.png' width='120' alt='' "
+                    b"<img src='shots/proof-shot.png' width='120' alt='Proof image' "
                     b"onload=\"document.getElementById('shot').textContent='Screenshot loaded'\">"
                     b"<p id='shot'></p><p id='post'></p>"
                     b"<p><a href='broken-link'>Broken link</a></p>"
@@ -1909,7 +1889,7 @@ def main() -> int:
                 mark = (8 if state["historical_read"] else 0) if history else state["read_through"]
                 value = {"owner_read_through_sequence": mark, "messages": []}
                 for seq, text in entries:
-                    if seq <= mark:
+                    if seq <= mark or seq in state["finished_sequences"]:
                         continue
                     message = dict(sequence=seq, text=text)
                     value["messages"].append(message)
@@ -2085,6 +2065,9 @@ def main() -> int:
                              200 if allowed else 403)
                 return
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
+            if state.get("workspace_fixture") and path == "/api/managers/wren/buttons/notes/press":
+                self.respond(dict(done="Created", what="Write the notes"))
+                return
             if path == "/api/review-skips":
                 for row in body.get("entries", []):
                     key = (row["kind"], row["id"])
@@ -2173,7 +2156,8 @@ def main() -> int:
                     if "/history/" in path:
                         state["historical_read"] = True
                     else:
-                        state["read_through"] = body["through_sequence"]
+                        state["read_through"] = max(state["read_through"], body["through_sequence"])
+                        state["finished_sequences"].extend(body.get("finished_sequences", []))
                     value = {"owner_read_through_sequence": body["through_sequence"]}
                 elif (
                     REVIEW_MESSAGES
@@ -2194,7 +2178,8 @@ def main() -> int:
                         state["refused"] = True
                         value = {"conversation_id": "stub", "fate": "refused"}
                     else:
-                        state["read_through"] = body["owner_read_through_sequence"]
+                        state["read_through"] = max(state["read_through"], body["owner_read_through_sequence"])
+                        state["finished_sequences"].extend(body.get("owner_finished_sequences", []))
                         state["messages"].append(body)
                         value = {"conversation_id": "stub", "fate": "queued"}
                 elif path.endswith("/send"):
@@ -2212,7 +2197,8 @@ def main() -> int:
                         value = {"conversation_id": "stub", "fate": "started"}
                 elif path.endswith("/owner-read"):
                     if body["through_sequence"] > state["read_through"]:
-                        state["read_through"] = body["through_sequence"]
+                        state["read_through"] = max(state["read_through"], body["through_sequence"])
+                        state["finished_sequences"].extend(body.get("finished_sequences", []))
                         state["reads"].append(body["through_sequence"])
                         state["writes"].append("read")
                         committed = True

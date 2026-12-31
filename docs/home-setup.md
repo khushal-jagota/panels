@@ -4,7 +4,7 @@ A new home opens in its setup, on the web and in the Mac app. The iPhone app, th
 
 ## New and finished
 
-The installer creates the database and writes `unfinished_setup.json` beside it (`server/installation/database_main.ts`). The file names the step at which a person continues, on any device. A home without the file has no setup, so an update never opens one. The command that restores a backup removes the file, because that home is not new. An update that goes back keeps it. The demo and the smoke test build their database in another way, and have no setup.
+The installer creates the database and writes `unfinished_setup.json` beside it (`server/installation/create_home_database.ts`). The file names the step at which a person continues, on any device. A home without the file has no setup, so an update never opens one. The command that restores a backup removes the file, because that home is not new. An update that goes back keeps it. The demo and the smoke test build their database in another way, and have no setup.
 
 `POST /api/home-setup/finish` ends the setup. The last Continue sends it, with the first task as `first_task`. The release checks send it with the body `{}` (`server/environments/release/testing/finish_home_setup.ts`). The browser tests remove the file before their server starts. The request asks for no agent. A release from before the setup answers 404. The file then stays until The Boss has a conversation, because it holds [the first task](#the-first-task).
 

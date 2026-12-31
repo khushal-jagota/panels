@@ -3,7 +3,7 @@
  *  <name>" both read it here, so the two directions always name an agent the same way.
  *
  *  A title is read, so the name follows a rename. Until it arrives, or when it cannot be read
- *  (a deleted Ticket), the name comes from the label Panels wrote on the message. */
+ *  (a deleted Ticket), the name comes from the label Regular Staff wrote on the message. */
 import { CHIEF_LABEL } from "../../../../../server/shared/identity";
 import { senderOnScreen } from "../../../lib/senderOnScreen";
 import { createQuery } from "@tanstack/svelte-query";
@@ -15,7 +15,7 @@ export function nameFromSenderLabel(label: string): string {
   return quoted?.[1] ?? senderOnScreen(label.trim());
 }
 
-export function sentByPanels(sender: ViewPrincipal | null | undefined, senderLabel: string): boolean {
+export function sentByRegularStaff(sender: ViewPrincipal | null | undefined, senderLabel: string): boolean {
   if (sender?.kind === "system") return true;
   return (sender === null || sender === undefined) && /^Panels\b/.test(senderLabel.trim());
 }

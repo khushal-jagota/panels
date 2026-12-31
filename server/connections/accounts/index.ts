@@ -6,7 +6,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import { NotTaken } from '../../core/http/not_taken.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
-import { origin_conversation } from '../../request_cards/origin.ts';
+import { chat_of_cards, origin_conversation } from '../../request_cards/origin.ts';
 import type {
   CloudAccount,
   ConnectAttempt,
@@ -14,6 +14,7 @@ import type {
   ConnectStarted,
 } from '../../shared/connections.ts';
 import type { ConnectionCard } from '../../shared/conversationView.ts';
+import type { PendingSignIn } from '../cards/data.ts';
 import type { ConnectionCards } from '../cards/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
 import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
@@ -179,8 +180,9 @@ export class Accounts {
     const origin = ctx.conversationId;
     if (origin === null) throw invalid('Only an agent in its conversation can ask for a sign-in.');
     const known = this.runtime.service(service);
-    return await cards.record(origin, (tx): EventMutation<SignInAsked> => {
-      const conversation = origin_conversation(tx, ctx);
+    const chat = this.runtime.database.read((sql) => chat_of_cards(sql, origin));
+    return await cards.record(chat, (tx): EventMutation<SignInAsked> => {
+      const conversation = chat_of_cards(tx, origin_conversation(tx, ctx));
       const accounts = data
         .list_accounts(tx)
         .filter(
@@ -468,20 +470,34 @@ export class Accounts {
     if (replaced) {
       if (replaced.connector_id) await this.forget_login(replaced.connector_id);
       if (this.runtime.logins.own_login(replaced) !== own_login)
-        await this.runtime.ways(service).end(replaced);
+        await this.runtime.ways(service).end_replaced(replaced);
     }
-    await cards.close(
+    await this.end_sign_ins(row, () => true);
+    return this.show(row.account_id);
+  }
+  private async end_sign_ins(
+    { account_id, service, service_name }: AccountRow,
+    is_for_new_account: (card: PendingSignIn) => boolean,
+  ): Promise<void> {
+    await this.runtime.cards.end_sign_ins(
       (card) =>
-        card.type === 'sign_in' &&
         card.service === service &&
-        (card.account_id === null || card.account_id === row.account_id),
-      `${row.service_name} is connected. Continue the work.`,
+        (card.known_account_id === null
+          ? is_for_new_account(card)
+          : card.known_account_id === account_id),
+      `${service_name} is connected. Continue the work.`,
       (body) => {
         body.state = 'connected';
-        if (body.card.type === 'sign_in') body.card.account_id = row.account_id;
+        if (body.card.type === 'sign_in') body.card.account_id = account_id;
       },
     );
-    return this.show(row.account_id);
+  }
+  /** The server can stop after a sign-in and before it ended the card of each chat. */
+  async end_finished_sign_ins(): Promise<void> {
+    for (const row of this.runtime.database.read(data.list_accounts))
+      if (row.state === 'active')
+        // An older account did not answer a card for an account that is gone.
+        await this.end_sign_ins(row, (card) => card.created_at <= row.created_at);
   }
   /** The account no longer uses this login, so a failure here changes nothing for the person. */
   private async forget_login(connector_id: string): Promise<void> {
@@ -524,6 +540,22 @@ export class Accounts {
       );
       return { ended: await this.runtime.ways(row.service).end(row) };
     });
+  }
+
+  /** The accounts whose login goes on at the service after `disconnect`. */
+  that_disconnect_cannot_end(): ReadonlySet<string> {
+    const rows = this.runtime.database.read(data.list_accounts);
+    return new Set(
+      rows
+        .filter(
+          (row) =>
+            !this.runtime.ways(row.service).can_end(
+              row,
+              rows.filter((other) => other !== row),
+            ),
+        )
+        .map(({ account_id }) => account_id),
+    );
   }
 
   // Checks

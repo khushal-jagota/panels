@@ -180,7 +180,7 @@ function insert(
  * lets the turn finish, and the row goes. A done row is never reopened.
  *
  * A step opener also follows its attempt, which is the runner's own record: it goes in flight when
- * the attempt becomes active, and is done once a paired stage's opener ran and the attempt waits.
+ * the attempt becomes active, and is done once the attempt waits or errored.
  */
 export function reconcile_ticket_needs(
   tx: TransactionSql,
@@ -216,12 +216,12 @@ export function reconcile_ticket_needs(
     const stop =
       row.state === 'in_flight' && (row.kind !== 'step_opener' || turn_stop_origin !== null);
     if (stop) {
-      // Free the current key. If the review returns before this submission settles, the old
-      // submission must still drop and the new one must name the latest mover.
+      // Free the current key. If the review or the error returns before this submission settles, the
+      // old submission must still drop. The new one names the latest mover or the new reason.
       tx.run(
         "UPDATE needs SET state='stopping',updated_at=?,turn_stop_origin=?," +
           'need_key=CASE WHEN ' +
-          CURRENT_REVIEW +
+          `(${CURRENT_REVIEW} OR kind='error_alert')` +
           " THEN need_key||':stopping:'||submission_id ELSE need_key END WHERE need_key=?",
         [now, row.kind === 'step_opener' ? turn_stop_origin : null, row.need_key],
       );
@@ -281,7 +281,7 @@ export function reconcile_ticket_needs(
       continue;
     }
     const running = attempt!.state === 'active';
-    const ran = attempt!.state === 'waiting' || attempt!.resumed_by_message;
+    const ran = ['waiting', 'errored'].includes(attempt!.state) || attempt!.resumed_by_message;
     if (state === undefined)
       insert(
         tx,
@@ -975,7 +975,9 @@ export function is_notice_submission(sender_message_id: string | null): boolean 
 function once_delivered(sql: ReadSql, sender_message_id: string): boolean {
   return (
     sql.get(
-      "SELECT 1 FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND kind='prompt' " +
+      // Without the name of the index, SQLite reads every prompt of the home.
+      'SELECT 1 FROM conversation_events INDEXED BY conversation_owner_sender_message ' +
+        "WHERE json_extract(payload,'$.sender_message_id')=? AND kind='prompt' " +
         `AND ${PROMPT_OUTCOMES} LIMIT 1`,
       [sender_message_id],
     ) !== undefined

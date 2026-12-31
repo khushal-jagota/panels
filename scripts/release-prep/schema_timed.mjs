@@ -2,11 +2,17 @@
 // Usage: APP/node/bin/node schema_timed.mjs APP DATABASE backup|no-backup EVENTS_JSON
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 const [app, database, mode, out] = process.argv.slice(2);
 const entry = app + '/server/environments/updates/schema_step_main.ts';
 const Database = createRequire(app + '/server/core/database/index.ts')('better-sqlite3');
 const events = [];
+const counters = () => ({
+  cpu: process.cpuUsage(),
+  load: readFileSync('/proc/loadavg', 'utf8').split(' ')[0],
+  read_bytes: Number(/^read_bytes: (\d+)/m.exec(readFileSync('/proc/self/io', 'utf8'))[1]),
+});
+const before = process.platform === 'linux' ? counters() : undefined;
 const now = () => performance.now();
 const keep_args = (sql) => /pragma_integrity_check|foreign_key|alembic_version/.test(sql);
 const probe = new Database(':memory:');
@@ -37,7 +43,7 @@ for (const method of ['exec', 'pragma']) {
 }
 const started = now();
 process.on('exit', (code) => {
-  writeFileSync(out, JSON.stringify({ exit_code: code, total_ms: now() - started, events }, null, 1));
+  writeFileSync(out, JSON.stringify({ exit_code: code, total_ms: now() - started, before, after: before && counters(), events }, null, 1));
 });
 process.argv = [process.argv[0], entry, database, mode];
 await import(pathToFileURL(entry).href);

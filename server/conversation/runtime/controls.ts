@@ -270,7 +270,7 @@ export async function discard_held_prompt(
     return true;
   });
 }
-/** A move or an archive keeps what people and agents sent. Panels makes its own messages again. */
+/** A move or an archive keeps what people and agents sent. Regular Staff makes its own messages again. */
 export async function discard_all(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -457,6 +457,7 @@ export async function force_stop(
     if (child !== null && state.retirement_task === null) {
       // The process ends in the middle of its turn. That is no failure of the turn.
       if (state.running_turn) state.running_turn.ending_is_the_cores = true;
+      child.end_work?.();
       const cancellation = begin_cleanup_cancellation(host, state, child, origin);
       void schedule_child_retirement(host, state, child, false, cancellation);
     }
@@ -576,7 +577,10 @@ async function attempt_steer(
   const memories = message_content_starts_with_slash_token(message.content)
     ? null
     : await bring_memories(host, state, [message]);
-  const content = one_prompt_from(memories === null ? [message] : [message, memories]);
+  const content = one_prompt_from(
+    memories === null ? [message] : [message, memories],
+    child.instructions?.message,
+  );
   let outcome: BackendSteerOutcome;
   let adapter_error: unknown = null;
   host.start_admission.queue(message.sender_message_id);

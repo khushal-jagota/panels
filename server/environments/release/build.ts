@@ -1,6 +1,5 @@
 import {
   chmod,
-  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -23,6 +22,7 @@ import type {
 import { AppValidationError } from './contracts.ts';
 import {
   APP_FORMAT,
+  BUNDLED_NODE_PATH,
   NEVER_LOADED_PACKAGE_FILE,
   PRODUCTION_PACKAGE_EXCLUDED_PATHS,
   unused_in_packages,
@@ -37,6 +37,7 @@ import {
 } from './identity.ts';
 import { complete_node_runtime } from './native_inventory.ts';
 import { complete_mac_home_runtime } from './mac_home_native.ts';
+import { add_mac_start_program } from './mac_start_program.ts';
 import { validate_public_cli_entrypoint, write_app_entrypoints } from './entrypoints.ts';
 import {
   assert_release_execution,
@@ -48,8 +49,6 @@ import { extract_git_export, remove_owned_tree } from './archive.ts';
 import { require_generated_schema_frontier } from './migrations.ts';
 import { resolved_path, expand_path } from '../paths.ts';
 import { exists, is_symlink } from '../backup/evidence.ts';
-import { PACKED_PROGRAMS } from '../../memory/brain/programs.ts';
-import { add_memory_programs } from '../../memory/release_programs.ts';
 import { timed_step } from './step_times.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 
@@ -316,6 +315,21 @@ export async function export_app(
   }
   return source_digest;
 }
+// Only new packages need the pin. An older installation must still pass admission on rollback.
+export async function check_packaged_node(root: string, execution: ReleaseExecution) {
+  const expected = (
+    await readFile(new URL('../../../.node-version', import.meta.url), 'utf8')
+  ).trim();
+  const result = await run_release_command(
+    [join(root, BUNDLED_NODE_PATH), '--version'],
+    { timeout_seconds: 30, environment: {} },
+    execution,
+  );
+  const actual = result.stdout.trim();
+  if (actual !== 'v' + expected)
+    throw new AppValidationError(`The package needs Node v${expected} but contains ${actual}`);
+}
+
 export async function build_exported_app(
   source_root: string,
   options: AppBuildOptions,
@@ -338,6 +352,7 @@ export async function build_exported_app(
       require_runtime: options.install_dependencies,
     });
     await validate_public_cli_entrypoint(destination, dependencies.public_cli_entrypoint);
+    if (options.install_dependencies) await check_packaged_node(destination, execution);
     assert_release_execution(execution);
     return manifest;
   }
@@ -350,22 +365,16 @@ export async function build_exported_app(
   try {
     let runtime_contract: AppManifest['runtime_contract'] = null;
     if (options.install_dependencies) {
-      if (options.target.role === 'home')
-        await timed_step('memory programs', () =>
-          dependencies.packed_programs === undefined
-            ? add_memory_programs(payload, options.target, execution)
-            : cp(dependencies.packed_programs, join(payload, dirname(PACKED_PROGRAMS)), {
-                recursive: true,
-              }),
-        );
+      if (options.target.system === 'darwin') await add_mac_start_program(payload, execution);
       runtime_contract = await timed_step('native files', () =>
         options.target.system === 'darwin'
           ? complete_mac_home_runtime(payload, execution)
           : complete_node_runtime(payload, execution, options.target),
       );
+      await check_packaged_node(payload, execution);
     }
     assert_release_execution(execution);
-    await write_app_entrypoints(payload, requested, dependencies, execution, options.target);
+    await write_app_entrypoints(payload, requested, dependencies, execution);
     manifest = {
       app_sha: requested,
       source_digest,

@@ -19,12 +19,13 @@ describe("the opened pane's top bar", () => {
     expect(paneHeadStatus(quiet)).toBeNull();
     for (const activity of ["working", "background"] as const)
       expect(paneHeadStatus({ ...quiet, activity, elapsed: "2m 14s" })).toEqual({ state: "working", text: "Working for 2m 14s", mark: "spinner" });
+    expect(paneHeadStatus({ ...quiet, activity: "background", waitingForChecks: true, elapsed: "2m 14s" })).toEqual({ state: "working", text: "Waiting for GitHub checks", mark: "spinner" });
     expect(paneHeadStatus({ ...quiet, activity: "waiting_for_you" })).toBeNull();
     expect(conversationState({ ...quiet, activity: "waiting_for_you", waitingFor: "approval" })).toMatchObject({ state: "waiting", text: "Needs your permission", mark: "dot" });
     expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs your review");
     for (const facts of [{ workerSetup: true }, { activity: "starting" as const }])
       expect(paneHeadStatus({ ...quiet, ...facts })).toMatchObject({ state: "setting-up", text: "Setting up", mark: "spinner" });
-    // A machine Panels cannot read says the dock's words, with a still dot and no clock,
+    // A machine Regular Staff cannot read says the dock's words, with a still dot and no clock,
     // also while its setup is recorded (owner, A4 in the opened view).
     for (const facts of [{ activity: "working" as const }, { workerSetup: true }, { activity: "waiting_for_you" as const }]) {
       expect(paneHeadStatus({ ...quiet, ...facts, activityUncertain: true }))
@@ -78,6 +79,11 @@ describe("the dock's status line", () => {
     expect(rest(firstCopy)).toContain("1m 12s");
     expect(rest(firstCopy)).toContain('data-conversation-system-mark="spinner"');
     expect(status({ activity: "working" })).toEqual({ kind: "working", clock: "2m 14s" });
+    const checks = rest(status({ activity: "background", waitingForChecks: true, failure: "not_delivered" }));
+    expect(checks).toContain("Waiting for GitHub checks");
+    expect(checks).toContain('data-conversation-system-mark="spinner"');
+    expect(checks).toContain("Message not delivered");
+    expect(checks).not.toContain("2m 14s");
     const failedSend = rest(status({ activity: "background", failure: "not_delivered" }));
     expect(failedSend).toContain("Message not delivered");
     expect(failedSend).toContain("2m 14s");

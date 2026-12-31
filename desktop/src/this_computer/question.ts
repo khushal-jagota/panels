@@ -1,4 +1,5 @@
 // "Should agents work on this Mac too?": asked once for each home, and what a Yes needs from it.
+import { words } from './system';
 import type { HomeToJoin } from './setup';
 
 /** What the app keeps for a home, by the home's identity. A credential is never kept. */
@@ -81,7 +82,7 @@ export class ThisMacQuestion {
       revision: async () => {
         const { app_sha } = await this.request(`${address}/api/meta`) as { app_sha?: unknown };
         if (typeof app_sha !== 'string' || !/^[0-9a-f]{40}$/.test(app_sha))
-          throw new Error('Your Regular Staff has no released version, so this Mac cannot work for it.');
+          throw new Error(`Your Regular Staff has no released version, so this ${words.computer} cannot work for it.`);
         return app_sha;
       },
       grant: async () => {
@@ -114,7 +115,7 @@ export class ThisMacQuestion {
       .catch(() => { throw new Error('Your Regular Staff did not answer. Try again.'); });
     const answer = await response.json().catch(() => null) as { error?: { message?: unknown } } | null;
     if (response.ok && answer) return answer;
-    const problem = typeof answer?.error?.message === 'string' ? answer.error.message : 'Your Regular Staff did not take this Mac. Try again.';
+    const problem = typeof answer?.error?.message === 'string' ? answer.error.message : `Your Regular Staff did not take this ${words.computer}. Try again.`;
     throw response.status >= 400 && response.status < 500 ? new Refused(problem) : new Error(problem);
   }
 }

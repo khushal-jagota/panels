@@ -1,4 +1,4 @@
-import { appPageHash, appPreview, panelsOrigin } from "../appPreview";
+import { appPageHash, appPreview, regularStaffOrigin } from "../appPreview";
 import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type ViewerFile } from "../filePreview";
 import { linkLabels } from "../markdownLinks";
 import { settingsSectionLabel, type SettingsSection } from "../settings/address";
@@ -86,7 +86,7 @@ function screenPreview(hash: string, context: LinkContext): LinkPreview {
   const file = targetFromPreviewHref(hash);
   if (file) return fileRow(file, context);
   const { name, params, workspace } = parseShellDestination(hash);
-  if (workspace?.openFile) {
+  if (workspace?.openFile && workspace.openFile.kind !== "live-page") {
     return workspace.openFile.kind === "app-preview" ? appRow(workspace.openFile.href, context) : fileRow(workspace.openFile, context);
   }
   const selection = workspace?.selection;
@@ -137,9 +137,9 @@ export function describeLink(url: URL, context: LinkContext): LinkPreview | null
   if (url.protocol === "mailto:") {
     return row({ object: "mail", title: decoded(url.pathname) || "Email", line: "Email", out: "Opens the email app" });
   }
-  const app = appPreview(url.href, panelsOrigin() || context.page.origin);
+  const app = appPreview(url.href, regularStaffOrigin() || context.page.origin);
   if (app) return appRow(app.href, context);
-  const hash = appPageHash(url, context.page, panelsOrigin() || context.page.origin);
+  const hash = appPageHash(url, context.page, regularStaffOrigin() || context.page.origin);
   if (hash !== null) return hash ? screenPreview(hash, context) : screen("Regular Staff");
   if (url.origin === context.page.origin) {
     const target = targetFromHref(url.pathname + url.search + url.hash);

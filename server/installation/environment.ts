@@ -3,7 +3,7 @@ import { find_release_executable } from '../environments/release/process.ts';
 import { resolved_path } from '../environments/paths.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { home_path, home_stays_unset } from '../drivers/core/paths.ts';
-import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
+import { PREVIOUS_RELEASE_REPOSITORY } from '../environments/release/source.ts';
 import { HOME_UPDATE_TOKEN_FILE } from './configuration.ts';
 import type { HomeInstallRequest, HomeInstallHost } from './contracts.ts';
 
@@ -34,7 +34,8 @@ export async function home_service_environment(
     PLAN_PORT: String(request.port),
     PLAN_BACKUP_DIR: join(root, 'data/backups'),
     PLAN_DISPATCHER_LOCK_PATH: join(root, 'data/dispatcher.lock'),
-    PLAN_UPDATE_REPOSITORY: RELEASE_REPOSITORY,
+    // After rollback an older home needs this spelling to use the numbered release list.
+    PLAN_UPDATE_REPOSITORY: PREVIOUS_RELEASE_REPOSITORY,
     PLAN_UPDATE_TOKEN_FILE: join(root, HOME_UPDATE_TOKEN_FILE),
     ...(host.system === 'linux'
       ? { PLAN_SERVER_CONTROL_SOCKET: join(root, 'data/server-control.sock') }

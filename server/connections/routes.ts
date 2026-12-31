@@ -14,7 +14,12 @@ import type {
   ToolChoice,
 } from '../shared/connections.ts';
 import { with_words } from './cards/data.ts';
-import { find_service, service_of_address, shown_catalog } from './catalog/index.ts';
+import {
+  describe_service,
+  find_service,
+  service_of_address,
+  shown_catalog,
+} from './catalog/index.ts';
 import {
   CONNECTION_WAITS_PATH,
   CONNECTOR_MOUNT_PATH,
@@ -25,6 +30,7 @@ import type { ConnectorField } from './connector/client.ts';
 import type { CardAnswer } from './contracts.ts';
 import { action_request, invalid, optional_text, text } from './request.ts';
 import type { ConnectionOperations } from './service.ts';
+import { setup_steps } from './setup_steps.ts';
 
 const PERMISSIONS: readonly ConnectionPermission[] = ['none', 'changes', 'custom'];
 const CHOICES: readonly ToolChoice[] = ['allow', 'ask', 'off'];
@@ -88,11 +94,13 @@ export function createConnectionRoutes(
       };
     };
 
-    app.get('/connections', async (request) => ({
-      accounts: active().accounts.list(),
-      cloud_accounts:
-        services.identity(request).principal.kind === 'owner' ? active().accounts.cloud() : [],
-    }));
+    app.get('/connections', async (request) => {
+      const { accounts, copies } = active();
+      const listed = accounts.list();
+      return services.identity(request).principal.kind === 'owner'
+        ? { accounts: copies.with_disconnect_notes(listed), cloud_accounts: accounts.cloud() }
+        : { accounts: listed, cloud_accounts: [] };
+    });
     app.get('/connections/dangerous-mode', () => active().permissions.dangerous_mode());
     app.put('/connections/dangerous-mode', async (request) => {
       require_owner(request, 'Only the User can change Dangerous mode for connections.');
@@ -112,6 +120,8 @@ export function createConnectionRoutes(
         const client_fields = (ways.find((way) => way.type === 'oauth2')?.clientFields ?? []).map(
           setup_field,
         );
+        const return_address = home_origin(request) + SIGN_IN_RETURN_PATH;
+        const { name, google } = describe_service(service);
         return {
           service,
           key_ways: ways.flatMap((way) =>
@@ -120,7 +130,8 @@ export function createConnectionRoutes(
               : [],
           ),
           client_fields,
-          return_address: home_origin(request) + SIGN_IN_RETURN_PATH,
+          return_address,
+          ...setup_steps({ service, name, google }, return_address),
           // Google Ads asks for more than Gmail, so they cannot share a setup.
           saved_setups: active().accounts.saved_setups(
             service,

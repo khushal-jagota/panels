@@ -2,6 +2,7 @@
  * A card in a conversation that outlives its turn, and the prompt that tells the agent its result.
  * Key requests and connection cards share this.
  */
+import { message_row } from '../message_delivery/data/messages.ts';
 import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
 import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -61,6 +62,12 @@ export function delivery_status(
       return null;
   }
 }
+/** It outlives the identity of a sub-agent. */
+const chat_of_message = (sql: ReadSql, message_id: string): string | null =>
+  sql.get<{ conversation_id: string | null }>(
+    'SELECT conversation_id FROM messages WHERE message_id=?',
+    [message_id],
+  )?.conversation_id ?? null;
 function unixepoch(sql: ReadSql): number {
   return sql.get<{ now: number }>('SELECT unixepoch() AS now')!.now;
 }
@@ -174,37 +181,79 @@ export class RequestCards<
     }
     return events;
   }
+  /**
+   * What the chats of the sub-agents say now about the results that went there. The card stands in
+   * another chat, so `observe_events` does not see it.
+   */
+  settled_at_subagents(sql: ReadSql): {
+    conversation_id: string;
+    attempt_id: string;
+    settled: readonly [RequestDeliveryStatus, string | null];
+  }[] {
+    const { cards, attempts, key } = this.tables;
+    return sql
+      .all<DeliveryAttemptRow & { conversation_id: string }>(
+        `SELECT a.*,r.conversation_id FROM ${attempts} a JOIN ${cards} r ON r.${key}=a.${key}
+        WHERE a.status IN ('queued','uncertain') AND r.requester_kind='subagent'`,
+      )
+      .flatMap(({ conversation_id, attempt_id, sender_message_id, status }) => {
+        const chat = chat_of_message(sql, sender_message_id);
+        const settled = chat && this.receipt(sql, chat, sender_message_id);
+        return settled && settled[0] !== status ? [{ conversation_id, attempt_id, settled }] : [];
+      });
+  }
+  private receipt(
+    sql: ReadSql,
+    conversation_id: string,
+    sender_message_id: string,
+  ): readonly [RequestDeliveryStatus, string | null] | null {
+    const row = sql.get<{ kind: ConversationEventKind; payload: string }>(
+      `SELECT kind,payload FROM conversation_events WHERE conversation_id=?
+        AND ${PROMPT_OUTCOMES}
+        AND json_extract(payload,'$.sender_message_id')=? ORDER BY sequence DESC LIMIT 1`,
+      [conversation_id, sender_message_id],
+    );
+    return row
+      ? delivery_status(conversation_event_payload_from_canonical_json(row.kind, row.payload))
+      : null;
+  }
+  /** The attempts whose message was not sent yet, oldest first. */
+  unsent(sql: ReadSql): { card: string; attempt_id: string }[] {
+    const { attempts, key } = this.tables;
+    return sql.all(
+      `SELECT ${key} AS card,attempt_id FROM ${attempts} WHERE status='intent' ORDER BY created_at,rowid`,
+    );
+  }
+  /**
+   * An attempt that never reached the chat stays, and the start sends it. An attempt from a backup
+   * does not, because the agent can have heard it after the backup. `restored_at` is in seconds.
+   */
   reconcile_deliveries(
     tx: TransactionSql,
+    restored_at: number | null,
   ): ReadonlyMap<string, readonly ConversationEventPayload[]> {
     const { cards, attempts, key } = this.tables;
     if (!this.installed(tx)) return new Map();
     const grouped = new Map<string, ConversationEventPayload[]>();
-    const waiting = tx.all<DeliveryAttemptRow & { conversation_id: string }>(
-      `SELECT a.*,r.conversation_id FROM ${attempts} a JOIN ${cards} r ON r.${key}=a.${key}
+    const waiting = tx.all<
+      DeliveryAttemptRow & Pick<CardRow, 'conversation_id' | 'requester_kind'>
+    >(
+      `SELECT a.*,r.conversation_id,r.requester_kind FROM ${attempts} a JOIN ${cards} r ON r.${key}=a.${key}
       WHERE a.status IN ('intent','queued')`,
     );
     const now = unixepoch(tx);
     for (const attempt of waiting) {
-      const receipt = tx.get<{ kind: ConversationEventKind; payload: string }>(
-        `SELECT kind,payload FROM conversation_events WHERE conversation_id=?
-        AND ${PROMPT_OUTCOMES}
-        AND json_extract(payload,'$.sender_message_id')=? ORDER BY sequence DESC LIMIT 1`,
-        [attempt.conversation_id, attempt.sender_message_id],
-      );
-      const status =
-        receipt === undefined
-          ? null
-          : delivery_status(
-              conversation_event_payload_from_canonical_json(receipt.kind, receipt.payload),
-            );
-      const event = this.settle_attempt(
-        tx,
-        attempt.attempt_id,
-        status?.[0] ?? 'uncertain',
-        status?.[1] ?? null,
-        now,
-      );
+      const { sender_message_id } = attempt;
+      const is_subagent = attempt.requester_kind === 'subagent';
+      const chat = is_subagent ? chat_of_message(tx, sender_message_id) : attempt.conversation_id;
+      const message = chat ? message_row(tx, chat, sender_message_id) : undefined;
+      const receipt = chat && this.receipt(tx, chat, sender_message_id);
+      const is_restored = restored_at !== null && attempt.created_at <= restored_at;
+      if (!receipt && attempt.status === 'intent' && !is_restored && message === undefined)
+        continue;
+      const still_waits = is_subagent && !is_restored && message?.state === 'waiting';
+      const [status, reason] = receipt || [still_waits ? 'queued' : 'uncertain', null];
+      const event = this.settle_attempt(tx, attempt.attempt_id, status, reason, now);
       if (event !== null) {
         const events = grouped.get(attempt.conversation_id) ?? [];
         events.push(event);

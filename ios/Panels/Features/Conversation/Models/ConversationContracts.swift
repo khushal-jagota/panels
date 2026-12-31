@@ -129,7 +129,7 @@ struct ConversationBodyChunk: Decodable, Sendable {
 }
 private func otherSenderLabel(_ label: String?) -> String? {
     guard let label, !["You", "owner"].contains(label) else { return nil }
-    return label
+    return label == "User" ? "You" : label
 }
 
 struct ConversationBody: Equatable, Codable, Sendable {
@@ -162,9 +162,12 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var reasoningEffort: String? = nil
     var replyText: String? = nil
     var noticeText: String? = nil
+    var managerId: String? = nil
     var ticketId: String? = nil
     var ticketTitle: String? = nil
     var fieldLabel: String? = nil
+    /// The whole text of a filed proposal. Older lines do not have it.
+    var text: String? = nil
     var decision: String? = nil
     var status: String? = nil
     var toolCallId: String? = nil
@@ -240,16 +243,9 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var height: Int? = nil
         var isImage: Bool { piece == "image" || mediaType?.hasPrefix("image/") == true }
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
-        static let mediaBoxMaximumHeight = 240.0
-        static let mediaBoxMinimumHeight = 48.0
-        func mediaBoxHeight(width boxWidth: Double) -> Double {
-            guard let width, let height, width > 0, height > 0 else { return Self.mediaBoxMaximumHeight }
-            let shaped = boxWidth * Double(height) / Double(width)
-            return min(Self.mediaBoxMaximumHeight, max(Self.mediaBoxMinimumHeight, shaped))
-        }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
-    var text: String {
+    var shownText: String {
         if let content { return content.compactMap(\.text).joined(separator: "\n") }
         switch kind {
         case "agent_turn_started": return reason ?? ""
@@ -306,11 +302,13 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     var liveToolProgress: ConversationBodyReference? = nil
     var activity: ConversationActivity? = nil
     var waitingMessagesRevision: Int? = nil
+    /// The live pages that have their answer, each as `AnsweredPage.key`.
+    var answeredPages: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
         case authority, turnRunning, liveOutput, rest, stoppedWithoutEnding, runtimeEpoch, pendingPermission
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
-        case waitingMessagesRevision
+        case waitingMessagesRevision, answeredPages
     }
 
     var requests: [RequestIdentity] {
@@ -360,12 +358,14 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         if activity == .working { return rest.planProgress.currentTextExcerpt ?? rest.latestTool?.title ?? "Working…" }
         return rest.latestHappened?.excerpt ?? "Conversation"
     }
-    var waitingWords: String {
-        let newest = [pendingPermission, pendingUserInput]
+    var waitingRequest: RequestIdentity? {
+        [pendingPermission, pendingUserInput]
             .compactMap { $0 }
             .sorted { $0.sourceSequence < $1.sourceSequence }
             .last
-        switch newest?.kind {
+    }
+    var waitingWords: String {
+        switch waitingRequest?.kind {
         case "permission": return UserAttentionLabel.permission
         case "user_input": return UserAttentionLabel.answer
         default: return ConversationActivity.waitingForYou.busyWords
@@ -388,6 +388,7 @@ extension ConversationStatus {
         liveToolKey = try c.decodeIfPresent(String.self, forKey: .liveToolKey)
         liveToolProgress = try c.decodeIfPresent(ConversationBodyReference.self, forKey: .liveToolProgress)
         waitingMessagesRevision = try c.decodeIfPresent(Int.self, forKey: .waitingMessagesRevision)
+        answeredPages = try c.decodeIfPresent([String].self, forKey: .answeredPages)
         // An older server sends no activity, and this build may not name a newer one; the turn,
         // its asks and background tasks then decide.
         guard authority == "current" else { activity = nil; return }
@@ -415,6 +416,8 @@ protocol ConversationServing: Sendable {
 struct ConversationConfiguration: Decodable, Sendable {
     let machineId: String?
     let backendKey: String
+    /// Older servers omit it.
+    let accountId: String?
     /// Older servers omit this field; then Steer stays offered.
     let supportsSteer: Bool
     let model: String?
@@ -449,13 +452,14 @@ struct ConversationConfiguration: Decodable, Sendable {
         let senderMessageId: String
         let body: ConversationBody
     }
-    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, pendingMessages, latestSequence, ownerReadThroughSequence }
+    enum CodingKeys: String, CodingKey { case machineId, backendKey, accountId, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, pendingMessages, latestSequence, ownerReadThroughSequence }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = try values.decodeIfPresent(String.self, forKey: .machineId)
         latestSequence = try values.decodeIfPresent(Int.self, forKey: .latestSequence)
         ownerReadThroughSequence = try values.decodeIfPresent(Int.self, forKey: .ownerReadThroughSequence)
         backendKey = try values.decode(String.self, forKey: .backendKey)
+        accountId = try values.decodeIfPresent(String.self, forKey: .accountId)
         supportsSteer = try values.decodeIfPresent(Bool.self, forKey: .supportsSteer) ?? true
         model = try values.decodeIfPresent(String.self, forKey: .model)
         reasoningEffort = try values.decodeIfPresent(String.self, forKey: .reasoningEffort)

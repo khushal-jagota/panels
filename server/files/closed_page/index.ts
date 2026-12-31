@@ -8,7 +8,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { requestOrigin } from '../../core/http/origin.ts';
 import { PLAIN_LOOK } from '../sealed_page.ts';
 import { runs_closed_scripts } from '../../shared/closedPages.ts';
-import { ABOUT_LEFT_OUT, ABOUT_SCRIPTS } from './configuration.ts';
+import { ABOUT_LEFT_OUT, ABOUT_SCRIPTS, ABOUT_SCRIPTS_ON_IPHONE } from './configuration.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const AROUND = read('./around.js');
@@ -67,7 +67,7 @@ export function send_closed_page(
     runs && 'data-runs',
     page?.misses && 'data-misses',
     `data-left-out="${ABOUT_LEFT_OUT}"`,
-    `data-run="${ABOUT_SCRIPTS}"`,
+    `data-run="${/iPhone|iPad/.test(request.headers['user-agent'] ?? '') ? ABOUT_SCRIPTS_ON_IPHONE : ABOUT_SCRIPTS}"`,
     `data-home="${in_attribute(requestOrigin(request))}"`,
   ].filter(Boolean);
   return reply.send(

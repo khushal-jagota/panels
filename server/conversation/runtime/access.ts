@@ -6,13 +6,22 @@ import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { ConversationCoreOptions } from './contracts.ts';
 import type { ConversationState } from './state.ts';
 
+/** The access that the agent started with or confirmed. Empty while a change has no answer. */
 export const child_access = new WeakMap<BackendChild, StartAccess>();
+/** The newest change of an agent, until its answer or its time limit. */
+const newest_change = new WeakMap<
+  BackendChild,
+  { readonly access: StartAccess; readonly taken: Promise<boolean> }
+>();
 
 /** The mode of the program. Dangerous mode answers its questions, and does not change it. */
 export const access_now = (
   host: { readonly options: Pick<ConversationCoreOptions, 'access_at_start'> },
   state: ConversationState,
-): StartAccess => host.options.access_at_start?.(state.record.backend_key) ?? { free: false };
+): StartAccess =>
+  host.options.access_at_start?.(state.record.backend_key, state.record.conversation_id) ?? {
+    free: false,
+  };
 
 export const dangerous_mode_is_on = (host: {
   readonly options: Pick<ConversationCoreOptions, 'dangerous_mode'>;
@@ -28,6 +37,42 @@ export const start_access = (
   ...(mode === undefined ? {} : { mode }),
 });
 
+const same_access = (one: StartAccess | undefined, other: StartAccess): boolean =>
+  one?.free === other.free && one.mode === other.mode;
+
+/** A change without an answer can still arrive. The agent takes changes in the order sent. */
+function send_change(
+  host: Pick<SqliteProcessConversationSystem, 'native_operation'>,
+  state: ConversationState,
+  child: BackendChild,
+  access: StartAccess,
+  sessions: BackendCapabilities['sessions'],
+): Promise<boolean> {
+  child_access.delete(child);
+  const taken = host
+    .native_operation(() => child.change_access!(start_access(access, sessions)))
+    .then(
+      () => true,
+      (error: unknown) => {
+        console.error(
+          `conversation ${state.record.conversation_id}: the running agent did not take its new access`,
+          error,
+        );
+        return false;
+      },
+    )
+    .then((confirmed) => {
+      if (newest_change.get(child) === change) {
+        newest_change.delete(child);
+        if (confirmed) child_access.set(child, access);
+      }
+      return confirmed;
+    });
+  const change = { access, taken };
+  newest_change.set(child, change);
+  return taken;
+}
+
 /** False: only a new process can take the access of now. */
 export async function take_current_access(
   host: Pick<SqliteProcessConversationSystem, 'options' | 'native_operation'>,
@@ -38,33 +83,31 @@ export async function take_current_access(
     state.record.backend_key,
   ).capabilities;
   if (!sessions.fixesAccessAtStart) return true;
-  const access = access_now(host, state);
-  let known = child_access.get(child);
-  // The home restarted and kept this child. A program that takes changes can have a newer access
-  // than its start says.
-  if (known === undefined && !sessions.changesAccessWhileRunning) {
-    const start = child.saved_start?.();
-    if (start)
-      known = {
-        free: sessions.startsWithFullAccessUnlessTold
-          ? !start.asks_first
-          : start.dangerous_mode === true,
-        ...(start.mode === undefined ? {} : { mode: start.mode }),
-      };
+  // The choice can change during the wait for an answer.
+  while (true) {
+    const access = access_now(host, state);
+    let known = child_access.get(child);
+    // The home restarted and kept this child. A program that takes changes can have a newer access
+    // than its start says.
+    if (known === undefined && !sessions.changesAccessWhileRunning) {
+      const start = child.saved_start?.();
+      if (start)
+        known = {
+          free: sessions.startsWithFullAccessUnlessTold
+            ? !start.asks_first
+            : start.dangerous_mode === true,
+          ...(start.mode === undefined ? {} : { mode: start.mode }),
+        };
+    }
+    if (same_access(known, access)) return true;
+    if (!sessions.changesAccessWhileRunning || child.change_access === undefined) return false;
+    const on_its_way = newest_change.get(child);
+    const taken = await (on_its_way !== undefined && same_access(on_its_way.access, access)
+      ? on_its_way.taken
+      : send_change(host, state, child, access, sessions));
+    // A newer change decides, if there is one.
+    if (!taken && !newest_change.has(child) && !child_access.has(child)) return false;
   }
-  if (known?.free === access.free && known.mode === access.mode) return true;
-  if (!sessions.changesAccessWhileRunning || child.change_access === undefined) return false;
-  try {
-    await host.native_operation(() => child.change_access!(start_access(access, sessions)));
-  } catch (error) {
-    console.error(
-      `conversation ${state.record.conversation_id}: the running agent did not take its new access`,
-      error,
-    );
-    return false;
-  }
-  child_access.set(child, access);
-  return true;
 }
 
 /**

@@ -1,9 +1,11 @@
 import type { CloudHome } from '../cloud/compose.ts';
 import type { CloudComputers } from '../cloud/index.ts';
 import type { AskSmallAgent } from '../small_agent/index.ts';
+import { begin_startup_phase } from './startup_diagnostics.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
 import type { Memory } from '../memory/memory.ts';
+import type { FindWriter } from '../wrapped/writer.ts';
 import type { AreaLoopOptions } from '../areas.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { loadConfig, SHUTDOWN_GRACE_SECONDS } from './config.ts';
@@ -92,6 +94,8 @@ export interface ServerOptions {
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createMemory?: (context: MemoryCompositionContext) => Memory;
+  /** Finds the agent that writes Your month, wrapped. */
+  createWrappedWriter?: (context: MemoryCompositionContext) => FindWriter;
   /** Null: this home has no cloud computers. */
   createCloudComputers?: (home: CloudHome) => CloudComputers | null;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
@@ -245,6 +249,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.cloud,
         services.cloud_setup,
         services.command_approvals,
+        services.subagents,
         services.agent_sign_ins,
         services.environments,
       ])
@@ -368,7 +373,9 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
   // Publish setup custody before a factory can reenter shutdown.
   const setting_up = Promise.resolve().then(async () => {
     try {
+      const cleared = begin_startup_phase('abandoned files');
       if (!config.test_mode) await clear_abandoned_server_state(config.db_path);
+      cleared();
       return await services.setup();
     } finally {
       try {

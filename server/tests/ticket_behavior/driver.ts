@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 /** The behavior-suite driver. Cases name intents; this file turns them into today's routes.
  *
- * One world is one Panels home: the real server composition (`startServer`) on a private
+ * One world is one Regular Staff home: the real server composition (`startServer`) on a private
  * database, the SQLite conversation core over the scripted backend, and a fake clock. In test
  * mode the server runs no mover, so the driver owns it and runs them by
  * hand in `settle()`. A restart closes the composition and opens a new one on the same database
@@ -11,6 +11,7 @@ import { Readable } from 'node:stream';
  * agent's backend received. When a core part lands, its Ticket changes this file and the cases
  * stay.
  */
+import { access_of_agent, acts_without_a_yes_now } from '../../subagents/access.ts';
 import { MetricsRuntime } from '../../environments/vps_metrics/runtime.ts';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
@@ -22,6 +23,7 @@ import { BackendStateStore, save_machine_model_list } from '../../conversation/b
 import { TicketModelSnapshots } from '../../conversation/snapshot/testing/ticket_models.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { ScriptedBackendRegistry } from '../../conversation/testing/scripted_registry.ts';
+import { scripted_instance_controls } from '../../drivers/testing/registry.ts';
 import { ScriptedChild } from '../../conversation/testing/scripted_child.ts';
 import { create_backend_runtime } from '../../conversation/snapshot/composition.ts';
 import { RecordingBackendProbeEnvironment } from '../../conversation/snapshot/recording_environment.ts';
@@ -243,6 +245,9 @@ export interface World {
   ): Promise<{ piece: SentPiece; check: (conversation: string) => Promise<void> }>;
   /** The Ticket's own Worker. It needs a conversation. */
   worker(ticket: string): Actor;
+  /** An agent that no name here reaches, by its conversation. */
+  agent(conversation_id: string): Actor;
+  child(conversation_id: string): ScriptedChild;
   /** The agent that `to` of a delivery names. */
   reviewer(id: string): Actor;
   end_reviewer_turn(id: string, ending: 'completed' | 'failed'): Promise<void>;
@@ -317,6 +322,8 @@ export interface World {
   machine_online(): void;
   /** From now on agents take no prompt into a running turn, so a prompt waits for the turn. */
   stop_steering(): void;
+  /** From now on a running Codex takes no new access, as the real one. */
+  fix_access_at_start(): void;
   /** The backend refuses the next prompt to this Ticket's conversation, even after a restart. */
   refuse_next_prompt(ticket: string): Promise<void>;
   /** While on, every stop of a running turn fails, as one to a machine that does not answer. */
@@ -444,6 +451,10 @@ async function compose(
         publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
         publish_status_changed: (id) => record.live_tail.publish_status_changed(id),
         emit_change: () => changes.emit(),
+        access_at_start: (program, conversation_id) =>
+          database.read((sql) => access_of_agent(sql, program, conversation_id)),
+        acts_without_a_yes: (program, conversation_id) =>
+          database.read((sql) => acts_without_a_yes_now(sql, program, conversation_id)),
         delivery_model_refusal: (backend_key, model_id, conversation_id) =>
           new BackendStateStore(database).delivery_model_refusal(
             backend_key,
@@ -951,6 +962,8 @@ export async function open_world(): Promise<World> {
       };
     },
     manager: (id) => actor(() => token(agent_conversation(manager_agent_key(id)), `Manager ${id}`)),
+    agent: (id) => actor(() => token(id, 'The agent')),
+    child: (id) => current.registry.child(id),
     reviewer: (id) =>
       actor(() => token(agent_conversation(reviewer_agent_key(id)), `Reviewer ${id}`)),
     worker: (ticket) => actor(() => token(ticket_conversation(ticket), `the Worker of ${ticket}`)),
@@ -1190,6 +1203,12 @@ export async function open_world(): Promise<World> {
     stop_steering() {
       steering = false;
       current.registry.set_active_steering([]);
+    },
+    fix_access_at_start() {
+      scripted_instance_controls(
+        current.registry.registry,
+        'codex',
+      ).capabilities.sessions.fixesAccessAtStart = true;
     },
     async refuse_next_prompt(ticket) {
       const conversation_id = ticket_conversation(ticket);

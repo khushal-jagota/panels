@@ -43,6 +43,7 @@
     border-radius: inherit;
     transform-origin: bottom left;
   }
+  .chat-a .message-words > .small-html { --button-secondary-fill: var(--cv-bubble-button); --sent-left: 14px; --sent-drop: 0px; }
   .chat-u .c2-bubble {
     background: var(--cv-bubble-own);
     color: var(--cv-bubble-own-ink);
@@ -61,6 +62,7 @@
     line-height: var(--msg-gap);
     color: var(--cv-system-ink);
   }
+  .chat-a:has(.small-html .sent) > .message-actions { inset-inline-start: 48px; }
   .chat-u > .message-actions { inset-inline: auto 4px; }
   .message-action { position: relative; width: 14px; height: 14px; color: inherit; }
   .message-actions.is-tapped .message-action::before { content: ""; position: absolute; inset: -9px; }
@@ -108,53 +110,9 @@
     .cv-system-line-row { align-items: center; }
     .cv-system-line-mark, .cv-system-line-spinner { width: 13px; height: 13px; }
   }
-  .c2-status[data-conversation-row="turn_ended"] {
-    align-items: center;
-    .cv-system-line { align-self: center; color: var(--cv-failure-ink); font-size: 12px; line-height: 16px; }
-    p.c2-failed-next { max-width: 420px; padding: 0; text-align: center; }
-  }
-  .c2-failed { width: min(100%, 420px); margin: 0; padding: 0; background: none; }
-  .c2-failed .c2-failed-line {
-    width: fit-content;
-    max-width: 100%;
-    height: auto;
-    margin: auto;
-    padding: 4px 10px;
-    gap: 6px;
-    color: var(--cv-failure-ink);
-    font-size: 12px;
-    line-height: 16px;
-  }
-  .c2-failed-words { white-space: normal; text-align: center; }
-  .c2-failed-mark { width: 6px; height: 6px; }
-  .focus-chevron { display: flex; transform: rotate(90deg); }
-  .focus-chevron svg { width: 12px; height: 12px; }
-  .is-open .focus-chevron svg { transform: rotate(180deg); }
-  .c2-failed .c2-failed-details {
-    position: absolute;
-    top: 100%;
-    width: 100%;
-    grid-template-rows: 1fr;
-    transition: opacity var(--motion-focus-exit), visibility 0s linear var(--motion-focus-exit);
-  }
-  .c2-failed.is-open .c2-failed-details {
-    position: static;
-    transition: opacity var(--timing-state-duration) var(--timing-ease);
-  }
   @media (prefers-reduced-motion: reduce) {
-    .c2-failed .c2-failed-details, .c2-failed.is-open .c2-failed-details,
     .cv-system-line-spinner.is-turning { animation: none; transition: none; }
   }
-  .c2-failed-details-inner pre {
-    background: var(--cv-code-surface);
-    border-radius: 12px;
-    margin: 8px 0 0;
-    padding: 10px 36px 10px 12px;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--cv-system-ink);
-  }
-  .c2-failed-copy { top: 36px; }
 }
 
 @media (max-width: 720px) {
@@ -174,26 +132,6 @@
       --focus-width-limit: 76%;
       --focus-padding: 9px 13px;
       --focus-item-gap: 3px;
-      .cv-item:is([data-conversation-subagent], [data-conversation-task-status], [data-conversation-row="ticket_created"]) {
-        width: fit-content;
-        max-width: 88%;
-        padding: 0;
-        margin: 0;
-        .cv-item-row {
-          width: 100%;
-          height: auto;
-          margin: 0;
-          padding: 9px 14px 9px 12px;
-          border-radius: 18px;
-          background: var(--cv-bubble);
-          box-shadow: var(--chat-bubble-lift);
-          color: var(--cv-t1);
-          font-size: 15px;
-          line-height: 20px;
-        }
-        .cv-item-label, .cv-item-icon-slot { color: inherit; }
-        .cv-item-preview { font: 12px/16px var(--cv-font); color: var(--cv-system-ink); }
-      }
     }
   }
 }

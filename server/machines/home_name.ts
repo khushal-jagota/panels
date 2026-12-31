@@ -17,7 +17,7 @@ import { is_record } from '../core/records.ts';
 import { refuse_page, restart_after, restart_paths, write_home_name } from './home_sharing.ts';
 
 /** The tool inside the Tailscale app, then Homebrew's. A service has no PATH that names them. */
-const TAILSCALE_TOOLS = [
+export const TAILSCALE_TOOLS = [
   '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
   '/opt/homebrew/bin/tailscale',
   '/usr/local/bin/tailscale',

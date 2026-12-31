@@ -44,7 +44,7 @@ export interface Message {
   readonly queue_reason: PromptQueueReason;
   readonly system_generated: boolean;
   readonly internal_task_notice?: true;
-  /** Panels adds this note at delivery, so a message that goes again does not bring the old one. */
+  /** Regular Staff adds this note at delivery, so a message that goes again does not bring the old one. */
   readonly dispatch_note?: boolean;
   /** The conversation that it left in a move. It waits for the first prompt of the new one. */
   readonly moved_from?: string;
@@ -120,10 +120,10 @@ export interface ConversationCoreOptions {
   readonly publish_event?: (event: StoredConversationEvent) => void;
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
-  /** How this agent program starts now. Absent means that it asks. */
-  readonly access_at_start?: (program: string) => StartAccess;
-  /** Can an agent of this program act now without a yes? Absent means no. */
-  readonly acts_without_a_yes?: (program: string) => boolean;
+  /** How this agent program starts now in this conversation. Absent means that it asks. */
+  readonly access_at_start?: (program: string, conversation_id: string) => StartAccess;
+  /** Can this agent act now without a yes? Absent means no. */
+  readonly acts_without_a_yes?: (program: string, conversation_id: string) => boolean;
   /** Whether the owner's Dangerous mode is on now. Absent means off. */
   readonly dangerous_mode?: () => boolean;
   /** What the memory brings for the message that goes now. It reads the talk only if it can. */

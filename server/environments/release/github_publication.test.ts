@@ -43,6 +43,7 @@ async function fixture(historical = false, internal = false) {
     await writeFile(join(root, 'inputs', name), name);
     artifacts.push({
       id: index + 1,
+      name: name === 'build.zip' ? 'panels-publication-build' : 'panels-' + name.slice(0, -4),
       digest: 'sha256:' + createHash('sha256').update(name).digest('hex'),
     });
   }
@@ -337,6 +338,12 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
     await expect(publish()).rejects.toThrow(/Refresh the TestFlight reading/);
     expect(methods).not.toContain('PATCH');
     clock.mockReturnValue(now - 1000);
+    // Both files passed, but the wrong report cannot stand in for the Linux build.
+    await writeFile(join(root, 'inputs/build.zip'), 'mac-home-build.zip');
+    await expect(publish()).rejects.toThrow('differs from checked Actions artifact');
+    expect(methods).not.toContain('PATCH');
+    await writeFile(join(root, 'inputs/build.zip'), 'build.zip');
+    clock.mockReturnValue(now - 1000);
     await publish();
     expect(methods.at(-1)).toBe('PATCH');
   } finally {
@@ -345,27 +352,32 @@ test('a changed ZIP or stale TestFlight reading keeps the release in draft', asy
   }
 });
 
-test('staging runs fast suites and only the main release path schedules installed upgrades', async () => {
+test('staging runs fast suites, and only the main release path takes a Mac for each merge', async () => {
   async function workflow(name: string) {
     return parse(
       await readFile(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'),
     );
   }
+  const server = await workflow('typescript-backend-server');
+  const proof = server.jobs.server.steps.find((step: { id?: string }) => step.id === 'proof');
+  expect(proof.if).toContain("inputs.scope == 'all'");
   const release = await workflow('publish-typescript-release');
   const staging = await workflow('typescript-backend');
   for (const event of ['pull_request', 'push']) {
     expect(release.on[event].branches).toEqual(['main']);
     expect(staging.on[event].branches).toContain('staging');
   }
-  for (const suite of ['server-suite', 'web-suite']) {
-    expect(staging.jobs[suite].uses).toEqual(release.jobs[suite].uses);
-  }
+  expect(staging.jobs['server-suite'].uses).toEqual(release.jobs['server-suite'].uses);
+  expect(staging.jobs['web-tests'].uses).toEqual(release.jobs['web-suite'].uses);
+  expect(staging.jobs['web-suite'].name).toBe('web-suite / development tools (ubuntu-24.04)');
+  expect(staging.jobs['web-suite'].needs).toEqual(expect.arrayContaining(['web-tests', 'browser']));
   expect(release.on.pull_request.types).toContain('edited');
   const choices = [
     'linux-upgrade',
     'mac-upgrade',
     'mac-join',
-    'first-install',
+    'first-install-linux',
+    'first-install-mac',
     'machine-compatibility-linux',
     'machine-compatibility-darwin',
     'web-suite',
@@ -374,7 +386,7 @@ test('staging runs fast suites and only the main release path schedules installe
   expect(release.jobs['release-gate'].needs).toEqual(expect.arrayContaining(choices));
   for (const job of choices) {
     expect(release.jobs[job].needs).toContain('inventory');
-    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin)$/, '')}'`);
+    expect(release.jobs[job].if).toContain(`'${job.replace(/-(linux|darwin|mac)$/, '')}'`);
   }
   // Each half must start without the other system's package.
   expect(release.jobs['machine-compatibility-linux'].needs).toEqual([
@@ -382,7 +394,42 @@ test('staging runs fast suites and only the main release path schedules installe
     'linux-executor',
   ]);
   expect(release.jobs['machine-compatibility-darwin'].needs).toEqual(['inventory', 'mac']);
+  expect(release.jobs['first-install-linux'].needs).toEqual([
+    'inventory',
+    'linux',
+    'linux-executor',
+  ]);
+  expect(release.jobs['first-install-mac'].needs).toEqual(['inventory', 'mac']);
   expect(release.jobs.receipt.needs).toEqual(['select', 'sign']);
   expect(release.jobs.inventory.if).toContain("github.event_name != 'push'");
   expect(staging.jobs['mac-upgrade']).toBeUndefined();
+  // GitHub has few free Macs, and a release waits for the same ones.
+  const desktop = await workflow('desktop');
+  const nightly = await workflow('desktop-staging');
+  expect(staging.jobs.desktop.uses).toEqual(desktop.jobs['app-checks'].uses);
+  expect(desktop.on.pull_request.branches).not.toContain('staging');
+  // A close run would replace the latest qualification that publication must verify.
+  expect(release.on.pull_request.types).not.toContain('closed');
+  const cancelOnClose = [
+    staging,
+    desktop,
+    await workflow('typecheck'),
+    await workflow('xcode-compilation-cache'),
+    await workflow('development-tools'),
+  ];
+  for (const flow of cancelOnClose) {
+    expect(flow.on.pull_request.types).toContain('closed');
+  }
+  for (const flow of [release, ...cancelOnClose]) {
+    expect(flow.concurrency.group).toContain('github.event.pull_request.number');
+    expect(flow.concurrency['cancel-in-progress']).toBeTruthy();
+  }
+  expect(desktop.on.push.branches).toEqual(['main']);
+  expect(nightly.on.push.paths).toEqual([
+    'desktop/**',
+    '.github/workflows/desktop.yml',
+    '.github/workflows/desktop-checks.yml',
+    '.github/workflows/desktop-staging.yml',
+  ]);
+  expect(desktop.jobs.publish.needs).toEqual(['app-checks', 'signed-mac-app']);
 });

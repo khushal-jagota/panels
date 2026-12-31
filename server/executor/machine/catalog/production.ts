@@ -6,6 +6,7 @@ import { run_backend_request } from '../../backend_controls.ts';
 import { identity } from '../../../conversation/snapshot/identity.ts';
 import { BackendSnapshotService } from '../../../conversation/snapshot/service.ts';
 import { SubprocessBackendProbeEnvironment } from '../../../conversation/snapshot/environment.ts';
+import { model_read_facts } from '../../../conversation/snapshot/contracts.ts';
 import type {
   BackendProbeEnvironment,
   BackendSnapshot,
@@ -141,16 +142,30 @@ export function create_machine_catalog(options: {
     key: string,
     probes: BackendProbeEnvironment,
     cards: () => BackendSnapshotService,
+    account_id: string = driver.instance_id,
   ) {
     const { host, manifest, instance_id } = driver;
-    const read_login = async (signal: AbortSignal): Promise<SignInReading> => {
+    const read_login = async (
+      signal: AbortSignal,
+      model_prefix?: string,
+    ): Promise<SignInReading> => {
       // The read that holds the card can end without an answer. Its older card says nothing here.
+      catalog.cancel_reads(instance_id, account_id);
       const card: BackendSnapshot = await cards().snapshot(instance_id, {
         refresh: true,
         after_change: true,
         signal,
       });
       const identity = card.identity;
+      if (
+        !identity &&
+        model_prefix &&
+        card.available_models.some(
+          ({ model_id }) =>
+            model_id.startsWith(model_prefix) && !card[model_read_facts]?.unread.has(model_id),
+        )
+      )
+        return { status: 'authenticated', account_label: null };
       return {
         status: identity?.status ?? 'unknown',
         account_label: identity?.account_label ?? null,
@@ -164,6 +179,7 @@ export function create_machine_catalog(options: {
             label: built_in_driver_of(instance_id)?.client.label ?? driver.driver_kind,
             manifest,
             sign_in_environment: driver.executor.sign_in_environment,
+            saved_logins: driver.executor.saved_logins,
             environment: host.environment,
             home: host.home,
             executable: () => host.executable,
@@ -172,6 +188,7 @@ export function create_machine_catalog(options: {
               return JSON.stringify([path, probes.modified_time_ms?.(path)]);
             },
             child_processes: options.child_processes,
+            before_sign_out: async () => driver.executor.stop_leftover?.(host),
             read_login,
           });
     return {
@@ -226,9 +243,9 @@ export function create_machine_catalog(options: {
   function added_account(backend: string, account_id: string, create: boolean): AddedAccount {
     const driver = options.host.account(backend, account_id, { create });
     const key = account_key(backend, account_id);
-    return added.get(key) ?? make_account(driver, key);
+    return added.get(key) ?? make_account(driver, key, account_id);
   }
-  function make_account(driver: MachineDriver, key: string): AddedAccount {
+  function make_account(driver: MachineDriver, key: string, account_id: string): AddedAccount {
     if (closed) throw new DOMException('Mac catalogs stopped.', 'AbortError');
     // The status commands of a program run with the environment of the account too.
     const probes =
@@ -238,7 +255,7 @@ export function create_machine_catalog(options: {
         driver.host.environment,
         options.host.executable_path,
       );
-    const program = program_source(driver, key, probes, () => cards);
+    const program = program_source(driver, key, probes, () => cards, account_id);
     const cards: BackendSnapshotService = new BackendSnapshotService({
       environment: probes,
       now: options.now,
@@ -272,7 +289,7 @@ export function create_machine_catalog(options: {
     // This looks for a link in the path, so nothing may wait between it and the sign-out.
     const driver = options.host.account_to_sign_out(account);
     if (driver === null) return 'give_up';
-    const { program } = make_account(driver, key);
+    const { program } = make_account(driver, key, account.account_id);
     try {
       const how = await program.source.sign_in!.sign_out_for_removal!();
       // The login is gone here, so another try can tell the provider nothing.
@@ -376,7 +393,10 @@ export function create_machine_catalog(options: {
       }
     },
     backend_request,
-    end_account: ({ program, account_id }) => end_account(account_key(program, account_id)),
+    async end_account(account) {
+      await end_account(account_key(account.program, account.account_id));
+      await options.host.stop_leftover(account);
+    },
     sign_out_account,
     backend_ids: sources.map(({ instance_id }) => instance_id),
     on_failure: options.on_failure,
@@ -438,11 +458,13 @@ const without_sign_in_of_home = (
 });
 function with_sign_in(
   source: ExecutorCatalogSource,
-  manifest: Pick<DriverManifest, 'sign_in' | 'status_recipe'>,
+  manifest: Pick<DriverManifest, 'sign_in' | 'sign_out' | 'status_recipe'>,
   engine: SignInEngine | null,
 ): ExecutorCatalogSource {
   if (engine === null) return source;
   const recipe = manifest.sign_in;
+  const keeps_other_providers =
+    manifest.sign_out?.kind === 'command' && manifest.sign_out.keeps_other_providers;
   if (
     recipe &&
     !manifest.status_recipe.identity_arguments &&
@@ -465,6 +487,12 @@ function with_sign_in(
           if (
             card.identity &&
             (card.identity.status !== 'unknown' || login.status !== 'unauthenticated')
+          )
+            return card;
+          if (
+            login.status === 'unauthenticated' &&
+            keeps_other_providers &&
+            card.available_models.length
           )
             return card;
           return {

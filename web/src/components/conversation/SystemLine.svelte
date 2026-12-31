@@ -83,7 +83,7 @@
     border-top-color: var(--cv-t2);
     transform: rotate(35deg);
   }
-  .cv-system-line-spinner.is-turning { animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .cv-system-line-spinner.is-turning { animation: regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .cv-system-line-actions {
     flex: none;
     display: inline-flex;

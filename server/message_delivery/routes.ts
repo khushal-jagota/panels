@@ -96,7 +96,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         recipient,
         admission?.content.bind(admission) ?? message,
         mode as PromptDeliveryMode,
-        { ...options, admission, urgent },
+        {
+          ...options,
+          admission,
+          urgent,
+          // This message names no message that it answers. Without a mark, it ends every waiting one.
+          owner_read_through_sequence: context.principal.kind === 'owner' ? 0 : null,
+        },
       );
     if (!('message_id' in request.body)) return result_json(await send());
     const message_id = request.body.message_id;

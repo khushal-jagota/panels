@@ -1,11 +1,14 @@
 import { is_cloud_computer } from '../../cloud/data.ts';
 import { has_home_credential } from '../../machines/executor_credentials.ts';
 import { memory_backup } from '../../memory/backup.ts';
+import { ProgramsAreDamaged } from '../../memory/brain/programs.ts';
 import {
   memory_copy_fits,
   require_snapshot_space,
   SnapshotSpaceShortage,
 } from './installer/snapshot_space.ts';
+import { holdDatabaseSnapshot } from '../../core/database/index.ts';
+import { stage_matches } from '../backup/stopped_check.ts';
 import { is_staged_copy, remove_staged_copies } from '../backup/capture.ts';
 import { with_installer_lock } from '../write_admission.ts';
 import { selected_release } from './installer/selection.ts';
@@ -39,6 +42,9 @@ import {
 import { add_seconds, instant, resolve } from './logic/experience.ts';
 import {
   ATTEMPT_OBSERVER_SECONDS,
+  INSTALLER_START_SECONDS,
+  MEMORY_PROGRAMS_FIRST_WAIT_SECONDS,
+  MEMORY_PROGRAMS_LONGEST_WAIT_SECONDS,
   STAGED_APP_PREFIX,
   UPDATE_AVAILABILITY_REFRESH_SECONDS,
   UPDATE_CHECK_QUIET_SECONDS,
@@ -62,6 +68,7 @@ import type {
   UpdateStatus,
 } from './contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
+import { RELEASE_PAGE_SEEN } from './release_page.ts';
 import { UntrustedRelease } from '../release/source.ts';
 import { UpdateProviderUnavailable } from './contracts.ts';
 
@@ -168,9 +175,15 @@ export class UpdateService {
   private running = false;
   private incarnation = 0;
   private prefetching: Promise<void> | null = null;
+  private snapshot_reader?: ReturnType<typeof holdDatabaseSnapshot>;
   private snapshot: Promise<string | null> = Promise.resolve(null);
   private advancing: Promise<void> | null = null;
   private readonly work = new Set<Promise<void>>();
+  private stop_downloads = new AbortController();
+  private getting_programs: Promise<void> | null = null;
+  /** In a row. A later check tries again at `next_programs_at`, and a press at once. */
+  private failed_programs = 0;
+  private next_programs_at = 0;
   private stopping: Promise<void> | undefined;
   private shutdown_settlement: Promise<void> | undefined;
   private observer: NodeJS.Timeout | null = null;
@@ -191,8 +204,17 @@ export class UpdateService {
         this.now() < this.installer_starting.until)
     );
   }
-  installer_observed(attempt_id: string): void {
-    if (this.installer_starting?.attempt_id === attempt_id) this.installer_starting = null;
+  /** Ends the wait early if the installer claimed the update or can no longer come. */
+  async observe_installer(attempt_id: string): Promise<void> {
+    const waiting = this.installer_starting;
+    if (waiting?.attempt_id !== attempt_id) return;
+    const over =
+      this.attempts.read()?.steps.installer_started !== undefined ||
+      (await this.options.installer.has_ended(attempt_id).catch((error: unknown) => {
+        console.warn('The job of the installer could not be read; the home waits for it', error);
+        return false;
+      }));
+    if (over && this.installer_starting === waiting) this.installer_starting = null;
   }
   /** The caller holds the installer lock. Returns the reopened generation, or null. */
   async recover_orphaned_attempt(attempt_id: string, generation: number): Promise<number | null> {
@@ -211,7 +233,8 @@ export class UpdateService {
     if (current?.state === 'installing') {
       // Another release answers here than the one that the home selects.
       if (facts.selected_sha !== this.current_app_sha) return null;
-      detail = 'The installer did not start. The previous version kept running.';
+      detail =
+        'The installer did not start in time, so nothing changed. Try again. If it fails again, restart the computer that Regular Staff runs on.';
     }
     switch (next.action) {
       case 'keep_closed':
@@ -359,7 +382,10 @@ export class UpdateService {
       return;
     }
     validate_release(release);
-    if (JSON.stringify(release) === JSON.stringify(this.ready)) return;
+    if (JSON.stringify(release) === JSON.stringify(this.ready)) {
+      if (this.now() >= this.next_programs_at) this.get_memory_programs(release);
+      return;
+    }
     // A press during the check needs the files that staging deletes.
     const pressed = this.attempts.read();
     if (pressed !== null && !SETTLED_ATTEMPT_STATES.has(pressed.state)) return;
@@ -386,6 +412,60 @@ export class UpdateService {
       if (this.active(incarnation))
         console.warn('Machine archive preparation did not complete', error);
     }
+    if (this.active(incarnation)) this.get_memory_programs(release);
+  }
+  /** In the background, because it can take longer than the time between two checks. */
+  private get_memory_programs(release: PublishedUpdate): void {
+    if (this.getting_programs !== null) return;
+    const { signal } = this.stop_downloads;
+    const staged = staged_app_path(this.options.current_root, release.manifest.app_sha);
+    const flight = memory_backup(this.options.database)
+      .get_programs_of_update(staged, signal)
+      .then(
+        () => {
+          this.failed_programs = this.next_programs_at = 0;
+        },
+        (error: unknown) => {
+          if (signal.aborted) return;
+          const wait = MEMORY_PROGRAMS_FIRST_WAIT_SECONDS * 2 ** this.failed_programs++;
+          // After a wrong checksum only a person tries again.
+          this.next_programs_at =
+            error instanceof ProgramsAreDamaged
+              ? Infinity
+              : this.now() + Math.min(wait, MEMORY_PROGRAMS_LONGEST_WAIT_SECONDS);
+          console.warn('The programs of the memory for the update did not come', error);
+        },
+      )
+      .finally(() => {
+        if (this.getting_programs === flight) this.getting_programs = null;
+        this.work.delete(flight);
+      });
+    this.getting_programs = flight;
+    this.work.add(flight);
+  }
+  /** Refuses before anything is closed, so that no download holds up the messages of a person. */
+  private require_memory_programs(release: PublishedUpdate): void {
+    const staged = staged_app_path(this.options.current_root, release.manifest.app_sha);
+    let is_missing: boolean;
+    try {
+      is_missing = memory_backup(this.options.database).misses_programs_of_update(staged);
+    } catch (cause) {
+      throw new UpdateConflict(
+        'Regular Staff could not read if the memory is on, so nothing changed. Try again.',
+        { cause },
+      );
+    }
+    if (!is_missing) return;
+    let last_try = '';
+    if (this.failed_programs > 0 && this.getting_programs === null)
+      last_try =
+        this.next_programs_at === Infinity
+          ? 'The last file was damaged, so Regular Staff deleted it and downloads it again. '
+          : 'The last try failed. Check the internet connection and the free disk space of the home machine. ';
+    this.get_memory_programs(release);
+    throw new UpdateConflict(
+      `Regular Staff is still downloading the programs that the memory needs for this update, so nothing changed. ${last_try}Update again in a few minutes.`,
+    );
   }
   private database_change(pending_steps: boolean): boolean {
     // Older homes enroll their missing local machine on the candidate's first start, which stores
@@ -413,11 +493,11 @@ export class UpdateService {
         )
           return null;
         await remove_staged_copies(backup_directory);
-        await require_snapshot_space(database, backup_directory, { reserve_for_install: true });
+        await require_snapshot_space(database, backup_directory);
         return installer.stage_snapshot(database, backup_directory);
       })
       .catch((error: unknown) => {
-        // The press still requires a successful copy and a full check of the stopped database.
+        // The press still requires a usable copy.
         console.warn('Could not prepare an advance update snapshot', error);
         return null;
       });
@@ -461,6 +541,12 @@ export class UpdateService {
       deadline_at,
     };
   }
+  release_page_seen(attempt_id: string): void {
+    this.attempts.change(attempt_id, states('done'), (current) => ({
+      ...current,
+      extra: { ...current.extra, [RELEASE_PAGE_SEEN]: true },
+    }));
+  }
   /** A cloud computer updates when it wakes. A person sees it only when that failed. */
   private shown(machines: readonly MachineUpdateState[]): MachineUpdateState[] {
     return this.options.runtime.database.read((sql) =>
@@ -479,6 +565,10 @@ export class UpdateService {
     ];
     const agents = this.options.runtime.conversation()?.update_interrupted_work(machine_ids) ?? [];
     return { stops_agents: agents.length > 0, agents, machine_ids };
+  }
+  private release_snapshot_reader(): void {
+    this.snapshot_reader?.close();
+    this.snapshot_reader = undefined;
   }
   private release_update_pause(): void {
     const admission = this.options.write_admission;
@@ -513,9 +603,10 @@ export class UpdateService {
     if (this.options.write_admission?.writes_admitted === false)
       throw new UpdateConflict('Writes are paused. Try again when Regular Staff is open.');
     this.options.runtime.assert_database_owned();
+    this.require_memory_programs(release);
     const now = this.record_now();
     const machines = this.options.machine_updates.machine_states(release);
-    // Writes can reopen before the installer finishes the late snapshot check.
+    // Writes can reopen before the installer finishes snapshot retention.
     // Keep its journal intact, even if this release needs no snapshot.
     const admission = this.options.write_admission;
     if (pending && admission?.path && admission.installer_active(pending.attempt_id))
@@ -557,7 +648,6 @@ export class UpdateService {
         } satisfies UpdateConfirmation,
       },
     });
-    this.options.write_admission?.close('update', 'sends_closed');
     this.launch();
     return attempt;
   }
@@ -586,6 +676,7 @@ export class UpdateService {
   start(): void {
     if (this.running) return;
     this.stopping = this.shutdown_settlement = undefined;
+    this.stop_downloads = new AbortController();
     this.options.runtime.assert_database_owned();
     this.running = true;
     const attempt = this.attempts.read();
@@ -611,12 +702,14 @@ export class UpdateService {
     if (this.stopping) return this.stopping;
     const deadline = options.deadline;
     this.running = false;
+    this.stop_downloads.abort(new Error('Regular Staff stops'));
     this.incarnation++;
     if (this.observer !== null) clearInterval(this.observer);
     this.observer = null;
+    this.release_snapshot_reader();
     this.prepare_snapshot(null);
     this.shutdown_settlement = Promise.allSettled([...this.work]).then(() => {});
-    this.prefetching = this.advancing = null;
+    this.prefetching = this.advancing = this.getting_programs = null;
     this.stopping = observe_shutdown(
       this.shutdown_settlement,
       { deadline },
@@ -716,6 +809,19 @@ export class UpdateService {
         );
         return;
       }
+      try {
+        await memory_backup(this.options.database).check_programs_of_update(staged);
+      } catch (error) {
+        if (!this.active(incarnation)) return;
+        this.fail(
+          attempt_id,
+          states('preparing'),
+          'The programs that the memory needs for this update are absent or damaged, so nothing changed. Try again to download them.',
+          error,
+        );
+        return;
+      }
+      if (!this.active(incarnation)) return;
       const snapshot_required = this.database_change(steps_pending);
       // Take the staged snapshot before awaiting, because a superseding offer removes it.
       const started = performance.now();
@@ -725,11 +831,12 @@ export class UpdateService {
         staged_snapshot = await prepared;
       } else this.prepare_snapshot(null);
       if (!this.active(incarnation) || !this.owns_attempt(attempt_id, 'preparing')) return;
+      if (snapshot_required) this.snapshot_reader = holdDatabaseSnapshot(this.options.database);
       if (
         staged_snapshot &&
         (this.ready?.archive_sha256 !== attempt.release.archive_sha256 ||
           !(await is_staged_copy(staged_snapshot, this.options.backup_directory)) ||
-          !lstatSync(join(staged_snapshot, 'database.sqlite'), { throwIfNoEntry: false })?.isFile())
+          !(await stage_matches(this.options.database, join(staged_snapshot, 'database.sqlite'))))
       ) {
         await rm(staged_snapshot, { recursive: true, force: true });
         staged_snapshot = null;
@@ -740,6 +847,7 @@ export class UpdateService {
           try {
             await require_snapshot_space(this.options.database, this.options.backup_directory, {
               beside,
+              staged: staged_snapshot !== null,
             });
           } catch (error) {
             if (!(error instanceof SnapshotSpaceShortage) || !staged_snapshot) throw error;
@@ -755,7 +863,7 @@ export class UpdateService {
             attempt_id,
             states('preparing'),
             error instanceof SnapshotSpaceShortage
-              ? 'The backup directory has no room for the database snapshot, so nothing changed. Free some space, then try again.'
+              ? error.message
               : 'Regular Staff could not measure the space for the database snapshot, so nothing changed. The server log has the details.',
             error,
           );
@@ -772,7 +880,7 @@ export class UpdateService {
           this.fail(
             attempt_id,
             states('preparing'),
-            'The database snapshot failed its check before Regular Staff stopped, so nothing changed. The server log has the details.',
+            'The rollback copy could not be prepared. Nothing changed. Check free disk space and press Update again.',
             error,
           );
           return;
@@ -780,6 +888,8 @@ export class UpdateService {
         staged_copy_seconds = (performance.now() - started) / 1000;
       }
       if (!this.active(incarnation) || !this.owns_attempt(attempt_id, 'preparing')) return;
+      // The reader preserves sends during the copy. Stop new sends before checking for pending ones.
+      this.options.write_admission?.close('update', 'sends_closed');
       // Startup records any undelivered owner messages when the installer restarts the home.
       const send_deadline = AbortSignal.timeout(UPDATE_SEND_DRAIN_SECONDS * 1000);
       while (!send_deadline.aborted && conversation?.has_pending_update_sends()) {
@@ -824,7 +934,7 @@ export class UpdateService {
         steps: { ...current.steps, installing: this.record_now() },
       }));
       await this.options.installer.launch(attempt_id, command);
-      this.installer_starting = { attempt_id, until: this.now() + 5 };
+      this.installer_starting = { attempt_id, until: this.now() + INSTALLER_START_SECONDS };
     } catch (error) {
       if (
         !this.owns_attempt(attempt_id, 'installing') &&
@@ -849,6 +959,7 @@ export class UpdateService {
         );
       else fail_before_start();
     } finally {
+      if (!this.owns_attempt(attempt_id, 'installing')) this.release_snapshot_reader();
       if (staged_snapshot !== null) {
         const copy = staged_snapshot;
         await Promise.resolve()
@@ -866,6 +977,7 @@ export class UpdateService {
   private report_failure(): void {
     try {
       const attempt = this.attempts.read();
+      if (attempt?.state === 'failed') this.release_snapshot_reader();
       if (attempt?.state !== 'failed' || attempt.steps.failure_reported !== undefined) return;
       this.attempts.change(attempt.attempt_id, states('failed'), (current) => ({
         ...current,

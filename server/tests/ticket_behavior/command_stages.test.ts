@@ -1,4 +1,4 @@
-/** Command stages: a stage whose step is one command that Panels runs on the Ticket's machine.
+/** Command stages: a stage whose step is one command that Regular Staff runs on the Ticket's machine.
  *
  * Distinct risk: the core must turn a run's ending into exactly one of a proposal, a fail or a
  * resume, by attempt, and keep the command and the Worker apart. The machine transport has its
@@ -478,6 +478,13 @@ test('a command reads only its declared keys while it runs, runs again if it nev
   expect(world.take()[0]!.text).toContain(
     'the command was interrupted: Machine code restarted while the command ran. Run record: ',
   );
+  // Talk with the Worker does not repair a failed command.
+  await world.owner.message({ ticket }, 'What happened?');
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({
+    ticket_status: 'errored',
+    agent_state: 'working',
+  });
   expect(world.command_runs).toHaveLength(2);
   expect(() => world.read_command_credential(ticket, 'reviewer_api')).toThrow(
     `The command run for attempt ${world.command_runs[1]!.attempt_id} has ended.`,

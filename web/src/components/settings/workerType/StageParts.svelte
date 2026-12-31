@@ -42,7 +42,7 @@
       <h3>Command</h3>
       <div class="command">
         <pre>{command.text}</pre>
-        <p>Panels runs this in the worktree, with a limit of {command.time_limit_seconds} seconds{command.safe_to_rerun ? ". Safe to rerun" : ""}.{#if command.secret_names.length}{" "}Keys it can read: {command.secret_names.join(", ")}.{/if}</p>
+        <p>Regular Staff runs this in the worktree, with a limit of {command.time_limit_seconds} seconds{command.safe_to_rerun ? ". Safe to rerun" : ""}.{#if command.secret_names.length}{" "}Keys it can read: {command.secret_names.join(", ")}.{/if}</p>
       </div>
     </section>
     {#if afterFail}

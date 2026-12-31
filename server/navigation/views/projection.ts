@@ -24,7 +24,7 @@ import {
 } from './review.ts';
 export { record } from './review.ts';
 import { reorderGroup } from './ordered.ts';
-import type { OrderedGroup } from './ordered.ts';
+import type { GroupChanges, OrderedGroup } from './ordered.ts';
 
 const keyString = (key: Key): string => compact(key);
 function attention(sql: ReadSql, conversation: string | null | undefined): Fact | null {
@@ -43,10 +43,18 @@ export function askWaitingSince(
   )
     return null;
   const conversation = record(sql, ['conversation', conversationId]);
-  if (!conversation?.attention?.current?.awaiting_answer) return null;
+  if (!conversation?.attention?.current?.awaiting_answer || !conversation.asks_in_review)
+    return null;
   return typeof conversation.latest_ask_at === 'number'
     ? conversation.latest_ask_at
     : Number.MAX_SAFE_INTEGER;
+}
+/** The first ask starts the wait of a page. The one that an older app shows can be a later one. */
+function firstAskWaitingSince(...ask: Parameters<typeof askWaitingSince>): number | null {
+  const shown = askWaitingSince(...ask);
+  if (shown === null) return null;
+  const [first] = record(ask[0], ['conversation', ask[3]!])?.waiting_asks ?? [];
+  return Math.min(shown, first?.created_at ?? shown);
 }
 function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   if (kind === 'ticket') {
@@ -54,9 +62,9 @@ function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
     const waiting = message ? [message.waiting_since] : [];
     if (eligibleForOwnerReview(value, parentManagerSettled(sql, value)))
       waiting.push(Number(value.proposal_created_at));
-    const ask = askWaitingSince(sql, kind, value, value.conversation_id);
+    const ask = firstAskWaitingSince(sql, kind, value, value.conversation_id);
     if (ask !== null) waiting.push(ask);
-    return waiting.length ? [Math.min(...waiting)] : [];
+    return waiting;
   }
   if (kind !== 'address' || value.owner_kind === 'ticket') return [];
   const conversationId = String(value.conversation_id);
@@ -72,7 +80,7 @@ function reviewCardTimes(sql: ReadSql, [kind, id]: Key, value: Fact): number[] {
   const times: number[] = [];
   const messageTime = messageWaitingSince(conversation);
   if (messageTime !== null) times.push(messageTime);
-  const ask = askWaitingSince(sql, value.owner_kind, owner, conversationId);
+  const ask = firstAskWaitingSince(sql, value.owner_kind, owner, conversationId);
   if (ask !== null) times.push(ask);
   return times;
 }
@@ -100,7 +108,7 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Fr
     project_id: value.project_id ?? null,
     working: Number(!!knowledge?.current?.signal.working),
     out_claim: Number(!!value.worker_step_claim_out),
-    review: times.length,
+    review: Number(times.length > 0),
     reviewRank: times.length ? Math.min(...times) : null,
     unread: Number(
       kind === 'address' &&
@@ -113,13 +121,13 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Fr
 function listed_as_settled(value: Fact): boolean {
   return !!value.settled && value.archived_at == null;
 }
-function listed_as_done(
+function listed_group(
   metadata: Pick<ProjectionMetadata, 'parent_kind' | 'parent_id'>,
   rows: ReadonlyMap<string, Membership>,
-): boolean {
+) {
   const parent: Key = [String(metadata.parent_kind), String(metadata.parent_id)];
-  const section = sectionKey('children', parent, 'all', 'done');
-  return [...rows.values()].some((row) => row.section_key === section);
+  const sections = new Set([...rows.values()].map((row) => row.section_key));
+  return GROUPS.find((group) => sections.has(sectionKey('children', parent, group)));
 }
 function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): Membership[] {
   const [kind, id] = key;
@@ -381,10 +389,17 @@ export function updateProjection(
       affected.set(keyString(['ticket', value.owner_id]), ['ticket', value.owner_id]);
   }
   const sections = new Set<string>();
-  const orderedGroups = new Map<string, OrderedGroup>();
-  function reorder(row: Membership): void {
+  const orderedGroups = new Map<string, { group: OrderedGroup; changes: GroupChanges }>();
+  function reorder(row: Membership, is_member: boolean): void {
     const group: OrderedGroup = [row.section_key, row.profile, row.locale];
-    orderedGroups.set(compact(group), group);
+    const name = compact(group);
+    const entry = orderedGroups.get(name) ?? { group, changes: new Map() };
+    orderedGroups.set(name, entry);
+    entry.changes.set(keyString([row.kind, row.id]), {
+      kind: row.kind,
+      id: row.id,
+      row: is_member ? row : null,
+    });
   }
   const pointerIds = new Set(
     [...changed.values()].filter(([kind]) => kind === 'conversation').map(([, id]) => id),
@@ -448,7 +463,7 @@ export function updateProjection(
         );
         countDelta(tx, row, -1);
         sections.add(row.section_key);
-        reorder(row);
+        reorder(row, false);
       }
     for (const [identity, row] of newMembers)
       if (!oldMembers.has(identity)) {
@@ -464,7 +479,7 @@ export function updateProjection(
         ]);
         countDelta(tx, row, 1);
         sections.add(row.section_key);
-        reorder(row);
+        reorder(row, true);
       }
     for (const [name, field] of [
       ['out_claims', 'out_claim'],
@@ -480,7 +495,7 @@ export function updateProjection(
       old?.working &&
       fresh?.kind === 'ticket' &&
       (old.parent_id !== fresh.parent_id ||
-        listed_as_done(old, oldMembers) !== listed_as_done(fresh, newMembers))
+        listed_group(old, oldMembers) !== listed_group(fresh, newMembers))
     )
       globalsChanged = true;
     if (fresh)
@@ -502,7 +517,7 @@ export function updateProjection(
       ]);
     else tx.run('DELETE FROM navigation_view_index WHERE kind=? AND id=?', [...key]);
   }
-  for (const group of orderedGroups.values()) reorderGroup(tx, group);
+  for (const { group, changes } of orderedGroups.values()) reorderGroup(tx, group, changes);
   for (const id of pointerIds) {
     const oldUnread = tx.get<{ reference_count: number }>(
       'SELECT reference_count FROM navigation_view_unread_conversations WHERE conversation_id=?',

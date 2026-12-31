@@ -1,4 +1,5 @@
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
+import { is_subagent_id } from '../agent_identity/subagents.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import type { BackgroundTaskStartedEventPayload, ToolCallStartedEventPayload } from './events.ts';
 
@@ -7,7 +8,11 @@ export function launches_subagent(
   payload: ToolCallStartedEventPayload | BackgroundTaskStartedEventPayload,
   backend_key: BackendInstanceId | null,
 ): boolean {
-  if (payload.kind === 'background_task_started' && payload.tool_call_id) return true;
+  if (
+    payload.kind === 'background_task_started' &&
+    (payload.tool_call_id || is_subagent_id(payload.task_id))
+  )
+    return true;
   const rule =
     backend_key === null ? undefined : built_in_driver_of(backend_key)?.recorded_subagent_launches;
   if (rule === undefined) return false;
@@ -23,7 +28,7 @@ export function launches_subagent(
 const SHELL_WRAPPER = /^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/;
 const COMMAND_SEPARATOR = /&&|\|\||[;|\n]/;
 
-export function sends_panels_message(payload: ToolCallStartedEventPayload): boolean {
+export function sends_regular_staff_message(payload: ToolCallStartedEventPayload): boolean {
   if (payload.tool_kind !== 'execute') return false;
   const command = shell_command(payload).trim();
   const unwrapped = SHELL_WRAPPER.exec(command)?.[2] ?? command;

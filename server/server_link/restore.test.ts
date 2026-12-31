@@ -313,7 +313,6 @@ function joined_start_file(home: string, data: string, executor_id: string) {
         installation,
         data,
         home,
-        node_executable: process.execPath,
         executor_id,
         revision: REVISION,
         server_url,
@@ -362,7 +361,15 @@ async function a_person_takes_the_machines_over() {
   rmSync(state, { recursive: true });
   const { file, content } = joined_start_file(home.root, joined_state, other.machine_id);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content);
+  writeFileSync(
+    file,
+    process.platform === 'linux'
+      ? content.replace(
+          /^Environment="PLAN_EXECUTOR_ROOT=.*"$/m,
+          'Environment=PLAN_EXECUTOR_ROOT=%h' + joined_state.slice(home.root.length),
+        )
+      : content,
+  );
   expect(await home.take_over('--yes')).toMatchObject({ exit_code: 0, stderr: '' });
   expect(home.home_machine()).toBe(other.machine_id);
   expect(await home.lease(other, home.socket, joined_state)).toBe(other.machine_id);

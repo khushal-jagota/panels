@@ -135,6 +135,34 @@ export function liftPictures<Item>(source: string, { item, unnamed, wordsBefore 
   return { text, items };
 }
 
+const PICTURE = /!\[(?:\\.|[^\]\\])*\]\((?:<([^<>]*)>|([^\s()<>]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
+
+/** The words of a text, without the lines of pictures alone before and after them. The three pieces
+ *  together are the text, to the letter. */
+export function wordsBetweenPictures(source: string, isPicture: (address: string) => boolean): { before: string; words: string; after: string } {
+  const lines = source.split(/(?<=\n)/);
+  const isApart = (line: string) => !/^(?: {4}|\t)/.test(line)
+    && !line.replace(PICTURE, (whole, bracketed?: string, bare?: string) => isPicture(bracketed ?? bare ?? "") ? "" : whole).trim();
+  let first = 0, last = lines.length;
+  while (last > 0 && isApart(lines[last - 1]!)) last -= 1;
+  while (first < last && isApart(lines[first]!)) first += 1;
+  const before = lines.slice(0, first).join("");
+  const words = lines.slice(first, last).join("").trimEnd();
+  return { before, words, after: source.slice(before.length + words.length) };
+}
+
+/** Pictures do not go away with the words around them: one that an edit took out stands at the end. */
+export function withEveryPicture(edited: string, words: string, isPicture: (address: string) => boolean): string {
+  let rest = edited;
+  const gone: string[] = [];
+  for (const [picture, bracketed, bare] of words.matchAll(PICTURE)) {
+    if (!isPicture(bracketed ?? bare ?? "")) continue;
+    if (rest.includes(picture)) rest = rest.replace(picture, () => "");
+    else gone.push(picture);
+  }
+  return [edited, ...gone].filter(Boolean).join("\n\n");
+}
+
 type OpenedMedia = { href: string; downloadName: string };
 
 /** The place in the strip of the picture that a pressed link names, or -1. */

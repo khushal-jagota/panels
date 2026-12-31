@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { createServer } = require('node:http');
 const { join } = require('node:path');
 
-const { savedHomeRemovedThisMac } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'removal_check.js'));
+const { savedHomeRemovedThisMac } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'removal_check.js'));
 
 async function serve(answer) {
   const server = createServer(answer);

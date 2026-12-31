@@ -9,7 +9,7 @@ const { test } = require('node:test');
 const { EventEmitter, once } = require('node:events');
 const { createServer } = require('node:http');
 const Module = require('node:module');
-const { mkdtempSync, readFileSync, readdirSync, existsSync, mkdirSync, rmdirSync, rmSync } = require('node:fs');
+const { mkdtempSync, readFileSync, readdirSync, existsSync, mkdirSync, rmdirSync, rmSync, truncateSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -24,10 +24,10 @@ const electron = {
 };
 const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
-const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name));
+const built = (name) => require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, name));
 const { keepLastSessionFor, moveLastSession, storeNextServer } = built('last_session.js');
 const { eraseThisMac } = built('device_removal.js');
-const { selectFailureLog, startPowerLog } = built('connection_log.js');
+const { selectFailureLog, startPowerLog, resumeNetLog, startNetLogForADay } = built('connection_log.js');
 const failures = built('failures/report.js');
 const { reporter, startWorkspace } = failures;
 const { forgetServerAddress, serverAddress, serverScope, storeServerAddress } = built('server_address.js');
@@ -42,6 +42,53 @@ const until = async (ready) => {
     await new Promise(setImmediate);
   }
 };
+
+test('a failed network recording cannot block startup or leave the menu checked', async (t) => {
+  const state = 'net-log.json';
+  const logs = join(userData, 'logs');
+  t.mock.method(electron.app, 'getPath', name => name === 'logs' ? logs : userData);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const startLogging = t.mock.fn(async () => {
+    electron.netLog.currentlyLogging = true;
+    throw new Error('net::ERR_INSUFFICIENT_RESOURCES');
+  });
+  electron.netLog = {
+    currentlyLogging: false, startLogging,
+    async stopLogging() {
+      this.currentlyLogging = false;
+      throw new Error('net::ERR_UNEXPECTED');
+    },
+  };
+  t.after(() => { electron.netLog = {}; });
+  const report = t.mock.method(console, 'error', () => {});
+  built('stored_json.js').writeJson(state, { until: Date.now() + 60_000 });
+  await resumeNetLog(() => {});
+  assert.equal(stored(state)?.until, undefined);
+  assert.ok(report.mock.calls.some(call => call.arguments[1]?.message === 'net::ERR_INSUFFICIENT_RESOURCES'));
+  assert.equal(electron.netLog.currentlyLogging, false);
+  const redraw = t.mock.fn(() => assert.equal(electron.netLog.currentlyLogging, false));
+  await startNetLogForADay(redraw);
+  assert.equal(startLogging.mock.callCount(), 2);
+  assert.equal(stored(state)?.until, undefined);
+  assert.equal(redraw.mock.callCount(), 1);
+
+  const trace = join(logs, state);
+  electron.netLog.startLogging = async (path, options) => {
+    assert.equal(options.maxFileSize, undefined);
+    writeFileSync(path, '');
+    electron.netLog.currentlyLogging = true;
+  };
+  electron.netLog.stopLogging = async () => { electron.netLog.currentlyLogging = false; };
+  await startNetLogForADay(redraw);
+  assert.ok(stored(state).until > Date.now());
+  t.mock.timers.tick(5_000);
+  assert.equal(electron.netLog.currentlyLogging, true);
+  truncateSync(trace, 100 * 1024 * 1024);
+  t.mock.timers.tick(5_000);
+  await new Promise(setImmediate);
+  assert.equal(stored(state)?.until, undefined);
+  assert.equal(redraw.mock.callCount(), 2);
+});
 
 test('no failure log stays after a change of server or Remove, even if its last write is late', async () => {
   storeServerAddress('http://127.0.0.1:1');

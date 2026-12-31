@@ -4,7 +4,7 @@
  * reader accepts `earlier` too.
  *
  * `desktop/src/installation_names.ts` and `scripts/panels_install.py` hold copies of the names that
- * they use, `scripts/panels_server_setup.sh` holds two, and `scripts/panels_keep_running.sh` holds two.
+ * they use, `scripts/panels_server_setup.sh` holds the server names, and `scripts/panels_keep_running.sh` holds two.
  * `names.test.ts` compares them.
  */
 export interface InstalledName {
@@ -12,16 +12,24 @@ export interface InstalledName {
   readonly earlier: readonly string[];
 }
 export const INSTALLED_NAMES = {
+  server_account: { newest: 'regularstaff', earlier: ['panels'] },
   // Below the account's home folder, unless a line says something else.
-  mac_home_folder: { newest: 'Library/Application Support/PanelsHome', earlier: [] },
-  linux_home_folder: { newest: '.local/share/panels-home', earlier: [] },
-  home_service: { newest: 'com.panels.home', earlier: [] },
+  mac_home_folder: {
+    newest: 'Library/Application Support/RegularStaff',
+    earlier: ['Library/Application Support/PanelsHome'],
+  },
+  linux_home_folder: {
+    newest: '.local/share/regular-staff-home',
+    earlier: ['.local/share/panels-home'],
+  },
+  home_service: { newest: 'com.regularstaff.home', earlier: ['com.panels.home'] },
   command: { newest: '.local/bin/panels', earlier: [] },
+  staff_command: { newest: '.local/bin/staff', earlier: [] },
   linux_home_update_service_prefix: { newest: 'panels-home-update-', earlier: [] },
   machine_update_job_prefix: { newest: 'panels-machine-update-', earlier: [] },
   mac_joined_machine_data_folder: {
-    newest: 'Library/Application Support/Panels/executor-typescript',
-    earlier: [],
+    newest: 'Library/Application Support/RegularStaffMachine',
+    earlier: ['Library/Application Support/Panels/executor-typescript'],
   },
   mac_joined_machine_program_folder: {
     newest: 'Deployments/PanelsExecutorTypeScript',
@@ -29,10 +37,25 @@ export const INSTALLED_NAMES = {
   },
   /** In `Applications`. */
   mac_joined_machine_app: { newest: 'Panels TypeScript.app', earlier: [] },
-  mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
+  mac_joined_machine_job: {
+    newest: 'com.regularstaff.machine',
+    earlier: ['com.panels.executor.typescript'],
+  },
+  /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
+  mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
+  /** The package, executable, icon, desktop entry and AppArmor profile share this name. */
+  linux_app: { newest: 'regular-staff', earlier: [] },
+  linux_app_title: { newest: 'Regular Staff', earlier: [] },
+  linux_app_launcher: { newest: 'start', earlier: [] },
   /** Below `XDG_DATA_HOME`, or `.local/share`. */
-  linux_joined_machine_folder: { newest: 'panels/executor-typescript', earlier: [] },
-  linux_joined_machine_service: { newest: 'panels-executor-typescript.service', earlier: [] },
+  linux_joined_machine_folder: {
+    newest: 'regular-staff-machine',
+    earlier: ['panels/executor-typescript'],
+  },
+  linux_joined_machine_service: {
+    newest: 'regular-staff-machine.service',
+    earlier: ['panels-executor-typescript.service'],
+  },
   /** In the user's crontab, before the path of the unit file. */
   linux_comeback_line_mark: {
     newest: '# Regular Staff starts the service manager again for ',
@@ -46,6 +69,16 @@ export const INSTALLED_NAMES = {
   cloud_computer_folder: { newest: '.regular-staff', earlier: [] },
   /** Beside the home's folder. */
   installer_hidden_folder_prefix: { newest: '.panels-home-admission-', earlier: [] },
+  /** After the name of the home's folder: a removal that must go on to its end. */
+  home_removing_suffix: { newest: '.removing', earlier: [] },
+  /** After the name of the home's folder: only the program and the list are left. */
+  home_removed_suffix: { newest: '.removed', earlier: [] },
+  /** In the home's folder, from the start of its removal. */
+  home_removal_list: { newest: 'home-removal.json', earlier: [] },
+  /** In the data folder of the app, until its first address. */
+  app_no_address_yet_file: { newest: 'no-address-yet.json', earlier: [] },
+  /** In the memory's folder of the home. An update writes it, and a later version reads it. */
+  memory_packed_programs_folder: { newest: 'packed-programs', earlier: [] },
   // In the temporary folder of the system.
   app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },

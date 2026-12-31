@@ -25,12 +25,25 @@ const TOOLS = '/tools';
 
 /**
  * The private address on this machine where GBrain asks the agent of the person, and where an
- * agent that works for the memory uses GBrain. Its key opens nothing else of Panels.
+ * agent that works for the memory uses GBrain. Its key opens nothing else of Regular Staff.
  */
 export class MemoryAnswers {
   readonly key = randomUUID();
   readonly #ask: (question: Omit<AgentQuestion, 'folder'>) => Promise<AgentAnswer>;
   readonly #tools: MemoryTools;
+  readonly #sessions = new Map<string, MemoryTools>();
+  session(use: MemoryTools['use'], allowed?: readonly string[]) {
+    const pass = randomUUID();
+    this.#sessions.set(pass, {
+      ...this.#tools,
+      use,
+      commands: async () => {
+        const all = await this.#tools.commands();
+        return allowed ? all.filter(({ name }) => allowed.includes(name)) : all;
+      },
+    });
+    return { pass, close: () => this.#sessions.delete(pass) };
+  }
   readonly #stopping = new AbortController();
   readonly #server: Server;
   #port = 0;
@@ -70,12 +83,18 @@ export class MemoryAnswers {
     };
     const refuse = (status: number, code: string, message: string) =>
       send(status, { error: { message, type: code, code } });
-    if (!this.#has_key(request)) return refuse(403, 'forbidden', 'This address is private');
     if (request.url === TOOLS) {
-      const answer = request.method === 'POST' ? await this.#use(request) : null;
+      const token = request.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+      const tools = token && this.#sessions.get(token);
+      if (!tools) return refuse(403, 'forbidden', 'This address is private');
+      const answer =
+        request.method === 'POST'
+          ? await answer_tools(tools, (await read_json(request)) as ToolRequest)
+          : null;
       if (answer !== null) return send(200, answer);
       return void response.writeHead(request.method === 'POST' ? 202 : 405).end();
     }
+    if (!this.#has_key(request)) return refuse(403, 'forbidden', 'This address is private');
     if (request.method !== 'POST' || request.url !== '/v1/chat/completions')
       return refuse(404, 'not_found', 'This address answers chat completions only');
     const gone = new AbortController();
@@ -110,9 +129,6 @@ export class MemoryAnswers {
         STATUS[error instanceof AgentAnswerRefused ? error.refusal : 'failed'];
       refuse(status, code, error instanceof Error ? error.message : String(error));
     }
-  }
-  async #use(request: IncomingMessage): Promise<unknown> {
-    return answer_tools(this.#tools, (await read_json(request)) as ToolRequest);
   }
   #has_key(request: IncomingMessage): boolean {
     const given = Buffer.from(request.headers.authorization ?? '');

@@ -3,6 +3,7 @@ import { count_rows, timed_task } from '../slow_tasks.ts';
 import { assert_test_database_path } from '../test_paths.ts';
 import BetterSqlite3 from 'better-sqlite3';
 import { closeSync, existsSync, mkdirSync, openSync, statSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type {
   CommitStep,
@@ -429,20 +430,113 @@ export function createDatabase(
   }).database;
 }
 
+function copyOnline(source: BetterSqlite3.Database, destination: string) {
+  // better-sqlite3 clamps negative progress to zero, so request one large step.
+  return source.backup(assert_test_database_path(destination), { progress: () => 0x7fffffff });
+}
+
+/** A reader prevents recycling frames with commits newer than its snapshot. */
+export function holdDatabaseSnapshot(path: string) {
+  const connection = new BetterSqlite3(assert_test_database_path(path), {
+    readonly: true,
+    fileMustExist: true,
+    timeout: BUSY_TIMEOUT_MS,
+  });
+  try {
+    connection.exec('BEGIN');
+    connection.prepare('SELECT count(*) FROM sqlite_schema').get();
+    return {
+      backup: (destination: string) => copyOnline(connection, destination),
+      release: () => {
+        connection.exec('COMMIT');
+      },
+      close: () => {
+        connection.close();
+      },
+    };
+  } catch (error) {
+    connection.close();
+    throw error;
+  }
+}
+
+export function walHasUncheckpointedFrames(path: string): boolean {
+  const reader = new BetterSqlite3(assert_test_database_path(path), {
+    readonly: true,
+    fileMustExist: true,
+    timeout: BUSY_TIMEOUT_MS,
+  });
+  try {
+    const [status] = reader.pragma('wal_checkpoint(NOOP)') as CheckpointResult[];
+    return !!status && !status.busy && status.log > status.checkpointed;
+  } finally {
+    reader.close();
+  }
+}
+
+/** A FULL checkpoint leaves the WAL available for the copy, unlike TRUNCATE. */
+export async function replayStoppedDatabaseWal(
+  path: string,
+  image: string,
+  stageMatches: () => Promise<boolean>,
+): Promise<boolean> {
+  path = assert_test_database_path(path);
+  image = assert_test_database_path(image);
+  const source = new BetterSqlite3(path, { fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
+  try {
+    const version = () => source.pragma('data_version', { simple: true });
+    const before = version();
+    const [end] = source.pragma('wal_checkpoint(FULL)') as CheckpointResult[];
+    if (!end || end.busy || end.log < 0 || end.log !== end.checkpointed) return false;
+    source.exec('BEGIN IMMEDIATE');
+    if (version() !== before) throw new Error('Another connection wrote during the checkpoint');
+    if (!(await stageMatches())) return false;
+    if (end.log > 0) {
+      await fs.copyFile(path + '-wal', image + '-wal', fs.constants.COPYFILE_EXCL);
+      const copy = new BetterSqlite3(image, { fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
+      try {
+        // Recovery can silently stop at a short frame or an invalid checksum.
+        const [applied] = copy.pragma('wal_checkpoint(FULL)') as CheckpointResult[];
+        if (!applied || applied.busy || applied.log !== end.log || applied.checkpointed !== end.log)
+          return false;
+      } finally {
+        copy.close();
+      }
+    }
+    // Online backup changes the change counter and schema cookie on page one.
+    const page = Buffer.alloc(Number(source.pragma('page_size', { simple: true })));
+    const main = await fs.open(path, 'r');
+    try {
+      if ((await main.read(page, 0, page.length, 0)).bytesRead !== page.length)
+        throw new Error('Short database header');
+      const staged = await fs.open(image, 'r+');
+      try {
+        if ((await staged.write(page, 0, page.length, 0)).bytesWritten !== page.length)
+          throw new Error('Short snapshot header write');
+        if ((await staged.stat()).size !== (await main.stat()).size) return false;
+        await staged.sync();
+      } finally {
+        await staged.close();
+      }
+    } finally {
+      await main.close();
+    }
+    return true;
+  } finally {
+    source.close();
+  }
+}
+
 /** A private native connection owns the source until the online image copy settles. */
 export async function onlineBackup(sourcePath: string, destinationPath: string): Promise<void> {
   sourcePath = assert_test_database_path(sourcePath);
-  destinationPath = assert_test_database_path(destinationPath);
   const source = new BetterSqlite3(sourcePath, {
     readonly: true,
     fileMustExist: true,
     timeout: BUSY_TIMEOUT_MS,
   });
   try {
-    // A source write between bounded steps restarts SQLite's online copy. Transfer
-    // the largest positive SQLite int in one read step instead of yielding per 100 pages.
-    // better-sqlite3 clamps negative callback results to zero, so -1 cannot request all.
-    await source.backup(destinationPath, { progress: () => 0x7fffffff });
+    await copyOnline(source, destinationPath);
   } finally {
     source.close();
   }
@@ -537,6 +631,11 @@ function schemaEntries(connection: BetterSqlite3.Database): SchemaEntry[] {
     .all() as SchemaEntry[];
 }
 
+/** SQLite folds only ASCII letters in a name. */
+function foldedName(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
 /** SQLite's OPFLAG_P2ISREG: P2 of this OpenWrite names a register, not a root page. */
 const OPEN_WRITE_ROOT_IN_REGISTER = 0x10;
 
@@ -550,6 +649,8 @@ class SchemaStepFootprint {
   readonly #connection: BetterSqlite3.Database;
   readonly #before: SchemaEntry[];
   readonly #written = new Set<string>();
+  readonly #written_roots = new Set<number>();
+  #keys_provable = true;
 
   constructor(connection: BetterSqlite3.Database) {
     this.#connection = connection;
@@ -570,23 +671,63 @@ class SchemaStepFootprint {
       schemaEntries(this.#connection).map((entry) => [entry.rootpage, entry.tbl_name]),
     );
     for (const step of plan) {
+      // A drop can move other b-trees to new root pages. A virtual table can write to
+      // tables that the plan does not show, even in a SELECT.
+      if (/^(Destroy|V(Create|Destroy|Open|Rename|Update))$/.test(step.opcode))
+        this.#keys_provable = false;
       // Database 0 is main. A register root is a b-tree this statement creates, which the
-      // schema comparison finds. A DELETE with no WHERE empties the b-tree with Clear.
+      // schema comparison finds. A DELETE with no WHERE empties the b-tree with Clear. A
+      // table created again after a Destroy can get the same root page and text.
       const root =
         step.opcode === 'OpenWrite' &&
         step.p3 === 0 &&
         (step.p5 & OPEN_WRITE_ROOT_IN_REGISTER) === 0
           ? step.p2
-          : step.opcode === 'Clear' && step.p2 === 0
+          : (step.opcode === 'Clear' && step.p2 === 0) ||
+              (step.opcode === 'Destroy' && step.p3 === 0)
             ? step.p1
             : undefined;
-      const table = root === undefined ? undefined : tables.get(root);
-      if (table !== undefined) this.#written.add(table.toLowerCase());
+      if (root === undefined) continue;
+      this.#written_roots.add(root);
+      const table = tables.get(root);
+      if (table !== undefined) this.#written.add(foldedName(table));
     }
   }
 
-  touched(): { tables: string[]; removed: string[] } {
-    const key = (entry: SchemaEntry) => `${entry.type}\0${entry.name.toLowerCase()}`;
+  /**
+   * SQLite looks a reference up in a unique index of the parent. While each of them is the
+   * same b-tree and no statement opened it to write, every reference still finds its key.
+   * A key that is the rowid, or a table WITHOUT ROWID, has no index of its own to prove it by.
+   */
+  #keeps_parent_keys(table: string): boolean {
+    if (!this.#keys_provable) return false;
+    const unique_indexes = this.#connection
+      .prepare(
+        `SELECT i.name, i.origin, m.rootpage FROM pragma_index_list(?, 'main') AS i
+         LEFT JOIN sqlite_schema AS m ON m.type = 'index' AND m.name = i.name
+         WHERE i."unique" = 1`,
+      )
+      .all(table) as { name: string; origin: string; rootpage: number | null }[];
+    return (
+      unique_indexes.some((index) => index.origin === 'pk') &&
+      unique_indexes.every(
+        (index) =>
+          index.rootpage !== null &&
+          !this.#written_roots.has(index.rootpage) &&
+          this.#before.some(
+            (entry) =>
+              entry.type === 'index' &&
+              entry.name === index.name &&
+              entry.tbl_name === table &&
+              entry.rootpage === index.rootpage,
+          ),
+      )
+    );
+  }
+
+  /** `changed_parents` are the touched tables whose keys may have changed or gone. */
+  touched(): { tables: string[]; changed_parents: string[] } {
+    const key = (entry: SchemaEntry) => `${entry.type}\0${foldedName(entry.name)}`;
     const shape = (entry: SchemaEntry) => `${entry.tbl_name}\0${entry.rootpage}\0${entry.sql}`;
     const after = schemaEntries(this.#connection);
     const before = new Map(this.#before.map((entry) => [key(entry), shape(entry)]));
@@ -602,38 +743,35 @@ class SchemaStepFootprint {
           (entry.type === 'table' || entry.type === 'index') &&
           other.get(key(entry)) !== shape(entry)
         )
-          touched.add(entry.tbl_name.toLowerCase());
+          touched.add(foldedName(entry.tbl_name));
     const existing = new Map(
       after
         .filter((entry) => entry.type === 'table' && entry.rootpage > 0)
-        .map((entry) => [entry.name.toLowerCase(), entry.name]),
+        .map((entry) => [foldedName(entry.name), entry.name]),
     );
     const tables: string[] = [],
-      removed: string[] = [];
+      changed_parents: string[] = [];
     for (const name of touched) {
       const table = existing.get(name);
-      if (table === undefined) removed.push(name);
-      else tables.push(table);
+      if (table !== undefined) tables.push(table);
+      if (table === undefined || !this.#keeps_parent_keys(table)) changed_parents.push(name);
     }
-    return { tables, removed };
+    return { tables, changed_parents };
   }
 }
 
 function scopedForeignKeyViolations(
   connection: BetterSqlite3.Database,
-  touched: { tables: string[]; removed: string[] },
+  touched: { tables: string[]; changed_parents: string[] },
 ): number {
-  const targets = new Set(
-    [...touched.tables, ...touched.removed].map((name) => name.toLowerCase()),
-  );
+  const targets = new Set(touched.changed_parents);
   const references = connection
     .prepare(
       `SELECT DISTINCT m.name AS child, f."table" AS parent FROM sqlite_schema AS m, pragma_foreign_key_list(m.name, 'main') AS f WHERE m.type = 'table' AND m.rootpage > 0`,
     )
     .all() as { child: string; parent: string }[];
   const scope = new Set(touched.tables);
-  for (const { child, parent } of references)
-    if (targets.has(parent.toLowerCase())) scope.add(child);
+  for (const { child, parent } of references) if (targets.has(foldedName(parent))) scope.add(child);
   const count = connection
     .prepare("SELECT count(*) FROM pragma_foreign_key_check(?, 'main')")
     .pluck();
@@ -704,6 +842,7 @@ export function applySchemaSteps(
     for (const [index, step] of pending.entries()) {
       connection.exec('BEGIN IMMEDIATE');
       let active = true;
+      let running = false;
       let integrity_scope: string[] = [];
       try {
         const footprint = new SchemaStepFootprint(connection);
@@ -712,21 +851,35 @@ export function applySchemaSteps(
           throw new Error(
             `Schema step ${step.revision} expects ${step.previous_revision}, but the database is at ${revision}`,
           );
+        // SQLite can call a text function while it compiles, after the plan was recorded.
+        const alone = <T>(statement: () => T): T => {
+          if (!active) throw new TypeError('schema step transaction is no longer active');
+          if (running) throw new TypeError('schema step statements cannot be nested');
+          running = true;
+          try {
+            return statement();
+          } finally {
+            running = false;
+          }
+        };
         const transaction: SchemaTransaction = Object.freeze({
           run(sql: string): void {
-            if (!active) throw new TypeError('schema step transaction is no longer active');
-            assertScopedStatement(sql);
-            footprint.record(sql);
-            connection.prepare(sql).run();
+            alone(() => {
+              assertScopedStatement(sql);
+              footprint.record(sql);
+              connection.prepare(sql).run();
+            });
           },
         });
         const data = Object.freeze({
           all<Row>(sql: string): Row[] {
-            if (!active) throw new TypeError('schema step transaction is no longer active');
-            const statement = connection.prepare(sql);
-            if (!statement.readonly || firstWord(sql) !== 'SELECT')
-              throw new TypeError('schema step reads require SELECT');
-            return statement.all() as Row[];
+            return alone(() => {
+              const statement = connection.prepare(sql);
+              if (!statement.readonly || firstWord(sql) !== 'SELECT')
+                throw new TypeError('schema step reads require SELECT');
+              footprint.record(sql);
+              return statement.all() as Row[];
+            });
           },
           text_function(name: string, transform: (value: string) => string): void {
             if (!active) throw new TypeError('schema step transaction is no longer active');
@@ -738,8 +891,7 @@ export function applySchemaSteps(
         } finally {
           active = false;
         }
-        // The update's snapshot checked the whole file just before, in the same stopped
-        // window, so each check reads only what this step touched.
+        // These checks cover changes made by this step.
         const touched = footprint.touched();
         integrity_scope = [...new Set([...touched.tables, 'alembic_version'])];
         const violations = scopedForeignKeyViolations(connection, touched);

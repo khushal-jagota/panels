@@ -1,4 +1,4 @@
-/** Risk: An agent-created Ticket can leave no chat entry, or an entry for a refused creation. A drafted
+/** Risk: An agent-created Manager or Ticket can leave no chat entry, or an entry for a refused creation. A drafted
  *  package can leave no card or a card for each draft, or an open page can miss the new draft. A Ticket
  *  for the cloud can wait for a setup that nobody asks for, or its card can stay after the setup. */
 import { expect, test } from 'vitest';
@@ -8,6 +8,7 @@ import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { RealClock } from '../core/clock.ts';
 import { manager_agent_key } from '../managers/supervisors.ts';
+import { routes as managers } from '../managers/routes.ts';
 import { create_manager } from '../managers/data.ts';
 import { is_record } from '../core/records.ts';
 import { CODING_PACKAGE } from '../packages/coding/package.ts';
@@ -28,7 +29,7 @@ import { pendingAsk } from '../navigation/data/derivation_helpers.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { setup } from './conversation_core_fixture.ts';
 
-test('an agent creation records the real Ticket in the chat that asked, and only there', async () => {
+test('an agent creation records the real Manager or Ticket in the chat that asked, and only there', async () => {
   let changes = 0;
   const f = setup({ database: { onChange: () => (changes += 1) } });
   const conversation_id = 'creating-chat';
@@ -51,7 +52,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     {
       database: f.database,
       conversationSystem: f.core,
-      areas: [routes, packages].map((area) => ({ prefix: '/api', routes: area })),
+      areas: [routes, packages, managers].map((area) => ({ prefix: '/api', routes: area })),
     },
   );
   const headers = { Authorization: `Bearer ${issue_launch_token(f.database, conversation_id)}` };
@@ -291,10 +292,21 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       tx.run(
         `INSERT INTO connection_cards SELECT 'later',conversation_id,requester_kind,requester_id,account_id,
           json_set(body,'$.card_id','later','$.card',json(?)),result,created_at+1,updated_at FROM connection_cards`,
-        [JSON.stringify({ type: 'sign_in', service: 's', service_name: 'S', reason: 'r' })],
+        [
+          JSON.stringify({
+            type: 'script',
+            service: 's',
+            service_name: 'S',
+            account_id: 'a',
+            account_name: null,
+            script_id: 'i',
+            script_name: 'n',
+            script_sha256: 'h',
+          }),
+        ],
       ),
     );
-    expect(shown()).toBe('sign_in');
+    expect(shown()).toBe('script');
     database.write((tx) => tx.run("DELETE FROM connection_cards WHERE card_id='later'"));
     // The card asks for both Tickets, so it goes to the other one when its own leaves the cloud.
     database.write((tx) =>
@@ -330,6 +342,20 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     f.core.write_admission.reopen('update');
     expect(entries()).toHaveLength(2);
     expect(f.store.read_events_after(chat, 0)).toHaveLength(3);
+
+    const createManager = (title: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/managers',
+        headers,
+        payload: { title, frame: '' },
+      });
+    expect((await createManager('')).statusCode).toBe(400);
+    const manager = await createManager('Field notes');
+    expect(manager.statusCode).toBe(200);
+    expect(entries().slice(2)).toEqual([
+      { kind: 'manager_created', manager_id: manager.json().id, title: 'Field notes' },
+    ]);
   } finally {
     await app.close();
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });

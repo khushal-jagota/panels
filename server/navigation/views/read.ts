@@ -1,3 +1,4 @@
+import { subagent_in, subagent_name } from '../../agent_identity/subagents.ts';
 import {
   currentStageLabel,
   currentStageMark,
@@ -460,11 +461,16 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
 function workingTickets(sql: ReadSql): ViewWorkingTicket[] {
   return sql.all<ViewWorkingTicket>(
     `SELECT i.id,i.parent_kind,i.parent_id,
+      json_extract(m.section_key,'$[2]') AS "group",
       json_extract(r.value,'$.machine_id') AS machine_id,json_extract(r.value,'$.locale') AS locale
     FROM navigation_view_current_conversations c
     CROSS JOIN navigation_view_index i ON i.conversation_id=c.conversation_id AND i.kind='ticket'
     CROSS JOIN navigation_records r ON r.kind=i.kind AND r.id=i.id
+    CROSS JOIN navigation_view_memberships m ON m.kind=i.kind AND m.id=i.id
+      AND m.profile='current' AND m.locale=? AND m.section_key LIKE '["children",%,"all"]'
+      AND json_extract(m.section_key,'$[2]')!='all'
     WHERE c.working=1 AND NOT COALESCE(json_extract(r.value,'$.terminal'),0) ORDER BY i.id`,
+    [VIEW_CONFIG.locales[0]],
   );
 }
 
@@ -500,12 +506,18 @@ export function workingAgents(sql: ReadSql): WorkingAgents {
         ? { kind: principal.kind, id: reviewedStage(principal.id).ticket_id }
         : principal?.kind === 'chief' ||
             principal?.kind === 'manager' ||
-            principal?.kind === 'ticket'
+            principal?.kind === 'ticket' ||
+            principal?.kind === 'subagent'
           ? { kind: principal.kind, id: principal.id }
           : null;
+    const subagent = subagent_in(sql, conversation_id);
     const source =
-      owner && record(sql, [owner.kind === 'reviewer' ? 'ticket' : owner.kind, owner.id]);
-    const title = (owner?.kind === 'chief' ? source?.label : source?.title) ?? null;
+      owner && owner.kind !== 'subagent'
+        ? record(sql, [owner.kind === 'reviewer' ? 'ticket' : owner.kind, owner.id])
+        : null;
+    const title = subagent
+      ? subagent_name(sql, subagent)
+      : ((owner?.kind === 'chief' ? source?.label : source?.title) ?? null);
     const conversation = record(sql, ['conversation', conversation_id]);
     const activity = conversation?.attention?.current?.activity ?? null;
     const machine_id = conversation_machine_id(sql, conversation_id);

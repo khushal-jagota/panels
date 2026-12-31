@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { computer } from "../../desktop/computer";
   /** The agents of one machine: install them, sign in, and go on when one can answer. */
   import { onDestroy, onMount, untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
@@ -67,8 +68,8 @@
     sheet.start();
   }
 
-  const machineWords = $derived(machineId || home === "this-mac" ? "this Mac" : "your server");
-  const lead = $derived(machineId ? "These work on this Mac."
+  const machineWords = $derived(machineId || home === "this-mac" ? `this ${computer}` : "your server");
+  const lead = $derived(machineId ? `These work on this ${computer}.`
     : home === "server" ? "These are the AIs that work on your server. You need one." : "These are the AIs that do the work. You need one.");
 
   let continuing = $state(false);

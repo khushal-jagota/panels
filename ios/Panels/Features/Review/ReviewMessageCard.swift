@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A message card: one conversation's unread run, with Reply and Mark read docked below.
+/// One reply box and read action per message.
 /// The read and reply logic is ReviewMessageDecision's.
 struct ReviewMessageCard: View {
     let item: ReviewItem
@@ -9,40 +9,33 @@ struct ReviewMessageCard: View {
     let decision: ReviewMessageDecision
     /// The server's reason for refusing this card's latest Mark read.
     let refusal: String?
-    let motion: ReviewCardMotion
-    let onSkip: (CGFloat?) -> Void
+    let arrived: Bool
     let onResolve: ReviewMessageActions.Resolution
     @Environment(AppStore.self) private var store
     @Environment(\.reviewEnded) private var ended
     @State private var actions = ReviewMessageActions()
+    @Environment(ReviewSession.self) private var session: ReviewSession?
+    private var pages: ChatPages { decision.pages }
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
     var body: some View {
-        ReviewCardFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget, motion: motion, locked: actions.locks(decision), onSkip: onSkip) {
+        ReviewCardFrame {
             VStack(alignment: .leading, spacing: 14) {
                 if let refusal {
                     ReviewInlineNote(tone: .refused, title: "Refused", text: refusal)
                 }
                 if decision.loaded {
-                    let runs = decision.runs
-                    ForEach(runs.indices, id: \.self) { index in
-                        VStack(alignment: .leading, spacing: 14) {
-                            Text(index == 0 ? "Message" : "New message").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
-                            ForEach(runs[index]) { message in
-                                if message.id != runs[index].first?.id { Rectangle().fill(PanelsTheme.lift.opacity(0.14)).frame(width: 32, height: 1) }
-                                ReviewMessageContent(pieces: message.pieces, conversationID: item.conversationId ?? "")
-                                    .accessibilityIdentifier("review.message.\(message.sequence)")
-                                    .modifier(ReviewSeenToItsEnd(watched: isActive && index > 0) { decision.present(through: message.sequence) })
-                            }
-                            if index == 0, decision.messages.isEmpty { Text("These messages have been read.").textSelection(.enabled).foregroundStyle(PanelsTheme.Web.tertiary) }
-                            if index == 0, !live.addressCurrent {
-                                Text("Historical conversation, read only").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                            }
-                        }
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(DecisionForegroundFade())
-                        .panelsCard(PanelsTheme.Web.surface2, radius: PanelsTheme.Web.cardRadius)
+                    if arrived {
+                        Text("New message").panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
+                    }
+                    ForEach(decision.messages) { message in
+                        let waiting = session?.waitingCard(item.id)
+                        let canAnswer = live.addressCurrent && waiting?.conversationId == item.conversationId && waiting?.messageSequence == message.sequence
+                        ReviewMessageContent(message: message, conversationID: item.conversationId ?? "", owner: canAnswer ? item.owner : nil, pages: pages)
+                            .accessibilityIdentifier("review.message.\(message.sequence)")
+                    }
+                    if !live.addressCurrent {
+                        Text("Historical conversation, read only").panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                     }
                 } else if decision.error == nil, decision.windowBound == nil { ScreenLoadingView(title: "messages") }
                 if let error = decision.error {
@@ -51,31 +44,29 @@ struct ReviewMessageCard: View {
                 }
             }
         } dock: {
-            ReviewMessageDock(item: item, isActive: isActive, decision: decision, actions: actions, onSkip: { onSkip(nil) }, onResolve: onResolve)
+            ReviewMessageDock(item: item, isActive: isActive, decision: decision, actions: actions, onSkip: nil, onResolve: onResolve)
         }
+        .environment(\.pageReply, .review(item, isActive, decision, actions, onResolve))
         .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))
-        .onChange(of: isActive && decision.loaded ? decision.runs[0].last?.sequence : nil, initial: true) { _, through in
+        .onChange(of: isActive && decision.loaded ? decision.messages.last?.sequence : nil, initial: true) { _, through in
             if let through, through > 0 { decision.present(through: through) }
         }
-        // Read again as the card is shown and as a message comes in. A reply can only cover the run that was
-        // on screen when the owner tapped Send.
-        .task(id: "\(isActive):\(store.connectionSession):\(live.latestOwnerMessageSequence ?? 0)") {
-            guard isActive, ended == nil || !decision.loaded else { return }
-            await decision.load(item: live, api: store.client, shownAt: .now)
-            guard !Task.isCancelled, decision.error == nil else { return }
-            if let through = decision.acceptedReplyThrough {
+        .onChange(of: decision.messages.flatMap { message in (message.answeredPages ?? []).map { AnsweredPage.key(sequence: message.sequence, place: $0) } }, initial: true) { _, keys in
+            pages.add(answered: keys)
+        }
+        .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL)), initial: true) { _, _ in
+            pages.readSent(server: LocalStore.server(store.baseURL), conversationID: item.conversationId, store: .shared)
+        }
+        .onChange(of: isActive && decision.loaded && decision.error == nil ? decision.acceptedReplyThrough : nil, initial: true) { _, through in
+            if let through {
                 actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() }
-            } else if decision.loaded, decision.messages.isEmpty, decision.composer.draft.isEmpty,
-                      decision.composer.attachments.isEmpty, decision.attempt?.state != .failed, decision.unconfirmed == nil {
-                actions.finish(onResolve: onResolve, coverage: .messages(through: decision.loadedMark ?? 0))
             }
         }
     }
 }
 
 extension AppStore {
-    /// The view's current facts for a message card. The card reads its run again when
-    /// shown, keeping the read-ahead run on screen meanwhile.
+    /// The page refreshes each conversation once and keeps the saved text on screen.
     func reviewMessageFacts(_ item: ReviewItem) -> ReviewItem {
         var current = review?.items.first { $0.id == item.id } ?? item
         current.ownerReadThroughSequence = max(current.ownerReadThroughSequence, item.ownerReadThroughSequence)
@@ -122,7 +113,7 @@ struct ReviewMessageDock: View {
     let actions: ReviewMessageActions
     /// Off where the run on screen is one that no screen showed.
     var markReadAllowed = true
-    let onSkip: () -> Void
+    let onSkip: (() -> Void)?
     let onResolve: ReviewMessageActions.Resolution
     @Environment(AppStore.self) private var store
     @Environment(\.reviewEnded) private var ended
@@ -133,13 +124,13 @@ struct ReviewMessageDock: View {
             if live.addressCurrent, let owner = item.owner {
                 let server = LocalStore.server(store.baseURL)
                 let back = decision.returnedWords
-                let draft = decision.composer.draft, attachments = decision.composer.attachments
+                let draft = decision.replyAnswers.including(decision.composer.draft), attachments = decision.composer.attachments
                 if let unconfirmed = decision.unconfirmed {
                     UnconfirmedBubble(message: unconfirmed, run: act)
                         .disabled(decision.busy || actions.finished)
                         .transition(.opacity)
                 }
-                ConversationComposer(model: decision.composer, owner: owner, reviewReply: true, placeholder: "Reply…",
+                ConversationComposer(model: decision.composer, owner: owner, reviewDecision: decision, reviewReply: true, placeholder: "Reply…",
                                      sendReply: {
                                          actions.send(decision, destinationIsCurrent: {
                                              LocalStore.server(store.baseURL) == server && store.reviewMessageFacts(item).addressCurrent
@@ -187,26 +178,28 @@ struct ReviewMessageDock: View {
         }
     }
 
-    private var skipButton: some View {
-        Button("Skip") { Haptics.play(.tap); onSkip() }
-            .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("review.skip")
-            .disabled(actions.locks(decision))
+    @ViewBuilder private var skipButton: some View {
+        if let onSkip {
+            Button("Skip") { Haptics.play(.tap); onSkip() }
+                .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("review.skip")
+                .disabled(actions.locks(decision))
+        }
     }
 }
 
 private struct ReviewMessageContent: View {
-    let pieces: [ReviewUnreadMessage.Piece]
+    let message: ReviewUnreadMessage
     let conversationID: String
+    let owner: ConversationOwner?
+    let pages: ChatPages
     @Environment(AppStore.self) private var store
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
-                if let text = piece.text {
-                    PanelsMarkdown(source: text, baseURL: store.baseURL, textSize: .conversation)
-                } else if let id = piece.storedFileId {
-                    ReviewAttachment(conversationID: conversationID, id: id, piece: piece).id(id)
-                }
-            }
+        let pieces = message.pieces
+        PicturedMessage(source: .init(pieces: pieces.map { .init(piece: $0.piece, text: $0.text, fileName: $0.fileName, storedFileId: $0.storedFileId, mediaType: $0.mediaType) },
+                                      conversationID: conversationID, baseURL: store.baseURL),
+                        textSize: .conversation, spacing: PanelsTheme.Space.md, bleed: 16,
+                        livePages: .init(pages: pages, conversationID: conversationID, sequence: message.sequence, owner: owner)) { index in
+            if let id = pieces[index].storedFileId { ReviewAttachment(conversationID: conversationID, id: id, piece: pieces[index]).id(id) }
         }
     }
 }
@@ -217,41 +210,16 @@ private struct ReviewAttachment: View {
     let piece: ReviewUnreadMessage.Piece
     @Environment(AppStore.self) private var store
     @State private var showing = false
-    @State private var retry = 0
-    private var isImage: Bool { piece.piece == "image" || piece.mediaType?.hasPrefix("image/") == true }
-    private var name: String { piece.fileName ?? (isImage ? "Message image" : "File") }
+    private var name: String { piece.fileName ?? "File" }
 
     var body: some View {
-        Group {
-            if isImage {
-                AsyncImage(url: try? store.client.conversationFileURL(conversationID, storedFileID: id)) { phase in
-                    switch phase {
-                    case .empty: RingSpinner()
-                    case .success(let image):
-                        image.resizable().scaledToFit()
-                            .accessibilityLabel("Open \(name) full screen")
-                    case .failure:
-                        Label("Image unavailable", systemImage: "photo")
-                            .onChange(of: store.connectionSession) { _, session in retry = session }
-                    @unknown default: EmptyView()
-                    }
-                }
-                .id(retry)
-                // A button can still fire when the finger ends inside a wide picture.
-                // A tap gesture fails as soon as the finger drags the card.
-                .onTapGesture { showing = true }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { showing = true }
-            } else {
-                Button { showing = true } label: {
-                    Text(name).accessibilityLabel("Open \(name)").systemCopyText(piece.fileName ?? id)
-                }
-            }
+        Button { showing = true } label: {
+            Text(name).accessibilityLabel("Open \(name)").systemCopyText(piece.fileName ?? id)
         }
         .fullScreenCover(isPresented: $showing) {
-            ConversationMediaViewer(name: name, opening: .chat(name, image: isImage, video: piece.mediaType?.hasPrefix("video/") == true),
+            ConversationMediaViewer(name: name, opening: .chat(name, image: false, video: false),
                                     page: FileOpening.sealedPage(try? store.client.conversationFileURL(conversationID, storedFileID: id), name: name)) { arriving in
-                try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: name, media: isImage || piece.mediaType?.hasPrefix("video/") == true, arriving: arriving)
+                try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: name, media: false, arriving: arriving)
             }
         }
     }

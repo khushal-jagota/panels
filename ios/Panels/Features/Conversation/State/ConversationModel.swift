@@ -13,6 +13,14 @@ struct ConversationTailWaits {
     }
 }
 
+/// The reader's place in a chat. An iPhone Duo that opens or closes shows the chat in another view,
+/// which starts at the same row.
+@MainActor final class ConversationThreadPlace {
+    weak var reader: AnyObject?
+    var now: (() -> (id: String, top: CGFloat)?)?
+    var left: (id: String, top: CGFloat)?
+}
+
 @MainActor @Observable final class ConversationModel {
     @ObservationIgnored private let outbox: Outbox
     private var store: LocalStore { outbox.store }
@@ -25,12 +33,14 @@ struct ConversationTailWaits {
     }
     var machineLocale: String?
     var machineId: String?
+    @ObservationIgnored let pages = ChatPages()
     var conversationMachineId: String?
     var presentedMachineId: String? { conversationMachineId ?? machineId }
     var conversationID: String? {
         didSet {
             guard oldValue != conversationID else { return }
             credentialDrafts.removeAll()
+            pages.reset()
             restoreLens()
             invalidateReader()
         }
@@ -99,7 +109,7 @@ struct ConversationTailWaits {
         heldPrompts = []; pendingMessages = []; seenInQueue = []; machineWaitingReason = nil; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; settledSequences = [:]; newestPageStart = nil
         outgoingAttachments = [:]
-        backendKey = nil; selectedModel = nil; reasoningEffort = nil
+        backendKey = nil; accountID = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
         syncOutbox()
     }
@@ -502,6 +512,7 @@ struct ConversationTailWaits {
     func syncOutbox() {
         closeAnsweredCards()
         guard let api = composer.persistenceAPI, let owner = composer.persistenceOwner else { return }
+        pages.readSent(server: LocalStore.server(api.baseURL), conversationID: conversationID, store: store)
         let previous = Dictionary(outgoing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let received = Set(items.compactMap(\.senderMessageId))
         let delivered = Set(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId))
@@ -712,6 +723,7 @@ struct ConversationTailWaits {
         didSet {
             if status == nil || status?.authority == "current" {
                 lastKnownStatus = status
+                pages.read(status)
                 retainRequests(status?.requests ?? [])
             }
         }
@@ -774,6 +786,8 @@ struct ConversationTailWaits {
     }
     /// The message whose menu asked for a new conversation. The page asks the User first.
     var newConversationFor: String?
+    /// The line about a saved account asks for a new conversation. The page asks the User first.
+    var asksForNewConversation = false
     /// `takesMessage`: a message that cannot go goes back to the box, so there is a draft.
     func resetWarning(takesMessage: Bool = false) -> String {
         var words = ["This ends the current one."]
@@ -802,6 +816,8 @@ struct ConversationTailWaits {
     }
     private var outgoingAttachments: [String: [ConversationSend.Piece]] = [:]
     var backendKey: String?
+    /// The account of this conversation, or the one that a new conversation starts on.
+    var accountID: String?
     var selectedModel: String?
     var reasoningEffort: String?
     // The server holds a message that names a different model until a new turn, so only a real
@@ -809,14 +825,16 @@ struct ConversationTailWaits {
     private var runningModel: String?
     private var runningEffort: String?
     /// The model sheet's Use button. A pick of what already runs keeps the saved ID, or no ID.
-    func choose(_ choice: ModelChoice, on card: TicketBackend) {
-        if card.id != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
-        backendKey = card.id
+    func choose(_ choice: ModelChoice, on card: TicketBackend, account: String? = nil) {
+        if card.backendKey != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
+        backendKey = card.backendKey
+        if conversationID == nil { accountID = account }
         reasoningEffort = choice.effort.isEmpty ? nil : choice.effort
     }
     private func configureIntent(_ message: inout ConversationSend) {
         message.mode = effectiveDeliveryMode
         message.backendKey = conversationID == nil ? backendKey : nil
+        message.accountId = conversationID == nil ? accountID : nil
         message.model = conversationID == nil || selectedModel != runningModel ? selectedModel : nil
         let effortChanged = conversationID == nil || reasoningEffort != runningEffort
         message.reasoningEffort = effortChanged ? reasoningEffort : nil
@@ -890,6 +908,15 @@ struct ConversationTailWaits {
         projectedRevision = revision
         projectionBuildCount += 1
     }
+    /// Keep the status until the matching request line is part of this transcript.
+    func showsWaitingRequest(in rows: [ConversationRow]) -> Bool {
+        guard let status = lastKnownStatus, status.activity == .waitingForYou,
+              let request = status.waitingRequest,
+              let body = rows.first(where: { $0.item?.key == request.rowKey })?.body,
+              body.state == "live", body.answerFate == nil else { return false }
+        return isCurrentRequest(body, rowKey: request.rowKey)
+    }
+
     func isCurrentRequest(_ body: ConversationBody, rowKey: String) -> Bool {
         let permission = body.kind == "permission_ask"
         return pendingRequests.contains {
@@ -947,7 +974,7 @@ struct ConversationTailWaits {
             guard let body else {
                 return item.body?.reference == nil ? nil : ConversationRow(id: item.id, text: "Read message", own: false, note: nil, item: item)
             }
-            guard !body.text.isEmpty || body.content?.contains(where: { $0.piece != "text" }) == true else { return nil }
+            guard !body.shownText.isEmpty || body.content?.contains(where: { $0.piece != "text" }) == true else { return nil }
             let local = outgoing.first { $0.id == item.senderMessageId }
             let note: String?
             var undelivered: Undelivered?
@@ -975,7 +1002,7 @@ struct ConversationTailWaits {
             case "ticket_created": presentation = .ticket
             default: presentation = .system
             }
-            return ConversationRow(id: rowID(item.id), text: body.text, own: body.isOwnerPrompt, note: note,
+            return ConversationRow(id: rowID(item.id), text: body.shownText, own: body.isOwnerPrompt, note: note,
                 senderLabel: body.isPrompt && !body.isOwnerPrompt ? body.senderLabel : nil,
                 messageID: undelivered == nil ? nil : local?.id, undelivered: undelivered, saved: local?.saved, item: item, body: body,
                 pieces: body.content ?? [], presentation: presentation,
@@ -994,7 +1021,7 @@ struct ConversationTailWaits {
             if let at = local.firstIndex(where: { $0.id == message.senderMessageId }) { return localRow(local.remove(at: at)) }
             guard message.body.isShownWaiting(in: lens), !received.contains(message.senderMessageId),
                   settledMessageIDs[message.senderMessageId] == nil else { return nil }
-            return ConversationRow(id: message.senderMessageId, text: message.body.text, own: message.body.isOwnerPrompt, note: nil,
+            return ConversationRow(id: message.senderMessageId, text: message.body.shownText, own: message.body.isOwnerPrompt, note: nil,
                 senderLabel: message.body.isOwnerPrompt ? nil : message.body.senderLabel,
                 item: ConversationItem(kind: "row", key: message.senderMessageId, senderMessageId: message.senderMessageId, turnKey: nil,
                     sourceSequence: nil, body: .init(kind: "inline", value: message.body, reference: nil), rowKind: message.body.kind),
@@ -1048,6 +1075,7 @@ struct ConversationTailWaits {
             selectedModel = configuration.model
             reasoningEffort = configuration.reasoningEffort
         }
+        accountID = configuration.accountId
         runningModel = configuration.model
         runningEffort = configuration.reasoningEffort
         supportsSteer = configuration.supportsSteer
@@ -1258,7 +1286,7 @@ struct ConversationTailWaits {
 
     func applyHeldChange(_ result: ConversationHeldChange, senderID: String) {
         if result.discarded == true || result.fate == "suppressed" { leaveQueue(senderID) }
-        if result.discarded == true { setNote(senderID, ConversationItemPresentation.discardedNote) }
+        if result.discarded == true { discardedLater(senderID) }
         else if result.fate == "suppressed", !outgoing.contains(where: { $0.id == senderID }) {
             composer.sendError = ConversationDelivery.suppressedNote(result.reason)
         } else if let fate = result.fate {
@@ -1667,7 +1695,7 @@ struct ConversationTailWaits {
                 refusedLater(senderID, note: ConversationDelivery.refusalNote(body?.reason, detail: body?.refusalDetail),
                     savedSessionMissing: body?.savedSessionMissing == true)
             case "prompt_uncertain": uncertainLater(senderID)
-            case "prompt_discarded": setNote(senderID, ConversationItemPresentation.discardedNote)
+            case "prompt_discarded": discardedLater(senderID)
             default: break
             }
         }
@@ -1694,7 +1722,7 @@ struct ConversationTailWaits {
             switch receipt.fate {
             case "prompt_uncertain": uncertainLater(receipt.senderMessageId)
             case "prompt_refused": refusedLater(receipt.senderMessageId, note: "Not delivered")
-            case "prompt_discarded": setNote(receipt.senderMessageId, ConversationItemPresentation.discardedNote)
+            case "prompt_discarded": discardedLater(receipt.senderMessageId)
             default: break
             }
         }
@@ -1715,6 +1743,14 @@ struct ConversationTailWaits {
         let reopened = (try? store.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true
         let marked = savedSessionMissing && (try? store.outgoing.markSavedSessionMissing(server: server, id: senderID, note: note)) == true
         if reopened || marked { syncOutbox() }
+    }
+    private func discardedLater(_ senderID: String) {
+        setNote(senderID, ConversationItemPresentation.discardedNote)
+        guard let api = composer.persistenceAPI else { return }
+        let server = LocalStore.server(api.baseURL)
+        guard (try? store.outgoing.summary(server: server, id: senderID))?.answersPage != nil else { return }
+        try? store.outgoing.reopenPage(server: server, id: senderID)
+        pages.readSent(server: server, conversationID: conversationID, store: store)
     }
     private func uncertainLater(_ senderID: String) {
         guard let api = composer.persistenceAPI, let saved = outgoing.first(where: { $0.id == senderID })?.saved,
@@ -1838,8 +1874,8 @@ struct ConversationTailWaits {
             return false
         }
     }
-    enum TicketTitle: Equatable { case title(String), deleted }
-    private(set) var ticketTitles: [String: TicketTitle] = [:]
+    enum ChatTitle: Equatable { case title(String), deleted }
+    private(set) var ticketTitles: [String: ChatTitle] = [:]
     @ObservationIgnored private var ticketTitleReads: Set<String> = []
 
     func readTicketTitle(_ id: String, using resources: ResourceOwner) async {
@@ -1900,25 +1936,34 @@ struct ConversationTailWaits {
     /// deliberate move to the end, as on the web: the thread returns to Latest.
     private(set) var ownSends = 0
 
+    var replyAnswers: ReplyAnswers {
+        guard composer.customDraftID == nil, let api = composer.persistenceAPI, let owner = composer.persistenceOwner else { return .init() }
+        let scope = AnswersScope(server: LocalStore.server(api.baseURL), owner: owner, conversationID: conversationID)
+        return pages.reply(in: scope, conversationID: conversationID)
+    }
+
     @discardableResult func send(to owner: ConversationOwner) async -> Bool {
         composer.refreshPendingVoice()
+        let answers = replyAnswers
         guard let api = composer.persistenceAPI, !composer.sending, !preparingPhoto, !composer.hasPendingVoice,
-              !composer.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composer.attachments.isEmpty else { return false }
+              !composer.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composer.attachments.isEmpty || !answers.tiles.isEmpty else { return false }
         composer.sendError = nil
         let destination = conversationID
         let content: [ConversationSend.Piece]
         do { content = try await composer.preparedContent() }
         catch is CancellationError { return false }
         catch { composer.sendError = error.localizedDescription; return false }
-        guard destination == nil || destination == conversationID, composer.persistenceOwner == owner else { return false }
+        guard destination == nil || destination == conversationID, composer.persistenceOwner == owner, answers == replyAnswers else { return false }
         let id = UUID().uuidString
         var message = ConversationSend(conversationId: conversationID, content: content,
             senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
         configureIntent(&message)
+        answers.attach(to: &message)
         let work = PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message)
         do {
             let capture = try store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: composer.draftKey)
             try outbox.enqueue(work, api: api, capturedDraft: capture)
+            for tile in answers.tiles where tile.answer == nil { tile.remove() }
             composer.showDraft(""); composer.showFiles([])
             syncOutbox()
             ownSends += 1

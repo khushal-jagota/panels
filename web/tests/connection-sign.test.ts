@@ -7,22 +7,22 @@ import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { connectionStatus } from "../src/lib/liveSocket";
-import { CONNECTION_SIGN_DELAY_MS, isPanelsUnreachable, isPastUnreachable, pressOnce, reachPanels, shownConnection } from "../src/lib/connectionSign";
+import { CONNECTION_SIGN_DELAY_MS, isRegularStaffUnreachable, isPastUnreachable, pressOnce, reachRegularStaff, shownConnection } from "../src/lib/connectionSign";
 
 beforeEach(() => { vi.useFakeTimers(); connectionStatus.set("connected"); });
 afterEach(() => { connectionStatus.set("connected"); vi.useRealTimers(); });
 
 describe("the connection sign and a send through one drop", () => {
   it("waits through a short drop, shows a longer one after the delay, and stops sends with a note that stays in its drop", async () => {
-    await expect(reachPanels("Not sent.")).resolves.toBeUndefined();
+    await expect(reachRegularStaff("Not sent.")).resolves.toBeUndefined();
 
     // A send pressed twice while it waits for the connection still goes only once.
     connectionStatus.set("unreachable");
     let sends = 0;
-    const first = pressOnce("send-again:m1", async () => { await reachPanels("Not sent."); sends += 1; })
+    const first = pressOnce("send-again:m1", async () => { await reachRegularStaff("Not sent."); sends += 1; })
       .catch((problem: Error) => problem.message);
     let secondWent: boolean | undefined;
-    const second = pressOnce("send-again:m1", async () => { await reachPanels("Not sent."); sends += 1; })
+    const second = pressOnce("send-again:m1", async () => { await reachRegularStaff("Not sent."); sends += 1; })
       .then(went => { secondWent = went; });
     await Promise.resolve(); await Promise.resolve();
     expect(secondWent).toBe(false);
@@ -37,17 +37,17 @@ describe("the connection sign and a send through one drop", () => {
 
     connectionStatus.set("unreachable");
     let stopped: unknown;
-    const waiting = reachPanels("Not sent.").catch(error => { stopped = error; });
+    const waiting = reachRegularStaff("Not sent.").catch(error => { stopped = error; });
     vi.advanceTimersByTime(CONNECTION_SIGN_DELAY_MS - 1);
     expect(get(shownConnection)).toBe("connected");
     vi.advanceTimersByTime(1);
     expect(get(shownConnection)).toBe("unreachable");
 
     await Promise.resolve(); await Promise.resolve();
-    expect(isPanelsUnreachable(stopped) && stopped.message).toBe("Not sent.");
+    expect(isRegularStaffUnreachable(stopped) && stopped.message).toBe("Not sent.");
     await waiting;
-    const note = await reachPanels("Not done.").catch(error => error);
-    expect(isPanelsUnreachable(note) && note.message).toBe("Not done.");
+    const note = await reachRegularStaff("Not done.").catch(error => error);
+    expect(isRegularStaffUnreachable(note) && note.message).toBe("Not done.");
     expect(isPastUnreachable(note, get(shownConnection))).toBe(false);
 
     connectionStatus.set("connected");

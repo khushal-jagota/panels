@@ -11,7 +11,12 @@ import type { Database, ReadSql, TransactionSql } from '../../core/database/cont
 import * as approvals from '../../command_approvals/data.ts';
 import { announce_change_after_commit } from '../../core/database/index.ts';
 import { encoded } from '../../request_cards/delivery.ts';
-import { origin_conversation } from '../../request_cards/origin.ts';
+import { asking_subagent } from '../../agent_identity/subagents.ts';
+import {
+  chat_of_cards,
+  current_conversation,
+  origin_conversation,
+} from '../../request_cards/origin.ts';
 import type {
   ApprovedScript,
   ConnectionPermission,
@@ -29,7 +34,13 @@ import type { AccountRow } from '../accounts/data.ts';
 import { find_account, read_account } from '../accounts/data.ts';
 import { check_login } from '../accounts/logic/made_for.ts';
 import type { MadeFor } from '../accounts/logic/made_for.ts';
-import { cards_in_state, connection_cards, pending_cards, save_result } from '../cards/data.ts';
+import {
+  cards_in_state,
+  connection_cards,
+  pending_cards,
+  pending_sign_ins,
+  save_result,
+} from '../cards/data.ts';
 import type { CardMutation, ConnectionCards } from '../cards/index.ts';
 import { MAXIMUM_ASKED_INPUT_BYTES, MAXIMUM_PROMPT_RESULT_CHARACTERS } from '../configuration.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, SIGNED_OUT } from '../contracts.ts';
@@ -117,6 +128,7 @@ export interface NamedAccount {
   readonly account_id: string;
   readonly tools: readonly AskedTool[];
 }
+const DECLINED = 'The User declined this. Do not look for another way.';
 type CommandCard = Extract<ConnectionCard, { type: 'command' }>;
 
 export interface PermissionsRuntime {
@@ -173,7 +185,8 @@ export class Permissions {
           : 'This action needs an approval, and only an agent in its conversation can ask for one.',
       };
     }
-    const card_id = await cards.record(ctx.conversationId, (tx) =>
+    const chat = database.read((sql) => chat_of_cards(sql, ctx.conversationId!));
+    const card_id = await cards.record(chat, (tx) =>
       this.wait(tx, ctx, { ...question, input, actions, made_for: row }, decision.tool),
     );
     return card_id === null
@@ -281,7 +294,8 @@ export class Permissions {
     },
     tool: AskedTool | null,
   ): EventMutation<string | null> {
-    const conversation = origin_conversation(tx, ctx);
+    const conversation = chat_of_cards(tx, origin_conversation(tx, ctx));
+    const subagent_id = asking_subagent(tx, ctx)?.subagent_id;
     const row = read_account(tx, account_id);
     // The cards of an earlier login are closed now, so a new one must not be about that login.
     check_login(made_for, row);
@@ -317,7 +331,8 @@ export class Permissions {
         };
     if (card.type === 'action' && card.done_by === 'agent') {
       const allowed = cards_in_state(tx, conversation, 'allowed_once').find(
-        (body) => encoded(body.card) === encoded(card),
+        (body) =>
+          body.subagent?.subagent_id === subagent_id && encoded(body.card) === encoded(card),
       );
       if (allowed) {
         (allowed.card as ActionCard).used = true;
@@ -339,7 +354,31 @@ export class Permissions {
 
   /** The caller already refused every agent. */
   async answer(card_id: string, answer: CardAnswer): Promise<ConnectionCardRowBody> {
+    if (answer === 'decline' && (await this.decline_sign_in(card_id)))
+      return this.runtime.database.read((sql) => connection_cards.read(sql, card_id));
     return await this.settle(card_id, answer);
+  }
+  /** It counts for every chat that waits for this sign-in. False if the card waits for no sign-in. */
+  private async decline_sign_in(card_id: string): Promise<boolean> {
+    const { cards, database } = this.runtime;
+    const waiting = database.read((sql) => pending_sign_ins(sql));
+    const declined = waiting.find((card) => card.card_id === card_id);
+    if (!declined) return false;
+    // A chat can ask while the answers go out, and the person did not see that request.
+    const seen = new Set(
+      waiting
+        .filter(
+          ({ service, known_account_id }) =>
+            service === declined.service && known_account_id === declined.known_account_id,
+        )
+        .map((card) => card.card_id),
+    );
+    await cards.end_sign_ins(
+      (card) => seen.has(card.card_id),
+      DECLINED,
+      (body) => (body.state = 'declined'),
+    );
+    return true;
   }
   private async settle(card_id: string, answer: Settlement): Promise<ConnectionCardRowBody> {
     // Only the answer that settles the card starts the action, for the login of that moment.
@@ -365,6 +404,14 @@ export class Permissions {
     if (body.state !== 'pending') return { value: null, payloads: [] };
     const card = body.card;
     if (card.type === 'command') return this.settle_command(tx, body, card, answer);
+    if (card.type === 'subagent_ask') {
+      if (answer !== 'once' && answer !== 'decline')
+        throw invalid('This card does not take this answer.');
+      body.state = answer === 'once' ? 'allowed_once' : 'declined';
+      // Subagents gives the answer to the program that waits for it.
+      announce_change_after_commit(tx);
+      return { value: null, payloads: [connection_cards.update(tx, body, now())] };
+    }
     if (answer === 'allow_command') throw invalid('This card does not take this answer.');
     if (answer === 'decline') {
       body.state = 'declined';
@@ -373,7 +420,7 @@ export class Permissions {
         body,
         card.type === 'cloud_setup'
           ? 'The User declined the setup. The Ticket stays and waits. It can also run on another machine.'
-          : 'The User declined this. Do not look for another way.',
+          : DECLINED,
       );
     }
     if (card.type === 'script') {
@@ -484,9 +531,13 @@ export class Permissions {
     const { requester_kind, requester_id, conversation_id } = database.read((sql) =>
       connection_cards.row(sql, card_id),
     );
+    const principal = { kind: requester_kind, id: requester_id } as RequestContext['principal'];
     const result = await this.result_of(card, made_for, {
-      principal: { kind: requester_kind, id: requester_id } as RequestContext['principal'],
-      conversationId: conversation_id,
+      principal,
+      conversationId:
+        principal.kind === 'subagent'
+          ? database.read((sql) => current_conversation(sql, principal))
+          : conversation_id,
     });
     const tell = (told: ActionResult) =>
       cards.change(card_id, (tx, body) => this.tell_result(tx, body, told));

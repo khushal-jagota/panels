@@ -24,6 +24,8 @@ import {
   HELD_BY_SETTLEMENT,
   forget_notification_subject,
 } from '../notifications/attention.ts';
+import { connection_waits } from '../connections/waiting.ts';
+import { mark_changed } from '../conversation/publication/persistence.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { hand_over_sources } from '../measure_sources/responsibility.ts';
 import { revoke_agents } from '../executor/data/agent_revocation.ts';
@@ -198,6 +200,8 @@ export function validate_manager_title(title: string): void {
   if (title.trim().split(/\s+/).length > 4)
     throw new PlannerError('validation', 'A Manager title must have at most 4 words.');
 }
+/** After every other Manager, also those that are out of the sidebar. */
+const LAST_SIDEBAR_POSITION = '(SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers)';
 export function create_manager(
   tx: TransactionSql,
   options: { title: string; project_id: string | null; frame?: string; clock: Clock },
@@ -213,7 +217,7 @@ export function create_manager(
   const defaults = read_launch_defaults(tx);
   const avatar = new_manager_default_avatar(tx);
   tx.run(
-    'INSERT INTO managers (id, title, unwritten_frame, project_id, manager_backend, manager_model, manager_reasoning_effort, manager_account_id, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers), ?, ?, ?)',
+    `INSERT INTO managers (id, title, unwritten_frame, project_id, manager_backend, manager_model, manager_reasoning_effort, manager_account_id, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${LAST_SIDEBAR_POSITION}, ?, ?, ?)`,
     [
       id,
       options.title,
@@ -435,8 +439,12 @@ export function archive_manager_rows(
   const conversation_id = manager_conversation_id(tx, id);
   if (conversation_id !== null) keep_waiting_messages(tx, conversation_id, { kind: 'manager', id });
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
+  publish_waiting_sign_ins(tx, id);
   apply(tx, 'manager_archive_changed', id, { archived: true, now });
   return read_manager(tx, id).item;
+}
+function move_to_sidebar_end(tx: TransactionSql, id: string): void {
+  tx.run(`UPDATE managers SET sidebar_position=${LAST_SIDEBAR_POSITION} WHERE id=?`, [id]);
 }
 export function restore_manager(
   tx: TransactionSql,
@@ -453,12 +461,14 @@ export function restore_manager(
     options.now,
     id,
   ]);
+  move_to_sidebar_end(tx, id);
   resume_schedules(tx, id, options.now, 'archived');
+  publish_waiting_sign_ins(tx, id);
   apply(tx, 'manager_archive_changed', id, { archived: false, now: options.now });
   return read_manager(tx, id).item;
 }
 /**
- * A Manager process that did not stop yet can do nothing more in Panels. A reset or a move that
+ * A Manager process that did not stop yet can do nothing more in Regular Staff. A reset or a move that
  * still waits for its stop finds a newer lifecycle and writes nothing.
  */
 function end_manager_agent(tx: TransactionSql, id: string, now: number): void {
@@ -490,6 +500,18 @@ export function delete_manager_rows(
   forget_notification_subject(tx, 'manager', id);
   return { manager_id: id, title: item.title };
 }
+/** A settled Manager and its Tickets have no row in Review, so a sign-in there goes to another chat. */
+function publish_waiting_sign_ins(tx: TransactionSql, id: string): void {
+  const chats = tx
+    .all<{ conversation_id: string }>(
+      `SELECT conversation_id FROM tickets WHERE manager_id=? AND conversation_id IS NOT NULL
+      UNION SELECT conversation_id FROM agents WHERE agent_key=? AND conversation_id IS NOT NULL`,
+      [id, manager_agent_key(id)],
+    )
+    .map(({ conversation_id }) => conversation_id);
+  for (const [conversation_id, { sign_ins }] of connection_waits(tx, chats))
+    if (sign_ins.length > 0) mark_changed(tx, conversation_id);
+}
 export function set_manager_settled(
   tx: TransactionSql,
   id: string,
@@ -510,7 +532,9 @@ export function set_manager_settled(
     now,
     id,
   ]);
+  if (manager.settled && !options.settled) move_to_sidebar_end(tx, id);
   if (manager.settled !== options.settled) {
+    publish_waiting_sign_ins(tx, id);
     if (options.settled) pause_schedules(tx, id, 'settled');
     else resume_schedules(tx, id, now, 'settled');
     for (const ticket of tx.all<{ id: string }>(

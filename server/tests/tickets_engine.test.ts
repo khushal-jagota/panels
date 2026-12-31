@@ -26,7 +26,7 @@ import {
 import { TicketWorkspaceResources } from '../tickets/resource_versions.ts';
 import { save as save_schedule, schedule } from '../schedules/data.ts';
 import { run_due } from '../schedules/clock.ts';
-import { CHIEF, OWNER } from '../core/contracts.ts';
+import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { register_machine } from '../machines/executor_credentials.ts';
 import {
@@ -227,9 +227,24 @@ test('a07_closeout_routing', () => {
   t3 = accept(db, t3, 'implementation', 'done');
   expect(t3.stage).toBe('needs_consequences');
   expect(t3.ceiling).toBe('done');
-  expect(
-    compose_worker_step_prompt(t3, { worker_type_definition: t3.workflow }).model_text,
-  ).toContain('Regular Staff accepts the proposal automatically.');
+  const step = (reviewer: Principal | null, look: object = {}) => {
+    const stages = t3.workflow.stages.map((s) => (s.id === t3.stage ? { ...s, ...look } : s));
+    const workflow = { ...t3.workflow, stages };
+    const stage_reviewers = { ...t3.stage_reviewers, [t3.stage]: reviewer };
+    return compose_worker_step_prompt(
+      { ...t3, workflow, stage_reviewers },
+      { worker_type_definition: workflow },
+    ).model_text;
+  };
+  expect(step(null)).toContain('Regular Staff accepts the proposal automatically.');
+  // Without an explicit design, the prompt depends on the Reviewer and the stage parts.
+  const asks = 'Write this proposal so that the User understands it in one read';
+  const structure = [{ id: 'words', kind: 'text', label: 'Words', guidance: 'All.' }];
+  expect(step(OWNER)).toContain(asks);
+  expect(step(null)).not.toContain(asks);
+  expect(step({ kind: 'manager', id: 'm_1' })).not.toContain(asks);
+  expect(step(OWNER, { structure })).not.toContain(asks);
+  expect(step(null, { structure, design: { by: 'worker' } })).toContain(asks);
   t3 = propose(db, t3, 'c');
   expect(t3.stage).toBe('done');
   expect(t3.pending_proposal).toBeNull();
@@ -800,7 +815,7 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
   expect(notice?.message).toContain('is disabled.');
 }
 
-test('only a switch-off refuses a model, and only a default asks the destination for its list', async () => {
+test('model checks reject disabled models and display names, and only a default asks the destination for its list', async () => {
   const db = fixture();
   await check_scheduled_model(db);
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
@@ -900,12 +915,15 @@ test('only a switch-off refuses a model, and only a default asks the destination
         ...card,
         default_model_id: exact,
         available_models: card.available_models.map((m) =>
-          m.model_id === alias ? { ...m, resolved_model_id: exact } : m,
+          m.model_id === alias ? { ...m, display_name: 'Opus 5.6', resolved_model_id: exact } : m,
         ),
       },
       card.backend_key,
     ),
   );
+  for (const label of ['Opus 5.6', 'Claude Opus 5.6'])
+    expect(() => check(label)).toThrow(`${label} is a display name. Use opus.`);
+  expect(() => check('future-choice')).not.toThrow();
   const launch = (saved: string, pick?: string) => {
     const t = create(db, {
       machine_id: target,

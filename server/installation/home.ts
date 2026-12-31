@@ -1,4 +1,6 @@
 /** Only this attempt's retained entries grant deletion authority. */
+import { randomUUID } from 'node:crypto';
+import { STAFF_COMMAND, staff_notice } from './commands.ts';
 import {
   constants,
   fchmodSync,
@@ -17,6 +19,9 @@ import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { path_is_within } from '../core/path_containment.ts';
+import { login_link, unit_directory } from './service_definition.ts';
+import { every_form, INSTALLED_NAMES } from './names.ts';
+import { usual_server_roots } from '../executor/machine/server_move/logic.ts';
 import { expand_path } from '../environments/paths.ts';
 import { assert_installer_path } from '../environments/updates/installer/configuration.ts';
 import { assert_release_execution } from '../environments/release/process.ts';
@@ -25,6 +30,7 @@ import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import {
   close_native_descriptor,
   directory_open_flags,
+  link_relative,
   mkdir_relative,
   open_directory_descriptor,
   open_relative,
@@ -232,6 +238,24 @@ export class InstallationFiles {
       }
     } finally {
       close_native_descriptor(fd);
+    }
+  }
+  async command(path: string, content: string): Promise<void> {
+    const temporary = path + '.' + randomUUID();
+    try {
+      await this.file(temporary, content, 0o755);
+      const proof = this.entries.get(temporary)!;
+      current_directory(proof.parent);
+      link_relative(proof.parent.fd, basename(temporary), basename(path));
+      this.entries.set(path, { ...proof, path });
+    } finally {
+      const proof = this.entries.get(temporary);
+      if (proof) {
+        if (!this.entries.has(path)) await this.assert_owned(temporary);
+        unlink_relative(proof.parent.fd, basename(temporary));
+        this.entries.delete(temporary);
+        fsyncSync(proof.parent.fd);
+      }
     }
   }
   async link(path: string, target: string): Promise<void> {
@@ -539,6 +563,28 @@ export async function install_home(
   const command_link = join(deps.account_home, HOME_COMMAND);
   assert_release_execution(deps.execution);
   const { path: root_path, exists } = await canonical_root(request.root, deps.account_home);
+  if (deps.system === 'linux') {
+    const app = join(deps.account_home, '.local/share', INSTALLED_NAMES.linux_app.newest);
+    if (path_is_within((await canonical_root(app, deps.account_home)).path, root_path))
+      throw new Error('Choose a home folder outside the Linux app folder: ' + app);
+  }
+  const defaults = usual_server_roots(deps.system, deps.account_home);
+  const requested = resolve(expand_path(request.root, deps.account_home));
+  if (defaults.includes(requested)) {
+    const other_services = every_form(INSTALLED_NAMES.home_service)
+      .filter((_, index) => defaults[index] !== requested)
+      .map((name) =>
+        deps.system === 'darwin'
+          ? login_link(deps.account_home, name)
+          : join(unit_directory(deps.account_home), name + '.service'),
+      );
+    for (const other of [...defaults, ...other_services]) {
+      if (other !== requested && lstatSync(other, { throwIfNoEntry: false }))
+        throw new Error(
+          'Setup found ' + other + '. Check for an existing home there before trying again.',
+        );
+    }
+  }
   if (exists && !remove_unfinished)
     throw new Error(`The installation root already exists: ${root_path}`);
   assert_installer_path(root_path, deps.environment);
@@ -547,7 +593,7 @@ export async function install_home(
   const attempt: InstallationAttempt = { files: new InstallationFiles(deps.execution), root_path };
   const { files } = attempt;
   try {
-    const service = (attempt.service = await deps.service(request, deps));
+    const service = (attempt.service = await deps.service(request, deps, { names_app: true }));
     await service.preflight(deps.execution);
     if (!request.skip_command_link) await require_absent_command(command_link);
     await check_home_port(request.port);
@@ -612,8 +658,15 @@ export async function install_home(
     const outside_home = service.files.filter((file) => !inside_home(file));
     await write_service_files(outside_home, files, deps);
     await write_start_links(service, files);
-    if (!request.skip_command_link)
-      await files.file(command_link, home_command_wrapper(root_path), 0o755);
+    if (!request.skip_command_link) {
+      await files.command(command_link, home_command_wrapper(root_path));
+      const staff = join(deps.account_home, STAFF_COMMAND);
+      try {
+        await files.command(staff, home_command_wrapper(root_path, 'staff'));
+      } catch {
+        (deps.report_step ?? console.error)(staff_notice(staff));
+      }
+    }
     await service.start_home(deps.execution);
     if (!(await deps.healthy(request.port, request.revision, deps.execution.signal)))
       throw new Error(`The home did not report ready release ${request.revision}`);

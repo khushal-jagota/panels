@@ -109,7 +109,7 @@ async function main(): Promise<void> {
       );
       // Construct the argv internally for the bundled probe. The optional run-specific marker is
       // appended here so the host-side process check can observe the tree; it is a synthetic input.
-      const marker = env.PANELS_PROBE_MARKER;
+      const marker = env.REGULAR_STAFF_PROBE_MARKER;
       const [command, ...fixed] = SANCTIONED_ARGV;
       const args = marker ? [...fixed, `--panels-marker=${marker}`] : [...fixed];
       const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'inherit'], env });

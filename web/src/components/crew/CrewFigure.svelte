@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { devicePixelRatio } from "svelte/reactivity/window";
   import { characterTone } from "../../lib/avatars/tone";
   import { appearance } from "../../lib/appearance.svelte";
@@ -15,7 +16,10 @@
     colored?: boolean;
   } = $props();
   type Wanted = CrewLook & { theme: typeof appearance.theme; size: number; density: number };
-  const { size } = $derived(place);
+  // A figure that does not show stays where it was, so a new sidebar width costs it nothing.
+  let shownPlace = $state.raw(untrack(() => place));
+  $effect.pre(() => { if (present) shownPlace = place; });
+  const { size } = $derived(shownPlace);
   // The figure keeps its old picture until the new one is ready.
   const wanted = $derived<Wanted | null>(look && { ...look, tone: characterTone(), theme: appearance.theme, size, density: devicePixelRatio.current ?? 1 });
   let gray = $state.raw<string | null>(null);
@@ -32,7 +36,7 @@
   $effect.pre(() => { colored = color !== null && color.of === wanted; });
 </script>
 
-<span class="figure" class:present={present && gray !== null} style:left={`${place.left}px`} style:bottom={`${place.bottom}px`} style:--figure-size={`${size}px`} style:z-index={place.depth}>
+<span class="figure" class:present={present && gray !== null} style:left={`${shownPlace.left}px`} style:bottom={`${shownPlace.bottom}px`} style:--figure-size={`${size}px`} style:z-index={shownPlace.depth}>
   <span class="body" class:lit={lit && color !== null} data-crew-figure={present ? "" : undefined}>
     <span class="ink gray" style:background-image={gray && `url(${gray})`}></span>
     <span class="ink color" style:background-image={color && `url(${color.url})`}></span>

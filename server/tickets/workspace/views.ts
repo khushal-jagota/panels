@@ -7,6 +7,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
+import { without_part_marks } from '../logic/proposal_parts/plain_text.ts';
 import { filed_card, filed_text_sha256, live_pages } from '../data/filed_texts.ts';
 import {
   broken_ticket,
@@ -88,7 +89,9 @@ export function workspace_ticket(
     ...(card ? { card: card.card } : {}),
     ...(pages.length && { pages }),
   };
-  const field_values = gate ? { [gate]: ticket.field_values[gate] ?? '' } : {};
+  const field_values = gate
+    ? { [gate]: without_part_marks(ticket_id, ticket.field_values[gate] ?? '') }
+    : {};
   const text_sha256 = createHash('sha256')
     .update(JSON.stringify([proposal_text, field_values]))
     .digest('hex');
@@ -140,7 +143,7 @@ export function workspace_ticket(
   } as unknown as WorkspaceTicket;
 }
 /** A Worker reads the parts of its card, and not how the card looks. */
-function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
+export function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
   const filed = filed_card(sql, ticket, field);
   return filed && reader.kind === 'ticket'
     ? { ...filed, card: { ...filed.card, design: null } }
@@ -186,7 +189,7 @@ export function workspace_field(
     field,
   ]);
   const card = has_parts && read_card(sql, data.read_ticket(sql, ticket_id), field, reader);
-  const value = row?.value ?? '';
+  const value = without_part_marks(ticket_id, row?.value ?? '');
   const pages =
     has_parts && reader.kind === 'owner' ? live_pages(sql, ticket_id, field, value) : [];
   return { ticket_id, field, revision, value, ...(card || {}), ...(pages.length && { pages }) };

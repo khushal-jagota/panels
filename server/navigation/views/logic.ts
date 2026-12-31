@@ -21,7 +21,7 @@ export function sectionKey(
   return compact([section, owner, group, childFilter]);
 }
 /**
- * Pending asks travel only on `GET /api/review/queue` to spare view record budgets, but the
+ * What waits travels only on `GET /api/review/queue` to spare view record budgets, but the
  * change digest keeps them so changes still update.
  */
 export function project(
@@ -53,7 +53,15 @@ export function project(
           'first_unread_owner_message_at',
           'latest_ask_at',
           'latest_owner_message_sequence',
-          ...(withPendingAsk ? ['pending_ask', 'pending_ask_identity'] : []),
+          ...(withPendingAsk
+            ? [
+                'pending_ask',
+                'pending_ask_identity',
+                'asks_in_review',
+                'waiting_messages',
+                'waiting_asks',
+              ]
+            : []),
           'attention',
         ].map((name) => [name, value[name]]),
       ),

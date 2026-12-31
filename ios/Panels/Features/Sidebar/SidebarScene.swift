@@ -172,7 +172,9 @@ struct SidebarPictures: ViewModifier {
 
     private var cards: Set<String>? {
         guard store.workspaceView?.window("rail_parents") != nil, store.workspaceView?.mode == "current" else { return nil }
-        return Set(["chief"] + store.managers.map(\.id))
+        let ids = ["chief"] + store.managers.map(\.id)
+        // The Sidebar beside the page has its own, lower pictures.
+        return Set(ids + ids.map { $0 + SidebarBesideStyle.picture })
     }
 
     private var looks: [AvatarLook] {
@@ -202,16 +204,21 @@ struct SidebarPictures: ViewModifier {
 }
 
 /// The light shades of an open card in web/src/components/WorkspaceRailCard.svelte.
+/// The desktop's softer cards, from `--card-strength` and `--card-saturation` in `assets/tokens.css`.
+enum SceneCalm {
+    static let strength = 0.45, saturation = 0.64
+}
+
 struct SceneByDay: Equatable, Sendable {
     let sky, depth, dusk, ink, gleam, cream: String
     let strength = 0.8, grain = 0.10
 
-    init(fill: String) {
+    init(fill: String, calm: Bool = false) {
         let parts = fill.dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
         func shade(_ lightness: Double, _ share: Double, limit: Double = .infinity) -> String {
             "oklch(\(lightness) \(min(parts[1] * share, limit)) \(parts[2]))"
         }
-        sky = shade(0.855, 0.46, limit: 0.088)
+        sky = calm ? shade(0.896, 0.46 * SceneCalm.strength, limit: 0.088 * SceneCalm.strength) : shade(0.855, 0.46, limit: 0.088)
         depth = shade(0.66, 0.62)
         dusk = shade(0.76, 0.55)
         ink = shade(0.68, 0.70)
@@ -228,17 +235,19 @@ struct StoryPrint: Equatable, Sendable {
     let scale: CGFloat
     let colours: [String]
     let day: SceneByDay?
+    let calm: Bool
 
     var key: String {
-        "\(String(describing: day)):\(character):\(stacked):\(String(describing: title)):\(width)x\(height)@\(scale):\(colours)"
+        "\(calm ? "calm:" : "")\(String(describing: day)):\(character):\(stacked):\(String(describing: title)):\(width)x\(height)@\(scale):\(colours)"
     }
 
-    init?(character: String?, colours: [String], day: SceneByDay?, scale: CGFloat, card: CGSize,
+    init?(character: String?, colours: [String], day: SceneByDay?, calm: Bool = false, scale: CGFloat, card: CGSize,
          stacked: Bool, label: CGSize?, leading: CGFloat, lineHeight: CGFloat, direction: LayoutDirection) {
         guard let character, let label else { return nil }
         self.character = character
         self.colours = colours
         self.day = day
+        self.calm = calm
         self.scale = scale
         width = Int(card.width.rounded())
         height = Int(card.height.rounded())
@@ -308,7 +317,7 @@ private actor StoryPainter {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.translateBy(x: 0, y: size.height * scale)
         context.scaleBy(x: scale, y: -scale)
-        let reader = StorySVG(context: context, colours: print.colours, day: print.day)
+        let reader = StorySVG(context: context, colours: print.colours, day: print.day, calm: print.calm)
         context.setFillColor(reader.paint)
         context.fill(CGRect(origin: .zero, size: size))
         context.setAlpha(print.day?.strength ?? 0.9)
@@ -335,7 +344,7 @@ private final class StorySVG: NSObject, XMLParserDelegate {
     let paint: CGColor
     let palette: [String: CGColor]
 
-    init(context: CGContext, colours: [String], day: SceneByDay?) {
+    init(context: CGContext, colours: [String], day: SceneByDay?, calm: Bool) {
         self.context = context
         if let day {
             func color(_ css: String) -> CGColor {
@@ -357,7 +366,7 @@ private final class StorySVG: NSObject, XMLParserDelegate {
             }
             let mist = mix(4, 0.76, "#a7a7a7")
             let ink = mix(3, 0.65, "#626262")
-            paint = mix(2, 1, "#000000").copy(alpha: 0.64)!
+            paint = mix(2, 1, "#000000").copy(alpha: calm ? 0.64 * SceneCalm.strength : 0.64)!
             palette = [
                 "var(--depth)": mix(0, 0.64, "#0e0e0e"),
                 "var(--dusk)": mix(0, 1, "#000000"),

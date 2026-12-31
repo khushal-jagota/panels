@@ -14,7 +14,7 @@ import {
   ConversationStore,
   ConversationStorePrimitives,
 } from '../conversation/record/data/store.ts';
-import { read_status, type ViewStatusLiveOutput } from '../conversation/views/status.ts';
+import { read_status, type LiveOutputFacts } from '../conversation/views/status.ts';
 import { open_turn, read_page } from '../conversation/views/data/storage.ts';
 import { read_history } from '../conversation/reads.ts';
 import { conversation_view_changes } from '../conversation/views/routes.ts';
@@ -321,7 +321,6 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
         text: 'The whole proposal.',
       },
       false,
-      false,
       true,
     ],
     [
@@ -405,14 +404,14 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
         expect(walk(true)).toEqual(walk(false));
       }
   });
-  // Only the memory reads the text of a filed proposal.
+  // The chat opens a filed proposal, so its page has the text. The history leaves it out.
   const [kind, filed] = cases.find(([name]) => name === 'proposal_filed')!;
   projected([[kind, filed]]).read((sql) => {
     const input = { conversation_id: 'c', after: null, before: null, limit: 9, message_rows: true };
-    for (const reply of [read_page(sql, 'c', 'full'), read_history(sql, input)]) {
-      expect(JSON.stringify(reply)).toContain('Shorter header');
-      expect(JSON.stringify(reply)).not.toContain('The whole proposal.');
-    }
+    expect(JSON.stringify(read_page(sql, 'c', 'focus'))).toContain('The whole proposal.');
+    const history = JSON.stringify(read_history(sql, input));
+    expect(history).toContain('Shorter header');
+    expect(history).not.toContain('The whole proposal.');
   });
 });
 
@@ -560,15 +559,13 @@ test('a resend folds the refused message it sends again away, in both lenses', (
   });
 });
 
-const live: ViewStatusLiveOutput = {
+const live: LiveOutputFacts = {
   runtime_epoch: 'test',
-  output: () => null,
-  status: () => [0, null, 0],
-  latest_tool_id: () => null,
-  progress: () => null,
-  read_chunk: () => {
-    throw new Error('No live output');
-  },
+  status: [0, null, 0],
+  output: null,
+  text: null,
+  latest_tool_id: null,
+  progress: null,
 };
 
 test('Focus times overlapping background tasks through cancellation on their own turn', () => {
@@ -629,6 +626,7 @@ test('Focus times overlapping background tasks through cancellation on their own
     const status = read_status(sql, 'c', 'focus', live, { running: false });
     expect(status.activity).toBe('background');
     expect(status.rest.background_work).toMatchObject({ key: 'turn:e1', duration_seconds: null });
+    expect(status.waiting_for_checks).toBe(false);
   });
 
   const next: typeof first = [
@@ -960,6 +958,7 @@ test('decisions split from their Worker brief, keep through storage, and every t
     expect(rows[0]).not.toHaveProperty('requested_mode');
   });
   every_drawn_row_has_its_turn_line();
+  a_page_seeks_background_tasks_by_kind();
 });
 
 // Risk: A lens that draws a turn's rows but not its line leaves a gap between turns saying
@@ -1039,5 +1038,27 @@ function every_drawn_row_has_its_turn_line() {
       const live = changed.scope_changes[0].item_keys.filter((key) => key.startsWith('turn:'));
       expect(live.sort(), lens).toEqual([...turns].sort());
     }
+  });
+}
+
+/** A page seeks background tasks by kind and never walks the whole conversation. */
+function a_page_seeks_background_tasks_by_kind() {
+  const task = { task_id: 'check', task_description: 'Check tests' };
+  projected([events[0], ['background_task_started', task], ...events.slice(1)]).read((sql) => {
+    const plans: string[] = [];
+    const watched: typeof sql = {
+      get: sql.get,
+      all: (query, parameters) => {
+        if (query.includes("kind IN ('background_task_started','background_task_ended')"))
+          plans.push(
+            ...sql
+              .all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, parameters)
+              .map(({ detail }) => detail),
+          );
+        return sql.all(query, parameters);
+      },
+    };
+    read_page(watched, 'c', 'focus');
+    expect(plans[0]).toContain('conversation_event_kind (conversation_id=? AND kind=?)');
   });
 }

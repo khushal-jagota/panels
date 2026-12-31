@@ -66,6 +66,19 @@ export class FifoLock {
     }
   }
 }
+/** One lock for each name, for as long as someone uses it. */
+export class NamedFifoLocks {
+  readonly #locks = new Map<string, FifoLock>();
+  async run<T>(name: string, work: () => T | Promise<T>): Promise<T> {
+    const lock = this.#locks.get(name) ?? new FifoLock();
+    this.#locks.set(name, lock);
+    try {
+      return await lock.run(work);
+    } finally {
+      if (!lock.locked) this.#locks.delete(name);
+    }
+  }
+}
 export interface SavedMessages {
   queue(): readonly Message[];
   /** Also the messages of an archived agent. */
@@ -161,20 +174,24 @@ export class ConversationState {
  * message, a steer, driver events still to apply, a fenced child or a settlement. Updates and
  * workspace checks both ask this one question.
  */
-export function state_holds_work_in_flight(state: ConversationState): boolean {
+export function state_holds_work_in_flight(
+  state: ConversationState,
+  { has_unsettled_messages = true } = {},
+): boolean {
   return !!(
     state.lock.locked ||
     state.phase !== 'idle' ||
     state.reserved_turn ||
     state.running_turn ||
-    state.held_prompts.length ||
     state.sends_running.size ||
     state.steer_settlements.size ||
-    state.waits_for_steer ||
+    state.unread_answers.size ||
     state.backend_event_pump ||
     state.backend_events.length ||
     state.dispatch_blocked ||
-    state.settlement_tasks.size
+    state.settlement_tasks.size ||
+    // Each of these two reads the database.
+    (has_unsettled_messages && (state.held_prompts.length || state.waits_for_steer))
   );
 }
 export function same_turn(left: TurnToken | null, right: TurnToken | null): boolean {

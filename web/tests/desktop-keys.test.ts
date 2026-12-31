@@ -34,7 +34,7 @@ const STAYS: Record<string, RegExp> = {
   "a part of a card, which a person picks up": /\.paper :global\(\[data-path\]/,
   "images and media": /\.file-preview-play/,
   "a mark, not a control": /\.cv-ask-key|\.rail-grip/,
-  "a bright color of its own": /\.stage-place|\.stage-sidebar-button|\.stage-reviewer|\.c2-rest-control|\[data-accept\]|\.foot :global\(\.button|\.button--primary|\.cv-button--primary|\.cv-btn--primary|\.chat-send|\.chat-ask-send/,
+  "a bright color of its own": /\.stage-review\b|\.stage-place|\.stage-sidebar-button|\.stage-reviewer|\.c2-rest-control|\[data-accept\]|\.foot :global\(\.button|\.button--primary|\.cv-button--primary|\.cv-btn--primary|\.chat-send|\.chat-ask-send|^&\.main:hover$/,
   "a recap in its recessed box, in a preview": /\.popover-panel\) \.recap \.action/,
   "old rows that no screen draws": /\.scope-select|\.board-workspace|\.ticket-row|\.artifact-chip|\.artifact-strip-more/,
 };
@@ -65,7 +65,7 @@ describe("the desktop key", () => {
     for (const path of sources.filter((path) => path.endsWith(".svelte")))
       for (const [, names] of read(path).matchAll(/class="([^"{]*\bdisclosure-row\b[^"{]*)"/g))
         for (const name of names.split(/\s+/)) rowClasses.add(name);
-    expect([...rowClasses]).toEqual(expect.arrayContaining(["page-line", "cv-item-row", "card-line", "c2-failed-line", "step-title", "group-toggle", "checklist-header"]));
+    expect([...rowClasses]).toEqual(expect.arrayContaining(["page-line", "cv-item-row", "card-line", "step-title", "group-toggle", "checklist-header"]));
     const open = /\.(open|is-open|expanded)\b|\[aria-expanded=["']?true["']?\]|\[open\]/;
     const namesRow = (selector: string) => [...(selector.split(/[\s>+~]+/).at(-1) ?? "").matchAll(/\.([\w-]+)/g)].some(([, name]) => rowClasses.has(name));
     const resting: string[] = [];

@@ -64,9 +64,9 @@ enum MachineAction: Equatable, CaseIterable {
 extension MachineCatalog.Machine {
     var isAway: Bool { available == false }
     var workLine: String {
-        let running = runningWorkers.map { "\($0) \($0 == 1 ? "Worker" : "Workers") running" } ?? "Running unknown"
+        let running = runningWorkers.map { "\($0) \($0 == 1 ? "task" : "tasks") running" } ?? "Running unknown"
         guard isAway, let waitingTickets else { return running }
-        return running + ", \(waitingTickets) \(waitingTickets == 1 ? "Worker waits" : "Workers waiting")"
+        return running + ", \(waitingTickets) \(waitingTickets == 1 ? "task waits" : "tasks waiting")"
     }
     /// The same words as `web/src/lib/machines/logic/worksAlone.ts`.
     var worksAloneLine: String? {

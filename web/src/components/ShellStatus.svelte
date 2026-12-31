@@ -205,9 +205,9 @@
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
         <button type="button" class="card-button" disabled={!action || !(phase === "rest" || (done && card.done?.action))}
           aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
-          {#if card.picture}
+          {#if card.picture || card.pictureAddress}
             {#key card.picture}
-              <span class={slim ? "tile" : "scene"} style:background-image={`url(${pictureUrl(card.picture)})`}></span>
+              <span class={slim ? "tile" : "scene"} style:background-image={`url(${card.pictureAddress ?? pictureUrl(card.picture!)})`}></span>
             {/key}
           {/if}
           {#if card.done?.picture}
@@ -223,7 +223,7 @@
           {#if !slim}{@render pill()}{/if}
           {#if phase === "running" && card.kind === "version"}<span class="track"></span>{/if}
         </button>
-        {#if card.close || (isStep(card) && !done)}
+        {#if card.close || (isStep(card) && !done && !(card.kind === "offer" && phase === "running"))}
           <button type="button" class="dismiss" aria-label={`Dismiss ${copy.title}`} onclick={card.close ?? (() => ondismiss(card))}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
@@ -262,7 +262,7 @@
   .reach-dialog p { font-size: var(--type-body); color: var(--text-muted); overflow-wrap: anywhere; margin: 0; }
   .reach-dialog .reach-problem { color: var(--accent-error); }
   .reach-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-  .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: regular-staff-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .reach-spinner { animation: none; } }
 
   .status-slot { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--timing-move-duration) var(--timing-ease); }
@@ -336,7 +336,7 @@
     max-width: var(--copy-width); white-space: normal; text-wrap: balance; line-height: 15px;
   }
   .card-button:disabled .card-action { background: none; padding: 0; --action-ink: var(--ink); }
-  .spin { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .spin { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .track { position: absolute; inset: auto 0 0; height: 3px; background: rgb(255 255 255 / 18%); }
   .track::before { content: ""; display: block; height: 100%; width: 40%; background: var(--ink); animation: progress var(--motion-loop-bounce) var(--timing-ease) infinite alternate; }
   @keyframes progress { to { transform: translateX(150%); } }
@@ -358,6 +358,8 @@
   @container (max-width: 260px) {
     .card-button { --copy-width: 132px; }
     .scene { right: -28px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+    /* The bow is at the right edge of these two. */
+    :is([data-picture="wrap"], [data-picture="wrapped"]) .scene { right: 0; }
     [data-size="large"] .title { font-size: 18px; line-height: 1.08; }
     [data-size="large"] .line { font-size: 12px; }
     [data-size="slim"] .card-button { gap: 6px; padding-right: 28px; }

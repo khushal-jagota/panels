@@ -17,6 +17,7 @@ import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runti
 import type { BackendEventSink } from '../../../conversation/backends/contracts.ts';
 import { WorkerScratch } from '../../../conversation/worker_scratch.ts';
 import { worker_supervision_fixture } from '../../../conversation/backends/testing/worker_supervision_fixture.ts';
+import type { ClaudeAccess } from './access.ts';
 import { claude_sdk_client } from './query.ts';
 import * as claude_sdk from './sdk.ts';
 
@@ -38,6 +39,8 @@ vi.mock('../../../conversation/backends/cli_compatibility.ts', async (original) 
 vi.mock('../../../worker_supervision/index.ts', () => ({ WorkerSupervisor: { create: vi.fn() } }));
 vi.mock('../../../conversation/worker_scratch.ts', () => ({ WorkerScratch: { create: vi.fn() } }));
 beforeEach(() => {
+  // The invented child has an invented process ID, so no signal may leave this test.
+  vi.spyOn(process, 'kill').mockReturnValue(true);
   vi.mocked(WorkerSupervisor.create).mockImplementation(
     async () => worker_supervision_fixture().supervisor as never,
   );
@@ -133,6 +136,8 @@ function setup_client<T extends object>(
     cancelled: [],
     still_queued: [],
   }));
+  const applyFlagSettings = vi.fn(async () => {});
+  const setPermissionMode = vi.fn(async (_mode: string) => {});
   query.mockImplementation(({ prompt, options }) => {
     spawned = options!.spawnClaudeCodeProcess!({
       command: options!.pathToClaudeCodeExecutable!,
@@ -163,6 +168,8 @@ function setup_client<T extends object>(
         }
       },
       interrupt,
+      applyFlagSettings,
+      setPermissionMode,
       close,
       return: async () => {
         close();
@@ -174,6 +181,7 @@ function setup_client<T extends object>(
   const client = claude_sdk_client({
     child_processes,
     one_shot_children: new OneShotChildren(child_processes),
+    cwd: process.cwd(),
     pathToClaudeCodeExecutable: launch.executable ?? '/synthetic/claude',
     env: environment,
     worker_supervision: launch.worker_supervision ?? synthetic_runtime,
@@ -187,6 +195,8 @@ function setup_client<T extends object>(
     child,
     close,
     interrupt,
+    applyFlagSettings,
+    setPermissionMode,
     finish_reader,
     yield_message,
     fail_reader: (error: unknown) => {
@@ -285,8 +295,8 @@ it('supervises a Chief launch by its conversation, never by an inherited Ticket'
   }
 });
 
-it('confirms Stop only from an interrupt receipt that names both queue lists', async () => {
-  const { client, interrupt, pumping } = setup();
+it('confirms Stop from both queue lists and applies only current access changes', async () => {
+  const { client, interrupt, pumping, applyFlagSettings, setPermissionMode } = setup();
   await client.connect();
   interrupt.mockResolvedValueOnce({ cancelled: ['queued'], still_queued: [] });
   expect(await client.interrupt_and_cancel_queued()).toEqual([new Set(['queued']), new Set()]);
@@ -305,6 +315,37 @@ it('confirms Stop only from an interrupt receipt that names both queue lists', a
   );
   await vi.advanceTimersByTimeAsync(5000);
   await stalled;
+
+  const free = async (): Promise<ClaudeAccess> => ({ asks_first: false });
+  const ask = async (): Promise<ClaudeAccess> => ({ asks_first: true, has_sandbox: true });
+  const expired = Promise.withResolvers<void>();
+  applyFlagSettings.mockReturnValueOnce(expired.promise);
+  const timeout = expect(client.change_access(free)).rejects.toThrow(
+    'claude did not confirm its new access',
+  );
+  await vi.advanceTimersByTimeAsync(5000);
+  await timeout;
+  expect(applyFlagSettings).toHaveBeenCalledTimes(1);
+  expired.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(setPermissionMode).not.toHaveBeenCalled();
+
+  const pending = Promise.withResolvers<void>();
+  applyFlagSettings.mockReturnValueOnce(pending.promise);
+  const older = client.change_access(free);
+  await vi.advanceTimersByTimeAsync(0);
+  await client.change_access(ask);
+  pending.resolve();
+  await expect(older).rejects.toThrow('claude did not confirm its new access');
+  expect(setPermissionMode.mock.calls).toEqual([['default']]);
+
+  applyFlagSettings.mockClear();
+  const sandbox = Promise.withResolvers<ClaudeAccess>();
+  const checking = client.change_access(() => sandbox.promise);
+  await client.change_access(free);
+  sandbox.resolve(await ask());
+  await expect(checking).rejects.toThrow('claude did not confirm its new access');
+  expect(applyFlagSettings).toHaveBeenCalledTimes(1);
   vi.useRealTimers();
   await client.disconnect();
   await pumping();
@@ -330,9 +371,13 @@ it('retains a failed cleanup handle until the same owned child confirms exit', a
   const { client, child, close, pumping } = setup();
   await client.connect();
   close.mockImplementation(() => {});
+  client.end_work!();
   const first = expect(client.disconnect()).rejects.toThrow(
     'Child process termination remains unconfirmed',
   );
+  // Risk: a delete waits two more seconds for an agent with a turn or a background command.
+  await vi.advanceTimersByTimeAsync(0);
+  expect(process.kill).toHaveBeenCalledExactlyOnceWith(-4321, 'SIGTERM');
   await vi.advanceTimersByTimeAsync(15_000);
   await first;
   await expect(client.connect()).rejects.toThrow(
@@ -363,6 +408,8 @@ it('closes an exact spawned process even when SDK query construction never retur
   await pumping();
   expect(spawn).toHaveBeenCalledTimes(1);
   expect(child.kill).not.toHaveBeenCalled();
+  // Nobody asked for the end of the work, so no signal goes out before the two seconds.
+  expect(process.kill).not.toHaveBeenCalled();
 });
 
 it('bounds output drain separately after the direct child exits without signalling its retired group', async () => {

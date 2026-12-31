@@ -5,7 +5,7 @@ import { PreviewError, type PreviewRecord } from './contracts.ts';
 import type { PreviewRequest } from '../executor/wire.generated.ts';
 import { eligibility } from './data.ts';
 import { require_port } from './logic/eligibility.ts';
-import { RESERVED_PANELS_PORT } from './config.ts';
+import { RESERVED_REGULAR_STAFF_PORT } from './config.ts';
 
 export interface PreviewMachines {
   preview_machine(machine_id: string): PreviewMachine;
@@ -33,7 +33,7 @@ export class PreviewService {
     return this.remote.prepare(ticket_id, this.machines!.preview_machine(machine_id));
   }
   async register(ticket_id: string, port: number): Promise<object> {
-    require_port(port, RESERVED_PANELS_PORT);
+    require_port(port, RESERVED_REGULAR_STAFF_PORT);
     const machine_id = this.ticket_machine(ticket_id);
     const { generation } = this.remote.prepared(ticket_id);
     try {

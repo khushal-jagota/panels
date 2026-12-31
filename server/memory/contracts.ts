@@ -33,9 +33,9 @@ export interface MemoryChoices {
   readonly memory_model: ModelChoice | null;
   readonly days_between_nights: NightInterval;
   readonly time_zone: string;
-  /** Panels brings pages at the start of a conversation and after it is compacted. */
+  /** Regular Staff brings pages at the start of a conversation and after it is compacted. */
   readonly brings_at_start: boolean;
-  /** Panels brings pages with each message. */
+  /** Regular Staff brings pages with each message. */
   readonly brings_with_messages: boolean;
   /** Each night lists who believes what. The User judges each claim in Review. */
   readonly suggests_claims: boolean;
@@ -94,6 +94,7 @@ export interface FrontState {
   readonly last_night: MemoryNight | null;
   readonly health_problem: boolean;
   /** Unix seconds. The memory learns only from work that ended later. */
+  readonly first_on?: number;
   readonly on_since: number | null;
 }
 /** What the home end of the Mac part keeps for itself. */
@@ -123,6 +124,10 @@ export type MemoryProblem =
   /** Null when there is no copy at all. */
   | { readonly kind: 'old_copy'; readonly copied_at: string | null }
   | { readonly kind: 'disk_is_full' }
+  /** The home tries again by itself, with longer and longer waits. */
+  | { readonly kind: 'programs_did_not_come' }
+  /** The home waits for a person. */
+  | { readonly kind: 'programs_are_damaged' }
   | {
       readonly kind: 'too_little_ram';
       readonly free_bytes: number;
@@ -175,6 +180,12 @@ export interface MemoryView {
   /** The service refused the saved key at the last search. */
   readonly search_key_refused: boolean;
   readonly activity: MemoryActivity;
+  /** What the first start must download. Null when the home has it. */
+  readonly programs_download: {
+    readonly total_bytes: number;
+    /** Null while no download runs. */
+    readonly downloaded_bytes: number | null;
+  } | null;
   readonly night_runs: boolean;
   readonly next_night: string | null;
   readonly last_night: MemoryNight | null;
@@ -186,7 +197,23 @@ export interface MemoryView {
   readonly mac_sources: { readonly [source in MacSource]: MacSourceView | null } | null;
 }
 /** What the page of the memory gets. */
+export interface PastLoad {
+  id: string;
+  failed?: boolean;
+  state: 'ready' | 'adding' | 'added' | 'removing' | 'removed' | 'reversed' | 'empty';
+  checked_by: string;
+  checked_at: number;
+  pages: number;
+  items: number;
+  from: string;
+  until: string;
+  already: number;
+  deferred: number;
+  kept: string[];
+  stages_without_lessons?: string[];
+}
 export interface MemoryPage extends MemoryView {
+  readonly past?: PastLoad[];
   readonly learning: LearningView;
 }
 export interface LearningView {
@@ -197,12 +224,17 @@ export interface LearningView {
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
 }
-/** A lesson that did not go into the memory, because a second reader gave no clear yes. */
+/** Earlier homes can also hold the first three reasons. */
+export type WhyNotUsed = 'meaning' | 'permission' | 'one_case' | 'not_filed';
+/** Words of the User that did not go into the memory. */
 export interface LessonNotUsed {
   readonly title: string;
+  /** The text of the page. For `not_filed` it is a text of Regular Staff, and nothing of an agent. */
   readonly text: string;
   /** Exact words of the User, and the text that they answered. */
   readonly said: readonly { readonly words: string; readonly answered: string | null }[];
+  /** Without it, the reason is `meaning`. */
+  readonly why?: WhyNotUsed;
   /** Unix seconds. */
   readonly stopped_at: number;
 }
@@ -268,6 +300,7 @@ export interface MemoryReading {
 
 /** What is said in a conversation when a message goes to its agent. */
 export interface Talk {
+  readonly project_id?: string | null;
   /** The agent runs a command alone, without a pipe. */
   readonly asks_first?: boolean;
   readonly conversation_id: string;
@@ -276,9 +309,12 @@ export interface Talk {
   readonly turns: readonly { readonly by: 'user' | 'assistant'; readonly text: string }[];
   /** What the memory already brought and the agent still has. */
   readonly brought: readonly string[];
+  /** The part of it from the last day, for an agent that does not say when it forgets. */
+  readonly brought_today: readonly string[];
 }
 /** The text that the agent gets beside a message. */
 export interface BroughtPages {
+  /** Zero when only the text about how to work with the User comes. */
   readonly pages: number;
   readonly text: string;
 }
@@ -300,18 +336,41 @@ export interface ModelChoices {
 export interface AgentModel {
   /** Its name at the private address. */
   readonly name: string;
-  /** Present when another program can start this agent for one question. */
-  readonly program: {
-    readonly driver_kind: string;
-    /** The full name of the model. */
-    readonly model: string;
-    readonly argv: readonly string[];
-    /** Where the agent keeps its login, when the home names a place for it. */
-    readonly home: readonly [string, string] | null;
-  } | null;
 }
 export interface ChosenModels {
   readonly small: AgentModel;
   readonly middle: AgentModel;
   readonly small_model_takes_facts: boolean;
 }
+
+export interface WorkingTextVersion {
+  readonly version: number;
+  readonly saved_at: number;
+  readonly saved_by: 'owner' | 'memory';
+  readonly reason: string | null;
+  readonly text: string;
+  /** The version that the User brought back with this one. */
+  readonly went_back_to?: number;
+}
+export interface WaitingWorkingText {
+  readonly text: string;
+  /** Why the memory wrote it, or why it did not go into use. */
+  readonly reason: string;
+}
+/** How the User wants The Boss and all Managers to work with them. */
+export interface WorkingText {
+  /** In use now. Empty when there is none. */
+  readonly text: string;
+  readonly locked: boolean;
+  /** Not in use before the User says yes. */
+  readonly waiting: WaitingWorkingText | null;
+  /** The newest first. */
+  readonly versions: readonly WorkingTextVersion[];
+}
+export type WorkingTextChange =
+  /** `replaces` is the text that the User changed. */
+  | { readonly text: string; readonly replaces: string }
+  | { readonly locked: boolean }
+  /** The waiting text that the User read. */
+  | { readonly use: WaitingWorkingText }
+  | { readonly back_to: number };

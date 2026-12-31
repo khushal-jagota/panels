@@ -7,7 +7,7 @@ import { read_workspace_states_for_tickets } from '../ticket_workspaces/data.ts'
 import { cleanup_local_workspaces } from '../ticket_workspaces/filesystem.ts';
 import { TestClock } from '../core/clock.ts';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
-import type { Database } from '../core/database/contracts.ts';
+import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 import {
@@ -25,6 +25,7 @@ import {
   stop as stop_schedule,
 } from '../schedules/data.ts';
 import { manager_deletion_blocks } from '../tickets/data/blocks.ts';
+import { tickets_reviewed_from_outside } from '../tickets/data/index.ts';
 import { archive_manager, delete_manager } from '../managers/service.ts';
 import { list_managers, list_manager_summaries } from '../managers/views.ts';
 import { send_message } from '../message_delivery/service.ts';
@@ -143,7 +144,9 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   queue('Settle');
   expect(settle(CHIEF, true)).toBe(true);
   expect.soft(pending()).toHaveLength(0);
-  expect(db.read(settings)).toEqual([]);
+  const settledSchedule = expect.objectContaining({ name: 'Water', manager_state: 'settled' });
+  expect(db.read((sql) => list_schedules(sql, holder))).toContainEqual(settledSchedule);
+  expect(db.read(settings)[0]?.schedules).toContainEqual(settledSchedule);
   db.write((tx) =>
     set_manager_settled(tx, garden, {
       settled: false,
@@ -248,7 +251,9 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     ]);
   });
 
-  expect(db.read(settings)).toEqual([]);
+  const archivedSchedule = expect.objectContaining({ name: 'Daily', manager_state: 'archived' });
+  expect(db.read((sql) => list_schedules(sql, holder))).toContainEqual(archivedSchedule);
+  expect(db.read(settings)[0]?.schedules).toContainEqual(archivedSchedule);
   db.write((tx) => restore_manager(tx, garden, { principal: OWNER, now: due + 86400 }));
   skipped('Water', 'The Manager was settled.');
   skipped('Weed', 'The Manager was archived.');
@@ -301,6 +306,19 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   expect(db.read((sql) => manager_deletion_blocks(sql, orchard))).toEqual([
     { id: freed, title: 'Mow' },
   ]);
+
+  // Risk: to find the Tickets that a Manager reviews for others, an archive or a delete reads the
+  // long texts of every Ticket. The home does nothing else during that read.
+  const plan = db.read((sql) => {
+    const steps: { detail: string }[] = [];
+    const all: ReadSql['all'] = (query, parameters) => {
+      steps.push(...sql.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, parameters));
+      return sql.all(query, parameters);
+    };
+    tickets_reviewed_from_outside({ ...sql, all }, orchard);
+    return steps.map((step) => step.detail);
+  });
+  expect(plan[0]).toContain('USING COVERING INDEX');
 
   const { deleted_ticket_ids } = await remove(orchard, { kind: 'delete' });
   expect(deleted_ticket_ids.sort()).toEqual([...kept.map((row) => row.id), pond.id, inside].sort());

@@ -27,7 +27,7 @@ import {
 } from '../../conversation/contracts.ts';
 import type { ConversationEventPayload } from '../../conversation/events.ts';
 import { delivery_fate_json } from '../../conversation/http.ts';
-import { drop_page_answers } from '../../conversation/message_pages/data.ts';
+import { drop_page_answers, pages_answered_by } from '../../conversation/message_pages/data.ts';
 import { is_task_notice } from '../../conversation/logic/held_line.ts';
 import {
   message_content_from_stored,
@@ -164,6 +164,14 @@ export function conversations_with_queues(sql: ReadSql): string[] {
   return sql
     .all<{ conversation_id: string }>(
       "SELECT DISTINCT conversation_id FROM messages WHERE state='waiting' AND queue_order IS NOT NULL",
+    )
+    .map((row) => row.conversation_id);
+}
+/** With the messages in no queue, and with a steer that the machine can still answer for. */
+export function conversations_with_unsettled_messages(sql: ReadSql): string[] {
+  return sql
+    .all<{ conversation_id: string }>(
+      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain')",
     )
     .map((row) => row.conversation_id);
 }
@@ -359,7 +367,7 @@ export const NOT_FETCHED = `NOT EXISTS (
   WHERE m.message_order=messages.message_order AND m.attempt_id=messages.attempt_id
   AND c.operation IN ('write_prompt','steer') AND c.state NOT IN ('waiting','withdrawn'))`;
 const NOTE_ON_ITS_WAY = "state='sending' AND json_extract(payload,'$.dispatch_note')";
-/** Panels adds a note to a prompt as it goes out. No agent got it, and the next prompt gets a new one. */
+/** Regular Staff adds a note to a prompt as it goes out. No agent got it, and the next prompt gets a new one. */
 export function drop_note(tx: TransactionSql, conversation_id: string): void {
   tx.run(`DELETE FROM messages WHERE conversation_id=? AND ${NOTE_ON_ITS_WAY}`, [conversation_id]);
 }
@@ -772,12 +780,21 @@ function tell_of_outcome(
     (state === 'refused' || state === 'discarded')
   ) {
     tell_the_sender_it_failed(tx, before, state, reason, now);
-    if (before.sender_kind === 'owner') drop_page_answers(tx, message_id);
+    if (before.sender_kind === 'owner') {
+      // The page is open again, and only the message can still say what it answered.
+      const pages = state === 'refused' ? pages_answered_by(tx, message_id, before.outcome) : [];
+      if (pages.length)
+        tx.run(
+          "UPDATE messages SET outcome=json_set(outcome,'$.answers_pages',json(?)) WHERE message_order=?",
+          [JSON.stringify(pages), before.message_order],
+        );
+      drop_page_answers(tx, message_id);
+    }
     // A message that the User withdrew has no reason.
     if (state === 'refused' || reason !== null) push_refused_reply(tx, before.message_order);
   }
 }
-/** The User sees each outcome on screen, and Panels' own messages carry no sender. */
+/** The User sees each outcome on screen, and Regular Staff' own messages carry no sender. */
 function tell_the_sender_it_failed(
   tx: TransactionSql,
   row: MessageRow,

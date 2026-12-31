@@ -42,6 +42,7 @@ import {
 } from './views.ts';
 import type { Json } from './views.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
+import { filed_proposal } from './workspace/filed_proposal.ts';
 import { proposal_filed_event } from './logic/proposal_events.ts';
 import { read_note_of } from './logic/admission.ts';
 import { conversationIsReviewed } from '../navigation/views/review.ts';
@@ -570,7 +571,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         now = services.clock.nowUnix();
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
-      const files = request.body.files;
+      const { files, card } = request.body;
       const uploads = () => new AttachmentUploadService(services.database, services.config.db_path);
       const propose = (tx: TransactionSql) =>
         apply(tx, 'propose', id, {
@@ -580,6 +581,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           expected_stage,
           read_note,
           files: sent_files(tx, uploads, id, files),
+          card,
         });
       const answer = ({ ticket, filed_stage, parts }: ReturnType<typeof propose>) => ({
         ...ticket_json(ticket, now),
@@ -668,5 +670,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           requestContext(request, sql).principal,
         ),
       ),
+  );
+  app.get<{ Params: { ticket_id: string; conversation_id: string; sequence: string } }>(
+    '/tickets/:ticket_id/workspace/filed-proposals/:conversation_id/:sequence',
+    async (request) =>
+      services.database.read((sql) => {
+        const { ticket_id, conversation_id, sequence } = request.params;
+        const line = { conversation_id, sequence: Number(sequence) };
+        return filed_proposal(sql, ticket_id, line, requestContext(request, sql).principal);
+      }),
   );
 };

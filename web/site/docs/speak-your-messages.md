@@ -5,7 +5,7 @@ Say what you want out loud, and your words stand in the message box as text, rea
 
 ## Press the microphone and talk
 
-Say you are out for a walk, and you think of a change to the invoices in your app. Open your [[Managers|Manager]] on your iPhone, press the microphone in the message box, and talk:
+Say you are out for a walk, and you think of a change to the invoices in your app. Open [[The Boss]] on your iPhone, press the microphone in the message box, and talk:
 
 > The invoices need the customer's order number. Put it at the top, next to the date. Some customers do not have one, so leave the line out for them. Show me how it looks before you build it.
 
@@ -21,7 +21,7 @@ Your spoken words come after what is already in the box. In the example, you can
 - press the microphone again and add what you forgot,
 - add a photo of an invoice that a customer sent back.
 
-Then send it as any other message. The Manager gets text, and starts on the invoices while you walk on. [[Talk to an agent]] shows how your message reaches an agent that is already at work.
+Then send it as any other message. The Boss gets text, and starts on the invoices while you walk on. [[Talk to an agent]] shows how your message reaches an agent that is already at work.
 
 ## Speak your reviews too
 

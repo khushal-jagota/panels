@@ -6,7 +6,7 @@
  * the private loopback fixture (a local destination, which must succeed) and to reserved
  * documentation addresses (an isolated synthetic destination with no route, which must fail). It
  * never contacts a real external destination. The agent also reports its environment variable
- * names, so the proof can confirm the environment is clean. With `PANELS_PROBE_HANG=1` the
+ * names, so the proof can confirm the environment is clean. With `REGULAR_STAFF_PROBE_HANG=1` the
  * grandchild never exits, so the proof can show the bounded wait reaps a hanging descendant.
  */
 import { spawn } from 'node:child_process';
@@ -47,8 +47,8 @@ function process_root_report(): Record<string, unknown> {
 }
 
 async function boundary_checks(): Promise<Record<string, string>> {
-  const host = process.env.PANELS_FIXTURE_HOST ?? '127.0.0.1';
-  const port = Number(process.env.PANELS_FIXTURE_PORT ?? '0');
+  const host = process.env.REGULAR_STAFF_FIXTURE_HOST ?? '127.0.0.1';
+  const port = Number(process.env.REGULAR_STAFF_FIXTURE_PORT ?? '0');
   return {
     loopback_fixture: port > 0 ? await connect_outcome({ host, port }) : 'no-fixture',
     synthetic_v4: await connect_outcome(RESERVED_DESTINATIONS[0]),
@@ -59,12 +59,12 @@ async function boundary_checks(): Promise<Record<string, string>> {
 function run_descendant(role: Role): Promise<unknown> {
   // Carry the run-specific marker in argv (not only the environment) so the proof's host-side
   // process check can see this exact generation in /proc and confirm it was reaped on timeout.
-  const marker = process.env.PANELS_PROBE_MARKER;
+  const marker = process.env.REGULAR_STAFF_PROBE_MARKER;
   const argv = marker ? [SELF, `--panels-marker=${marker}`] : [SELF];
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, argv, {
       stdio: ['ignore', 'pipe', 'inherit'],
-      env: { ...process.env, PANELS_PROBE_ROLE: role },
+      env: { ...process.env, REGULAR_STAFF_PROBE_ROLE: role },
     });
     let output = '';
     child.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
@@ -80,7 +80,7 @@ function run_descendant(role: Role): Promise<unknown> {
 }
 
 async function run(role: Role): Promise<Record<string, unknown>> {
-  if (role === 'grandchild' && process.env.PANELS_PROBE_HANG === '1') {
+  if (role === 'grandchild' && process.env.REGULAR_STAFF_PROBE_HANG === '1') {
     setInterval(() => {}, 1 << 30);
     await new Promise(() => {});
   }
@@ -94,7 +94,7 @@ async function run(role: Role): Promise<Record<string, unknown>> {
   return result;
 }
 
-const role = (process.env.PANELS_PROBE_ROLE as Role) ?? 'agent';
+const role = (process.env.REGULAR_STAFF_PROBE_ROLE as Role) ?? 'agent';
 run(role)
   .then((result) => process.stdout.write(`${JSON.stringify(result)}\n`))
   .catch((error: unknown) => {

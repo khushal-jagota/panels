@@ -1,5 +1,11 @@
 import { ownerReceipt } from '../core/authority/logic.ts';
-import { require_unanswered, save_page_answers } from '../conversation/message_pages/data.ts';
+import {
+  pages_answered_by,
+  require_unanswered,
+  save_page_answers,
+  type AnsweredPage,
+} from '../conversation/message_pages/data.ts';
+import { finish_owner_messages } from '../conversation/record/data/read_mark.ts';
 import { answer_at_acceptance } from './acceptance.ts';
 import { own_recipient_delivery } from './lifetime.ts';
 import { OwnerSendRefusalReason, type OwnerSendOutcome } from './contracts.ts';
@@ -73,6 +79,13 @@ export function owner_send_outcome(
   const { conversation_id } = row;
   const state = row.state === 'waiting' || row.state === 'sending' ? 'pending' : row.state;
   const text = (value: unknown) => (typeof value === 'string' ? value : null);
+  const pages =
+    state === 'refused'
+      ? ((answer.answers_pages as AnsweredPage[] | undefined) ??
+        (answer.answers_page ? [answer.answers_page as AnsweredPage] : []))
+      : state === 'uncertain'
+        ? database.read((sql) => pages_answered_by(sql, message_id))
+        : [];
   return {
     message_id,
     conversation_id,
@@ -90,6 +103,11 @@ export function owner_send_outcome(
     ...(state === 'refused' && answer.saved_session_missing === true
       ? { saved_session_missing: true as const }
       : {}),
+    ...(pages.length === 1
+      ? { answers_page: pages[0] }
+      : pages.length
+        ? { answers_pages: pages }
+        : {}),
     ...(database.read((sql) => refusal_has_push(sql, row.message_order, Date.now() / 1000))
       ? { refusal_has_push: true as const }
       : {}),
@@ -114,8 +132,9 @@ export function run_owner_send(
   send: SendOperation,
   client: ClientIdentity | null = null,
 ): Promise<Delivery> {
-  const { sender_message_id: message_id, answers_page } = body;
-  if (answers_page && body.conversation_id === null)
+  const { sender_message_id: message_id, answers_page, owner_finished_sequences } = body;
+  const pages = body.answers_pages ?? (answers_page ? [answers_page] : []);
+  if (pages.length && body.conversation_id === null)
     throw new HttpError(422, 'an answer to a page needs its conversation');
   if (!ownerReceipt(principal) || message_id === null) return send(body, null);
   // An app update between two tries can add the name, and the message is still the same one.
@@ -142,8 +161,8 @@ export function run_owner_send(
       const deliver = (recording_receipt: NativeMessageOperation) =>
         own_recipient_delivery(system, async () => {
           try {
-            if (answers_page)
-              database.read((sql) => require_unanswered(sql, body.conversation_id!, answers_page));
+            for (const page of pages)
+              database.read((sql) => require_unanswered(sql, body.conversation_id!, page));
             return await send(body, { ...recording_receipt, notification_reply });
           } catch (error) {
             // A home that stops did not refuse the message, so a repeat of it can still be accepted.
@@ -170,7 +189,13 @@ export function run_owner_send(
         submission_id: message_id,
         in_admission: (tx, conversation_id) => {
           save_request(tx, conversation_id, message_id, digest);
-          if (answers_page) save_page_answers(tx, body.conversation_id!, answers_page, message_id);
+          for (const page of pages) save_page_answers(tx, body.conversation_id!, page, message_id);
+          // The screen that sent the reply can be gone when the home takes it.
+          if (owner_finished_sequences && body.conversation_id !== null)
+            finish_owner_messages(tx, body.conversation_id, {
+              through: 0,
+              sequences: owner_finished_sequences,
+            });
           if (body.reconciles_sequence !== null)
             stop_push_of_resent_reply(tx, {
               conversation_id,

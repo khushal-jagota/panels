@@ -75,6 +75,15 @@ export function safeRelative(value: string): void {
 export function inside(root: string, target: string): void {
   if (!path_is_within(root, target)) throw new Error('managed file escapes managed root');
 }
+/** The file at `path` in `folder`, or null when it is missing or its real place is outside. */
+export function file_inside(folder: string, path: string): string | null {
+  const file = join(folder, path);
+  try {
+    return path_is_within(realpathSync.native(folder), realpathSync.native(file)) ? file : null;
+  } catch {
+    return null;
+  }
+}
 export function symlink(path: string): boolean {
   try {
     return lstatSync(path).isSymbolicLink();

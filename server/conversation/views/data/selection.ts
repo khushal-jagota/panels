@@ -5,7 +5,7 @@ import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
 import { ConversationEventKind } from '../../events.ts';
 import { conversation_event_payload_from_canonical_json as decode } from '../../record/codec.ts';
 import { PROMPT_OUTCOMES, OUTCOME_KINDS_SQL } from '../../record/data/sender.ts';
-import { launches_subagent, sends_panels_message } from '../../recognized_tool_calls.ts';
+import { launches_subagent, sends_regular_staff_message } from '../../recognized_tool_calls.ts';
 import { event_effect } from '../logic/effects.ts';
 import {
   layout,
@@ -50,8 +50,8 @@ function read_task_positions(sql: ReadSql, id: string) {
     `SELECT sequence,kind,json_extract(payload,'$.task_id') AS task,
       json_extract(payload,'$.parent_task_id') AS parent,
       json_extract(payload,'$.run_id') AS run_id,json_extract(payload,'$.tool_call_id') AS tool_call_id
-     FROM conversation_events WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended')
-     ORDER BY sequence`,
+     FROM conversation_events INDEXED BY conversation_event_kind
+     WHERE conversation_id=? AND kind IN ('background_task_started','background_task_ended') ORDER BY sequence`,
     [id],
   );
   const active = new Map<string, (typeof rows)[number]>();
@@ -390,7 +390,7 @@ export class Selection {
         sequence: row.sequence,
         created_at: row.created_at,
         subagent,
-        sends_message: payload.kind === 'tool_call_started' && sends_panels_message(payload),
+        sends_message: payload.kind === 'tool_call_started' && sends_regular_staff_message(payload),
         effect: event_effect(payload, subagent),
         settlement_sequence: row.result_sequence ?? null,
         tool_status: row.outcome ?? null,
@@ -483,7 +483,6 @@ export class Selection {
         case 'explicit_reply_missing':
           continue;
         case 'message_to_agent':
-        case 'proposal_filed':
         case 'proposal_decided':
           if (lens === 'focus') continue;
           break;

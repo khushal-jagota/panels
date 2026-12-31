@@ -5,7 +5,7 @@ import type { ViewMessagePiece } from './contracts';
 import type { TranscriptRow } from '../transcript';
 import { messageNotDelivered, refusalSentence } from '../transcript';
 import { senderOf, whatThisRowSays } from '../whatHappened';
-import type { ConversationViewItem, ConversationViewPage, ViewHistoryScope, ViewPageCursor } from './contracts';
+import type { ConversationViewItem, ConversationViewLens, ConversationViewPage, ViewHistoryScope, ViewPageCursor } from './contracts';
 
 export function transcriptHistoryEdges(pages: readonly Pick<ConversationViewPage, 'scope' | 'items' | 'older' | 'newer'>[], items: readonly ConversationViewItem[]): {
     scope: ViewHistoryScope; cursor: ViewPageCursor; direction: 'older' | 'newer'; anchorKey: string | null;
@@ -54,8 +54,9 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
         case 'command_reply': return { ...base, kind: body.kind, replyText: body.reply_text };
         case 'system_notice': return { ...base, kind: body.kind, noticeText: body.notice_text };
         case 'ticket_created': return { ...base, kind: body.kind, ticketId: body.ticket_id, title: body.title };
+        case 'manager_created': return { ...base, kind: body.kind, managerId: body.manager_id, title: body.title };
         case 'package_drafted': return { ...base, kind: body.kind, managerId: body.manager_id, title: body.title };
-        case 'proposal_filed': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label };
+        case 'proposal_filed': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label, text: body.text ?? null };
         case 'proposal_decided': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label, decision: body.decision };
         case 'context_compacted':
         case 'turn_stopped': return { ...base, kind: body.kind };
@@ -90,4 +91,15 @@ export function happened(event: ViewRestEvent | null, sender: string): {
     if (event.kind === 'turn_ended' || event.kind === 'context_compacted' || event.kind === 'turn_stopped')
         return whatThisRowSays(rowForBody({ key: 'rest', source_sequence: 0, created_at: 0 }, event), sender);
     return null;
+}
+
+/** Full shows what the agent wrote during its work. The last words of a settled turn are its reply. */
+export function isWorkingNote(reader: { lens: ConversationViewLens; pages: readonly { items: readonly ConversationViewItem[] }[] }, item: ConversationViewRow): boolean {
+    if (reader.lens !== 'full' || item.row_kind !== 'agent_message') return false;
+    if (item.turn_key === null) return true;
+    for (const page of reader.pages)
+        for (const each of page.items)
+            if (each.kind === 'turn' && each.key === item.turn_key)
+                return !each.settled || each.latest_message_key !== item.key;
+    return true;
 }

@@ -113,7 +113,7 @@ export function from_owner(payload: {
 /**
  * Whether Focus shows this event. Focus is what the person said and decided, what was said to
  * them, what needs them, and the work that runs beside the turn: background tasks and subagents.
- * Messages between agents, steps, working notes, Worker briefs, Panels' own system prompts and
+ * Messages between agents, steps, working notes, Worker briefs, Regular Staff' own system prompts and
  * thread changes stay in Full. The page query and the live tail use this rule for every client.
  */
 export function in_focus(payload: ConversationEventPayload, subagent = false): boolean {
@@ -144,7 +144,9 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
     case 'system_notice':
     case 'safety_check_refused':
     case 'ticket_created':
+    case 'manager_created':
     case 'package_drafted':
+    case 'proposal_filed':
     case 'credential_request':
     case 'connection_card':
     case 'permission_asked':
@@ -162,7 +164,7 @@ function from_agent(payload: { sender: Principal | null }) {
 }
 /**
  * Whether Team shows this event. Team is Focus with the messages between this agent and other
- * agents, and the proposals and decisions this agent made. Decisions it received keep Focus's rule.
+ * agents, and the decisions this agent made. Decisions it received keep Focus's rule.
  */
 export function in_team(payload: ConversationEventPayload, subagent = false): boolean {
   switch (payload.kind) {
@@ -175,7 +177,6 @@ export function in_team(payload: ConversationEventPayload, subagent = false): bo
     case 'prompt_discarded':
       return from_owner(payload) || from_agent(payload);
     case 'message_to_agent':
-    case 'proposal_filed':
     case 'proposal_decided':
       return true;
     default:
@@ -457,6 +458,7 @@ export function row_body(
       return { kind: 'system_notice', notice_text: source.notice_text };
     case 'ticket_created':
       return { kind: source.kind, ticket_id: source.ticket_id, title: source.title };
+    case 'manager_created':
     case 'package_drafted':
       return { kind: source.kind, manager_id: source.manager_id, title: source.title };
     case 'proposal_filed':
@@ -465,6 +467,7 @@ export function row_body(
         ticket_id: source.ticket_id,
         ticket_title: source.ticket_title,
         field_label: source.field_label,
+        ...(source.text ? { text: source.text } : {}),
       };
     case 'proposal_decided':
       return {

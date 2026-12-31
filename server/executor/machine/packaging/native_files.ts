@@ -33,10 +33,7 @@ export async function node_version(root: string): Promise<string> {
   const numbers = ['MAJOR', 'MINOR', 'PATCH'].map((name) =>
     Number(new RegExp(`NODE_${name}_VERSION\\s+(\\d+)`).exec(header)?.[1] ?? NaN),
   );
-  if (
-    !(numbers[0] === 24 || (numbers[0] === 22 && numbers[1]! >= 18)) ||
-    !numbers.every(Number.isSafeInteger)
-  )
-    throw new Error('Mac runtime needs Node 22.18+ or Node 24.');
+  if (numbers[0] !== 26 || !numbers.every(Number.isSafeInteger))
+    throw new Error('Mac runtime needs Node 26.');
   return numbers.join('.');
 }

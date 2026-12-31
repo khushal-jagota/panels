@@ -1,7 +1,7 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
-  import SkeletonRegion from "./SkeletonRegion.svelte";
+  import LoadingShape from "./LoadingShape.svelte";
   /** One waiting proposal, as a card.
    *
    * This is the ask itself — the Ticket's title, its recap,
@@ -229,8 +229,9 @@
   {/if}
 {/snippet}
 
-<SkeletonRegion shape="block" loading={waitingForDetail} loadingText="Loading approval...">
-{#if readError}
+{#if waitingForDetail}
+  <div class="approval-loading" role="status" aria-busy="true" aria-label="Loading approval"><LoadingShape /></div>
+{:else if readError}
   <div>
     <ErrorLine error={readError} />
     {#if title !== null}<div class="quiet-line">{linkLabels(title)}</div>{/if}
@@ -299,7 +300,7 @@
         {/if}
       </div>
 
-      {#snippet revisionEditor(flashDecisions: () => void, askingForNote: boolean, note: ReturnType<typeof proposalNote>)}
+      {#snippet revisionEditor(flashDecisions: () => void, askingForNote: boolean, note: ReturnType<typeof proposalNote>, answersTile: Snippet | undefined)}
         <!-- The note goes with the explicit decision. Enter flashes the decision buttons and
              Shift+Enter adds a line; the field never chooses Send back or Approve. Spoken words append to the note. -->
         <div class="review-revise" data-review-revision>
@@ -310,6 +311,7 @@
             bind:value={note.text}
             bind:intakeBusy={attachmentReadBusy}
             attachmentsHidden={isCommandStage(cardDetail)}
+            beforeAttachments={answersTile}
             placeholder={askingForNote ? "Add a note to send back" : "Add a note…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
@@ -323,7 +325,6 @@
   {/if}
 {/if}
 
-</SkeletonRegion>
 <!-- While the approval loads or is being refreshed, the queue's own actions (Skip, Open ticket)
      stay at hand at the right: they never wait on the proposal. -->
 {#if !readError && !cardDetail && (!healthyDetail || (!manifestMissingWorkerType && isStale(healthyDetail)))}
@@ -333,6 +334,7 @@
 {/if}
 
 <style>
+  .approval-loading { height:160px; }
   /* An error state's actions about the queue sit at the right, like every button row. */
   .review-card-actions { display:flex; align-items:center; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-3); }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { computer } from "./computer";
   import { onDestroy, onMount, tick } from "svelte";
   import MarkdownBlock from "../components/MarkdownBlock.svelte";
   import OfficeLine from "../components/office/OfficeLine.svelte";
@@ -61,7 +62,7 @@
   // The guide ships offline. Its other pages open from the public repository.
   const guide = (installation.match(/### 4\. Reach the home[\s\S]*?(?=\n### 5\.)/)?.[0] ?? "")
     .replace(/\]\((\.\.[^)]*)\)/g, (_, relative: string) =>
-      `](${new URL(relative, "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md").href})`);
+      `](${new URL(relative, "https://github.com/regularstaff/regular-staff/blob/main/ops/mac-home/installation.md").href})`);
 
   onMount(async () => {
     stopWatching = desktopBridge().onServerSetup!(follow);
@@ -184,7 +185,7 @@
     <div role="status">
       {#each rows as row (row.name)}
         <OfficeLine state={row.state}>{row.name}{#if row.asks && view?.page}<button type="button" class="button button--secondary open" onclick={() => void desktopBridge().openServerSetupPage!()}>Open</button>{/if}</OfficeLine>
-        {#if row.asks && view?.page}<p class="under">{view.page === "https" ? "Turn on HTTPS in Tailscale. This Mac needs it to open your server." : "Confirm in Tailscale that this server is yours."}</p>{/if}
+        {#if row.asks && view?.page}<p class="under">{view.page === "https" ? `Turn on HTTPS in Tailscale. This ${computer} needs it to open your server.` : "Confirm in Tailscale that this server is yours."}</p>{/if}
       {/each}
     </div>
     {#if quiet}<p class="under" role="status">Still at work. This can take a few minutes.</p>{/if}
@@ -195,7 +196,7 @@
   {@const hidden = result.name === "home-exists" && !result.origin}
   {@const details = result.key ? `${result.key.address} ${result.key.fingerprint}` : result.detail}
   {#key result}<OfficeStep name="server-result" title={shown.title} onback={busy ? undefined : () => void toForm()}>
-    <p class="result" role="alert">{problem || (hidden ? "Regular Staff is already on this server, but this Mac cannot see it in Tailscale." : result.sentence)}</p>
+    <p class="result" role="alert">{problem || (hidden ? `Regular Staff is already on this server, but this ${computer} cannot see it in Tailscale.` : result.sentence)}</p>
     {#if hidden}
       <button type="button" class="office-link" aria-expanded={byHand} aria-controls="by-hand" onclick={() => byHand = !byHand}>How to finish by hand</button>
       <div id="by-hand" class="guide" hidden={!byHand}><MarkdownBlock text={guide} /></div>
@@ -219,7 +220,7 @@
     <form id="server-form" onsubmit={submit}>
       <label>Address<input bind:this={addressInput} bind:value={address} oninput={() => problem = ""} disabled={running} spellcheck="false" autocomplete="off" aria-describedby="server-problem" /></label>
       <label>Password<input type="password" bind:this={passwordInput} bind:value={password} oninput={() => problem = ""} disabled={running} autocomplete="off" aria-describedby="server-key server-problem" /></label>
-      <p class="hint" id="server-key">No password? Leave it empty to use the SSH key of this Mac.</p>
+      <p class="hint" id="server-key">No password? Leave it empty to use the SSH key of this {computer}.</p>
       <div id="server-problem">{#if problem}<p class="office-problem" role="alert">{problem}</p>{/if}</div>
     </form>
     {#if terminal && command && !running}

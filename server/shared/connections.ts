@@ -46,6 +46,8 @@ export interface ConnectionAccount {
   state: AccountState;
   stopped_at: number | null;
   updated_at: number;
+  /** Only for the User. It stands after the question before Disconnect. An older home sends none. */
+  disconnect_note?: string | null;
 }
 /** An account that only the home uses, for the cloud computers of Tickets. */
 export interface CloudAccount {
@@ -77,11 +79,25 @@ export interface SetupField {
   placeholder: string | null;
   description: string | null;
 }
+/** One step for a person who makes an own ID and secret. A sheet shows its parts in this order. */
+export interface SetupStep {
+  /** `**` stands around the words that the person sees on the page of the service. */
+  text: string;
+  page: { label: string; address: string } | null;
+  copy: string | null;
+  after_copy: string | null;
+  /** The boxes of `client_fields` stand here. */
+  fields: boolean;
+  help: string | null;
+}
 export interface ServiceSetup {
   service: string;
   key_ways: Array<{ auth_type: 'api_key' | 'custom_credential'; fields: SetupField[] }>;
   client_fields: SetupField[];
   return_address: string;
+  steps: SetupStep[];
+  /** Why the person cannot make an own ID and secret here. Then there are no steps. */
+  setup_problem: string | null;
   /** Accounts whose setup a new account of this service can use. */
   saved_setups: Array<{ account_id: string; name: string | null }>;
 }

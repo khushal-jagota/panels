@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField } from "../../../../server/shared/connections";
+  import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField, SetupStep } from "../../../../server/shared/connections";
   import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
@@ -15,7 +15,6 @@
 
   /* The one sheet that connects a service, or signs one account in again. It opens on CONNECT_EVENT. */
   const POLL_MS = 1500;
-  const GOOGLE_SETUP_PAGE = "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true";
   const DOES: Record<string, string> = {
     gmail: "Read, write and send email", googlecontacts: "Read and change contacts", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
     slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
@@ -63,6 +62,7 @@
   /** A saved setup signs in, and a new account can still bring its own. */
   const usesSavedSetup = $derived(way === "sign_in" && !again && !!setup?.saved_setups.length && ways.includes("service_setup"));
   const otherWay = $derived(ways.filter(item => !usesSavedSetup || item !== "service_setup").slice(0, 2).find(item => item !== way));
+  const steps = $derived(setup?.steps ?? []);
   const ready = (fields: readonly SetupField[]) => fields.every(field => !field.required || entered[field.key]?.trim());
 
   /** Changes what the sheet shows. Its height moves from the old size to the new one. */
@@ -100,7 +100,7 @@
       const [catalog, found] = await Promise.all([queryClient.ensureQueryData(queries.connectionCatalog()), readSetup(service)]);
       if (mine !== turn) return;
       const listed: Way[] = (catalog.byId.get(service)?.ways ?? []).filter(item => item !== "key" || !request?.withoutKey);
-      // An account keeps the setup that it started with. Panels also uses a saved one for the next account, except at Google.
+      // An account keeps the setup that it started with. Regular Staff also uses a saved one for the next account, except at Google.
       if (account?.auth_type === "oauth2" || (found.saved_setups.length && listed.includes("service_setup"))) listed.unshift("sign_in");
       const byKey = account && !request?.withoutKey && !["oauth2", "short_code"].includes(account.auth_type);
       const first = byKey ? "key" : listed[0] ?? "key";
@@ -225,6 +225,17 @@
     <label class="settings-field">{item.label}<input class="settings-input" type={item.secret ? "password" : "text"} placeholder={item.placeholder ?? ""} autocomplete="off" spellcheck="false" bind:value={entered[item.key]} /></label>
   {/if}
 {/snippet}
+{#snippet marked(text: string)}{#each text.split("**") as part, index}{#if index % 2}<b>{part}</b>{:else}{part}{/if}{/each}{/snippet}
+{#snippet setupStep({ text, page, copy, after_copy, fields, help }: SetupStep)}
+  <div class="form">
+    <p>{@render marked(text)}</p>
+    {#if page}<div><Button href={page.address} target="_blank" rel="noopener noreferrer">{page.label} ↗</Button></div>{/if}
+    {#if copy}<CopyLine text={copy} label="Return address" />{/if}
+    {#if after_copy}<p>{@render marked(after_copy)}</p>{/if}
+    {#if fields}{#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}{/if}
+    {#if help}<small class="help">{help}</small>{/if}
+  </div>
+{/snippet}
 {#snippet signInKey(label: string, from: Parameters<typeof signIn>[0], disabled = false)}
   <Button variant="primary" class="wide" disabled={disabled || phase === "busy"} onclick={() => void signIn(from)}>{phase === "busy" ? "Opening…" : error ? "Try again" : label}</Button>
 {/snippet}
@@ -262,17 +273,14 @@
             {#each setup.saved_setups as saved (saved.account_id)}{@render signInKey(saved.name ? `Sign in as ${saved.name}` : "Sign in with Google", { setup_of: saved.account_id })}{/each}
             <Button class="wide" onclick={() => void change(() => { newGoogle = true; error = null; })}>Use another Google account</Button>
           </div>
+        {:else if setup?.setup_problem}
+          <p class="center">{setup.setup_problem}</p>
         {:else}
-          <div class="dots" role="img" aria-label={`Step ${step + 1} of 4`}>{#each [0, 1, 2, 3] as dot (dot)}<i class:on={dot <= step}></i>{/each}</div>
-          <div class="step">
-            {#if step === 0}<p>Make a project on Google’s page, and give it a name.</p><Button href={GOOGLE_SETUP_PAGE} target="_blank" rel="noopener noreferrer">Open Google ↗</Button>
-            {:else if step === 1}<p>Paste this return address there.</p><CopyLine text={setup?.return_address ?? ""} label="Return address" />
-            {:else if step === 2}<p>Agree to Google’s terms. Then press Continue on Google’s page.</p>
-            {:else}<p>Copy the ID and the secret from Google to here.</p><div class="form">{#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}</div>{/if}
-          </div>
+          <div class="dots" role="img" aria-label={`Step ${step + 1} of ${steps.length}`}>{#each steps as _, dot (dot)}<i class:on={dot <= step}></i>{/each}</div>
+          <div class="step">{@render setupStep(steps[step]!)}</div>
           <div class="between">
-            {#if step > 0}<Button variant="ghost" onclick={() => void change(() => { step -= 1; })}>Back</Button>{:else}<small>Once, for all Google services</small>{/if}
-            {#if step < 3}<Button variant="primary" onclick={() => void change(() => { step += 1; })}>Next</Button>
+            {#if step > 0}<Button variant="ghost" onclick={() => void change(() => { step -= 1; })}>Back</Button>{:else}<small>Once for each Google account</small>{/if}
+            {#if step < steps.length - 1}<Button variant="primary" disabled={steps[step]!.fields && !ready(setup?.client_fields ?? [])} onclick={() => void change(() => { step += 1; })}>Next</Button>
             {:else}<Button variant="primary" disabled={phase === "busy" || !ready(setup?.client_fields ?? [])} onclick={() => void signIn({ client: filled(setup?.client_fields ?? []) })}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Sign in with Google"}</Button>{/if}
           </div>
         {/if}
@@ -280,9 +288,7 @@
         <Button variant="primary" class="wide" onclick={() => void showCode()}>{error ? "Try again" : "Get a code"}</Button>
       {:else if way === "service_setup"}
         <div class="form">
-          <p>Make an ID and a secret at {name}. Paste this return address there.</p>
-          <CopyLine text={setup?.return_address ?? ""} label="Return address" />
-          {#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}
+          {#each steps as own}{@render setupStep(own)}{/each}
           {@render signInKey(`Sign in with ${name}`, { client: filled(setup?.client_fields ?? []) }, !ready(setup?.client_fields ?? []))}
         </div>
       {:else if way === "key"}
@@ -327,7 +333,9 @@
   .form p { margin:0; }
   .body :global(.wide) { width:100%; justify-content:center; min-height:36px; }
   .body .settings-input { background:var(--surface-recessed); font-style:normal; }
-  .code-line { text-align:center; }
+  .form b { font-weight:600; color:var(--tone-strong); }
+  .help { font-size:var(--type-small); line-height:1.5; color:var(--tone-tertiary); }
+  .code-line, .center { text-align:center; }
   .body :global(.code-page) { margin-top:var(--space-3); }
   .dots { display:flex; justify-content:center; gap:5px; margin-bottom:var(--space-4); }
   .dots i { width:22px; height:3px; border-radius:2px; background:var(--surface-input); transition:background-color var(--motion-base) var(--motion-ease); }
@@ -336,7 +344,7 @@
   .between { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin-top:var(--space-4); }
   .between small { font-size:var(--type-small); color:var(--tone-tertiary); }
   .waiting { display:flex; align-items:center; justify-content:center; gap:var(--space-2); }
-  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .other { display:block; width:100%; margin-top:var(--space-3); padding:var(--space-1); border:0; background:none; color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-small); text-align:center; cursor:pointer; transition:color var(--motion-base) var(--motion-ease); }
   .other:hover { color:var(--tone-strong); }
   @media (max-width:720px) { .connect-sheet { width:100%; max-width:100%; max-height:92%; margin:auto 0 0; border-radius:18px 18px 0 0; } .body { padding-bottom:calc(var(--space-5) + env(safe-area-inset-bottom)); } .close { width:36px; height:36px; } .body :global(.wide) { min-height:44px; } }

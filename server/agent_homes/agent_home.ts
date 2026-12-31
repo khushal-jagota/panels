@@ -1,3 +1,4 @@
+import { agent_commands } from '../skills/agent_text.ts';
 import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
@@ -17,8 +18,10 @@ export function instruction_files(): string {
     .join(' and ');
 }
 
-export function agent_home_text(role: AgentHomeRole, mac?: boolean): string {
-  return role === 'worker' ? worker_home_text(mac) : supervisor_home_text(SUPERVISOR_PARTS[role]);
+export function agent_home_text(role: AgentHomeRole, mac?: boolean, staff = false): string {
+  const template =
+    role === 'worker' ? worker_home_text(mac) : supervisor_home_text(SUPERVISOR_PARTS[role]);
+  return agent_commands(template, staff);
 }
 
 const FIND_COMMANDS = `Run \`panels --help\` for the commands of your role, and \`--help\` on a command for its inputs.`;
@@ -187,15 +190,16 @@ async function is_new_home(folder: string): Promise<boolean> {
   return !instruction_file_names().some((name) => names.has(name));
 }
 
-// Panels sets a home up once. It creates each file or folder only when it is missing. After that
+// Regular Staff sets a home up once. It creates each file or folder only when it is missing. After that
 // it only takes out a retired section that still has its exact words, so an agent's own edits last.
 export async function prepare_agent_home(
   folder: string,
   role: AgentHomeRole,
   mac?: boolean,
+  staff = false,
 ): Promise<void> {
   const is_shown = self_improving_staff_is_shown();
-  // Panels writes its record of the checkouts of a Ticket in `logs/`.
+  // Regular Staff writes its record of the checkouts of a Ticket in `logs/`.
   if (role === 'worker' || !is_shown)
     await mkdir(join(folder, LOGS_DIRECTORY), { recursive: true });
   if (role !== 'worker') {
@@ -207,7 +211,7 @@ export async function prepare_agent_home(
       for (const [name, rule] of Object.entries(starter_rules(role)))
         await write_when_missing(join(rules, name), rule);
   }
-  const text = agent_home_text(role, mac);
+  const text = agent_home_text(role, mac, staff);
   for (const name of instruction_file_names()) {
     const file = join(folder, name);
     // This cannot be taken back, so a home keeps the section until the memory is there.

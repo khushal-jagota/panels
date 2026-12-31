@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as pause } from 'node:timers/promises';
 import {
   BackendSpawnFailed,
+  MachineTakesNoManagers,
   UserInputAnswerWriteFailed,
 } from '../conversation/backends/contracts.ts';
 import type {
@@ -189,7 +190,7 @@ export class MachineRuns {
   ): WireValue<'WorkspaceRepository'> | null => {
     this.admit();
     const owner = this.require_current_owner(start);
-    const ticket_id = workspace_ticket(owner);
+    const ticket_id = workspace_ticket(owner, start);
     if (ticket_id === null) return null;
     return this.database.read((sql) => read_ticket_workspace_repository(sql, ticket_id));
   };
@@ -198,7 +199,7 @@ export class MachineRuns {
     this.admit();
     const owner = this.require_current_owner(start);
     if (owner.kind === 'conversation') return {};
-    const ticket_id = workspace_ticket(owner);
+    const ticket_id = workspace_ticket(owner, start);
     if (ticket_id === null) {
       const request = this.database.read((sql) => awaited_home_request(sql, owner.id));
       // Older machine code would start the agent in an empty home.
@@ -230,13 +231,8 @@ export class MachineRuns {
       throw new BackendSpawnFailed(
         this.database.read((sql) => machine_unavailable_reason(this.machine_id, sql)),
       );
-    if (
-      owner.kind === 'manager' &&
-      (!this.presence.is_present() ||
-        record.lease?.manager_workspace_handoff !== true ||
-        record.lease.admission_stopped)
-    )
-      throw new BackendSpawnFailed(
+    if (owner.kind === 'manager' && !this.presence.takes_managers())
+      throw new MachineTakesNoManagers(
         'This machine must finish its update before it can open Manager workspaces',
       );
     const child = {
@@ -262,6 +258,11 @@ export class MachineRuns {
       if (principal?.kind !== 'reviewer')
         throw new BackendSpawnFailed('This review does not need its agent any more');
       return { kind: 'reviewer', id: principal.id };
+    }
+    if (actor === 'subagent') {
+      if (principal?.kind !== 'subagent')
+        throw new BackendSpawnFailed('The work of this sub-agent ended');
+      return { kind: 'subagent', id: principal.id };
     }
     if (actor === 'chief') {
       if (principal?.kind !== 'chief')
@@ -395,6 +396,14 @@ export class MachineRuns {
       );
       return result?.child_outcome ?? null;
     });
+  }
+  supports_staff_command(child: ChildReference): boolean {
+    const record = this.presence.record();
+    return (
+      record?.executor_incarnation === child.executor_incarnation &&
+      record.lease?.staff_command === true &&
+      !record.lease.admission_stopped
+    );
   }
   supports_steer_file_preparation(child: ChildReference): boolean {
     const record = this.presence.record();
@@ -707,7 +716,7 @@ export class MachineRuns {
       )
         throw new ExecutorValidationError('child_stopped conflicts with its command');
     }
-    // A revoked child does nothing more in Panels, but the proof of its stop still counts.
+    // A revoked child does nothing more in Regular Staff, but the proof of its stop still counts.
     if (
       this.store.child_assignment(outcome.child) === null &&
       !(row !== null && this.store.has_closed_child_assignment(outcome.child))

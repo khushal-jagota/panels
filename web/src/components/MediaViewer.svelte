@@ -1,5 +1,6 @@
 <script lang="ts">
   import { closeMediaViewer, mediaViewer, moveMediaViewer } from "../lib/mediaViewer.svelte";
+  import AnswersSheet from "./AnswersSheet.svelte";
   import FileWait from "./FileWait.svelte";
   import { readSvgPicture } from "../lib/chatMediaPreview";
   import { arrive, leave } from "../lib/motion/presence";
@@ -11,13 +12,14 @@
   let closeButton = $state<HTMLButtonElement>();
   let viewed = $derived(mediaViewer.viewed);
   let item = $derived(viewed ? viewed.items[viewed.at] : null);
+  let media = $derived(item?.kind === "answers" ? null : item);
   let several = $derived((viewed?.items.length ?? 0) > 1);
   let open = $derived(viewed !== null);
   let progress = $state<"waiting" | "shown" | "failed">("waiting");
   let attempt = $state(0);
   let long = $state(false);
   let svgPicture = $state<string | null>(null);
-  let href = $derived(item?.chatSvg ? svgPicture : item?.href ?? null);
+  let href = $derived(media?.chatSvg ? svgPicture : media?.href ?? null);
   $effect.pre(() => { item; attempt; progress = "waiting"; long = false; });
   const shown = () => { progress = "shown"; };
   const failed = () => { progress = "failed"; };
@@ -29,9 +31,9 @@
   $effect(() => {
     attempt;
     svgPicture = null;
-    if (!item?.chatSvg) return;
+    if (!media?.chatSvg) return;
     const controller = new AbortController();
-    readSvgPicture(item.href, controller.signal)
+    readSvgPicture(media.href, controller.signal)
       .then(picture => { if (!controller.signal.aborted) svgPicture = picture; })
       .catch(() => { if (!controller.signal.aborted) failed(); });
     return () => controller.abort();
@@ -87,16 +89,19 @@
     <div class="media-viewer-bar">
       <span class="media-viewer-name">{item.label}</span>
       {#if several}<span class="media-viewer-count" role="status" data-media-viewer-count>{viewed.at + 1} of {viewed.items.length}</span>{/if}
-      <a class="media-viewer-button" href={item.href} download={item.downloadName} aria-label={`Download ${item.label}`}>
+      {#if media}<a class="media-viewer-button" href={media.href} download={media.downloadName} aria-label={`Download ${item.label}`}>
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.5v9M6 9l4 4 4-4M4.5 16h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </a>
+      </a>{/if}
       <button bind:this={closeButton} type="button" class="media-viewer-button" aria-label="Close" onclick={closeMediaViewer}>
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
       </button>
     </div>
     {#key `${viewed.at}\n${attempt}`}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="media-viewer-stage" class:long onclick={backdrop} ontouchstart={touchStart} ontouchend={touchEnd}>
+    <div class="media-viewer-stage" class:answers={item.kind === "answers"} class:long onclick={backdrop} ontouchstart={touchStart} ontouchend={touchEnd}>
+      {#if item.kind === "answers"}
+        <AnswersSheet going={item.going()} />
+      {:else}
       {#if item.kind === "video"}
         <!-- svelte-ignore a11y_media_has_caption -->
         <video class="media-viewer-media" class:unseen={progress !== "shown"} src={item.href} controls autoplay playsinline aria-label={item.label}
@@ -104,8 +109,9 @@
       {:else if href}
         <img class="media-viewer-media" class:unseen={progress !== "shown"} src={href} alt={item.label} onload={pictureShown} onerror={failed} />
       {/if}
-      <FileWait name={item.label} load={`${item.href}\n${attempt}`} waiting={progress === "waiting"} failed={progress === "failed"} cover={false} onAgain={() => { attempt += 1; }}
+      <FileWait shape={item.kind} name={item.label} load={`${item.href}\n${attempt}`} waiting={progress === "waiting"} failed={progress === "failed"} cover={false} onAgain={() => { attempt += 1; }}
         reason="It was moved or deleted, this browser cannot open it, or the connection was lost." />
+      {/if}
     </div>
     {/key}
     {#if several}
@@ -157,8 +163,9 @@
   .media-viewer:has(.media-viewer-moves) .media-viewer-stage { padding-bottom: var(--space-4); }
   .media-viewer-stage.long { overflow-y: auto; grid-template-rows: auto; place-items: start center; }
   .media-viewer-stage.long .media-viewer-media { width: min(520px, 100%); max-height: none; }
+  .media-viewer-stage.answers { padding-inline: var(--space-4); }
   @media (max-width: 600px) {
-    .media-viewer-stage { padding: 0 0 var(--space-6); }
+    .media-viewer-stage:not(.answers) { padding: 0 0 var(--space-6); }
     .media-viewer-media { border-radius: 0; }
   }
 </style>

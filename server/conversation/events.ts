@@ -44,6 +44,7 @@ export const ConversationEventKind = {
   safety_check_refused: 'safety_check_refused',
   system_notice: 'system_notice',
   ticket_created: 'ticket_created',
+  manager_created: 'manager_created',
   package_drafted: 'package_drafted',
   proposal_filed: 'proposal_filed',
   proposal_decided: 'proposal_decided',
@@ -102,6 +103,12 @@ export class UserInputOption {
     this.description = values.description;
   }
 }
+
+/**
+ * A question with this ID takes an answer only from the User. An agent above the Ticket can answer
+ * each other question. Machine code and saved events carry the ID already, so they need no new field.
+ */
+export const ONLY_THE_USER_QUESTION = 'only_the_user';
 
 export class UserInputQuestion {
   readonly question_id: string;
@@ -524,9 +531,9 @@ export class PermissionAskedEventPayload {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
-  /** Allow choices that Panels does not show. Only Dangerous mode can choose one. */
+  /** Allow choices that Regular Staff does not show. Only Dangerous mode can choose one. */
   readonly withheld_options: readonly PermissionAskOption[];
-  /** The choice that Dangerous mode made when this ask was recorded. Panels answers with it at once,
+  /** The choice that Dangerous mode made when this ask was recorded. Regular Staff answers with it at once,
    * so the ask waits for no one and raises no alert. */
   readonly dangerous_mode_option_id: string | null;
   constructor(values: {
@@ -765,6 +772,16 @@ export class TicketCreatedEventPayload {
   }
 }
 
+export class ManagerCreatedEventPayload {
+  readonly kind = ConversationEventKind.manager_created;
+  readonly manager_id: string;
+  readonly title: string;
+  constructor(values: { manager_id: string; title: string }) {
+    this.manager_id = values.manager_id;
+    this.title = values.title;
+  }
+}
+
 /** The Manager in this chat drafted its package. The iPhone app shows only the title. */
 export class PackageDraftedEventPayload {
   readonly kind = ConversationEventKind.package_drafted;
@@ -781,8 +798,7 @@ export class ProposalFiledEventPayload {
   readonly ticket_id: string;
   readonly ticket_title: string;
   readonly field_label: string;
-  /** Its whole text at the filing, for a later message about it. No page shows it from here. Older
-   *  events do not have it, and null says that it was not kept. */
+  /** Its whole text at the filing. Older events do not have it, and null says that it was not kept. */
   readonly text?: string | null;
   constructor(values: {
     ticket_id: string;
@@ -883,6 +899,7 @@ export type ConversationEventPayload =
   | SafetyCheckRefusedEventPayload
   | MessageToAgentEventPayload
   | TicketCreatedEventPayload
+  | ManagerCreatedEventPayload
   | PackageDraftedEventPayload
   | ProposalFiledEventPayload
   | ProposalDecidedEventPayload

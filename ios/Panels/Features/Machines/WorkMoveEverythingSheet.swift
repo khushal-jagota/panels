@@ -84,7 +84,7 @@ struct WorkMoveEverythingSheet: View {
             Label(machine.name, systemImage: TicketMachine.symbol(icon: machine.icon))
         } header: { PanelsSectionTitle("To") } footer: {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                Text("Unfinished Workers, active Managers and the Boss start new conversations from their records. Push work before the move.")
+                Text("Unfinished tasks, active Managers and the Boss start new conversations from their records. Push work before the move.")
                 if lookup.resource.value == nil, let error = lookup.resource.error {
                     Text(error).foregroundStyle(PanelsTheme.error)
                     Text("Progress is unavailable. Reopen this sheet to check it again.")

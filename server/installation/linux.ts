@@ -1,15 +1,20 @@
-import { existsSync } from 'node:fs';
-import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { update_home_command } from './commands.ts';
+import { existsSync, lstatSync } from 'node:fs';
+import { lstat, mkdir, open, readdir, readFile, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { resolved_path } from '../environments/paths.ts';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import {
   assert_release_execution,
   ReleaseCommandTimedOut,
 } from '../environments/release/process.ts';
+import { turn_on_lingering } from './lingering.ts';
 import { first_machine_arguments } from './machine.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
+import { HomeRefusal } from './refusal_words.ts';
 import { service_answer } from './service_answer.ts';
+import { holds_work } from './unfinished.ts';
 import { home_service_environment, machine_service_environment } from './environment.ts';
 import {
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
@@ -25,6 +30,7 @@ import {
   SCHEDULED_SUFFIXES,
   unit_command,
   unit_directory,
+  unit_environment,
   unit_value,
   unit_works_in,
 } from './service_definition.ts';
@@ -128,14 +134,8 @@ export async function create_linux_home_service(
     files,
     links: [],
     async preflight(execution) {
-      const linger = await host.command(
-        ['loginctl', 'show-user', String(host.uid), '--property=Linger', '--value'],
-        execution,
-        HOME_SERVICE_OBSERVATION_TIMEOUT_SECONDS,
-        true,
-      );
-      if (linger.code !== 0 || linger.stdout.trim() !== 'yes')
-        throw new Error('Enable user lingering before installation');
+      // Lingering also starts the service manager that the next command asks.
+      await turn_on_lingering(host, execution);
       await command(['show-environment'], execution);
       for (const file of files) {
         await require_absent(file.path);
@@ -321,6 +321,67 @@ export const remove_linux_home_service: HomeServiceRemoval = async (
     await units.change(['daemon-reload']);
 };
 
+/** Write what is missing, and what a power loss cut off. Nothing changes if a file has other words. */
+async function complete_files(files: HomeServicePlan['files']): Promise<void> {
+  const incomplete: HomeServicePlan['files'][number][] = [];
+  for (const file of files) {
+    const found = await readFile(file.path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (found === file.content) continue;
+    if (found !== null && !file.content.startsWith(found))
+      throw new HomeRefusal(`A person changed this file, so the setup did not go on: ${file.path}`);
+    incomplete.push(file);
+  }
+  for (const { path, content, mode } of incomplete) {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const file = await open(path, 'w', mode);
+    try {
+      await file.writeFile(content);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    const folder = await open(dirname(path));
+    try {
+      await folder.sync();
+    } finally {
+      await folder.close();
+    }
+  }
+}
+/**
+ * Bring an install that lost its power after its mark was gone to the point where `turn_on` can
+ * finish it. A home that ran and is off now was turned off by a person, so it stays off.
+ */
+export async function complete_linux_home(
+  request: HomeInstallRequest,
+  command_link: HomeServicePlan['files'][number],
+  host: HomeInstallHost,
+  execution: ReleaseExecution,
+): Promise<void> {
+  const units = linux_units(host, execution);
+  const name = request.service + '.service';
+  if (await units.runs(name)) return;
+  const { root, service } = request;
+  if (holds_work({ system: 'linux', account_home: host.account_home, root, service }, null))
+    throw new HomeRefusal(`Regular Staff in ${root} is not running. Start it, then try again.`);
+  await probe_loopback_port(request.port).catch(() => {
+    throw new HomeRefusal(
+      `Another program uses port ${request.port}. Close that program, then try again.`,
+    );
+  });
+  const { files } = await create_linux_home_service(request, host);
+  const command = lstatSync(command_link.path, { throwIfNoEntry: false });
+  const no_command = !command || (command.isFile() && command.size === 0);
+  await complete_files(no_command ? [...files, command_link] : files);
+  update_home_command(host.account_home, root);
+  await units.change(['daemon-reload']);
+  // One step, because the first look into the database leaves files, as a home that ran does.
+  await units.change(['enable', '--now', name]);
+}
+
 interface LoginUnit {
   readonly role: HomePartRole;
   /** The unit that starts at login. */
@@ -430,5 +491,49 @@ export function linux_home_control(
     // The job of a machine update waits for its own end, so nobody waits for it here.
     start: (part) =>
       units.change(['start', ...(part.role === 'machine_update' ? ['--no-block'] : []), part.name]),
+    async start_files(home) {
+      const names: string[] = [],
+        stamps: string[] = [],
+        unsure: string[] = [];
+      const present = (name: string) =>
+        lstatSync(join(units.directory, name), { throwIfNoEntry: false });
+      for (const suffix of ['', ...SCHEDULED_SUFFIXES]) {
+        const service = home.service + suffix + '.service',
+          timer = home.service + suffix + '.timer';
+        const content = await units.read(service);
+        const own = content !== null && unit_works_in(content, home.root, host.account_home);
+        if (content !== null) (own ? names : unsure).push(service);
+        const starts = suffix === '' ? null : await units.read(timer);
+        if (starts === null) continue;
+        (own && timer_starts(starts, timer) ? names : unsure).push(timer);
+        // systemd keeps the time of the last run there.
+        const stamp = join(host.account_home, '.local/share/systemd/timers', 'stamp-' + timer);
+        if (own && existsSync(stamp)) stamps.push(stamp);
+      }
+      const machines: string[] = [];
+      for (const machine of home.machines)
+        for (const { role, name } of await linux_machine_units(machine, host, units.read)) {
+          names.push(name);
+          if (role === 'machine') machines.push(name);
+        }
+      // Only its link is in the unit folder.
+      const update = home_update_unit(join(home.root, 'data'));
+      if (present(update)) names.push(update);
+      const path = (name: string) => join(units.directory, name);
+      return {
+        own: [...names.map(path), ...stamps],
+        comeback_units: machines.map(path),
+        // A person writes such a folder.
+        unsure: [
+          ...unsure,
+          ...names.map((name) => name + '.d').filter((name) => present(name) !== undefined),
+        ].map(path),
+      };
+    },
+    async environment(home, part) {
+      const name = home.service + (part === 'machine' ? MACHINE_SUFFIX : '') + '.service';
+      return unit_environment((await units.read(name)) ?? '', host.account_home);
+    },
+    forget_files: () => units.change(['daemon-reload']),
   };
 }

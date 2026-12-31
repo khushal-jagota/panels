@@ -7,6 +7,7 @@
   import { phoneTopButton } from "../lib/phone/topButton.svelte";
   import PhoneTopButton from "../components/phone/PhoneTopButton.svelte";
   import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
+  import { managerReorder } from "../lib/managerReorder.svelte";
   import { workspaceRailWash } from "../lib/workspaceRailWash";
   import { viewWindow } from "../lib/navigation/views/owner";
   import { createLongList, holdTopRow } from "../lib/longList/longList";
@@ -37,7 +38,7 @@
   import ChiefConversation from "../components/ChiefConversation.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import LazyRegion from "../components/LazyRegion.svelte";
-  import { pageOf, readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
+  import { pageOf, readPage, warmManagerPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
   import ManagerRetirementDialog, { provideManagerDeletion } from "../components/ManagerRetirementDialog.svelte";
   import { archiveFailures, forgetArchived, leavingManagers } from "../lib/managers/archive.svelte";
@@ -49,13 +50,15 @@
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
   import { workingCrews } from "../lib/crew/workingCrews.svelte";
+  import type { CardAnchor } from "../lib/linkPreview/place";
   import { shownRailFocus } from "../lib/railFocus.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { isDesktopWindow, stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
+  import { stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
-  import { startPageSwipe } from "../lib/pageSwipe/pageSwipe";
+  import { userGroupsSinceLeft } from "../lib/groupsLeft";
+  import { startPageReturns } from "../lib/pageSwipe/pageSwipe";
   import { takeFromReview } from "../lib/review/ownActs";
   import { reviewCopyStands } from "../lib/review/returnPlace";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
@@ -187,6 +190,11 @@
   const drawnParents = $derived(renderedRailWindow('rail_parents'));
   const drawnSettled = $derived(renderedRailWindow('settled'));
   const managersPaged = $derived((drawnParents?.total ?? 0) > LIST_WINDOW_ROWS);
+  const reorder = managerReorder(
+    () => ({ items: rail.items, start: drawnParents?.first_position ?? 0, total: drawnParents?.total ?? rail.items.length }),
+    on => motion.freeze(on, on), dismissHover, error => settleError = error,
+  );
+  const reorderManagers = reorder.attach;
   let managerList: ReturnType<typeof createLongList> | undefined;
   $effect(() => {
     if (!managersPaged || !railScroll) return;
@@ -213,10 +221,14 @@
   $effect(() => {
     const next = {rail:everyRowDrawn ? desiredRail : firstRailRows(desiredRail, FIRST_DRAW_ROWS), settledOpen:requestedSettledOpen,
       scrollPublication:{publicationId:displayedPublication?.publicationId ?? null,windows:workspace?.viewWindows ?? []}};
-    untrack(() => motion.update(next));
+    const parents = parentWindow;
+    untrack(() => {
+      if (reorder.active) reorder.checkOrder(next.rail.items, parents?.first_position ?? 0, parents?.total ?? next.rail.items.length);
+      motion.update(next);
+    });
   });
   function freezeRows(event: PointerEvent, leaving: boolean): void {
-    if (event.pointerType === "touch") return;
+    if (event.pointerType === "touch" || reorder.active) return;
     const target = (leaving ? event.relatedTarget : event.target) as HTMLElement | null;
     // A hold during the first draw stops the list at its first rows.
     motion.freeze(everyRowDrawn && Boolean(target?.closest?.(".worker-row")));
@@ -226,21 +238,28 @@
   let measuredRailWidth = $state(272);
   // An open bottom card leaves the update card its height.
   let railStatusHeight = $state(0);
-  let resizing = $state(false);
+  let drag = $state.raw<{ pointer: number; offset: number } | null>(null);
   const railHidden = $derived(stageSidebar.hidden);
   let pageElement = $state<HTMLElement | null>(null);
   let pageFrame = $state<HTMLElement | null>(null);
   let pageCopies = $state<HTMLElement | null>(null);
   const sidebarMotion = createSidebarMotion(() => shellElement, () => pageFrame);
-  // The two-finger swipe through the visited pages, in the Mac app alone.
-  onMount(() => isDesktopWindow() ? startPageSwipe({ frame: pageFrame!, page: pageElement!, layer: pageCopies!,
-    copyStands: (hash) => !hash.startsWith("#/review") || reviewCopyStands(),
-    readAhead: (hash) => { const place = parseWorkspaceAddress(hash); if (place) readPage(whatTheAddressOpens(place), navigation); } }) : undefined);
+  /** Whether a page still opens as its copy shows it. */
+  const copyStands = (hash: string): boolean => {
+    if (hash.startsWith("#/review")) return reviewCopyStands();
+    const selection = parseWorkspaceAddress(hash)?.selection;
+    if (selection?.kind !== "manager" && selection?.kind !== "chief") return true;
+    const owner = selection.kind === "chief" ? { kind: "chief" as const, id: "chief" } : { kind: "manager" as const, id: selection.id };
+    return !userGroupsSinceLeft(workspace, owner).length;
+  };
+  onMount(() => startPageReturns({ frame: pageFrame!, page: pageElement!, layer: pageCopies!,
+    copyStands,
+    readAhead: (hash) => { const place = parseWorkspaceAddress(hash); if (place) readPage(whatTheAddressOpens(place), navigation); } }));
   let scrimElement = $state<HTMLElement | null>(null);
   $effect(() => {
     if (!phonePlace.on || !railElement || !scrimElement || !pageFrame || !pageElement || !pageCopies) return;
     const parts = { sidebar: railElement, scrim: scrimElement, frame: pageFrame, page: pageElement, copies: pageCopies };
-    return untrack(() => startPhoneFrame(parts, (hash) => !hash.startsWith("#/review") || reviewCopyStands()));
+    return untrack(() => startPhoneFrame(parts, copyStands));
   });
   $effect(() => {
     phoneTopButton.reviewWaits = reviewCount > 0;
@@ -248,6 +267,11 @@
   });
   knowTicketManagers((id) => workspace?.rawTicketsById.get(id)?.value.manager_id ?? null);
   const phoneSidebarOpen = $derived(phonePlace.layer === "sidebar");
+  $effect(() => {
+    // A new layout makes the measured drop positions invalid.
+    void [railHidden, phoneSidebarOpen, shownRailFocus(), drawer];
+    untrack(reorder.cancel);
+  });
   $effect(() => registerEscapeCloser(() => {
     if (phonePlace.layer !== "sidebar") return false;
     closeSidebar();
@@ -277,27 +301,25 @@
       railHiddenBefore = hidden;
     });
   });
-  let ticketReadTimer: ReturnType<typeof setTimeout> | undefined;
-  onDestroy(() => clearTimeout(ticketReadTimer));
+  let pageReadTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(pageReadTimer));
   function readPageAhead(event: PointerEvent | FocusEvent): void {
     const target = event.target as Element;
-    const link = target.closest<HTMLAnchorElement>("a[data-ticket-id]");
-    const ticketId = link?.dataset.ticketId;
-    if (link && ticketId) {
-      if (event.type !== "focusin" && event.relatedTarget instanceof Node && link.contains(event.relatedTarget)) return;
-      clearTimeout(ticketReadTimer);
-      const read = () => readPage({ markedTicketId: ticketId, openManagerId: null, chiefMarked: false }, navigation);
-      if (event.type === "focusin") read();
-      if (event.type === "pointerover") ticketReadTimer = setTimeout(() => {
-        if (link.isConnected) read();
-      }, RAIL_HOVER_ENTER_MS);
-      return;
-    }
+    const link = target.closest<HTMLElement>("a[data-ticket-id], .item-head");
+    if (!link || (event.type !== "focusin" && event.relatedTarget instanceof Node && link.contains(event.relatedTarget))) return;
+    clearTimeout(pageReadTimer);
     if (event.type === "pointerout") return;
-    const head = target.closest(".item-head");
-    const managerId = head?.closest<HTMLElement>("[data-manager]")?.dataset.manager;
-    const chiefMarked = head?.hasAttribute("data-chief-destination") === true;
-    if (managerId || chiefMarked) readPage({ markedTicketId: null, openManagerId: managerId ?? null, chiefMarked }, navigation);
+    const markedTicketId = link.dataset.ticketId ?? null;
+    const openManagerId = markedTicketId ? null : link.closest<HTMLElement>("[data-manager]")?.dataset.manager ?? null;
+    const chiefMarked = link.hasAttribute("data-chief-destination");
+    if (!markedTicketId && !openManagerId && !chiefMarked) return;
+    const read = () => readPage({ markedTicketId, openManagerId, chiefMarked }, navigation);
+    if (event.type === "focusin") read();
+    else pageReadTimer = setTimeout(() => {
+      if (!link.isConnected) return;
+      if (markedTicketId) read();
+      else warmManagerPage(navigation, openManagerId ? { kind: "manager", id: openManagerId } : { kind: "chief", id: "chief" });
+    }, RAIL_HOVER_ENTER_MS);
   }
   let busyItem = $state<string | null>(null);
   let settleError = $state("");
@@ -307,14 +329,17 @@
   let hoverInstant = $state(false);
   let hoverTarget = $state<HTMLElement | null>(null);
   let hoverFocusTarget = $state<HTMLElement | null>(null);
+  let hoverBeside = $state.raw<CardAnchor | null>(null);
   let hoverTitle = $state("");
   let hoverHolder = $state.raw<PreviewHolder | null>(null);
   let restoringFocus = false;
   const hovered = holderPreview(() => ({ holder: hoverHolder, visible: hoverVisible, workspace }), crews);
-  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder };
+  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder; beside?: () => CardAnchor };
   const hover = createRailHoverController<HoverIntent>((value, instant) => {
     if (!value.target.isConnected) return;
     hoverFocusTarget = value.focusTarget ?? null;
+    // Back from the card to its own row, the card stays where it is.
+    if (!hoverVisible || hoverTarget !== value.target) hoverBeside = value.beside?.() ?? null;
     hoverTarget = value.target; hoverTitle = value.title; hoverHolder = value.holder;
     hoverInstant = instant; hoverVisible = true;
     if (instant) requestAnimationFrame(() => requestAnimationFrame(() => hoverInstant = false));
@@ -322,25 +347,41 @@
     hoverVisible = false;
   });
   function enterHover(value: HoverIntent, immediate = false): void {
-    if (restoringFocus) return;
+    if (restoringFocus || reorder.active) return;
     hover.enter(value, immediate);
   }
   setPageWorkerPreview((target, id) => {
+    let beside: CardAnchor = { x: 0, words: false };
+    const show = (immediate: boolean) => {
+      const worker = workspace?.ticketsById.get(id);
+      if (worker) hoverWorkerRow(target, worker, immediate, () => beside);
+    };
+    const move = (event: PointerEvent) => { beside = { x: event.clientX, words: false }; };
     const enter = (event: PointerEvent) => {
       if (event.pointerType === "touch" || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-      const worker = workspace?.ticketsById.get(id);
-      if (worker) hoverWorkerRow(target, worker);
+      move(event); show(false);
+    };
+    const focus = () => {
+      if (!target.matches(":focus-visible")) return;
+      const words = document.createRange();
+      words.selectNodeContents(target.querySelector(".page-name") ?? target);
+      beside = { x: words.getBoundingClientRect().right, words: true }; show(true);
     };
     target.toggleAttribute("data-has-preview", true);
     target.addEventListener("pointerenter", enter);
+    target.addEventListener("pointermove", move);
     target.addEventListener("pointerleave", hover.leave);
+    target.addEventListener("focus", focus);
+    target.addEventListener("blur", hover.leave);
     return { destroy() {
       target.removeEventListener("pointerenter", enter);
+      target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerleave", hover.leave);
+      target.removeEventListener("focus", focus);
+      target.removeEventListener("blur", hover.leave);
       if (hoverTarget === target) dismissHover();
     } };
   });
-  const pageTicketRow = $derived(Boolean(hoverTarget && !railElement?.contains(hoverTarget)));
   function dismissHover(chosen = false): void {
     hover.dispose(); hoverVisible = false;
     if (!chosen) return;
@@ -394,15 +435,21 @@
     saveRailWidth(preferenceStorage(), railWidth);
   }
   function resizePointer(event: PointerEvent): void {
+    if (drag || event.button !== 0 || !railElement) return;
     event.preventDefault();
     const grip = event.currentTarget as HTMLElement;
-    grip.setPointerCapture(event.pointerId); resizing = true;
+    grip.setPointerCapture(event.pointerId);
+    drag = { pointer: event.pointerId, offset: event.clientX - railElement.getBoundingClientRect().width };
   }
   function resizeMove(event: PointerEvent): void {
-    if (resizing && shellElement) setWidth(event.clientX - shellElement.getBoundingClientRect().left);
+    if (drag?.pointer === event.pointerId) railWidth = clampRailWidth(event.clientX - drag.offset);
+  }
+  function finishResize(event: PointerEvent): void {
+    if (drag?.pointer !== event.pointerId) return;
+    drag = null;
+    saveRailWidth(preferenceStorage(), railWidth);
   }
   function resizeKey(event: KeyboardEvent): void {
-    // The width asked for, not the column's, which may still be easing toward it.
     const currentWidth = railWidth ?? railElement?.getBoundingClientRect().width ?? measuredRailWidth;
     const next = railWidthForKey(currentWidth, event.key, event.shiftKey);
     if (next !== null) { event.preventDefault(); setWidth(next); }
@@ -478,8 +525,8 @@
     if(item.settled)return;
     enterHover({ target, focusTarget, title:item.title, holder:{ kind:"manager", id:item.id } }, immediate);
   }
-  function hoverWorkerRow(target: HTMLElement, worker: WorkItemTicketFacts, immediate = false): void {
-    enterHover({ target, title:worker.title, holder:{ kind:"ticket", id:worker.id } }, immediate);
+  function hoverWorkerRow(target: HTMLElement, worker: WorkItemTicketFacts, immediate = false, beside?: () => CardAnchor): void {
+    enterHover({ target, beside, title:worker.title, holder:{ kind:"ticket", id:worker.id } }, immediate);
   }
 
   async function settle(item: WorkspaceRailItem, settled: boolean): Promise<void> {
@@ -509,7 +556,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <section class="board-screen" data-screen="workspace" onpointerover={readPageAhead} onpointerout={readPageAhead} onfocusin={readPageAhead} oncontextmenu={openRowMenu} onpointerdowncapture={(event) => { lastPointerType = event.pointerType; }}>
     <div class="board-workspace-wrap">
-      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
+      <div bind:this={shellElement} class="board-workspace-shell approved-rail-shell" class:resizing={drag !== null} class:board-workspace-shell--destination={Boolean(externalPane)} class:board-workspace-shell--chief={opening.chiefMarked && !managerId} class:board-workspace-shell--item={itemPane} class:board-workspace-shell--ticket={Boolean(opening.markedTicketId)} class:board-workspace-shell--rail-hidden={railHidden} style:--rail-width={railWidth === null ? RAIL_DEFAULT_WIDTH : `${railWidth}px`}>
         {#if wideLayout.current}<StageSeams colour={seamColour} />{/if}
         <StageTopCard {reviewCount} {unreachable} />
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
@@ -519,11 +566,12 @@
           <div class="rail-work">
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
-            <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll class:paged={managersPaged} bind:this={railScroll}>
-            <WorkspaceRailCard id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? CHIEF_LABEL} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} workingTickets={crews.of("chief")} onSelect={() => openHash(chiefHref)} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? CHIEF_LABEL,holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            <span class="order-status" role="status">{reorder.announcement}</span>
+            <div use:reorderManagers role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll class:paged={managersPaged} bind:this={railScroll}>
+            <WorkspaceRailCard reordering={reorder.active} id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? CHIEF_LABEL} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} workingTickets={crews.of("chief")} onSelect={() => openHash(chiefHref)} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? CHIEF_LABEL,holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {#if managersPaged}<LongListGap rows={drawnParents?.first_position ?? 0} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={navigation.retry} />{/if}
-            {#each rail.items as item (item.id)}
-              <WorkspaceRailCard id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} workingTickets={crews.of(item.id)} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            {#each reorder.display(rail.items) as item (item.id)}
+              <WorkspaceRailCard reordering={reorder.active} id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} workingTickets={crews.of(item.id)} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
               {#if archiveFailures.has(item.id)}<ErrorLine error={archiveFailures.get(item.id)} />{/if}
             {/each}
             {#if managersPaged}<LongListGap rows={Math.max(0, (drawnParents?.total ?? 0) - (drawnParents?.first_position ?? 0) - rail.items.length)} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={navigation.retry} />{/if}
@@ -551,7 +599,7 @@
           </StageBottomCard>
         </section>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-        <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={() => resizing = false} onpointercancel={() => resizing = false} onlostpointercapture={() => resizing = false} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>
+        <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={finishResize} onpointercancel={finishResize} onlostpointercapture={finishResize} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>
         <!-- The page's place in the window. The page and its copies move in it: a phone's pages (lib/phone), and the page swipe of the Mac app. -->
         <div class="page-frame" data-page-frame bind:this={pageFrame} inert={phoneSidebarOpen}>
         <section
@@ -615,10 +663,12 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} {pageTicketRow} rail={pageTicketRow ? hoverTarget : railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
+<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onDismiss={dismissHover} onHeadlineOpen={dismissHover} />
 <style>
   .phone-scrim { display:none; }
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
+  /* Every element inherits a custom property, so a drag would restyle the whole list and page. */
+  .rail-work, .board-workspace-right { --rail-width:initial; }
   /* Keep the rail's isolated wash layers above pane content without moving native controls out of DOM order. */
   .workspace-rail { position:relative; z-index:1; }
   .board-workspace-right { position:relative; z-index:0; }
@@ -665,6 +715,14 @@
     animation:rail-fade-top linear both, rail-fade-bottom linear both;
     animation-timeline:scroll(self), scroll(self);
     animation-range:0 var(--rail-edge-fade), calc(100% - var(--rail-edge-fade)) 100%; }
+  .order-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .active-work-scroll:global([data-reordering]) { position:relative; overflow-anchor:none; cursor:grabbing; touch-action:none; }
+  .active-work-scroll:global([data-reordering]) :global(.manager-card-slot) { pointer-events:none; }
+  .active-work-scroll :global(.manager-card-slot[data-lifted]) {
+    position:relative; z-index:5; will-change:transform; border-radius:var(--rail-bubble-radius);
+    box-shadow:0 6px 22px rgb(0 0 0 / 24%); touch-action:none;
+  }
+  .active-work-scroll :global([data-lifted][data-outside]) { opacity:.55; }
   .active-work-scroll::-webkit-scrollbar { display:none; }
   @property --rail-fade-top { syntax:"<length>"; inherits:false; initial-value:0px; }
   @property --rail-fade-bottom { syntax:"<length>"; inherits:false; initial-value:0px; }
@@ -683,11 +741,10 @@
   .settled-none { margin:0; padding:2px 9px var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); }
   /* Without its own compositing layer, Chromium squashes the grip with the page and can keep
    * stale page fragments visible for seconds after some page changes. */
-  .rail-grip { position:absolute; top:var(--window-top-row); bottom:0; left:var(--rail-width); width:9px; z-index:20; transform:translateX(-4px); will-change:transform; cursor:col-resize; background:transparent; border:0; padding:0; touch-action:none; }
+  .rail-grip { position:absolute; top:var(--window-top-row); bottom:0; left:var(--rail-width); width:9px; z-index:20; transform:translateX(-4px); will-change:transform; cursor:col-resize; user-select:none; background:transparent; border:0; padding:0; touch-action:none; }
   .rail-grip::after { content:""; position:absolute; top:50%; left:50%; width:var(--space-1); height:var(--space-6); transform:translate(-50%,-50%) scaleY(var(--rail-grip-rest-scale)); border-radius:var(--radius-pill); background:var(--border-color); opacity:0; pointer-events:none; transition:opacity var(--motion-base) var(--motion-ease),background var(--motion-base) var(--motion-ease),transform var(--motion-enter) var(--motion-ease); }
   .rail-grip:hover::after,.rail-grip:focus-visible::after,.resizing .rail-grip::after { opacity:1; transform:translate(-50%,-50%) scaleY(1); }
   .resizing .rail-grip::after { background:var(--text-strong); }
-  .resizing { user-select:none; cursor:col-resize; }
   .rail-status { flex:none; padding:0 var(--stage-gap); }
   .settled-item { height:calc(100% - var(--rail-row-gap)); }
   .settled-row { display:flex; align-items:center; gap:var(--space-2); box-sizing:border-box; height:100%; padding:5px 9px; margin:0; border-radius:var(--radius-md); font-size:var(--type-row); line-height:20px; cursor:pointer; }
@@ -700,8 +757,8 @@
   .settled-row:hover .reopen,.settled-row:focus-within .reopen { opacity:1; }
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   @media(min-width:721px) {
-    .workspace-rail { width:var(--rail-width); transition:width var(--timing-move-duration) var(--timing-ease); }
-    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:width var(--timing-move-duration) var(--timing-ease), visibility 0s linear var(--timing-move-duration); }
+    .workspace-rail { width:var(--rail-width); }
+    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:visibility 0s linear var(--timing-move-duration); }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
     .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
     .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }

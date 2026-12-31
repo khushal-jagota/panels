@@ -107,7 +107,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { install } = await import('../install.ts');
   const { correct_service_files } = await import('../service_files.ts');
   const { InstallationRecord } = await import('../record.ts');
-  const { create_database_backup } = await import('../../../backup/capture.ts');
+  const { create_database_backup, stage_database_copy } =
+    await import('../../../backup/capture.ts');
   const { restore_database_snapshot } = await import('../../../backup/restore.ts');
   const open = (step: SchemaStep, name: string): SchemaStep => ({
     ...step,
@@ -127,6 +128,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     health_url: 'http://127.0.0.1:0',
     health_timeout_seconds: 1,
   };
+  const attempt = join(data, 'update-attempt.json');
+  const staged_snapshot = await stage_database_copy(database, request.backup_directory);
+  fs.writeFileSync(
+    attempt,
+    JSON.stringify({ ...JSON.parse(fs.readFileSync(attempt, 'utf8')), staged_snapshot }),
+  );
   await install(
     request,
     {
@@ -134,13 +141,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       async capture() {
         return { kind: 'returned', returncode: 0 };
       },
-      async snapshot(deployed_revision) {
+      async snapshot(deployed_revision, _lock, staged_copy) {
         // The snapshot can hold an older memory than the home, because the update prepares it.
         write_memory(data, 'older');
         const snapshot = await create_database_backup(
           database,
           request.backup_directory,
           deployed_revision,
+          { staged_copy },
         );
         write_memory(data, 'live');
         new InstallationRecord(request).snapshot_taken(snapshot);
@@ -168,9 +176,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           read_job: () => Promise.reject(new Error('systemd has no launchd jobs')),
         });
       },
-      async verify_snapshot() {
-        throw new Error('this attempt staged no copy');
-      },
+      async verify_snapshot() {},
       async restore(snapshot) {
         await restore_database_snapshot(snapshot, database, {
           live_stopped: true,

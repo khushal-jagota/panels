@@ -43,11 +43,19 @@ test('only a press of a person on a button that an agent drew does its action, o
       actions: [{ name, label, do: { kind: 'create_ticket', ticket } }],
     };
   };
-  const { page_revision } = await api.get(server, `/api/managers/${id}/page`);
-  await api.patch(server, `/api/managers/${id}/page`, {
-    expected_revision: page_revision,
-    page: { kind: 'headroom.page', version: 1, title: 'Ferns', summary: '', blocks: [buttons('sweep', 'Sweep', HOSTILE), buttons('fair', 'Fair one', FAIR)] },
+  const read = (title: string, name: string) => ({
+    type: 'buttons', id: 'read',
+    actions: [{ name, label: 'Read…', ask: 'Link', do: { kind: 'create_ticket', ticket: { title, brief: 'Do it.', worker_type: 'coding' } } }],
   });
+  const drawn_blocks = [buttons('sweep', 'Sweep', HOSTILE), buttons('fair', 'Fair one', FAIR)];
+  const save_page = async (title: string, name = 'read') => {
+    const { page_revision } = await api.get(server, `/api/managers/${id}/page`);
+    await api.patch(server, `/api/managers/${id}/page`, {
+      expected_revision: page_revision,
+      page: { kind: 'headroom.page', version: 1, title: 'Ferns', summary: '', blocks: [...drawn_blocks, read(title, name)] },
+    });
+  };
+  await save_page('Read {answer}');
 
   const page = await openPage(await newContext(), server, `#/workspace/manager/${id}`, '[data-manager-workspace]');
   const presses: string[] = [];
@@ -59,17 +67,73 @@ test('only a press of a person on a button that an agent drew does its action, o
   await hostile!.locator('#more').click();
   await expect(box).toHaveCount(0);
 
-  // A label can say anything, so Panels asks with the saved words.
+  // A label can say anything, so Regular Staff asks with the saved words.
   await fair!.locator('label').click();
   await expect(box).toContainText('Fair one?');
   await page.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
   expect(presses).toEqual([]);
 
+  const reply = Promise.withResolvers<void>();
+  await page.route('**/buttons/fair/press', async (route) => {
+    await reply.promise;
+    await route.continue();
+  }, { times: 1 });
   await fair!.locator('#go').dblclick();
+  await expect(box).toHaveRole('status');
+  await expect(box).toHaveText('Creating…');
+  // The new Worker can move the page. Measure the status against the frame that holds the button.
+  const frameHandle = await fair!.owner().elementHandle();
+  const placement = () => box.evaluate((panel, anchor) => {
+    const { x, y, width, height } = panel.getBoundingClientRect();
+    const origin = anchor.getBoundingClientRect();
+    return { x: x - origin.x, y: y - origin.y, width, height };
+  }, frameHandle);
+  const place = await placement();
+  reply.resolve();
   await expect(box).toContainText('Created: Ticket of fair');
+  await expect.poll(placement).toEqual(place);
   await expect(page.locator('[data-manager-workspace]').getByText('Ticket of fair').first()).toBeVisible();
   expect(presses).toHaveLength(1);
+
+  // The proxy answers for a home that did the work and then restarted. Another try is the same press.
+  const typical = page.locator('[data-action-button="read"]');
+  await page.route('**/buttons/read/press', async (route) => {
+    await route.fetch();
+    await route.fulfill({ status: 502, body: 'Bad gateway' });
+  }, { times: 1 });
+  await typical.click();
+  await box.locator('input').fill('fern.org');
+  await box.getByRole('button', { name: 'Create' }).click();
+  await box.getByRole('button', { name: 'Try again' }).click();
+  await expect(typical).toContainText('Created');
+  await expect(box).toHaveCount(0);
+  const made = () => withDatabase(server, (db) => db.read((sql) => sql.all("SELECT title FROM tickets WHERE title LIKE 'Read%'")));
+  expect(made()).toEqual([{ title: 'Read fern.org' }]);
+
+  // The button changes while its question is open. The answer stays, and nothing goes out.
+  await expect(typical).not.toContainText('Created');
+  await typical.click();
+  await box.locator('input').fill('moss.org');
+  await save_page('Read later: {answer}');
+  await box.getByRole('button', { name: 'Create' }).click();
+  await expect(box).toContainText('This button changed after you opened it.');
+  await expect(box.locator('input')).toHaveValue('moss.org');
+  await expect(box.getByRole('button')).toHaveCount(0);
+  expect(made()).toHaveLength(1);
+  await page.keyboard.press('Escape');
+
+  // The button gets another name, so the one that the box stands at goes away.
+  await typical.click();
+  await box.locator('input').fill('reed.org');
+  await save_page('Read later: {answer}', 'later');
+  await expect(typical).toHaveCount(0);
+  await expect(box).toBeVisible();
+  await box.getByRole('button', { name: 'Create' }).click();
+  await expect(box).toContainText('Copy your answer');
+  await expect(box.locator('input')).toHaveValue('reed.org');
+  expect(made()).toHaveLength(1);
+  await page.keyboard.press('Escape');
 
   // A link of an agent opens a page of the app the same way: only a press with a pointer on it.
   expect(new URL(page.url()).hash).toBe(`#/workspace/manager/${id}`);
@@ -91,7 +155,7 @@ test('only a press of a person on a button that an agent drew does its action, o
         stage('needs_work', 'work', {
           structure: [{ id: 'screens', kind: 'images', label: 'Screens', guidance: 'g' }],
           // The design of the coding card: a caption is as wide as its picture.
-          design: { html: '<style>.sp-images[data-as="strip"] figure { width: min-content }</style><part name="screens"></part>' },
+          design: { html: '<style>.sp-images[data-as="strip"] figure { width: min-content }</style><details><summary>See more</summary><p>Two views of the day.</p></details><part name="screens"></part>' },
         }),
         { id: 'done', label: 'Done', gating_field: null, is_terminal: true, ownership_mode: null, instructions: '' },
       ],
@@ -101,18 +165,37 @@ test('only a press of a person on a button that an agent drew does its action, o
   await decide(server, drawn, 'brief-of-drawn-card', { decision: 'approve', field: 'brief', next_ceiling: 'needs_work', next_holder: OWNER });
   const artifacts = join(server.root, 'files', 'tickets', drawn, 'artifacts');
   mkdirSync(artifacts, { recursive: true });
-  for (const name of ['off-day', 'on-day']) cpSync(join(REPO_ROOT, 'assets', 'memory-setup', `${name}.webp`), join(artifacts, `${name}.webp`));
+  cpSync(join(REPO_ROOT, 'scripts', 'app-icons', 'deadpan-helmet-22.jpg'), join(artifacts, 'review.jpg'));
+  cpSync(join(REPO_ROOT, 'assets', 'memory-setup', 'on-day.webp'), join(artifacts, 'on-day.webp'));
   await cli(server, ['ticket', 'propose', '--stage', 'needs_work'], {
-    ticketId: drawn, stdin: '=== screens\n![Off](artifacts/off-day.webp)\n![On](artifacts/on-day.webp)\n',
+    ticketId: drawn, stdin: '=== screens\n![Review](artifacts/review.jpg)\n![On](artifacts/on-day.webp)\n',
   });
 
   const card = await openPage(await newContext(), server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
-  await card.frameLocator('.sp-frame').getByRole('button', { name: 'Open Off' }).click();
+  const frame = card.locator('[data-approval-block] iframe');
+  const more = frame.contentFrame().getByText('See more');
+  await expect(more).toBeVisible();
+  const height = () => card.locator('[data-approval-block]').evaluate((node: HTMLElement) => node.offsetHeight);
+  // The section animates to the frame's height after See more is already visible.
+  await expect.poll(() => more.evaluate(() => innerHeight === Math.ceil(document.body.getBoundingClientRect().height))).toBe(true);
+  await expect.poll(() => card.locator('[data-approval-block] > .page-fold').evaluate(node => node.getAnimations().length)).toBe(0);
+  const closed = await height();
+  await more.click();
+  await expect.poll(height).toBeGreaterThan(closed);
+  await more.click();
+  await expect.poll(height).toBe(closed);
+  const picture = card.frameLocator('.sp-frame').getByRole('button', { name: 'Open Review' });
+  const width = (image: typeof picture) => image.evaluate((img: HTMLImageElement) => img.naturalWidth);
+  await expect.poll(() => width(picture)).toBe(640);
+  await picture.click();
   const view = card.locator('[data-media-viewer]');
   await expect(view.locator('[data-media-viewer-count]')).toHaveText('1 of 2');
+  await expect.poll(() => width(view.locator('img.media-viewer-media'))).toBe(1024);
   await card.keyboard.press('ArrowRight');
   await expect(view.locator('[data-media-viewer-count]')).toHaveText('2 of 2');
   expect(await view.boundingBox()).toEqual(await card.locator('[data-page-frame]').boundingBox());
   await card.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
+  await picture.evaluate((img: HTMLElement) => { img.style.cssText = 'max-height:none; max-width:none; width:800px'; });
+  await expect.poll(() => width(picture)).toBe(1024);
 });

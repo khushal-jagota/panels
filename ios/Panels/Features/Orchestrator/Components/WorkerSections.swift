@@ -5,13 +5,15 @@ struct WorkerDisclosure<Content: View>: View {
     let group: WorkerGroup
     let count: Int
     let unreadCount: Int
+    let working: Bool
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded: Bool
 
-    init(group: WorkerGroup, count: Int, unreadCount: Int = 0, initiallyExpanded: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+    init(group: WorkerGroup, count: Int, unreadCount: Int = 0, working: Bool = false, initiallyExpanded: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.group = group; self.count = count; self.unreadCount = unreadCount; self.content = content
+        self.working = working
         _expanded = State(initialValue: initiallyExpanded)
     }
 
@@ -21,7 +23,10 @@ struct WorkerDisclosure<Content: View>: View {
                 withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded.toggle() }
             } label: {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.sm))) {
-                    Text(group.title).font(PanelsTheme.TypeScale.sectionLabel).multilineTextAlignment(.leading)
+                    HStack(spacing: PanelsTheme.Space.sm) {
+                        TicketActivityMark(mark: group.mark, still: !working).accessibilityHidden(true)
+                        Text(group.title).font(PanelsTheme.TypeScale.sectionLabel).multilineTextAlignment(.leading)
+                    }
                     if !typeSize.isAccessibilitySize { Spacer(minLength: PanelsTheme.Space.sm) }
                     Text(!expanded && unreadCount > 0 ? "\(unreadCount) unread" : count.formatted()).font(PanelsTheme.TypeScale.small).monospacedDigit().foregroundStyle(PanelsTheme.faint)
                 }
@@ -31,8 +36,8 @@ struct WorkerDisclosure<Content: View>: View {
                 .panelsCard(PanelsTheme.raised, radius: PanelsTheme.Radius.md)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel("\(group.title), \(count) Workers, \(unreadCount) unread")
-                .accessibilityHint(expanded ? "Hides Workers" : "Shows Workers")
+                .accessibilityLabel("\(group.title), \(count) \(count == 1 ? "task" : "tasks"), \(unreadCount) unread")
+                .accessibilityHint(expanded ? "Hides tasks" : "Shows tasks")
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("worker-group-\(group.identifierTitle)")
             if expanded {
@@ -45,7 +50,6 @@ struct WorkerDisclosure<Content: View>: View {
 
 struct WorkerRows<T: GroupedWorker>: View {
     let tickets: [T]
-    let markColour: Color
     let refresh: () async -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppStore.self) private var store
@@ -58,7 +62,7 @@ struct WorkerRows<T: GroupedWorker>: View {
         let decided = decidedTickets
         VStack(spacing: 0) {
             if tickets.isEmpty {
-                Text("No Workers").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                Text("No tasks").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.md)
             }
             ForEach(tickets) { ticket in
@@ -73,7 +77,7 @@ struct WorkerRows<T: GroupedWorker>: View {
                         Text(title).font(PanelsTheme.TypeScale.body)
                             .foregroundStyle((ticket.awaitingApproval || ticket.awaitingAnswer || ticket.assigned || ticket.agentState == "errored" || ticket.conversationSignal?.messageForOwner == true) ? PanelsTheme.strong : PanelsTheme.faint)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                        TicketActivityMark(mark: mark, colour: markColour)
+                        TicketActivityMark(mark: mark)
                     }.padding(.horizontal, AgentPageLayout.rowInset).padding(.vertical, PanelsTheme.Space.sm)
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
@@ -90,20 +94,25 @@ struct WorkerRows<T: GroupedWorker>: View {
     }
 }
 
-private struct TicketActivityMark: View {
+struct TicketActivityMark: View {
     let mark: TicketRowMark?
-    let colour: Color
+    var still = false
 
     var body: some View {
         ZStack {
             switch mark {
             case .message, .answer, .permission:
-                Circle().fill(colour).frame(width: 8, height: 8)
+                Circle().fill(PanelsTheme.Web.accent).frame(width: 8, height: 8)
+            case .blocked:
+                Circle().fill(PanelsTheme.Web.error).frame(width: 8, height: 8)
+            case .backlogged, .done:
+                Image(systemName: mark == .backlogged ? "archivebox" : "checkmark")
+                    .font(.system(size: 12)).foregroundStyle(PanelsTheme.Web.tertiary)
             case .working, .runningCommand, .settingUp:
-                RingSpinner(size: .ticket, color: PanelsTheme.Web.tertiary)
+                RingSpinner(size: .ticket, color: PanelsTheme.Web.tertiary, still: still)
             case .review, .agentReview, .paired, .errored:
                 let agent = mark == .agentReview
-                icon.stroke(mark == .errored ? PanelsTheme.Web.error : agent ? PanelsTheme.Web.tertiary : colour,
+                icon.stroke(mark == .errored ? PanelsTheme.Web.error : agent ? PanelsTheme.Web.tertiary : PanelsTheme.Web.accent,
                             style: StrokeStyle(lineWidth: agent ? 1.8 : 2.4, lineCap: .round, lineJoin: .round))
                     .frame(width: 24, height: 24).scaleEffect(14.0 / 24)
             case nil: EmptyView()

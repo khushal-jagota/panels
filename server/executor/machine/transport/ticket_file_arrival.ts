@@ -30,6 +30,7 @@ import {
   ARRIVING,
   EARLIER_FILES,
 } from '../../logic/arrival_names.ts';
+import { NamedFifoLocks } from '../../../conversation/runtime/state.ts';
 import type { FileManifest, UnsentTicketFile } from '../../wire.generated.ts';
 import { TICKET_FILES_FREE_BYTES } from '../configuration.ts';
 import { name_list } from '../../../files/logic/name_list.ts';
@@ -85,6 +86,7 @@ export interface FileArrival {
   readonly signal: AbortSignal;
 }
 export interface TicketFileArrival extends Omit<FileArrival, 'arriving'> {
+  readonly staff_command?: boolean;
   readonly ticket_id: string;
   readonly transfer: Pick<MachineFileTransport, 'list_ticket_files' | 'download_ticket_file'>;
   /** What the home knows about the move, for the new Worker. */
@@ -327,7 +329,7 @@ export async function remove_earlier_duplicates(
 }
 
 function notice(
-  { ticket_id, folder, move_note }: TicketFileArrival,
+  { ticket_id, folder, move_note, staff_command }: TicketFileArrival,
   earlier: boolean,
   missing: readonly MissingFile[],
 ): string {
@@ -349,7 +351,7 @@ function notice(
   if (missing.some((file) => file.relative_path.startsWith(`${ARTIFACTS_DIRECTORY}/`)))
     lines.push(
       'To bring a file of artifacts/ later, run ' +
-        `\`panels file get ${served_ticket_link(ticket_id, '<path in artifacts>')}\`.`,
+        `\`${staff_command ? 'staff' : 'panels'} file get ${served_ticket_link(ticket_id, '<path in artifacts>')}\`.`,
     );
   return lines.join('\n\n');
 }
@@ -424,6 +426,7 @@ export async function bring_ticket_files(ticket: TicketFileArrival): Promise<Fil
   return [...held.values()];
 }
 
+const notice_changes = new NamedFifoLocks();
 /** The files are there, so a notice that cannot be saved does not stop the Worker. */
 export async function save_arrival_notice(folder: string, text: string | null): Promise<void> {
   try {
@@ -440,20 +443,28 @@ export async function save_arrival_notice(folder: string, text: string | null): 
 }
 /** A failed start can say the same again. */
 export async function add_arrival_notice(folder: string, words: string): Promise<void> {
-  const earlier = (await read_arrival_notice(folder))?.text ?? '';
-  if (!earlier.includes(words))
-    await save_arrival_notice(folder, [earlier, words].filter(Boolean).join('\n\n'));
+  await notice_changes.run(folder, async () => {
+    const earlier = (await read_arrival_notice(folder)) ?? '';
+    if (!earlier.includes(words))
+      await save_arrival_notice(folder, [earlier, words].filter(Boolean).join('\n\n'));
+  });
 }
-/** What a new Worker must hear about the arrival, until `told` says that it did. */
-export async function read_arrival_notice(
-  folder: string,
-): Promise<{ text: string; told: () => Promise<void> } | null> {
-  const path = join(folder, ARRIVAL_NOTICE);
+/** The Worker heard `words`. What came after them stays. */
+export async function clear_arrival_notice(folder: string, words: string): Promise<void> {
+  await notice_changes.run(folder, async () => {
+    const saved = await read_arrival_notice(folder);
+    const start = saved?.indexOf(words) ?? -1;
+    if (saved === null || start < 0) return;
+    const rest = [saved.slice(0, start), saved.slice(start + words.length)]
+      .map((part) => part.replace(/^\n\n|\n\n$/g, ''))
+      .filter(Boolean);
+    await save_arrival_notice(folder, rest.join('\n\n') || null);
+  });
+}
+/** What a new Worker must hear about the arrival. */
+export async function read_arrival_notice(folder: string): Promise<string | null> {
   try {
-    return {
-      text: await readFile(path, 'utf8'),
-      told: () => rm(path, { force: true }),
-    };
+    return await readFile(join(folder, ARRIVAL_NOTICE), 'utf8');
   } catch (error) {
     if (absent(error)) return null;
     throw error;

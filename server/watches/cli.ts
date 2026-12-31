@@ -1,10 +1,11 @@
+import { CLI_COMMAND } from '../cli/command_name.ts';
 import type { CommandResult, Invocation } from '../cli/contracts.ts';
 import { stringify_numeric_json } from '../core/http/numeric_json.ts';
 import { emit, fail_validation, json, send } from '../cli/http.ts';
 import { read_text_file } from '../cli/input.ts';
 import type { WatchDetails, WatchList, WatchSummary, WatchTest } from './contracts.ts';
 import { WATCH_GUIDE } from './guide.ts';
-import { describe, describe_fault, describe_reads } from './logic/display.ts';
+import { describe, describe_fault, describe_reads, describe_usage } from './logic/display.ts';
 import { fault_for_agent } from './logic/faults.ts';
 
 const POLL_MS = 1000;
@@ -15,19 +16,25 @@ const TEST_WAIT_MS = 10 * 60 * 1000;
 const ask: typeof send = async (...request) =>
   JSON.parse(stringify_numeric_json(await send(...request)));
 
-function summary(row: WatchSummary): string {
+export function script_summary(row: WatchSummary): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const now = Date.now() / 1000;
   const fault = describe_fault(row, now, zone);
+  const usage = describe_usage(row);
   return [
-    `${row.name} · ${row.on ? 'On' : 'Off'}`,
+    `${row.name} · ${row.completed_at != null ? 'Done' : row.on ? 'On' : 'Off'}`,
     '  ' + describe(row, now, zone),
     ...(fault ? ['  ' + fault] : []),
+    ...(usage ? ['  ' + usage] : []),
   ].join('\n');
 }
 function reads_text(reads: WatchTest & { state: 'passed' | 'failed' }): string {
   const counts = Object.values(reads.reads).map(({ name, count }) => `${name} ${count}`);
-  return counts.length ? `  Reads · ${counts.join(', ')}` : '  Reads · none';
+  const usage = describe_usage(reads);
+  return (
+    (counts.length ? `  Reads · ${counts.join(', ')}` : '  Reads · none') +
+    (usage ? '\n  ' + usage : '')
+  );
 }
 function test_text(name: string, test: WatchTest): string {
   if (test.state === 'waiting' || test.state === 'running') return `Test of ${name} · Not done yet`;
@@ -41,21 +48,28 @@ function test_text(name: string, test: WatchTest): string {
     would.news === null
       ? '  On the timer: nothing new.'
       : would.news === 'ticket'
-        ? `  On the timer: start the Ticket “${would.ticket_title}”.`
+        ? `  On the timer: start the Worker “${would.ticket_title}”.`
         : '  On the timer: wake you with this note.',
     ...(would.note ? ['  ' + would.note.replaceAll('\n', '\n  ')] : []),
+    ...(would.finished ? ['  Stop after this check.'] : []),
     reads_text(test),
     `  New memory · ${would.memory}`,
   ].join('\n');
 }
-export async function run_watch_command(inv: Invocation): Promise<CommandResult> {
+export function read_watch_list(inv: Invocation): Promise<WatchList> {
+  return ask(inv, 'GET', '/api/watches');
+}
+export async function run_watch_command(
+  inv: Invocation,
+  timing?: Record<string, unknown>,
+): Promise<CommandResult> {
   const { values: v } = inv;
   const action = inv.command.path[1];
   const root = '/api/watches';
   if (action === 'guide') return emit({ guide: WATCH_GUIDE }, v.as_json, WATCH_GUIDE);
   if (action === 'list') {
-    const { groups, reads }: WatchList = await ask(inv, 'GET', root);
-    const scripts = groups.flatMap((group) => group.scripts.map(summary));
+    const { groups, reads } = await read_watch_list(inv);
+    const scripts = groups.flatMap((group) => group.scripts.map(script_summary));
     return emit(
       { groups, reads },
       v.as_json,
@@ -78,22 +92,25 @@ export async function run_watch_command(inv: Invocation): Promise<CommandResult>
     const row: WatchSummary = await ask(inv, 'POST', path + '/switch', {
       json_body: { on: action === 'on' },
     });
-    return emit(row, v.as_json, summary(row));
+    return emit(row, v.as_json, script_summary(row));
   }
-  if (action === 'save') {
+  if (action === 'save' || action === 'create' || action === 'edit') {
+    const file = v.file ?? v.script;
     const row: WatchDetails = await ask(inv, 'POST', path, {
       json_body: {
-        ...(v.file == null ? {} : { text: await read_text_file(inv, v.file) }),
+        ...(action === 'save' ? {} : { create: action === 'create' }),
+        ...(file == null ? {} : { text: await read_text_file(inv, file) }),
+        ...(timing ? { timing } : {}),
         ...(v.every == null ? {} : { every_minutes: v.every }),
       },
     });
     return emit(
       row,
       v.as_json,
-      `Saved · ${summary(row)}` +
+      `Saved · ${script_summary(row)}` +
         (row.tested
           ? ''
-          : `\n  Test it before it runs: panels watch test ${JSON.stringify(v.name)}`),
+          : `\n  Test it before it runs: ${CLI_COMMAND} ${inv.command.path[0]} test ${JSON.stringify(v.name)}`),
     );
   }
   if (action === 'show') {
@@ -102,7 +119,7 @@ export async function run_watch_command(inv: Invocation): Promise<CommandResult>
       row,
       v.as_json,
       [
-        summary(row),
+        script_summary(row),
         row.tested ? '  This text passed its test.' : '  This text did not pass a test yet.',
         `  Memory · ${json(JSON.parse(row.memory))}`,
         ...(row.test ? [test_text(row.name, row.test)] : []),

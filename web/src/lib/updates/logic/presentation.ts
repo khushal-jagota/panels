@@ -72,6 +72,8 @@ export function updatePresentation({ status, connection, pageIsBehind, covered, 
   if (appTooOld) return { state: "app_too_old" };
   if (pageIsBehind) return { state: "refresh_needed" };
   if (status?.state === "failed") return { state: "failed" };
+  if (status?.state === "updating" && status.attempt?.state === "preparing" && status.writes_admitted)
+    return { state: "available" };
   if (machineFailureCard(status)) return { state: "machine_failed" };
   if (status?.state === "available") return { state: "available" };
   if (macAvailable) return { state: "mac_available" };
@@ -92,10 +94,10 @@ function machineFailureCard(status: UpdateStatus | undefined) {
 }
 
 export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined,
-  version?: string | null, busy = false): SidebarCard {
+  version?: string | null, busy = false, canUpdateApp = true): SidebarCard {
   if ((id === "available" || id === "failed" || id === "check_unavailable") && !status?.card)
     return updateCard("refresh_needed", status);
-  const phase = busy ? "running" : "rest";
+  const phase = busy || (id === "available" && status?.state === "updating") ? "running" : "rest";
   const offer = { id, kind: "version", size: "medium", picture: "update", phase, running: "Updating…" } as const;
   const problem = { id, kind: "problem", size: "large", phase } as const;
   switch (id) {
@@ -104,6 +106,7 @@ export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined
       return { ...offer, title: "Update Regular Staff", line: "Ready now. About a minute.",
         action: "Update", statusAction: id === "mac_available" || status?.card?.action ? "install" : undefined };
     case "app_too_old":
+      if (!canUpdateApp) return { ...problem, title: "Open Regular Staff in a browser", line: "This app cannot open the newer screens from your home." };
       return { ...offer, title: "Update Regular Staff", line: "The server needs a newer app.",
         action: "Update", statusAction: "install" };
     case "refresh_needed":

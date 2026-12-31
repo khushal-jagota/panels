@@ -80,7 +80,8 @@ export class UsageService implements RecordedUsageService {
     this.workerExit = new Promise<void>((resolve) => worker.once('exit', () => resolve()));
     worker.on('message', (message: UsageWorkerResponse) => this.receive(worker, message));
     worker.on('error', (error) => {
-      if (this.worker === worker) this.fail(error);
+      if (this.worker === worker)
+        this.fail(error instanceof Error ? error : new Error(String(error)));
     });
     worker.on('exit', (code) => {
       if (this.worker !== worker) return;

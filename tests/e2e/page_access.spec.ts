@@ -9,10 +9,13 @@ import { keepHttpRequests } from './support/live_socket.ts';
 import { api, connectedMessage, expect, managerPrincipal, openPage, test, withDatabase } from './support/fixtures.ts';
 
 // Risk: a page can do more than the agent that wrote it, or it stops working for no reason. Gap: only
-// a real browser shows what a page can load and send.
+// a real browser shows what a page can load and send, and how large it is.
 const LEFT_OUT = 'Some parts are left out, because the agent that wrote this page asks first.';
 const NOT_RUN = 'Open this page in the Mac app or in a new version of Chrome to run it.';
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** Until its height is known, a page is there but hidden, and it moves when it shows. */
+const pageShows = (place: Locator) => expect(place.locator('[data-html-loading]')).toHaveCount(0);
 
 test('a page has the access of the agent that wrote it', async ({ railServer: server, newContext }) => {
   const heard: string[] = [];
@@ -142,6 +145,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     const inside = block.frameLocator('iframe').frameLocator('iframe');
     await expect(inside.locator('#ran')).toHaveText(runs ? 'Run' : 'Not run');
     await expect(block.frameLocator('iframe').locator('[role=note]')).toHaveText(runs ? LEFT_OUT : NOT_RUN);
+    await pageShows(block);
     expect((await block.locator('iframe').boundingBox())!.height).toBeGreaterThan(40);
 
     // A press of a person asks before it does anything. An outside link shows its whole address.
@@ -193,11 +197,12 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     const chat = page.locator('[data-chat-page]');
     const question = chat.frameLocator('iframe').frameLocator('iframe');
     await expect(question.locator('#ran')).toHaveText(runs ? 'Run' : 'Not run');
+    await pageShows(chat);
     if (runs) {
       await question.getByRole('button', { name: 'Large' }).click();
       await expect(question.getByRole('button', { name: 'Large' })).toHaveAttribute('aria-pressed', 'true');
-      await expect(chat.locator('[data-answers-bar]')).toContainText('Fern: Large');
-      await expect(chat.getByRole('button', { name: 'Send answers' })).toBeEnabled();
+      await expect(page.locator('[data-composer] [data-answers-tile]')).toContainText(/Fern\s*Large/);
+      await expect(page.locator('[data-conversation-send]')).toBeEnabled();
     }
 
     expect(answered).toEqual([]);
@@ -227,9 +232,18 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   await openConversationLayer(page);
   const chat = page.locator('[data-chat-page]');
   await expect(chat.frameLocator('iframe').locator('#ran')).toHaveText('Run');
+  await pageShows(chat);
   await chat.frameLocator('iframe').getByRole('button', { name: 'Large' }).click();
-  await expect(chat.locator('[data-answers-bar]')).toContainText('Fern: Large');
+  await expect(page.locator('[data-conversation-bubble] [data-answers-tile]')).toContainText(/Fern\s*Large/);
   await page.waitForTimeout(1000);
   expect(sent).toEqual(['Answers:\n- Fern: Large']);
+
+  // Small HTML stands in the bubble with the words around it, and has nothing to open. The page above keeps its button.
+  await connectedMessage(server, 'ferns', managerPrincipal(String(id)), 'Which pot?\n\n<form data-answers><p><button name="Pot" value="Clay">Clay</button> <button name="Pot" value="Steel">Steel</button></p></form>\n\nBoth fit.');
+  const bubble = page.locator('[data-message-part="words"]').filter({ hasText: 'Which pot?' });
+  await expect(bubble).toContainText('Both fit.');
+  await expect(bubble.locator('[data-chat-page]').frameLocator('iframe').getByRole('button', { name: 'Clay' })).toBeVisible();
+  await expect(bubble.getByRole('button', { name: /^Open/ })).toHaveCount(0);
+  await expect(page.locator('[data-message-part="page"]').getByRole('button', { name: /^Open/ })).toHaveCount(1);
   outside.close();
 });

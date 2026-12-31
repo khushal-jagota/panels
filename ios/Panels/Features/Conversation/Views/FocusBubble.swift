@@ -3,6 +3,9 @@ import SwiftUI
 struct FocusWidth: Layout {
     var fraction = PanelsTheme.Focus.width
 
+    /// A live page is made for the width of a screen, so its bubble takes the whole row.
+    static func fraction(_ source: String) -> CGFloat { MessagePageLink.isIn(source) ? 1 : PanelsTheme.Focus.width }
+
     private func limited(_ proposal: ProposedViewSize) -> ProposedViewSize {
         ProposedViewSize(width: proposal.width.map { $0 * fraction }, height: nil)
     }
@@ -59,11 +62,12 @@ struct FocusBubble<Content: View>: View {
     var own = false
     var refused = false
     var clock = false
+    var fraction = PanelsTheme.Focus.width
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular)
-        FocusWidth {
+        FocusWidth(fraction: fraction) {
             content()
                 .opacity(progress)
                 .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)
@@ -106,30 +110,6 @@ extension View {
     func focusBubbleShadow(_ shown: Bool = true) -> some View {
         shadow(color: shown ? PanelsTheme.Focus.shadowNear : .clear, radius: 1.5, y: 1)
             .shadow(color: shown ? PanelsTheme.Focus.shadowFar : .clear, radius: 7, y: 4)
-    }
-}
-
-struct FocusItemBubble: View {
-    let line: ConversationItemLine
-    var turning = true
-
-    var body: some View {
-        FocusWidth(fraction: PanelsTheme.Focus.itemWidth) {
-            HStack(spacing: 8) {
-                if line.status == .running { ConversationItemRing(turning: turning) }
-                else { ConversationItemIcon(mark: line.mark, size: 16) }
-                Text(line.displayLabel).layoutPriority(1)
-                if let name = line.displayPreview {
-                    Text(name).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system).lineLimit(1)
-                }
-                if let ended = line.ended {
-                    Text(ended).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Item.system).fixedSize()
-                }
-            }
-            .font(ConversationTypography.body).foregroundStyle(PanelsTheme.strong)
-            .padding(.vertical, 9).padding(.leading, 12).padding(.trailing, 14)
-            .contentShape(Rectangle())
-        }
     }
 }
 

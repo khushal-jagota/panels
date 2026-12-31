@@ -188,7 +188,7 @@ export type Filing =
       readonly refusal: null;
       readonly text: string;
       readonly values: PartValues;
-      /** Null when Panels had no last text. */
+      /** Null when Regular Staff had no last text. */
       readonly parts: FiledParts | null;
     };
 
@@ -196,7 +196,7 @@ export function read_filing(
   structure: ProposalStructure,
   sent_text: string,
   o: {
-    /** The text that Panels has: after Send back, or before an edit. */
+    /** The text that Regular Staff has: after Send back, or before an edit. */
     last: string | null;
     /**
      * An edit replaces the whole text. Only the HTML parts, which the editor does not show, stay
@@ -327,7 +327,23 @@ export function filing_instructions(structure: ProposalStructure): string {
   return `File this stage with panels ticket propose, as one text on stdin. ${part_instructions(structure)}`;
 }
 
-/** What the agent reads when Panels still has its last text. */
+/** What the Worker reads on a stage where it designs the card itself. */
+export const CARD_INSTRUCTIONS = `**Write this proposal so that the User understands it in one read, from top to bottom.** They did not see your work. Tell it as you would tell a colleague who was not in the room, in full sentences and in this order:
+
+1. What this is about: what they asked for or what is wrong today, and why it matters to them.
+2. What you propose or found. Say what a thing is before you use its name.
+3. What gets worse, each open fault, and what you did not check.
+4. What you need from them, and what happens if they approve.
+
+First read what the User said last. Ask only what they left open.
+
+**Keep the whole card under three phone screens.** All that they see counts, also pictures, lists and samples. Show only what they must see to decide, and put the rest in a fold. To make it shorter, say fewer things. Do not clip your sentences.
+
+A picture, a live page or a table comes directly after the sentence that introduces it, never before it or beside it. In plain text, Regular Staff moves all pictures below the last word. So if a picture belongs between your words, draw a card: \`panels structure schema --for proposal\` says how to draw it and how to file it with \`panels ticket propose --card\`. \`panels structure preview\` shows it, also on the phone, and counts the phone screens.
+
+Before you file, read it once as the User. Correct each word or picture that comes before you explained it. Keep every open fault and doubt, and add no new claim or question.`;
+
+/** What the agent reads when Regular Staff still has its last text. */
 export function change_instructions(structure: ProposalStructure, field: string): string {
   const items = structure.filter(is_items).map((part) => `"${part.id}"`);
   const html = structure.find((part) => part.kind === 'html');
@@ -344,7 +360,7 @@ export function change_instructions(structure: ProposalStructure, field: string)
   ].join('\n');
 }
 
-/** The filed text for an agent: links open the copies that Panels keeps, and HTML is one line. */
+/** The filed text for an agent: links open the copies that Regular Staff keeps, and HTML is one line. */
 export function agent_text(
   structure: ProposalStructure,
   filed_text: string,

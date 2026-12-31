@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -235,6 +235,18 @@ test('machine commands print the credential once and merge ticket destination in
   const grant = { machine_id: remote, credential: 'synthetic-secret', issued_at_ms: 100 };
   const request = vi.spyOn(http, 'send').mockResolvedValue(grant);
   try {
+    request.mockResolvedValueOnce({
+      backends: [
+        {
+          backend_key: 'claude',
+          installed: true,
+          available_models: [{ model_id: 'opus', display_name: 'Opus 5.6' }],
+        },
+      ],
+    });
+    expect((await run(['machine', 'models', remote], SERVER)).stdout.trim()).toBe(
+      'claude  Opus 5.6  opus',
+    );
     const registered = await run(['machine', 'register', 'Build host', '--json'], SERVER);
     expect(JSON.parse(registered.stdout)).toEqual(grant);
     expect(request.mock.lastCall?.slice(1)).toEqual([
@@ -579,6 +591,31 @@ test('ticket show and approve respect the review assignment, and send-back sends
       expect(filed.exit_code, filed.stderr).toBe(0);
       expect(post()[3]?.json_body).toEqual({ body: 'Done.', read_note });
     }
+    // A card holds the files of its own Worker, and none from the folder of another agent.
+    const folder = join(mkdtempSync(join(tmpdir(), 'cards-')), 'data/files/tickets');
+    for (const id of ['t_cli', 't_other']) {
+      mkdirSync(join(folder, id), { recursive: true });
+      writeFileSync(join(folder, id, 'a.png'), id);
+      writeFileSync(join(folder, id, 'card.html'), '<img src="a.png"><img src="../t_other/a.png">');
+    }
+    const propose_card = (id: string, html: string) => {
+      const file = join(folder, id, 'card.json');
+      writeFileSync(file, JSON.stringify({ design: { html } }));
+      request.mockResolvedValueOnce({ id: 't_cli', filed_stage: 'needs_brief' });
+      return run(['ticket', 'propose', '--message', 'Done.', '--card', file], own);
+    };
+    const sent = `data:image/png;base64,${Buffer.from('t_cli').toString('base64')}`;
+    for (const [html, design] of [
+      ['@card.html', `<img src="${sent}"><img src="../t_other/a.png">`],
+      ['@../t_other/card.html', '@../t_other/card.html'],
+    ] as const) {
+      expect((await propose_card('t_cli', html)).stderr).toBe('');
+      expect(post()[3]?.json_body).toMatchObject({ card: { design: { html: design } } });
+    }
+    const before = request.mock.calls.length;
+    expect((await propose_card('t_other', '@card.html')).stderr).toContain('another agent');
+    expect(request.mock.calls).toHaveLength(before);
+    request.mockReset();
     // A proposal that waits names its Reviewer from the same answer.
     for (const [ceiling_holder, reviewer] of [
       [{ kind: 'owner', id: 'owner' }, 'the User'],
@@ -974,6 +1011,9 @@ test('a named account becomes its ID, and a wrong or signed-out one is refused b
     '/api/managers': { id: 'm_1', machine_id: 'mac' },
     '/api/managers/m_1/launch-defaults': { ...choice, employee_account_id: null },
     '/api/worker-types/coding': { profile: { default_backend: 'claude' } },
+    '/api/schedules': [{ kind: 'ticket', name: 'nightly' }],
+    '/api/schedules/list/charts': [],
+    '/api/watches': { groups: [], reads: [] },
     '/api/schedules/nightly': { ticket: { input: { ...choice, machine_id: 'mac' } } },
   };
   const writes: unknown[] = [];

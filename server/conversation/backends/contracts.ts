@@ -65,6 +65,8 @@ export class AgentNotInstalled extends BackendSpawnFailed {
     this.refusal_code = refusal_code;
   }
 }
+/** The machine is away or updates. The message waits until the machine takes Managers. */
+export class MachineTakesNoManagers extends BackendSpawnFailed {}
 export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
 /** Only a check that ran and rejected continuity raises this error. */
@@ -148,7 +150,7 @@ export class BackendPermissionAsk {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
-  /** Allow choices the agent offered that Panels does not show, because the agent did not say
+  /** Allow choices the agent offered that Regular Staff does not show, because the agent did not say
    * what the tool will touch. Only Dangerous mode can choose one. */
   readonly withheld_options: readonly PermissionAskOption[];
   constructor(values: {
@@ -512,6 +514,11 @@ export interface ChangedAccess {
   readonly mode?: string;
 }
 export interface BackendChild {
+  /** Render only the copies for this machine, before composing the first prompt. */
+  readonly instructions?: {
+    role: (text: string) => string;
+    message?: (text: string, sender: string) => string;
+  };
   readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
@@ -602,6 +609,8 @@ export interface BackendChild {
     request_id: string,
     options?: { answer_id?: string | null; turn_token?: TurnToken | null },
   ): Promise<AnswerFate>;
+  /** The next stop also ends running work. Without this, the work can get a short time to end. */
+  end_work?(): void;
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
 export interface BackendChildFactory {

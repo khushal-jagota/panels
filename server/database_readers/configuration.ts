@@ -1,6 +1,7 @@
 /** Heap of the reader that takes long reads. A search holds the text of every Ticket at once. */
 export const LONG_READER_HEAP_MB = 512;
 export const SHORT_READER_HEAP_MB = 256;
+export const CONVERSATION_READER_HEAP_MB = 256;
 /** The writer keeps 1,000. A reader runs fewer different statements. */
 export const READER_STATEMENT_LIMIT = 200;
 

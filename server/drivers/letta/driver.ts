@@ -19,8 +19,9 @@ export const letta_driver: AgentDriver<null> = {
       default_path: '~/.letta',
       isolated_directory_name: 'letta',
       skills: { directory: 'skills', form: 'links' },
+      driver_folders: ['panels-sessions', 'panels-unresolved'],
     },
-    // Panels has no sign-in for Letta.
+    // Regular Staff has no sign-in for Letta.
     accounts: 'one',
     access: {
       modes: [

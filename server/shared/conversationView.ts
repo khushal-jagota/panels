@@ -32,6 +32,7 @@ export type ViewRowKind =
   | 'command_reply'
   | 'system_notice'
   | 'ticket_created'
+  | 'manager_created'
   | 'package_drafted'
   | 'proposal_filed'
   | 'proposal_decided'
@@ -98,7 +99,7 @@ export interface PromptRowBody {
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
   worker_step?: ViewWorkerStepOpener;
-  /** Panels added this text from the memory, with so many pages. */
+  /** Regular Staff added this text from the memory, with so many pages. */
   memory_pages?: number;
 }
 
@@ -298,6 +299,12 @@ export interface TicketCreatedRowBody {
   title: string;
 }
 
+export interface ManagerCreatedRowBody {
+  kind: 'manager_created';
+  manager_id: string;
+  title: string;
+}
+
 export interface PackageDraftedRowBody {
   kind: 'package_drafted';
   manager_id: string;
@@ -309,6 +316,8 @@ export interface ProposalFiledRowBody {
   ticket_id: string;
   ticket_title: string;
   field_label: string;
+  /** Its whole text at the filing. Older events do not have it. */
+  text?: string;
 }
 
 export interface ProposalDecidedRowBody {
@@ -447,7 +456,23 @@ export type ConnectionCard =
       counts_later: boolean;
       /** The accounts that a watch script asks for. The answer counts for them too. */
       accounts: ConnectionCardAccount[];
+    }
+  | {
+      /** The program of a sub-agent asks before it acts. */
+      type: 'subagent_ask';
+      /** The event in the conversation of the sub-agent that asked. */
+      asked_sequence: number;
+      title: string;
+      detail: string | null;
+      reason: string | null;
     };
+
+/** The sub-agent that a card is for. The chat that shows the card belongs to the agent that asked. */
+export interface CardSubagent {
+  subagent_id: string;
+  /** Its model and its title, as the row of the sub-agent says it. */
+  name: string;
+}
 
 /** The home chooses the words of a card, so that each app says the same. */
 export interface ConnectionCardWords {
@@ -466,6 +491,8 @@ export interface ConnectionCardRowBody {
   kind: 'connection_card';
   card_id: string;
   card: ConnectionCard;
+  /** Absent: the agent of this chat asks. */
+  subagent?: CardSubagent;
   words: ConnectionCardWords;
   state:
     | 'pending'
@@ -506,6 +533,7 @@ export type ViewRowBody =
   | SafetyCheckRefusedRowBody
   | SystemNoticeRowBody
   | TicketCreatedRowBody
+  | ManagerCreatedRowBody
   | PackageDraftedRowBody
   | ProposalFiledRowBody
   | ProposalDecidedRowBody;
@@ -710,6 +738,8 @@ export interface ConversationViewStatus {
   turn_running: boolean | null;
   stopped_without_ending: boolean;
   background_tasks: Array<ViewBackgroundTask>;
+  /** The home watches the checks of a pull request for this agent. An older home omits it. */
+  waiting_for_checks?: boolean;
   pending_permission: ViewRequestIdentity | null;
   pending_user_input: ViewRequestIdentity | null;
   plan: ViewBodyReference | null;

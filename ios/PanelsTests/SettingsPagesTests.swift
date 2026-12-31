@@ -7,15 +7,112 @@ final class SettingsPagesTests: XCTestCase {
     func testSchedulesReadTheServersFormatInTheirOwnTimeZone() throws {
         let json = #"""
         [{"manager":"The Boss","manager_id":"chief","schedules":[
-          {"name":"Week plan","kind":"wake","timing":{"zone":"America/New_York","times":["08:30"],"repeat":{"weekly":["monday","friday"]}},"next_at":1783341000,"last_at":1782995400,"result":"sent","reason":null},
+          {"name":"Week plan","kind":"wake","timing":{"zone":"America/New_York","times":["08:30"],"repeat":{"weekly":["monday","friday"]}},"next_at":14406121800,"last_at":1782995400,"result":"sent","reason":null},
           {"name":"One check","kind":"ticket","timing":{"zone":"Europe/London","times":["09:00"],"repeat":{"once":"2026-07-04"}},"next_at":null,"last_at":1783152000,"result":"failed","reason":"The Manager is archived."},
-          {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
+          {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"manager_state":"archived","next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
         """#
         let rows = try XCTUnwrap(APIClient.decoder().decode([ScheduleGroup].self, from: Data(json.utf8)).first).schedules
-        XCTAssertEqual(rows.map(\.line), ["Manager wake, Mondays and Fridays at 08:30, New York", "Worker, Once, London", "Worker, Daily at 07:00 and 19:00, UTC"])
-        XCTAssertEqual(rows.map(\.next), ["Next on Mon, Jul 6 at 08:30", "No further runs", "Next on Sat, Jul 4 at 07:00"])
-        XCTAssertEqual(rows.map(\.last), ["Jul 2 at 08:30. Note sent", "Jul 4 at 09:00. Failed. The Manager is archived.", nil])
+        XCTAssertEqual(rows.map(\.line), ["Mondays and Fridays at 08:30, New York. Note sent", "2026-07-04 at 09:00, London", "Daily at 07:00 and 19:00, UTC. The Manager is archived. Restore it to resume schedules."])
+        XCTAssertEqual(rows.map(\.details), ["Next on Mon, Jul 6 at 08:30. Last run on Jul 2 at 08:30.", "No further runs. Last run on Jul 4 at 09:00. The Manager is archived.", ""])
+        XCTAssertTrue(rows.allSatisfy { $0.change == nil })
         XCTAssertEqual(rows.map(\.failed), [false, true, false])
+
+        let updated = #"""
+        [{"manager":"Garden","manager_id":"g","schedules":[
+          {"id":"s","paused":true,"name":"Water","kind":"wake","timing":{"zone":"UTC","times":["09:00"],"repeat":{"daily":true}},"last_at":1783152000,"result":"sent"},
+          {"id":"p","paused":true,"name":"Plant","kind":"wake","timing":{"zone":"UTC","times":["09:00"],"repeat":{"once":"2020-05-01"}},"next_at":null}],
+          "charts":[{"id":"c","name":"Water","on":false,"zone":"Europe/London","local_time":"09:00","revision":4,
+            "last_at":1783152000,"result":"Missing data","failed":true,"ticket_title":"Watering"}]}]
+        """#
+        let groups = try APIClient.decoder().decode([ScheduleGroup].self, from: Data(updated.utf8))
+        let group = try XCTUnwrap(AutomationGroup.all(groups, []).first)
+        let chart = try XCTUnwrap(group.charts.first)
+        XCTAssertEqual(group.schedules.first?.rowID, "s")
+        XCTAssertEqual(group.schedules.first?.line, "Daily at 09:00, UTC. Note sent")
+        XCTAssertEqual(group.schedules.first?.details, "Off. Last run on Jul 4 at 08:00.")
+        var once = try XCTUnwrap(group.schedules.last?.change)
+        XCTAssertEqual(once.once, "2020-05-01")
+        once.once = "2030-05-02"
+        let rescheduled = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(once)) as? [String: Any])
+        XCTAssertEqual(rescheduled["once"] as? String, "2030-05-02")
+        XCTAssertEqual(rescheduled["times"] as? [String], ["09:00"])
+        XCTAssertNil(rescheduled["on"])
+        XCTAssertEqual(chart.line, "Daily at 09:00, London")
+        XCTAssertEqual(chart.details, "Watering. Last update on Jul 4 at 09:00")
+        XCTAssertEqual(chart.result, "Missing data")
+        XCTAssertTrue(chart.failed)
+        let edit = ScheduleChange(kind: "chart", id: chart.id, revision: chart.revision, times: ["10:30"])
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(edit)) as? [String: Any])
+        XCTAssertEqual(body["revision"] as? Int, 4)
+        XCTAssertEqual(body["times"] as? [String], ["10:30"])
+        XCTAssertNil(body["on"])
+        XCTAssertNil(body["every_minutes"])
+    }
+
+    // Risk: the list reads another format than the server sends, or hides that a script is off or broken.
+    func testScriptsStandUnderTheirManagerWithTheirState() throws {
+        let json = #"""
+        {"groups":[
+          {"manager":"App Store","manager_id":"m1","scripts":[
+            {"id":"a","name":"Refused versions","owner":"manager","ticket":null,"every_seconds":300,"services":["App Store Connect"],"on":true,"off_by":null,"off_at":null,"last_at":1783152000,"last_good_at":1783152000,"news_at":1783065600,"news":"held","broken":null,"waits_until":null},
+            {"id":"b","name":"Low reviews","owner":"ticket","ticket":{"id":"t1","title":"Repair the sign-in"},"every_seconds":3600,"services":["App Store Connect"],"on":false,"off_by":"owner","off_at":1783152000,"last_at":null,"last_good_at":null,"news_at":null,"news":null,"broken":null,"waits_until":null}]},
+          {"manager":"The Boss","manager_id":"chief","scripts":[
+            {"id":"c","name":"New mails","owner":"chief","ticket":null,"every_seconds":172800,"services":["Gmail"],"on":true,"off_by":null,"off_at":null,"last_at":1783152000,"last_good_at":null,"news_at":null,"news":null,"broken":{"since":1783152000,"reason":"Gmail is signed out.","told_at":1783152060},"waits_until":null}]}],
+         "reads":[{"service":"gmail","name":"Gmail","scripts":1,"per_minute":2,"per_hour":66}]}
+        """#
+        let list = try APIClient.decoder().decode(WatchList.self, from: Data(json.utf8))
+        let schedules = [ScheduleGroup(manager: "App Store", managerId: "m1", schedules: [])]
+        let groups = AutomationGroup.all(schedules, list.groups)
+        XCTAssertEqual(groups.map(\.managerId), ["chief", "m1"])
+        let scripts = groups.flatMap(\.scripts)
+        let now = Date(timeIntervalSince1970: 1783152600), zone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let legacy = try XCTUnwrap(scripts.first { $0.id == "a" }?.change)
+        XCTAssertFalse(legacy.canEditTime)
+        let interval = try APIClient.decoder().decode(WatchScript.self, from: Data(#"""
+        {"id":"a","name":"Checks","owner":"manager","services":[],"every_seconds":300,"on":true,"timing":null}
+        """#.utf8))
+        XCTAssertEqual(interval.change?.everyMinutes, 5)
+        XCTAssertEqual(interval.change?.canEditTime, true)
+        XCTAssertEqual(scripts.map { $0.line(now: now, zone: zone) }, [
+            "Every 2 days. Broken", "Every 5 minutes. Nothing new.", "Every hour. No checks yet."
+        ])
+        XCTAssertEqual(scripts.map { $0.details(now: now, zone: zone) }, [
+            "Gmail, every 2 days. No good look yet. Broken since 08:00. Gmail is signed out. The Boss was told at 08:01.",
+            "App Store Connect, every 5 minutes. Last look 08:00, nothing new. Told the Manager Jul 3 at 08:00, because the last Worker is still open.",
+            "Repair the sign-in. App Store Connect, every hour. Off since 08:00, by you.",
+        ])
+        XCTAssertEqual(list.reads.map(\.line), ["At most 2 a minute, 66 an hour"])
+
+        let changed = #"""
+        [{"id":"a","name":"Idle sweep","owner":"manager","services":[],"every_seconds":300,"on":false,
+          "last_at":1783152000,"last_good_at":1783152000,"completed_at":1783152000,"news_at":1783152000,"news":"woke",
+          "usage":{"calls":1,"models":["Haiku"],"account":"Home Sample account","cost_usd":0.001}},
+         {"id":"b","name":"Failed","owner":"manager","services":[],"every_seconds":300,"on":false,"off_by":"owner","off_at":1783152000,
+          "timing":{"zone":"UTC","times":["11:30"],"repeat":{"once":"2026-07-04"}},"broken":{"since":1783152000,"reason":"Timeout."},
+          "usage":{"calls":2,"models":["Haiku"],"account":"Home Sample account","cost_usd":null}}]
+        """#
+        let latest = try APIClient.decoder().decode([WatchScript].self, from: Data(changed.utf8))
+        XCTAssertEqual(latest.map { $0.line(now: now, zone: zone) }, [
+            "Every 5 minutes. Done. Woke the Manager. ~0.1¢",
+            "2026-07-04 at 11:30, UTC. Broken"
+        ])
+        XCTAssertNil(latest.first?.change)
+        XCTAssertEqual(latest.last?.change?.once, "2026-07-04")
+        XCTAssertNil(latest.last?.change?.on)
+        XCTAssertEqual(latest.last?.details(now: now, zone: zone), "2026-07-04 at 11:30, UTC. Off since 08:00, by you. No good look yet. Broken since 08:00. Timeout. 2 calls, Haiku, Home Sample account. Price unknown.")
+        XCTAssertEqual(latest.first?.usage?.line, "1 call, Haiku, Home Sample account.")
+        XCTAssertNil(WatchScript.Usage(calls: 1, models: ["Haiku"], costUsd: 0).price)
+        XCTAssertEqual(WatchScript.Usage(calls: 0, models: [], costUsd: nil).line, "No model call.")
+        let client = APIClient(baseURL: try XCTUnwrap(URL(string: "https://home.example")))
+        let toggle = try client.scheduleWrite(ScheduleChange(kind: legacy.kind, id: legacy.id, on: false))
+        XCTAssertEqual(toggle.url.path, "/api/watches/a/switch")
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: toggle.body), ["on": false])
+        let update = try client.scheduleWrite(ScheduleChange(kind: "script", id: "a", everyMinutes: 7))
+        XCTAssertEqual(update.url.path, "/api/schedules/edit/control")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: update.body) as? [String: Any])
+        XCTAssertEqual(body["every_minutes"] as? Int, 7)
+        XCTAssertNil(body["on"])
+        XCTAssertNil(body["times"])
     }
 
     // Risk: the menu offers a move that the server refuses, or a second move of the home.
@@ -52,6 +149,32 @@ final class SettingsPagesTests: XCTestCase {
         }
         XCTAssertEqual(try ["signed_in", "signed_out", "unconfirmed", "unknown", "expired"].map { try card($0).login },
                        [.in(nil), .out, .unconfirmed, .unknown, .unknown])
+    }
+
+    // Risk: a new account looks signed in with the login of the first one, or a limit that has reset hides a full one.
+    func testAnAccountShowsItsOwnLoginAndItsLowestLimit() throws {
+        let json = #"{"backend_key":"claude","installed":true,"can_sign_in":true,"available_models":[],"diagnoses":[],"identity":{"status":"authenticated","account_label":"ana@home.example"},"accounts":[{"account_id":"acc_w","identity":{"status":"authenticated","account_label":"ana@work.example"},"cached_usage":{"windows":[{"used_percent":40,"remaining_percent":60,"resets_at":"2026-12-25T08:00:00Z"},{"used_percent":81,"remaining_percent":19,"resets_at":"2026-12-28T08:00:00Z"},{"used_percent":100,"remaining_percent":0,"resets_at":"2026-12-24T08:00:00Z"}]}}]}"#
+        let card = try APIClient.decoder().decode(BackendCard.self, from: Data(json.utf8))
+        func account(_ id: String) -> AgentAccounts.Account { .init(accountId: id, program: "claude", name: id, isDefault: false) }
+        func words(_ id: String) -> String? { BackendWords.logins([("Mac 1", true, card.card(for: account(id)))], several: true) }
+        XCTAssertEqual(words("claude"), "Signed in as ana@home.example on Mac 1")
+        XCTAssertEqual(words("acc_w"), "Signed in as ana@work.example on Mac 1")
+        XCTAssertEqual(words("acc_new"), "Not signed in")
+        let now = try XCTUnwrap(PanelsUpdateStatus.timestamp("2026-12-25T07:00:00Z"))
+        XCTAssertEqual(card.accounts?.first?.cachedUsage?.leftText(now: now), "19% left")
+        // A limit that nobody used yet has no reset time.
+        let unused = try APIClient.decoder().decode(TicketBackend.Account.Usage.self, from: Data(#"{"windows":[{"used_percent":0,"remaining_percent":100,"resets_at":null}]}"#.utf8))
+        XCTAssertEqual(unused.leftText(now: now), "100% left")
+        XCTAssertNil(BackendRow(backend: "claude", label: "Claude", checksForUpdates: true, account: account("claude"), several: true).requestAccount)
+        XCTAssertEqual(BackendRow(backend: "claude", label: "Claude", checksForUpdates: true, account: account("acc_w"), several: true).requestAccount, "acc_w")
+        // Only the home opens "Add account". An older home sends no word about it.
+        func shows(_ fields: String, testSwitch: Bool = false) throws -> Bool {
+            try APIClient.decoder().decode(DriverPresentation.self, from: Data(#"{"driver_kind":"a","label":"A"\#(fields)}"#.utf8)).showsAddAccount(testSwitch: testSwitch)
+        }
+        XCTAssertTrue(try shows(#","several_accounts":true,"offers_add_account":true"#))
+        XCTAssertFalse(try shows(#","several_accounts":true"#))
+        XCTAssertTrue(try shows(#","several_accounts":true"#, testSwitch: true))
+        XCTAssertFalse(try shows("", testSwitch: true))
     }
 
     // Risk: one machine that fails stops the others, or a sign-in starts on two machines at the same time.
@@ -102,7 +225,7 @@ final class SettingsPagesTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [CurrentHomeStub.self, SlowMachineStub.self]
         let client = APIClient(baseURL: URL(string: "https://slow.invalid")!, session: URLSession(configuration: config))
-        var requests = BackendSignInRequests.live(client, backend: "codex")
+        var requests = BackendSignInRequests.live(client, row: BackendRow(backend: "codex", label: "Codex", checksForUpdates: true))
         requests.pause = { _ in await Task.yield() }
         let card = BackendCard(backendKey: "codex", installed: true, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
         let machines = ["out", "in"].map { BackendMachine(machineID: $0, name: $0, available: true, card: card) }
@@ -291,4 +414,23 @@ private final class SlowMachineStub: URLProtocol, @unchecked Sendable {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+
+    // Risk: the row names the wrong mode, or tells the person that a working agent has the new mode when it does not.
+    @MainActor func testAProgramShowsItsOwnModesAndWhatAChangeDoes() async throws {
+        func answer(_ mode: String, working: Int, waits: String = "{}") throws -> AgentPrograms {
+            let json = #"{"programs":[{"program":"claude","label":"Claude Code","modes":[{"id":"default","label":"Manual","detail":"Asks before edits.","acts":"asks","needs_sandbox":true},{"id":"bypass","label":"Bypass permissions","detail":"Never asks.","acts":"free"}],"mode":"\#(mode)","detail":"x","installed":true,"working":\#(working),"takes_change":"now","missing_sandbox":[{"computer":"Studio","tools":["bubblewrap","socat"],"install_command":"apt install socat"}]}],"waits_for_next_message":\#(waits)}"#
+            return try APIClient.decoder().decode(AgentPrograms.self, from: Data(json.utf8))
+        }
+        let program = try XCTUnwrap(answer("bypass", working: 3).programs.first)
+        XCTAssertEqual(program.chosen?.label, "Bypass permissions")
+        XCTAssertEqual(program.sandboxNotes, [])
+        XCTAssertEqual(program.with(mode: "default").detail, "Asks before edits.")
+        XCTAssertEqual(program.with(mode: "default").sandboxNotes.map { $0.words(for: program.label) },
+                       ["Claude Code's own sandbox is not set up on Studio, so it asks before almost everything there."])
+        XCTAssertEqual([0, 1, 3].map { program.afterTheChange(late: $0) },
+                       ["3 agents are at work. The new mode counts now.", "3 agents are at work. 1 takes the new mode after it finishes what it does now.",
+                        "3 agents are at work. They take the new mode after they finish what they do now."])
+        XCTAssertNil(try answer("default", working: 0).programs.first?.afterTheChange(late: 0))
+        XCTAssertNil(try answer("future", working: 0).programs.first?.chosen)
+    }
 }

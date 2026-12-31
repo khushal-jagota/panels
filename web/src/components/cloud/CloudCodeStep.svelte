@@ -78,6 +78,6 @@
   .code { display:flex; align-items:center; justify-content:center; gap:var(--space-3); margin:0 0 var(--space-3); padding:var(--space-3); border-radius:var(--radius-md); background:var(--surface-recessed); }
   .code b { font-family:var(--font-mono); font-size:1.75rem; line-height:1.2; font-weight:600; letter-spacing:.08em; color:var(--tone-strong); user-select:all; }
   .waiting { display:flex; align-items:center; justify-content:center; gap:var(--space-2); }
-  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion:reduce) { .spin { animation:none; } }
 </style>

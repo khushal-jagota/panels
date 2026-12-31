@@ -92,7 +92,7 @@ export interface TargetFacts {
 
 /** Resolve the affected record, never the role allowed to perform the operation.
  * null means a public read or a request made in the caller's own name.
- * A write without a narrower target acts on Panels. */
+ * A write without a narrower target acts on Regular Staff. */
 export function commandTarget(
   method: string,
   route: string,
@@ -109,8 +109,11 @@ export function commandTarget(
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
   // Every agent can ask for fresh figures. It changes nothing that belongs to a person.
   if (route === '/api/agent-accounts/refresh') return null;
+  // An agent reaches only the sub-agents that it asked for. The route takes no other agent.
+  if (family === 'subagents') return null;
   // An agent sets this wait in its own name. The address takes no other agent.
   if (route === '/api/github/check-waits') return null;
+  if (route === '/api/schedules/edit/control' && actor.kind === 'ticket') return owned(actor);
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
   // The route takes only the scripts of the caller itself.
   if (family === 'watches' && (actor.kind === 'manager' || actor.kind === 'ticket'))
@@ -118,7 +121,8 @@ export function commandTarget(
   // A Manager can save a Worker type. The rule to ask the User first is for the agent.
   if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
     return owned(actor);
-  // An agent reads and writes the memory in its own name. The settings of the memory act on Panels.
+  // An agent reads and writes the memory in its own name. The settings of the memory act on Regular Staff.
+  if (route === '/api/memory/past-work' && method === 'POST') return owned(actor);
   if (family === 'memory' && section === 'commands' && !read) return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;
@@ -188,9 +192,12 @@ export function commandTarget(
   }
   if (family === 'recap-requests') return workTarget(body.target);
   if (family === 'messages' || family === 'message-attachments')
-    // An agent that reviews answers with its decision, so it writes to nobody.
-    return actor.kind === 'reviewer' && !read ? panels : null;
+    // An agent that reviews answers with its decision, and a sub-agent with its report. So they
+    // write to nobody.
+    return ['reviewer', 'subagent'].includes(actor.kind) && !read ? panels : null;
   if (family === 'credentials' && section === 'requests') {
+    // The agent that asked speaks with the User, so it also asks for a key.
+    if (!read && actor.kind === 'subagent') return panels;
     if (read || !params.request_id) return null;
     return route.endsWith('/save') ? panels : facts.credentialRequest(params.request_id);
   }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { keepsPage } from "../lib/keptPage.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import AppearanceSettings from "../components/settings/AppearanceSettings.svelte";
   import NotificationSettings from "../components/settings/NotificationSettings.svelte";
@@ -17,10 +19,13 @@
   import ConnectionSettings from "../components/settings/ConnectionSettings.svelte";
   import DiagnosticsSettings from "../components/settings/DiagnosticsSettings.svelte";
   import StickerSettings from "../components/settings/StickerSettings.svelte";
+  import WrappedSettings from "../components/settings/WrappedSettings.svelte";
   import { parseUsageSelection } from "../lib/usageAddress";
 
   /* The Settings page. Its section list opens in the sidebar's bottom card. */
   let { section = "notifications", detail = null }: { section?: SettingsSection; detail?: string | null } = $props();
+  // The tabs of Usage are one page.
+  keepsPage(untrack(() => section === "usage" || detail === null ? `settings:${section}` : `settings:${section}/${detail}`));
 </script>
 
 <div class="settings-screen" data-screen="settings" data-settings-section={section}>
@@ -31,6 +36,7 @@
   {:else if section === "schedules"}<ScheduleSettings />
   {:else if section === "workers"}<WorkerSettings {detail} />
   {:else if section === "packages"}<PackageSettings {detail} />
+  {:else if section === "wrapped"}<WrappedSettings />
   {:else if section === "archived"}<ArchivedSettings />
   {:else if section === "self-improving" && detail === "setup"}{#await import("../components/memory/MemorySetup.svelte") then setup}<setup.default />{:catch error}<ErrorLine {error} />{/await}
   {:else if section === "self-improving"}<MemorySettings />

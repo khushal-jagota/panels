@@ -426,14 +426,16 @@ test('image and live replies open at the bottom on their first frame', async ({ 
       events: [{ kind: 'AgentMessageDelta', text_delta: `Live output part ${part}. ` + 'The answer is still being written into the thread. '.repeat(4) + '\n\n' }],
     });
   }
-  await expect(watcher.locator('[data-conversation-row="streaming"]')).toContainText('Live output part 6', { timeout: WAIT_MS });
+  const written = watcher.locator('[data-conversation-row="streaming"]');
+  await written.locator('button.cv-item-row').click({ timeout: WAIT_MS });
+  await expect(written).toContainText('Live output part 6', { timeout: WAIT_MS });
   await watcher.close();
   const errors = testInfo.errors.length;
   const page = await openScreen(full, server, `#/workspace/${live.id}`, ticketScreen(live.id));
   await dockReady(page);
   const state = await measure(page, () => expand(page));
   await expectOpenAtBottom(testInfo, 'full-live-output', state);
-  await expect.soft(page.locator('[data-conversation-row="streaming"]'), 'full-live-output: the live output is drawn').toContainText('Live output part 6');
+  await expect.soft(page.locator('[data-conversation-row="streaming"]'), 'full-live-output: the live output is one closed line').toContainText('Live output part 1');
   await captureIfFailed(page, testInfo, errors, 'full-live-output');
   await page.close();
 });
@@ -550,6 +552,18 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   await page.waitForTimeout(800);
   expect.soft(Math.abs((await fromBottom()) - left), 'scroll-during-open: the reader stays there').toBeLessThanOrEqual(2);
   await captureIfFailed(page, testInfo, errors, 'scroll-during-open');
+
+  // Risk: a group of tool lines comes back open and empty, because its lines are read only on a press.
+  errors = testInfo.errors.length;
+  const live = page.locator('[data-conversation-thread]:not([data-page-copy] *)');
+  await live.locator('[data-conversation-work-group] .cv-item-row').last().click();
+  const line = live.locator('[data-conversation-work-expanded="true"]').getByText('Read the viewport');
+  await expect(line).toBeVisible();
+  await page.evaluate((id) => { location.hash = `#/workspace/${id}`; }, long.id);
+  await dockReady(page);
+  await page.goBack();
+  await expect.soft(line, 'back-to-open-group: the opened group shows its lines').toBeVisible({ timeout: WAIT_MS });
+  await captureIfFailed(page, testInfo, errors, 'back-to-open-group');
   await page.close();
 
   errors = testInfo.errors.length;

@@ -1,5 +1,5 @@
-import type { PanelsBridge } from "../../../desktop/src/bridge";
+import type { RegularStaffBridge } from "../../../desktop/src/bridge";
 
-export function desktopBridge(): PanelsBridge {
-  return (window as unknown as Window & { panels: PanelsBridge }).panels;
+export function desktopBridge(): RegularStaffBridge {
+  return (window as unknown as Window & { panels: RegularStaffBridge }).panels;
 }

@@ -9,6 +9,8 @@ import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
+import { Subagents } from '../subagents/index.ts';
+import { create_subagent_routes } from '../subagents/routes.ts';
 import { CommandApprovals } from '../command_approvals/index.ts';
 import { create_command_approval_routes } from '../command_approvals/routes.ts';
 import Fastify from 'fastify';
@@ -80,6 +82,8 @@ import { AttachmentUploadService } from '../conversation/attachment_uploads/serv
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { create_memory_routes } from '../memory/routes.ts';
 import type { Memory } from '../memory/memory.ts';
+import { create_wrapped_routes } from '../wrapped/routes.ts';
+import { WrappedMonths } from '../wrapped/service.ts';
 import { MemorySources } from '../memory_sources/index.ts';
 import { create_memory_source_routes } from '../memory_sources/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
@@ -166,6 +170,9 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.settled(),
   );
+  readonly wrapped = this.resources.service<WrappedMonths>('wrapped months', (value) =>
+    value.close(),
+  );
   readonly uploads = this.resources.service<AttachmentUploadService>(
     'attachment transfers',
     (value, stop) => value.drain(stop),
@@ -180,6 +187,11 @@ export class ServerServices {
   readonly command_approvals = this.resources.service<CommandApprovals>(
     'command approvals',
     (value) => value.stop(),
+  );
+  readonly subagents = this.resources.service<Subagents>(
+    'sub-agents',
+    (value) => value.stop(),
+    (value) => value.settled(),
   );
   readonly app = this.resources.service<FastifyInstance>('HTTP server', (value) => value.close());
   readonly credentials = this.resources.service<CredentialRequestOperations>(
@@ -296,8 +308,12 @@ export class ServerServices {
     const publication = new SignalPublicationCoordinator({
       database,
       require_runtime_ownership: this.requireOwnership,
-      published: (tx, conversation_id, attention) =>
-        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention),
+      published: (tx, conversation_id, attention, before) => {
+        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention, before);
+        // A wait for checks starts and ends without an event, and an open conversation shows it.
+        if (before && before.activity !== attention.activity)
+          areas.getRuntime().live_tail.publish_status_changed(conversation_id);
+      },
     });
     this.publication = publication;
     areas.bindPublication(publication);
@@ -443,8 +459,17 @@ export class ServerServices {
     );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
-    const memory = options.createMemory?.({ ...context, core, backends: backendServices });
+    const with_agents = { ...context, core, backends: backendServices };
+    const memory = options.createMemory?.(with_agents);
     this.memory.own(memory);
+    const find_writer = options.createWrappedWriter?.(with_agents);
+    if (find_writer)
+      this.wrapped.own(
+        new WrappedMonths({
+          ...{ database, readers: this.readers, find_writer },
+          now: () => clock.nowUnix(),
+        }),
+      );
     this.assert_startup_open();
     if (core)
       areas.bindRuntimeFacts(async (conversation_id) => ({
@@ -500,6 +525,7 @@ export class ServerServices {
   create_background(context: TestCompositionContext, environments: EnvironmentRuntime | undefined) {
     const { options } = this;
     const ownedContext: OwnedAreaContext = {
+      readers: this.readers,
       database: context.database,
       saved_keys: context.saved_keys,
       config: context.config,
@@ -566,7 +592,10 @@ export class ServerServices {
         }),
       );
     }
+    if (connections && core)
+      this.subagents.own(new Subagents({ database, changes, core, cards: connections.cards }));
     const cloud_setup = this.cloud_setup.value;
+    const subagents = this.subagents.value;
     const command_approvals = this.command_approvals.value;
     this.assert_startup_open();
     const testAreas =
@@ -614,6 +643,7 @@ export class ServerServices {
         ...(command_approvals
           ? [{ prefix: '/api', routes: create_command_approval_routes(command_approvals) }]
           : []),
+        ...(subagents ? [{ prefix: '/api', routes: create_subagent_routes(subagents) }] : []),
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
@@ -631,6 +661,9 @@ export class ServerServices {
         },
         ...(this.memory.value
           ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
+          : []),
+        ...(this.wrapped.value
+          ? [{ prefix: '/api', routes: create_wrapped_routes(this.wrapped.value) }]
           : []),
         ...(this.memory_sources.value
           ? [{ prefix: '/api', routes: create_memory_source_routes(this.memory_sources.value) }]
@@ -842,9 +875,11 @@ export class ServerServices {
         const background_ready = begin_startup_phase('background services');
         await background.start();
         background_ready();
+        this.credentials.value?.start_deliveries();
         this.connections.value?.start_checks();
         this.cloud_setup.value?.start();
         this.command_approvals.value?.start();
+        this.subagents.value?.start_looking();
         if (this.runs_the_agents()) {
           this.cloud.value?.start();
           this.agent_sign_ins.value?.start_keeping();

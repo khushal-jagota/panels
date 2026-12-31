@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, vi } from 'vitest';
+import { expect, test, vi, type Mock } from 'vitest';
 import { CHIEF } from '../core/contracts.ts';
 import type {
   MacSourceState,
@@ -11,7 +11,7 @@ import type {
   Talk,
 } from './contracts.ts';
 import { SilentModel, type BrainSettings } from './brain/brain.ts';
-import { DiskIsFull } from './brain/programs.ts';
+import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/programs.ts';
 import { TooLittleRam } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
@@ -51,7 +51,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       get activity() {
         return activity;
       },
-      check_ram: async () => {},
+      check_room: async () => {},
       run,
       stop: async () => void (activity = 'off'),
       night,
@@ -148,7 +148,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
       get activity() {
         return activity;
       },
-      check_ram: async () => {
+      check_room: async () => {
         if (ram_refusal) throw ram_refusal;
       },
       run,
@@ -223,6 +223,8 @@ test('the setup starts nothing before the last step, and a failed one names the 
     problem = null;
     for (const [error, named] of [
       [new DiskIsFull(), { kind: 'disk_is_full' }],
+      [new ProgramsAreDamaged(), { kind: 'programs_are_damaged' }],
+      [new ProgramsDidNotCome(), { kind: 'programs_did_not_come' }],
       [new SilentModel('small'), { kind: 'did_not_answer', agent_label: 'First' }],
       [new Error('no port'), { kind: 'did_not_start' }],
     ] as const) {
@@ -233,6 +235,8 @@ test('the setup starts nothing before the last step, and a failed one names the 
         choices: { enabled: false, setup_step: 'on' },
         problem: named,
       });
+      const { setup_text } = (await memory.view()).problem!;
+      await expect(memory.commands(CHIEF)).rejects.toThrow(setup_text);
     }
     refusal = null;
     expect(await change(on)).toMatchObject({
@@ -252,6 +256,8 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
   let activity: MemoryActivity = 'on';
   let hangs = false;
   let ticket_works_without = false;
+  let working_text: string | null = null;
+  let during_the_lookup = () => {};
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const memory = new MemoryService({
     folder,
@@ -260,19 +266,24 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
       get activity() {
         return activity;
       },
-      bring: (_talk: Talk, with_cards: boolean, limit: AbortSignal) =>
-        hangs
+      use: async () => ({ text: 'Found', is_error: false, notices: [] }),
+      bring: (_talk: Talk, with_cards: boolean, limit: AbortSignal) => {
+        during_the_lookup();
+        return hangs
           ? new Promise((_, reject) => limit.addEventListener('abort', () => reject(limit.reason)))
-          : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' }),
+          : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' });
+      },
     },
     works_without: () => ticket_works_without,
+    working_text: () => working_text,
   } as unknown as MemoryServiceOptions);
   let reads = 0;
   const brings = (moment: Talk['moment']) =>
     memory
       .bring(() => {
         reads++;
-        return { caller: CHIEF, talk: { conversation_id: 'c', moment, turns: [], brought: [] } };
+        const talk = { conversation_id: 'c', moment, turns: [], brought: [], brought_today: [] };
+        return { caller: CHIEF, talk, still_has: [] };
       })
       .then((brought) => brought?.text ?? null);
   const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
@@ -283,6 +294,17 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     // Saved before the switches were there.
     choose({});
     expect(await all()).toEqual(['cards', 'cards', 'pages']);
+    memory.importing = true;
+    expect(await all()).toEqual([null, null, null]);
+    expect((await memory.use({ kind: 'ticket', id: 't' }, 'search', {})).text).toContain(
+      'Go on without it',
+    );
+    memory.import_read_only = true;
+    expect(await all()).toEqual(['cards', 'cards', 'pages']);
+    expect((await memory.use(CHIEF, 'search', {})).text).toBe('Found');
+    expect((await memory.use(CHIEF, 'put_page', {})).is_error).toBe(true);
+    memory.import_read_only = false;
+    memory.importing = false;
     ticket_works_without = true;
     expect(await all()).toEqual([null, null, null]);
     ticket_works_without = false;
@@ -302,8 +324,27 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     const began = performance.now();
     expect(await brings('message')).toBeNull();
     expect(performance.now() - began).toBeLessThan(1400);
-    reads = 0;
+    // How to work with the User is not in GBrain, so it comes also when GBrain is slow or away.
+    working_text = 'how';
+    expect(await brings('message')).toBe('how');
+    hangs = false;
+    expect(await all()).toEqual(['how\n\ncards', 'how\n\ncards', 'how\n\npages']);
+    // The User takes the text away, or turns the memory off, while the pages are looked up.
+    during_the_lookup = () => void (working_text = null);
+    expect(await brings('message')).toBe('pages');
+    working_text = 'how';
+    during_the_lookup = () => choose({ enabled: false });
+    hangs = true;
+    expect(await brings('message')).toBeNull();
+    hangs = false;
+    during_the_lookup = () => {};
+    choose({});
     activity = 'off';
+    expect(await all()).toEqual(['how', 'how', 'how']);
+    choose({ brings_at_start: false });
+    expect(await all()).toEqual([null, null, null]);
+    reads = 0;
+    choose({ enabled: false });
     expect(await all()).toEqual([null, null, null]);
     expect(reads).toBe(0);
   } finally {
@@ -387,6 +428,7 @@ async function with_mac(
     readonly memory: MemoryService;
     readonly state: ReturnType<typeof vi.fn>;
     readonly read: ReturnType<typeof vi.fn>;
+    readonly run: Mock<(settings: BrainSettings) => Promise<void>>;
     minutes(count: number): Promise<void>;
   }) => Promise<void>,
 ) {
@@ -395,6 +437,7 @@ async function with_mac(
   let activity: MemoryActivity = 'off';
   const state = vi.fn(async (): Promise<MacSourceState> => ({ kind: 'ready' }));
   const read = vi.fn(async () => {});
+  const run = vi.fn(async (_settings: BrainSettings) => void (activity = 'on'));
   const memory = new MemoryService({
     folder: new MemoryFolder(join(root, 'planner.db')),
     brain: {
@@ -402,9 +445,10 @@ async function with_mac(
       get activity() {
         return activity;
       },
-      check_ram: async () => {},
-      run: async () => void (activity = 'on'),
+      check_room: async () => {},
+      run,
       stop: async () => void (activity = 'off'),
+      try_again: async () => {},
       read_mac: read,
     },
     agents: {
@@ -425,6 +469,7 @@ async function with_mac(
     },
     has_mac_helper: true,
     agents_work: () => true,
+    works_without: () => false,
     now: () => new Date(),
     announce: () => {},
   } as unknown as MemoryServiceOptions);
@@ -434,6 +479,7 @@ async function with_mac(
       memory,
       state,
       read,
+      run,
       minutes: async (count) => {
         await vi.advanceTimersByTimeAsync(count * 60_000);
         await memory.settled();
@@ -449,8 +495,10 @@ async function with_mac(
 // Risk: the setup reads the messages of a person who did not turn the memory on.
 // Risk: the Mac still gives its messages after the person turned the source off.
 // Risk: a Mac that sleeps during a read looks broken, and its messages wait although it is back.
+// Risk: a home without a connection asks GitHub each minute, a damaged file comes again and again, or
+// a memory that is off goes on with its download.
 test('a Mac is read only while the memory and its source are on, and one that sleeps is only away', () =>
-  with_mac(async ({ memory, state, read, minutes }) => {
+  with_mac(async ({ memory, state, read, run, minutes }) => {
     await memory.change({ ...CHOICES, enabled: false, setup_step: 'search' });
     memory.connect('imessage', 'mac');
     await minutes(40);
@@ -478,4 +526,39 @@ test('a Mac is read only while the memory and its source are on, and one that sl
     expect(state).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
     expect((await memory.view()).activity).toBe('on');
+
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const turn = async (enabled: boolean) => {
+      await memory.change({ enabled });
+      await memory.settled();
+    };
+    await turn(false);
+    run.mockClear();
+    run.mockRejectedValue(new ProgramsDidNotCome('no connection'));
+    await turn(true);
+    const tries = [];
+    for (let minute = 1; minute <= 250; minute++) {
+      const before = run.mock.calls.length;
+      await minutes(1);
+      if (run.mock.calls.length > before) tries.push(minute);
+    }
+    expect(tries).toEqual([1, 3, 7, 15, 31, 63, 123, 183, 243]);
+    await expect(memory.commands(CHIEF)).rejects.toThrow('could not download its programs');
+    run.mockClear();
+    run.mockRejectedValue(new ProgramsAreDamaged());
+    memory.try_again();
+    await minutes(200);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect((await memory.view()).problem?.kind).toBe('programs_are_damaged');
+    run.mockImplementationOnce(
+      ({ getting_programs }) =>
+        new Promise((_, reject) => {
+          getting_programs!.addEventListener('abort', () => reject(getting_programs!.reason));
+        }),
+    );
+    memory.try_again();
+    await vi.advanceTimersByTimeAsync(0);
+    await turn(false);
+    expect(await memory.view()).toMatchObject({ activity: 'off', problem: null });
+    logged.mockRestore();
   }));

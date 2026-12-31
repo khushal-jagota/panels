@@ -26,7 +26,7 @@ export interface DecodedElicitationForm {
 export interface AcpElicitation {
   /** Advertise `elicitation.form` at initialize, so this agent raises interactive questions. */
   readonly advertise_form: boolean;
-  /** Decode a form request into Panels questions, or null when the shape is unsupported. */
+  /** Decode a form request into Regular Staff questions, or null when the shape is unsupported. */
   decode(request: CreateElicitationRequest): DecodedElicitationForm | null;
 }
 
@@ -72,15 +72,20 @@ export interface AcpFlavor {
   schedules_native_timer?(update: SessionNotification['update']): boolean;
   /**
    * Called once for each child start, before anything is spawned. It may check the agent first,
-   * such as its CLI floor; a throw fails the start with `BackendSpawnFailed`.
+   * such as its CLI floor; a throw fails the start with `BackendSpawnFailed`. The ID is that of the
+   * session to load.
    */
-  launch(start: ResolvedConversationStart): AcpLaunch | Promise<AcpLaunch>;
+  launch(
+    start: ResolvedConversationStart,
+    session_id?: string | null,
+  ): AcpLaunch | Promise<AcpLaunch>;
   /**
    * The sign-in to send after `initialize` and before a session opens, for an agent that takes its
    * secret as a message. Null: none now. A throw fails the start with its message, so that message
    * must not hold the secret. Once it is sent, a failed start has fixed words of ours only.
    */
   sign_in?(initialized: InitializeResponse): Promise<AuthenticateRequest | null>;
+  allow_default?(model: string, environment: Readonly<NodeJS.ProcessEnv>): boolean;
   /**
    * The signed-out text when this agent error means the agent needs a sign-in, else null. A
    * start that fails this way does not start; a prompt that fails this way fails its turn with

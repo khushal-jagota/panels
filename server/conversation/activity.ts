@@ -13,6 +13,8 @@ export interface ConversationActivityFacts {
   readonly open_ask: boolean;
   readonly turn_starting: boolean;
   readonly live_background_task: boolean;
+  /** The home watches the checks of a pull request and wakes the agent with the result. */
+  readonly waiting_for_checks: boolean;
   /** The newest turn ended as failed, and no work started after it. */
   readonly last_turn_failed: boolean;
 }
@@ -20,7 +22,7 @@ export interface ConversationActivityFacts {
 export function conversation_activity(facts: ConversationActivityFacts): ConversationActivity {
   if (facts.turn_running) return facts.open_ask ? 'waiting_for_you' : 'working';
   if (facts.turn_starting) return 'starting';
-  if (facts.live_background_task) return 'background';
+  if (facts.live_background_task || facts.waiting_for_checks) return 'background';
   return facts.last_turn_failed ? 'failed' : 'idle';
 }
 

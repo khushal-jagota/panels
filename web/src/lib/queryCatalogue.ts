@@ -31,6 +31,9 @@ import type {
 
 const FIRST_TASK_POLL_MS = 2_000;
 const PROPOSAL_MESSAGE_POLL_MS = 5_000;
+const WRAPPED_POLL_MS = 2_000;
+const WRAPPED_SIGN_IN_POLL_MS = 30_000;
+const HOUR_MS = 3_600_000;
 type ProposalMessages = { messages: import("../../../server/proposal_editor/contracts").ProposalMessage[] };
 
 type ChiefConversationReference = {
@@ -66,6 +69,14 @@ export const queries = {
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
   watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
+  // Only a new month or a running page changes it, so it does not follow the change stream.
+  wrapped: (shelf = false) => ({
+    ...jsonQuery<import("../../../server/wrapped/contracts").WrappedView>(["wrapped", shelf ? "shelf" : "card"],
+      `/api/wrapped?zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}${shelf ? "&shelf=true" : ""}`),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnWindowFocus: true, retry: false,
+    refetchInterval: (state: {state: {data?: {body: import("../../../server/wrapped/contracts").WrappedView}}}) =>
+      { const view = state.state.data?.body; return view?.running || view?.missing?.looking ? WRAPPED_POLL_MS : view?.missing ? WRAPPED_SIGN_IN_POLL_MS : HOUR_MS; }
+  }),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
@@ -120,6 +131,7 @@ export const queries = {
   memory: () => ({...jsonQuery<import("./memory/memory").MemoryView>(["memory"], "/api/memory"), retry: false}),
   claims: () => ({...jsonQuery<import("./memory/memory").ClaimsView>(["claims"], "/api/memory/claims"), retry: false}),
   lessonsNotUsed: () => jsonQuery<{ lessons: readonly import("../../../server/memory/contracts").LessonNotUsed[] }>(["memory", "not-used"], "/api/memory/learning/not-used"),
+  workingText: () => jsonQuery<import("../../../server/memory/contracts").WorkingText>(["memory", "working-text"], "/api/memory/working-text"),
   memorySources: () => jsonQuery<import("../../../server/memory_sources/contracts").MemorySourcesView>(["memory-sources"], "/api/memory/sources"),
   memoryTokens: () => ({...jsonQuery<import("./memory/memory").MemoryTokensView>(["memory-tokens"], "/api/memory/tokens"), retry: false}),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
@@ -188,6 +200,10 @@ export const queries = {
   }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
+  // The proposal that a line in a chat opens.
+  filedProposal: (ticketId: string, conversationId: string, sequence: number) =>
+    jsonQuery<import("../../../server/shared/ticketWorkspace").FiledProposalBody>(["ticket", ticketId, "filed-proposal", conversationId, sequence],
+      `/api/tickets/${encodeURIComponent(ticketId)}/workspace/filed-proposals/${encodeURIComponent(conversationId)}/${sequence}`),
   // What a conversation started right now would run on, for each owner that starts one.
   // It follows the change stream because the owner can change it: Config sets the
   // Chief's, and a Ticket's own last-chosen values move when its worker is talked to.

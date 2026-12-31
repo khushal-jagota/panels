@@ -9,7 +9,7 @@ export const AUTOMATIC_COMPACTION_SENDER_LABEL = 'Regular Staff';
 export const IDLE_CHILD_STOP_AFTER_SECONDS = 30 * 60;
 export const IDLE_CHILD_SWEEP_INTERVAL_SECONDS = 5 * 60;
 export const LOST_BACKGROUND_TASK_SENDER_LABEL = 'Regular Staff';
-export const PANELS_NOTICE_SENDER_LABEL = 'Regular Staff';
+export const REGULAR_STAFF_NOTICE_SENDER_LABEL = 'Regular Staff';
 export const BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN = new Set(['completed', 'failed', 'ambient']);
 export const STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS = 2048;
 

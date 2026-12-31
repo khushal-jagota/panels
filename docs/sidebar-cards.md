@@ -17,17 +17,21 @@ Use the first applicable entry. Break ties in request order.
 
 1. A problem, including a failed machine update.
 2. A new version or a refresh.
-3. Confirmation that a step finished, here or elsewhere.
+3. What has changed after an update, or a confirmation that a step finished, here or elsewhere.
 4. A quiet status notice, such as a saved session.
 5. Setup for this device, then setup for other devices.
 6. Cleanup.
-7. The sticker offer.
+7. An offer: the month that ended, or the stickers.
 
 A Mac app that is too old for its home shows “Update Regular Staff” in place of a refresh, because it cannot open the newer screens. Update opens the bundled update page.
 
 A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the app opens again. A width change or a new screen keeps the same choice.
 
-Keep the × visible on setup and cleanup steps, even on touch screens. Dismissal permanently hides that request on the device. Keep the action in Settings. Give each device its own stable request ID. Versions have no ×. A problem has none either, except a stopped connection.
+Keep the × visible on setup and cleanup steps and on offers, even on touch screens. An offer that runs has none. Dismissal permanently hides that request on the device. Keep the action in Settings. Give each device its own stable request ID. Versions have no ×. A problem has none either, except a stopped connection.
+
+## What has changed
+
+After an update, “What has changed” takes the place of the short “Updated”. Its line and its picture come with the release, and a press opens [the page of the release](what-has-changed.md) on the right. The card stays until somebody opens it or presses the ×. The home saves that beside the update, so the card then leaves each device and stays away after a restart. A release without a page shows “Updated” for eight seconds. The iPhone app always shows “Updated”.
 
 ## A stopped connection
 
@@ -35,7 +39,11 @@ A connected service that signed out shows a problem card. One account: “Gmail 
 
 ## The sticker offer
 
-“Your staff, on real stickers” opens Order stickers in Settings. It shows in the wide layout when the oldest Manager is two weeks old and the home has at least two Managers beside The Boss. It stays for one day from the moment it is on screen. Ignored, it returns after two months. A press or the × hides it on this device for good. `web/src/lib/stickers/offer.ts` holds the rule. It is the one card that is not about setup, and its picture shows real characters as stickers in place of the felt room.
+“Your staff, on real stickers” opens Order stickers in Settings. It shows in the wide layout when the oldest Manager is two weeks old and the home has at least two Managers beside The Boss. It stays for one day from the moment it is on screen. Ignored, it returns after two months. A press or the × hides it on this device for good. `web/src/lib/stickers/offer.ts` holds the rule. Its picture shows real characters as stickers in place of the felt room.
+
+## Your month, wrapped
+
+“Your December, wrapped” offers [the page of the month that ended](wrapped.md), and says which agent writes it and about how many tokens it uses. A press starts it, and the card then shows the two steps. When the page is ready, the card stays on that device until somebody opens it. If no agent can write, the card says what is missing. If it fails, the card gives the reason and “Try again”. The × hides the month on this device. The month then waits in Settings, Wrapped. `web/src/lib/wrapped/month.svelte.ts` holds the rule.
 
 ## Self-improving staff
 
@@ -73,4 +81,4 @@ Publish a request in `sidebarRequests` from `web/src/lib/sidebarCards.ts`. Set i
 
 See [four fictional requests](../web/tests/owner-updates.test.ts). Each request names its picture without the extension. A new use needs a new felt scene in the same room, with an empty wall on the left.
 
-Keep Review, conversations, failed sends, toasts, tips, news and tours out of this place. Do not put these cards above the message box.
+Keep Review, conversations, failed sends, toasts, tips, tours and other news out of this place. The page of a new release is the one piece of news that has a card. Do not put these cards above the message box.

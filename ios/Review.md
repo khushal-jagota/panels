@@ -1,7 +1,8 @@
 # Review on iOS
 
-Review is the root at launch and opens on its summary. Each card has one
-purpose: a proposal, one conversation's unread run, or an agent's ask.
+Review is the root at launch and opens on its summary. Each Worker, each Manager and The Boss has one page. A page holds one card for each message, proposal and request.
+
+A linked form keeps its answers with the message that opened it. The reply field shows one removable tile for each form with answers. A tap opens the full answers. Send delivers them alone or with words and files. The sent bubble in chat shows the tiles. A page button that sends at once sends only its own choice.
 
 A swipe on a wide table, code block or attachment strip stays there, even at its end.
 If the content fits, the card keeps the swipe. Message images and files open in the chat viewer.
@@ -9,36 +10,13 @@ A sent answer hides a question in the saved list only when the conversation and 
 
 ## The queue
 
-The queue comes directly from the server-owned `GET /api/review/queue` resource (`ReviewResources.queue`), which `ResourceOwner` caches offline in `LocalStore` and refreshes via version probing on every change signal; desktop and web read the exact same endpoint. The server admits one entry per Ticket (its proposal, unread conversations, and ask) and one per Manager or Chief conversation (its unread run and ask), with per-part `skipped` flags and stamped `skip_mark`s already evaluated on the server. The phone flattens each entry into atomic cards in server order: the proposal, then each unread run, then the ask. The Sidebar badge uses `counts.review` from the navigation view (falling back to the queue's entry total) minus Ticket entries whose only wait is a proposal with a waiting outbox decision. When the server returns `available: false`, Review fails closed and displays "Unavailable." instead of "All clear."
+The server sends `GET /api/review/queue` to every client. `ResourceOwner` saves the response in `LocalStore` for offline use. Review reads the ordered `cards` of each entry and ignores unknown kinds. An unavailable queue shows “Unavailable.” If a waiting entry has no cards field, Review says “Update the home to use Review on this iPhone.” A failed read leaves an open page in place.
 
-The shell owns Review's session and keeps it current wherever the owner is. Only the owner leaves the
-card on screen. A later refresh that adds older work leaves the card in place, and so does a queue that
-is missing or unavailable. When the server drops the card, because it was read, decided, answered,
-filed again or settled elsewhere, the card stays where it is with its decision off:
+`ReviewSession` keeps one list of cards on screen. A refresh can add cards only at the bottom, even when the server lists them earlier. Each time the page opens or returns to the foreground, the phone checks the queue. The first confirmed list groups all waiting messages together, even if the page opened from a saved list. Only a message that arrives while the page stays visible in the foreground gets the extra space and the heading “New message”. A changed title or recap waits until the page opens again.
 
-- A line and one button take the exact place of the decision buttons (`ReviewDecisionRow`), so no text
-  moves. The hidden buttons keep the height.
-- The line says what happened: "The Boss reviews this now.", "You approved this on another device.",
-  "You read this on another device.". For a proposal the phone reads the Ticket once and uses its last
-  decision only when the proposal number is the same. Without a sure reason the line says "This no
-  longer waits for you."
-- **Next card**, Skip or the swipe moves on. The same card becomes live again if it returns to the queue.
-- For a proposal that the Worker filed again, the button is **See the new version**. The press opens the
-  newest version at its top. Until then the phone does not load that version ahead.
-- A half-typed note, its files and changed answers go to the new version as it opens. With no new
-  version, they go below the words in the message box of that Worker, unsent, when the owner leaves the
-  card. A half-typed reply or answer goes there too.
-- A message that comes in while its card is open shows below in a card of its own, with the heading
-  **New message**. Messages that were there when the card opened stay together. This is also true for a
-  message that comes in while a file or another app covers the card. If the first message is read on
-  another device, the card stays live while a newer one waits.
-- One reply box, Mark read and Skip serve the whole screen. They finish only the messages that the owner
-  has seen: those that were there when the card opened, and each new message once its end was on the
-  screen. After a reply or Mark read, the messages that he has not seen are the next card, without the
-  finished ones. After Skip they stay in Review as new.
-- An act of the owner on this phone still moves on at once: a decision or a key saved on any page,
-  Delete, Backlog, or Archive of the Manager.
-- A title or recap that changes while the owner reads waits until the card is at its top again.
+A card that ends elsewhere stays in place with its controls off. A notice says why. Close removes that card, and Next card leaves the last one. A new proposal appears below the previous one. When the User leaves the old version, the new version can take its note and files. Other unsent words and files from an ended card go to the message box of that person.
+
+An action here finishes only its own card. The other cards stay in order. In Review new, finishing the last new card opens the next page or the summary. Earlier skipped cards stay in Review skipped. Backlog, Delete and Archive remove the whole page.
 
 These also hold a card that the queue no longer has:
 
@@ -59,21 +37,10 @@ These also hold a card that the queue no longer has:
   gives the proposal a new number, so the phone knows it by Ticket, field and filing time. A move the
   owner makes from the card's own Reviewer sheet takes the card away.
 
-A card handled here stays hidden until its saved work or the server queue hides it, so it
-never shows again before then; a refusal brings it back. A mark read or reply on a message card
-hides the messages up to its read bound until the server applies it. A newer message shows at once. A refusal or a move that happens while the owner is
-elsewhere just waits for the summary screen.
+Saved replies, read marks, answers and decisions hide the matching cards until the server catches up. A refusal brings the item back.
 
-Skip follows the web's rule (see [Review](../docs/review.md)), with the differences below. The
-server evaluates all accepted skips on `GET /api/review/queue` and stamps each card's `skip_mark`,
-so a skip on any device skips the same card everywhere across the entire queue with no window cap.
-Review has two passes. Review new shows the cards that are not skipped. Review skipped shows the
-cards that were skipped when the pass began.
+Skip and the left swipe join the server marks of all cards shown on the page. A card that arrives behind an open file stays new. Review new shows the whole page when any card is new. Review skipped starts with pages on which every card was skipped.
 
-- **Per card.** The phone splits a Ticket into cards, so it sends that card's server-stamped
-  `skip_mark` to `POST /api/review-skips`. Its message mark stops at the newest message the card
-  showed, so a message that arrived while the card was open stays new. A new message brings back
-  only its message card; a skipped proposal on the same Ticket stays skipped.
 - **Instant passes.** Because `GET /api/review/queue` returns the whole server-evaluated queue,
   switching between Review new and Review skipped is synchronous with no tail-window reads or hold
   timers.
@@ -92,9 +59,7 @@ cards that were skipped when the pass began.
   to its summary and starts over with that server's pending skips. A restart with the same `scope`
   keeps the pass open, and so does the first `scope` of a home. Without `scope`, a new
   `installation_id` counts as another server.
-- **Counts.** Each card counts as skipped when the server marked it `skipped` or an unsent local
-  skip still covers its mark. A card skipped in this pass that gains a newer part counts as new,
-  though the active pass still hides it.
+- **Counts.** A page counts as skipped when every card has a server skip or a matching local skip. New work brings that page back.
 
 ## Summary screen
 
@@ -104,7 +69,7 @@ A Sidebar selection clears Review’s pushed page path. Ticket-specific links st
 the last card. Leaving and returning to the app keeps the same card, also when it ended
 meanwhile, and a page or artifact opened from a card returns to it.
 
-Its counts come directly from the server-evaluated cards (minus any handled outbox work and with
+Its counts group the remaining cards by page (minus any handled outbox work and with
 any unsent local skips applied). It reads, in two tones at one upper-centre baseline:
 
 | State | Lines | Buttons |
@@ -136,12 +101,10 @@ The same two lines appear outside the app as the Review Live Activity. The serve
 
 ## Cards
 
-Every card has a title, a recap and its own controls. The top bar opens the Ticket or conversation.
-It also has a menu for page actions. On proposal cards, Skip stays beside that menu.
-If space runs out, the pass switch and then Open move into the menu.
-Other cards keep Skip below their content. Each swipe or Skip affects one card.
+The title and optional recap appear once above the cards. The top bar opens the task or conversation, skips the page and offers page actions. With two or more messages the menu offers Mark all read. It covers only messages shown on the page. If space runs out, the pass switch and then Open move into the menu.
+
 Delete asks for confirmation. Cancel keeps the draft.
-After Delete or Backlog, the queue drops all cards for that Ticket. Review shows
+After Delete or Save for later, the queue drops all cards for that Ticket. Review shows
 the next card in the same pass or the summary.
 
 Review uses the system font throughout and two button
@@ -156,16 +119,16 @@ light feedback on submission and success or error feedback on response. Skip giv
 a light impact on proposals and selection feedback on messages and asks. Crossing the swipe
 threshold gives a light impact.
 
-The next cards are read ahead, three at a time with the shown one: a proposal with its
-workflow, a message with its unread run, an ask with its wording. Each read is
+Review reads the open page and the next two cards. On the summary it reads the first three cards.
+It gets the proposal with its workflow, each message from its conversation and each request with its wording. Each read is
 also saved on the phone. Offline, a card uses that saved copy, so a decision, Mark
 read and an answer still save. A card this phone never read acts on the cached
 `/api/review/queue` entry instead. A proposal card that this phone never read waits
 for its first read.
 
 A proposal card reads the Ticket from the same shared copy as the Ticket page
-(`TicketResources.detail`). While Review is open, it holds the copies of the shown card and
-the next two. The card keeps its own Ticket after each read, so a change of the shared copy
+(`TicketResources.detail`). While Review is open, it holds the copies for the open page and
+the next two cards. The card keeps its own Ticket after each read, so a change of the shared copy
 moves nothing under the reader. It takes the shared copy again when it opens, when its
 Ticket changes, on a pull and on a new connection. Only the field, the time and the number of
 the proposal say if the proposal changed. The card reads the Ticket directly (`GET /api/tickets`)
@@ -182,22 +145,13 @@ before the change. The server refuses an approval or a send-back made from it.
 The server checks the proposal number and the Reviewers of each decision, so an old copy
 cannot approve a changed proposal.
 
-Each message carries its newest message sequence to the
-owner (`latest_sequence`), and each ask carries its `pending_ask` while it is 4 KB or less.
-A message card then shows only its title and recap. Its Mark read reads through that newest
-message, so a later message stays unread. This is a deliberate exception to "Mark read
-acknowledges only the displayed run": the card shows the run as the queue last saw it. A run
-the card did read always bounds Mark read. Reply waits for the run. An ask card shows the
-queue's ask and answers it through the outbox, but only in place of no read or a read made
-before that ask was raised. The cached ask counts only while the server was last confirmed
-under an hour ago. A tap after that puts the card back to waiting. A card kept offline
-longer than that waits for the connection, as does a card whose ask is larger than 4 KB.
+The queue identifies every message by sequence and each request by identity. It includes the request body up to 4 KB. The app can answer from the saved body. A conversation read must match the request before it can supply a missing body.
 
 ### Proposal card
 
 The proposal starts with the stage and Reviewer on one line, the same header as on the Ticket page.
-The Reviewer button and Reviewer sheets show a face beside User, Manager and The Boss, and the mark of its tool beside an agent, when the line fits, and omit faces at accessibility text sizes.
-The Reviewer opens a sheet that moves this review: a choice between User, The Boss or the Manager, and an agent, whose line opens the model sheet,
+The Reviewer key says whose review it is, for example "Your review", and then shows the face. Reviewer sheets show a face beside You, Manager and The Boss, and the mark of its tool beside an agent, when the line fits, and omit faces at accessibility text sizes.
+The Reviewer opens a sheet that moves this review: a choice between You, The Boss or the Manager, and an agent, whose line opens the model sheet,
 and an optional note for them. The keyboard stays closed until a press on the note. Change sends the move
 and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the
 sheet says so. Review holds the card while the sheet is open, so a new proposal cannot appear under a tap.
@@ -213,10 +167,10 @@ know a part, or the server sends no parts, the text of the proposal shows. The f
 change, so the phone reads each file once and keeps it with the
 [saved artifacts](Offline.md#artifacts). For the cards that are read ahead, it saves the HTML first and
 then the images.
-The first paragraph leads. A long recap opens from three lines. An editable Brief shows Worker setup.
+The first paragraph leads. A long recap opens from three lines. An editable Brief shows Task setup.
 The note, Send back and Approve sit inside the card. The two decisions share a quiet fill.
 The approval that ends the Ticket says Finish, here and on the Ticket page: the next saved stage is Done.
-At accessibility text sizes, the controls stay above the keyboard and the decisions stack.
+At accessibility text sizes, the decisions stack. If a proposal leads the page, its controls stay above the keyboard.
 The note accepts text, voice and files. A file alone suffices for Send back.
 At a command stage the note takes text only. A file that it already holds stays, and both
 decisions wait until the person removes it.
@@ -286,56 +240,23 @@ the audio and offers Retry. Explicit discard removes it.
 
 ### Message card
 
-Review gets the server read mark and the messages after it from
-`GET /api/conversation/conversations/{id}/unread-messages`. The card keeps the text
-already on screen if another device advances the mark. It adds only newer messages.
-A newly opened card uses the new answer. Mark read waits for the refresh, but the
-last message on screen at the tap limits what it marks.
+The cards of a conversation share the read of `GET /api/conversation/conversations/{id}/unread-messages`. Each card selects its own sequence. Its reply, photos and retry stay with that sequence through Skip and relaunch. The text stays on screen if another device reads it. Without a saved message the phone can still mark that one sequence read offline.
 
-After Mark read through a message, the card stays hidden until the queue read mark
-reaches that message. Any messages still in the queue then appear, even if the first
-remaining message has the same time as the old one. A refusal brings the card back.
-
-A server error keeps the saved text and shows the reason. Without saved text, Mark
-read stays off and Skip moves on without covering unseen messages. If the connection
-drops, the banner reports it. Only then can a card without saved text use the saved
-queue limit for Mark read and Skip. An old event answer can supply the text after an update.
-The phone never asks the server for that old answer.
-
-A message card shows its `Message` header, then the complete unread run as markdown,
-attached images and files, and linked photos and videos inline. The dock holds the
-`Reply…` composer with its inline send, then Skip and Mark read. Reply uses the same
-composer, attachments and voice controls as Conversation; its draft is separate from
-the conversation's and survives Skip and relaunch. The first Send tap captures the
-conversation and the last message the card showed. Send shows progress during
-preparation. The card can refresh while the reply prepares.
-
-The outbox saves the reply after the app checks that the conversation is still current.
-A local save moves Review past the covered run. A save error keeps the draft and
-shows the reason. A later message stays in Review even if it shares the same card ID.
-The artifact dock uses the last run the card showed. If the card showed no run,
-the reply uses a zero read boundary and leaves the messages unread.
+Mark read saves `finished_sequences` with `through_sequence` zero. These records stay separate from chat read points. Each reply names its message in `owner_finished_sequences`. If an older message waits, `owner_read_through_sequence` is zero. The home finishes the exact message when it accepts the reply, even if the User left the page. A refusal leaves the message unread.
 
 A lost connection or response resends the reply with the same
 identity, and the server drops the repeat. A refused reply returns to its card with
 its words and attachments and a red sign in the box, and the arrow sends the corrected words under a new
 identity with the original read boundary. A reply whose upload failed does the same, since
 its send never began. A refused reply or Mark read makes its
-card the next one, once per refusal; only the conversation's latest
-reply or read counts, and a later read point settles it. A reply that may
+card the next one, once per refusal; only the latest action on that message counts, and a later read point settles it. A reply that may
 have arrived brings its card back after one minute, together with its gray sign and an empty box. Send again sends it as it was.
 
-Mark read acknowledges only the displayed run, joins the outbox, and the card leaves
-at once until the server's read point catches up. A card read ahead before its
-conversation's latest event moved reads its run again as it is shown, with the
-read-ahead run on screen meanwhile. An open message card follows the owner's current
-conversation: after a replacement it says the conversation is historical, keeps only
-Skip, and keeps its draft and displayed run. Open conversation pushes the conversation
-page on top of Review; Back returns to the card.
+Open conversation pushes the conversation over Review. Back returns to the same page. A historical conversation keeps its text and draft but takes no reply.
 
 ### Ask card
 
-Chat and Review read the current request from the conversation. A permission card
+Each request on the page has its own controls and draft. Sign-in cards name the other people who wait for that connection. A permission card
 shows what the agent wants to do and offers only its own choices. A question can
 take one choice or several. Each question that accepts other answers has a composer
 for words and files. In a single-choice question, typing replaces the selection.
@@ -422,9 +343,9 @@ Run `ReviewFinalPageTests/testFirstTapApprovalFeedback` with `--review` and
 server receipt independently while checking the real controls.
 The permanent `ReviewMessagesTests/testSplitCardsSkipAndReturn` proves what model
 tests cannot: on the real SwiftUI host the app opens on the summary, the proposal and
-its Ticket's message are separate cards, Skip is per card, the top bar offers
+its messages share one page, Skip covers the page, the top bar offers
 `Review skipped (1)`, Review new leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
-returns to it, and Review skipped brings the skipped cards back. The same journey checks Sidebar Review from an open card,
+returns to it, and Review skipped restores the whole page. Approve leaves both messages. Mark all read finishes them. The same journey checks Sidebar Review from an open card,
 and from Chief with a card retained. Its writes change the fixture, so it runs alone on a fresh
 stub: `PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn` or
 `PANELS_REVIEW_SPLIT=1` selects it and turns on its fixture. A run that shares a stub with another method fails it instead of skipping it.

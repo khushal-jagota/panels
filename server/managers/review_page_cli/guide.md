@@ -16,15 +16,15 @@ Review shows this page when no card is on the screen. You can make it as one HTM
 <button data-panels="review-skipped">Review skipped</button>
 ```
 
-- Each button must show these words. More words are fine, for example `Review new (14)`. Panels makes a button gray when it has no card.
+- Each button must show these words. More words are fine, for example `Review new (14)`. Regular Staff makes a button gray when it has no card.
 - Both must be visible in the window. If one is not, the User sees the standard page.
-- The page never scrolls. If it is a little too tall, Panels draws it smaller, down to 80%. If it is taller than that, the User sees the standard page. Use `vh`, `clamp()` and flexible rows, and show fewer items when there is not much room. Many cards can wait. If a part cuts off its content, give it a `max-height`, because Panels counts the whole content of a flexible row.
-- Panels draws its own buttons over the top right corner, also "Standard page". Leave the top `var(--clear-top)` free there, about 340px wide.
+- The page never scrolls. If it is a little too tall, Regular Staff draws it smaller, down to 80%. If it is taller than that, the User sees the standard page. Use `vh`, `clamp()` and flexible rows, and show fewer items when there is not much room. Many cards can wait. If a part cuts off its content, give it a `max-height`, because Regular Staff counts the whole content of a flexible row.
+- Regular Staff draws its own buttons over the top right corner, also "Standard page". Leave the top `var(--clear-top)` free there, about 340px wide.
 - It shows only on a computer. A phone has the standard page.
 
 ## Live facts
 
-Do not write a number in the HTML. It is wrong after the next decision. Panels sends the facts when the page opens and after each change.
+Do not write a number in the HTML. It is wrong after the next decision. Regular Staff sends the facts when the page opens and after each change.
 
 The easy way: `<b data-panels-text="new"></b>`. The names are `new`, `skipped`, `total` and `working` (how many staff work).
 
@@ -70,12 +70,12 @@ facts = {
 ## The message box
 
 ```html
-<div data-panels="message" style="min-height: 52px"></div>
+<div data-panels="message"></div>
 ```
 
-Panels draws the text box over this element. Its place, width, background and corners come from you, and the text takes its color and font. When the text gets longer, your element gets higher with it. Your page cannot read what the User writes there.
+Set only the position and width of this empty element. Do not style it or set its height. Regular Staff draws the chat box at its usual size even when the page shrinks. When the text gets longer, your element gets higher with it. In a low window, a longer text scrolls inside the box, so that it does not cover your buttons. Your page cannot read what the User writes there.
 
-`message_to` says who gets the message: `["chief"]` is you and the default, `["chief", "MANAGER_ID"]` lets the User pick one, and `"all"` offers you and all active Managers.
+`message_to` says who gets the message: `["chief"]` is you and the default, `["chief", "MANAGER_ID"]` lets the User pick one, and `"all"` offers you and all active Managers. If more than one recipient is available, Panels reserves a row just above the box for the choice.
 
 ## Charts
 
@@ -90,7 +90,7 @@ Panels draws the text box over this element. Its place, width, background and co
   {"type": "chart", "id": "ideas", "kind": "number", "measure_id": "…"}]}}
 ```
 
-- Panels draws the charts of a Manager page over these places, and they update by themselves. `panels page schema` describes a chart. A dataset works too.
+- Regular Staff draws the charts of a Manager page over these places, and they update by themselves. `panels page schema` describes a chart. A dataset works too.
 - To show one figure in a sentence or a row, use a chart of kind `number` in a `figure` place. It takes the font and color of the words around it, and says when its number is missing or old.
 - The place grows to the height of its chart. To show fewer charts in a small window, hide a place with a media query. Do not put a place in a part that scrolls.
 - Your HTML gets the height of a chart and the width of a figure, and never a number. A chart that takes input (`manual`) is refused.
@@ -98,5 +98,6 @@ Panels draws the text box over this element. Its place, width, background and co
 
 ## The design
 
-- Use the colors of Panels, so that the page is right in light and dark: `--strong`, `--text`, `--quiet`, `--line`, `--fill`, `--page`, `--accent`, `--good`, `--bad`. The background is the page of Panels until you set one.
+- Use the colors of Regular Staff, so that the page is right in light and dark: `--strong`, `--text`, `--quiet`, `--line`, `--fill`, `--field`, `--on-strong` (words on `--strong`), `--page`, `--good`, `--bad`. The background is the page of Regular Staff until you set one.
+- Plain buttons, fields, folds (`<details>`) and tables already have the look of Regular Staff. `class="main"`, `class="quiet"` and `class="danger"` are the other buttons. `panels structure schema` lists all of these parts.
 - The page cannot load from the internet. Pictures that stand next to the HTML file go with it.

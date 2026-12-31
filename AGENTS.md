@@ -3,7 +3,7 @@
 **Only [Khushal's decisions](docs/invariants.md) are settled. All other text and code here is an agent's choice, and you can question it.** Read the code to learn how a thing works now.
 
 ## Map
-- `server/`: the TypeScript server (Fastify, SQLite, Node 22.18+). Every home runs it, and each joined machine runs its machine code. `server/main.ts` starts it, `server/core/start.ts` composes it, and `server/areas.ts` lists the areas. An area holds `contracts.ts`, `logic/`, `data/` and `routes.ts`.
+- `server/`: the TypeScript server (Fastify, SQLite, Node 26). Every home runs it, and each joined machine runs its machine code. `server/main.ts` starts it, `server/core/start.ts` composes it, and `server/areas.ts` lists the areas. An area holds `contracts.ts`, `logic/`, `data/` and `routes.ts`.
 - `server/conversation/` runs every conversation. Each agent backend is a package under `server/drivers/`, and `server/drivers/built_in.ts` lists them.
 - `server/executor/` connects the home and its machines. `server/environments/` builds, installs and updates releases.
 - `server/cli/` is the `panels` command. `server/cli/commands.ts` declares the command tree.
@@ -55,6 +55,7 @@ node server/core/database/tools/generate_seed.ts --check
 - Before you use a runtime, run `env | rg '^PLAN_(DB_PATH|LOGS_DIR|DISPATCHER_LOCK_PATH|SERVER_CONTROL_SOCKET)='` and make sure that each path is in your worktree.
 - Pick a free port for a service that you start, and stop the service when you finish.
 - Open pull requests into `staging`. Write the final description before you open one, because an edit restarts `typecheck (merged tree)`. Three checks are required: `typecheck (merged tree)`, `server-suite / server (22)` and `web-suite / development tools (ubuntu-24.04)`. When all three pass, merge the pull request and make sure that it merged.
+- On staging pull requests, [check selection](scripts/check-scope.mjs) runs the suites that read the changed files, including shared code and test inputs. Unknown changes run all suites, and required checks explain any skips.
 - If GitHub reports conflicts, merge `staging` into your branch, push, and wait for new passes.
 - Open a `staging` → `main` pull request only when the User asks for a release. Its description holds the release Ticket's [chosen checks](scripts/release-prep/README.md#choose-checks-for-the-release-pull-request).
 - When a system changes, update its page in `docs/` in the same pull request, or delete it.

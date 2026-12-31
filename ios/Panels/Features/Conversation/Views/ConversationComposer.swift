@@ -32,6 +32,13 @@ struct ConversationComposer: View {
     private static let controlsRoom: CGFloat = 45
     @Bindable var model: ComposerDraft
     let owner: ConversationOwner
+    var reviewDecision: ReviewMessageDecision?
+    private var answers: ReplyAnswers {
+        if let reviewDecision { return reviewDecision.replyAnswers }
+        if !reviewReply, let chatTurn { return chatTurn.replyAnswers }
+        return .init()
+    }
+    @State private var answerPress = PressedWords()
     var reviewReply = false
     var placeholder: String? = nil
     var sendReply: (() -> Void)? = nil
@@ -57,6 +64,7 @@ struct ConversationComposer: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.barAtSide) private var barAtSide
     @State var speech = VoiceRecorder()
     var refreshError: String?
     var retry: (() async -> Void)?
@@ -83,10 +91,10 @@ struct ConversationComposer: View {
     private var hasPendingVoice: Bool { speech.phase != .idle || model.hasPendingVoice }
     private var canStop: Bool { (waiting || chatTurn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
     private var written: Bool {
-        model.hasDraft || preparingPhoto || (answeringQuestion && chatTurn?.askDecision?.started == true)
+        !answers.tiles.isEmpty || model.hasDraft || preparingPhoto || (answeringQuestion && chatTurn?.askDecision?.started == true)
     }
     private var stopsTurn: Bool { canStop && !written }
-    private var card: Bool { waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: speech.phase == .saved && voiceWaitSubtitle != nil) }
+    private var card: Bool { !answers.tiles.isEmpty || waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: speech.phase == .saved && voiceWaitSubtitle != nil) }
     private var capturingSpeech: Bool { speech.starting || speech.phase == .recording || showingVoiceRing }
     private var replySending: Bool { reviewReply && model.sending }
 
@@ -153,8 +161,9 @@ struct ConversationComposer: View {
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
                 .accessibilityIdentifier("conversation-error")
         }
-        if !model.attachments.isEmpty || preparingPhoto {
-            ConversationAttachmentTray(pieces: model.attachments, inPreparation: model.filesInPreparation,
+        let reply = answers
+        if !reply.tiles.isEmpty || !model.attachments.isEmpty || preparingPhoto {
+            ConversationAttachmentTray(reply: reply, pieces: model.attachments, inPreparation: model.filesInPreparation,
                 preparing: model.preparingDraftPhotos, conversationText: !reviewReply,
                 removeInPreparation: { model.removeInPreparation($0) }) { index in
                 guard model.attachments.indices.contains(index) else { return }
@@ -207,7 +216,7 @@ struct ConversationComposer: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-input-box")
-        .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset)
+        .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset(barAtSide: barAtSide))
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
         .foregroundStyle(PanelsTheme.text)
     }
@@ -224,7 +233,7 @@ struct ConversationComposer: View {
                 if speech.phase == .failed {
                     HStack(spacing: 6) {
                         Circle().fill(PanelsTheme.Web.error).frame(width: 6, height: 6)
-                        Text("Did not become words")
+                        Text(speech.error == Outbox.noSpeechNote ? Outbox.noSpeechNote : "Did not become words")
                             .font(PanelsTheme.TypeScale.small)
                             .foregroundStyle(PanelsTheme.muted)
                     }
@@ -324,6 +333,7 @@ struct ConversationComposer: View {
     /// new for each action: a press cannot finish on a different editor or change from Send to Stop.
     private var primaryButton: some View {
         let action = primary
+        let shown = answers.text
         return Group {
             if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
             else {
@@ -341,8 +351,12 @@ struct ConversationComposer: View {
             .frame(width: 44, height: 44)
             .accessibilityHidden(true)
             .overlay {
-                Button { primaryAction(action) } label: { Color.clear.contentShape(Rectangle()) }
+                Button {
+                    if case .send = action, !answerPress.take(shown: shown, now: answers.text) { return }
+                    primaryAction(action)
+                } label: { Color.clear.contentShape(Rectangle()) }
                     .buttonStyle(PressReport(pressed: $primaryPressed))
+                    .onChange(of: primaryPressed) { _, pressed in answerPress.press(pressed, words: shown) }
                     // VoiceOver loses its place when the microphone gets a new identity.
                     .id(action == .stopRecording ? .record : action)
                     .disabled(primaryDisabled)
@@ -354,13 +368,22 @@ struct ConversationComposer: View {
         let catalog = store.modelCatalog(owner, machineID: chatTurn?.presentedMachineId)
         let backend = DriverCatalog.composerBackend(chatTurn?.backendKey, in: store.drivers)
         let card = catalog.value?.backends.first { $0.id == backend }
+        // An older home does not name the account of a conversation, and a new one can still be without a choice.
+        let account = chatTurn.flatMap { turn -> String? in
+            guard let backend else { return nil }
+            if let id = turn.accountID { return store.agentAccounts?.shownName(id, of: backend) }
+            guard turn.conversationID == nil, turn.backendKey != nil else { return nil }
+            let saved = store.savedChoice(owner)
+            return catalog.value?.card(backend, account: saved?.employeeBackend == backend ? saved?.employeeAccountId : nil, in: store.agentAccounts)?.account?.name
+        }
         Button { textEntry?.endEditing(); modelSheet = chatTurn } label: {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: backend)
                 Text(ModelName.display(chatTurn?.selectedModel, in: card) ?? "Model").lineLimit(1)
+                if let account { Text(account).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail) }
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
-        }.accessibilityLabel("Choose model")
+        }.accessibilityLabel("Choose model" + (account.map { ", account \($0)" } ?? ""))
         .resourceDemand(catalog, active: self.card)
     }
 
@@ -623,6 +646,8 @@ private struct ComposerEditor: UIViewRepresentable {
 }
 
 struct ConversationAttachmentTray: View {
+    var reply = ReplyAnswers()
+    var answers: (() -> KeptAnswers.Summary?)? = nil
     let pieces: [ConversationSend.Piece]
     var inPreparation: [LocalStore.FilePreparation] = []
     var preparing = false
@@ -636,6 +661,16 @@ struct ConversationAttachmentTray: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                ForEach(reply.tiles, id: \.page) { tile in
+                    AnswersTile(current: { KeptAnswers.shared.summary(tile.scope, page: tile.page) })
+                        .modifier(AttachmentRemoval(name: "answers", remove: { tile.remove() }))
+                        .padding([.top, .trailing], AttachmentRemoval.clearance)
+                }
+                if let answers {
+                    AnswersTile(current: answers)
+                        .padding(.leading, 6)
+                        .padding([.top, .trailing], remove == nil || pieces.isEmpty ? 0 : AttachmentRemoval.clearance)
+                }
                 ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
                     ConversationAttachmentTile(piece: piece, preparing: preparing && piece.piece == "image", conversationText: conversationText, remove: remove.map { action in { action(index) } })
                 }
@@ -684,6 +719,7 @@ struct ComposerReason: View {
 }
 
 private struct AttachmentRemoval: ViewModifier {
+    static let clearance: CGFloat = 8
     let name: String
     let remove: (() -> Void)?
     func body(content: Content) -> some View {
@@ -700,7 +736,7 @@ private struct AttachmentRemoval: ViewModifier {
                     .accessibilityLabel("Remove \(name)")
                 }
             }
-            .padding(.top, remove == nil ? 0 : 8).padding(.trailing, remove == nil ? 0 : 8)
+            .padding([.top, .trailing], remove == nil ? 0 : Self.clearance)
     }
 }
 
@@ -708,19 +744,13 @@ struct ConversationAttachmentTile: View {
     let piece: ConversationSend.Piece
     var preparing = false
     var conversationText = true
-    var focusPicture = false
     var remove: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var thumbnail: UIImage?
-    @ScaledMetric(relativeTo: .body) private var side = 64.0
+    static let thumbnailSide = 64.0
+    @ScaledMetric(relativeTo: .body) private var side = ConversationAttachmentTile.thumbnailSide
     private var name: String { piece.fileName ?? (piece.piece == "image" ? "Image" : "File") }
     private var kind: String { let ext = (name as NSString).pathExtension.uppercased(); return ext.isEmpty ? "FILE" : String(ext.prefix(4)) }
-    private var pictureHeight: CGFloat {
-        guard focusPicture else { return side }
-        let image = ConversationBody.Piece(piece: "image", text: nil, fileName: piece.fileName,
-                                           width: piece.width, height: piece.height)
-        return image.mediaBoxHeight(width: PanelsTheme.Focus.pictureWidth)
-    }
     var body: some View {
         Group {
             if piece.piece == "image" {
@@ -728,8 +758,8 @@ struct ConversationAttachmentTile: View {
                     PanelsTheme.chip
                     if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFill() } else { RingSpinner(size: .compact) }
                 }
-                .frame(width: focusPicture ? PanelsTheme.Focus.pictureWidth : side, height: pictureHeight)
-                .clipShape(RoundedRectangle(cornerRadius: focusPicture ? PanelsTheme.Focus.radius : 10))
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
                 HStack(spacing: 8) {
                     Text(kind).textSelection(.enabled)
@@ -750,7 +780,7 @@ struct ConversationAttachmentTile: View {
                 .frame(minHeight: side).background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .overlay { if !focusPicture { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) } }
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) }
         .overlay(alignment: .bottom) {
             if preparing {
                 Text("Preparing photo…").textSelection(.enabled).font(PanelsTheme.TypeScale.small)

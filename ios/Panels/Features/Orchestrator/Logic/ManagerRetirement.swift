@@ -24,19 +24,20 @@ enum ManagerRetirementWords {
     private static let namedBlocks = 3
 
     static func tickets(_ count: Int, _ kind: String = "") -> String {
-        "\(count) \(kind.isEmpty ? "" : kind + " ")\(count == 1 ? "Worker" : "Workers")"
+        "\(count) \(kind.isEmpty ? "" : kind + " ")\(count == 1 ? "task" : "tasks")"
     }
     static func question(_ facts: ManagerRetirementFacts) -> String {
         "Delete “\(InlineMarkdown.label(facts.title))”?"
     }
     static let explanation = "This permanently deletes the Manager, its schedules, its page and its files. You can no longer open its chat."
     static func count(_ facts: ManagerRetirementFacts) -> String {
-        if facts.open > 0, facts.done > 0 { return "It has \(facts.open) unfinished and \(facts.done) done Workers." }
+        if facts.open > 0, facts.done > 0 { return "It has \(facts.open) unfinished and \(facts.done) done tasks." }
         return "It has \(facts.open > 0 ? tickets(facts.open, "unfinished") : tickets(facts.done, "done"))."
     }
-    static let workersGoOn = "Unfinished Workers keep going."
+    static let workersGoOn = "Unfinished tasks keep going."
     static func ticketsGone(_ facts: ManagerRetirementFacts) -> String {
-        (facts.open > 0 ? "This stops and deletes the Workers." : "This deletes the Workers.") + " Their files and any unpushed work are gone for good."
+        let one = facts.total == 1
+        return "This \(facts.open > 0 ? "stops and deletes" : "deletes") the \(one ? "task" : "tasks"). \(one ? "Its" : "Their") files and any unpushed work are gone for good."
     }
     static func unblocks(_ facts: ManagerRetirementFacts) -> String? {
         guard !facts.blocks.isEmpty else { return nil }
@@ -273,7 +274,8 @@ extension APIClient {
     var removesTickets: Bool { deletesTickets && (facts?.total ?? 0) > 0 }
     var progress: String {
         if phase == .checking { return "Checking…" }
-        return removesTickets ? ((facts?.open ?? 0) > 0 ? "Stopping and deleting Workers…" : "Deleting Workers…") : "Deleting Manager…"
+        guard removesTickets, let facts else { return "Deleting Manager…" }
+        return "\(facts.open > 0 ? "Stopping and deleting" : "Deleting") \(facts.total == 1 ? "task" : "tasks")…"
     }
     var confirmTitle: String {
         return removesTickets ? "Delete Manager and \(ManagerRetirementWords.tickets(facts?.total ?? 0))" : "Delete"

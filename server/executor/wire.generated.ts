@@ -376,7 +376,8 @@ export type HomePlace = {
   ignores_unicode_form: boolean;
   path_limit: number;
 };
-export type IpcOperation = 'read' | 'write' | 'retry' | 'health' | 'quiesce' | 'preview';
+export type IpcOperation =
+  'read' | 'write' | 'retry' | 'forget_answer' | 'health' | 'quiesce' | 'preview';
 export type IpcRequest = {
   capability: string | null;
   child_id: string | null;
@@ -387,12 +388,13 @@ export type IpcRequest = {
 };
 export type IpcResponse = {
   error: JsonObject | null;
+  receipt?: ReceiptDisposition;
   request_id: string;
   result: JsonObject | null;
   unconfirmed?: UnconfirmedCliResult | null;
 };
 export type IpcRetryPayload = { submission_id: string };
-export type IpcWritePayload = { arguments: JsonObject; operation: string };
+export type IpcWritePayload = { arguments: JsonObject; keep_answer?: boolean; operation: string };
 export type ItemBatch = { items: ItemSubmission[]; sender_id: string };
 export type ItemBatchReply = { receipts: AcceptanceReceipt[]; stop?: ItemBatchStop | null };
 export type ItemBatchStop = {
@@ -405,7 +407,12 @@ export type ItemSubmission = { envelope: QueuedEnvelope; sender_refusal?: string
 export type JsonObject = { [key: string]: JsonValue };
 export type JsonValue =
   boolean | number | string | JsonValue[] | { [key: string]: JsonValue } | null;
-export type KeptWork = { count: number; erase_error?: string; items: KeptWorkItem[] };
+export type KeptWork = {
+  account_folders?: AgentAccountFolder[];
+  count: number;
+  erase_error?: string;
+  items: KeptWorkItem[];
+};
 export type KeptWorkItem = { owner_id: string; path: string; reason: string };
 export type LeaseRefused = {
   error: JsonObject;
@@ -451,7 +458,9 @@ export type LeaseRequest = {
   recorded_usage?: boolean;
   removes_itself?: boolean;
   simulator_public_key?: string;
+  staff_command?: boolean;
   starts_reviewers?: boolean;
+  starts_subagents?: boolean;
   ticket_code?: boolean;
   ticket_previews?: boolean;
   waiting_conversations: WaitingConversation[];
@@ -662,7 +671,7 @@ export type Steer = {
   sender_content?: MessageContent | null;
   sender_label: string;
 };
-export type StopRun = { kind?: 'stop' };
+export type StopRun = { ends_work?: boolean; kind?: 'stop' };
 export type SystemNoticeReported = { notice_text: string };
 export type TicketCheckout = { name: string; unpushed_files: number };
 export type TicketCodeRequest = {

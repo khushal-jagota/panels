@@ -7,7 +7,7 @@ import { expand_path } from '../../environments/paths.ts';
 import { worker_process_root_environment } from '../../worker_supervision/config.ts';
 import { acp_command, create_catalog, type AcpCatalog } from '../acp/catalog.ts';
 import { create_acp_child_factory } from '../acp/child.ts';
-import { is_sign_in_error } from '../acp/sign_in_error.ts';
+import { is_login_refusal } from '../acp/sign_in_error.ts';
 import type { DriverCreateInput, DriverInstance } from '../core/driver.ts';
 import type {
   ExecutorDriver,
@@ -20,7 +20,7 @@ import { kimi_code_driver as driver } from './driver.ts';
 type Host = Omit<ExecutorDriverHost, 'home'>;
 
 function sign_in_error(error: unknown) {
-  return is_sign_in_error(error)
+  return is_login_refusal(error)
     ? 'Kimi Code CLI requires authentication. Run `kimi login` on this machine.'
     : null;
 }
@@ -64,7 +64,7 @@ function child_factory(host: Host, root?: string) {
         overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
         if (root) overrides.push(worker_process_root_environment(root));
         return {
-          argv: acp_command(command, host.executable),
+          argv: acp_command(command, host),
           environment_overrides: overrides,
           inherited_environment: host.environment,
         };

@@ -8,7 +8,7 @@ import { navigationApplication } from "../navigation/application.svelte";
 import { ConversationViewReader } from "./view/reader.svelte";
 import type { ConversationView } from "./wire";
 import { resolveModelPicker } from "./modelPicker";
-import { askWaitingFor, waitingWords } from "./dockPresentation";
+import { askWaitingFor, WAITING_FOR_CHECKS, waitingWords, waitsForChecks } from "./dockPresentation";
 import { preselectedValue } from "./composer";
 
 export type ConversationPreviewSource = {
@@ -44,7 +44,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   const machines = readKnownMachines(() => source().visible && source().locale === EXTERNAL_LOCALE);
   const backends = createQuery(() => {
     const current = source();
-    // A Mac Panels cannot reach cannot list its models; asking only earns a 409 each time.
+    // A Mac Regular Staff cannot reach cannot list its models; asking only earns a 409 each time.
     const unreachableMachine = current.locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data));
     if (current.target?.kind === "ticket") {
       return {
@@ -106,6 +106,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     if (currentActivity === undefined) return null;
     if (currentActivity === null) return "Activity unknown";
     if (currentActivity === "waiting_for_you") return waitingWords(askWaitingFor(status));
+    if (waitsForChecks(status)) return WAITING_FOR_CHECKS;
     if (currentActivity === "working" || currentActivity === "background") return "Working";
     if (currentActivity === "starting") return "Setting up";
     return IDLE;

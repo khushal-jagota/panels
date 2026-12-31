@@ -273,6 +273,7 @@ export function write_ticket_mutation(
       now: clock.nowUnix(),
       expected_stage: body.expected_stage as string | null | undefined,
       read_note: read_note_of(body),
+      card: body.card,
       files: uploads ? sent_files(tx, uploads, ticket_id, body.files) : null,
     });
     return { ...ticket_json(ticket, clock.nowUnix()), filed_stage, filed_parts: parts } as Json;
@@ -339,7 +340,7 @@ export class AgentWrites {
     const write = decode_value(envelope.payload, 'CliWrite');
     if (write.child.conversation_id !== envelope.conversation_id)
       throw new ExecutorValidationError('CLI conversation conflicts with envelope');
-    // A generic conversation acts as a local generic agent does: without a Panels identity.
+    // A generic conversation acts as a local generic agent does: without a Regular Staff identity.
     await this.runs.authority(write.child);
     const context = agent_request_context(
       this.store.database.read((sql) => current_agent_owner(sql, write.child)),

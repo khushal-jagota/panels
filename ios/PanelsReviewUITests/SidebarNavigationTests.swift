@@ -26,13 +26,12 @@ final class SidebarNavigationTests: XCTestCase {
         app.openReviewCards()
         let skip = app.buttons["review.skip"]
         XCTAssertTrue(skip.waitForExistence(timeout: 8))
-        skip.tap()
         let message = app.readableText("First unread message")
         XCTAssertTrue(message.waitForExistence(timeout: 8))
         let artifact = app.links.matching(NSPredicate(format: "label CONTAINS %@", "proof.html")).firstMatch
         XCTAssertTrue(artifact.waitForExistence(timeout: 5))
         artifact.tap()
-        XCTAssertTrue(app.buttons["Artifact actions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["File actions"].waitForExistence(timeout: 8))
         capture(app, "review-retained-artifact-before-selection")
 
         @MainActor func openPush(_ name: String) async throws {
@@ -47,9 +46,9 @@ final class SidebarNavigationTests: XCTestCase {
         app.openDestination("sidebar-review")
         let summary = app.readableText("review.summary.headline")
         XCTAssertTrue(summary.waitForExistence(timeout: 8))
-        XCTAssertEqual(summary.readableContent, "3 to review.")
-        XCTAssertEqual(app.readableText("review.summary.detail").readableContent, "2 new, 1 skipped.")
-        XCTAssertFalse(app.buttons["Artifact actions"].exists)
+        XCTAssertEqual(summary.readableContent, "2 new.")
+        XCTAssertEqual(app.readableText("review.summary.detail").readableContent, "Ready to review.")
+        XCTAssertFalse(app.buttons["File actions"].exists)
         capture(app, "review-retained-artifact-cleared")
 
         app.openReviewCards()
@@ -156,6 +155,11 @@ final class SidebarNavigationTests: XCTestCase {
         let checklist = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Before release")).firstMatch
         XCTAssertTrue(checklist.waitForExistence(timeout: 8))
         XCTAssertEqual(checklist.value as? String, "Collapsed")
+        let drawn = app.webViews.buttons["Start the notes"]
+        XCTAssertTrue(drawn.waitForExistence(timeout: 12))
+        drawn.tap()
+        XCTAssertTrue(app.readableText("Created: Write the notes").waitForExistence(timeout: 5), "A touch on a button in HTML did not count as a touch")
+        XCTAssertTrue(app.descendants(matching: .any)["action-box"].waitForNonExistence(timeout: 6))
         checklist.tap()
         XCTAssertTrue(app.buttons["page-check-first"].waitForExistence(timeout: 8))
         capture(app, "sidebar-07-manager")
@@ -163,10 +167,15 @@ final class SidebarNavigationTests: XCTestCase {
         let detail = app.readableText("Explain the change.")
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
         app.links["Release evidence"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Artifact actions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["File actions"].waitForExistence(timeout: 8))
         app.backButton.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 8))
         XCTAssertEqual(checklist.value as? String, "Expanded")
+        let unscrolled = checklist.frame.minY
+        app.swipeUp()
+        let left = checklist.frame.minY
+        XCTAssertLessThan(left, unscrolled - 100, "The Manager's page did not scroll")
+        capture(app, "sidebar-07b-manager-left")
 
         app.openDestination("sidebar-settings")
         XCTAssertTrue(app.buttons["Usage"].waitForExistence(timeout: 8), "Settings has no Usage")
@@ -185,6 +194,11 @@ final class SidebarNavigationTests: XCTestCase {
         XCTAssertTrue(chiefScreen.waitForExistence(timeout: 8))
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         XCTAssertEqual(input.value as? String, "Kept")
+        app.openDestination("sidebar-manager-wren")
+        XCTAssertEqual(checklist.value as? String, "Expanded", "The Manager's checklist closed while another place was open")
+        XCTAssertTrue(detail.exists, "The chosen step closed while another place was open")
+        XCTAssertEqual(checklist.frame.minY, left, accuracy: 1, "The Manager's page moved while another place was open")
+        capture(app, "sidebar-08b-manager-back")
         app.openDestination("sidebar-review")
         XCTAssertFalse(chiefScreen.exists)
         capture(app, "sidebar-09-back-on-review")

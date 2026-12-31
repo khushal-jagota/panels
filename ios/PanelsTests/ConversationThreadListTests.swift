@@ -12,6 +12,7 @@ import XCTest
         var own = false
         var control = false
         var field = false
+        var pictures = false
     }
 
     @MainActor @Observable fileprivate final class Rows {
@@ -24,6 +25,9 @@ import XCTest
         var wraps = false
         var covered: [Int] = []
         var reported: Set<String> = []
+        let set = PictureSet()
+        let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
+        let strip = [1, 2].map { StripPicture(source: .card("/files/growing-\($0).png"), name: "Page \($0)") }
     }
 
     private struct Cell: View {
@@ -31,6 +35,13 @@ import XCTest
         let rows: Rows
         var body: some View {
             if row.field { return AnyView(card) }
+            if row.pictures {
+                return AnyView(VStack(spacing: 0) {
+                    Color.gray.frame(height: 100)
+                    PictureStrip(rows.strip, in: rows.set).environment(rows.store)
+                    Color.gray.frame(height: 300)
+                })
+            }
             let height = (row.height + (rows.opened.contains(row.id) ? 100 : 0)) * rows.scale
             return AnyView(Group {
                 if rows.wraps { Color.gray.aspectRatio(height / 393, contentMode: .fit) }
@@ -248,6 +259,23 @@ import XCTest
         thread.rows.rows[35].height += 100
         try await settle(thread.view)
         XCTAssertEqual(thread.top("r35"), -200, accuracy: 0.5, "New content in the row grows below its top")
+
+        try await read(thread, at: "r40", top: 0)
+        thread.rows.rows[40].pictures = true
+        try await settle(thread.view)
+        try await read(thread, at: "r40", top: -150)
+        let words = thread.top("r41")
+        func learn(_ size: CGSize) async throws {
+            let before = thread.layout.frame(of: "r40")!.height
+            thread.rows.set.learn(thread.rows.strip[0], .init(size: size, isFilm: false))
+            try await settle(thread.view)
+            XCTAssertGreaterThan(abs(thread.layout.frame(of: "r40")!.height - before), 40, "The picture changes the height of the row")
+        }
+        try await learn(CGSize(width: 600, height: 1300))
+        XCTAssertEqual(thread.top("r41"), words, accuracy: 0.5, "A picture above the visible top grows upward")
+        try await read(thread, at: "r40", top: -50)
+        try await learn(CGSize(width: 1300, height: 600))
+        XCTAssertEqual(thread.top("r40"), -50, accuracy: 0.5, "The words above a picture stay")
     }
 
     // Risk: the thread works out its distance from the newest line only when it scrolls, so a
@@ -791,16 +819,27 @@ import XCTest
                 try await settle(view)
             }
             try await scroll(to: .row(row.id, 100))
+            XCTAssertFalse(openedRows.isOpen(row).wrappedValue, "\(id) starts closed")
             let before = height()
             openedRows.isOpen(row).wrappedValue.toggle()
             try await settle(view, frames: 30)
             let changed = height()
-            XCTAssertGreaterThan(abs(changed - before), 40, "\(id) opens or closes")
+            XCTAssertGreaterThan(changed - before, 40, "\(id) opens")
             try await scroll(to: .row(model.rows[0].id, 0))
             XCTAssertFalse(layout.visibleIDs().contains(row.id))
             try await scroll(to: .row(row.id, 100))
             XCTAssertTrue(layout.visibleIDs().contains(row.id))
             XCTAssertEqual(height(), changed, accuracy: 0.5, "\(id) comes back as the reader left it")
+            if id == "key" {
+                try await scroll(to: .row(model.rows[0].id, 0))
+                model.items.append(try Self.message("next", "New reply"))
+                XCTAssertTrue(openedRows.isOpen(row).wrappedValue)
+                let answered = try Self.item(["kind": "row", "key": id, "body": ["kind": "inline", "value":
+                    ["kind": "credential_request", "request_id": "1", "name": "PIER_KEY", "provider": "Pier", "state": "rejected"]]])
+                model.items = model.items.map { $0.key == id ? answered : $0 }
+                let result = try XCTUnwrap(model.rows.first { $0.id == row.id })
+                XCTAssertFalse(openedRows.isOpen(result).wrappedValue, "An answer off screen closes the request")
+            }
         }
     }
 

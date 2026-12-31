@@ -2,7 +2,7 @@
  * Draw one proposal card in a headless Chromium, with the card component of the web app.
  *
  * The page gets the card from this command and can read only the files that the card names. It
- * reaches no Panels server. HTML loads files over https, as on the real card, without any sign-in.
+ * reaches no Regular Staff server. HTML loads files over https, as on the real card, without any sign-in.
  */
 import { basename, join } from 'node:path';
 import type { BrowserContext, Page, Route } from 'playwright-core';

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { tick } from "svelte";
   import type { Package, PackageWorkerType } from "../../../../server/packages/contracts";
@@ -28,14 +29,14 @@
   function modelOf({ profile }: PackageWorkerType) {
     const { default_backend, default_model, default_reasoning_effort } = profile as unknown as { default_backend: string; default_model: string; default_reasoning_effort: string | null };
     const view = resolveModelPicker({ backendKey: default_backend, drivers: drivers.data?.drivers, model: default_model, reasoningEffort: default_reasoning_effort, backends: backends.data ?? [] });
-    // Another Panels made this suggestion, so the tool can be one that this Panels does not have.
+    // Another Regular Staff made this suggestion, so the tool can be one that this Regular Staff does not have.
     return { mark: view.backendMark, name: default_model ? view.modelFace : view.backendName, effort: default_model ? view.effortFace : "" };
   }
 
   const BOOK = "instructions";
   /** At least this much of a part that opens must show under its row. */
   const PEEK_PX = 360;
-  let opened = $state<string | null>(null);
+  const opened = kept<string | null>("opened", null);
 
   async function toggle(id: string, row: HTMLElement): Promise<void> {
     const section = row.parentElement!;
@@ -45,13 +46,13 @@
     // A held row stands lower than its own place.
     const own = section.getBoundingClientRect().top;
     if (own < from - 1) scroller.scrollTop += own - from;
-    opened = opened === id ? null : id;
+    opened.value = opened.value === id ? null : id;
     await tick();
     const view = scroller.getBoundingClientRect();
     const dock = section.closest("[data-conversation-dock-state]")?.querySelector(":scope > .conversation-layer")?.getBoundingClientRect().top ?? view.bottom;
     const inside = section.querySelector<HTMLElement>(".inside")?.offsetHeight ?? 0;
     const lowest = Math.min(view.bottom, dock) - row.offsetHeight - Math.min(inside, PEEK_PX) - 16;
-    holdPlace(section, scroller, from, opened === id ? Math.max(view.top, Math.min(from, lowest)) : from);
+    holdPlace(section, scroller, from, opened.value === id ? Math.max(view.top, Math.min(from, lowest)) : from);
   }
 </script>
 
@@ -63,7 +64,7 @@
     <SettingsSection title="Tasks" first>
       {#each source.ticket_types as { line, definition } (definition.worker_type)}
         {@const id = `type-${definition.worker_type}`}
-        <PackageSection {id} title={definition.label} {line} model={modelOf(definition)} open={opened === id} onToggle={(row) => void toggle(id, row)}>
+        <PackageSection {id} title={definition.label} {line} model={modelOf(definition)} open={opened.value === id} onToggle={(row) => void toggle(id, row)}>
           <PackagePath stages={stagesOf(definition)} guidance={typeof definition.guidance === "string" ? definition.guidance : ""} />
         </PackageSection>
       {/each}
@@ -72,7 +73,7 @@
 {/if}
 <div class="book">
   <SettingsSection first>
-    <PackageSection id={BOOK} title="Full instructions" open={opened === BOOK} onToggle={(row) => void toggle(BOOK, row)}>
+    <PackageSection id={BOOK} title="Full instructions" open={opened.value === BOOK} onToggle={(row) => void toggle(BOOK, row)}>
       <PackagePath stages={[]} texts={instructions} />
     </PackageSection>
   </SettingsSection>
