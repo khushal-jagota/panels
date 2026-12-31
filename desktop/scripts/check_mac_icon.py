@@ -100,11 +100,11 @@ def visible_names(pid):
 
 
 # A Chromium helper can finish writing after the parent exits, so cleanup errors are ignored.
-with tempfile.TemporaryDirectory(prefix='panels-icon-', ignore_cleanup_errors=True) as state:
+with tempfile.TemporaryDirectory(prefix='regular-staff-icon-', ignore_cleanup_errors=True) as state:
     with (output / 'launch.log').open('w') as log:
         process = subprocess.Popen(
             [str(app / 'Contents/MacOS/Panels')], stdout=log, stderr=subprocess.STDOUT,
-            env={**os.environ, 'PANELS_DESKTOP_USER_DATA': state},
+            env={**os.environ, 'REGULAR_STAFF_DESKTOP_USER_DATA': state},
         )
         try:
             time.sleep(3)

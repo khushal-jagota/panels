@@ -50,7 +50,7 @@ function fixture(t, system = 'darwin') {
 
   const root = join(folder, 'PanelsHome');
   const changed = {
-    PANELS_THIS_MAC_TEST_ROOT: root, PANELS_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
+    REGULAR_STAFF_THIS_MAC_TEST_ROOT: root, REGULAR_STAFF_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
     REGULAR_STAFF_TEST_SETUP_FOLDER: folder, SHELL: '',
   };
   const before = Object.fromEntries(Object.keys(changed).map((name) => [name, process.env[name]]));
@@ -292,8 +292,8 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.equal(mac.setup.view().homeOff, true);
   mac.servers['http://127.0.0.1:48123'] = 'here';
   assert.equal((await start()).address, 'http://127.0.0.1:48123');
-  delete process.env.PANELS_THIS_MAC_TEST_ROOT;
-  delete process.env.PANELS_THIS_MAC_TEST_SERVICE;
+  delete process.env.REGULAR_STAFF_THIS_MAC_TEST_ROOT;
+  delete process.env.REGULAR_STAFF_THIS_MAC_TEST_SERVICE;
   for (const system of [linux, require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD,'this_computer/mac.js')).mac]) {
     const isMac = system !== linux;
     const directory = join(mac.folder,isMac ? 'Library/Application Support' : '.local/share');
@@ -558,6 +558,8 @@ test('the app removes the folders of stopped installs at its start, and none tha
   folder(temporary, `panels-this-mac-${gone}-AbC123`, { installer: gone });
   folder(temporary, `panels-this-mac-${gone}-InUse1`, { installer: process.pid, beforeStart: true });
   folder(temporary, `panels-this-mac-${process.pid}-AbC123`);
+  folder(temporary, `regular-staff-this-mac-${gone}-AbC123`, { installer: gone });
+  folder(temporary, `regular-staff-this-mac-${process.pid}-AbC123`);
   folder(temporary, 'panels-this-mac-AbC123');
   folder(temporary, 'panels-this-mac-old123', { beforeStart: true });
   folder(temporary, 'of-another-program', { beforeStart: true });
@@ -566,13 +568,14 @@ test('the app removes the folders of stopped installs at its start, and none tha
   await removeSetupLeftovers();
   assert.deepEqual(readdirSync(temporary).sort(), [
     'of-another-program', `panels-this-mac-${gone}-InUse1`, `panels-this-mac-${process.pid}-AbC123`, 'panels-this-mac-AbC123',
+    `regular-staff-this-mac-${process.pid}-AbC123`,
   ].sort());
   assert.deepEqual(readdirSync(mac.folder).filter((name) => name.startsWith('.')), [`.panels-home-admission-${process.pid}-AbC123`]);
 
   // A real run names its two processes before the installer does its work.
   assert.equal((await mac.setup.start()).phase, 'done');
   const { archive } = mac.installed();
-  assert.match(archive, new RegExp(`/panels-this-mac-${process.pid}-\\w{6}/runtime.tar.gz$`));
+  assert.match(archive, new RegExp(`/regular-staff-this-mac-${process.pid}-\\w{6}/runtime.tar.gz$`));
   assert.equal(readFileSync(join(mac.folder, 'folder-names-installer'), 'utf8'), 'true');
   assert(!existsSync(join(archive, '..')), 'the folder goes with the run');
 });

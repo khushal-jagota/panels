@@ -235,7 +235,7 @@ export class ReleasePackage {
     let verified = false;
     for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
       const response = await this.host.fetch(url, {
-        headers: { Accept: accept, 'User-Agent': 'panels-install', ...(from > 0 && { Range: `bytes=${from}-` }) },
+        headers: { Accept: accept, 'User-Agent': 'regular-staff-install', ...(from > 0 && { Range: `bytes=${from}-` }) },
         redirect: 'manual',
         signal,
       }).catch((error: unknown) => {

@@ -31,11 +31,11 @@ export function hasTailscaleAddress(
 }
 
 /**
- * The tools to ask, in order. `PANELS_TAILSCALE_CLI` names a stand-in tool instead, so that
+ * The tools to ask, in order. `REGULAR_STAFF_TAILSCALE_CLI` names a stand-in tool instead, so that
  * tests never read or change this Mac's real Tailscale.
  */
 export function tailscaleTools(): string[] {
-  return process.env.PANELS_TAILSCALE_CLI ? [process.env.PANELS_TAILSCALE_CLI] : system.tailscale;
+  return process.env.REGULAR_STAFF_TAILSCALE_CLI ? [process.env.REGULAR_STAFF_TAILSCALE_CLI] : system.tailscale;
 }
 
 /** What one Tailscale command answered and whether it succeeded. A tool that cannot run fails. */

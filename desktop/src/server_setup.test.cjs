@@ -21,7 +21,7 @@ const script = readFileSync(join(__dirname, '../../scripts/panels_server_setup.s
 
 const PASSWORD = 'fictional-password';
 const ORIGIN = 'https://server.fictional.ts.net';
-const folder = mkdtempSync(join(tmpdir(), 'panels-server-setup-'));
+const folder = mkdtempSync(join(tmpdir(), 'regular-staff-server-setup-'));
 after(() => rmSync(folder, { recursive: true, force: true }));
 
 const hostKey = () =>
