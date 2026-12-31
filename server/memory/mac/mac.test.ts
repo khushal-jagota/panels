@@ -153,41 +153,8 @@ test('GBrain reads a connected Mac only with the choice of the person, and the M
   expect(reads).toHaveLength(last);
 });
 
-// Risk: a home that read with GBrain Helper gets a second copy of its pages, loses its choice, or
-// lets an agent send.
-test('a home that read with GBrain Helper gets the same Mac as one connection', async () => {
-  const addresses: MacAddress[] = [];
-  const { mac, sources, folder, reading, connections, row, wait } = await home_with_mac(
-    async (_, address) => void addresses.push(address),
-  );
-  folder.change_state({ mac_key: 'saved', mac_ports: { imessage: 23_457 } });
-  writeFileSync(
-    folder.mac_sources_file,
-    JSON.stringify({
-      imessage: { machine_id: 'mac', on: true },
-      contacts: { machine_id: 'mac', on: true },
-    }),
-  );
-  mac.access.automation = true;
-  const old = {
-    read: () => folder.read_mac_sources(),
-    forget: () => rmSync(folder.mac_sources_file),
-  };
-  sources.start(() => reading, old);
-  await vi.waitFor(() => expect(existsSync(folder.mac_sources_file)).toBe(false));
-  expect(connections.accounts.list()).toHaveLength(1);
-  expect(row()).toMatchObject({ learns: true, mac: { learns_contacts: true, sending: false } });
-  await wait(1);
-  expect(row()!.mac!.access).toEqual({ disk: false, contacts: false });
-  expect(addresses).toEqual([]);
-  // The person allows the one helper, and GBrain goes on at the same address with the same key.
-  await connections.imessage.setup('mac', 'disk');
-  await wait(1);
-  expect(addresses).toEqual([{ port: 23_457, key: 'saved' }]);
-});
-
-// Risk: a start deletes an app that the person installed, or one that another program still uses.
-test('only the GBrain Helper that Regular Staff installed goes away', async () => {
+/** The app of another maker, or one that another program still uses, must stay. */
+async function check_what_goes_away() {
   const children = new OneShotChildren();
   stops.push(async () => {
     children.seal();
@@ -218,4 +185,38 @@ test('only the GBrain Helper that Regular Staff installed goes away', async () =
     expect([existsSync(app), existsSync(folder)]).toEqual([stays, stays]);
     expect(ran.slice(2)).toEqual(stays ? [] : ['gbrain-apple-helper', 'tccutil']);
   }
+}
+
+// Risk: a home that read with GBrain Helper gets a second copy of its pages, loses its choice,
+// lets an agent send, or loses an app that Regular Staff did not install.
+test('a home that read with GBrain Helper gets the same Mac as one connection', async () => {
+  const addresses: MacAddress[] = [];
+  const { mac, sources, folder, reading, connections, row, wait } = await home_with_mac(
+    async (_, address) => void addresses.push(address),
+  );
+  folder.change_state({ mac_key: 'saved', mac_ports: { imessage: 23_457 } });
+  writeFileSync(
+    folder.mac_sources_file,
+    JSON.stringify({
+      imessage: { machine_id: 'mac', on: true },
+      contacts: { machine_id: 'mac', on: true },
+    }),
+  );
+  mac.access.automation = true;
+  const old = {
+    read: () => folder.read_mac_sources(),
+    forget: () => rmSync(folder.mac_sources_file),
+  };
+  sources.start(() => reading, old);
+  await vi.waitFor(() => expect(existsSync(folder.mac_sources_file)).toBe(false));
+  expect(connections.accounts.list()).toHaveLength(1);
+  expect(row()).toMatchObject({ learns: true, mac: { learns_contacts: true, sending: false } });
+  await wait(1);
+  expect(row()!.mac!.access).toEqual({ disk: false, contacts: false });
+  expect(addresses).toEqual([]);
+  // The person allows the one helper, and GBrain goes on at the same address with the same key.
+  await connections.imessage.setup('mac', 'disk');
+  await wait(1);
+  expect(addresses).toEqual([{ port: 23_457, key: 'saved' }]);
+  await check_what_goes_away();
 });
