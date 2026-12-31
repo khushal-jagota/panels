@@ -110,6 +110,11 @@ export interface MachineNativeChildrenOptions {
     MachineSkillsPublisher,
     'install_native_skill_snapshot' | 'stop' | 'settled'
   >;
+  /** The servers of the person that a run must not use. */
+  readonly old_copies?: Pick<
+    import('../connections/old_copies.ts').OldCopies,
+    'off_for' | 'started'
+  >;
   readonly worker_cleanup: {
     refresh(ticket_id: string): Promise<void>;
     uncertainty(ticket_id: string): string | undefined;

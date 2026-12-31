@@ -1,7 +1,7 @@
 import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { BackendSpawnFailed, SessionLoadFailed } from '../../conversation/backends/contracts.ts';
@@ -42,6 +42,14 @@ function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, str
   return [['HERMES_HOME', folder], ...share_installed_parts(first_home, folder)];
 }
 
+/** A company can set the settings of Hermes in one folder. Ours must not take its place. */
+const is_managed = async ({ environment }: Pick<ExecutorDriverHost, 'environment'>) =>
+  Boolean(environment.HERMES_MANAGED_DIR?.trim()) ||
+  (await stat('/etc/hermes').then(
+    (found) => found.isDirectory(),
+    () => false,
+  ));
+
 /** Else the process of a chat also connects the chat apps and runs the timers of the person. */
 const SESSIONS_ONLY = ['HERMES_SINGLE_QUERY_SESSION', '1'] as const;
 
@@ -56,11 +64,22 @@ async function chat_configuration(
   await stop_chat(host, chat);
   share_account(account, chat);
   if (session_id !== null) await bring_sessions(account, chat);
+  const managed = join(chat, 'regular-staff');
+  await rm(managed, { recursive: true, force: true });
+  const switches_off = start.old_copies_off && !(await is_managed(host));
+  if (switches_off) {
+    const mcp_servers = Object.fromEntries(
+      start.old_copies_off.map(({ name }) => [name, { enabled: false }]),
+    );
+    await mkdir(managed);
+    await writeFile(join(managed, 'config.yaml'), JSON.stringify({ mcp_servers }));
+  }
   const own = [
     ...values,
     ...share_installed_parts(account, chat),
     SESSIONS_ONLY,
     ['HERMES_HOME', chat] as const,
+    ...(switches_off ? [['HERMES_MANAGED_DIR', managed] as const] : []),
   ];
   keep_identity(chat, acp_child_environment(own, start, host.environment));
   return own;
@@ -192,6 +211,7 @@ export { create_instance };
 export const executor: ExecutorDriver = {
   ...acp_executor,
   sign_in_environment: configuration,
+  keeps_old_copies: is_managed,
   stop_chat,
   async stop_leftover(host) {
     for (const chat of host.chat_folders?.() ?? []) await stop_chat(host, chat);

@@ -21,6 +21,7 @@ export const maki_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Maki',
+      old_copy: 'stays',
       files: ['maki/mcp.toml'],
       format: 'toml',
       server_paths: ['mcp'],

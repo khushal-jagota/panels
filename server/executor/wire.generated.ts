@@ -301,12 +301,15 @@ export type ConversationRoleMaterials = {
 export type ConversationTurnEnding = 'completed' | 'failed' | 'interrupted';
 export type DiscoveredConnection = {
   account?: string;
+  borrowed?: boolean;
   host: string | null;
   id: string;
+  in_a_run?: boolean;
   key_hash?: string;
   key_state: 'in_file' | 'in_env' | 'in_address' | 'elsewhere' | 'none' | 'stays';
   kind: 'remote' | 'local' | 'account_tool' | 'plugin_server';
   name: string;
+  old_copy?: 'off' | 'refused' | 'tools_refused' | 'not_loaded' | 'stays';
   program: string;
   projects?: string[];
   revision: string;
@@ -642,6 +645,8 @@ export type MessageText = { text: string };
 export type ModelListRequest = { account_id?: string; backend_key: string; refresh: boolean };
 export type ModelThinkingHappened = object;
 export type NativeTimersReported = { timers_can_fire: boolean };
+export type OldCopyAccount = { copied_from: string[]; service: string };
+export type OldCopyAccounts = { accounts: OldCopyAccount[]; machine_id: string };
 export type PermissionAskOption = { label: string; option_id: string; option_kind: string };
 export type PermissionAskRaised = { ask: BackendPermissionAsk };
 export type PlanEntry = { status: PlanEntryStatus; text: string };
@@ -721,6 +726,7 @@ export type StartRun = {
   memory_enabled?: boolean;
   move_id?: string;
   move_note?: string;
+  old_copies?: OldCopyAccounts;
   previous_manager_id?: string;
   resolved_start: ResolvedConversationStart;
   supervision_protocol?: number;

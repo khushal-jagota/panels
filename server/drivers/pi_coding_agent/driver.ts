@@ -53,6 +53,8 @@ export const pi_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Pi',
+      old_copy: 'off',
+      project_dir_files: { files: ['.pi/mcp.json'], format: 'json', server_paths: ['mcpServers'] },
       files: ['mcp.json'],
       format: 'json',
       server_paths: ['mcpServers'],

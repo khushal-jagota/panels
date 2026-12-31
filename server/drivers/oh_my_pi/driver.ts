@@ -21,6 +21,7 @@ export const oh_my_pi_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Oh My Pi',
+      old_copy: 'not_loaded',
       files: ['mcp.json'],
       extra_file_globs: [{ base: 'account_home', pattern: '.omp/profiles/*/agent/mcp.json' }],
       format: 'json',

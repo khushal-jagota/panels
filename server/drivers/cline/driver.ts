@@ -24,6 +24,7 @@ export const cline_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Cline',
+      old_copy: 'stays',
       files: ['data/settings/cline_mcp_settings.json'],
       format: 'json',
       server_paths: ['mcpServers'],

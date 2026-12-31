@@ -2252,7 +2252,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
-  ts_20270305_file_again(tx) {
+  ts_20270306_file_again(tx) {
     // One row for each Ticket goes on with its one note, and a day too. Other work stays as it was.
     const has_work = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_work'");
     const note = 'sources/notes/2026-01-01-t-pear';
@@ -2290,6 +2290,14 @@ const assertions: Record<string, UpgradeAssertion> = {
             row('pears', '2026-01-04', 0),
           ]
         : [],
+    };
+  },
+  ts_20270305_old_copies() {
+    // Nobody turned an old copy on before the update.
+    return {
+      read: (sql) =>
+        sql.get('SELECT count(*) AS on_again FROM connection_accounts WHERE old_copies_on'),
+      expected: { on_again: 0 },
     };
   },
   ts_20270304_skill_index(tx) {

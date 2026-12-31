@@ -2,7 +2,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const file_again_step: SchemaStepBody = {
-  revision: 'ts_20270305_file_again',
+  revision: 'ts_20270306_file_again',
   apply(tx) {
     tx.run(
       'ALTER TABLE learning_work ADD COLUMN again INTEGER NOT NULL DEFAULT 0 CHECK(again IN (0,1))',

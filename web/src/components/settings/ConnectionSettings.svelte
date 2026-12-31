@@ -51,11 +51,25 @@
     try {
       foundConnections = await readFoundConnections();
     } catch {
-      foundConnections = { items: [], away: [], unreadable: [], waiting: [], account_notices: {} };
+      foundConnections = { items: [], away: [], unreadable: [], waiting: [], account_notices: {}, old_copies: {} };
     } finally {
       lookingConnections = false;
     }
   }
+
+  function oldCopySwitched(service: string, on: boolean) {
+    const copy = foundConnections?.old_copies[service];
+    if (foundConnections && copy)
+      foundConnections = { ...foundConnections, old_copies: { ...foundConnections.old_copies, [service]: { ...copy, on } } };
+  }
+  // A new connection can have an old copy, and Disconnect gives it back.
+  let lookedFor: string | null = null;
+  $effect(() => {
+    if (!connections.data) return;
+    const now = connections.data.accounts.map(account => account.account_id).sort().join();
+    if (lookedFor !== null && lookedFor !== now) void lookConnections();
+    lookedFor = now;
+  });
 
   onMount(() => {
     void lookConnections();
@@ -166,7 +180,8 @@
           {:else}
             {@const stopped = row.accounts.some(account => account.state === "signed_out" || account.google_api)}
             <div data-stopped={stopped ? "" : undefined}>
-              <ServiceRow accounts={row.accounts} flash={flash && stopped} accountNotice={foundConnections?.account_notices[row.accounts[0]!.service] ?? null} />
+              <ServiceRow accounts={row.accounts} flash={flash && stopped} accountNotice={foundConnections?.account_notices[row.accounts[0]!.service] ?? null}
+                oldCopy={foundConnections?.old_copies[row.accounts[0]!.service]} onoldcopy={on => oldCopySwitched(row.accounts[0]!.service, on)} />
               {#each row.accounts as account (account.account_id)}
                 {#if account.google_api}<GoogleApiNotice {account} />{/if}
               {/each}

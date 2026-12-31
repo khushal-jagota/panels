@@ -1,5 +1,6 @@
-import { file_again_step } from './ts_20270305_file_again.ts';
+import { file_again_step } from './ts_20270306_file_again.ts';
 import { skill_index_step } from './ts_20270304_skill_index.ts';
+import { old_copies_step } from './ts_20270305_old_copies.ts';
 import { tool_results_step } from './ts_20270303_tool_results.ts';
 import { personal_skills_step } from './ts_20270302_personal_skills.ts';
 import { memory_imports_step } from './ts_20270301_memory_imports.ts';
@@ -308,6 +309,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   personal_skills_step,
   tool_results_step,
   skill_index_step,
+  old_copies_step,
   file_again_step,
 ]);
 

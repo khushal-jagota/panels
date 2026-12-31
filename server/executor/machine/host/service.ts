@@ -41,8 +41,8 @@ import {
 } from '../platform.ts';
 import { FilesService } from '../files.ts';
 import { found_items } from '../connections/discovery.ts';
-import { list_observed_runtime_tools } from '../connections/observed_tools.ts';
 import { ConnectionReader } from '../connections/reader.ts';
+import { OldCopies } from '../connections/old_copies.ts';
 import { string_too_long, skill_storage_message } from '../../../skills/size.ts';
 import { SkillTransfer } from '../skills/transfer.ts';
 import { MachineSkillsPublisher } from '../skills/index.ts';
@@ -230,6 +230,27 @@ export class MachineHostService {
       expand_executor_path('~', adapters.environment),
       adapters.environment,
     );
+    const old_copies = new OldCopies({
+      file: join(configuration.paths.root, 'old-copies.json'),
+      account_home: expand_executor_path('~', adapters.environment),
+      reader: this.connection_reader,
+      keeping_programs: async () => {
+        const kept = await Promise.all(
+          adapters.drivers.map(async ({ executor, host, manifest }) =>
+            (await executor.keeps_old_copies?.(host)) ? manifest.mcp_config?.program_name : null,
+          ),
+        );
+        return kept.filter((program) => program != null);
+      },
+      runs: () =>
+        this.runner.native_children
+          .retained_children()
+          .map(({ localized_start: { backend_key, workspace_folder, old_copies_off } }) => ({
+            backend_key,
+            folder: workspace_folder,
+            old_copies_off: old_copies_off ?? [],
+          })),
+    });
     const skill_transfer = new SkillTransfer(
       configuration.paths.root,
       (key, offset) => this.client.skill_part(key, offset, this.controller.signal),
@@ -360,6 +381,7 @@ export class MachineHostService {
         paths: configuration.paths,
         workspace_home: expand_executor_path('~', adapters.environment),
         factory: (start, launch) => adapters.factory(start, launch),
+        old_copies,
         native_skill_home: (backend, account_id) => adapters.native_skill_home(backend, account_id),
         bring_ticket_files: (ticket_id, move, signal) =>
           this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
@@ -408,11 +430,12 @@ export class MachineHostService {
       discover_skills: async (request) => {
         const account_home = expand_executor_path('~', adapters.environment);
         if (request.operation === 'list_connections') {
-          const { servers, unreadable_programs, waiting } = await this.connection_reader.look();
+          const { servers, unreadable_programs, waiting } = await old_copies.look();
           const observed =
-            request.include_runtime_tools !== false ? list_observed_runtime_tools() : [];
+            request.include_runtime_tools !== false ? old_copies.observed_tools() : [];
+          const items = await old_copies.describe(found_items(servers, observed));
           return {
-            connections: found_items(servers, observed).map(({ projects, ...rest }) => ({
+            connections: items.map(({ projects, ...rest }) => ({
               ...rest,
               ...(projects ? { projects: [...projects] } : {}),
             })),

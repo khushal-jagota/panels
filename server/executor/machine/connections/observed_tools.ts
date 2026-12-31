@@ -27,6 +27,12 @@ export function list_observed_runtime_tools(): ObservedRuntimeTool[] {
   return out;
 }
 
+/** Null before the first run of this program since the service started. */
+export function observed_plugin_servers(program: string): string[] | null {
+  const tools = by_program.get(program);
+  return tools?.flatMap(({ kind, name }) => (kind === 'plugin_server' ? [name] : [])) ?? null;
+}
+
 export function clear_observed_runtime_tools(): void {
   by_program.clear();
 }

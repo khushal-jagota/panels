@@ -35,7 +35,12 @@ import { inspect } from 'node:util';
 import { skill_text } from '../skills/agent_text.ts';
 import { role_text, prompt_text } from './agent_instructions.ts';
 import { validate_skill_snapshot } from './skills.ts';
-import type { WireTypes, ChildCommandArguments, ChildOperation } from './wire.generated.ts';
+import type {
+  WireTypes,
+  ChildCommandArguments,
+  ChildOperation,
+  OldCopyAccounts,
+} from './wire.generated.ts';
 
 // Measure the complete start with the wire defaults and room for the largest sequence.
 // A copy that does not fit must not displace a required skill or a later, smaller copy.
@@ -158,11 +163,12 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
 }
 const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced';
 /** Says when the machine must bring a moved Ticket's files or a moved home before the start. */
-type TicketFilesSupplier = (
-  start: ResolvedConversationStart,
-) =>
+type TicketFilesSupplier = (start: ResolvedConversationStart) =>
   | ReturnType<typeof moved_files_request>
-  | (ReturnType<typeof awaited_home_request> & { manager_frame?: string });
+  | (ReturnType<typeof awaited_home_request> & {
+      manager_frame?: string;
+      old_copies?: OldCopyAccounts;
+    });
 export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;

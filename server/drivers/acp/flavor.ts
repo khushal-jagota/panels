@@ -4,10 +4,11 @@ import type {
   CreateElicitationRequest,
   ElicitationContentValue,
   InitializeResponse,
+  McpServer,
   SessionNotification,
 } from '@agentclientprotocol/sdk/unstable';
 import type { AccountLimit } from '../../conversation/backends/contracts.ts';
-import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
+import type { OldCopyOff, ResolvedConversationStart } from '../../conversation/contracts.ts';
 import type { UserInputAnswer, UserInputQuestion } from '../../conversation/events.ts';
 import type { AcpHomeKey } from './home_key.ts';
 import type { BackendCapabilities } from '../core/capabilities.ts';
@@ -35,7 +36,17 @@ export interface AcpLaunch {
   readonly argv: readonly string[];
   readonly environment_overrides: readonly (readonly [string, string])[];
   readonly inherited_environment?: Readonly<NodeJS.ProcessEnv>;
+  /** For an agent that lets a server of the session replace one of its own with the same name. */
+  readonly mcp_servers?: readonly McpServer[];
 }
+/** How one agent gets the names of the servers that this run must not use. */
+export type SwitchOffOldCopies = (
+  copies: readonly OldCopyOff[],
+  environment: ReadonlyMap<string, string>,
+) => {
+  readonly arguments?: readonly string[];
+  readonly environment?: readonly (readonly [string, string])[];
+};
 export interface AcpPromptFailure {
   readonly text: string;
   readonly account_limit: AccountLimit | null;
