@@ -308,7 +308,7 @@ export class Media {
             (await readFile(stored).catch(() => null))?.equals(item.data) === true;
           if (!(linked && (await is_stored()))) {
             await with_media_file(folder.temporary, item.file, item.data, (copy) =>
-              memory.store_media(copy, slug),
+              memory.store_file(copy, slug),
             );
             if (!(await is_stored())) throw new Error('Missing original');
           }

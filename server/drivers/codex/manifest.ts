@@ -12,6 +12,23 @@ export const codex_manifest: DriverManifest = {
     isolated_directory_name: 'codex',
     skills: { directory: 'skills', form: 'links' },
   },
+  mcp_config: {
+    program_name: 'Codex',
+    files: ['config.toml'],
+    format: 'toml',
+    server_paths: ['mcp_servers'],
+    project_dir_files: {
+      dirs_root: 'projects',
+      files: ['.codex/config.toml'],
+      format: 'toml',
+      server_paths: ['mcp_servers'],
+    },
+    headers_field: 'http_headers',
+    bearer_env_field: 'bearer_token_env_var',
+    header_env_field: 'env_http_headers',
+    env_syntax: 'literal',
+    strip_login_keys: ['oauth', 'oauth_client_secret', 'client_secret'],
+  },
   // The login is in `auth.json`. The keychain option names its entry for the folder.
   accounts: 'several',
   access: {
@@ -38,6 +55,7 @@ export const codex_manifest: DriverManifest = {
   account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
   reports_compaction: true,
   memory: {
+    personal_setup_target: 'codex',
     small_model_family: 'luna',
     middle_model_family: 'sol',
     deep_model_family: 'astra',

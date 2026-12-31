@@ -54,9 +54,13 @@ export function prompt_text(text: string, sender: string | null | undefined): st
       : step;
   }
   if (sender === 'Regular Staff') {
-    if (text.startsWith('[From the memory]') || text.startsWith('Check GBrain first.'))
+    if (
+      text.startsWith('[From the memory]') ||
+      text.startsWith('Check GBrain first.') ||
+      text.startsWith('Use panels memory use get_skill')
+    )
       return text.replace(
-        /^(?:Check GBrain first\.|Regular Staff added this from the memory\.).*$/gm,
+        /^(?:Use panels memory use get_skill|Save during chats\.|Check GBrain first\.|Regular Staff added this from the memory\.).*$/gm,
         hints,
       );
     if (text.startsWith('Review the ')) return after(text, 'Read what you need before you decide:');

@@ -39,6 +39,7 @@ export interface MemoryChoices {
   readonly brings_with_messages: boolean;
   /** Each night lists who believes what. The User judges each claim in Review. */
   readonly suggests_claims: boolean;
+  readonly saves_during_chat: boolean;
   /** Where the person is in the setup. Null after the first good start. */
   readonly setup_step: SetupStep | null;
 }
@@ -50,6 +51,7 @@ export interface MemoryNight {
 export interface AgentsLogin {
   readonly client_id: string;
   readonly client_secret: string;
+  readonly folder_limits_removed?: boolean;
 }
 export const MAC_SOURCES = ['imessage', 'contacts'] as const;
 export type MacSource = (typeof MAC_SOURCES)[number];
@@ -64,9 +66,10 @@ export type MacSourceState =
 
 /** What the brain keeps for itself, with the secrets of this one database. */
 export interface BrainState {
+  readonly personal_pages_created?: boolean;
   readonly database_password: string;
   readonly gbrain_token: string | null;
-  /** The login for all who are not the memory itself. GBrain saves for it only below some folders. */
+  /** The login for all who are not the memory itself. It can read and write without administration. */
   readonly agents_login?: AgentsLogin | null;
   /** The GBrain that last changed the database. */
   readonly gbrain_version: string | null;
@@ -266,6 +269,8 @@ export interface MemoryCommandDescription {
   readonly name: string;
   readonly description: string;
   readonly input_schema: unknown;
+  /** The own mark of GBrain. */
+  readonly only_reads: boolean;
 }
 
 // For the sources outside, such as mail.
@@ -311,6 +316,8 @@ export interface MemoryReading {
 
 /** What is said in a conversation when a message goes to its agent. */
 export interface Talk {
+  /** A direct message in this delivery. Lookup also uses briefs and earlier turns. */
+  readonly user_message?: boolean;
   readonly project_id?: string | null;
   /** The agent runs a command alone, without a pipe. */
   readonly asks_first?: boolean;

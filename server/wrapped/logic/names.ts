@@ -1,4 +1,5 @@
 /** The names of Managers and Projects. The app shows them, and a shared picture shows other words. */
+import type { MonthFacts } from '../contracts.ts';
 import { is_usual } from './wording.ts';
 
 export interface HomeName {
@@ -59,4 +60,23 @@ export function name_pattern({ text, in_any_case }: PrivateName): RegExp {
     edges ? `(?<![\\p{L}\\p{N}])${found}(?![\\p{L}\\p{N}])` : found,
     in_any_case ? 'giu' : 'gu',
   );
+}
+
+/** The text for an agent that writes: other words stand for each name. A value such as `{fact.project}` stays. */
+export function without_names(
+  text: string,
+  { facts, private_names: names }: Pick<MonthFacts, 'facts' | 'private_names'>,
+): string {
+  const values = new Set(
+    facts.flatMap(({ id, values }) => Object.keys(values).map((key) => `{${id}.${key}}`)),
+  );
+  // A mark first, because the words for one name can hold another name.
+  const marked = (part: string) =>
+    names.reduce((left, name, i) => left.replace(name_pattern(name), `\u{e000}${i}\u{e001}`), part);
+  // A title can hold braces too, so only the values that exist stay.
+  return text
+    .split(/(\{[a-z_]+\.[a-z_0-9]+\})/)
+    .map((part) => (values.has(part) ? part : marked(part)))
+    .join('')
+    .replace(/\u{e000}(\d+)\u{e001}/gu, (_, i) => names[Number(i)]!.shared);
 }

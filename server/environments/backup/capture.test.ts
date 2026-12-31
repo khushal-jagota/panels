@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -30,6 +31,7 @@ import {
   verified_snapshots,
 } from './evidence.ts';
 import { restore_database_snapshot } from './restore.ts';
+import { refuse_unfinished_restore } from './unfinished_restore.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -319,7 +321,183 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
   expect(count()).toBe(0);
 }, 30_000);
 
+/** Risk: the paths of a damaged record choose what an undo removes. */
+async function a_wrong_record_changes_nothing(home: { path: string; restore(): Promise<void> }) {
+  const root = dirname(home.path);
+  const path = join(root, 'unfinished-restore.json');
+  const text = readFileSync(path, 'utf8');
+  const good = JSON.parse(text);
+  const outside = mkdtempSync(join(tmpdir(), 'panels-outside-'));
+  roots.push(outside);
+  writeFileSync(join(outside, 'note'), 'keep');
+  mkdirSync(join(root, 'files'));
+  writeFileSync(join(root, 'files/note'), 'keep');
+  const state = () =>
+    [root, outside].flatMap((folder) =>
+      readdirSync(folder, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name))
+        .sort()
+        .map((file) => [file, bytes(file)]),
+    );
+  const [item, ...others] = good.replacements.toReversed();
+  const change = (values: object) => ({
+    ...good,
+    replacements: [...others, { ...item, ...values }],
+  });
+  const away = join('..', basename(outside));
+  const wrong: unknown[] = [
+    null,
+    [],
+    {},
+    { ...good, snapshot: 7 },
+    { ...good, replacements: null },
+    { ...good, replacements: [] },
+    { ...good, replacements: [null] },
+    { ...good, replacements: [...good.replacements, item] },
+    { ...good, created: ['files'] },
+    { ...good, created: [away] },
+    change({ target: away, old: null }),
+    change({ target: outside, old: null }),
+    change({ target: '.', old: null }),
+    change({ target: 'backups', old: null }),
+    change({ target: item.target + '/../files', old: null }),
+    change({ staged: 'files' }),
+    change({ staged: item.staged + '/../files' }),
+    change({ staged: null }),
+    change({ old: 'files' }),
+    change({ old: undefined }),
+  ];
+  for (const body of ['', '{', ...wrong.map((value) => JSON.stringify(value))]) {
+    writeFileSync(path, body);
+    const before = state();
+    expect(() => refuse_unfinished_restore(home.path), body).toThrow('is not valid');
+    await expect(home.restore(), body).rejects.toThrow('is not valid');
+    expect(state(), body).toEqual(before);
+  }
+  writeFileSync(path, text);
+}
+
+/** Risk: a failure or a stop between two replacements leaves the files of two different times. */
+async function a_restore_by_hand_replaces_everything_or_nothing() {
+  const { database } = home();
+  const template = dirname(database);
+  const folders = ['skills', 'worker-settings', 'memory/copy'];
+  const write = (value: string) => {
+    for (const folder of folders) {
+      mkdirSync(join(template, folder), { recursive: true });
+      writeFileSync(join(template, folder, 'note'), value + ' ' + folder);
+    }
+  };
+  const tag = (path: string, value: string) => {
+    const db = new BetterSqlite3(path);
+    db.prepare('UPDATE rows SET tag=? WHERE id=1').run(value);
+    return db;
+  };
+  tag(database, 'backup').close();
+  write('backup');
+  const taken = await create_database_backup(database, join(template, 'backups'), 'f'.repeat(40));
+  // The last change of the present home is only in its log.
+  tag(database, 'older').close();
+  const open = tag(database, 'present');
+  const left = ['', '-wal'].map((suffix) => readFileSync(database + suffix));
+  open.close();
+  ['', '-wal'].forEach((suffix, index) => writeFileSync(database + suffix, left[index]!));
+  expect(left[1]!.length).toBeGreaterThan(0);
+  write('present');
+
+  const copy = () => {
+    const root = mkdtempSync(join(tmpdir(), 'panels-whole-restore-'));
+    roots.push(root);
+    cpSync(template, root, { recursive: true });
+    const path = join(root, 'planner.db');
+    return {
+      path,
+      snapshot: join(root, 'backups', basename(taken)),
+      restore: () =>
+        restore_database_snapshot(join(root, 'backups', basename(taken)), path, {
+          live_stopped: true,
+        }),
+      is(value: string) {
+        expect(() => refuse_unfinished_restore(path)).not.toThrow();
+        expect(existsSync(path + '-wal')).toBe(value === 'present');
+        expect(readdirSync(root, { recursive: true }).join()).not.toMatch(/restore-/);
+        expect(existsSync(join(root, 'memory/load-copy'))).toBe(value === 'backup');
+        expect(existsSync(join(root, 'connections/restored'))).toBe(value === 'backup');
+        for (const folder of folders)
+          expect(readFileSync(join(root, folder, 'note'), 'utf8')).toBe(value + ' ' + folder);
+        const reader = new BetterSqlite3(path);
+        expect(reader.prepare('SELECT tag FROM rows WHERE id=1').pluck().get()).toBe(value);
+        reader.close();
+      },
+    };
+  };
+  const { rename, link } = fs;
+  /** Runs `at` after or in place of one replacement. */
+  const intercept = (step: number, at: (go: () => Promise<void>) => Promise<void>) => {
+    let steps = 0;
+    const count = (go: () => Promise<void>) => (++steps >= step ? at(go) : go());
+    const spies = [
+      vi.spyOn(fs, 'rename').mockImplementation((from, to) => count(() => rename(from, to))),
+      vi.spyOn(fs, 'link').mockImplementation((from, to) => count(() => link(from, to))),
+    ];
+    return { restore: () => spies.forEach((spy) => spy.mockRestore()), steps: () => steps };
+  };
+
+  const whole = copy();
+  const all = intercept(Infinity, (go) => go());
+  await whole.restore();
+  all.restore();
+  whole.is('backup');
+  // The log goes away, and the database and each folder give their place and take a new one.
+  expect(all.steps()).toBeGreaterThanOrEqual(1 + 2 * (1 + folders.length));
+
+  for (let step = 1; step <= all.steps(); step++) {
+    const failing = copy();
+    let failed = false;
+    const once = intercept(step, (go) => {
+      if (failed) return go();
+      failed = true;
+      return Promise.reject(new Error('invented fault'));
+    });
+    // The database moves when a disk refuses a link, so that one fault is no failure.
+    const result = await failing.restore().catch((error: Error) => error.message);
+    once.restore();
+    failing.is(result === undefined ? 'backup' : 'present');
+
+    const without_undo = copy();
+    const always = intercept(step, () => Promise.reject(new Error('invented fault')));
+    await expect(without_undo.restore()).rejects.toThrow('invented fault');
+    always.restore();
+    await without_undo.restore();
+    without_undo.is('backup');
+
+    for (const retry of ['fails', 'succeeds']) {
+      const stopped = copy();
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const stop = intercept(step, async (go) => {
+        await go();
+        resolve();
+        await new Promise(() => undefined);
+      });
+      void stopped.restore();
+      await promise;
+      stop.restore();
+      expect(() => refuse_unfinished_restore(stopped.path)).toThrow(stopped.snapshot);
+      if (step === all.steps() && retry === 'succeeds')
+        await a_wrong_record_changes_nothing(stopped);
+      const image = join(stopped.snapshot, 'database.sqlite');
+      if (retry === 'fails') truncateSync(image, statSync(image).size - 4096);
+      if (retry === 'fails') await expect(stopped.restore()).rejects.toThrow('not verified');
+      else await stopped.restore();
+      if (retry === 'fails') stopped.is('present');
+      else stopped.is('backup');
+    }
+  }
+}
+
 test('a changed update image cannot be restored or displace verified backups', async () => {
+  await a_restore_by_hand_replaces_everything_or_nothing();
   const { database, backups } = home();
   const older = await create_database_backup(database, backups, 'f'.repeat(40));
   const snapshot = await create_database_backup(database, backups, 'f'.repeat(40), {
@@ -394,7 +572,7 @@ test('a changed update image cannot be restored or displace verified backups', a
   expect(existsSync(latest)).toBe(true);
   expect(asides.map((path) => existsSync(path))).toEqual([false, true]);
   expect(existsSync(asides[0] + '-wal')).toBe(false);
-});
+}, 30_000);
 
 test('only the nightly backup checks database integrity and alarms', async () => {
   const { database, backups } = home();

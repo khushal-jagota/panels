@@ -47,6 +47,9 @@ case "$name $1" in
   "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na\\342\\200\\250page\tcommitted\t\\\\N\n\\\\.\n' ;;
   "gbrain apply-migrations") [ ! -e "$MARKS/cut-off" ] || exit 1 ;;
   "gbrain init") mkdir -p "$GBRAIN_HOME/.gbrain"; echo "{}" > "$GBRAIN_HOME/.gbrain/config.json" ;;
+  "gbrain setup") [ "$CODEX_HOME" = "$TMPDIR/personal-setup/codex" ] || exit 1
+    if [ -e "$MARKS/setup-failed" ]; then echo "Missing template" >&2; exit 1; fi
+    echo '{"brain_layout":{"pages":[{"slug":"me/facts","action":"keep"},{"slug":"me/voice","action":"write"},{"slug":"me/how-i-decide","action":"write"}]}}' ;;
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null},{"id":"github-2","local_path":null,"archived":true}]}' ;;
@@ -71,8 +74,17 @@ case "$name $1" in
       let body = "";
       for await (const part of request) body += part;
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
-      const tools = ["search", "search_by_image", "new_in_gbrain"].map((name) => ({ name }));
+      const tools = ["search", "search_by_image", "new_in_gbrain", "get_skill", "list_skills"].map((name) => ({ name }));
       if (body && JSON.parse(body).method === "tools/list") return response.end(JSON.stringify({ result: { tools } }));
+      if (body && JSON.parse(body).params.name === "list_skills") {
+        const text = JSON.stringify({ count: 1, skills: [{ name: "published" }] });
+        return response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
+      }
+      if (body && JSON.parse(body).params.name === "get_skill") {
+        const published = JSON.parse(body).params.arguments.name === "published";
+        const text = published ? "Published revision" : JSON.stringify({code:"skill_not_found"});
+        return response.end(JSON.stringify({ result: { isError: !published, content: [{ type: "text", text }] } }));
+      }
       const text = body && JSON.parse(body).params.name + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
@@ -89,6 +101,7 @@ const SETTINGS = {
   search: null,
   answers: { address: 'http://127.0.0.1:1/v1', key: 'key' },
   suggests_claims: false,
+  saves_during_chat: false,
 };
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -124,6 +137,12 @@ function home() {
       const text = PROGRAM.replace('\n', `\nMARKS=${programs}\n# ${version}\n`);
       writeFileSync(join(unpacked, name), text, { mode: 0o700 });
     }
+    for (const name of ['garden-plans', 'published']) {
+      const path = join(unpacked, 'gbrain/skills', name);
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, 'SKILL.md'), 'Bundled instructions');
+      writeFileSync(join(path, 'hardening.md'), 'More instructions.\n');
+    }
     mkdirSync(join(app, 'server/memory'), { recursive: true });
     const packed = join(unpacked, '../packed');
     const file = { name: version, ...(await pack_programs(unpacked, packed)) };
@@ -148,6 +167,7 @@ function home() {
     folder,
     free_ram,
     cut_off_mark: join(programs, 'cut-off'),
+    setup_failed: join(programs, 'setup-failed'),
     service_is_away: join(programs, 'service-is-away'),
     starts_slowly: join(programs, 'starts-slowly'),
     reads_for_hours: join(programs, 'reads-for-hours'),
@@ -193,9 +213,17 @@ test('a program that ends starts again, and the memory works without a model', a
     expect(text).toBe('search Bearer gbrain_token');
   };
   await answers();
-  expect((await brain.commands()).map(({ name }) => name)).toEqual(['search']);
-  for (const name of ['search_by_image', 'new_in_gbrain'])
-    await expect(brain.use(name, {})).rejects.toThrow('no such command');
+  expect((await brain.commands()).map(({ name }) => name)).toEqual([
+    'search',
+    'search_by_image',
+    'new_in_gbrain',
+    'get_skill',
+    'list_skills',
+  ]);
+  expect((await brain.use('search_by_image', { image_data: 'YWJj' })).text).toContain(
+    'client_id=gbrain_agents',
+  );
+  await expect(brain.use('sources_add', {})).rejects.toThrow('no such command');
   const recorded = () =>
     JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
       processes: [number, string][];
@@ -290,6 +318,47 @@ test('a reading adds its source once, and a stop ends it', async () => {
   });
   const brain = await make('1');
   await brain.run(SETTINGS);
+  expect(calls()).toContain('gbrain config set memory.auto_writeback off');
+  const read_skill = (name: string) => brain.use('get_skill', { name });
+  const list = async (input = {}) => JSON.parse((await brain.use('list_skills', input)).text);
+  expect(await list()).toMatchObject({
+    count: 2,
+    skills: [{ name: 'published' }, { name: 'garden-plans' }],
+  });
+  expect((await list({ schema_version: 2 })).count).toBe(1);
+  expect((await read_skill('skills/garden-plans/hardening.md')).text).toBe('More instructions.\n');
+  expect(await read_skill('docs/absent-example.md')).toMatchObject({
+    is_error: true,
+    text: expect.stringContaining('not shipped'),
+  });
+  expect((await read_skill('published')).text).toBe('Published revision');
+  expect((await read_skill('garden-plans')).text).toBe('Bundled instructions');
+  for (const name of [
+    'missing',
+    '../skills/garden-plans',
+    'skills/../outside.md',
+    'skills/published/SKILL.md',
+  ])
+    expect((await read_skill(name)).is_error).toBe(true);
+  expect((await brain.use('get_skill', { name: 'garden-plans', revision: 'old' })).is_error).toBe(
+    true,
+  );
+  const hidden = vi.spyOn(brain, 'commands').mockResolvedValueOnce([]);
+  await expect(read_skill('garden-plans')).rejects.toThrow('no such command');
+  hidden.mockRestore();
+  const applied = folder.read_state()!.applied_settings;
+  folder.change_state({ applied_settings: { ...applied, 'mcp.publish_skills': 'false' } });
+  expect((await read_skill('garden-plans')).is_error).toBe(true);
+  expect((await list()).count).toBe(1);
+  expect((await read_skill('skills/garden-plans/hardening.md')).is_error).toBe(true);
+  folder.change_state({ applied_settings: applied });
+  expect(calls().find((line) => line.includes('register-client'))).not.toContain(
+    'bound-slug-prefixes',
+  );
+  const login = folder.read_state()!.agents_login!;
+  folder.change_state({
+    agents_login: { client_id: login.client_id, client_secret: login.client_secret },
+  });
   const nights = () => calls().filter((call) => call.startsWith('gbrain dream'));
   await brain.night();
   expect(calls()).toContain('gbrain config set cycle.propose_takes.enabled false');
@@ -307,7 +376,10 @@ test('a reading adds its source once, and a stop ends it', async () => {
     });
   const shared = 'gbrain dream --source default --json';
   expect(nights()).toEqual([shared, ...account_nights(false)]);
-  await brain.run({ ...SETTINGS, suggests_claims: true });
+  await brain.run({ ...SETTINGS, suggests_claims: true, saves_during_chat: true });
+  expect(calls()).toContain('gbrain config set memory.auto_writeback salient');
+  expect(calls()).toContain('gbrain auth rescope-client gbrain_agents --bound-slug-prefixes none');
+  expect(folder.read_state()?.agents_login?.folder_limits_removed).toBe(true);
   await brain.night();
   expect(nights().slice(4)).toEqual([shared, ...account_nights(true)]);
   expect(brain.is_archived('github-2')).toBe(true);
@@ -476,7 +548,17 @@ async function a_pdf_gives_its_words_and_pictures() {
 // Risk: a lost line starts the download from the beginning, or puts its parts together wrongly.
 // Risk: a way back needs the internet, or a prepared update loses its file to another one.
 test('a new version copies the database first, and the older version gets that copy back', async () => {
-  const { app, brain: make, folder, calls, cut_off_mark, free_ram, public_files, answer } = home();
+  const {
+    app,
+    brain: make,
+    folder,
+    calls,
+    cut_off_mark,
+    free_ram,
+    public_files,
+    answer,
+    setup_failed,
+  } = home();
   const note = join(folder.pages, 'note.md');
   const mark_of_owner = join(folder.pages, '.gbrain-owner.json');
   const run = async (version: string) => {
@@ -496,6 +578,30 @@ test('a new version copies the database first, and the older version gets that c
   expect(existsSync(folder.programs)).toBe(false);
   expect(existsSync(folder.database)).toBe(false);
   await run('1');
+  const setups = () =>
+    calls().filter((line) => line.startsWith('gbrain setup codex --shape personal'));
+  expect(setups()).toHaveLength(1);
+  folder.change_state({ personal_pages_created: false });
+  writeFileSync(setup_failed, '');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const running = await make('1');
+    await running.run(SETTINGS);
+    expect(running.activity).toBe('on');
+    expect(folder.read_state()?.personal_pages_created).toBe(false);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('next start'),
+      expect.stringContaining('Missing template'),
+    );
+    await running.stop();
+  } finally {
+    logged.mockRestore();
+    rmSync(setup_failed);
+  }
+  await run('1');
+  expect(folder.read_state()?.personal_pages_created).toBe(true);
+  await run('1');
+  expect(setups()).toHaveLength(3);
   await refused('1', LATER_START_BYTES);
   const unpacked = () => readdirSync(folder.programs);
   const [first] = unpacked();

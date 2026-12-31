@@ -28,6 +28,7 @@ const CHOICES: WantedChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
+  saves_during_chat: false,
 };
 // Risk: the night starts while agents work, never starts, or starts without a model.
 // Risk: claims stay in Review after the switch is off, or a failed answer loses its claim.
@@ -292,16 +293,28 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     working_text: () => working_text,
   } as unknown as MemoryServiceOptions);
   let reads = 0;
-  const brings = (moment: Talk['moment']) =>
+  const brings = (moment: Talk['moment'], turns: Talk['turns'] = []) =>
     memory
       .bring(() => {
         reads++;
-        const talk = { conversation_id: 'c', moment, turns: [], brought: [], brought_today: [] };
+        const talk = {
+          conversation_id: 'c',
+          moment,
+          user_message: turns.at(-1)?.by === 'user',
+          turns,
+          brought: [],
+          brought_today: [],
+        };
         return { caller: CHIEF, talk, still_has: [] };
       })
       .then((brought) => brought?.text ?? null);
   const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
-  const { brings_at_start: _start, brings_with_messages: _messages, ...saved } = CHOICES;
+  const {
+    brings_at_start: _start,
+    brings_with_messages: _messages,
+    saves_during_chat: _save,
+    ...saved
+  } = CHOICES;
   const choose = (change: Partial<MemoryChoices>) =>
     folder.write_choices({ ...saved, ...change } as MemoryChoices);
   try {
@@ -332,6 +345,21 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     choose({ brings_at_start: false, brings_with_messages: false });
     expect(await all()).toEqual([null, null, null]);
     expect(reads).toBe(0);
+    expect(folder.read_choices()?.saves_during_chat).toBe(false);
+    choose({ brings_at_start: false, brings_with_messages: false, saves_during_chat: true });
+    const chat = () => brings('message', [{ by: 'user', text: 'I prefer June.' }]);
+    expect(await chat()).toContain('get_memory_settings');
+    expect(await chat()).toContain('also not as a private fact');
+    expect(await chat()).toMatch(
+      /correction-pipeline.*correct.*forget.*revert_version.*restore_page/,
+    );
+    expect(await brings('message', [{ by: 'assistant', text: 'A draft.' }])).toBeNull();
+    memory.importing = true;
+    memory.import_read_only = true;
+    expect(await all()).toEqual([null, null, null]);
+    memory.importing = false;
+    memory.import_read_only = false;
+    expect(await chat()).toMatch(/reads each chat after[^]*take back the pages[^]*signal-detector/);
     choose({});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     hangs = true;

@@ -19,6 +19,13 @@ export const muse_driver: AgentDriver<null> = {
       isolated_directory_name: 'muse',
       skills: { directory: 'muse/skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Muse Code',
+      files: ['muse/settings.json'],
+      format: 'json',
+      server_paths: ['mcp_servers'],
+      env_syntax: 'dollar_brace',
+    },
     // On a Mac, Muse keeps its login in one keychain entry.
     accounts: 'one',
     access: {
