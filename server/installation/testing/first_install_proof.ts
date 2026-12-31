@@ -38,6 +38,7 @@ import type { ReleaseExecution } from '../../environments/release/contracts.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { accepted_lease } from '../../environments/linux_executor/logic/lease.ts';
 import { earlier_executor_link_socket_path } from '../../core/http/executor_link.ts';
+import { credential_path, write_credential } from '../../executor/credential_file.ts';
 import { mac_installation_paths } from '../../executor/machine/platform.ts';
 import { installed_mac_launcher } from '../../environments/release/testing/installed_mac_launcher.ts';
 import { finish_home_setup } from '../../environments/release/testing/finish_home_setup.ts';
@@ -506,10 +507,72 @@ async function home_hangs() {
     await delay(50);
   }
 }
+const OTHER_COMPUTER = 'other-computer.service';
+let other_joined = false;
+/**
+ * Machine code with its own folder and an address that the home does not know as its own. A move
+ * leaves it alone, as machine code on another computer.
+ */
+async function other_computer_joins(): Promise<string> {
+  const folder = join(base, 'other-computer');
+  const address = join(folder, 'home.sock');
+  const data = join(folder, 'data');
+  await mkdir(folder, { mode: 0o700 });
+  // The old folder of the home, or the link there, always leads to it.
+  await symlink(join(root, 'data/link/s.sock'), address);
+  const panels = join(root, 'app/bin/panels');
+  const cli = {
+    ...environment,
+    PLAN_SERVER_URL: url,
+    PLAN_DB_PATH: join(root, 'data/planner.db'),
+    PLAN_CONFIG_PATH: join(root, 'data/config.yaml'),
+  };
+  const output = await run(
+    'issue-other-computer',
+    [panels, 'machine', 'join-command', 'Other computer', '--home', socket],
+    cli,
+    execution,
+    false,
+  );
+  const credential = output.split('\n').find((line) => /^[A-Za-z0-9_-]{43}$/.test(line));
+  assert.ok(credential, 'The other computer needs a private credential');
+  await write_credential(credential_path(data), credential);
+  const { machines } = JSON.parse(
+    await run('machines-with-other', [panels, 'machine', 'list', '--json'], cli),
+  );
+  const { machine_id } = machines.find(({ name }: { name: string }) => name === 'Other computer');
+  const joined = await readFile(start_file(joined_job_now()), 'utf8');
+  const unit = joined
+    .replace(/(EXECUTOR_ROOT=)[^"\n]+/g, (_, name) => name + data)
+    .replace(/("--executor-id" ")[^"]+/, (_, name) => name + machine_id)
+    .replace(/("--panels-server-url" ")[^"]+/, (_, name) => name + address);
+  for (const text of [data, machine_id, address]) assert.ok(unit.includes(text), text);
+  await writeFile(start_file(OTHER_COMPUTER), unit, { flag: 'wx' });
+  other_joined = true;
+  await run('other-computer-reload', ['systemctl', '--user', 'daemon-reload']);
+  await run('other-computer-start', ['systemctl', '--user', 'start', OTHER_COMPUTER]);
+  const until = performance.now() + 120_000;
+  for (;;) {
+    const { code, stdout } = await run_release_command(
+      [panels, 'executor', 'health'],
+      {
+        environment: { ...environment, PLAN_EXECUTOR_ROOT: data },
+        timeout_seconds: 30,
+        allow_nonzero: true,
+      },
+      execution,
+    );
+    if (code === 0 && accepted_lease(JSON.parse(stdout), process.env.GITHUB_SHA!, started_ms))
+      return machine_id;
+    assert.ok(performance.now() < until, `The other computer did not connect: ${stdout}`);
+    await delay(1_000);
+  }
+}
 /** One more update, with an agent at work on the computer of the home and on the joined one. */
 async function move_with_work(
   name: string,
   machine_id: string,
+  other_id: string | null,
   fault: () => Promise<void>,
   wanted: 'moved' | 'went back',
 ) {
@@ -517,11 +580,16 @@ async function move_with_work(
   await mkdir(workspace, { mode: 0o700 });
   const at_home = await manager_works(place, name + '-home');
   const joined = await joined_computer_works(place, name + '-joined', machine_id, workspace);
+  const other =
+    other_id && (await joined_computer_works(place, name + '-other', other_id, workspace));
+  const other_pid = other && (await main_pid('other-computer'));
   await update_ends_again();
   const started = performance.now();
   await fault();
   // The home is away, and the agent on the other computer ends its work in that time.
-  await let_work_end(place, joined);
+  const answer = await fetch(url, { signal: AbortSignal.timeout(1_000) }).catch(() => null);
+  assert.equal(answer, null, 'The home answers in the middle of its move');
+  if (other) await let_work_end(place, other);
   const { result, text } = await home_move_ends(new_place, 14, async () =>
     assert.equal(await at_home.starts(), 1, 'The agent began again before the move ended'),
   );
@@ -529,11 +597,19 @@ async function move_with_work(
   assert.equal(result, wanted, text);
   moved = wanted === 'moved';
   await home_answers();
-  await check_work_ended(place, joined, 1);
+  if (other) {
+    // Its agent never stopped, and the home gets the result after the pause.
+    await check_work_ended(place, other, 1);
+    assert.equal(await main_pid('other-computer'), other_pid);
+  }
+  // The joined machine of this account stops with the home, so its agent goes on one time.
+  await let_work_end(place, joined);
+  await check_work_ended(place, joined, 2);
   await let_work_end(place, at_home);
   await check_work_ended(place, at_home, 2);
 }
 async function home_goes_back_and_moves_again(ticket_folder: string, machine_id: string) {
+  const other = system === 'linux' ? await other_computer_joins() : null;
   await turns_after_the_move(url, machine_id, 'workspace-after-move');
   await run('home-way-back', [
     node(),
@@ -546,7 +622,7 @@ async function home_goes_back_and_moves_again(ticket_folder: string, machine_id:
   await home_answers();
   await check_place(false, ticket_folder);
   await turns_after_the_move(url, machine_id, 'workspace-after-way-back');
-  await move_with_work('hang', machine_id, home_hangs, 'went back');
+  await move_with_work('hang', machine_id, other, home_hangs, 'went back');
   await check_place(false, ticket_folder);
   const waited = await move_report();
   const times = waited
@@ -565,7 +641,7 @@ async function home_goes_back_and_moves_again(ticket_folder: string, machine_id:
     assert.ok(pid > 0, 'The move ended before its program could be killed');
     process.kill(pid, 'SIGKILL');
   };
-  await move_with_work('power', machine_id, power_goes, 'moved');
+  await move_with_work('power', machine_id, other, power_goes, 'moved');
   assert.equal((await move_report()).split('Regular Staff moves from').length, 3);
   await check_place(true, ticket_folder);
   await turns_after_the_move(url, machine_id, 'workspace-after-power');
@@ -1176,6 +1252,7 @@ try {
     const jobs =
       system === 'linux'
         ? [
+            ...(other_joined ? [OTHER_COMPUTER] : []),
             ...(join_attempted ? [joined_job_now()] : []),
             ...(install_attempted ? linux_jobs.map(home_job_now) : []),
           ]
