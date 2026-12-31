@@ -10,6 +10,7 @@ import { changesView, managerView, previewView, reviewView, ticketView } from ".
 import type { DriversResponse } from "./lib/drivers/contracts";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
+import { desktopBridge } from "./desktop/bridge";
 import { wasSharingFor } from "./desktop/homeSharing";
 import { pictureUrl } from "./lib/sidebarCards";
 import { keepPushSubscription } from "./lib/pushSubscription";
@@ -18,6 +19,8 @@ import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
 
 ensureDebug();
+// These screens ask for a newer app on a page, so the app opens no window of its own for that.
+if (desktopBridge()?.updateForHome) document.documentElement.dataset.asksForNewerApp = "true";
 // The Mac app keeps its picture of the office until App knows whether this home opens one (docs/setup-office.md).
 document.documentElement.toggleAttribute("data-office-opens", true);
 void queryClient.prefetchQuery(queries.homeSetup());

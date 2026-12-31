@@ -76,7 +76,7 @@ function testRun(options) {
 
 const settle = async () => { for (let index = 0; index < 5; index++) await new Promise(setImmediate); };
 
-function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVersion: 1 }, packages) {
+function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVersion: 1 }, packages, screensAsk) {
   const Module = require('node:module');
   const indexPath = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/index.js');
   const originalLoad = Module._load;
@@ -134,7 +134,7 @@ function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVer
   try {
     delete require.cache[indexPath];
     const { startShellUpdates } = require(indexPath);
-    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming, () => settingUp, packages);
+    updater = startShellUpdates(() => 'https://private-test.example', runActive ?? (() => active), () => confirming, () => settingUp, packages, screensAsk);
   } finally {
     Module._load = originalLoad;
   }
@@ -376,7 +376,28 @@ test('setup or sharing on this Mac holds every restart until it ends', async () 
   }
 });
 
-test('a compatibility prompt cannot install a candidate below the current bridge floor', async () => {
+test('neither a compatibility prompt nor the page of the screens installs a candidate below the current bridge floor', async () => {
+  const page = nativeHarness(undefined, undefined, undefined, async () => true);
+  try {
+    await settle();
+    assert.equal(await page.floor(2), false);
+    await settle();
+    assert.equal(page.prompts.length, 0, 'the page of the screens asks alone');
+    assert.equal(await page.updater.installForHome(), 'No newer app is ready yet.');
+    page.releases('0.0.3', 2, true);
+    assert.match(await page.updater.installForHome(), /could not download or verify/);
+    page.setUp(true);
+    assert.match(await page.updater.installForHome(), /Setup is still running/);
+    page.setUp(false);
+    page.withdraw();
+    assert.equal(await page.updater.installForHome(), 'No newer app is ready yet.');
+    assert.equal(page.restarts(), 0);
+    page.releases('0.0.3', 2);
+    assert.equal(await page.updater.installForHome(), null);
+    assert.deepEqual(page.requests.map(candidate => candidate.version), ['0.0.3']);
+    assert.equal(page.restarts(), 1);
+  } finally { page.updater.stop(); }
+
   const harness = nativeHarness();
   try {
     await settle();

@@ -1,3 +1,4 @@
+import { appTooOld } from "./appTooOld";
 import { noteServerTime } from "./serverClock";
 import { get, writable } from "svelte/store";
 import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
@@ -98,8 +99,6 @@ let nextSubscriptionId = 0;
 /** The server's heartbeat, from its ready frame. The contract's value stands in until one arrives. */
 let heartbeatMs = LIVE_HEARTBEAT_MS;
 let probing = false;
-/** The server said "update needed". No socket opens again until the page asks for one. */
-export const appTooOld = writable(false);
 const connectedListeners = new Set<() => void>();
 
 /** Start the page's connection. Only a started page writes `connectionStatus`. */
@@ -453,7 +452,7 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
     appTooOld.set(true);
     wakeRetryUntil = 0;
     loseSubscribers("dropped");
-    // The server answered, so Regular Staff is reachable. The sidebar card asks for the app update.
+    // The server answered, so Regular Staff is reachable. A page of its own asks for the app update.
     setStatus("connected");
     return handlers?.updateNeeded();
   }

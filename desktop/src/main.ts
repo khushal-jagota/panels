@@ -479,6 +479,27 @@ async function prepareScreenReplacement(update?: { mac: boolean }): Promise<bool
   }
 }
 
+async function screensAskForNewerApp(): Promise<boolean> {
+  const contents = mainWindow?.webContents;
+  if (!contents || !isScreensDocument(contents.getURL())) return false;
+  return await contents.executeJavaScript('document.documentElement.dataset.asksForNewerApp') === 'true';
+}
+
+/** The page of the screens for a home that answers only a newer app. */
+async function updateForHome(): Promise<string | null> {
+  if (!shellUpdates || modal || protecting || updateRun.current()) return 'Another update runs now.';
+  protecting = true;
+  try {
+    if (!await prepareScreenReplacement({ mac: true })) {
+      void cancelScreenReplacement();
+      return 'Regular Staff could not save your work for the update.';
+    }
+  } finally { protecting = false; }
+  const refused = await shellUpdates.installForHome();
+  if (refused !== null) void cancelScreenReplacement();
+  return refused;
+}
+
 async function cancelScreenReplacement(): Promise<void> {
   const window = mainWindow;
   if (!window || !isScreensDocument(window.webContents.getURL())) return;
@@ -779,6 +800,10 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('supportsDesktopUpdate'), (event) =>
     fromAppOrAddressPage(event) && shellUpdates !== undefined);
+  ipcMain.handle(bridgeChannel('updateForHome'), async (event, install: unknown) => {
+    if (!fromAppOrAddressPage(event)) throw new Error('Only the app can ask for its update.');
+    return { needs: packages?.needs ?? null, problem: install === true ? await updateForHome() : null };
+  });
   ipcMain.handle(bridgeChannel('desktopUpdateResult'), (event) =>
     fromAppOrAddressPage(event) ? updateRun.result() : null);
   ipcMain.handle(bridgeChannel('desktopUpdatePage'), (event) => {
@@ -1137,7 +1162,7 @@ const started = app.whenReady().then(async () => {
     updateRun.restore(app.getVersion());
     // The app reopened on the version it installed: it opens on Updated.
     reopenedUpdated = updateRun.result()?.completedAt != null;
-    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packages);
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packages, screensAskForNewerApp);
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,

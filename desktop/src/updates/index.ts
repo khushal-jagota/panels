@@ -26,6 +26,8 @@ export function startShellUpdates(
   confirmationOpen: () => boolean,
   setupRunning: () => boolean,
   packages: PackageUpdater = macPackage,
+  /** The screens ask for a newer app themselves. */
+  screensAsk: () => Promise<boolean> = async () => false,
 ): ShellUpdates {
   const source = packages.source();
   let verified: VerifiedDesktopUpdate | null = null;
@@ -178,6 +180,7 @@ export function startShellUpdates(
     dialogOpen = true;
     let tryAgain = false;
     try {
+      if (await screensAsk()) return;
       const result = await dialog.showMessageBox({
         type: canRestart ? 'info' : 'warning',
         title: canRestart ? 'Restart Regular Staff' : 'Update Regular Staff',
@@ -197,6 +200,18 @@ export function startShellUpdates(
       if (tryAgain) void check();
       else if (ready()) lifecycle.downloaded();
     }
+  }
+
+  async function installForHome(): Promise<string | null> {
+    if (setupRunning()) return SETUP_RUNNING;
+    try {
+      if (await install(true, false)) return null;
+    } catch (error) {
+      logError(error);
+      if (issue || !verified || verified.bridgeVersion >= floor)
+        return issue?.message ?? `Regular Staff could not install the ${words.computer} update.`;
+    }
+    return 'No newer app is ready yet.';
   }
 
   async function requireBridgeVersion(required: number): Promise<boolean> {
@@ -243,6 +258,7 @@ export function startShellUpdates(
       }
     },
     installForUpdate: (requiredBridge, beforeInstall, requireMachineResume) => install(true, true, requiredBridge, beforeInstall, requireMachineResume),
+    installForHome,
     interceptQuit: () => {
       if (quittingForInstall || quitWithoutInstall) return false;
       if (!installing && (packages.needs || !ready())) return false;
