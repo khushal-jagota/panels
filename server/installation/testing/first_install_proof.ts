@@ -706,7 +706,11 @@ try {
           // Only the job of the joined machine has a new name. It is the last one.
           const others = (seen: typeof observed) => ({ ...seen, starts: seen.starts.slice(0, -1) });
           assert.deepEqual(others(observed), others(original!));
-          if (current_candidate) assert.equal(observed.starts.at(-1)!.label, newest_joined_job);
+          if (current_candidate)
+            assert.equal(
+              observed.starts.at(-1)!.label,
+              phase === 'after' ? newest_joined_job : original!.starts.at(-1)!.label,
+            );
         }
         await writeFile(
           join(evidence, 'names-' + phase + '.json'),
