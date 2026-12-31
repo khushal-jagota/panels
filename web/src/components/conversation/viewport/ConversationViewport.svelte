@@ -436,9 +436,11 @@
     requestReconciliation();
   }
   let contentObserver: MutationObserver | null = null;
-  let rowsLeft = false;
+  let shortened = false;
+  /** Rows that leave, and a message box that goes back to one line, can make the thread shorter for a
+   *  moment. The browser lowers the view then, and nobody moved it. Text that grows cannot do that. */
   function noteContentChange(changes: MutationRecord[]): void {
-    rowsLeft ||= changes.some(change => change.removedNodes.length > 0);
+    shortened ||= changes.some(change => change.removedNodes.length > 0 || change.attributeName === 'data-composer-shape');
   }
 
   function pageInUse(thread: HTMLDivElement): boolean {
@@ -464,9 +466,9 @@
     controller.read(thread.scrollTop, thread.scrollHeight - thread.clientHeight, {
       atEnd: reservedSpacePixels === 0 && actualNewestIsHeld() && Math.abs(thread.scrollTop - Math.max(0, end)) <= 1,
       inPage: pageInUse(thread),
-      rowsLeft,
+      shortened,
     });
-    rowsLeft = false;
+    shortened = false;
     if (controller.history === before) return false;
     cancelTravel();
     cancelTextRestoration();
@@ -1245,6 +1247,8 @@
       onContentChange();
     });
     contentObserver.observe(content, {subtree:true, childList:true, attributes:true, attributeFilter:["data-conversation-accepted", "data-conversation-sending", "aria-busy", "data-markdown-rendering", "data-visible-content-state", "data-visible-content-restoring"]});
+    const pane = thread.closest('[data-conversation-pane]');
+    if (pane) contentObserver.observe(pane, {subtree:true, attributes:true, attributeFilter:["data-composer-shape"]});
     observer.observe(thread);
     observer.observe(content);
     return () => { window.removeEventListener('keydown', onFind); thread.removeEventListener('conversation-text-presentation', onTextPresentation); window.removeEventListener(DOCK_TRANSITION_END, onDockTransitionEnd); observer.disconnect(); contentObserver?.disconnect(); contentObserver = null; stopFollowing(); conversationMotion(thread).cancel(positionMotion); };

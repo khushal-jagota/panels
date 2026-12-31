@@ -235,12 +235,12 @@ export class ThreadController {
     this.stood = { top, end };
   }
   /** Finds out who moved the view since the last place. When the thread gets shorter, the browser
-   * lowers the view. New rows can make the thread tall again before this read, so `rowsLeft` says
-   * that rows went away. */
-  read(top: number, end: number, now: { atEnd: boolean; inPage: boolean; rowsLeft: boolean }) {
+   * lowers the view. The thread can be tall again before this read, so `shortened` says that it was
+   * shorter for a moment. */
+  read(top: number, end: number, now: { atEnd: boolean; inPage: boolean; shortened: boolean }) {
     const before = this.stood;
     if (!before) return;
-    const shorter = now.rowsLeft || end < before.end - 0.5;
+    const shorter = now.shortened || end < before.end - 0.5;
     const lowered = top < Math.min(before.top, end) - 0.5;
     const raised = top > before.top + 0.5;
     // A slow scroll moves less than half a pixel at a time, so a smaller step stays uncounted here.

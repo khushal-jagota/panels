@@ -3,7 +3,7 @@ import { ThreadController } from "../src/components/conversation/viewport/thread
 import { transcriptHidden } from "../src/components/conversation/viewport/placement";
 
 describe("where a placed thread belongs", () => {
-  const rest = { atEnd: false, inPage: false, rowsLeft: false };
+  const rest = { atEnd: false, inPage: false, shortened: false };
   const end = { ...rest, atEnd: true };
   it("holds a view that a person moved or works in, and not one that the browser lowered", () => {
     let thread = new ThreadController(() => false);
@@ -31,7 +31,7 @@ describe("where a placed thread belongs", () => {
     thread = new ThreadController(() => false);
     thread.wrote(2964, 2964);
     // The status row leaves at the end of a turn. Then the gap of the last row returns.
-    thread.read(2924, 2940, { ...rest, rowsLeft: true });
+    thread.read(2924, 2940, { ...rest, shortened: true });
     expect(thread.layout(false)).toBe("newest");
     // The thread gets shorter and stays so.
     thread.read(2900, 2900, end);
