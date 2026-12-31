@@ -486,6 +486,7 @@ async function check_programs(attempts: FileUpdateAttemptStore, machines: Machin
         return {
           outcome: fail ? 'failed' : 'succeeded',
           detail: 'The disk is full.',
+          ...(fail ? {} : { person_copy: 'The terminal copy is old.' }),
           output_tail: 'private output',
         };
       },
@@ -517,7 +518,7 @@ async function check_programs(attempts: FileUpdateAttemptStore, machines: Machin
   // Risk: the reason is lost, or an agent without its own program looks like a program to update.
   expect(report[0].programs.map((p) => [p.backend_key, p.state, p.step])).toEqual([
     ['first', 'failed', 'The disk is full.'],
-    ['second', 'updated', undefined],
+    ['second', 'updated', 'The terminal copy is old.'],
   ]);
   expect(JSON.stringify(report)).not.toContain('private output');
   const id = machines[0].machine_id;

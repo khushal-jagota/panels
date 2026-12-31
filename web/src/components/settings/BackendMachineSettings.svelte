@@ -415,7 +415,7 @@
               {#if snapshot?.readiness.models.reason}<div role="status">{readWarning(snapshot.readiness.models)}</div>{/if}
             {/if}
             {#if pending?.workers}
-              <div role="status">{pending.detail}. New starts wait. Cancel to let them start without the update.</div>
+              <div role="status">{pending.detail}. New work can start in the meantime.</div>
             {:else if backend.first && result && !failed}<div role="status">{result.detail}</div>
             {:else if home?.state === "waiting"}<div role="status">The new version waits until active work ends.</div>
             {:else if home?.state === "updated" && home.step}<div role="status">{home.step}</div>{/if}

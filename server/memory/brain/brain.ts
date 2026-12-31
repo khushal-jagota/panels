@@ -1,3 +1,4 @@
+import type { ReadPicture } from './media.ts';
 import { clean_text } from '../secrets.ts';
 import { search_answer } from './stage_results.ts';
 import { randomBytes } from 'node:crypto';
@@ -219,7 +220,11 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
-  store_file(path: string, slug: string): Promise<void> {
+  read_media(path: string, read_picture: ReadPicture, from: number) {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.read_media(path, read_picture, from));
+  }
+  store_file(path: string, slug: string) {
     const running = this.#ready();
     return this.#until_stop(running, running.gbrain.store_file(path, slug));
   }

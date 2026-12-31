@@ -58,6 +58,7 @@ export interface ExecutorCompositionContext {
   readonly media_signal: AbortSignal;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly child_processes: OwnedChildProcesses;
+  readonly program_wait: (conversation_id: string, waiting: boolean) => void;
 }
 export interface ConversationCompositionContext extends Omit<
   BackgroundCompositionContext,

@@ -1,12 +1,12 @@
-import { execFileSync } from 'node:child_process';
 import { createSocket } from 'node:dgram';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, expect, test } from 'vitest';
+import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { clean_text, clean_text_async, stop_secret_worker } from '../secrets.ts';
 import {
   classify_browser_launch_error,
@@ -462,58 +462,29 @@ link_case('enforces timeout, size limit, and reports true failure reasons', asyn
   });
 });
 
-link_case('reads PDFs with pdftotext and marks scanned/empty PDFs as no text', async () => {
-  let has_pdftotext = false;
-  try {
-    execFileSync('pdftotext', ['-v'], { stdio: 'ignore' });
-    has_pdftotext = true;
-  } catch {
-    has_pdftotext = false;
-  }
-  let fake_bin: string | null = null;
-  if (!has_pdftotext) {
-    fake_bin = join(tmpdir(), `fake-pdftotext-${process.pid}-${Date.now()}`);
-    mkdirSync(fake_bin, { recursive: true });
-    writeFileSync(
-      join(fake_bin, 'pdftotext'),
-      `#!${process.execPath}
-const fs = require('node:fs');
-const pdf = fs.readFileSync(process.argv[3], 'latin1');
-const m = /\\(([^)]*)\\)\\s*Tj/.exec(pdf);
-if (m && m[1]) process.stdout.write(m[1] + '\\n');
-`,
-      { mode: 0o755 },
-    );
-  }
-  try {
-    const { port, options } = await stand_in_server((req, res) => {
-      res.writeHead(200, { 'Content-Type': 'application/pdf' });
-      res.end(
-        req.url === '/deck.pdf'
-          ? make_pdf('Slideshow Ad Playbook: three-second hook and crisp caption')
+link_case('reads the words of a PDF and says why another one gives none', async () => {
+  const { port, options } = await stand_in_server((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/pdf' });
+    res.end(
+      req.url === '/deck.pdf'
+        ? make_pdf('Slideshow Ad Playbook: three-second hook and crisp caption')
+        : req.url === '/broken.pdf'
+          ? '%PDF-1.4 broken'
           : make_pdf(''),
-      );
-    });
-    const pdf_opts = fake_bin ? { ...options, path_env: fake_bin } : options;
-
-    const deck = await fetch_link(`http://files.example.test:${port}/deck.pdf`, pdf_opts);
-    expect(deck.status).toBe('fetched');
-    if (deck.status === 'fetched') {
-      expect(deck.kind).toBe('pdf');
-      expect(deck.text).toContain('Slideshow Ad Playbook');
-      expect(deck.raw?.ext).toBe('.pdf');
-      expect(deck.raw?.safe).toBe(true);
-    }
-
-    const blank = await fetch_link(`http://files.example.test:${port}/scan.pdf`, pdf_opts);
-    expect(blank).toEqual({
-      status: 'fetch_failed',
-      url: `http://files.example.test:${port}/scan.pdf`,
-      reason: 'no text',
-    });
-  } finally {
-    if (fake_bin) rmSync(fake_bin, { recursive: true, force: true });
-  }
+    );
+  });
+  const pdf_options = { ...options, children: new ChildProcesses() };
+  const deck = await fetch_link(`http://files.example.test:${port}/deck.pdf`, pdf_options);
+  expect(deck).toMatchObject({
+    status: 'fetched',
+    kind: 'pdf',
+    text: 'Slideshow Ad Playbook: three-second hook and crisp caption',
+    raw: { ext: '.pdf', safe: true },
+  });
+  for (const name of ['scan', 'broken'])
+    expect(
+      await fetch_link(`http://files.example.test:${port}/${name}.pdf`, pdf_options),
+    ).toMatchObject({ status: 'fetch_failed', reason: 'no text' });
 });
 
 link_case(

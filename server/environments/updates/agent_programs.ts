@@ -12,7 +12,7 @@ type Program = {
   key: BackendInstanceId;
   id: string;
   state: AgentProgramReport['programs'][number]['state'] | 'check' | 'absent' | 'refresh';
-  /** Why the update failed. A failure that an older release saved has none. */
+  /** Why the update failed, or what the person can still do after it. An older release saved no reason. */
   step?: string;
 };
 type Computer = { machine_id: string; programs?: Program[] };
@@ -242,7 +242,7 @@ export class AgentProgramUpdates {
             }
           }
           if (result) {
-            program.step = result.outcome === 'failed' ? result.detail : undefined;
+            program.step = result.outcome === 'failed' ? result.detail : result.person_copy;
             program.state =
               result.outcome === 'queued'
                 ? result.workers

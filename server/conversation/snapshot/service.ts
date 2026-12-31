@@ -26,7 +26,8 @@ import { AccountInstallStopped, DISK_FULL, disk_is_full } from './checked_downlo
 import { BackendCliIncompatible } from '../backends/cli_compatibility.ts';
 import { with_finished_models, with_known_models, merge_card } from './logic/catalog.ts';
 import { catalog_models } from './probe.ts';
-import { parse_version } from './logic/versions.ts';
+import { parse_version, version_is_newer } from './logic/versions.ts';
+import { person_program } from './bundled.ts';
 import {
   MACHINE_CATALOG_BACKSTOP_SECONDS,
   UPDATE_COMMAND_TIMEOUT_SECONDS,
@@ -395,6 +396,21 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       };
     });
   }
+  /** Only a person can replace this copy, because no machine sees who uses it in a terminal. */
+  private async older_person_copy(
+    copy: string | null,
+    version: string,
+    options: ProbeCommandOptions,
+  ): Promise<string | undefined> {
+    const path = copy && (await person_program(copy));
+    if (!path) return;
+    const read = await this.options.environment
+      .run([path, '--version'], { ...options, timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS })
+      .catch(() => null);
+    const own = read && parse_version(read.standard_output + read.standard_error);
+    if (own && version_is_newer(version, own))
+      return `The copy that you start in a terminal is still ${own}. Update it there if you want the new version.`;
+  }
   async update_backend(
     backend_key: BackendInstanceId,
     options: { signal?: AbortSignal } = {},
@@ -483,8 +499,17 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
           detail: 'The installed version could not be checked after the update.',
           output_tail,
         };
-      if (after.version !== before.version)
-        return { outcome: 'succeeded', detail: `Updated to ${after.version}.`, output_tail };
+      if (after.version !== before.version) {
+        const person_copy =
+          bundled &&
+          (await this.older_person_copy(after.executable_path, after.version, run_options));
+        return {
+          outcome: 'succeeded',
+          detail: `Updated to ${after.version}.${person_copy ? ` ${person_copy}` : ''}`,
+          ...(person_copy ? { person_copy } : {}),
+          output_tail,
+        };
+      }
       return {
         outcome: 'unchanged',
         detail: `The update command finished, but the installed version is still ${before.version ?? 'unknown'}.`,

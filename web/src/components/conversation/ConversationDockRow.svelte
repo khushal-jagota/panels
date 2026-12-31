@@ -2,7 +2,7 @@
   import KeyMark from "../keyboard/KeyMark.svelte";
   import { IDLE } from "../../../../server/tickets/logic/status_presentation";
   import type { Snippet } from "svelte";
-  import { FIRST_COPY, WAITING_FOR_CHECKS, waitingWords, type DockStatus } from "../../lib/conversation/dockPresentation";
+  import { FIRST_COPY, WAITING_FOR_PROGRAM, WAITING_FOR_CHECKS, waitingWords, type DockStatus } from "../../lib/conversation/dockPresentation";
   import type { ConversationLens } from "../../lib/conversation/lens";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
   import SystemLine from "./SystemLine.svelte";
@@ -17,8 +17,8 @@
     onToggle: () => void;
   } = $props();
 
-  const LABELS = { "first-copy": FIRST_COPY, "setting-up": "Setting up", "running-command": "Running command", working: "Working", "waiting-for-checks": WAITING_FOR_CHECKS, idle: IDLE, offline: "Machine offline" } as const;
-  let live = $derived(status.kind === "setting-up" || status.kind === "first-copy" || status.kind === "running-command" || status.kind === "working" || status.kind === "waiting-for-checks" || (status.kind === "cloud" && status.line.since_ms !== null));
+  const LABELS = { "first-copy": FIRST_COPY, "setting-up": "Setting up", "waiting-for-program": WAITING_FOR_PROGRAM, "running-command": "Running command", working: "Working", "waiting-for-checks": WAITING_FOR_CHECKS, idle: IDLE, offline: "Machine offline" } as const;
+  let live = $derived(status.kind === "setting-up" || status.kind === "first-copy" || status.kind === "waiting-for-program" || status.kind === "running-command" || status.kind === "working" || status.kind === "waiting-for-checks" || (status.kind === "cloud" && status.line.since_ms !== null));
   /**
    * A press on the closed dock also reaches the dock, which opens first, so this row must ignore
    * that click.
