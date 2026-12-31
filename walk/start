@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+. /etc/os-release
+echo "$PRETTY_NAME"
+apt-get update -qq 2>&1|tail -6
+if test "$ID" = ubuntu; then
+ pkg="ubuntu-desktop-minimal snapd nautilus"
+else
+ pkg="gnome-core gnome-software-plugin-deb packagekit"
+fi
+apt-get -o Acquire::Retries=3 install -y $pkg >/var/log/desktop-proof 2>&1 || { tail -12 /var/log/desktop-proof; exit 1; }
+if test "$ID" = ubuntu; then
+ systemctl restart systemd-resolved
+ if ! ip route show default |grep -q default; then
+   link=$(ls /sys/class/net |grep -v "^lo$"|head -1)
+   ip link set "$link" up
+   ip addr replace 10.0.2.15/24 dev "$link"
+   ip route replace default via 10.0.2.2 dev "$link"
+   printf "network:\n  version: 2\n  ethernets:\n    $link:\n      dhcp4: true\n" >/etc/netplan/95-trial.yaml
+   chmod 600 /etc/netplan/95-trial.yaml
+ fi
+ resolvectl dns "$(ip route show default |awk 'NR==1 {print $5}')" 10.0.2.3
+fi
+install -d -o tester -g tester /home/tester/Downloads
+install -o tester -g tester -m644 /mnt/source/Regular-Staff.deb /home/tester/Downloads/
+. /mnt/source/person.sh /mnt/source
+apt-get purge -y gnome-initial-setup >/dev/null 2>&1 || true
+if [ "$ID" = ubuntu ]; then
+ mkdir -p /home/tester/.config/autostart
+ printf '[Desktop Entry]\nType=Application\nHidden=true\n' >/home/tester/.config/autostart/update-notifier.desktop
+ chown -R tester: /home/tester/.config/autostart
+ snap install snap-store || echo "SETUP no App Center"
+ config=/etc/gdm3/custom.conf
+else
+ config=/etc/gdm3/daemon.conf
+fi
+printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=tester\n' >"$config"
+systemctl enable observe.service
+systemctl set-default graphical.target
+dpkg -l regular-staff 2>/dev/null | grep ^ii && echo "SETUP the app was there before"
+if test "$ID" = debian; then apt-cache policy git |head -8; fi
+if test "$ID" = debian; then
+ printf "network: {config: disabled}\n" >/etc/cloud/cloud.cfg.d/99-proof-network.cfg
+ mkdir -p /etc/netplan
+ printf "network:\n  version: 2\n  renderer: NetworkManager\n  ethernets:\n    proof:\n      match:\n        name: e*\n      dhcp4: true\n" >/etc/netplan/99-proof.yaml
+ chmod 600 /etc/netplan/99-proof.yaml
+ systemctl enable NetworkManager
+ systemctl disable systemd-networkd.service systemd-networkd.socket || true
+fi
+echo DESKTOP_READY
+systemctl reboot

@@ -1,0 +1,19 @@
+#!/home/tester/.local/share/regular-staff-home/app/node/bin/node
+// The test agent. It stands in for a signed-in Codex and runs the scripted agent of the repository's tests.
+const { spawn } = await import('node:child_process');
+const { appendFileSync } = await import('node:fs');
+const { createInterface } = await import('node:readline');
+const DIR = '/home/tester/.test-agent';
+const args = process.argv.slice(2);
+appendFileSync(DIR + '/calls', args.join(' ').slice(0, 120) + '\n');
+if (args[0] === '--version') { console.log('codex-cli 0.166.0'); process.exit(0); }
+if (args[0] === 'login') { console.log('Logged in (test agent)'); process.exit(0); }
+const child = spawn(process.execPath, [DIR + '/scripted_app_server.ts', ...args], {
+  stdio: ['pipe', 'pipe', 'inherit'],
+  env: { ...process.env, UNIT17_TRACE: `${DIR}/trace-${process.pid}`, UNIT17_CORE_PROOF: '1', UNIT17_CATALOG_MODEL: 'Test model' },
+});
+child.on('exit', code => process.exit(code ?? 0));
+process.on('SIGTERM', () => child.kill('SIGTERM'));
+createInterface({ input: child.stdout }).on('line', line =>
+  process.stdout.write(line.replaceAll('native output', 'Hello. This is the test agent. I read your task.') + '\n'));
+process.stdin.pipe(child.stdin);

@@ -1,0 +1,39 @@
+name: First start on Linux desktops
+on:
+  push:
+    branches: [proof/r86skzkq-linux-first-start]
+permissions: { contents: read }
+jobs:
+  build:
+    uses: ./.github/workflows/linux-packages.yml
+  walk:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu26.04, fedora45, debian13]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - name: Prove that the packages hold the code of the pull request
+        run: |
+          git fetch -q --depth 1 origin db8b45ee5f8f57265f97be19808f331920d1c150
+          git diff --name-only FETCH_HEAD HEAD
+          test -z "$(git diff --name-only FETCH_HEAD HEAD | grep -vE '^(walk/|[.]github/workflows/desktop-walk[.]yml)')"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/packages
+      - name: Walk
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          mkdir pictures
+          (cd "$RUNNER_TEMP/packages" && sha256sum *) | tee pictures/packages.txt
+          systemd-run --user --unit=linux-proof --wait --pipe --working-directory="$PWD" --setenv=RUNNER_TEMP --setenv=GITHUB_WORKSPACE nice -n 5 bash walk/run.sh ${{ matrix.system }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: { name: "walk-${{ matrix.system }}", path: pictures, retention-days: 5 }

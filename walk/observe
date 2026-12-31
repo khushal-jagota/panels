@@ -1,0 +1,34 @@
+#!/bin/bash
+# Watches from outside the app and writes each change to the serial line. It changes nothing.
+exec >/dev/ttyS1 2>&1
+home=/home/tester root=$home/.local/share/regular-staff-home
+. /etc/os-release
+echo "SYSTEM $PRETTY_NAME"
+command -v getenforce >/dev/null && echo "POLICY $(getenforce)"
+for i in {1..150}; do pgrep -u tester -x gnome-shell >/dev/null && break; sleep 2; done
+echo DESKTOP
+declare -A last
+fact(){ if [ "${last[$1]:-}" != "$2" ]; then last[$1]=$2; echo "FACT $(date +%s) $1=$2"; fi; }
+while :; do
+ fact package "$(test -x /opt/regular-staff/start && cat /opt/regular-staff/release.json | tr -d ' ' || echo none)"
+ main=; for p in $(pgrep -u tester -f '^/opt/regular-staff/regular-staff' 2>/dev/null); do
+  grep -aq -- '--type=' /proc/$p/cmdline 2>/dev/null || main=$p
+ done
+ fact app "${main:+open}"
+ for p in $(pgrep -u tester -f -- '--type=renderer' 2>/dev/null); do
+  [ "$(readlink /proc/$p/exe)" = /opt/regular-staff/regular-staff ] || continue
+  fact sandbox "$(grep -E '^(NoNewPrivs|Seccomp):' /proc/$p/status | tr -d '\t' | xargs) namespace=$([ "$(readlink /proc/$p/ns/user)" != "$(readlink /proc/1/ns/user)" ] && echo own || echo shared)"
+ done
+ fact cache "$(( $(du -sk $home/.cache/regular-staff* 2>/dev/null | awk '{s+=$1} END {print s+0}') / 51200 * 50 ))MB"
+ if curl -fsS -m 2 http://127.0.0.1:8767/api/home-setup -o /tmp/setup 2>/dev/null; then
+  fact home answers
+  fact step "$(tr -d ' \n' </tmp/setup | cut -c1-120)"
+  fact node "$($root/app/node/bin/node --version 2>&1 | head -1)"
+  fact revision "$(grep -oE '"app_sha": ?"[0-9a-f]+"' $root/app/manifest.json | head -1 | tr -d ' ')"
+  fact units "$(find $home/.config/systemd/user -name '*regularstaff*' -printf '%f ' 2>/dev/null)"
+ fi
+ fact calls "$(sort $home/.test-agent/calls 2>/dev/null | uniq -c | tr -s ' \n' ' ' | cut -c1-200)"
+ fact refusals "$(journalctl -k -b --no-pager 2>/dev/null | grep -Ei 'apparmor="DENIED"|avc:.*denied' | grep -icE 'regular-staff')"
+ fact faults "$(journalctl -b --no-pager _UID=1000 2>/dev/null | grep -iE 'regular-staff|com.regularstaff' | grep -iE 'error|failed|could not|cannot' | tail -3 | cut -c17-220 | tr '\n' '|')"
+ sleep 1
+done
