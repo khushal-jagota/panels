@@ -5,12 +5,18 @@
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
 } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { replace_existing_text } from '../environments/updates/attempts.ts';
 
@@ -79,7 +85,84 @@ export function change_program_files(
     const copy = join(copies, basename(name));
     if (!existsSync(copy)) copyFileSync(path, copy);
     // The file can be a link into a folder where the person keeps such files.
-    replace_existing_text(realpathSync(path), changed);
+    replace_existing_text(realpathSync(path), changed, statSync(path).mode & 0o777);
     return true;
   });
+}
+
+/** A text file that is missing, or has no such path, stays as it is. */
+export function change_text_file(path: string, changes: readonly NameChange[]): boolean {
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return false;
+  const text = readFileSync(path, 'utf8');
+  const changed = with_exact_paths(text, changes);
+  if (changed !== text) replace_existing_text(path, changed, statSync(path).mode & 0o777);
+  return changed !== text;
+}
+
+/** The links in `folder`, and in the folders below it down to `depth`, that lead to a moved folder. */
+export function change_links(folder: string, changes: readonly NameChange[], depth = 0): number {
+  if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return 0;
+  let changed = 0;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory() && depth > 0) changed += change_links(path, changes, depth - 1);
+    if (!entry.isSymbolicLink()) continue;
+    const target = readlinkSync(path);
+    const now = with_exact_paths(target, changes);
+    if (now === target) continue;
+    const next = path + '.moved';
+    rmSync(next, { force: true });
+    symlinkSync(now, next);
+    renameSync(next, path);
+    changed++;
+  }
+  return changed;
+}
+
+/** Git keeps the full path of a checkout in its repository, and of the repository in the checkout. */
+export function change_checkout(checkout: string, changes: readonly NameChange[]): boolean {
+  const pointer = join(checkout, '.git');
+  // A checkout with a repository of its own holds no such path.
+  if (!lstatSync(pointer, { throwIfNoEntry: false })?.isFile()) return false;
+  const changed = change_text_file(pointer, changes);
+  const folder = /^gitdir: (.+)$/m.exec(readFileSync(pointer, 'utf8'))?.[1];
+  if (folder === undefined) return changed;
+  return change_text_file(resolve(checkout, folder, 'gitdir'), changes) || changed;
+}
+
+/** What a program reads. What a person or an agent wrote, as a message or a result, stays. */
+const RECORDS_WITH_PATHS: Readonly<Record<string, readonly string[]>> = {
+  conversations: ['workspace_folder', 'role_text'],
+  conversation_child_custody: ['supervision_record'],
+  managers: ['unwritten_frame'],
+  manager_schedules: ['ticket'],
+  watch_scripts: ['text', 'tested_text'],
+};
+/** One transaction, so a loss of power leaves all of the records or none of them. */
+export function change_home_records(database: string, changes: readonly NameChange[]): number {
+  const records = new DatabaseSync(database, { timeout: 30_000 });
+  let changed = 0;
+  try {
+    records.function('with_exact_paths', { deterministic: true }, (text) =>
+      with_exact_paths(String(text), changes),
+    );
+    records.exec('BEGIN IMMEDIATE');
+    for (const [table, wanted] of Object.entries(RECORDS_WITH_PATHS)) {
+      const columns = records.prepare('SELECT name FROM pragma_table_info(?)').all(table);
+      for (const column of wanted.filter((name) => columns.some((has) => has.name === name)))
+        for (const { from } of changes)
+          changed += Number(
+            records
+              .prepare(
+                `UPDATE ${table} SET ${column}=with_exact_paths(${column})
+                 WHERE instr(${column}, ?) AND with_exact_paths(${column}) != ${column}`,
+              )
+              .run(from).changes,
+          );
+    }
+    records.exec('COMMIT');
+  } finally {
+    records.close();
+  }
+  return changed;
 }

@@ -32,6 +32,12 @@ import type { HomeInstallHost } from './contracts.ts';
 import { create_darwin_home_service, darwin_home_control } from './darwin.ts';
 import { control_home } from './home_control.ts';
 import type { HomeControlDependencies, HomeControlRequest } from './home_control.ts';
+import {
+  home_move_folder,
+  planned_home_move,
+  run_home_move,
+  write_home_move,
+} from './home_move.ts';
 import { count_running_agents, type HomeWorkPart } from './home_work.ts';
 import { home_command_wrapper } from './logic/home.ts';
 import { create_linux_home_service, linux_home_control } from './linux.ts';
@@ -415,6 +421,102 @@ async function setup_goes_on(): Promise<void> {
   assert.equal((await f.ask('turn_off')).answer, 'off');
   await refused(/is not running\. Start it, then try again/);
 }
+
+/** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
+async function home_moves(system: System): Promise<void> {
+  const prepare = async () => {
+    const f = fixture(system);
+    await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+    f.file(join(f.usual, 'data/config.yaml'), `db: ${f.usual}/data/planner.db\n`);
+    f.file(join(f.usual, 'data/files/managers/m/note.md'), `See ${f.usual}/data. Panels.\n`);
+    f.file(join(f.account, '.local/bin/panels'), home_command_wrapper(f.usual));
+    if (system === 'linux')
+      f.file(
+        join(f.login, 'com.panels.home.service.d/mine.conf'),
+        `[Service]\nEnvironment="A=${f.usual}/x"\n`,
+      );
+    const plan = planned_home_move(f.usual, 'com.panels.home', 'r1', f.deps.host)!;
+    const list = write_home_move(plan, 'r1');
+    let works = true;
+    const deps = {
+      control: {
+        ...f.deps,
+        answers: async (root: string) => {
+          if (works || root === plan.root.from) return true;
+          throw new Error('The home does not answer.');
+        },
+        now_ms: () => {
+          f.deps.execution.signal.throwIfAborted();
+          return NOW;
+        },
+      },
+      other_units: {
+        running_or_enabled: async () => false,
+        stop: async () => {},
+        start: async () => {},
+      },
+    };
+    return { f, plan, list, run: () => run_home_move(list, deps), break_it: () => (works = false) };
+  };
+  const { f, plan, run } = await prepare();
+  const before = { ...f.snapshot(), files: files_in(f.account) };
+  assert.equal(await run(), 'moved');
+  const { from, to } = plan.root;
+  assert.equal(readlinkSync(from), to);
+  const renamed = (names: string[]) =>
+    names.map((name) => name.replace('com.panels', 'com.regularstaff'));
+  assert.deepEqual(f.snapshot(), {
+    running: renamed(before.running),
+    login: renamed(before.login),
+  });
+  const held = Object.entries(files_in(f.account)).filter(
+    ([path, text]) =>
+      !path.startsWith(home_move_folder(to)) &&
+      path !== from &&
+      (text.includes(from) || text.includes('com.panels.home')),
+  );
+  assert.deepEqual(held, []);
+  assert.match(readFileSync(join(to, 'data/files/managers/m/note.md'), 'utf8'), /Panels\.$/m);
+  assert.equal(planned_home_move(to, 'com.regularstaff.home', 'r1', f.deps.host), null);
+  const after = files_in(f.account);
+  assert.equal(await run(), 'moved');
+  assert.deepEqual(files_in(f.account), after);
+  for (const works of [true, false]) {
+    let at = 0;
+    for (; ; at++) {
+      const t = await prepare();
+      if (!works) t.break_it();
+      const old = files_in(t.f.account);
+      t.f.crash(at);
+      const first = await t.run().catch((error: Error) => error);
+      t.f.crash(Infinity);
+      const end = first instanceof Error ? await t.run() : first;
+      assert.equal(end, works ? 'moved' : 'went back', `${at}`);
+      assert.deepEqual(
+        t.f.snapshot(),
+        works ? f.snapshot() : { running: before.running, login: before.login },
+        `${at}`,
+      );
+      if (!works) {
+        const now = Object.fromEntries(
+          Object.entries(files_in(t.f.account)).filter(([path]) => !path.startsWith(t.list)),
+        );
+        const clean = Object.fromEntries(
+          Object.entries(old).filter(([path]) => !path.startsWith(t.list)),
+        );
+        for (const all of [now, clean])
+          for (const path of Object.keys(all))
+            if (/planner\.db|update-admission|\.lock/.test(path)) delete all[path];
+        assert.deepEqual(now, clean, `${at}`);
+        assert.equal(planned_home_move(t.f.usual, 'com.panels.home', 'r1', t.f.deps.host), null);
+        assert.notEqual(planned_home_move(t.f.usual, 'com.panels.home', 'r2', t.f.deps.host), null);
+      }
+      if (!(first instanceof Error)) break;
+    }
+    assert(at > 10, `${at} steps`);
+  }
+}
+test.each(['linux', 'darwin'] as const)('%s MOVE', home_moves, 120_000);
 
 for (const system of ['linux', 'darwin'] as const) {
   test(`${system}: off and on leave a second home and a joined machine whole, and go on after a crash at any step`, async () => {

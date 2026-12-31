@@ -84,13 +84,13 @@ export function atomic_write_json(path: string, payload: Record<string, unknown>
 export function replace_existing_json(path: string, payload: Record<string, unknown>): void {
   replace_existing_text(path, JSON.stringify(payload) + '\n');
 }
-export function replace_existing_text(path: string, text: string): void {
+export function replace_existing_text(path: string, text: string, mode = 0o600): void {
   const parent = dirname(path);
   const encoded = Buffer.from(text);
   const temporary = join(parent, `.${basename(path)}.${randomUUID()}.tmp`);
   let descriptor: number | undefined;
   try {
-    descriptor = openSync(temporary, 'wx', 0o600);
+    descriptor = openSync(temporary, 'wx', mode);
     writeFileSync(descriptor, encoded);
     fsyncSync(descriptor);
     closeSync(descriptor);
