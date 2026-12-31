@@ -26,10 +26,10 @@ import type {
   SearchAccess,
   Talk,
 } from '../contracts.ts';
-import { AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
+import { with_installed_skills } from './installed_skills.ts';
 import { GBrainClient } from './client.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
@@ -71,6 +71,7 @@ export interface BrainSettings {
   /** The private address where GBrain asks a model. */
   readonly answers: { readonly address: string; readonly key: string };
   readonly suggests_claims: boolean;
+  readonly saves_during_chat: boolean;
   /** Ends when the person turns the memory off, so that a download stops at once. */
   readonly getting_programs?: AbortSignal;
 }
@@ -196,19 +197,22 @@ export class Brain {
     await this.#stop_programs(PROGRAMS_STOP_SECONDS);
     this.#set_activity('off');
   }
-  /** The commands for all who are not the memory itself, of those that somebody looked at. */
+  /** GBrain lists the commands of the ordinary agent login with its current settings. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
     const { agents_client, stopping } = this.#ready();
-    const commands = await agents_client.commands(stopping.signal);
-    return commands.filter((command) => AGENT_COMMANDS.includes(command.name));
+    return agents_client.commands(stopping.signal);
   }
-  /** GBrain itself refuses a save outside of `AGENT_FOLDERS`, also when the page has another name. */
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { agents_client, stopping } = this.#ready();
-    if (!AGENT_COMMANDS.includes(name))
+    if (!(await this.commands()).some((command) => command.name === name))
       throw new PlannerError('not_found', 'There is no such command');
-    const result = await agents_client.use(name, input, stopping.signal);
-    return ['query', 'search', 'search_exact'].includes(name) ? search_answer(result) : result;
+    const answer = await agents_client.use(name, input, stopping.signal);
+    if (
+      (name === 'list_skills' || name === 'get_skill') &&
+      this.#state?.applied_settings['mcp.publish_skills'] === 'true'
+    )
+      return with_installed_skills(this.#options.programs!.skills, name, input, answer);
+    return ['query', 'search', 'search_exact'].includes(name) ? search_answer(answer) : answer;
   }
   /** On every page. */
   async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
@@ -544,8 +548,10 @@ export class Brain {
     const models = (running.models = settings.models ?? running.models);
     const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings));
     const wanted: Record<string, string> = {
-      'memory.auto_writeback': 'off',
+      'memory.auto_writeback': settings.saves_during_chat ? 'salient' : 'off',
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
+      'mcp.publish_skills': 'true',
+      'mcp.publish_advisor': 'true',
       'cycle.propose_takes.types': JSON.stringify(CLAIM_PAGE_TYPES),
       'agent.use_gateway_loop': 'true',
       'dream.patterns.enabled': 'true',
@@ -594,6 +600,19 @@ export class Brain {
     }
     if (!state.agents_login)
       state = this.#update_state({ agents_login: await gbrain.new_agents_login(OWNER) });
+    else if (!state.agents_login.folder_limits_removed) {
+      // GBrain renews the grant. The next connection exchanges it for a fresh access token.
+      await gbrain.must([
+        'auth',
+        'rescope-client',
+        state.agents_login.client_id,
+        '--bound-slug-prefixes',
+        'none',
+      ]);
+      state = this.#update_state({
+        agents_login: { ...state.agents_login, folder_limits_removed: true },
+      });
+    }
     if (
       changed.length === 0 &&
       !new_service &&

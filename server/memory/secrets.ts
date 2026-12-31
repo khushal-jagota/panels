@@ -1,4 +1,5 @@
 import { RequestWorker } from '../core/request_worker.ts';
+import { READING_COMMANDS } from './commands.ts';
 import { providers } from './gitleaks.ts';
 
 const REMOVED = '[secret removed]';
@@ -228,31 +229,17 @@ export function clean_record<T>(value: T): T {
   ) as T;
 }
 
-const writes = new Set([
-  'put_page',
-  'edit_page',
-  'append_page',
-  'put_raw_data',
-  'add_link',
-  'add_tag',
-  'add_timeline_entry',
-  'remember',
-  'takes_add',
-  'takes_update',
-  'takes_supersede',
-  'takes_resolve',
-  'takes_scorecard',
-  'commit_page_upload',
-  'synthesize',
-  'capture',
-  'fetch',
-  'put_pages',
-  'begin_page_upload',
-  'upload_page_part',
-]);
+const only_read = new Set(READING_COMMANDS);
+/** GBrain gives each answer an ID that looks like a key. */
+const ANSWER_ID = /^ans_[0-9A-HJKMNP-TV-Z]{26}$/;
 export function clean_write(name: string, input: unknown): unknown {
-  if (!writes.has(name)) return input;
+  if (only_read.has(name)) return input;
   const clean = clean_record(input);
+  if (name === 'rate_answer') {
+    const { answer_id } = input as { answer_id?: unknown };
+    if (typeof answer_id === 'string' && ANSWER_ID.test(answer_id))
+      (clean as { answer_id: string }).answer_id = answer_id;
+  }
   if (name === 'edit_page') {
     const edits = (input as { edits?: unknown })?.edits;
     if (Array.isArray(edits))

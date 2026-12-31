@@ -72,8 +72,17 @@ case "$name $1" in
       let body = "";
       for await (const part of request) body += part;
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
-      const tools = ["search", "search_by_image", "new_in_gbrain"].map((name) => ({ name }));
+      const tools = ["search", "search_by_image", "new_in_gbrain", "get_skill", "list_skills"].map((name) => ({ name }));
       if (body && JSON.parse(body).method === "tools/list") return response.end(JSON.stringify({ result: { tools } }));
+      if (body && JSON.parse(body).params.name === "list_skills") {
+        const text = JSON.stringify({ count: 1, skills: [{ name: "published" }] });
+        return response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
+      }
+      if (body && JSON.parse(body).params.name === "get_skill") {
+        const published = JSON.parse(body).params.arguments.name === "published";
+        const text = published ? "Published revision" : JSON.stringify({code:"skill_not_found"});
+        return response.end(JSON.stringify({ result: { isError: !published, content: [{ type: "text", text }] } }));
+      }
       const text = body && JSON.parse(body).params.name + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
@@ -90,6 +99,7 @@ const SETTINGS = {
   search: null,
   answers: { address: 'http://127.0.0.1:1/v1', key: 'key' },
   suggests_claims: false,
+  saves_during_chat: false,
 };
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -124,6 +134,12 @@ function home() {
       mkdirSync(dirname(join(unpacked, name)), { recursive: true });
       const text = PROGRAM.replace('\n', `\nMARKS=${programs}\n# ${version}\n`);
       writeFileSync(join(unpacked, name), text, { mode: 0o700 });
+    }
+    for (const name of ['garden-plans', 'published']) {
+      const path = join(unpacked, 'gbrain/skills', name);
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, 'SKILL.md'), 'Bundled instructions');
+      writeFileSync(join(path, 'hardening.md'), 'More instructions.\n');
     }
     mkdirSync(join(app, 'server/memory'), { recursive: true });
     const packed = join(unpacked, '../packed');
@@ -195,9 +211,17 @@ test('a program that ends starts again, and the memory works without a model', a
     expect(text).toBe('search Bearer gbrain_token');
   };
   await answers();
-  expect((await brain.commands()).map(({ name }) => name)).toEqual(['search']);
-  for (const name of ['search_by_image', 'new_in_gbrain'])
-    await expect(brain.use(name, {})).rejects.toThrow('no such command');
+  expect((await brain.commands()).map(({ name }) => name)).toEqual([
+    'search',
+    'search_by_image',
+    'new_in_gbrain',
+    'get_skill',
+    'list_skills',
+  ]);
+  expect((await brain.use('search_by_image', { image_data: 'YWJj' })).text).toContain(
+    'client_id=gbrain_agents',
+  );
+  await expect(brain.use('sources_add', {})).rejects.toThrow('no such command');
   const recorded = () =>
     JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
       processes: [number, string][];
@@ -292,6 +316,47 @@ test('a reading adds its source once, and a stop ends it', async () => {
   });
   const brain = await make('1');
   await brain.run(SETTINGS);
+  expect(calls()).toContain('gbrain config set memory.auto_writeback off');
+  const read_skill = (name: string) => brain.use('get_skill', { name });
+  const list = async (input = {}) => JSON.parse((await brain.use('list_skills', input)).text);
+  expect(await list()).toMatchObject({
+    count: 2,
+    skills: [{ name: 'published' }, { name: 'garden-plans' }],
+  });
+  expect((await list({ schema_version: 2 })).count).toBe(1);
+  expect((await read_skill('skills/garden-plans/hardening.md')).text).toBe('More instructions.\n');
+  expect(await read_skill('docs/absent-example.md')).toMatchObject({
+    is_error: true,
+    text: expect.stringContaining('not shipped'),
+  });
+  expect((await read_skill('published')).text).toBe('Published revision');
+  expect((await read_skill('garden-plans')).text).toBe('Bundled instructions');
+  for (const name of [
+    'missing',
+    '../skills/garden-plans',
+    'skills/../outside.md',
+    'skills/published/SKILL.md',
+  ])
+    expect((await read_skill(name)).is_error).toBe(true);
+  expect((await brain.use('get_skill', { name: 'garden-plans', revision: 'old' })).is_error).toBe(
+    true,
+  );
+  const hidden = vi.spyOn(brain, 'commands').mockResolvedValueOnce([]);
+  await expect(read_skill('garden-plans')).rejects.toThrow('no such command');
+  hidden.mockRestore();
+  const applied = folder.read_state()!.applied_settings;
+  folder.change_state({ applied_settings: { ...applied, 'mcp.publish_skills': 'false' } });
+  expect((await read_skill('garden-plans')).is_error).toBe(true);
+  expect((await list()).count).toBe(1);
+  expect((await read_skill('skills/garden-plans/hardening.md')).is_error).toBe(true);
+  folder.change_state({ applied_settings: applied });
+  expect(calls().find((line) => line.includes('register-client'))).not.toContain(
+    'bound-slug-prefixes',
+  );
+  const login = folder.read_state()!.agents_login!;
+  folder.change_state({
+    agents_login: { client_id: login.client_id, client_secret: login.client_secret },
+  });
   const nights = () => calls().filter((call) => call.startsWith('gbrain dream'));
   await brain.night();
   expect(calls()).toContain('gbrain config set cycle.propose_takes.enabled false');
@@ -309,7 +374,10 @@ test('a reading adds its source once, and a stop ends it', async () => {
     });
   const shared = 'gbrain dream --source default --json';
   expect(nights()).toEqual([shared, ...account_nights(false)]);
-  await brain.run({ ...SETTINGS, suggests_claims: true });
+  await brain.run({ ...SETTINGS, suggests_claims: true, saves_during_chat: true });
+  expect(calls()).toContain('gbrain config set memory.auto_writeback salient');
+  expect(calls()).toContain('gbrain auth rescope-client gbrain_agents --bound-slug-prefixes none');
+  expect(folder.read_state()?.agents_login?.folder_limits_removed).toBe(true);
   await brain.night();
   expect(nights().slice(4)).toEqual([shared, ...account_nights(true)]);
   expect(brain.is_archived('github-2')).toBe(true);
