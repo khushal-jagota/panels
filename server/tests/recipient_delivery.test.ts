@@ -1600,9 +1600,12 @@ test('the Chief door makes each app body whole against what runs', async () => {
     await f.children[2].finish();
     await f.core.wait_until_quiescent();
     sign_in(saved.employee_backend);
-    const gardener = f.database.write((tx) =>
-      create_manager(tx, { title: 'Garden', project_id: null, clock }),
-    );
+    const gardener = f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+      );
+      return create_manager(tx, { title: 'Garden', project_id: null, clock });
+    });
     const home = { account_id: saved.employee_backend };
     await expect(send('a Manager', home, { kind: 'manager', id: gardener.id })).rejects.toThrow(
       'keeps its account',
