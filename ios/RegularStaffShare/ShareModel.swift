@@ -64,7 +64,7 @@ import Observation
 
     /// Earlier builds kept a list for each home here, where the app cannot erase it.
     nonisolated static func removeEarlierManagerLists() {
-        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("panels.share.managers.") {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("regularstaff.share.managers.") {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }

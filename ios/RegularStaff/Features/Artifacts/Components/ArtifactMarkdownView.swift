@@ -388,7 +388,7 @@ final class RegularStaffMarkdownMemo {
     }
 }
 
-/// A `panels-chart` snapshot as the web's chat chart draws it: the title, the plot and, with two
+/// A `regular-staff-chart` snapshot as the web's chat chart draws it: the title, the plot and, with two
 /// or more series, a plain legend in the plot colours. No headline, range switch or inspection.
 private struct ArtifactChartView: View {
     let chart: ArtifactChart
