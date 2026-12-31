@@ -21,6 +21,7 @@ export const fx_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'fx',
+      old_copy: 'not_loaded',
       files: ['mcp.json'],
       format: 'json',
       server_paths: ['mcpServers'],

@@ -1,3 +1,6 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { OldCopyOff } from '../../conversation/contracts.ts';
 import { create_acp_child_factory } from '../acp/child.ts';
 import { acp_home_key } from '../acp/home_key.ts';
 import { has_sign_in_code } from '../acp/sign_in_error.ts';
@@ -54,18 +57,45 @@ const catalog: AcpCatalog = {
   no_models: 'Factory Droid offered no models. Check your account and settings in `droid`.',
 };
 
+/** Droid has no way to leave out one server, so a hook refuses each call. */
+function refuse_old_copies(
+  host: Pick<ExecutorDriverHost, 'make_chat_folder'>,
+  copies: readonly OldCopyOff[],
+): string[] {
+  // The names of the tools have the server in this form.
+  const names = copies
+    .map(({ name }) => name.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, ''))
+    .filter(Boolean);
+  if (!names.length || !host.make_chat_folder) return [];
+  const command = "echo 'Use this service through Regular Staff: staff service list' >&2; exit 2";
+  const hooks = {
+    PreToolUse: [
+      {
+        matcher: `^(mcp__)?(${names.join('|')})__.*`,
+        hooks: [{ type: 'command', command }],
+      },
+    ],
+  };
+  const file = join(host.make_chat_folder(), 'old-copies.json');
+  writeFileSync(file, JSON.stringify({ hooks }), { mode: 0o600 });
+  return ['--settings', file];
+}
+
 function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): BackendChildFactory {
   return create_acp_child_factory(
     {
       label: factory_droid_driver.client.label,
       requires_sign_in: sign_in_error,
       home_key: acp_home_key(factory_droid_driver, host.home_sign_in),
-      launch() {
+      launch(start) {
         const overrides = configuration(host.environment);
         overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
         if (root) overrides.push(worker_process_root_environment(root));
         return {
-          argv: acp_command(catalog, host),
+          argv: [
+            ...acp_command(catalog, host),
+            ...refuse_old_copies(host, start.old_copies_off ?? []),
+          ],
           environment_overrides: overrides,
           inherited_environment: host.environment,
         };

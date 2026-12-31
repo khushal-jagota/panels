@@ -12,6 +12,7 @@ import type {
   ConnectionCopyReadError,
   ConnectionCopyReadResult,
   ExtractedServer,
+  RunFolder,
   ScanRequest,
   ScanStep,
 } from './discovery.ts';
@@ -59,8 +60,8 @@ export class ConnectionReader {
   }
 
   /** While a look waits, the next one joins it. It gives what it has after a short time. */
-  async look(): Promise<ConnectionLook> {
-    const look = (this.running ??= this.start_look());
+  async look(folders: readonly RunFolder[] = []): Promise<ConnectionLook> {
+    const look = (this.running ??= this.start_look({ folders }));
     await Promise.race([
       look.finished,
       delay(this.options.look_milliseconds ?? LOOK_MILLISECONDS, undefined, { ref: false }),
@@ -78,6 +79,28 @@ export class ConnectionReader {
             }
           : null,
     };
+  }
+
+  /** The settings of one program and the folder of one run. Null if the read did not end in time. */
+  async look_after_start(run: RunFolder): Promise<ConnectionLook | null> {
+    const servers: ExtractedServer[] = [];
+    const unreadable = new Set<string>();
+    const { child, finished } = this.start(
+      { only_program: run.program, folders: [run] },
+      (step) => {
+        if (step.step === 'server') servers.push(step.server);
+        else if (step.step === 'unreadable') unreadable.add(step.program);
+      },
+    );
+    const timer = setTimeout(() => stop_one_shot_child(child), COPY_MILLISECONDS);
+    try {
+      await finished;
+      return { servers, unreadable_programs: [...unreadable], waiting: null };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** The key stays in memory: it comes over the pipe of the process and goes to the home. */
@@ -113,8 +136,8 @@ export class ConnectionReader {
     this.children.seal();
   }
 
-  private start_look(): RunningLook {
-    const { finished } = this.start({}, (step) => {
+  private start_look(request: Partial<ReadRequest>): RunningLook {
+    const { finished } = this.start(request, (step) => {
       if (step.step === 'reading') look.reading = step;
       else if (step.step === 'server') look.servers.push(step.server);
       else look.unreadable.add(step.program);

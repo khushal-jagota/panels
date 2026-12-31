@@ -20,6 +20,7 @@ import { edit_ticket } from '../tickets/data/index.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { TestClock } from '../core/clock.ts';
 import { rmSync, statSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
@@ -35,9 +36,11 @@ import { check_machine_without_home, check_what_travels } from '../connections/t
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
 import { check_found_connections } from '../connections/testing/found_connections.ts';
 import { found_items } from '../executor/machine/connections/discovery.ts';
+import { OldCopies } from '../executor/machine/connections/old_copies.ts';
 import { ConnectionReader } from '../executor/machine/connections/reader.ts';
 import {
   check_connection_discovery,
+  check_old_copies,
   check_waiting_read,
 } from '../executor/machine/testing/connection_discovery.ts';
 import { is_listed_read, named_tools } from '../connections/permissions/logic/built_in_scripts.ts';
@@ -1830,10 +1833,17 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS }, named_tools());
   check_connection_discovery();
   await check_waiting_read();
+  await check_old_copies();
   await check_found_connections(runtime, ({ account_home, environment }) => {
     const reader = new ConnectionReader(account_home, environment);
+    const copies = new OldCopies({
+      ...{ file: join(account_home, 'old-copies.json'), account_home, reader },
+      ...{ keeping_programs: async () => [], runs: () => [] },
+    });
     return {
-      list: async () => ({ connections: found_items((await reader.look()).servers, []) }),
+      list: async () => ({
+        connections: await copies.describe(found_items((await copies.look()).servers, [])),
+      }),
       copy: (id, revision) => reader.copy(id, revision),
     };
   });

@@ -2,6 +2,22 @@
 
 type FoundConnectionKind = 'remote' | 'local' | 'account_tool' | 'plugin_server';
 
+/** See `drivers/core/manifest.ts`. */
+type OldCopyWay = 'off' | 'refused' | 'tools_refused' | 'not_loaded' | 'stays';
+
+/** The server of one service that agent programs still have in their own files. */
+export interface OldCopyView {
+  /** The User turned it on again for the staff. */
+  readonly on: boolean;
+  /** Names of programs. The switch works for the first three lists. */
+  readonly off: readonly string[];
+  readonly refused: readonly string[];
+  readonly tools_refused: readonly string[];
+  readonly stays: readonly string[];
+  /** An agent that runs now can still have it, although the switch is off. */
+  readonly in_a_run: boolean;
+}
+
 export type FoundKeyState = 'in_file' | 'in_env' | 'in_address' | 'elsewhere' | 'none' | 'stays';
 
 /** Secret-free summary returned by a computer scan. Never holds keys, header values, or full URLs. */
@@ -19,6 +35,12 @@ export interface FoundConnectionItem {
   readonly projects?: readonly string[];
   /** Account provider name for account tools ("Claude" or "ChatGPT"). */
   readonly account?: string;
+  /** It stands in the file of another program. It has a row of its own there. */
+  readonly borrowed?: boolean;
+  /** What a run of Regular Staff can do about it on this computer. An older computer sends none. */
+  readonly old_copy?: OldCopyWay;
+  /** An agent that runs now started with it. */
+  readonly in_a_run?: boolean;
 }
 
 export interface ObservedRuntimeTool {
@@ -91,10 +113,18 @@ export interface WaitingReadNotice {
   readonly computer: string;
 }
 
+/** An account of an agent program has the service too, and Regular Staff cannot switch it off. */
+export interface AccountNotice {
+  readonly account: string;
+  readonly program: string;
+}
+
 export interface FoundConnectionsResponse {
   readonly items: readonly FoundConnectionView[];
   readonly away: readonly string[];
   readonly unreadable: readonly UnreadableProgramNotice[];
   readonly waiting: readonly WaitingReadNotice[];
-  readonly account_notices: Readonly<Record<string, string>>;
+  readonly account_notices: Readonly<Record<string, AccountNotice>>;
+  /** For each connected service. */
+  readonly old_copies: Readonly<Record<string, OldCopyView>>;
 }

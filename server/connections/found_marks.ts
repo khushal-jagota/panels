@@ -1,13 +1,7 @@
 /** Which saved account belongs to a row that was found on a computer. */
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type { FoundConnectionItem } from './found_contracts.ts';
-
-/** A variable can hold another key on each computer, so its mark names the computer. */
-export const found_mark = (
-  { key_state, key_hash }: Pick<FoundConnectionItem, 'key_state' | 'key_hash'>,
-  machine_id: string,
-): string | null =>
-  key_hash ? (key_state === 'in_env' ? `${machine_id}/${key_hash}` : key_hash) : null;
+import { found_mark } from './service_match.ts';
 
 export class FoundMarks {
   /** From the last look, because the computer can be away when the person finishes. */

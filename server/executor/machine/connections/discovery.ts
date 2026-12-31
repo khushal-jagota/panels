@@ -7,8 +7,16 @@
  * - A link is followed only inside `account_home`. An error never holds text of a file.
  */
 import { createHash } from 'node:crypto';
-import { constants, fstatSync, lstatSync, readdirSync, readSync, realpathSync } from 'node:fs';
-import { basename, join, relative } from 'node:path';
+import {
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+} from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import type {
@@ -47,6 +55,12 @@ export interface ExtractedServer {
   readonly revision: string;
   readonly key_hash?: string;
   readonly project?: string;
+  /** The project folder that it works in. The path stays on this computer. */
+  readonly folder?: string;
+  /** It stands in a file inside that folder, and not in the settings of the program. */
+  readonly in_folder?: true;
+  /** It stands in the file of another program that this one also reads. */
+  readonly borrowed?: true;
   /** Only a copy gets this. A look drops it before it leaves the process that reads. */
   readonly secret?: {
     readonly endpoint: string;
@@ -90,6 +104,14 @@ export interface ScanRequest {
   readonly environment: Environment;
   /** Files that an earlier read still waits for. */
   readonly skip?: readonly string[];
+  /** Only the settings of this program, and no folder that they list. */
+  readonly only_program?: string;
+  /** Folders of runs, each with the program that ran there. */
+  readonly folders?: readonly RunFolder[];
+}
+export interface RunFolder {
+  readonly program: string;
+  readonly folder: string;
 }
 export type ScanStep =
   | {
@@ -118,12 +140,12 @@ function is_obj(value: unknown): value is Record<string, unknown> {
 
 /**
  * Resolve symlinks on both parent directories (e.g. ~/.claude, ~/.config) and the target file,
- * staying strictly inside `account_home`. Never includes file contents in errors.
+ * staying strictly inside this folder. Never includes file contents in errors.
  */
-function read_safe_file(account_home: string, file_path: string): SafeReadResult {
+function read_safe_file(inside: string, file_path: string): SafeReadResult {
   let canonical_home: string;
   try {
-    canonical_home = realpathSync.native(account_home);
+    canonical_home = realpathSync.native(inside);
   } catch {
     return { status: 'missing' };
   }
@@ -191,6 +213,26 @@ function read_safe_file(account_home: string, file_path: string): SafeReadResult
   }
 }
 
+const own_folder = (
+  { home }: ReadManifest,
+  account_home: string,
+  environment: Environment,
+): string =>
+  home
+    ? home_path(home, environment, account_home, { unset: '||', expand_configured: true })
+    : account_home;
+
+/** A program also reads the files above the folder of its run. */
+export function folders_above(folder: string, account_home: string): string[] {
+  const above: string[] = [];
+  const in_home = path_is_within(account_home, folder);
+  for (let place = dirname(folder); place !== dirname(place); place = dirname(place)) {
+    if (in_home && !(place !== account_home && path_is_within(account_home, place))) break;
+    above.push(place);
+  }
+  return above;
+}
+
 function resolve_driver_files(
   manifest: ReadManifest,
   account_home: string,
@@ -201,9 +243,7 @@ function resolve_driver_files(
   const files: string[] = [];
   const home_spec = manifest.home;
   const env_override = home_spec ? environment[home_spec.environment_name]?.trim() : undefined;
-  const resolved_home = home_spec
-    ? home_path(home_spec, environment, account_home, { unset: '||', expand_configured: true })
-    : account_home;
+  const resolved_home = own_folder(manifest, account_home, environment);
 
   if (mcp.account_home_files && (!env_override || mcp.files.length === 0)) {
     for (const rel of mcp.account_home_files) files.push(join(account_home, rel));
@@ -598,7 +638,7 @@ function collect_servers_from_doc(
         for (const [name, value] of Object.entries(servers)) {
           if (!is_obj(value)) continue;
           const server = extract_one_server(name, value, mcp, folder_label);
-          if (server) out.push(server);
+          if (server) out.push({ ...server, folder: folder_path });
         }
       }
     }
@@ -631,16 +671,17 @@ function collect_servers_from_doc(
 export function* scan_servers(request: ScanRequest): Generator<ScanStep> {
   const { account_home, environment } = request;
   const skip = new Set(request.skip);
-  const in_projects: { folder: string; mcp: DriverMcpConfig }[] = [];
+  const in_projects: { folder: string; mcp: DriverMcpConfig; inside: string }[] = [];
   function* read(
     mcp: DriverMcpConfig,
     path: string,
     format: DriverMcpConfig['format'],
     folder?: string,
+    inside = account_home,
   ): Generator<ScanStep, Record<string, unknown> | null> {
     if (skip.has(path)) return null;
     yield { step: 'reading', program: mcp.program_name, ...(folder ? { folder } : {}), path };
-    const file = read_safe_file(account_home, path);
+    const file = read_safe_file(inside, path);
     if (file.status === 'missing') return null;
     const doc = file.status === 'ok' ? parse_mcp_config_text(file.text, format) : null;
     if (!doc) yield { step: 'unreadable', program: mcp.program_name };
@@ -648,26 +689,46 @@ export function* scan_servers(request: ScanRequest): Generator<ScanStep> {
   }
   for (const manifest of MANIFESTS) {
     const mcp = manifest.mcp_config;
-    if (!mcp) continue;
+    if (!mcp || (request.only_program && request.only_program !== mcp.program_name)) continue;
     yield { step: 'reading', program: mcp.program_name, path: account_home };
     for (const path of resolve_driver_files(manifest, account_home, environment)) {
       const doc = yield* read(mcp, path, mcp.format);
       if (!doc) continue;
       for (const server of collect_servers_from_doc(doc, mcp)) yield { step: 'server', server };
-      const folders = mcp.project_dir_files && get_dot_path(doc, mcp.project_dir_files.dirs_root);
+      const listed = mcp.project_dir_files?.dirs_root;
+      const folders = listed && !request.only_program && get_dot_path(doc, listed);
       if (is_obj(folders))
-        for (const folder of Object.keys(folders)) in_projects.push({ folder, mcp });
+        for (const folder of Object.keys(folders))
+          in_projects.push({ folder, mcp, inside: account_home });
     }
+    const borrowed = mcp.borrowed_files;
+    if (borrowed && existsSync(own_folder(manifest, account_home, environment)))
+      for (const file of borrowed.files) {
+        const doc = yield* read(mcp, join(account_home, file), borrowed.format);
+        if (!doc) continue;
+        for (const server of collect_servers_from_doc(doc, mcp, undefined, borrowed.server_paths))
+          yield { step: 'server', server: { ...server, borrowed: true } };
+      }
+    for (const { program, folder } of request.folders ?? [])
+      if (program === mcp.program_name && mcp.project_dir_files)
+        for (const place of [folder, ...folders_above(folder, account_home)])
+          if (!in_projects.some((other) => other.mcp === mcp && other.folder === place))
+            in_projects.push({
+              folder: place,
+              mcp,
+              // A run can work in a project on another disk.
+              inside: path_is_within(account_home, place) ? account_home : place,
+            });
   }
   // These come last. A Mac can ask the person about such a folder, and the rest must not wait.
-  for (const { folder, mcp } of in_projects) {
+  for (const { folder, mcp, inside } of in_projects) {
     const { files, format, server_paths } = mcp.project_dir_files!;
     const label = basename(folder) || folder;
     for (const file of files) {
-      const doc = yield* read(mcp, join(folder, file), format, label);
+      const doc = yield* read(mcp, join(folder, file), format, label, inside);
       if (!doc) continue;
       for (const server of collect_servers_from_doc(doc, mcp, label, server_paths))
-        yield { step: 'server', server };
+        yield { step: 'server', server: { ...server, folder, in_folder: true } };
     }
   }
 }
@@ -678,20 +739,27 @@ export function found_items(
   observed: readonly ObservedRuntimeTool[],
 ): FoundConnectionItem[] {
   // Null stands for a server that works in every folder.
-  const merged = new Map<string, { server: ExtractedServer; places: Set<string | null> }>();
+  const merged = new Map<
+    string,
+    { server: ExtractedServer; places: Set<string | null>; borrowed: boolean }
+  >();
   for (const server of servers) {
     const place = server.project ?? null;
     const existing = merged.get(server.id);
-    if (existing) existing.places.add(place);
-    else merged.set(server.id, { server, places: new Set([place]) });
+    const borrowed = server.borrowed === true;
+    if (existing) {
+      existing.places.add(place);
+      existing.borrowed &&= borrowed;
+    } else merged.set(server.id, { server, places: new Set([place]), borrowed });
   }
-  const items = [...merged.values()].map(({ server, places }): FoundConnectionItem => {
+  const items = [...merged.values()].map(({ server, places, borrowed }): FoundConnectionItem => {
     const { id, name, program, host, kind, key_state, revision, key_hash } = server;
     const projects = places.has(null) ? [] : [...places].filter((place) => place !== null);
     return {
       ...{ id, name, program, host, kind, key_state, revision },
       ...(key_hash ? { key_hash } : {}),
       ...(projects.length ? { projects } : {}),
+      ...(borrowed ? { borrowed } : {}),
     };
   });
   for (const tool of observed) {
