@@ -6,6 +6,12 @@
   /** Another version of an app or of the home can know only the old name of a mark. */
   const marked = (name, value = "") => [`[data-regular-staff${name}${value}]`, `[data-panels${name}${value}]`].join(",");
   const markOn = (one, name) => apply(getAttribute, one, [`data-regular-staff${name}`]) ?? apply(getAttribute, one, [`data-panels${name}`]);
+  /** Two different words count as none, because an older page around this one checks only the old name. */
+  const wordOf = (data) => {
+    const { regularStaff, panels } = data ?? {};
+    if (regularStaff === undefined) return panels;
+    return panels === undefined || panels === regularStaff ? regularStaff : undefined;
+  };
   const { apply } = Reflect;
   const { closest, getAttribute, getBoundingClientRect } = Element.prototype;
   const root = document.documentElement;
@@ -228,7 +234,7 @@
   addEventListener("load", measure);
 
   addEventListener("message", ({ source, data, ports }) => {
-    const about = data?.regularStaff ?? data?.panels;
+    const about = wordOf(data);
     if (!about) return;
     if (source === parent) {
       if (about === "theme") style.textContent = data.css;

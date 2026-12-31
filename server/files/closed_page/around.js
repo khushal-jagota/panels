@@ -8,6 +8,12 @@
   const text = (id) => document.getElementById(id).textContent;
   const attribute = (value) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 
+  /** Two different words count as none, because an older page around this one checks only the old name. */
+  const wordOf = (data) => {
+    const { regularStaff, panels } = data ?? {};
+    if (regularStaff === undefined) return panels;
+    return panels === undefined || panels === regularStaff ? regularStaff : undefined;
+  };
   let height = 0;
   const say_height = () => { if (height) parent.postMessage({ panels: "height", regularStaff: "height", height: height + line.offsetHeight, top: line.offsetHeight }, "*"); };
   const show = (name) => {
@@ -47,7 +53,7 @@
 
   let waits = frame.dataset.html === undefined;
   addEventListener("message", ({ source, data, ports }) => {
-    const about = data?.regularStaff ?? data?.panels;
+    const about = wordOf(data);
     if (!about) return;
     if (source === frame.contentWindow) {
       if (about === "here") { here = true; return; }

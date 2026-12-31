@@ -3,6 +3,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { expect, it, vi } from "vitest";
 import { answersKind } from "../src/lib/chatPages/chatPage";
+import { readFrameMessage } from "../src/lib/proposalCard/frame";
 import script from "../../assets/htmlAnswers.js?raw";
 import AnswersTile from "../src/components/AnswersTile.svelte";
 import { noteWithAnswers, pressedText, type GoingAnswers } from "../src/lib/htmlAnswers";
@@ -71,6 +72,22 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(answersIn(scope).text).toBe(text);
   expect([one('[value="Cards"]').getAttribute("aria-pressed"), one<HTMLInputElement>('[value="Machines"]').checked, one<HTMLTextAreaElement>("textarea").value])
     .toEqual(["true", false, "One\nTwo"]);
+  close();
+
+  // An older page around the frame passes on what says `panels: "answers"`, and it does not know the
+  // new name. Two different words count as none, so the new one cannot say something else.
+  const passedOn = (data: { panels?: string }) => data.panels === "answers" ? data : null;
+  const two = { panels: "answers", regularStaff: "height", height: 9000 };
+  expect(readFrameMessage(passedOn(two))).toBeNull();
+  expect(readFrameMessage({ ...two, panels: "height" })).toEqual({ kind: "height", height: 9000 });
+  expect(readFrameMessage({ panels: "height", height: 9000 })).toEqual({ kind: "height", height: 9000 });
+  const heard = vi.fn();
+  hearAnswers(scope + "two words", "/page.html", "page.html", { ...pageAnswers(scope, "/page.html")!, ...two, first: true }, heard);
+  expect([heard.mock.calls.length, pageAnswers(scope + "two words", "/page.html")]).toEqual([0, undefined]);
+  close = await open(scope);
+  window.dispatchEvent(new MessageEvent("message", { source: window, data: { panels: "fill", regularStaff: "answers", fields: [["Name", ["Changed"]]] } }));
+  await settle();
+  expect(one<HTMLTextAreaElement>("textarea").value).toBe("One\nTwo");
   close();
 
   // A page can rebuild the field on every input, including the one from the locked fill.

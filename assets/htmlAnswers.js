@@ -5,6 +5,12 @@
 (() => {
   if (globalThis.regularStaffAnswers) return;
   globalThis.regularStaffAnswers = true;
+  /** Two different words count as none, because an older page around this one checks only the old name. */
+  const wordOf = (data) => {
+    const { regularStaff, panels } = data ?? {};
+    if (regularStaff === undefined) return panels;
+    return panels === undefined || panels === regularStaff ? regularStaff : undefined;
+  };
   const isButton = (one) => one.tagName === "BUTTON";
   const isTick = (one) => one.type === "checkbox" || one.type === "radio";
   const controls = () => [...document.querySelectorAll("form[data-answers]")].flatMap((form) => [...form.elements])
@@ -127,7 +133,7 @@
   let waiting = 0;
   const later = () => { waiting ||= setTimeout(() => { waiting = 0; look(); }); };
   addEventListener("message", ({ source, data }) => {
-    if (source !== parent || (data?.regularStaff ?? data?.panels) !== "fill" || data.part) return;
+    if (source !== parent || wordOf(data) !== "fill" || data.part) return;
     if (data.lock) {
       state = "locked";
       answer = data.fields;

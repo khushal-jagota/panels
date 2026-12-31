@@ -68,7 +68,10 @@ export function send_sealed_page(
 }
 const PASS_ON =
   'addEventListener("message",({source,data,ports})=>{const inside=document.querySelector("iframe")?.contentWindow;' +
-  'const about=data?.regularStaff??data?.panels;if(source===inside){if(about==="answers")parent.postMessage(data,"*");' +
+  'const {regularStaff,panels}=data??{};' +
+  // Two different words count as none, because an older page around this one checks only the old name.
+  'const about=regularStaff===undefined?panels:panels===undefined||panels===regularStaff?regularStaff:undefined;' +
+  'if(source===inside){if(about==="answers")parent.postMessage(data,"*");' +
   'if(about==="start"&&ports[0])parent.postMessage({panels:"start",regularStaff:"start"},"*",[ports[0]])}' +
   'else if(source===parent&&about==="fill")inside?.postMessage(data,"*")})';
 const in_attribute = (html: string) => html.replaceAll('&', '&amp;').replaceAll('"', '&quot;');

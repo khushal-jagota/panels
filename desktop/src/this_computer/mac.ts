@@ -92,7 +92,7 @@ export function present(path: string): boolean {
 /** The folders in a home that its start files are links to. Their names stand in no file. */
 const START_FILE_FOLDERS = ['agents', 'update-agent'];
 /** Each start file of a home or of machine code holds at least one of these. */
-const START_FILE_WORDS = ['PLAN_', 'panels-launcher', ...[
+const START_FILE_WORDS = ['PLAN_', 'PANELS_', 'REGULAR_STAFF_', 'panels-launcher', ...[
   INSTALLED_NAMES.home_service, INSTALLED_NAMES.mac_joined_machine_job, INSTALLED_NAMES.mac_home_folder,
   INSTALLED_NAMES.mac_joined_machine_program_folder, INSTALLED_NAMES.machine_update_job_prefix,
 ].flatMap(every_form)];

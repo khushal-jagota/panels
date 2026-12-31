@@ -342,7 +342,8 @@ extension PageAnswers {
     /// The page tells itself, because nothing stands around it. This runs in the app's own script world.
     static let relay = """
     addEventListener("message", ({ source, data }) => {
-      if (source !== window || (data?.regularStaff ?? data?.panels) !== "answers") return;
+      const { regularStaff = data?.panels, panels = regularStaff } = data ?? {};
+      if (source !== window || regularStaff !== "answers" || panels !== "answers") return;
       const { first, title, fields, initial, form, hidden } = data;
       try { webkit.messageHandlers.regularStaffAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
     });

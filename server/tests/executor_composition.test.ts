@@ -594,6 +594,10 @@ test("a non-Ticket conversation's child runs on its recorded machine, which its 
     const store = new ConversationStore(database, { integer_now: () => 100 });
     store.create_conversation(chief, ORIGINAL_MAC_MACHINE_ID);
     store.create_conversation(generic, ORIGINAL_MAC_MACHINE_ID);
+    for (const token of ['PLAN_LAUNCH_TOKEN', 'REGULAR_STAFF_LAUNCH_TOKEN'])
+      expect(() => store.create_conversation(start('with-a-token', [[token, 'invented']]))).toThrow(
+        'launch tokens',
+      );
     database.write((tx) => {
       tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES ('manager_chief',?)", [
         chief.conversation_id,

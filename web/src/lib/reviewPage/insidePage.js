@@ -9,6 +9,12 @@
 
   // A page that The Boss made before has the old name of a mark.
   const named = (name) => document.querySelectorAll(`[data-regular-staff="${name}"],[data-panels="${name}"]`);
+  /** Two different words count as none, because an older page around this one checks only the old name. */
+  const wordOf = (data) => {
+    const { regularStaff, panels } = data ?? {};
+    if (regularStaff === undefined) return panels;
+    return panels === undefined || panels === regularStaff ? regularStaff : undefined;
+  };
   const nameOf = (place) => place.dataset.regularStaff ?? place.dataset.panels;
   const text = (name, value) => { for (const one of document.querySelectorAll(`[data-regular-staff-text="${name}"],[data-panels-text="${name}"]`)) one.textContent = value; };
   let checking;
@@ -31,7 +37,7 @@
   let faces = new Map();
   addEventListener("message", ({ source, data }) => {
     if (source !== parent) return;
-    const about = data?.regularStaff ?? data?.panels;
+    const about = wordOf(data);
     if (about === "theme") ask();
     if (about === "message") grow(data);
     if (about === "chart") {
