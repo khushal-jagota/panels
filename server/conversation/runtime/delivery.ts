@@ -1,3 +1,4 @@
+import { has_user_rights } from '../../core/authority/user_rights.ts';
 import { read_handover, after_account_refusal } from './handover.ts';
 import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { default_model_refusal } from '../backend_state.ts';
@@ -392,8 +393,8 @@ export async function deliver_prompt(
   const switching = target_account !== undefined && target_account !== state.record.account_id;
   if (switching || program !== previous) {
     const reason = host.options.store.start_admission_database.read((sql) => {
-      if (first.sender?.kind !== 'owner' || !target_account)
-        return 'Only the User can change accounts in a chat.';
+      if (!first.sender || !has_user_rights(first.sender) || !target_account)
+        return 'Only the User or The Boss can change accounts in a chat.';
       const machine =
         conversation_machine_id(sql, state.record.conversation_id) ?? home_machine_id(sql);
       return account_switch_refusal(sql, program, target_account, machine, fresh);

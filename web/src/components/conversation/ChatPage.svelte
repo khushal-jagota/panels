@@ -92,10 +92,9 @@
   });
   $effect(() => {
     const work = message?.review;
-    if (!work || !kind || answered) return;
-    const place = page.place;
-    work.forms.set(place, answers.changed && answers.count > 0);
-    return () => { work.forms.delete(place); };
+    if (!work || !kind || answered || !key) return;
+    work.forms.set(scope, { ...key, edited: answers.changed && answers.count > 0 });
+    return () => { work.forms.delete(scope); };
   });
   let live = $state<LivePage>();
   let sending = $state(false);
@@ -117,7 +116,7 @@
     if (!owner || !key) return null;
     if (message?.preview) { message.preview(text); return null; }
     sending = true;
-    const partial = message?.review?.waitsAfter([key.place]);
+    const partial = message?.review?.waitsAfter([key], false, key.sequence);
     const error = await sendAnswers(owner, text, { conversationId, sequence: key.sequence, partial,
       page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
     sending = false;
