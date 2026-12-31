@@ -2,7 +2,7 @@
   import { isAppProtocol } from "../../server/shared/appAddress";
   import { visit } from "./lib/pageMove/visit";
   import { leavingManagers } from "./lib/managers/archive.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "./lib/createQuery";
   import { queries } from "./lib/queryCatalogue";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "./lib/compactLayout";
   import LazyRegion from "./components/LazyRegion.svelte";

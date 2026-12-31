@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
   import { shownAt, withPart, type PartPath } from "../lib/proposalCard/partEdit";
   import { queries } from "../lib/queryCatalogue";

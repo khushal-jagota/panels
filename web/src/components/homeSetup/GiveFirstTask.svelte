@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { onMount } from "svelte";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
   import { queries } from "../../lib/queryCatalogue";

@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Connects GitHub in the one connect sheet, and then the setup goes on. Only Coding needs it. */
-  import { createQueries, createQuery } from "@tanstack/svelte-query";
+  import { createQueries } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { connectGitHub } from "../../lib/connections/connect";
   import { installGit, programsQuery, type GitHubPrograms } from "../../lib/github/github";
   import { copyToClipboard } from "../../lib/clipboard";

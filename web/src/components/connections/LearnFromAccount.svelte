@@ -1,6 +1,6 @@
 <script lang="ts">
   import SourceArchive from "../memory/SourceArchive.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { ConnectionAccount } from "../../../../server/shared/connections";
   import { summaryFallback, changeSources, costOf, MAC_SOURCES } from "../../lib/memory/sources";
   import { lacksAccess } from "../../lib/connections/mac";
