@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { saveConnectionDangerousMode } from "../../lib/connections/connect";
   import { queries } from "../../lib/queryCatalogue";
   import SettingsRead from "../settings/SettingsRead.svelte";

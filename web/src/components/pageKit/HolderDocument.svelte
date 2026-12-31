@@ -1,6 +1,6 @@
 <script lang="ts">
  import {setContext} from 'svelte';
- import {createQuery} from '@tanstack/svelte-query';
+ import { createQuery } from '../../lib/createQuery';
  import type {ManagerPrincipal} from '../../lib/types';
  import {PAGE_CONTEXT,type PageContext} from '../../lib/pageKit/context';
  import {holderPageQuery,holderPagePath,createHolderEditor} from '../../lib/pageKit/holderEditing';

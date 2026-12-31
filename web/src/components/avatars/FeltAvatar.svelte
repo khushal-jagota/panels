@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Avatar, AvatarCharacter } from "../../../../server/managers/logic/avatar";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { onDestroy } from "svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { shownAvatar, type AvatarOwner } from "../../lib/avatars/avatars.svelte";

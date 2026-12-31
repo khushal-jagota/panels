@@ -1,6 +1,7 @@
 <script lang="ts">
   import { kept } from "../../lib/keptPage.svelte";
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { AgentAccessResponse } from "../../../../server/agent_access/contracts";
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";

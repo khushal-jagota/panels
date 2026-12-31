@@ -12,7 +12,7 @@ import { plain } from './exact_words.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
 import { clean_record, clean_text } from '../secrets.ts';
-import { read_worker_type_learning } from '../../worker_settings/service.ts';
+import { read_worker_type_learning, use_free_guidance } from '../../worker_settings/service.ts';
 import type { StageDefinition, WorkerTypeDefinition } from '../../worker_types/contracts.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
 import { read_stage_learning, write_waiting_guidance } from '../../worker_types/versions.ts';
@@ -47,7 +47,6 @@ import {
   supervisors_of_day,
   tickets_with_later_words,
 } from './records.ts';
-import { who_wrote } from './who_wrote.ts';
 import type { WorkingTextStore } from '../working_text/store.ts';
 import { rewrite_working_text } from '../working_text/writer.ts';
 
@@ -183,7 +182,7 @@ export class Learning {
       ? this.#queue.view(this.#now)
       : { waiting: 0, set_aside: 0 };
   }
-  /** Words that could not be filed. Only the User gets them. */
+  /** Words that could not be filed. Only the User and The Boss get them. */
   not_used(): readonly LessonNotUsed[] {
     return this.#options.memory.enabled ? this.#queue.not_used() : [];
   }
@@ -218,6 +217,10 @@ export class Learning {
   }
   async #run(): Promise<void> {
     await this.#check_of_pages.put_back();
+    const { database, db_path, working_text } = this.#options;
+    if (this.#options.memory.ready?.only_my_taste === false)
+      use_free_guidance(database, { now: this.#now, database_parent: dirname(db_path) });
+    working_text.use_free();
     const { went_back_to } = this.#options.memory;
     if (went_back_to !== null) {
       this.#queue.do_again(went_back_to);
@@ -432,35 +435,30 @@ export class Learning {
     const { source, media } = input;
     await this.#collect(work, time_zone, source, media);
     const candidates = media.list();
-    const { found, files } = clean_record({ found: source, files: input.files });
-    const is_new = found.said.some(({ at }) => read_until === null || at > read_until);
+    const { found: whole, files } = clean_record({ found: source, files: input.files });
+    const is_new = whole.said.some(({ at }) => read_until === null || at > read_until);
     const results =
       kind === 'ticket' &&
-      found.proposals.length > 0 &&
+      whole.proposals.length > 0 &&
       (read_until === null ||
         this.#read((sql) =>
           sql.get<{ done_at: number }>('SELECT done_at FROM tickets WHERE id=?', [subject_id]),
         )?.done_at === Number(moment));
-    const pieces =
-      is_new || (results && found.said.length)
-        ? await who_wrote(found.said, (text) => ask('middle', text))
-        : [];
-    const result =
-      is_new || (candidates.length && (read_until === null || media.newest > read_until))
-        ? await extract(found, pieces, time_zone, ask, candidates)
-        : results
-          ? { pieces, quotes: [], points: [] }
-          : null;
+    const has_points =
+      is_new || (candidates.length > 0 && (read_until === null || media.newest > read_until));
+    // The original is saved again with new results, so the reader says again what it must leave out.
+    const reading =
+      has_points || (results && whole.said.length)
+        ? await extract(whole, time_zone, ask, has_points ? candidates : [])
+        : null;
+    const found = reading?.found ?? whole;
+    const points = has_points && reading ? reading.points : [];
+    const is_kept = results || found.said.length > 0 || points.length > 0;
     let delays: string[] | undefined;
     if (kind === 'ticket') {
       try {
         const slowed: string[] = [];
-        for (const question of reading_questions(
-          found,
-          result?.pieces ?? pieces,
-          SLOWED,
-          '{"slowed":',
-        )) {
+        for (const question of reading_questions(found, SLOWED, '{"slowed":')) {
           const list = json_answer(await ask('small', question)).slowed;
           if (Array.isArray(list))
             slowed.push(
@@ -472,26 +470,21 @@ export class Learning {
         console.warn('The memory could not record what slowed the Worker.');
       }
     }
-    if (!result) return { work, note: own_note, delays, points: [] };
+    if (!is_kept || (!reading && !results)) return { work, note: own_note, delays, points: [] };
     const slug = own_note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
     const existing = !is_new && note ? await this.#pages.current(slug) : null;
     const { page, own_words } = existing
       ? { page: existing.content, own_words: this.#queue.own_words(slug) }
-      : note_page(found, result.quotes, result.pieces, time_zone);
+      : note_page(found, reading?.quotes ?? [], time_zone);
     const documents = results
-      ? document_items(
-          found,
-          files,
-          result.points,
-          existing ? this.#queue.queued_results(slug) : {},
-        )
+      ? document_items(found, files, points, existing ? this.#queue.queued_results(slug) : {})
       : null;
     const raw = { lines: found.lines, proposals: found.proposals };
     return {
       work,
       note: own_note,
       delays,
-      points: [...result.points, ...(documents?.items ?? [])],
+      points: [...points, ...(documents?.items ?? [])],
       draft: {
         preserve: !!existing,
         slug,

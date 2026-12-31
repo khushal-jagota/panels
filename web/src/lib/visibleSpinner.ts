@@ -19,5 +19,5 @@ export function visibleSpinner(node: HTMLElement, turning: boolean) {
   }
   // `stop` reads animations, which forces a style pass for each row of a long list.
   if (turning) update(true);
-  return { update, destroy: stop };
+  return { update, destroy: () => observer?.unobserve(node) };
 }

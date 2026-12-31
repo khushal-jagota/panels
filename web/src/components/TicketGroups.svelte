@@ -1,7 +1,6 @@
 <script lang="ts">
   /* Khushal chose one list, ordered by the mark that each row shows, with no headings. */
   import { onDestroy } from "svelte";
-  import { slide } from "svelte/transition";
   import { timingProgress } from "../lib/motion/timings";
   import { focusSlideMs } from "../lib/railFocus.svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
@@ -18,11 +17,11 @@
     onLeave: () => void;
   } = $props();
 
-  // Hidden rails have no measurable height, and Svelte's slide reads "auto" as NaN there.
-  function rowSlide(node: HTMLElement) {
+  // Svelte's slide reads the height of each row, and each read lays out the changed page again. A row has one line.
+  function rowSlide(_node: HTMLElement) {
     const duration = focusSlideMs();
-    if (!duration || !node.getClientRects().length || !Number.isFinite(parseFloat(getComputedStyle(node).height))) return { duration: 0 };
-    return slide(node, { duration, easing: timingProgress("move").easing });
+    return { duration, easing: timingProgress("move").easing,
+      css: (t: number) => `overflow:hidden;opacity:${Math.min(t * 20, 1)};height:calc(${t} * var(--rail-row-height));min-height:0` };
   }
   const inputs = new Map<string, ReturnType<typeof createRailPreviewInput>>();
   function input(ticket: WorkItemTicketFacts) {

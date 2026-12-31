@@ -1,4 +1,4 @@
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery } from "../createQuery";
 import type { Look } from "../avatars/avatars.svelte";
 import { navigationApplication } from "../navigation/application.svelte";
 import { queries } from "../queryCatalogue";
