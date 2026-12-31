@@ -69,8 +69,10 @@ export async function open_app(o: { base: string; evidence: string; url: string;
     let last = '';
     while (watches) {
       const now = await look().catch(() => null);
-      if (now && JSON.stringify(now) !== last) {
-        last = JSON.stringify(now);
+      // The clock of an update changes each second.
+      const what = now && JSON.stringify(now).replace(/\d+:\d\d/g, '');
+      if (now && what && what !== last) {
+        last = what;
         seen.push({ at: new Date().toISOString(), ...now });
         if (seen.length <= 60) await picture(String(seen.length).padStart(2, '0'));
         await writeFile(join(pictures, 'seen.json'), JSON.stringify(seen, null, 2));
