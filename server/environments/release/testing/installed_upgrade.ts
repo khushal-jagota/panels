@@ -37,11 +37,15 @@ import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
 import type { AgentProgramReport, MachineUpdateState } from '../../updates/view_contracts.d.ts';
 import { smoke_file_turn, verify_smoke_history } from '../../../tools/smoke/steps.ts';
 import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
+import { executor_link_socket_path } from '../../../core/http/executor_link.ts';
 import { credential_path } from '../../../executor/credential_file.ts';
 import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/machine/configuration.ts';
 import { mac_installation_paths } from '../../../executor/machine/platform.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
 import { RELEASE_AGENTS } from '../agents.ts';
+
+/** The local address of the home, in the service file of a joined machine. */
+const HOME_ADDRESS = /\/[^"<]*\/data\/(?:link\/s|executor-link\/server)\.sock/;
 
 interface Options {
   base: string;
@@ -683,7 +687,14 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         );
         const restored = await machine_service_snapshot(joined_label());
         assert.ok(candidate_trial, 'The replacement machine service never started');
-        assert.equal(restored.definition, predecessor_service.definition);
+        const [now, before] = [restored, predecessor_service].map(({ definition }) =>
+          definition.replace(HOME_ADDRESS, 'THE HOME'),
+        );
+        assert.equal(now, before);
+        // The home moved in the meantime, and gave this machine its new address.
+        const address = restored.definition.match(HOME_ADDRESS)?.[0];
+        if (o.after_update)
+          assert.equal(address, executor_link_socket_path(join(await realpath(o.root), 'data/db')));
         if (process.platform === 'linux') await check_file_beside(joined_label(), false);
         assert.ok(restored.pid > 0 && restored.pid !== candidate_trial.pid);
         await o.verify_rollback?.();
