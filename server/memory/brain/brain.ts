@@ -215,6 +215,10 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
+  store_file(path: string, slug: string): Promise<void> {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.store_file(path, slug));
+  }
   async save_copy() {
     await renew_copy(this.#options.folder, this.#ready().postgres);
   }
