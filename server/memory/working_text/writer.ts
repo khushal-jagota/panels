@@ -9,6 +9,7 @@ import { json_answer, text_of } from '../learning/json_question.ts';
 import { HOW_TO_READ_PAGES } from '../learning/page_check.ts';
 import type { LearnedPages } from '../learning/pages.ts';
 import { clean_record } from '../secrets.ts';
+import { BRINGS_BACK, LEAVES_OUT } from '../../shared/workflow.ts';
 import type { WorkingTextStore } from './store.ts';
 
 const WORD_LIMIT = 50;
@@ -51,11 +52,10 @@ export async function rewrite_working_text(context: WorkingTextContext): Promise
   const question = `You write a short text about how a User wants agents to work with them. The Boss and each Manager get it. These agents plan and lead the work of others and talk with the User.
 
 - At most ${WORD_LIMIT} words, in short plain sentences. Less is more. Often the right text is one sentence, or empty.
-- Only four subjects: when to write to the User, how to write to them, which small choices in the work to make alone, and what to ask first. Leave out all else: how a product, a page or a picture looks, facts about the subject of the work, and what the User wants done.
+- Only four subjects: when to write to the User, how to write to them, what to do alone, and what to ask first. Leave out all else: how a product, a page or a picture looks, facts about the subject of the work, and what the User wants done.
 - Keep the width of each page. A page says in its text if it counts for all work, for one kind of work or for one case. One case never becomes a rule here. Leave it out. If the reason is wider than the case, that reason can be the point.
 - Keep the weight of each point. A firm point of the User and a pattern that several works show are plain. A wish, a guess or an open question stays one: "The User leans to ...". Leave out one finding of an agent.
 - Leave out an order for one time, and a day or a time for one thing. From "the report comes on Friday" comes nothing.
-- **Never give a permission.** Leave out each rule that lets an agent do more by itself with money, accounts, sign-ins, access, secrets, releases, merges, deletion, checks, or messages and posts to other people, also if the User gave it for all work. Leave out also a wide rule that covers these, such as "do not ask me". Leave out also that an agent need not show or report something of these. Do not write a part of such a rule, a limit of it or an exception to it. A rule that makes an agent more careful can stay.
 - The agents read the texts under "What they know" at each start. Leave out what stands there, also in other words, except where the User corrected an agent about it or wants something different. If nothing is left, the text is empty.
 - Speak to the agent, and call the User "the User". Never write "I", "me" or "my" for them.
 - Give a reason only if a page gives it. Never make one.
@@ -98,8 +98,8 @@ Answer with JSON only: {"text":"...","reason":"one line: what changed and why"}`
           : '',
       ].filter(Boolean),
       against_the_user: [
-        lost.length ? `It leaves out what you wrote yourself: ${quoted(lost)}.` : '',
-        back.length ? `It brings back what you removed: ${quoted(back)}.` : '',
+        lost.length ? `${LEAVES_OUT}: ${quoted(lost)}.` : '',
+        back.length ? `${BRINGS_BACK}: ${quoted(back)}.` : '',
       ].filter(Boolean),
     };
   };
@@ -115,8 +115,8 @@ Answer with JSON only: {"text":"...","reason":"one line: what changed and why"}`
     wrong = wrong_with(written, WORD_LIMIT + WORDS_OVER);
     if (wrong.form.length) throw new Error(wrong.form.join(' '));
   }
-  const reason = wrong.against_the_user.join(' ') || written.reason;
-  return store.save_learned(seen, { text: written.text, reason });
+  const against = wrong.against_the_user.join(' ');
+  return store.save_learned(seen, { text: written.text, reason: against || written.reason });
 }
 const quoted = (lines: readonly string[]) => lines.map((line) => `“${line}”`).join(', ');
 const as_list = (lines: readonly string[]) => lines.map((line) => `- ${line}`).join('\n') || 'none';

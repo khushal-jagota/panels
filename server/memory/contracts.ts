@@ -380,7 +380,7 @@ export interface WorkingText {
   /** In use now. Empty when there is none. */
   readonly text: string;
   readonly locked: boolean;
-  /** Not in use before the User says yes. */
+  /** A text that a lock keeps out, or that waits for the yes of the User. */
   readonly waiting: WaitingWorkingText | null;
   /** The newest first. */
   readonly versions: readonly WorkingTextVersion[];

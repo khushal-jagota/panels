@@ -5,7 +5,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import { LEARNED_GIVES_NO_RIGHT } from '../../worker_types/guidance.ts';
+import { needs_a_yes } from '../../shared/workflow.ts';
 import type {
   WaitingWorkingText,
   WorkingText,
@@ -59,16 +59,23 @@ export class WorkingTextStore {
     });
   }
   /**
-   * The memory wrote this from `seen`. It always waits for the User, also when it only takes the text
-   * away. False when somebody changed the text while the model wrote.
+   * The memory wrote this from `seen`, and an empty text takes the text away. False when somebody
+   * changed the text while the model wrote.
    */
   save_learned(seen: WorkingText, written: WaitingWorkingText): boolean {
     return this.#database.write((tx) => {
       const present = read(tx);
       const same = (one: WorkingText) => [one.text, one.locked, one.versions];
       if (!isDeepStrictEqual(same(present), same(seen))) return false;
-      write(tx, { ...present, waiting: written.text === present.text ? null : written });
+      this.#take(tx, present, written.text === present.text ? null : written);
       return true;
+    });
+  }
+  /** A waiting text goes into use as soon as neither a lock nor the User holds it. */
+  use_free(): void {
+    this.#database.write((tx) => {
+      const present = read(tx);
+      if (present.waiting) this.#take(tx, present, present.waiting);
     });
   }
   /**
@@ -101,13 +108,18 @@ export class WorkingTextStore {
 
 ${present.text}
 
-It takes the place of an older text of this kind. If a rule in your own files says something else about how to write or how to work, follow this text, unless the User said the other thing after ${day}. A rule in your own files that tells you to ask first stays.
+It takes the place of an older text of this kind. If a rule in your own files says something else about how to write or how to work, follow this text, unless the User said the other thing after ${day}.
 
-${LEARNED_GIVES_NO_RIGHT} Do not copy this text into your files.`,
+Do not copy this text into your files.`,
     );
     return last?.includes(text) ? null : text;
   }
 
+  #take(tx: TransactionSql, present: WorkingText, written: WaitingWorkingText | null): void {
+    if (!written || present.locked || needs_a_yes(written.reason, present.versions))
+      return write(tx, { ...present, waiting: written });
+    this.#save(tx, present, { ...written, saved_by: 'memory' });
+  }
   #save(
     tx: TransactionSql,
     present: WorkingText,

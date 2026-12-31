@@ -50,14 +50,14 @@
   const waitingNote = $derived(`${present?.locked ? "The text above is locked, so this newer text waits. To use it, unlock the text above."
     : !waiting?.text ? "Your staff wants to take the text above away. It stays until you say yes."
       : present?.text ? "Your staff wrote this newer text. Nobody gets it before you use it. It then takes the place of the text above."
-        : "Your staff wrote this text from what you said. Nobody gets it before you use it."} Why: ${waiting?.reason ?? ""}`);
+        : "Your staff wrote this text. Nobody gets it before you use it."} Why: ${waiting?.reason ?? ""}`);
 </script>
 
 <SettingsRow label="How your staff works with you" {description} rowId="memory:working-text">
   {#snippet control()}{#if newest || waiting}<Button variant={waiting && !present?.locked ? "primary" : "ghost"} onclick={() => sheet.open()}>Read</Button>{/if}{/snippet}
 </SettingsRow>
 <SettingsSheet title="How your staff works with you" wide scrimCancels bind:this={sheet} onCancel={() => void sheet.close()}>
-  <p>The Boss and all Managers get this when a conversation starts, after it is compacted, and when it changes. It gives them no permission. Each new text from your staff waits for your yes.</p>
+  <p>The Boss and all Managers get this when a conversation starts, after it is compacted, and when it changes. New texts from your staff come by themselves. A text waits for you only if it goes against your own edit, or if you went back to an older version.</p>
   {#if present && newest}
     <div class="working-head">
       {#if present.versions.length > 1}

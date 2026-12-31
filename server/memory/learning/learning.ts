@@ -13,7 +13,7 @@ import { plain } from './exact_words.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
 import { clean_record, clean_text } from '../secrets.ts';
-import { read_worker_type_learning } from '../../worker_settings/service.ts';
+import { read_worker_type_learning, use_free_guidance } from '../../worker_settings/service.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
 import { read_stage_learning, write_waiting_guidance } from '../../worker_types/versions.ts';
 import type { LearningView, LessonNotUsed } from '../contracts.ts';
@@ -243,6 +243,10 @@ export class Learning {
   }
   async #run(): Promise<void> {
     await this.#check_of_pages.put_back();
+    const { database, db_path, working_text } = this.#options;
+    if (this.#options.memory.ready?.only_my_taste === false)
+      use_free_guidance(database, { now: this.#now, database_parent: dirname(db_path) });
+    working_text.use_free();
     const { went_back_to } = this.#options.memory;
     if (went_back_to !== null) {
       this.#queue.do_again(went_back_to);
