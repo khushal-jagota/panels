@@ -9,7 +9,7 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
 import { checkIPhoneDraft, seedIPhoneDraft } from './iphone_draft.ts';
-import { checkUnsentWork, forward, forwardLiveConnection, leaveUnsentWork, startChatWithPage } from './unsent_work.ts';
+import { checkUnsentWork, forward, forwardLiveConnection, leaveUnsentWork, startChatWithPage, waitForHomeScreens } from './unsent_work.ts';
 import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
@@ -260,6 +260,7 @@ try {
     assert(!output().includes('native install requested'));
   };
   let page = await connect();
+  if (home) await waitForHomeScreens(page, home);
   if (move) {
     const script = (text: string) => execFileSync('/usr/bin/osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
     const screenshot = (name: string) => execFileSync('/usr/sbin/screencapture', ['-x', join(evidence!, name + '.png')]);
@@ -332,6 +333,7 @@ try {
     app = launch();
     page = await connect();
     await page.waitForURL('regularstaff://app/**');
+    if (home) await waitForHomeScreens(page, home);
     assert.equal(await page.evaluate(() => localStorage.getItem('proof-unsent-text')), 'Kept from the earlier address');
     assert.deepEqual(await place(), firstPlace);
     if (ticket) {

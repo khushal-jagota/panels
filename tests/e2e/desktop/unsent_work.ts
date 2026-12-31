@@ -71,6 +71,14 @@ export function forwardLiveConnection(server: ServerHandle, peer: Server): void 
   });
 }
 
+/** A first start opens the packed screens, then loads the page again with the screens of the home. */
+export async function waitForHomeScreens(page: Page, server: ServerHandle): Promise<void> {
+  const script = /<script[^>]+src="([^"]+)"/.exec(await (await fetch(server.base)).text())?.[1];
+  assert(script, 'The test home must serve built screens.');
+  await page.waitForFunction(src => !!document.querySelector(`script[src="${src}"]`), script);
+  await page.locator('html[data-panels-ready]').waitFor();
+}
+
 const chat = (page: Page) => page.locator('[data-conversation-input]');
 
 async function openTicket(page: Page, ticket: string) {
