@@ -704,6 +704,8 @@ function earlyFixture(t) {
   return { ...mac, left, ready, downloads, inTwoParts, until };
 }
 
+const noTimers = () => !process.getActiveResourcesInfo().includes('Timeout');
+
 test('the choice takes the early download at its start, in the middle or at its end, and shows nothing before', async (t) => {
   for (const point of ['start', 'middle', 'end']) await t.test(point, async (t) => {
     const mac = earlyFixture(t);
@@ -757,6 +759,24 @@ test('an early download that failed, is damaged, is old or has too little space 
     assert.deepEqual(mac.left(), []);
     if (name === 'old') Date.now.mock.restore();
   });
+  // Risk: a timer that outlives its download says "No connection" in the next one, and the app cannot end.
+  await t.test('its file cannot open', async (t) => {
+    const mac = earlyFixture(t);
+    const files = require('node:fs/promises');
+    const real = files.open;
+    let code = 'EACCES';
+    t.mock.method(files, 'open', (path, ...rest) => code && path.endsWith('release.zip')
+      ? Promise.reject(Object.assign(new Error(`${code}: open '${path}'`), { code })) : real(path, ...rest));
+    await mac.setup.startEarlyDownload();
+    await mac.until(() => mac.downloads() === 1 && mac.left().length === 0);
+    await mac.until(noTimers);
+    assert.equal((await mac.setup.start()).problem, 'Regular Staff could not save the download on this Mac. Try again.');
+    code = 'ENOSPC';
+    assert.equal((await mac.setup.start()).problem, 'This Mac does not have enough free disk space. Free some space, then try again.');
+    await mac.until(noTimers);
+    code = null;
+    assert.equal((await mac.setup.start()).phase, 'done');
+  });
   await t.test('the disk is full now, or a server answers now', async (t) => {
     const mac = earlyFixture(t);
     await mac.setup.startEarlyDownload();
@@ -777,6 +797,7 @@ test('another choice, a join or a quit throws the early download away', async (t
     'another choice': (mac) => mac.setup.dropEarlyDownload(),
     'a join': (mac) => mac.setup.join({}),
     'a quit': (mac) => { mac.setup.leaveEarlyDownload(); },
+    'a stop': async (mac) => { const choice = mac.setup.start(); await mac.setup.stop(); await choice; },
   })) for (const point of ['middle', 'end']) await t.test(`${name}, ${point}`, async (t) => {
     const mac = earlyFixture(t);
     const parts = point === 'middle' ? await mac.inTwoParts() : null;
@@ -784,6 +805,7 @@ test('another choice, a join or a quit throws the early download away', async (t
     if (parts) await parts.started(); else await mac.ready();
     await leave(mac);
     await mac.until(() => mac.left().length === 0);
+    await mac.until(noTimers);
     await mac.setup.startEarlyDownload();
     assert.equal(mac.downloads(), 1, 'it starts once');
   });
