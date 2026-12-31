@@ -1664,8 +1664,8 @@ test('learned guidance goes live by itself, keeps what the User locked, and read
     omitted: expect.any(Number),
     shortened: expect.any(Number),
   });
-  // The same day brings the text for The Boss and the Managers.
-  expect(texts.read()).toMatchObject({ text: 'Talk softly.', waiting: null });
+  // The same day brings the text for The Boss and the Managers. The first one waits for a yes.
+  expect(texts.read()).toMatchObject({ text: '', waiting: { text: 'Talk softly.' } });
   const works = async (seconds = 0) => {
     await work_after(seconds);
     await learning.learning.drain();

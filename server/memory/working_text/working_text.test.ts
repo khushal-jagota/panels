@@ -7,7 +7,7 @@ import { rewrite_working_text } from './writer.ts';
 
 // Risk: a text never reaches a Manager, a link or a project page becomes a rule for all, or the memory
 // undoes an edit of the User.
-test('a text for Managers goes live by itself, keeps the edits of the User and comes once', async () => {
+test('a text for Managers waits for one yes, then goes live by itself, keeps the edits of the User and comes once', async () => {
   const database = fixture();
   database.write((tx) =>
     tx.run(
@@ -71,7 +71,13 @@ test('a text for Managers goes live by itself, keeps the edits of the User and c
     /## The skill panels-chief-of-staff\n[^]*"Keep it short\."[^]*"Ask one thing\."/,
   );
   expect(asked.at(-1)).not.toMatch(/"A link\."|"Only roses\."/);
-  expect(first).toMatchObject({ text: 'Write short.', waiting: null });
+  // The first text waits for the yes of the User, and nobody gets it before.
+  expect(first).toMatchObject({ text: '', waiting: { text: 'Write short.' }, versions: [] });
+  store.use_free();
+  expect(store.read()).toEqual(first);
+  expect(store.for_agent(CHIEF, 'talk', [])).toBeNull();
+  store.change({ use: first.waiting! });
+  expect(store.read()).toMatchObject({ text: 'Write short.', waiting: null });
   const got = store.for_agent(CHIEF, 'talk', [])!;
   expect(got).toContain('\n\nWrite short.\n\n');
   expect(got).not.toMatch(/ask first|do not follow/);
@@ -114,6 +120,16 @@ test('a text for Managers goes live by itself, keeps the edits of the User and c
   expect(() => store.change({ use: { text: 'Older.', reason: '' } })).toThrow('newer');
   store.change({ use: waiting! });
   expect((await learns('Write short.')).text).toBe('Write short.');
+
+  // The User changes the first text instead of a plain yes. Only their own words are theirs.
+  const own = new WorkingTextStore(fixture(), () => new Date(1000));
+  own.save_learned(own.read(), { text: 'Write short. Ask first.', reason: 'New.' });
+  own.change({ text: 'Write short. Ask late.', replaces: '' });
+  expect(own.read()).toMatchObject({
+    text: 'Write short. Ask late.',
+    waiting: null,
+    versions: [{ saved_by: 'owner' }, { saved_by: 'memory', text: 'Write short. Ask first.' }],
+  });
 
   // Somebody edits while the model writes.
   const seen = store.read();

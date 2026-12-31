@@ -7,7 +7,7 @@
   import { reviewOutbox } from "../lib/review/outbox.svelte";
   import { cardReads } from "../lib/review/prepare";
   import { projectWebReviewQueue } from "../lib/review/queue";
-  import { claimsCards } from "../lib/review/claimsCards";
+  import { memoryCards } from "../lib/review/memoryCards";
   import { reviewPlaceLeft } from "../lib/review/returnPlace";
   import { wideLayout } from "../lib/stage/frame.svelte";
 
@@ -34,5 +34,6 @@
   createQueries(() => ({ queries: reads.flatMap(({ messages }) => messages) }));
   createQueries(() => ({ queries: reads.flatMap(({ questions }) => questions) }));
   createQueries(() => ({ queries: reads.flatMap(({ claims }) => claims) }));
-  $effect(() => claimsCards.set(queue.data?.claims ? 1 : 0));
+  createQueries(() => ({ queries: reads.flatMap(({ workingText }) => workingText) }));
+  $effect(() => memoryCards.set([queue.data?.working_text, queue.data?.claims].filter(Boolean).length));
 </script>

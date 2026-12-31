@@ -391,6 +391,10 @@ export interface WorkingText {
   readonly locked: boolean;
   /** A text that a lock keeps out, or that waits for the yes of the User. */
   readonly waiting: WaitingWorkingText | null;
+  /** Unix seconds. */
+  readonly waiting_since?: number;
+  /** The waiting words that the User skipped in Review. */
+  readonly skipped?: string;
   /** The newest first. */
   readonly versions: readonly WorkingTextVersion[];
 }

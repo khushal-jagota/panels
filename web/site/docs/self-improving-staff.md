@@ -14,7 +14,7 @@ Self-improving staff keeps what you said, and passes it on.
 1. **You work as usual.** You tell a Worker to put the result first.
 2. **It takes a note.** When the [[Tickets|Ticket]] is Done, a small AI model reads it once and writes down what you want, with your exact words. It does the same once a day for your talks with [[The Boss]] and your [[Managers]]. It learns from your words, and not from what agents say.
 3. **It writes guidance.** From the notes, a second model writes short guidance for each kind of work, such as "Start with the result. Keep it short."
-4. **The guidance changes by itself.** The new text takes the place of the old one, and later changes come by themselves too. Open Settings, **Task types**, to read it. You can change a text, lock it, or go back to an older version. A new text waits for you, with the button **Use it**, only if it goes against your own edit or if you went back to an older version.
+4. **The guidance changes by itself.** The new text takes the place of the old one, and later changes come by themselves too. Open Settings, **Task types**, to read it. You can change a text, lock it, or go back to an older version. A new text waits for you, with the button **Use it**, only if it goes against your own edit or if you went back to an older version. Your staff also writes one short text on how The Boss and your Managers work with you. The first one waits for your yes in [[Review]].
 5. **The next Worker starts with it.** It knows from the first moment that you want the result first.
 
 You can also turn on some of your accounts, so that your staff learns your people, promises and plans. It only reads them.
