@@ -79,7 +79,6 @@
     "panelsFill",
     "panelsHold",
     "panelsBridgeVersion",
-    "panelsUpdateFeed",
     "PanelsResumesMachineUpdates",
     "PANELS_SERVER_URL",
     "PANELS_TAILSCALE_CLI",

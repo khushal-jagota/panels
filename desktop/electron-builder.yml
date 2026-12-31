@@ -1,6 +1,4 @@
-appId: com.khushaljagota.panels.desktop
-# Older installed clients verify Panels.app inside the ZIP, so keep that archive path.
-executableName: Panels
+appId: com.regularstaff.desktop
 afterPack: ./scripts/package_mac_helper.cjs
 files:
   - build/**
@@ -17,13 +15,12 @@ mac:
       to: Assets.car
     - from: ../scripts/panels_server_setup.sh
       to: panels_server_setup.sh
-  # Keep the executable name too. Otherwise ShipIt renames its own path before relaunch.
   # productName also names Electron's helpers, which must match CFBundleName.
   extendInfo:
-    CFBundleIconName: Panels
-    PanelsResumesMachineUpdates: true
+    CFBundleIconName: RegularStaff
+    RegularStaffResumesMachineUpdates: true
     NSMicrophoneUsageDescription: Regular Staff records the messages that you speak.
-  artifactName: Panels-mac-${arch}.${ext}
+  artifactName: Regular-Staff-${arch}.${ext}
   category: public.app-category.productivity
   target:
     - target: dmg
@@ -39,7 +36,7 @@ dmg:
   contents:
     - { x: 130, y: 220, type: file }
     - { x: 410, y: 220, type: link, path: /Applications }
-  artifactName: Panels-mac-${arch}.${ext}
+  artifactName: Regular-Staff.${ext}
   sign: true
   # The signed workflow notarizes and staples the container after packaging, so updater metadata
   # must describe the ZIP only, before that change.

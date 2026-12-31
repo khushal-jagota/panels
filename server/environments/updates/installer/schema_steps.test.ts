@@ -678,7 +678,7 @@ it('an update corrects the installed service files, keeps the settings of the VP
       assert(corrected.includes('<key>ExitTimeOut</key><integer>90</integer>'));
       assert(corrected.includes('<key>PLAN_KEPT</key><string>yes</string>'));
       // The home keeps the form that it was installed with.
-      assert.equal(corrected.includes('com.khushaljagota.panels.desktop'), names_app);
+      assert.equal(corrected.includes('com.regularstaff.desktop'), names_app);
       assert.equal(corrected.includes('--panels-worker-spawn-v2'), names_app);
       restore_service_files(request.data_directory, request.attempt_id);
       assert.equal(readFileSync(job, 'utf8'), 'the old job');

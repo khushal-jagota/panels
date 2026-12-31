@@ -11,7 +11,7 @@ export const packaged = join('/opt', program);
 export const start = join(packaged, names.linux_app_launcher.newest);
 
 function valid(version: unknown): version is string {
-  return typeof version === 'string' && !!desktopRelease('desktop-v' + version, false, false);
+  return typeof version === 'string' && !!desktopRelease('mac-v' + version, false, false);
 }
 
 export function release(folder: string) {

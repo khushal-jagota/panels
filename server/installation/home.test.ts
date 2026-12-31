@@ -568,7 +568,10 @@ test('replacement root and changed service files retain their trees before any u
     for (const { path, format, content } of plan!.files)
       if (format) {
         const job = JSON.parse(content);
-        assert.deepEqual(job.AssociatedBundleIdentifiers, ['com.khushaljagota.panels.desktop']);
+        assert.deepEqual(job.AssociatedBundleIdentifiers, [
+          'com.regularstaff.desktop',
+          'com.khushaljagota.panels.desktop',
+        ]);
         const folder = path.endsWith('.machine.plist') ? 'machine/runtime' : 'app';
         assert.equal(
           job.ProgramArguments[0],

@@ -9,16 +9,16 @@ import { releaseRepository, REPOSITORY_API } from '../this_computer/release';
 
 
 export async function updateFeed(signal?: AbortSignal): Promise<string> {
-  const feed = await releaseFeed('desktop', signal);
+  const feed = await releaseFeed('mac', signal);
   if (!feed) throw new Error('No stable desktop release exists');
   return feed.url;
 }
 
-export async function releaseFeed(platform: 'desktop' | 'linux', signal?: AbortSignal) {
+export async function releaseFeed(platform: 'mac' | 'linux', signal?: AbortSignal) {
   const report = reporter();
   const metadata = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'));
-  if (metadata.panelsUpdateFeed !== undefined) {
-    const feed = metadata.panelsUpdateFeed;
+  if (metadata.updateFeed !== undefined) {
+    const feed = metadata.updateFeed;
     if (feed?.provider !== 'generic' || typeof feed.url !== 'string') throw new Error('Invalid packaged proof feed');
     const url = new URL(feed.url);
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid packaged proof feed URL');

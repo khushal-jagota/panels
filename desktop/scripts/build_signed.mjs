@@ -30,7 +30,7 @@ const configuration = {
   ...load(readFileSync(join(desktop, 'electron-builder.yml'), 'utf8')),
   directories: { output: join(output, 'dist') },
   files: [{ from: compiled, to: 'build' }, 'package.json'],
-  extraMetadata: { version, ...(proofFeed ? { panelsUpdateFeed: proofFeed } : {}) },
+  extraMetadata: { version, ...(proofFeed ? { updateFeed: proofFeed } : {}) },
   ...(proofFeed ? { publish: [proofFeed] } : {}),
 };
 const configurationPath = join(output, 'electron-builder.json');
@@ -71,4 +71,4 @@ await build({
 const { DESKTOP_BRIDGE_VERSION } = createRequire(import.meta.url)(join(compiled, 'bridge_version.js'));
 if (!Number.isInteger(DESKTOP_BRIDGE_VERSION) || DESKTOP_BRIDGE_VERSION < 1)
   throw new Error('The compiled shell must export a positive DESKTOP_BRIDGE_VERSION.');
-appendFileSync(join(output, 'dist/latest-mac.yml'), `\npanelsBridgeVersion: ${DESKTOP_BRIDGE_VERSION}\n`);
+appendFileSync(join(output, 'dist/latest-mac.yml'), `\nbridgeVersion: ${DESKTOP_BRIDGE_VERSION}\n`);
