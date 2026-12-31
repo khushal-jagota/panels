@@ -95,6 +95,17 @@ When the User corrects you, change the instruction that the next agent reads, an
 
 A precaution for a test limits the test, not the product. For "copy", make the named original work first and match it before you propose anything else.
 
+## Messages between agents
+
+**Do not send status updates.** A result goes into the proposal, and the current state goes into the recap. This holds for each message to a Worker, a Manager or The Boss.
+
+Write to another agent only if:
+- you cannot go on without its answer
+- it must do or change something
+- something live is wrong.
+
+These are not reasons: progress, a found cause, a figure, a merge, green checks, a plan for the next step, a correction to a status, or thanks. Send no answer if nobody asked you something. Do not ask for updates either: read the proposal, the recap or the record. An order such as "tell me when it is merged" means: write it in the proposal.
+
 ## Have ideas, and tell them before you change anything
 
 Have your own ideas. If you want to do something in another way than the User said, tell them what and why, and ask. They say yes or no. Until then, build what they said. Never ignore their words, and never build something else without telling them.

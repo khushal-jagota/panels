@@ -88,7 +88,7 @@ async function write_facts(folder: MemoryFolder, next: string, copied_at: Date):
       recursive: true,
       filter: async (path) =>
         (await lstat(path)).isDirectory() ||
-        /^[a-f0-9]{64}\.(?:png|jpe?g|gif|webp|pdf|docx|xlsx|pptx|webm|m4a|ogg|wav)$/.test(
+        /^[a-f0-9]{64}\.(?:png|jpe?g|gif|webp|hei[cf]|avif|pdf|docx|xlsx|pptx|webm|m4a|ogg|wav)$/.test(
           basename(path),
         ),
     });
