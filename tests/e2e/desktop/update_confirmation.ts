@@ -4,6 +4,8 @@ import type { Page } from '@playwright/test';
 
 async function pressUpdate(workspace: Page) {
   const opening = workspace.context().waitForEvent('page');
+  // The app gives Enter to the page, not to a button that gets the focus within 500 ms after a mouse press.
+  await workspace.waitForTimeout(600);
   await workspace.evaluate(() => document.querySelector<HTMLElement>('[data-status-action=install], #update')!.focus());
   await workspace.keyboard.press('Enter');
   const modal = await opening;
