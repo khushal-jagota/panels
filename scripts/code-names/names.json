@@ -70,7 +70,6 @@
     "Panels",
     "panels_server_url",
     "panels_file_part",
-    "panels_join_script",
     "panelsReady",
     "__panelsPrepareScreenReplacement",
     "__panelsCancelScreenReplacement",

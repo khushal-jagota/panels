@@ -708,7 +708,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert(start_files.every((file) => !file.inside_home));
     // The first installer check runs before the download, with its own copy of the names.
     const bootstrap = readFileSync(
-      new URL('../../scripts/panels_install.py', import.meta.url),
+      new URL('../../scripts/regular_staff_install.py', import.meta.url),
       'utf8',
     );
     const suffixes = (name: string) =>

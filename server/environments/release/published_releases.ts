@@ -1,9 +1,10 @@
 /**
- * The one server check that trusts and chooses a published release. `scripts/panels_install.py`
+ * The one server check that trusts and chooses a published release. `scripts/regular_staff_install.py`
  * and `desktop/src/this_computer/release.ts` cannot import it. `testing/published_releases.json` holds
  * the cases that all of them must answer alike.
  */
 import { is_record } from '../../core/records.ts';
+import { PUBLICATION_RECEIPT_NAMES } from './configuration.ts';
 import {
   PREVIOUS_RELEASE_REPOSITORY,
   RELEASE_REPOSITORY,
@@ -180,7 +181,7 @@ export async function find_trusted_publication(
 ): Promise<TrustedPublication | null> {
   for (const release of await candidates(query)) {
     const assets = records(release.assets);
-    const proof = assets.find((asset) => asset.name === 'publication.json');
+    const proof = assets.find((asset) => PUBLICATION_RECEIPT_NAMES.includes(asset.name));
     if (
       proof === undefined ||
       (query.proof_artifact_id !== undefined && proof.id !== query.proof_artifact_id)

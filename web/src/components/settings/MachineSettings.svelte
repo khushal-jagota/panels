@@ -301,7 +301,7 @@
     </div>
     <div class="machine-step">
       <p>3. After the command finishes, remove its temporary script:</p>
-      <pre class="settings-code">rm -- "$panels_join_script"<Button variant="ghost" onclick={() => copy("cleanup", 'rm -- "$panels_join_script"')} aria-label="Copy cleanup command">{copied === "cleanup" ? "Copied" : "Copy"}</Button></pre>
+      <pre class="settings-code">rm -- "$regular_staff_join_script"<Button variant="ghost" onclick={() => copy("cleanup", 'rm -- "$regular_staff_join_script"')} aria-label="Copy cleanup command">{copied === "cleanup" ? "Copied" : "Copy"}</Button></pre>
     </div>
     <div class="settings-actions"><Button variant="primary" onclick={() => void finishAdding()}>Done</Button></div>
   {/if}

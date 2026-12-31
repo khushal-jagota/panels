@@ -242,7 +242,7 @@ CMD ["/sbin/init"]
     for (const [from, to] of [
       [join(root, 'first/panels-linux-executor.tar.gz'), 'package.tar.gz'],
       [join(root, 'first/linux-executor-publication.json'), 'receipt.json'],
-      [join(source, 'scripts/panels_install.py'), 'panels_install.py'],
+      [join(source, 'scripts/regular_staff_install.py'), 'regular_staff_install.py'],
       [join(source, 'server/drivers/codex/testing/scripted_app_server.ts'), 'agent.ts'],
     ] as const)
       await docker('cp', from, `${BOX}:/srv/${to}`);
@@ -305,7 +305,7 @@ WantedBy=default.target
     );
     await until('the link opens', () => open_link().catch(() => null), 30);
     const output = await in_box(
-      `python3 /srv/panels_install.py join --home ${SOCKET} --machine-id ${own.machine_id} \\
+      `python3 /srv/regular_staff_install.py join --home ${SOCKET} --machine-id ${own.machine_id} \\
         --archive /srv/package.tar.gz --receipt /srv/receipt.json \\
         --revision ${first.application_revision} 2>&1`,
       'box',

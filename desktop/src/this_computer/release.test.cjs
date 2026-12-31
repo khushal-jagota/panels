@@ -1,5 +1,5 @@
 // The app installs whatever release these checks accept. The cases are fictional, and the server
-// and scripts/panels_install.py answer the same ones in their own tests. No network.
+// and scripts/regular_staff_install.py answer the same ones in their own tests. No network.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { readFileSync } = require('node:fs');

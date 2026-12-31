@@ -19,6 +19,7 @@ import {
   MAX_MAC_RUNTIME_MANIFEST_BYTES,
 } from '../../updates/machine/configuration.ts';
 import {
+  COMMAND_PROGRAMS,
   ARCHIVE_MAX_ENTRIES,
   ARCHIVE_MAX_METADATA_BYTES,
   ARCHIVE_MAX_METADATA_ENTRY_BYTES,
@@ -35,6 +36,7 @@ export interface ArchiveMember {
   linkpath: string;
 }
 const files = new Set<ReadEntry['type']>(['File', 'OldFile', 'ContiguousFile']);
+const is_command = (path: string) => (COMMAND_PROGRAMS as readonly string[]).includes(path);
 const ordinary = new Set<ReadEntry['type']>([...files, 'Directory', 'Link', 'SymbolicLink']);
 function refuse(message: string): never {
   throw new AppValidationError(message);
@@ -65,7 +67,7 @@ export class ArchiveMembers {
   readonly #linux_files = new Set<string>();
   readonly #linux_json = new Map<string, Buffer>();
   #inventory: string | undefined;
-  #regularStaff = false;
+  #regularStaff: boolean | undefined;
   #linux_invalid: string | undefined;
   readonly purpose: 'extraction' | 'mac-inspection';
   readonly #parser: Parser;
@@ -201,9 +203,8 @@ export class ArchiveMembers {
     const json = member.path === 'manifest.json' || member.path === 'runtime/contract.json';
     if (
       !json &&
-      !['runtime/inventory.json', 'bin/panels', 'server/executor/mac/entrypoint.ts'].includes(
-        member.path,
-      )
+      !is_command(member.path) &&
+      !['runtime/inventory.json', 'server/executor/mac/entrypoint.ts'].includes(member.path)
     )
       return;
     if (this.#linux_files.has(member.path) || !files.has(member.type)) {
@@ -225,8 +226,10 @@ export class ArchiveMembers {
       entry.on('end', () => {
         this.#inventory = hash.digest('hex');
       });
-    } else if (member.path === 'bin/panels')
-      this.#regularStaff = member.size > 0 && (member.mode & 0o111) !== 0;
+    } else if (is_command(member.path)) {
+      const runs = member.size > 0 && (member.mode & 0o111) !== 0;
+      this.#regularStaff = (this.#regularStaff ?? true) && runs;
+    }
   }
   #finish_linux(): void {
     if (this.#linux_invalid) throw new MacArchiveInspectionError('refusal', this.#linux_invalid);
@@ -269,7 +272,7 @@ export class ArchiveMembers {
         version: 2,
         app_sha: identity.app_sha,
         inventory_sha256: contract.inventory_sha256,
-        panels: this.#regularStaff,
+        panels: this.#regularStaff === true,
       };
     } catch (error) {
       if (!(error instanceof Error)) throw error;

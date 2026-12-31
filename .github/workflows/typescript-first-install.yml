@@ -42,7 +42,7 @@ permissions:
   actions: read
 
 jobs:
-  # The real scripts/panels_server_setup.sh and the public release, over a real SSH server.
+  # The real scripts/regular_staff_server_setup.sh and the public release, over a real SSH server.
   # Tailscale's sign-in is a private Headscale server with fictional accounts.
   server-setup:
     if: github.event_name == 'workflow_dispatch' && inputs.prove_server_setup
@@ -232,7 +232,7 @@ jobs:
             launchctl print "gui/$(id -u)" > "$FIRST_INSTALL_ROOT/evidence/login-session.log"
           fi
           scripts/dev npm --prefix server ci
-          nice -n 15 python3 scripts/panels_install_test.py
+          nice -n 15 python3 scripts/regular_staff_install_test.py
       - name: Exercise both home names in the app, moves, recovery and removal
         if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
         run: |

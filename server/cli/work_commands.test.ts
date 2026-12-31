@@ -293,7 +293,7 @@ test('machine commands print the credential once and merge ticket destination in
     ]);
     const command = joined.stdout
       .split('\n')
-      .find((line) => line.startsWith('panels_join_script='))!;
+      .find((line) => line.startsWith('regular_staff_join_script='))!;
     expect(command).toContain(remote);
     expect(command).toContain(revision);
     expect(command).not.toContain(private_grant.credential);

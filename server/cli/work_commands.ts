@@ -1444,7 +1444,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           'At the private credential prompt, paste this value:',
           credential,
           'Keep this value private. Credential replacement revokes it.',
-          'After the command, remove its temporary script: rm -- "$panels_join_script"',
+          'After the command, remove its temporary script: rm -- "$regular_staff_join_script"',
           '',
         ].join('\n'),
       );

@@ -8,7 +8,7 @@ The machine needs no Node, no Xcode tools and no signing identity.
 
 ## What the join does
 
-The command downloads `scripts/panels_install.py`, which fetches the release's `panels-mac-runtime` artifact and starts the join step
+The command downloads `scripts/regular_staff_install.py`, which fetches the release's `panels-mac-runtime` artifact and starts the join step
 (`server/environments/mac_executor/join_main.ts` and `join.ts`).
 The join refuses an existing installation. If a step fails, it removes what it made, and its error includes the last launch error.
 It writes these fixed paths:

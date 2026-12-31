@@ -187,7 +187,10 @@ def main():
         raise ValueError("Candidate build differs from workflow commit")
     if sha == old_sha:
         raise ValueError("Distinct installed revisions are required")
-    script = github(f"contents/scripts/panels_install.py?ref={old_sha}")
+    scripts = {file["name"] for file in github(f"contents/scripts?ref={old_sha}")}
+    # A release from before the new names has only the old script.
+    name = next(name for name in ("regular_staff_install.py", "panels_install.py") if name in scripts)
+    script = github(f"contents/scripts/{name}?ref={old_sha}")
     (ROOT / "predecessor-install.py").write_bytes(base64.b64decode(script["content"]))
     machine_asset = "mac.zip" if MAC else "linux-executor.zip"
     app = {"manifest": manifest, "archive_sha256": home_digest, "artifact_id": 2,

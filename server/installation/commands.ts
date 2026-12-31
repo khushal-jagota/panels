@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { HOME_COMMAND } from './configuration.ts';
-import { home_command_wrapper } from './logic/home.ts';
+import { home_command_wrapper, later_home_command_wrapper } from './logic/home.ts';
 import { INSTALLED_NAMES } from './names.ts';
 
 export const STAFF_COMMAND = INSTALLED_NAMES.staff_command.newest;
@@ -61,9 +61,10 @@ export function owns_staff(
   accessSync(join(root, 'bin/panels'), constants.X_OK);
   if (selected === path) return true;
   if (!install || selected !== join(home, STAFF_COMMAND)) return false;
-  if (!matches(selected, home_command_wrapper(install, 'staff'))) return false;
+  const later = matches(selected, later_home_command_wrapper(install));
+  if (!later && !matches(selected, home_command_wrapper(install, 'staff'))) return false;
   accessSync(selected, constants.X_OK);
-  accessSync(join(install, 'app/bin/panels'), constants.X_OK);
+  accessSync(join(install, later ? 'app/bin/staff' : 'app/bin/panels'), constants.X_OK);
   return true;
 }
 /** The shared script in ops/panels-environments predates the home installer. */

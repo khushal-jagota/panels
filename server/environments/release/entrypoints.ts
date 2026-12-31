@@ -84,15 +84,15 @@ export async function write_app_entrypoints(
       `exec "$root"/${shell_quote(input)} "$@"\n`,
   );
   assert_release_execution(execution);
-  await writeFile(
-    join(root, 'bin/panels-launcher'),
-    prefix + `exec ${node} "$root/server/environments/release/launcher_main.ts" "$@"\n`,
-  );
+  for (const name of ['bin/regular-staff-launcher', 'bin/panels-launcher'])
+    await writeFile(
+      join(root, name),
+      prefix + `exec ${node} "$root/server/environments/release/launcher_main.ts" "$@"\n`,
+      { mode: 0o755 },
+    );
   assert_release_execution(execution);
   await writeFile(join(root, 'bin/staff'), STAFF_LAUNCHER, { mode: 0o755 });
   await chmod(join(root, 'bin/panels'), 0o755);
-  assert_release_execution(execution);
-  await chmod(join(root, 'bin/panels-launcher'), 0o755);
   assert_release_execution(execution);
 }
 export async function build_app_launch_env(
@@ -128,7 +128,7 @@ export async function launch_app(
 ): Promise<never> {
   const root = await resolved_path(app_root);
   if (args.operation === 'environment')
-    return execve(join(root, 'bin/panels'), [join(root, 'bin/panels'), ...args.argv], ambient);
+    return execve(join(root, 'bin/staff'), [join(root, 'bin/staff'), ...args.argv], ambient);
   if (process.platform === 'darwin' && process.arch !== 'arm64')
     throw new AppValidationError('Mac home launch requires an arm64 Node runtime');
   if (process.platform === 'darwin' && args.mode === 'managed-linux')

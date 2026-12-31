@@ -4,8 +4,8 @@
  * reader accepts `earlier` too.
  * An update moves the service, the program and the app of a joined machine to `newest`.
  *
- * `desktop/src/installation_names.ts` and `scripts/panels_install.py` hold copies of the names that
- * they use, `scripts/panels_server_setup.sh` holds the server names, and `scripts/panels_keep_running.sh` holds two.
+ * `desktop/src/installation_names.ts` and `scripts/regular_staff_install.py` hold copies of the names that
+ * they use, `scripts/regular_staff_server_setup.sh` holds the server names, and `scripts/regular_staff_keep_running.sh` holds two.
  * `names.test.ts` compares them.
  */
 export interface InstalledName {

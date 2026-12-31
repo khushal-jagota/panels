@@ -63,7 +63,7 @@ const revision = qualifying
   : process.env.GITHUB_SHA!;
 const bootstrap = qualifying
   ? join(base, 'predecessor-install.py')
-  : join(source, 'scripts/panels_install.py');
+  : join(source, 'scripts/regular_staff_install.py');
 // A replay joins through the previous installer, even after the defaults change.
 const script = await readFile(bootstrap, 'utf8');
 const table = /^INSTALLED_NAMES: .* = (\{\n[^]*?\n\})$/m.exec(script);
@@ -322,7 +322,7 @@ async function survive_manager_end() {
   await run('protection', [
     'sudo',
     'sh',
-    join(source, 'scripts/panels_keep_running.sh'),
+    join(source, 'scripts/regular_staff_keep_running.sh'),
     userInfo().username,
   ]);
   const before = await pids();
@@ -352,7 +352,7 @@ async function refuse_duplicate() {
   const duplicate = await run_release_command(
     [
       'python3',
-      join(source, 'scripts/panels_install.py'),
+      join(source, 'scripts/regular_staff_install.py'),
       'home',
       '--isolated-providers',
       '--skip-command-link',
@@ -550,7 +550,9 @@ try {
     execution,
     false,
   );
-  const command = output.split('\n').find((line) => line.startsWith('panels_join_script='));
+  const command = output
+    .split('\n')
+    .find((line) => /^(?:panels|regular_staff)_join_script=/.test(line));
   const credential = output.split('\n').find((line) => /^[A-Za-z0-9_-]{43}$/.test(line));
   assert.ok(command && credential, 'The actual join command must supply a private credential');
   const historical_api = qualifying && command.includes(' && gh api ');
@@ -558,14 +560,17 @@ try {
     ? [RELEASE_REPOSITORY, PREVIOUS_RELEASE_REPOSITORY]
     : [RELEASE_REPOSITORY];
   assert.ok(
-    repositories.some((repository) => {
-      const script_source = historical_api
-        ? `repos/${repository}/contents/scripts/panels_install.py?ref=${revision}`
-        : `https://raw.githubusercontent.com/${repository}/${revision}/scripts/panels_install.py`;
-      return command.includes(
-        shell_quote(script_source) + (historical_api ? ' > ' : ' && python3 '),
-      );
-    }),
+    repositories.some((repository) =>
+      // A release from before the new names has only the first one.
+      ['panels_install.py', 'regular_staff_install.py'].some((script) => {
+        const script_source = historical_api
+          ? `repos/${repository}/contents/scripts/${script}?ref=${revision}`
+          : `https://raw.githubusercontent.com/${repository}/${revision}/scripts/${script}`;
+        return command.includes(
+          shell_quote(script_source) + (historical_api ? ' > ' : ' && python3 '),
+        );
+      }),
+    ),
     'The join command must fetch the installer pinned to the installed revision',
   );
   if (!historical_api) assert.match(command, / && curl /);

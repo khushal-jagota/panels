@@ -41,6 +41,8 @@ All four packages (the home and the machine code, for Linux and the Mac) get the
 
 The build of the home and of the Linux machine code also bundles the `staff` command into one file, `server/cli/bundled_command.mjs`, so that a short command starts fast. `bin/panels` starts it only if its digest matches. If the file is missing, damaged or from another build, the command runs from its source. `serve`, `restart`, `stalls`, `environment` and `executor` always run from the source.
 
+The files of a release have old names, such as `panels-app.tar.gz`, until each installed copy knows the later ones. The readers accept both names of a file, of the package format and of the publication (`publication.json`, later `release.json`). A copy that knows only `publication.json` does not see a release with `release.json`, so it takes the newest one before it. Each package has the launcher as `bin/regular-staff-launcher` and as `bin/panels-launcher`.
+
 Each package has both `bin/panels` and `bin/staff`. The latter runs its neighbor and asks for help under the name `staff`. A machine puts its runtime commands before account tools and reports `staff_command` on its lease only after it finds the executable pair. A joined Mac also has both commands in its manual console folder.
 
 A home adds `~/.local/bin/staff` only when it owns the shared `staff` command. Both run the selected app through `app/bin/panels`. If the installer restores an older app, both names still work and the old app shows its original help. A later update can reuse the same files. Setup and updates leave a different `staff` command alone.

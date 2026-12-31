@@ -15,7 +15,7 @@ Each of the two registers a new machine and gives the join command and a private
 On the Linux machine, run the command. Paste the credential at the private prompt. Keep the credential out of command arguments and shell history. Then remove the temporary script:
 
 ```sh
-rm -- "$panels_join_script"
+rm -- "$regular_staff_join_script"
 ```
 
 The join installs under `${XDG_DATA_HOME:-$HOME/.local/share}/regular-staff-machine`. The `data/` folder holds the credential and executor state. The `installation/releases/` folder holds versioned runtimes. The join enables `regular-staff-machine.service` and waits for the executor to reach the home.

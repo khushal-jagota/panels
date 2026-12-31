@@ -41,7 +41,7 @@ try:
                  web.HTTPErrorProcessor, web.HTTPDefaultErrorHandler, web.UnknownHandler):
         https.add_handler(part())
     file = tempfile.NamedTemporaryFile()
-    file.write(https.open("https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_install.py", timeout=30).read())
+    file.write(https.open("https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_install.py", timeout=30).read())
     file.flush()
 except BaseException:
     sys.exit("The download did not start. Check the internet connection and the free space on the disk, then run the command again.")
@@ -88,7 +88,7 @@ The installer runs with the bundled Node from the retained release. Its service 
 For an already downloaded publication you trust, download the installer to a file. Run it with the local archive and receipt:
 
 ```sh
-python3 ./panels_install.py home --time-zone America/New_York --archive /path/to/panels-app.tar.gz --receipt /path/to/publication.json
+python3 ./regular_staff_install.py home --time-zone America/New_York --archive /path/to/panels-app.tar.gz --receipt /path/to/publication.json
 ```
 
 Use the Mac home publication on Mac and the Linux home publication on Linux.
@@ -112,7 +112,7 @@ A rented Linux x86_64 server with systemd can hold the home. One script does the
 step 4 below for you. Run it as root, or with sudo:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_server_setup.sh | sudo sh
 ```
 
 The server must have glibc 2.39 and Python 3.11.8 or newer, for example Debian 13 or Ubuntu 24.04.
@@ -156,7 +156,7 @@ On Linux, the home and the machine code run under the service manager of their u
 - **Protection.** After one administrator command, the manager ignores a plain `kill` and `systemctl --user exit`. The command restarts nothing, and installs cron if it is missing. It also gives the comeback to root (`/etc/cron.d/`), which then works while you are logged in to that computer too:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_keep_running.sh | sudo sh -s -- USER
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_keep_running.sh | sudo sh -s -- USER
 ```
 
 `USER` is the user that runs Regular Staff on that computer. The server setup above and the setup of a cloud computer run it for you. The installer prints it on other Linux computers. A home from before this change gets the comeback with its next update, and you run the command once.
@@ -341,7 +341,7 @@ echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/regular-staf
 - It refuses while an update or a move runs, and for a home that moved. It also refuses a home whose machine code is in another folder, as after a move back.
 - It never follows a link out of the folder. A file without proof stays, and `left` names it.
 - The agents, their own sign-ins, Git, Tailscale and "stay on after logout" stay. So do backups in another folder.
-- On Linux, the files of an administrator in `/etc` stay. `panels_keep_running.sh --remove <account>` deletes them.
+- On Linux, the files of an administrator in `/etc` stay. `regular_staff_keep_running.sh --remove <account>` deletes them.
 - In Tailscale, only the entries for the port of this home go.
 
 ## Stop, restart, and backup
