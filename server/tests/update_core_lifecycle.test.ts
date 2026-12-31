@@ -996,6 +996,28 @@ test('a retained installer keeps startup health-only and orphan recovery retries
       await moving.close();
     }
   }
+  // An ordinary start is not the end of an Update, so it stops no work and moves nothing.
+  const start = vi.fn(async () => {});
+  const ordinary = await owned_server(undefined, {
+    folder_move: { unfinished: () => false, start },
+    before_start(root) {
+      const attempt = saved_attempt({
+        attempt_id: 'ended',
+        from_sha: '9'.repeat(40),
+        to_sha: 'a'.repeat(40),
+        state: 'done',
+      });
+      writeFileSync(join(root, 'data/update-attempt.json'), JSON.stringify(attempt));
+    },
+  });
+  try {
+    vi.spyOn(ordinary.mac_composition.service, 'home_may_stop').mockReturnValue('now');
+    expect(ordinary.context.write_admission.holds_computer(HOME_MACHINE_ID)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(start).not.toHaveBeenCalled();
+  } finally {
+    await ordinary.close();
+  }
 }, 30000);
 
 test('admitted startup notices finish and a stale observer cannot reopen a replacement attempt', async () => {

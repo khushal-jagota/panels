@@ -128,13 +128,13 @@ export interface HomeMoveDependencies {
   };
 }
 
-const RECORD = 'move.json';
+export const HOME_MOVE_RECORD = 'move.json';
 export const HOME_MOVE_REPORT = 'report.txt';
 /** The paths that the move changed in the files of Claude Code and Codex. */
 const CHANGED_PATHS = 'changed-paths.txt';
 
 export function read_home_move(folder: string): HomeMoveRecord | null {
-  const path = join(folder, RECORD);
+  const path = join(folder, HOME_MOVE_RECORD);
   if (!existsSync(path)) return null;
   const value = read_record_json(path);
   if (!is_record(value) || !is_record(value.plan))
@@ -209,7 +209,7 @@ export function write_home_move(plan: HomeMovePlan, revision: string): string {
   const last = read_home_move(folder);
   if (last !== null && !ended(last)) return folder;
   rmSync(join(folder, CHANGED_PATHS), { force: true });
-  atomic_write_json(join(folder, RECORD), {
+  atomic_write_json(join(folder, HOME_MOVE_RECORD), {
     plan,
     way: 'to the new names',
     result: null,
@@ -244,7 +244,7 @@ export async function ask_way_back(
         )
       : [];
   const copied_logins = [...record.copied_logins, ...backwards(later_logins)];
-  atomic_write_json(join(folder, RECORD), {
+  atomic_write_json(join(folder, HOME_MOVE_RECORD), {
     ...record,
     way: 'back to the old names',
     result: null,
@@ -268,14 +268,14 @@ export async function run_home_move(
   if (record.result !== null) return record.result;
   const save = (change: Partial<HomeMoveRecord>) => {
     record = { ...record!, ...change };
-    atomic_write_json(join(folder, RECORD), record);
+    atomic_write_json(join(folder, HOME_MOVE_RECORD), record);
   };
-  const report = (text: string) => {
+  const report = (text: string, reason = '') => {
     const path = join(folder, HOME_MOVE_REPORT);
     const now = new Date(deps.control.now_ms()).toISOString();
     replace_existing_text(
       path,
-      (existsSync(path) ? readFileSync(path, 'utf8') : '') + `${now}  ${text}\n`,
+      (existsSync(path) ? readFileSync(path, 'utf8') : '') + `${now}  ${text}${reason}\n`,
     );
   };
   const { plan } = record;
@@ -304,7 +304,7 @@ export async function run_home_move(
   };
   report_once('Regular Staff goes back to its old place.');
   try {
-    await go_back(record, folder, deps, save, report);
+    await go_back(record, folder, deps, save, report, report_once);
   } catch (error) {
     deps.control.execution.signal.throwIfAborted();
     report_once('It is not back yet, and tries again. ', refusal_words(error));
@@ -315,6 +315,8 @@ export async function run_home_move(
   return 'went back';
 }
 
+/** Another update took the lock in the last moment. */
+class HomeStaysOn extends Error {}
 async function turn(
   way: 'off' | 'on',
   root: string,
@@ -324,8 +326,25 @@ async function turn(
     { command: way === 'off' ? 'turn_off' : 'turn_on', root },
     control,
   );
+  if (way === 'off' && answer.answer === 'refused') throw new HomeStaysOn(answer.reason);
   if (answer.answer !== way)
     throw new Error('reason' in answer ? answer.reason : `The home is not ${way}.`);
+}
+
+/** The home comes first, so another service that fails is a line in the report. */
+async function each_other_unit(
+  name: string,
+  verb: 'start' | 'stop',
+  { control }: HomeMoveDependencies,
+  report: (text: string, reason?: string) => void,
+  action: () => Promise<void>,
+): Promise<void> {
+  try {
+    await action();
+  } catch (error) {
+    control.execution.signal.throwIfAborted();
+    report(`The service ${name} did not ${verb}. Look at it yourself. `, refusal_words(error));
+  }
 }
 
 async function home_at(root: string, control: HomeControlDependencies) {
@@ -346,7 +365,8 @@ async function go(
   const { host, services } = deps.control;
   // The old path is a link then, or missing if the power went between the move and the link.
   const moved = !lstatSync(plan.folders[0]!.from, { throwIfNoEntry: false })?.isDirectory();
-  if (record.start_files === null) {
+  const first = record.start_files === null;
+  if (first) {
     const units: Record<string, UnitState> = {};
     for (const { from } of plan.other_units) units[from] = await deps.other_units.state(from);
     // Nothing changed yet, so a refusal here leaves the home on.
@@ -361,7 +381,19 @@ async function go(
   }
   if (!moved || !existsSync(new_start_file(plan, host))) {
     for (const { from } of plan.other_units) await deps.other_units.stop(from);
-    if (!moved) await turn('off', plan.root.from, deps);
+    if (!moved)
+      try {
+        await turn('off', plan.root.from, deps);
+      } catch (error) {
+        if (first && error instanceof HomeStaysOn) {
+          for (const { from } of plan.other_units)
+            await each_other_unit(from, 'start', deps, report, () =>
+              deps.other_units.start(from, record.units[from]!),
+            );
+          save({ start_files: null });
+        }
+        throw error;
+      }
     report('Regular Staff is off.');
     forget_update_job(moved ? plan.root.to : plan.root.from, plan.service.from, host);
   }
@@ -391,7 +423,9 @@ async function go(
   await services.forget_files();
   await turn('on', plan.root.to, deps);
   for (const { from, to } of plan.other_units)
-    await deps.other_units.start(to, record.units[from]!);
+    await each_other_unit(to, 'start', deps, report, () =>
+      deps.other_units.start(to, record.units[from]!),
+    );
   remove_copied_keychain_logins(record.copied_logins);
   if (host.system === 'linux')
     await deps.other_units.forget(service_changes(plan, host).map(({ from }) => from));
@@ -404,13 +438,15 @@ async function go_back(
   deps: HomeMoveDependencies,
   save: (change: Partial<HomeMoveRecord>) => void,
   report: (text: string) => void,
+  report_once: (text: string, reason?: string) => void,
 ): Promise<void> {
   const { plan } = record;
   const { host, services } = deps.control;
   if (record.start_files === null) return;
   const at_new_place =
     lstatSync(plan.folders[0]!.to, { throwIfNoEntry: false })?.isDirectory() === true;
-  for (const { to } of plan.other_units) await deps.other_units.stop(to);
+  for (const { to } of plan.other_units)
+    await each_other_unit(to, 'stop', deps, report_once, () => deps.other_units.stop(to));
   if (at_new_place) {
     // Without its new start file, nothing of the home can run from there.
     if (existsSync(new_start_file(plan, host))) {
@@ -445,7 +481,10 @@ async function go_back(
   forget_update_unit(plan.root.to, plan.root.from, host);
   await services.forget_files();
   await turn('on', plan.root.from, deps);
-  for (const [name, was] of Object.entries(record.units)) await deps.other_units.start(name, was);
+  for (const [name, was] of Object.entries(record.units))
+    await each_other_unit(name, 'start', deps, report_once, () =>
+      deps.other_units.start(name, was),
+    );
   if (host.system === 'linux')
     await deps.other_units.forget(service_changes(plan, host).map(({ to }) => to));
 }

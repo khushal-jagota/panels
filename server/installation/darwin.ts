@@ -278,7 +278,7 @@ const darwin_home_login_jobs = (root: string, service: string, account_home: str
     folder: root,
   }));
 /** Reads and stops jobs. A job of another installation is an error, never a target. */
-function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
+export function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
   const domain = `gui/${host.uid}`;
   const command = (args: readonly string[], observation = false, allow_nonzero = false) =>
     host.command(

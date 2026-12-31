@@ -46,6 +46,7 @@ import { home_move_folder } from './names.ts';
 import {
   ask_way_back,
   HOME_MOVE_REPORT,
+  home_move_is_unfinished,
   kept_folder,
   planned_home_move,
   read_home_move,
@@ -53,7 +54,13 @@ import {
   write_home_move,
 } from './home_move.ts';
 import { hand_move_plan } from './home_move_by_hand.ts';
-import { unit_control } from './home_move_service.ts';
+import {
+  home_move_service,
+  start_home_move,
+  start_home_way_back,
+  unit_control,
+} from './home_move_service.ts';
+import { refuse_during_a_backup } from './move_home.ts';
 import { count_running_agents, type HomeWorkPart } from './home_work.ts';
 import { home_command_wrapper } from './logic/home.ts';
 import { create_linux_home_service, linux_home_control } from './linux.ts';
@@ -104,6 +111,10 @@ function fixture(system: System, future_home = false) {
   const stuck = new Set<string>();
   /** The jobs that the switch in Login Items started again. */
   const by_switch = new Set<string>();
+  /** Services that do not start. */
+  const broken = new Set<string>();
+  /** Services that do one piece of work and end, and do it now. */
+  const at_work = new Set<string>();
   let crash_at = Infinity;
   /** The number of commands that launchd or systemd still answers. */
   let answers_left = Infinity;
@@ -125,6 +136,9 @@ function fixture(system: System, future_home = false) {
         `path = ${by_switch.has(label) ? '(submitted by smd.87)' : path}\n${folder ? `working directory = ${folder}\n` : ''}`,
       );
     }
+    // A job that ended stays until a `bootout`, and launchd refuses it a second time.
+    if (argv[1] === 'bootstrap' && running.has(label_of(argv[3]!)))
+      return { code: 5, stdout: '', stderr: 'Bootstrap failed: 5: Input/output error' };
     changed(argv);
     if (argv[1] === 'bootout' && stuck.has(label)) throw new ReleaseCommandTimedOut('stop');
     if (argv[1] === 'bootout') running.delete(label);
@@ -134,6 +148,8 @@ function fixture(system: System, future_home = false) {
   const systemctl = (argv: readonly string[]) => {
     const [verb] = argv.slice(2),
       name = argv.at(-1)!;
+    if (verb === 'show' && argv.includes('--property=Type'))
+      return ok(at_work.has(argv[3]!) ? 'Type=oneshot\nActiveState=activating\n' : 'Type=simple\n');
     if (verb === 'show') {
       const path = linked.get(argv[3]!) ?? join(login, argv[3]!);
       return ok(existsSync(path) ? path : '');
@@ -142,6 +158,8 @@ function fixture(system: System, future_home = false) {
     if (verb === 'is-active') return ok(running.has(name) ? 'active' : 'inactive');
     if (verb === 'show-environment') return ok();
     changed(argv);
+    if (verb === 'start' && broken.has(name))
+      return { code: 1, stdout: '', stderr: `Job for ${name} failed.` };
     if (verb === 'enable') enabled.add(name);
     if (verb === 'start' || argv.includes('--now')) running.set(name, join(login, name));
     else if (verb === 'stop' && stuck.has(name)) throw new ReleaseCommandTimedOut('stop');
@@ -160,7 +178,11 @@ function fixture(system: System, future_home = false) {
     uid: 501,
     environment: { HOME: account, PATH: '/usr/bin:/bin' },
     command: async (argv, _execution, _seconds, allow_nonzero) => {
-      if (answers_left-- > 0) return (system === 'darwin' ? launchctl : systemctl)(argv);
+      if (answers_left-- > 0) {
+        const answer = (system === 'darwin' ? launchctl : systemctl)(argv);
+        if (answer.code !== 0 && !allow_nonzero) throw new Error(answer.stderr);
+        return answer;
+      }
       if (!allow_nonzero) throw new Error('release command failed');
       return system === 'darwin'
         ? { code: 112, stdout: '', stderr: 'Could not find domain for user gui: 501' }
@@ -326,6 +348,8 @@ function fixture(system: System, future_home = false) {
     agents,
     stuck,
     by_switch,
+    broken,
+    at_work,
     deps,
     file,
     home,
@@ -520,6 +544,73 @@ async function hand_home_moves(): Promise<void> {
   assert.equal(await run_home_move(list, deps), 'went back');
   assert.deepEqual(f.snapshot(), before);
   assert.deepEqual(files(), old);
+
+  // Another service that does not start is a line in the report, and the next one starts.
+  const reports = (name: string) =>
+    readFileSync(join(list, HOME_MOVE_REPORT), 'utf8').split(`The service ${name} did not start.`)
+      .length - 1;
+  const broken = 'panels-a-broken.service';
+  f.file(join(f.login, broken), '[Service]\nExecStart=/x\n');
+  f.running.set(broken, join(f.login, broken));
+  const without_backup = before.running.filter((name) => name !== backup);
+  const both = [broken, broken.replace('panels', 'regular-staff')];
+  for (const name of both) f.broken.add(name);
+  // A backup that works would be cut off, and its next start would wait for its end.
+  f.at_work.add(backup);
+  const again = hand_move_plan(root, 'panels-live', host);
+  await assert.rejects(refuse_during_a_backup(again, deps.control), /A backup runs now: panels-db/);
+  write_home_move(again, 'r2');
+  assert.equal(await run_home_move(list, deps), 'moved');
+  assert.deepEqual(f.snapshot().running, names(without_backup));
+  assert.equal(reports(both[1]!), 1);
+  await ask_way_back(list, deps.control);
+  assert.equal(await run_home_move(list, deps), 'went back');
+  assert.deepEqual(f.snapshot().running, without_backup);
+  assert.equal(reports(broken), 1);
+  f.at_work.clear();
+  await refuse_during_a_backup(again, deps.control);
+}
+/** The program of the move starts, also a second time in one login session, or nothing changes. */
+async function move_starts(system: System): Promise<void> {
+  const f = fixture(system);
+  await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+  const { host, execution } = f.deps;
+  const plan = planned_home_move(f.usual, 'com.panels.home', 'r1', host)!;
+  const list = home_move_folder(plan.root.to);
+  const service = home_move_service(host);
+  const other_units = unit_control(host, execution);
+  const state = () => [
+    [...f.running.keys()].filter((name) => name !== service.name),
+    Object.entries(files_in(f.account)).filter(([path]) => !/\.lock$|update-admission/.test(path)),
+  ];
+  const starts = async (start: () => Promise<void>) => {
+    const before = state();
+    let commands = 0;
+    for (; ; commands++) {
+      f.answers_only(commands);
+      const failed = await start().catch((error: Error) => error);
+      f.answers_only(Infinity);
+      if (!failed) break;
+      assert(commands < 20, String(failed));
+      // No agent waits for a move that did not start, and nothing starts at the next login.
+      assert.deepEqual(state(), before, `${commands}`);
+      assert.equal(home_move_is_unfinished(plan.root.to), false);
+    }
+    assert(commands > 0);
+    assert(f.running.has(service.name) && existsSync(service.path));
+  };
+  const ends = async (result: string) => {
+    assert.equal(await run_home_move(list, { control: f.deps, other_units }), result);
+    // As the program does at its end. launchd still has its job.
+    if (system === 'linux') f.running.delete(service.name);
+    rmSync(service.path);
+  };
+  await starts(() => start_home_move(plan, 'r1', host, execution));
+  await ends('moved');
+  await starts(() => start_home_way_back(list, f.deps));
+  await ends('went back');
+  await starts(() => start_home_move(plan, 'r2', host, execution));
+  await ends('moved');
 }
 /** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
 /** What the update of a joined machine does with its names. The home did not move in it. */
@@ -794,6 +885,28 @@ async function home_moves(system: System): Promise<void> {
   closeSync(lock);
   assert.deepEqual([busy.f.snapshot(), busy.f.changes], [as_it_was, []]);
   assert.equal(read_home_move(busy.list)!.tries, 0);
+  // The same update takes its lock after the check and before the stop of the home.
+  const late = await prepare();
+  const { services } = late.f.deps;
+  const parts = services.parts;
+  let taken: number | undefined;
+  Object.assign(services, {
+    parts: async (home: Parameters<typeof parts>[0]) => {
+      if (taken === undefined) {
+        const updates = join(late.f.usual, 'machine/data/updates');
+        const file = openSync(join(updates, MACHINE_SERVICE_TRIAL_FILE + '.lock'), 'a+');
+        // The check itself holds the lock, so this works only after it.
+        if (flock(file, 'try-exclusive') === 0) taken = file;
+        else closeSync(file);
+      }
+      return parts(home);
+    },
+  });
+  const still_on = late.f.snapshot().running;
+  assert.equal(await late.run(), 'went back');
+  closeSync(taken!);
+  assert.deepEqual(late.f.snapshot().running, still_on);
+  assert.equal(read_home_move(late.list)!.tries, 0);
   // Without an exchange of names, the power can go between the move of the folder and the link.
   const gap = await prepare();
   gap.f.each_step(() => {
@@ -1046,6 +1159,7 @@ for (const system of ['linux', 'darwin'] as const) {
       await setup_goes_on();
       await hand_home_moves();
     }
+    await move_starts(system);
     await home_moves(system);
   }, 60_000);
 }

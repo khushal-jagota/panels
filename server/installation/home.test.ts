@@ -184,6 +184,7 @@ test('Mac rollback boots out the authenticated failed candidate while launchd ha
           }
           if (argv[1] === 'bootstrap') {
             assert.equal(argv[3], plist);
+            assert(!loaded, 'launchd refuses a job that it has already');
             loaded = true;
             return ok;
           }
@@ -604,7 +605,10 @@ test('replacement root and changed service files retain their trees before any u
             };
           }
           controls.push([...argv]);
-          if (argv[1] === 'bootstrap') loaded = argv.at(-1)!;
+          if (argv[1] === 'bootstrap') {
+            assert.notEqual(loaded, argv.at(-1), 'launchd refuses a job that it has already');
+            loaded = argv.at(-1)!;
+          }
           if (argv[1] === 'bootout') stopping = true;
           return { code: 0, stdout: '', stderr: '' };
         },

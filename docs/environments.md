@@ -47,6 +47,8 @@ NODE HOME/app/server/installation/move_home.ts HOME --start    # needs a good ba
 NODE HOME/app/server/installation/move_home.ts HOME --back     # the way back, on each kind of home
 ```
 
+`--start` refuses while a backup runs, because the stop would cut it off. Another service that does not start afterwards never sends the home back. The report names it, and the next service starts. If the program of the move cannot start, its list and its service file are as before, so nothing moves at the next login.
+
 The way back works after later updates too, and refuses while one runs. After it, the home never moves by itself again.
 
 ## The server state folder
