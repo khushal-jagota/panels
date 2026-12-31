@@ -141,7 +141,7 @@ export class MachineFileTransport {
     await this.download(
       `/api/executor/ticket-files/${manifest.sha256}`,
       target,
-      { 'X-Panels-File-Upload': file_description(manifest) },
+      { 'X-Regular-Staff-File-Upload': file_description(manifest) },
       signal,
     );
   }
@@ -152,7 +152,7 @@ export class MachineFileTransport {
         method: 'DELETE',
         path: `/api/executor/ticket-files/${manifest.sha256}`,
         headers: {
-          'X-Panels-File-Upload': file_description(manifest),
+          'X-Regular-Staff-File-Upload': file_description(manifest),
         },
         timeout: FILE_TRANSFER_STALL_SECONDS,
         signal,
@@ -214,7 +214,7 @@ export class MachineFileTransport {
           headers: {
             'Content-Type': 'application/octet-stream',
             'Content-Length': String(count),
-            'X-Panels-File-Upload': file_description(manifest),
+            'X-Regular-Staff-File-Upload': file_description(manifest),
           },
           stall_timeout: FILE_TRANSFER_STALL_SECONDS,
           signal,
@@ -270,7 +270,7 @@ export class MachineFileTransport {
                 response.statusCode!,
                 await read_bounded(response, MAX_ENVELOPE_BYTES),
               );
-            const digest = response.headers['x-panels-file-sha256'],
+            const digest = response.headers['x-regular-staff-file-sha256'],
               length = response.headers['content-length'];
             if (
               response.headers['content-encoding'] ||

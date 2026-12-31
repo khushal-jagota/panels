@@ -55,7 +55,7 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   const phone = identity('ios', 'fern-phone', 'iPhone 15');
   const mac = identity('desktop', 'oak-mac', 'Oak');
   const call = (client: string, method: 'GET' | 'DELETE' = 'GET', url = '/api/devices') =>
-    app.inject({ method, url, headers: { 'x-panels-client': client } });
+    app.inject({ method, url, headers: { 'x-regular-staff-client': client } });
   for (const client of [
     phone,
     mac,

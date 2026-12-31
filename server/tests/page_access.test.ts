@@ -20,7 +20,7 @@ import { create, fixture, fixture_path } from './ticket_fixture.ts';
 const CHROME = { 'user-agent': 'Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36' };
 const SAFARI = { 'user-agent': 'Mozilla/5.0 Version/19.0 Safari/605.1.15' };
 const says = (client: object) => ({
-  'x-panels-client': JSON.stringify({ device_id: 'fern', version: '1', ...client }),
+  'x-regular-staff-client': JSON.stringify({ device_id: 'fern', version: '1', ...client }),
 });
 /** Each app that says that it can show a closed page. */
 const NEW = [

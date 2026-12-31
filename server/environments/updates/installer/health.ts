@@ -44,7 +44,9 @@ async function request_observation(
           agent: false,
           headers: {
             Connection: 'close',
-            ...(identity === undefined ? {} : { 'x-plan-actor': identity }),
+            ...(identity === undefined
+              ? {}
+              : { 'x-regular-staff-actor': identity, 'x-plan-actor': identity }),
           },
         },
         (response) => {

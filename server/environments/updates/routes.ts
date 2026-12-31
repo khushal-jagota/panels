@@ -41,7 +41,7 @@ function confirmation(value: unknown): UpdateConfirmation | null {
 }
 /** The header was checked before the route, and it names the device but grants nothing. */
 function pressing_client(request: FastifyRequest): ClientIdentity | null {
-  const header = request.headers['x-panels-client'];
+  const header = request.headers['x-regular-staff-client'];
   return header === undefined ? null : parse_client_identity([header].flat());
 }
 function server_update_step(attempt: UpdateAttempt): ServerUpdateStep | null {

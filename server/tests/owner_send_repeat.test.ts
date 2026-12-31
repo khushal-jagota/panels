@@ -143,8 +143,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
           ...(iosBuild === undefined
             ? {}
             : {
-                'x-panels-ios-build': String(iosBuild),
-                'x-panels-client': JSON.stringify({
+                'x-regular-staff-ios-build': String(iosBuild),
+                'x-regular-staff-client': JSON.stringify({
                   kind: 'ios',
                   device_id: 'phone',
                   version: '1',
@@ -395,9 +395,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await copy(0)).toBe(question);
     const offline = await fetch(
       `${server!.address}/api${conversation}/files/page_${message.source_sequence}_0?sealed_page`,
-      { headers: { 'x-panels-offline': '1' } },
+      { headers: { 'x-regular-staff-offline': '1' } },
     );
-    expect(offline.headers.get('x-panels-offline')).toBe('complete');
+    expect(offline.headers.get('x-regular-staff-offline')).toBe('complete');
     expect(await offline.text()).toBe(question);
     await writeFile(join(artifacts, 'plan.html'), 'Second');
     expect(await copy(1)).toBe(plan);
@@ -435,7 +435,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     });
     // Each page in a message has the access of the agent that wrote it, also from an open old tab.
     const browser = (closed_pages?: number) => ({
-      'x-panels-client': JSON.stringify({
+      'x-regular-staff-client': JSON.stringify({
         kind: 'browser',
         device_id: 'laptop',
         version: '1',
