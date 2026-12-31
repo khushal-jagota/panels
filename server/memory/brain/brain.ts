@@ -34,6 +34,7 @@ import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
 import { LearnedPages } from '../learning/pages.ts';
 import { with_installed_skills } from './installed_skills.ts';
 import { GBrainClient } from './client.ts';
+import { EPISODE_COMMAND, read_episodes } from './episodes.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
   FIRST_START_BYTES,
@@ -205,10 +206,11 @@ export class Brain {
   /** GBrain lists the commands of the ordinary agent login with its current settings. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
     const { agents_client, stopping } = this.#ready();
-    return agents_client.commands(stopping.signal);
+    return [...(await agents_client.commands(stopping.signal)), EPISODE_COMMAND];
   }
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
-    const { agents_client, stopping } = this.#ready();
+    const { agents_client, gbrain, stopping } = this.#ready();
+    if (name === EPISODE_COMMAND.name) return read_episodes(gbrain, input, stopping.signal);
     if (!(await this.commands()).some((command) => command.name === name))
       throw new PlannerError('not_found', 'There is no such command');
     const answer = await agents_client.use(name, input, stopping.signal);
@@ -221,7 +223,8 @@ export class Brain {
   }
   /** On every page. */
   async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
-    const { client, stopping } = this.#ready();
+    const { client, gbrain, stopping } = this.#ready();
+    if (name === EPISODE_COMMAND.name) return read_episodes(gbrain, input, stopping.signal);
     return client.use(name, input, stopping.signal);
   }
   read_media(path: string, read_picture: ReadPicture, from: number) {
