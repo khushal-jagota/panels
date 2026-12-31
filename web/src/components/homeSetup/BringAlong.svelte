@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import type { WaitingReadNotice } from "../../../../server/connections/found_contracts";
   import type { SkillChoice } from "../../lib/personalSkills.svelte";

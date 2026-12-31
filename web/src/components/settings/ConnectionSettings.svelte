@@ -1,6 +1,6 @@
 <script lang="ts">
   import { PERSONAL_WHATSAPP } from "../../../../server/shared/message_replies";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { onDestroy, onMount, tick } from "svelte";
   import type { ConnectionAccount } from "../../../../server/shared/connections";
   import type { FoundConnectionsResponse } from "../../../../server/connections/found_contracts";

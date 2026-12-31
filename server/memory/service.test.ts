@@ -355,6 +355,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     const chat = () => brings('message', [{ by: 'user', text: 'I prefer June.' }]);
     expect(await chat()).toContain('get_memory_settings');
     expect(await chat()).toContain('visibility "private"');
+    expect(await chat()).toContain('Regular Staff then leaves that message out too');
     expect(await chat()).toMatch(
       /correction-pipeline.*correct.*forget.*revert_version.*restore_page/,
     );
@@ -627,6 +628,9 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   let on_again = false;
   let links_transcript = false;
   let resumes = false;
+  let fail_raw_once = false;
+  let resumes_raw = false;
+  const raw_seen: unknown[] = [];
   const entries = new Map<string, string>();
   let changed: string[] = [];
   let transcript = '## Summary\nWaiting for the transcript';
@@ -694,6 +698,16 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
           summary: 'Sample choice',
         },
       ]);
+    if (op === 'put_raw_data') {
+      expect(data.request_id).toBeUndefined();
+      if (fail_raw_once) {
+        fail_raw_once = false;
+        throw new Error('GBrain restarted during put_raw_data');
+      }
+      raw_seen.push((value as { data?: unknown }).data);
+      writes.push(op);
+      return ok({ ok: true });
+    }
     expect(data.request_id).toMatch(/^mi-[0-9a-f]{32}$/);
     if (op === 'put_page') {
       expect(data.content_origin).toBe('tool_output');
@@ -707,7 +721,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   });
   const agent = vi
     .spyOn(memory, 'run_agent')
-    .mockImplementation(async ({ use: given, text, commands, size }) => {
+    .mockImplementation(async ({ use: given, text, commands, size, web }) => {
       const use = given!;
       /** The real model gets a refusal as an answer, and goes on. */
       const refused = async (op: string, input: object) => {
@@ -717,7 +731,10 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         learns = on_again;
       };
       expect(size).toBe('large');
+      expect(web).toBe(true);
       expect(text).toContain('skills/meeting-ingestion/hardening.md');
+      expect(text).toContain('Use your web tools for links and enrich.');
+      expect(text).not.toMatch(/paid lookup|paid service/i);
       expect(text).toContain('Who sends the sample?');
       const answer = (value: unknown) => ({
         text: JSON.stringify(value),
@@ -766,6 +783,24 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         for (const entity of entities) await use('add_timeline_entry', add_entry(entity));
         return answer({ verified: true, report: 'V6 passed' });
       }
+      if (resumes_raw) {
+        for (const entity of entities) {
+          if (!pages.has(entity))
+            await use('put_page', {
+              slug: entity,
+              content: transcript + ' at [[' + meeting + ']]',
+            });
+          await use('put_raw_data', {
+            slug: entity,
+            source: 'web_search',
+            data: { ok: true, retry: true },
+          });
+          await use('add_link', { from: entity, to: meeting });
+          await use('add_link', { from: meeting, to: entity });
+          await use('add_timeline_entry', add_entry(entity));
+        }
+        return answer({ verified: true, report: 'V6 passed' });
+      }
       const pending = await use('put_page', { slug: sidecar, content: transcript });
       await expect(use('put_page', { slug: meeting })).rejects.toThrow('pending');
       await use('get_write_request', { request_id: JSON.parse(pending.text).request_id });
@@ -780,6 +815,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       });
       for (const entity of entities) {
         await use('put_page', { slug: entity, content: transcript + ' at [[' + meeting + ']]' });
+        await use('put_raw_data', { slug: entity, source: 'web_search', data: { ok: true } });
         await use('add_link', { from: entity, to: meeting });
         await use('add_link', { from: meeting, to: entity });
         if (pause_at === 'timeline' && entity === entities.at(-1))
@@ -922,6 +958,26 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(pages.get(sidecar)).toBe(transcript);
   expect(pages.get(meeting)).toContain('source_id: FF-47');
   expect(writes).not.toContain('add_timeline_entry');
+  // A cut-off put_raw_data does not leave a pending journal entry that blocks retries with new data.
+  source = 'circleback-invented';
+  slug = 'circleback/quartz';
+  revision = 'raw-throw';
+  transcript = '## Transcript\nMira: We chose blue. Who sends the sample?';
+  pages.clear();
+  writes.length = 0;
+  raw_seen.length = 0;
+  agent.mockClear();
+  links_transcript = true;
+  fail_raw_once = true;
+  await expect(sync()).rejects.toThrow('GBrain restarted during put_raw_data');
+  expect(draft()).toBeDefined();
+  resumes_raw = true;
+  await sync();
+  expect(draft()).toBeUndefined();
+  expect(raw_seen).toEqual(entities.map(() => ({ ok: true, retry: true })));
+  for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
+  resumes_raw = false;
+  links_transcript = false;
   asked.mockRestore();
   agent.mockRestore();
 }

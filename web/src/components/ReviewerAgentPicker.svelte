@@ -1,7 +1,7 @@
 <script lang="ts">
   /** The agent that reviews: one line with its model, which opens into the model picker in its own
    *  place. A click on a model counts at once and keeps the reasoning. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { onMount, tick, untrack } from "svelte";
   import { agentReviewer, agentReviewerChoice, agentReviewerName } from "../lib/ceilingHolder";
   import { effortOptionsFor } from "../lib/conversation/composer";

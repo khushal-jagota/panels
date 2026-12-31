@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:https';
 import { request as http_request } from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, readFile, stat, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, stat, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,7 @@ import {
   start_native_server,
 } from '../executor/machine/testing/native_server.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { MEMORY_SEARCH_KEY_PATH } from '../executor/service_calls.ts';
 import { credential_path, write_credential } from '../executor/credential_file.ts';
 import type { PresenceRecord } from '../executor/contracts.ts';
 import {
@@ -399,6 +400,36 @@ test.each(['socket', 'https'] as const)(
       expect(write_result.error).toBeNull();
       expect(write_result.unconfirmed ?? null).toBeNull();
       expect((await service_call()).result).toMatchObject(nobody);
+      // Risk: the machine or the home keeps the key of the search service in its record of commands.
+      const search_key = 'invented-search-key-of-a-garden';
+      const refused = await command('ipc', {
+        kind: 'write',
+        payload: {
+          operation: 'service.call',
+          arguments: {
+            path: MEMORY_SEARCH_KEY_PATH,
+            body: { service: 'voyage', key: search_key },
+          },
+        },
+      });
+      // This home has no memory, so it gets the key and does not know the route.
+      expect(refused.result).toMatchObject({ error: { code: 'http_error' } });
+      const files_with = async (words: string) => {
+        const entries = await readdir(root, { recursive: true, withFileTypes: true });
+        const found = await Promise.all(
+          entries
+            .filter((entry) => entry.isFile())
+            .map(async (entry) => {
+              const path = join(entry.parentPath, entry.name);
+              return (await readFile(path).catch(() => Buffer.alloc(0))).includes(words)
+                ? [path]
+                : [];
+            }),
+        );
+        return found.flat();
+      };
+      expect(await files_with('Filed during restart')).not.toEqual([]);
+      expect(await files_with(search_key)).toEqual([]);
       const wakes = async () =>
         server!.context.database.read((sql) =>
           sql.all<{ payload: string }>(

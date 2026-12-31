@@ -5,7 +5,7 @@
   import { unreadMessage } from "../../../../server/shared/conversation";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { canSwitchAccount } from "../../lib/conversation/modelPicker";
   import { accountCards, chosenAccountId } from "../../lib/conversation/accountCards";

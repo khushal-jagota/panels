@@ -1,5 +1,5 @@
+import { randomBytes } from 'node:crypto';
 import { ingest_chats } from '../memory/chats.ts';
-import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import { isAbove, searchesConversationsOf, type Target } from '../core/authority/service.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
@@ -12,7 +12,7 @@ import { copyFileSync, readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import Fastify from 'fastify';
 import { createDatabase } from '../core/database/index.ts';
 import { registerArea } from '../core/authority/register.ts';
@@ -23,6 +23,7 @@ import type { MemoryActivity } from '../memory/contracts.ts';
 import { MemoryFolder } from '../memory/folder.ts';
 import { Memory } from '../memory/memory.ts';
 import { MemoryService } from '../memory/service.ts';
+import { parts } from '../memory/transfers.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
@@ -39,6 +40,20 @@ import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { send_message, sender_label } from '../message_delivery/service.ts';
 import { PromptDeliveryStarted, type ConversationSystem } from '../conversation/contracts.ts';
+import { run as run_cli } from '../cli/main.ts';
+import { NEAR_DOOR } from '../connections/testing/near_door.ts';
+import { PROTOCOL_VERSION } from '../execution_configuration.ts';
+import type { GatewayOptions } from '../executor/machine/ipc/contracts.ts';
+import { AgentGateway } from '../executor/machine/ipc/gateway.ts';
+import * as ipc_client from '../executor/machine/ipc_client.ts';
+import { MachineHttpClient } from '../executor/machine/transport/http.ts';
+
+// The limit of one call through a machine is minutes. This makes a call that waits for its work fail soon.
+vi.mock('../connections/configuration.ts', async (original) => ({
+  ...(await original<typeof import('../connections/configuration.ts')>()),
+  SERVICE_CALL_SECONDS: 3,
+}));
+
 // Risk: A new area can bypass rank admission or lose matched parameter names.
 test('registered area applies rank admission for owner, Worker, Manager, and Chief', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'panels-authority-')),
@@ -66,6 +81,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   };
   const slug = 'voice-notes/blue';
   let saved = '';
+  let voice_agent_waits: Promise<void> | undefined;
   const stored: string[] = [];
   const imports: string[] = [];
   let missing = false;
@@ -264,6 +280,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
       run: async (_, work) => {
+        await voice_agent_waits;
         expect(work.uses_memory).toBe(true);
         expect(work.text).toContain('voice-note-ingest/hardening.md');
         expect(work.text).not.toContain('Cloud9-example');
@@ -423,7 +440,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       expect((await app.inject({ method, url, headers })).statusCode, `${method} ${url}`).toBe(
         status,
       );
-    // Risk: the rule refuses every agent the commands of the memory, or lets one change its settings.
+    // Risk: the rule refuses every agent the commands of the memory, or lets a Worker or a Manager
+    // change its settings.
     // Risk: an agent of the memory that is gone stops all searches, or holds the memory on.
     const choices = {
       enabled: true,
@@ -589,20 +607,23 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
           expect(answer.json()).toEqual({
             is_error: false,
             text: name,
-            notices: name === 'get_page' ? [LEARNED_GIVES_NO_RIGHT] : [],
+            notices: [],
           });
       }
       for (const [method, url] of [
         ['PUT', '/api/memory'],
+        ['POST', '/api/memory/search-key'],
         ['POST', '/api/memory/voice'],
         ['POST', '/api/memory/chats'],
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/past-work/example/add'],
         ['POST', '/api/memory/past-work/example/undo'],
         ['GET', '/api/memory/learning/not-used'],
+        ['GET', '/api/memory/working-text'],
         ['PUT', '/api/memory/working-text'],
         ['POST', '/api/memory/claims/judge'],
       ] as const) {
+        if (headers === chiefHeaders && !/working-text|claims|past-work/.test(url)) continue;
         const refused = await app.inject({
           method,
           url,
@@ -616,11 +637,124 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                   ? { claims: [7], accepted: true }
                   : url.endsWith('working-text')
                     ? { locked: true }
-                    : choices,
+                    : url.endsWith('search-key')
+                      ? { service: 'voyage', key: 'invented' }
+                      : choices,
           }),
         });
         expect(refused.json().error.code).toBe('agent_forbidden');
       }
+    }
+    // Risk: The Boss cannot change the settings of the memory, or chooses what it reads.
+    const by_the_boss = async (method: 'GET' | 'POST' | 'PUT', path: string, payload?: object) => {
+      const url = `/api/memory${path}`;
+      const answer = await app.inject({ method, url, headers: chiefHeaders, payload });
+      await memory.settled();
+      return answer.statusCode;
+    };
+    expect(await by_the_boss('PUT', '', { enabled: false })).toBe(200);
+    expect(memory_activity).toBe('off');
+    expect(await by_the_boss('PUT', '', { enabled: true })).toBe(200);
+    expect(memory_activity).toBe('on');
+    expect(await by_the_boss('PUT', '', { days_between_nights: 7 })).toBe(200);
+    expect(memory_folder.read_choices()).toMatchObject({
+      enabled: true,
+      days_between_nights: 7,
+      only_my_taste: true,
+    });
+    const search_key = { service: 'voyage', key: 'invented' };
+    expect(await by_the_boss('POST', '/search-key', search_key)).toBe(200);
+    expect(memory_folder.read_state()?.search_key).toEqual(search_key);
+    // A command sends its chats and its audio in parts, because the machine carries at most one MiB.
+    memory_agent_is_there = true;
+    expect(await by_the_boss('PUT', '', { enabled: true })).toBe(200);
+    const long_chats = {
+      ...export_body,
+      chats: [{ ...export_body.chats[0], noise: randomBytes(500_000).toString('hex') }],
+    };
+    const pieces = [...parts({ chats: JSON.stringify(long_chats) })];
+    expect(pieces.length).toBeGreaterThan(1);
+    const send_part = (payload: object, headers = chiefHeaders) =>
+      app.inject({ method: 'POST', url: '/api/memory/parts', headers, payload });
+    expect((await send_part(pieces[0]!, managerHeaders)).json().error.code).toBe('agent_forbidden');
+    let last;
+    for (const piece of pieces) last = await send_part(piece);
+    const url = `/api/memory/parts/${last!.json().work}`;
+    const result_for = async (headers: typeof chiefHeaders) =>
+      (await app.inject({ url, headers })).json();
+    expect((await result_for(managerHeaders)).error.code).toBe('agent_forbidden');
+    // A machine repeats a read whose answer was lost.
+    for (const _ of [1, 2])
+      expect((await result_for(chiefHeaders)).result).toMatchObject({ pages: 1, unreadable: [] });
+    for (const wrong of [{ voice: '{}' }, { chats: '{"chats":[]}' }, { other: '{}' }] as Record<
+      string,
+      string
+    >[])
+      for (const piece of parts(wrong)) expect((await send_part(piece)).statusCode).toBe(400);
+    // Risk: a voice note that takes longer than one call through a machine loses its result.
+    const call_ended = Promise.withResolvers<void>();
+    voice_agent_waits = call_ended.promise;
+    // The home end of a machine: it gives each request to the server as The Boss.
+    const home = Fastify();
+    home.post<{ Body: { path: string; body?: object } }>('/*', async (request, reply) => {
+      const { path: url, body: payload } = request.body;
+      const method = payload ? 'POST' : 'GET';
+      const answer = await app.inject({ method, url, headers: chiefHeaders, payload });
+      return reply.code(answer.statusCode).send(answer.json());
+    });
+    await home.listen({ path: join(dir, 'home.sock') });
+    const client = new MachineHttpClient(join(dir, 'home.sock'), 'machine', {
+      application_revision: 'a'.repeat(40),
+      protocol_version: PROTOCOL_VERSION,
+      spool_format_version: 5,
+      executor_incarnation: 'inc',
+      connection_generation: 0,
+    });
+    const gateway = new AgentGateway({
+      connections: NEAR_DOOR,
+      runner: {
+        authenticate: () => ({
+          reference: { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'c_chief' },
+          active_turn: null,
+          owner: CHIEF,
+        }),
+        admission_stopped: false,
+      } as unknown as GatewayOptions['runner'],
+      outbox: {} as GatewayOptions['outbox'],
+      presence: {} as GatewayOptions['presence'],
+      client,
+      request_exit() {},
+      async settle_catalogs() {},
+      on_failure: (error) => {
+        throw error;
+      },
+    });
+    const ipc = vi.spyOn(ipc_client, 'request').mockImplementation(async (operation, payload) => {
+      const request = { operation, payload, child_id: 'child', capability: 'capability' };
+      const answer = await gateway.handle({ request_id: 'command', ...request });
+      if (operation === 'write') call_ended.resolve();
+      return answer;
+    });
+    try {
+      const args = ['memory', 'voice', '--note-id', voice.id, '--message', voice.transcript];
+      const noted = await run_cli(args, { PLAN_ACTOR: 'chief', PLAN_EXECUTOR_ROOT: dir });
+      expect(noted).toMatchObject({ exit_code: 0, stdout: `Saved in ${slug}.\n` });
+    } finally {
+      ipc.mockRestore();
+      await client.stop({ deadline: monotonic_seconds() + 5 });
+      await home.close();
+    }
+    for (const path of ['/try-again', '/learning/try-again'])
+      expect(await by_the_boss('POST', path), path).toBe(200);
+    expect(await by_the_boss('GET', '/learning/not-used')).toBe(200);
+    for (const [method, path] of [
+      ['PUT', ''],
+      ['POST', '/allow'],
+    ] as const) {
+      const url = '/api/memory/mac-sources/imessage' + path;
+      const payload = { machine_id: 'mac' };
+      const answer = await app.inject({ method, url, headers: chiefHeaders, payload });
+      expect(answer.json().error.code).toBe('agent_forbidden');
     }
     // Risk: the memory and the search of Regular Staff open different conversations.
     const original_of = async (slug: string) =>

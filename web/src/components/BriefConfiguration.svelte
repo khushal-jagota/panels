@@ -1,7 +1,7 @@
 <script lang="ts">
   import { queries } from "../lib/queryCatalogue";
   import { queryClient } from "../lib/queryClient";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { mutateJson } from "../lib/mutate";
   import WorkMoveDialog from "./machines/WorkMoveDialog.svelte";
   import MachineIdentity from "./machines/MachineIdentity.svelte";

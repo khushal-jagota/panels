@@ -36,12 +36,11 @@ export async function long_work_keeps_files_and_words_in_their_part() {
   // This reader ties each file that it gets to each remark.
   const { points } = await extract(
     work,
-    own.map(({ text }) => [{ text, by: 'person' }]),
     'Europe/London',
     async (_, text) => {
       questions++;
       const files = [...text.matchAll(/^\{"id".*$/gm)].map(([file]) => JSON.parse(file));
-      const heard = [...text.matchAll(/^### The User\n(.+)$/gm)].map(([, words]) => words!);
+      const heard = [...text.matchAll(/^### \d+\. The User\n(.+)$/gm)].map(([, words]) => words!);
       const ids = files.map(({ id }) => id);
       const things = heard.map((words) => ({
         ...{ words: [words], files: ids, reason: 'Seen' },

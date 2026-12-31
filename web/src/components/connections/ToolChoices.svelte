@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { ConnectionAccount, ToolChoice, ToolEffect } from "../../../../server/shared/connections";
   import { changePermissions } from "../../lib/connections/connect";
   import { linkLabels } from "../../lib/markdownLinks";

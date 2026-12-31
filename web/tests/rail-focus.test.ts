@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
+import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
-import { focusVisibleGroups } from "../src/lib/railFocus.svelte";
+import { focusVisibleGroups, setRailFocus } from "../src/lib/railFocus.svelte";
+import WorkspaceRailCard from "./fixtures/RailCardWithQueryClient.svelte";
 
 const card = (id: string, group: string, message: boolean) => ({ id, group, conversation_signal: { message_for_owner: message } });
 const groups = [
@@ -9,14 +12,12 @@ const groups = [
   { key: "agent_review", cards: [card("only-quiet", "status_awaiting_approval", false)] },
 ];
 
-it("filters sidebar rows for each Focus choice, including a Ticket with a message", () => {
+it("filters rows for each Focus choice, also a Ticket with a message, reads both preferences and persists each step", async () => {
   const shown = focusVisibleGroups(groups, 1);
   expect(shown.map(g => [g.key, g.cards.map(c => c.id)])).toEqual([["dot", ["loud", "answer"]], ["paired", ["kept"]]]);
   expect(focusVisibleGroups(groups, 2)).toBe(groups);
   expect(focusVisibleGroups(groups, 0)).toEqual([]);
-});
 
-it("reads legacy and new preferences and persists each step of the loop", async () => {
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -30,4 +31,50 @@ it("reads legacy and new preferences and persists each step of the loop", async 
     expect(railFocus.setting).toBe(next);
     expect(storage.get("panels.rail-focus")).toBe(String(2 - next));
   }
+});
+
+// Each press built every picture again, and each card measured the page after the card before it had
+// changed it. One press then laid out the page 50 times and took half a second in a full sidebar.
+it("keeps each card's picture through a change, and measures no card again", async () => {
+  let reads = 0;
+  for (const [name, size] of [["clientWidth", 300], ["offsetWidth", 90], ["offsetHeight", 20]] as const) {
+    vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(() => { reads += 1; return size; });
+  }
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => { reads += 1; return new DOMRect(0, 0, 300, 24); });
+  const styles = window.getComputedStyle.bind(window);
+  vi.spyOn(window, "getComputedStyle").mockImplementation((node) => { reads += 1; return styles(node); });
+  // Every movement ends at once, and no picture loads.
+  vi.spyOn(Element.prototype, "animate").mockImplementation(() => {
+    const animation = { finished: new Promise(() => undefined), cancel() {}, onfinish: null as (() => void) | null };
+    queueMicrotask(() => animation.onfinish?.());
+    return animation as unknown as Animation;
+  });
+  vi.stubGlobal("requestAnimationFrame", () => 0);
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
+  Object.defineProperty(document, "fonts", { configurable: true, value: { ready: new Promise(() => undefined) } });
+
+  const rows = groups.map((group) => ({ ...group, cards: group.cards.map((row) => ({ ...row, title: row.id })) }));
+  const cards = ["first", "second", "third"].map((id) => mount(WorkspaceRailCard, { target: document.body, props: { card: {
+    id, colour: "colour-1", href: "#", ticketHref: () => "#", title: id, selected: false, selectedTicketId: null, groups: rows,
+    onSelect() {}, onTicket() {}, onHover() {}, onWorkerHover() {}, onLeave() {},
+  } as never } }));
+  const changeThroughAll = async () => {
+    for (const setting of [0, 1, 2, 1, 0, 2] as const) {
+      setRailFocus(setting);
+      flushSync();
+      await new Promise((done) => setTimeout(done));
+    }
+  };
+  const pictures = () => [...document.querySelectorAll(".dye")];
+
+  // Each mode is measured one time.
+  await changeThroughAll();
+  expect(reads).toBeGreaterThan(0);
+  const drawn = pictures();
+  expect(drawn).toHaveLength(3);
+  reads = 0;
+  await changeThroughAll();
+  expect(reads).toBe(0);
+  expect(pictures().every((picture, index) => picture === drawn[index])).toBe(true);
+  for (const card of cards) void unmount(card);
 });

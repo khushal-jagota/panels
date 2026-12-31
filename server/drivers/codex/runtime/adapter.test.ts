@@ -312,6 +312,7 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
       expect(args[args.indexOf('agents.enabled=false') - 1]).toBe('-c');
       expect(args[args.indexOf('multi_agent') - 1]).toBe('--disable');
       expect(args[args.indexOf('skills.include_instructions=false') - 1]).toBe('-c');
+      expect(args[args.indexOf('web_search="disabled"') - 1]).toBe('-c');
       const binary = process.env.CODEX_TEST_BINARY;
       if (binary) {
         expect(question_request(binary, args)).toEqual({
@@ -331,6 +332,17 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
         });
       }
     }
+    await answer_codex_question({ executable: '/never/run/codex' } as never, {
+      model: 'gpt-5.5',
+      text: 'File.',
+      folder,
+      signal: new AbortController().signal,
+      tools: { address: 'http://memory.invalid', pass: 'test' },
+      web: true,
+    });
+    const web_args = ask_program.mock.calls.at(-1)![1];
+    expect(web_args[web_args.indexOf('web_search="live"') - 1]).toBe('-c');
+    expect(web_args).not.toContain('web_search="disabled"');
   } finally {
     ask_program.mockRestore();
   }

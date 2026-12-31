@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { Snippet } from "svelte";
   import type { SlackState } from "../../../../server/boss_chat/slack/contracts";
   import { connectBossInSlack, CREATE_SLACK_APP, disconnectBossInSlack, SLACK_APPS } from "../../lib/connections/bossInSlack";

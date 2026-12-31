@@ -1,6 +1,6 @@
 <script lang="ts">
   /** The agent and the model of The Boss, from the agents that are ready. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { onMount } from "svelte";
   import { modelDisplayName } from "../../lib/conversation/composer";
   import { modelIsEnabled } from "../../lib/conversation/modelPicker";

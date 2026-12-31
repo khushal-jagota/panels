@@ -14,7 +14,7 @@
    * The Review screen (`ReviewRoute`) mounts the card.
    */
   import { untrack, type Snippet } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { mutateJson } from "../lib/mutate";
   import { takeFromReview } from "../lib/review/ownActs";
   import { workspaceAddress } from "../lib/workspaceAddress";
