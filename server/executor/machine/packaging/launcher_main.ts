@@ -8,7 +8,8 @@ import { run_release_command } from '../../../environments/release/process.ts';
 import { mac_launcher_bundle, MAC_APP_NAME } from '../platform.ts';
 import { macho_arm64 } from './native_files.ts';
 
-const LAUNCHER_COMMAND_SECONDS = 120;
+// The Messages helper compiles the reader of GBrain.
+const LAUNCHER_COMMAND_SECONDS = 600;
 
 export async function build_mac_launcher(output: string, identity: string): Promise<void> {
   if (process.platform !== 'darwin' || process.arch !== 'arm64')

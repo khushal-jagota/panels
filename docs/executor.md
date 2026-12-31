@@ -333,4 +333,4 @@ _Last verified: 2026-12-22._
 
 ### Messages on a joined Mac
 
-A Mac advertises the Messages helper separately from the reader for Memory. For [iMessage in Connections](connections.md#imessage), the mailbox carries only a request to open a channel. The machine answers over that channel once. A missing Mac gets no stored send. The Mac checks the deadline before the helper starts and again at dispatch.
+A Mac advertises the Messages helper. Memory reads through it too. For [iMessage in Connections](connections.md#imessage), the mailbox carries only a request to open a channel. The machine answers over that channel once. A missing Mac gets no stored send. The Mac checks the deadline before the helper starts and again at dispatch.

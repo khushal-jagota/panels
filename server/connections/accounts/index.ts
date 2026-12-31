@@ -119,6 +119,8 @@ export class Accounts {
     );
     if (row.state === 'active' && ways(row.service).unavailable?.(row.account_id))
       account.unavailable = true;
+    const mac = ways(row.service).mac?.(row);
+    if (mac) account.mac = mac;
     return account;
   }
   async retry_google_api(account_id: string): Promise<{ checked: boolean }> {
@@ -403,6 +405,12 @@ export class Accounts {
     });
     return await connected.finally(() => (this.connecting -= 1));
   }
+  /** For a login that the home has already, so nothing asks the service. */
+  async take_over(service: string, login: NewLogin): Promise<ConnectionAccount> {
+    return await this.runtime.cards.shield_operation(() =>
+      this.adopt(service, null, ++this.last_order, login, {}),
+    );
+  }
   private saved_address(account_id: string | null): string | null {
     if (account_id === null) return null;
     const row = this.runtime.database.read((sql) => data.read_account(sql, account_id));
@@ -530,7 +538,16 @@ export class Accounts {
     service: string,
     target: string | null,
     order: number,
-    { connector_service, mcp_address, setup, login_id, person, auth_type, own_login }: NewLogin,
+    {
+      connector_service,
+      mcp_address,
+      setup,
+      login_id,
+      person,
+      auth_type,
+      own_login,
+      account_id,
+    }: NewLogin,
     { service_name, found_marks = [] }: { service_name?: string; found_marks?: readonly string[] },
   ): Promise<ConnectionAccount> {
     const { client, database, cards, permissions, now } = this.runtime;
@@ -559,8 +576,9 @@ export class Accounts {
       sealed_login: own_login && this.runtime.seal(own_login),
     };
     const account_of = (rows: AccountRow[]) => {
-      const same =
-        provider_account_id === null
+      const same = account_id
+        ? rows.find((row) => row.account_id === account_id)
+        : provider_account_id === null
           ? undefined
           : rows.find((row) => row.provider_account_id === provider_account_id);
       const asked = rows.find((row) => row.account_id === target);

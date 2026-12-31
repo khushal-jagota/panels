@@ -1,9 +1,7 @@
-import { MAC_SOURCES, type MemoryView } from "../../../../server/memory/contracts";
 import type { MemoryAccount, MemoryCalendar, MemoryChannel, MemoryLink, MemorySourcesChange, MemorySourcesView } from "../../../../server/memory_sources/contracts";
 import { fetchJson } from "../api";
 import { connectService, type ConnectRequest } from "../connections/connect";
 import { mutateJson } from "../mutate";
-import { MAC_SOURCE_NAMES } from "./macSources";
 
 const ROOT = "/api/memory/sources";
 /** Slack gives a long list of channels in many parts. */
@@ -11,6 +9,15 @@ const SLACK_LIMIT_MS = 60_000;
 
 /** The services that a person can connect from the pages of the memory, if Connections shows them. The first ones stand in the setup. */
 export const OFFERED = ["gmail", "googlecalendar", "googlecontacts", "slack", "fireflies", "github", "circleback", "twitter", "quo"] as const;
+/** The one iMessage connection of a Mac gives both. Each has its own right in macOS and its own switch. */
+export const MAC_SOURCES = [
+  { id: "imessage", name: "iMessage", right: "disk", archive: "messages",
+    learns: (account: MemoryAccount) => account.learns,
+    change: (account_id: string, learns: boolean): MemorySourcesChange => ({ account_id, learns }) },
+  { id: "contacts", name: "Apple Contacts", right: "contacts", archive: "contacts-mac",
+    learns: (account: MemoryAccount) => account.mac?.learns_contacts === true,
+    change: (account_id: string, learns_contacts: boolean): MemorySourcesChange => ({ account_id, learns_contacts }) },
+] as const;
 export const FIRST_OFFERED = 4;
 export const WHAT_IT_LEARNS = "Your staff learns your people, promises and plans. It only reads. All your agents can use what it learns.";
 /** What a person must know before the memory reads this service. */
@@ -28,10 +35,10 @@ export function failedItems({ service, failed_items: failed }: MemoryAccount): s
   return `${failed.count === 1 ? `One ${one}` : `${failed.count} ${many}`} could not be read.${failed.tries_again ? " Your staff tries again." : ""}`;
 }
 /** What it learns from now, in a few words. Null for nothing. */
-export function learnsFrom(view: MemorySourcesView | undefined, mac: MemoryView["mac_sources"] | undefined): string | null {
+export function learnsFrom(view: MemorySourcesView | undefined): string | null {
   const services = (view?.accounts ?? []).filter(({ learns }) => learns).map(({ service_name }) => service_name);
-  const onMac = MAC_SOURCES.filter(source => mac?.[source]?.on).map(source => MAC_SOURCE_NAMES[source]);
-  return [...new Set(services), ...onMac, ...(view?.links.length ? ["public links"] : [])].join(", ") || null;
+  const contacts = view?.accounts.some(({ mac }) => mac?.learns_contacts) ? ["Apple Contacts"] : [];
+  return [...new Set(services), ...contacts, ...(view?.links.length ? ["public links"] : [])].join(", ") || null;
 }
 /** With a pasted key, these do not say what the person reads, or refuse it. */
 const WITHOUT_KEY = new Set<string>(["slack", "twitter"]);

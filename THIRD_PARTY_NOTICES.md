@@ -141,7 +141,7 @@ SOFTWARE.
 
 ## GBrain
 
-The memory of a home is GBrain 0.60.886.0 from https://github.com/garrytan/gbrain, unchanged.
+The memory of a home is GBrain 0.60.886.0 from https://github.com/garrytan/gbrain, unchanged. Regular Staff Messages Helper on a Mac also holds its library HelperCore, unchanged.
 
 ```text
 MIT License

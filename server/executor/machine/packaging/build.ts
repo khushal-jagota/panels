@@ -23,7 +23,6 @@ import {
 } from '../../../environments/release/build.ts';
 import type { ReleaseExecution } from '../../../environments/release/contracts.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
-import { add_mac_helper } from '../../../memory/release_programs.ts';
 import { mac_launcher_bundle, MAC_APP_NAME, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
@@ -73,7 +72,6 @@ export async function assemble_mac_runtime(
   const runtime = join(output, 'runtime');
   await export_app(checked, runtime, true, execution);
   await chmod(runtime, 0o755);
-  await add_mac_helper(runtime, execution);
   const built = await complete_mac_runtime(runtime, options);
   await check_packaged_node(runtime, execution);
   return { output, ...built };

@@ -75,7 +75,9 @@ struct ConnectionIcon: View {
     var body: some View {
         let side = size * min(scale, 1.6)
         Group {
-            if let icon = store.connectionCatalog.icon(service, scheme) {
+            if service == "imessage" {
+                MemoryMacIcon(source: .imessage, size: size)
+            } else if let icon = store.connectionCatalog.icon(service, scheme) {
                 Image(uiImage: icon).resizable().interpolation(.high)
             } else {
                 Text(name.prefix(1).uppercased()).font(.system(size: side * 0.55, weight: .bold)).foregroundStyle(RegularStaffTheme.muted)
