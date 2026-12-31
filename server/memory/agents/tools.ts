@@ -65,7 +65,8 @@ async function use_tool(
   if (name === 'read_skill') {
     if (given.path === SCHEMA)
       return answer(await readFile(new URL(SCHEMA, import.meta.url), 'utf8'));
-    if (given.path === INDEX) return answer(await readFile(new URL(INDEX, import.meta.url), 'utf8'));
+    if (given.path === INDEX)
+      return answer(await readFile(new URL(INDEX, import.meta.url), 'utf8'));
     if (typeof given.path === 'string' && given.path.startsWith('docs/'))
       return answer(await guide(given.path));
     const root = resolve(tools.skills_folder ?? '');
