@@ -16,7 +16,7 @@ function payload(text) {
   return { digest: hash(JSON.stringify(manifest)), value: { manifest, files: { 'web/dist/index.html': bytes.toString('base64') } } };
 }
 function host(t) {
-  const root = mkdtempSync(join(tmpdir(), 'panels-screen-test-'));
+  const root = mkdtempSync(join(tmpdir(), 'regular-staff-screen-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const baseline = join(root, 'baseline');
   mkdirSync(baseline);

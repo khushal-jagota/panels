@@ -11,7 +11,7 @@ const { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync 
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
-const folder = mkdtempSync(join(tmpdir(), 'panels-home-sharing-'));
+const folder = mkdtempSync(join(tmpdir(), 'regular-staff-home-sharing-'));
 const SHARED = 'https://mira-air.tail3f9c2.ts.net';
 const LOGIN = 'mira@example.com';
 /** Which local server answers at a Tailscale address. Tailscale adds the login there. */
@@ -77,7 +77,7 @@ if (args === 'status --json') console.log(JSON.stringify(state.status));
 else if (args === 'serve status --json') { process.stdout.write(state.serve); process.exitCode = state.serveCode ?? 0; }
 else if (!args.startsWith('serve --bg --https=443 http://127.0.0.1:')) process.exitCode = 9;
 `, { mode: 0o700 });
-process.env.PANELS_TAILSCALE_CLI = tool;
+process.env.REGULAR_STAFF_TAILSCALE_CLI = tool;
 
 const { shareHome } = built('home_sharing.js');
 const { macSharingSteps } = built('home_sharing_mac.js');
@@ -644,12 +644,12 @@ test('a renamed Mac keeps its home and its drafts, and only proof of the same ho
   rename(mac, { serve: 'null' });
   assert.equal(await renamedHome(), null, 'nothing answers at the usual address');
   assert.deepEqual((await switchServer(mac.address, host)).rename, question);
-  process.env.PANELS_LOCAL_SERVER_ADDRESS = mac.address;
+  process.env.REGULAR_STAFF_LOCAL_SERVER_ADDRESS = mac.address;
   assert.deepEqual(await renamedHome(), question);
   // A tunnel to the home of another device, which is away.
   rename(mac, { serve: 'null', status: { ...studio, Peer: { a: { DNSName: 'mira-air.tail3f9c2.ts.net.' } } } });
   assert.equal(await renamedHome(), null);
-  delete process.env.PANELS_LOCAL_SERVER_ADDRESS;
+  delete process.env.REGULAR_STAFF_LOCAL_SERVER_ADDRESS;
 
   // Another Mac with its own home took the old name. The app compares first, as at each start and
   // for each live connection, and must not clear the drafts before it asks.
