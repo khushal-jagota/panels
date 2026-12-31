@@ -301,6 +301,12 @@ export async function check_found_connections(
       ].sort(),
     );
 
+    // Disconnect gives the old copy back.
+    const of_open = connections.accounts.read(open.account_id).service;
+    expect(off_at_home()).toContain(of_open);
+    await connections.accounts.disconnect(open.account_id);
+    expect(off_at_home()).not.toContain(of_open);
+
     // No key in an answer, the database or a file of the connector.
     await connections.close({ deadline: performance.now() / 1000 + 10 });
     const { directory } = connection_paths(config.db_path);
