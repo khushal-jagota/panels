@@ -1,3 +1,6 @@
+import { CHAT_EXPORTS } from '../drivers/built_in.ts';
+import type { ChatSelection } from './chats.ts';
+import type { VoiceNote } from './voice.ts';
 import { file_part, requested_part } from '../files/routes.ts';
 import { sendFile } from '../core/http/static.ts';
 import { Transfers } from './transfers.ts';
@@ -118,17 +121,73 @@ export function create_memory_routes({
     const view = async () => ({
       ...(await memory.view()),
       learning: learning.view(),
+      chat_exports: CHAT_EXPORTS,
       past: past?.view(),
     });
     app.get('/memory', view);
     app.get('/memory/past-work/:id', async (request) =>
       past!.report(caller(request), (request.params as { id: string }).id),
     );
+    app.post(
+      '/memory/chats',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['format', 'chats'],
+            properties: {
+              format: { enum: Object.values(CHAT_EXPORTS).map(({ format }) => format) },
+              chats: {
+                type: 'array',
+                minItems: 1,
+                items: { type: 'object', additionalProperties: true },
+              },
+              save: { type: 'boolean' },
+            },
+          },
+        },
+      },
+      async (request) => {
+        only_the_user(request);
+        return memory.chats(request.body as ChatSelection);
+      },
+    );
+    app.post(
+      '/memory/voice',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'transcript'],
+            properties: {
+              id: { type: 'string', format: 'uuid' },
+              transcript: { type: 'string' },
+              recording: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['audio', 'original', 'media_type'],
+                properties: {
+                  audio: { type: 'string' },
+                  original: { type: 'string' },
+                  media_type: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+      },
+      async (request) => {
+        only_the_user(request);
+        return memory.voice(request.body as VoiceNote);
+      },
+    );
     const transfers = new Transfers();
     app.post('/memory/past-work', async (request) => {
       const actor = caller(request);
       const input = transfers.receive(actor, request.body);
-      return input ? past!.preview(actor, input) : { received: true };
+      return input ? past!.preview(input) : { received: true };
     });
     app.post('/memory/past-work/:id/:action', async (request) => {
       only_the_user(request);

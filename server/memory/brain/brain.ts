@@ -1,3 +1,4 @@
+import { ingest_chats, type ChatFormat } from '../chats.ts';
 import type { ReadPicture } from './media.ts';
 import { clean_text } from '../secrets.ts';
 import { search_answer } from './stage_results.ts';
@@ -226,6 +227,13 @@ export class Brain {
   read_media(path: string, read_picture: ReadPicture, from: number) {
     const running = this.#ready();
     return this.#until_stop(running, running.gbrain.read_media(path, read_picture, from));
+  }
+  ingest_chats(format: ChatFormat, chats: unknown[], preview: boolean) {
+    const running = this.#ready();
+    return this.#until_stop(
+      running,
+      ingest_chats(running.gbrain, this.#options.folder.temporary, format, chats, preview),
+    );
   }
   store_file(path: string, slug: string) {
     const running = this.#ready();

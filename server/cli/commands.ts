@@ -1114,16 +1114,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     argument('folder', '<FOLDER>', text, { required: true }),
     json_output(),
   ]);
-  command(
-    'memory confirm',
-    'Confirm the check for keys and passwords for this exact set. Only a Manager or The Boss can do this.',
-    [
-      argument('folder', '<FOLDER>', text, { required: true }),
-      argument('digest', '<SHA256>', text, { required: true }),
-      argument('report', '<REPORT>', text, { required: true }),
-      json_output(),
-    ],
-  );
+  command('memory offer', 'Put a folder of past work in Settings. The User can add it there.', [
+    argument('folder', '<FOLDER>', text, { required: true }),
+    json_output(),
+  ]);
   command('memory use', 'Run one command of GBrain with its fields as a JSON object.', [
     argument('name', '<NAME>', text, { required: true }),
     json_input(),

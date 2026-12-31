@@ -204,8 +204,6 @@ export interface PastLoad {
   id: string;
   failed?: boolean;
   state: 'ready' | 'adding' | 'added' | 'removing' | 'removed' | 'reversed' | 'empty';
-  checked_by: string;
-  checked_at: number;
   pages: number;
   items: number;
   from: string;
@@ -215,7 +213,9 @@ export interface PastLoad {
   kept: string[];
   stages_without_lessons?: string[];
 }
+export type ChatExports = Record<'mapping' | 'chat_messages', { label: string; format: string }>;
 export interface MemoryPage extends MemoryView {
+  readonly chat_exports: ChatExports;
   readonly past?: PastLoad[];
   readonly learning: LearningView;
 }

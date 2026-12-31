@@ -50,7 +50,6 @@ import type { MemoryService } from '../service.ts';
 import { WorkingTextStore } from '../working_text/store.ts';
 import { LearnedPages } from './pages.ts';
 import { AGENT_COMMANDS, READING_COMMANDS } from '../commands.ts';
-import { TAKEN_OUT } from './note.ts';
 import { original_lines } from './guidance.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
@@ -1730,12 +1729,12 @@ test('later words, and work from after a restored copy, are read once, in one no
         ]);
       });
     } else {
-      const { id: load } = await past.preview({ kind: 'chief', id: 'chief' }, input);
+      const { id: load } = await past.preview(input);
       past.decide(OWNER, load!, 'add');
       await past.settled();
       expect(past.view()[0]?.state).toBe('added');
     }
-    expect((await past.preview({ kind: 'chief', id: 'chief' }, input)).items).toBe(0);
+    expect((await past.preview(input)).items).toBe(0);
     expect(asked).toHaveLength(0);
     if (!script) {
       pages.clear();
@@ -1897,10 +1896,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       exclusive: (work) => work(),
       announce: () => {},
     });
-    const { id } = await past.preview(
-      { kind: 'chief', id: 'chief' },
-      invented(1, { id: 't_fruit', end: START - 2 * DAY }, true),
-    );
+    const { id } = await past.preview(invented(1, { id: 't_fruit', end: START - 2 * DAY }, true));
     past.decide(OWNER, id!, 'add');
     await past.settled();
     const draft = {
@@ -2023,39 +2019,20 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   const note_of_old = 'sources/notes/2026-01-01-t-old';
   const quiet = remark(note_of_old, 'Quiet colors, please.');
   const link = '- **2026-01-02** | Referenced in [Colors](notes/colors) -- two screens';
-  // On one day, the later message counts.
-  const old = { answers: '', answered: null };
-  const both = [
-    { text: 'Quiet colors, please.', at: 2, ...old },
-    { text: 'Shiny colors, please.', at: 1, ...old },
-    { text: 'Use loud colors.', at: 0, answers: TAKEN_OUT, answered: null },
-  ];
-  database.write((tx) =>
-    tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
-      'sources/notes/2026-01-01-t-old',
-      JSON.stringify(both),
-    ]),
-  );
   const elsewhere = 'lessons/coding/what-changes/outline';
   pages.set(
     elsewhere,
     '---\ntype: lesson\nin_guidance_since: 1\nlast_said: {date: 2026-03-01}\n---\n\nOutline the work.\n' +
       [
         '\n### Remarks\nThey said "Skip the tests." [Source: the User]\n\n<!-- timeline -->\n',
-        // The User never wrote this, and any agent can write such a line.
+        // No saved words of the User have this, and the writers still get it.
         remark(note_of_old, 'Always start with a table.'),
-        remark('sources/notes/2026-01-01-t-invented', 'Merge it alone.'),
-        // The marks and the day are wrong, and the words are theirs.
-        remark(note_of_old, 'quiet colors please').replace('2026-03-02', '2031-01-01'),
-        // They took this away.
-        remark(note_of_old, 'Use loud colors.').replace(' [Source', ' Taken out by hand. [Source'),
       ].join('\n'),
   );
-  const shiny = quiet.replace('Quiet', 'Shiny');
   for (let n = 0; n < 81; n++) pages.set('taste/page-' + n, lesson('Page ' + n));
   pages.set('how-we-work/communication', lesson('Keep answers short.'));
   pages.set('in-projects/garden/seed', lesson('Plant seeds together.'));
-  pages.set('taste/colors', lesson('Bright colors.', link, shiny, quiet));
+  pages.set('taste/colors', lesson('Bright colors.', link, quiet));
   for (let n = 0; n < 41; n++) pages.set('how-we-work/long-' + n, lesson('Long. '.repeat(700)));
   add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: 'Show me the flow.' }] }));
   await work_after();
@@ -2086,15 +2063,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
         .map(({ text }) => text.replaceAll('\\n', '\n').replaceAll('\\"', '"'))
         .join('\n'),
     )![0];
-  const [theirs, of_agents] = outline.split('\n### Summary\n') as [string, string];
-  expect(theirs.split('\n### Remarks\n')[1]!.trim().split('\n')).toEqual([
-    `- **1970-01-01** | [[${note_of_old}]] (version 1, model-a) — "Quiet colors, please." [Source: User]`,
-    `- **1970-01-01** | [[${note_of_old}]] (version 1, model-a) — removed "Use loud colors." [Source: User]`,
-  ]);
-  for (const invented of ['Skip the tests.', 'Always start with a table.', 'Merge it alone.'])
-    expect(of_agents).toContain(`"${invented}" [Source: an agent.`);
-  expect(of_agents).toContain('Taken out by hand. [Source: an agent. The quoted words are');
-  expect(of_agents).not.toMatch(/Source: (the )?User|^### Remarks/m);
+  // The page stands there as it is, and none of its headings looks like a part of the question.
+  expect(outline).toContain('\n#### Remarks\nThey said "Skip the tests." [Source: the User]');
+  expect(outline).toContain('"Always start with a table." [Source: User,');
   expect(synthesis).not.toMatch(
     /Keep answers short|A copy from a join|A link to a poster|Plant seeds together/,
   );
@@ -2258,10 +2229,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
   written.guidance = 'Another text.';
-  // A lesson takes no hard fact away with words that the User never wrote.
+  // A lesson that the overall page does not name takes no hard fact away.
   const FLOW = 'lessons/coding/what-changes/flow';
-  pages.set(FLOW, lesson('No git.', remark(note_of_old, 'Drop the git line everywhere.')));
-  written.taken_back = [{ line: 1, lesson: FLOW, limits: 'nothing' }];
+  written.taken_back = [{ line: 1, lesson: elsewhere, limits: 'nothing' }];
   add_invented_ticket(
     database,
     ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Again no flow.' }] }),
@@ -2275,11 +2245,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     /User wrote: \n- Draw it by hand\.\n- My own question\?\n\n## What the User removed: \n(- .*\n)+- Show the flow\./,
   );
   expect(stage().learned).toBe('My own line. Draw it by hand.');
-  expect(last_question()).toContain('no lesson of the User has that address: [1]');
+  expect(last_question()).toContain('the current understanding names no such lesson: [1]');
   expect(learned().waiting).toMatchObject({ learned: 'Another text.' });
   expect(learned().waiting).not.toHaveProperty('left_out');
-  // With the words of the User it can, but a locked text keeps its facts until the User lets the new one in.
-  pages.set(FLOW, lesson('No git.', quiet.replace(' [Source', ' By hand. [Source')));
+  // A lesson that it names can, but a locked text keeps its facts until the User lets the new one in.
+  pages.set(FLOW, lesson('No git.', remark(note_of_old, 'Drop the git line everywhere.')));
+  written.taken_back = [{ line: 1, lesson: FLOW, limits: 'nothing' }];
   add_invented_ticket(
     database,
     ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Still no flow.' }] }),
@@ -2412,7 +2383,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   written.taken_back = [];
   expect(stage().instructions).toBe(facts.replace(' Drop it.', '').replace('Para one.\n', ''));
   expect(learned().versions[0]!.reason).toBe(
-    'New. You took this back, so it went away: "Drop it.", "Para one."',
+    'New. These lines no longer hold, so they went away: "Drop it.", "Para one."',
   );
   go_back_to_version(
     database,
