@@ -210,8 +210,9 @@ try {
     }));
   }
   function launch(program = executable) {
-    const child = spawn(program, ['--remote-debugging-port=18770', '--use-mock-keychain',
-      '--password-store=basic', '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
+    // The move uses the real Keychain, because macOS ties an entry to the app ID that made it.
+    const child = spawn(program, ['--remote-debugging-port=18770',
+      ...(move ? [] : ['--use-mock-keychain', '--password-store=basic']), '--mute-audio', '-ApplePersistenceIgnoreState', 'YES']);
     log(`launched ${installedVersion()} with PID ${child.pid}`);
     child.stdout.on('data', value => log(String(value)));
     child.stderr.on('data', value => log(String(value)));
@@ -237,6 +238,13 @@ try {
   if (move) {
     const script = (text: string) => execFileSync('/usr/bin/osascript', ['-e', text], { encoding: 'utf8', timeout: 30_000 }).trim();
     const screenshot = (name: string) => execFileSync('/usr/sbin/screencapture', ['-x', join(evidence!, name + '.png')]);
+    // Only the exit status counts. The command prints no key, and its output is thrown away.
+    const checkKeychain = (when: string) => {
+      const found = ['Regular Staff', 'Panels', 'Chromium', 'Electron'].filter(name =>
+        spawnSync('/usr/bin/security', ['find-generic-password', '-s', `${name} Safe Storage`], { stdio: 'ignore' }).status === 0);
+      log(`Keychain entries ${when}: ${found.join(', ') || 'none'}`);
+      assert.deepEqual(found, [], 'The new app ID brings up a Keychain question for an entry of the old ID.');
+    };
     script(`tell application "System Events" to make login item at end with properties {path:"${bundle}", hidden:false}`);
     const place = () => page.evaluate(() => [screenX, screenY, outerWidth, outerHeight]);
     const firstPlace = await place();
@@ -245,11 +253,13 @@ try {
     await until(() => output().includes(`verified ${feed.version}`), 'the old app accepting the package under its ID', 150_000);
     await page.reload();
     await page.getByRole('button', { name: 'Update', exact: true }).waitFor({ timeout: 30_000 });
+    checkKeychain('after the old app was used');
     const dialog = (await openOffer(page)).getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.getByRole('button', { name: 'Update', exact: true }).click();
     await until(() => runningVersions.has(releases.a.version), 'the app with the new ID', 150_000);
     await delay(5_000);
     screenshot('moved');
+    checkKeychain('after the first start under the new ID');
     const moved = processIds();
     assert.equal(moved.length, 1);
     assert.match(execFileSync('/bin/ps', ['-p', String(moved[0]), '-o', 'command='], { encoding: 'utf8' }), /MacOS\/Regular Staff/);
@@ -279,6 +289,7 @@ try {
     screenshot('notifications-macos');
     const asked = spawnSync('/usr/bin/defaults', ['read', 'com.apple.ncprefs', 'apps'], { encoding: 'utf8' });
     log(`macOS keeps notification settings for the new ID: ${asked.stdout.includes('com.regularstaff.desktop')}`);
+    checkKeychain('at the end');
     log('The app moved to the new ID with its data and its login item.');
   }
   async function reopen() {
