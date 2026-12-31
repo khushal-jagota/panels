@@ -187,7 +187,7 @@ export function create_memory_routes({
     app.post('/memory/past-work', async (request) => {
       const actor = caller(request);
       const input = transfers.receive(actor, request.body);
-      return input ? past!.preview(actor, input) : { received: true };
+      return input ? past!.preview(input) : { received: true };
     });
     app.post('/memory/past-work/:id/:action', async (request) => {
       only_the_user(request);
