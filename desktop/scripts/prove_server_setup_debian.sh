@@ -19,7 +19,7 @@ on_server() { docker exec "$server" "$@"; }
 start_server() {
   docker run --detach --name "$server" --privileged --cgroupns=private --tmpfs /run \
     --add-host tailscale.com:127.0.0.1 debian-server
-  docker cp scripts/panels_server_setup.sh "$server":/srv/setup.sh
+  docker cp scripts/regular_staff_server_setup.sh "$server":/srv/setup.sh
   on_server sh -c 'until systemctl is-system-running | grep -qE "running|degraded"; do sleep 1; done'
 }
 server=server
@@ -59,7 +59,7 @@ sed -e 's/^HOME_USER=.*/HOME_USER=panels/' \
     -e 's/^HOME_FOLDER=.*/HOME_FOLDER=.local\/share\/panels-home/' \
     -e 's/^HOME_SERVICE=.*/HOME_SERVICE=com.panels.home.service/' \
     -e "s/\.py\" home --root/.py\" home --revision $revision --root/" \
-    scripts/panels_server_setup.sh > earlier.sh
+    scripts/regular_staff_server_setup.sh > earlier.sh
 docker cp earlier.sh "$server":/srv/earlier.sh
 set_up /srv/earlier.sh
 # The container deliberately blocks Tailscale. Leave a standalone home with no

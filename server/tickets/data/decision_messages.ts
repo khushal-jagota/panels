@@ -141,7 +141,7 @@ export function not_filed_text(options: {
   if (missing.some((decision) => !decision.comes_after_turn))
     return (
       `${notes}\n${files > 0 ? `The note has ${files_text(files)}. ` : ''}Its message did not arrive. ` +
-      `Ask your supervisor for panels ticket restart-worker ${ticket_id}. It brings the note again.`
+      `Ask your supervisor for staff ticket restart-worker ${ticket_id}. It brings the note again.`
     );
   return files > 0
     ? `${notes}\nThe note has ${files_text(files)}, which ${files === 1 ? 'comes' : 'come'} in a message from Regular Staff. ` +

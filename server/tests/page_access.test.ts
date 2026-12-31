@@ -73,7 +73,10 @@ test('each address of a page follows the access of the agents that wrote it', as
     writeFileSync(path, content);
     return `/files/${folder}/artifacts/${encodeURIComponent(name)}`;
   };
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db_path, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_DB_PATH: db_path,
+    REGULAR_STAFF_TEST_MODE: '1',
+  });
   const app = await createApp(config, {
     database,
     clock,

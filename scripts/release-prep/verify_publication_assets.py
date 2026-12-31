@@ -152,10 +152,10 @@ def inventory(package):
 
 
 before, after = inventory(unsigned_zip), inventory(signed_zip)
-launcher = "launcher/Panels TypeScript.app/Contents/"
+launcher = "launcher/Regular Staff Computer.app/Contents/"
 seal = {launcher + "_CodeSignature", launcher + "_CodeSignature/CodeResources"}
 changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
-assert changed <= seal | {"mac-runtime.json", launcher + "MacOS/Panels"}, sorted(changed)
+assert changed <= seal | {"mac-runtime.json", launcher + "MacOS/Regular Staff Computer"}, sorted(changed)
 for name in changed - seal:
     assert before[name][:3] == after[name][:3], name
 old_id = signing["qualified_build_id"].encode()

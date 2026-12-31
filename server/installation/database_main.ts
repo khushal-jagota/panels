@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { lstatSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 

@@ -92,7 +92,7 @@ function world(owner: { kind: string; id: string }, machine_id = ORIGINAL_MAC_MA
   const store = new InboxStore(database, { machine_id } as FileStaging);
   const writes = new AgentWrites(
     store,
-    buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
+    buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' })),
     {
       authority: () => owner as Principal,
       validate_stop() {},
@@ -546,9 +546,9 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     },
   });
   const environment = {
-    PLAN_EXECUTOR_ROOT: root,
-    PLAN_EXECUTOR_CHILD_ID: made.child.child_id,
-    PLAN_EXECUTOR_CAPABILITY: 'private',
+    REGULAR_STAFF_EXECUTOR_ROOT: root,
+    REGULAR_STAFF_EXECUTOR_CHILD_ID: made.child.child_id,
+    REGULAR_STAFF_EXECUTOR_CAPABILITY: 'private',
   };
   const invocation = {
     ...parse(['api', 'PATCH', '/api/probe'], create_commands, environment),

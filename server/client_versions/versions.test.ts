@@ -29,9 +29,9 @@ test('declared versions gate incompatible reads and writes and accepted device v
   const database = createDatabaseFromSeed(path, application_schema_seed, () => {});
   const app = Fastify();
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
-    PLAN_APP_SHA: 'a'.repeat(40),
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_APP_SHA: 'a'.repeat(40),
   });
   const clock = new TestClock('2026-12-22T12:00:00Z');
   const before_write = vi.fn();

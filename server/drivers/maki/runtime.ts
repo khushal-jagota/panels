@@ -7,8 +7,8 @@ import { is_login_refusal } from '../acp/sign_in_error.ts';
 import { maki_driver } from './driver.ts';
 
 function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
-  if (!env.PLAN_MAKI_CONFIG_ROOT) return [];
-  const root = resolve(env.PLAN_MAKI_CONFIG_ROOT);
+  if (!env.REGULAR_STAFF_MAKI_CONFIG_ROOT) return [];
+  const root = resolve(env.REGULAR_STAFF_MAKI_CONFIG_ROOT);
   const account_config = join(env.HOME || homedir(), '.config');
   if (
     root === account_config ||

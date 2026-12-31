@@ -37,7 +37,7 @@ export function antigravity_acp_launch(options: AntigravityLaunchOptions): AcpLa
     environment_overrides: [
       ['GEMINI_HOME', options.home],
       ['BROWSER', 'false'],
-      ['PLAN_SERVER_URL', options.panels_server_url],
+      ['REGULAR_STAFF_SERVER_URL', options.panels_server_url],
       ...(options.worker_process_root === undefined
         ? []
         : [worker_process_root_environment(options.worker_process_root)]),

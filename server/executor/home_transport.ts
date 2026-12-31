@@ -887,7 +887,7 @@ export class HomeExecutor {
     // Ordinary route authority judges the read, as for a local agent.
     const principal = this.database.read((sql) => current_agent_owner(sql, read.child));
     const target = new URL(read.path, 'http://executor');
-    // The path can carry its own query, as `panels api` sends it.
+    // The path can carry its own query, as `staff api` sends it.
     const params = new URLSearchParams(target.search);
     for (const [name, value] of Object.entries(read.params)) {
       const values = Array.isArray(value) ? value : [value];

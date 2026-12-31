@@ -115,7 +115,7 @@ try {
   for (const path of [paths.install, paths.app, paths.plist, paths.state])
     await assert.rejects(lstat(path), { code: 'ENOENT' });
   await run(['launchctl', 'print', domain]);
-  const launcher_app = join(root, 'launcher/Panels TypeScript.app');
+  const launcher_app = join(root, 'launcher/Regular Staff Computer.app');
   await mkdir(join(root, 'launcher'));
   await build_mac_launcher(launcher_app, '-');
   await run([
@@ -148,10 +148,10 @@ try {
   assert.ok(address && typeof address !== 'string');
   const origin = `https://127.0.0.1:${address.port}`;
   Object.assign(process.env, {
-    PLAN_APP_SHA: revision,
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
+    REGULAR_STAFF_APP_SHA: revision,
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
   });
   const { start_native_server, NATIVE_CODEX_MODEL } = await import('./native_server.ts');
   const home = await start_native_server();

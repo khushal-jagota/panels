@@ -90,7 +90,7 @@ form[data-answers] button[name][aria-pressed="true"]:not(:focus-visible) {
   outline: 1.5px solid var(--strong);
   outline-offset: -1.5px;
 }
-form[data-answers] button[data-panels-own-fill][aria-pressed="true"]:not(:focus-visible) {
+form[data-answers] button[data-regular-staff-own-fill][aria-pressed="true"]:not(:focus-visible) {
   outline: 2px solid currentcolor;
   outline-offset: -2px;
 }
@@ -136,7 +136,7 @@ form[data-answers] button[name]:where(:not([class], [style], [class] > *, [style
   }
 }
 /* Keep the label readable after sending, including on a fill of the writer's own. */
-form[data-answers][inert] button[aria-pressed="false"]:not([data-panels-own-fill]) {
+form[data-answers][inert] button[aria-pressed="false"]:not([data-regular-staff-own-fill]) {
   color: var(--tone-secondary);
 }
 

@@ -119,8 +119,8 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   });
   const sent = vi.spyOn(f.core, 'send').mockResolvedValue(new PromptDeliveryStarted());
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(f.database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(f.database),
   });
   // Each test database is a file in one shared folder, so its connections get their own.
   config.db_path = `${f.database_path}.home/db.sqlite`;
@@ -299,7 +299,7 @@ test('an action reaches the service only as the permissions of its account say',
     (await agent('/sign-in-requests', { service: 'googlecontacts', reason: 'x' })).statusCode,
   ).toBe(404);
   expect(await offered()).toBe(false);
-  vi.stubEnv('PLAN_SHOW_UNTRIED_SERVICES', '1');
+  vi.stubEnv('REGULAR_STAFF_SHOW_UNTRIED_SERVICES', '1');
   const older = await connect(untried);
   vi.unstubAllEnvs();
   expect(older.statusCode, older.body).toBe(200);

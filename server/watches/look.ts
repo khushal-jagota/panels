@@ -137,7 +137,7 @@ export class Looks {
           return end(
             'signed_out',
             `${service_name} is signed out.`,
-            `Ask the User to sign in with \`panels service request ${service}\`.`,
+            `Ask the User to sign in with \`staff service request ${service}\`.`,
           );
         if (answer.status === 429) {
           const wait = this.now() + pause_seconds(answer.headers['retry-after'], this.now());

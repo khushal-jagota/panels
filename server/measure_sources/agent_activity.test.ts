@@ -312,8 +312,8 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
   const before = view();
   expect(before.page.tables).toMatchObject({ activity: { rows: [] } });
   const config = loadConfig('/missing-activity-test-config', {
-    PLAN_DB_PATH: fixture_path(database),
-    PLAN_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
   });
   const saved_keys = saved_keys_at(database, config.db_path, now);
   const dispatcher = new SourceDispatcher({

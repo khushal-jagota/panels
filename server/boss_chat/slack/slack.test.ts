@@ -513,7 +513,7 @@ test('only the User can use the three requests of Settings', async () => {
   open();
   const app = Fastify();
   installCompatibility(app);
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' });
   config.trusted_ingress_provider = 'tailscale';
   config.trusted_ingress_allowed_login = 'owner@example.test';
   config.trusted_ingress_canonical_origin = 'https://panels.example';
@@ -581,7 +581,7 @@ test('a text keeps its words between Slack and the home', () => {
   ).toBe(
     'a <b> &amp; https://a.example [the plan](https://b.example) http://c.example #general @here @U1',
   );
-  const answer = 'See [plan](/files/a.html).\n\n```panels-chart\n{"kind":"bar"}\n```\nEnd';
+  const answer = 'See [plan](/files/a.html).\n\n```regular-staff-chart\n{"kind":"bar"}\n```\nEnd';
   const chart = 'There is a chart in Regular Staff.';
   expect(answer_parts(answer, 'https://home.example', 12_000)).toEqual([
     `See [plan](https://home.example/files/a.html).\n\n${chart}\nEnd`,

@@ -17,7 +17,7 @@ const NAME = 'The address in Tailscale';
 export async function tailscale_tool(
   environment: Readonly<NodeJS.ProcessEnv>,
 ): Promise<string | null> {
-  const stand_in = environment.PANELS_TAILSCALE_CLI;
+  const stand_in = environment.REGULAR_STAFF_TAILSCALE_CLI;
   if (stand_in) return stand_in;
   return (
     TAILSCALE_TOOLS.find((path) => existsSync(path)) ??

@@ -6,7 +6,7 @@ test('only an explicit async command supplies a background candidate', () => {
   const update = {
     sessionUpdate: 'tool_call' as const,
     toolCallId: 'async-command',
-    title: 'sleep 45; echo PANELS_ASYNC_DONE',
+    title: 'sleep 45; echo REGULAR_STAFF_ASYNC_DONE',
     status: 'in_progress' as const,
     kind: 'execute' as const,
   };

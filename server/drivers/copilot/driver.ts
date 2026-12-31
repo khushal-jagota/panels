@@ -12,7 +12,7 @@ export const copilot_driver: AgentDriver<null> = {
     accent_color: '#6741b8',
   },
   manifest: {
-    executable: { name: 'copilot', override_environment_name: 'PLAN_COPILOT_EXECUTABLE' },
+    executable: { name: 'copilot', override_environment_name: 'REGULAR_STAFF_COPILOT_EXECUTABLE' },
     home: {
       environment_name: 'COPILOT_HOME',
       default_path: '~/.copilot',
@@ -31,7 +31,7 @@ export const copilot_driver: AgentDriver<null> = {
     // Copilot can keep its login in the keychain of the computer, outside this home.
     accounts: 'one',
     launcher_environment_names: [
-      'PLAN_COPILOT_EXECUTABLE',
+      'REGULAR_STAFF_COPILOT_EXECUTABLE',
       'COPILOT_OFFLINE',
       'COPILOT_PROVIDERS_CONFIG',
       'COPILOT_MODEL',

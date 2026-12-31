@@ -260,7 +260,7 @@ test('a Chief launch carrying a Ticket is supervised by its conversation, withou
       {
         argv: [process.execPath, '-e', 'process.stdin.resume()'],
         environment: acp_child_environment(
-          [['PLAN_WORKER_PROCESS_ROOT', join(folder, 'records')]],
+          [['REGULAR_STAFF_WORKER_PROCESS_ROOT', join(folder, 'records')]],
           chief,
         ),
       },

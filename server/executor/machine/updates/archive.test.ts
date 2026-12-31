@@ -34,7 +34,7 @@ const manifest = {
 function fixture(unsafe = false, target?: RuntimeTarget) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'mac-runtime-')));
   roots.push(root);
-  const { bytes, sha } = runtime_archive(revision, unsafe, target);
+  const { bytes, sha } = runtime_archive(revision, unsafe, target, undefined, true);
   const archive = join(root, 'archive.tar.gz'),
     releases = join(root, 'updates', 'releases');
   writeFileSync(archive, bytes);

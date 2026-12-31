@@ -23,6 +23,7 @@ import { finished } from 'node:stream/promises';
 import { ArchiveMembers } from '../../../environments/release/logic/archive_members.ts';
 import type { ArchiveMember } from '../../../environments/release/logic/archive_members.ts';
 import {
+  COMMAND_PROGRAMS,
   ARCHIVE_MAX_EXPANDED_BYTES,
   ARCHIVE_STREAM_CHUNK_BYTES,
 } from '../../../environments/release/configuration.ts';
@@ -180,16 +181,27 @@ function revision(root: number, expected: string, expected_target?: RuntimeTarge
     )
       throw new Error('Runtime inventory differs from contract.');
   }
-  at(root, linux ? 'bin/panels' : 'node/bin/node', false, (parent, leaf) =>
-    owned(regular(parent, leaf), (fd) => {
-      if (fstatSync(fd).size === 0 || (fstatSync(fd).mode & 0o111) === 0)
-        throw new Error(
-          linux
-            ? 'Runtime panels executable is not executable.'
-            : 'Runtime Node executable is not executable.',
-        );
-    }),
-  );
+  let absent: unknown;
+  const programs = (linux ? COMMAND_PROGRAMS : ['node/bin/node']).filter((program) => {
+    try {
+      at(root, program, false, (parent, leaf) =>
+        owned(regular(parent, leaf), (fd) => {
+          if (fstatSync(fd).size === 0 || (fstatSync(fd).mode & 0o111) === 0)
+            throw new Error(
+              linux
+                ? 'Runtime command is not executable.'
+                : 'Runtime Node executable is not executable.',
+            );
+        }),
+      );
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      absent = error;
+      return false;
+    }
+  });
+  if (!programs.length) throw absent;
   at(root, 'server/executor/mac/entrypoint.ts', false, (parent, leaf) =>
     owned(regular(parent, leaf), (fd) => {
       if (fstatSync(fd).size === 0) throw new Error('Runtime entrypoint is empty.');

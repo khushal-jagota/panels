@@ -39,7 +39,7 @@ export function ticket_repositories_text(
       : [
           ...(addable.length
             ? [
-                `The Project also has: ${addable.join(', ')}. If the work needs one, run \`panels ticket repository add <NAME>\`. It waits until the checkout is there. Do not clone it yourself, because Regular Staff saves, moves and cleans up only the checkouts that it made.`,
+                `The Project also has: ${addable.join(', ')}. If the work needs one, run \`staff ticket repository add <NAME>\`. It waits until the checkout is there. Do not clone it yourself, because Regular Staff saves, moves and cleans up only the checkouts that it made.`,
               ]
             : []),
           'If you change more than one repository, open one pull request in each. Name the others in its description, and write in your proposal in which order they must merge. Before Done, each origin must hold your commits.',

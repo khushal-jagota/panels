@@ -27,7 +27,7 @@ test('the Chief home is served read-only without its private folders', async () 
   symlinkSync(join(home, '.claude'), join(home, 'reports', 'private'));
   symlinkSync(join(home, 'tmp', 'secret.md'), join(home, 'reports', 'scratch.md'));
   symlinkSync(join(dirname(db), 'outside.md'), join(home, 'reports', 'outside.md'));
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, { REGULAR_STAFF_DB_PATH: db, REGULAR_STAFF_TEST_MODE: '1' });
   const app = await createApp(config, { database, areas: [{ prefix: '', routes }] });
   try {
     const url = '/files/chief/reports/a.md';

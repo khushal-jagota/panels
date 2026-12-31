@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { probe_signed_launcher } from '../../executor/machine/runtime/launcher_trial.ts';
-import { MAC_RUNTIME_LAUNCHER_APP } from '../../installation/service_definition.ts';
+import { MAC_HOME_LAUNCHER_APP } from '../../installation/service_definition.ts';
 import { MAC_START_PROGRAM_FILE } from './configuration.ts';
 import type { ReleaseExecution } from './contracts.ts';
 import { run_release_command } from './process.ts';
@@ -31,7 +31,7 @@ export async function add_mac_start_program(
   );
   const found = createHash('sha256').update(bytes).digest('hex');
   if (found !== SHA256) throw new Error(`The signed start program has another checksum: ${found}`);
-  const app = join(app_root, MAC_RUNTIME_LAUNCHER_APP);
+  const app = join(app_root, MAC_HOME_LAUNCHER_APP);
   const folder = dirname(app);
   const archive = join(folder, basename(MAC_START_PROGRAM_FILE));
   const run = (argv: readonly string[]) =>

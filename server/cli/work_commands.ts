@@ -142,14 +142,14 @@ function columns(rows: string[][]): string[] {
 const ticket_id = (inv: Invocation, positional: string | null | undefined): string => {
   const value = ticket_argument(positional, inv.environment);
   if (value !== undefined) return value;
-  return fail_validation(inv, 'ticket id required: pass it or set PLAN_TICKET_ID');
+  return fail_validation(inv, 'ticket id required: pass it or set REGULAR_STAFF_TICKET_ID');
 };
 /** The caller's own record, from the identity Regular Staff put in its environment. */
 type Caller = { kind: 'ticket' | 'reviewer' | 'manager'; id: string } | { kind: 'chief' } | null;
 function caller(inv: Invocation): Caller {
-  const actor = inv.environment.PLAN_ACTOR?.trim();
-  const tid = inv.environment.PLAN_TICKET_ID?.trim();
-  const mid = inv.environment.PLAN_MANAGER_ID?.trim();
+  const actor = inv.environment.REGULAR_STAFF_ACTOR?.trim();
+  const tid = inv.environment.REGULAR_STAFF_TICKET_ID?.trim();
+  const mid = inv.environment.REGULAR_STAFF_MANAGER_ID?.trim();
   if (actor === 'chief') return { kind: 'chief' };
   if (actor === 'worker' && tid) return { kind: 'ticket', id: tid };
   // Its Ticket. Regular Staff knows the review from the conversation.
@@ -168,7 +168,7 @@ function rerun_text(data: Body): string {
 function own_ticket(inv: Invocation): string {
   const self = caller(inv);
   if (self?.kind === 'ticket') return self.id;
-  return fail_validation(inv, 'this process has no Ticket identity (PLAN_TICKET_ID)', {
+  return fail_validation(inv, 'this process has no Ticket identity (REGULAR_STAFF_TICKET_ID)', {
     no_route: 'Only the Worker of a Ticket can do this, from its own conversation.',
   });
 }
@@ -410,8 +410,7 @@ async function ticket_parts(
     );
   }
   const workflow = data.workflow;
-  const guide = (text: string) =>
-    skill_text(workflow.specialist_skill, text, CLI_COMMAND === 'staff');
+  const guide = (text: string) => skill_text(workflow.specialist_skill, text, true);
   parts.set(
     'workflow',
     part(
@@ -889,7 +888,7 @@ async function order_review_cards(inv: Invocation): Promise<CommandResult> {
 async function recap(inv: Invocation): Promise<CommandResult> {
   const self = caller(inv);
   if (self === null)
-    return fail_validation(inv, 'recap needs an agent identity (PLAN_ACTOR and its id)', {
+    return fail_validation(inv, 'recap needs an agent identity (REGULAR_STAFF_ACTOR and its id)', {
       no_route: `No ${CLI_COMMAND} call writes a recap without an agent identity.`,
     });
   const text = await read_text(inv, { inline: 'message', label: 'recap' });
@@ -1452,7 +1451,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           'At the private credential prompt, paste this value:',
           credential,
           'Keep this value private. Credential replacement revokes it.',
-          'After the command, remove its temporary script: rm -- "$panels_join_script"',
+          'After the command, remove its temporary script: rm -- "$regular_staff_join_script"',
           '',
         ].join('\n'),
       );

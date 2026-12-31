@@ -640,7 +640,7 @@ async function delete_everything(
 async function stays_for_others(host: HomeInstallHost, port: number): Promise<LeftThing[]> {
   const { uid, username } = userInfo();
   const at_home = (...names: string[]) => join(host.account_home, ...names);
-  const administrator = `An administrator put it there, so only an administrator can delete it. This does it: sudo sh panels_keep_running.sh --remove ${username}`;
+  const administrator = `An administrator put it there, so only an administrator can delete it. This does it: sudo sh regular_staff_keep_running.sh --remove ${username}`;
   const known: [string, string][] = [
     [at_home('.local/share/panels/backends'), 'The programs of the agents. The agents stay.'],
     [at_home('.local/share/panels/npm'), 'It updates the programs of the agents.'],

@@ -71,7 +71,7 @@ export async function run_package_command(inv: Invocation): Promise<CommandResul
       return emit(data, v.as_json, `Added · ${data.manager.title} · ${data.manager.id}`);
     }
     default: {
-      const manager = inv.environment.PLAN_MANAGER_ID;
+      const manager = inv.environment.REGULAR_STAFF_MANAGER_ID;
       if (!manager) return fail_validation(inv, 'Only a Manager can write its own package.');
       const data: ManagerPackageResponse = await send(
         inv,

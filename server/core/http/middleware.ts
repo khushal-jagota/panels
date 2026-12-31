@@ -364,7 +364,7 @@ export function installMiddleware(
         size += chunk.length;
         if (size > MAX_CONVERSATION_SEND_REQUEST_BYTES) {
           const error = Object.assign(new Error('a conversation send request is too large'), {
-            code: 'PANELS_SEND_TOO_LARGE',
+            code: 'REGULAR_STAFF_SEND_TOO_LARGE',
           });
           done(error);
         } else done(null, chunk);

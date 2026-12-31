@@ -36,8 +36,8 @@ test('metadata and the digest endpoint share only installed and admitted waiting
     () => {},
   );
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: join(folder, 'test.sqlite'),
-    PLAN_APP_SHA: 'a'.repeat(40),
+    REGULAR_STAFF_DB_PATH: join(folder, 'test.sqlite'),
+    REGULAR_STAFF_APP_SHA: 'a'.repeat(40),
   });
   const app = Fastify();
   try {

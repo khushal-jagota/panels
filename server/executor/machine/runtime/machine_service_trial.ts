@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { open, readFile, rm } from 'node:fs/promises';
+import { cp, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exchange_names, flock } from '../../../core/locks/flock.ts';
 import { fsync_path } from '../../../core/fsync.ts';
@@ -11,6 +12,7 @@ import {
   replace_existing_text,
 } from '../../../environments/updates/attempts.ts';
 import { INSTALLED_NAMES } from '../../../installation/names.ts';
+import { addition_with_newest_names } from '../../../installation/service_definition.ts';
 import type { MacRuntimeSelection } from '../../wire.generated.ts';
 import {
   MACHINE_SERVICE_TRIAL_FILE,
@@ -20,12 +22,24 @@ import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/c
 import { MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   installed_machine_service,
+  machine_service_command,
+  machine_unit_at_login,
   start_machine_coordinator,
   stop_machine_service,
   start_machine_service,
   remove_machine_coordinator,
+  type MachineMove,
   type MachineService,
 } from './machine_service.ts';
+import { remove_service_manager_comeback } from './service_manager_comeback.ts';
+import {
+  backwards,
+  move_folders,
+  move_folders_back,
+  rewrite_file,
+  with_new_names,
+  type NameChange,
+} from './installation_move.ts';
 
 type Launcher = {
   staged: string;
@@ -40,6 +54,7 @@ type ServiceTrial = {
   pending: MacRuntimeSelection;
   previous: MacRuntimeSelection | null;
   launcher?: Launcher;
+  additions: { name: string; written: string }[];
   started: boolean;
 };
 
@@ -52,6 +67,20 @@ async function read<T>(path: string): Promise<T | null> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
+}
+
+/** The folder with what a person or a program wrote beside a unit. It goes with the unit. */
+const additions = (unit: string) => unit + '.d';
+/** The files there that hold a setting without its newest name, as they are before the update. */
+async function old_additions(unit: string): Promise<{ name: string; written: string }[]> {
+  if (!existsSync(additions(unit))) return [];
+  const found = [];
+  for (const name of await readdir(additions(unit))) {
+    if (!name.endsWith('.conf')) continue;
+    const written = await readFile(join(additions(unit), name), 'utf8');
+    if (addition_with_newest_names(written) !== written) found.push({ name, written });
+  }
+  return found;
 }
 
 async function remove_record(path: string) {
@@ -116,6 +145,7 @@ export async function bridge_machine_service(
       helper,
       pending,
       launcher,
+      additions: process.platform === 'linux' ? await old_additions(service.path) : [],
       started: false,
       previous: await read<MacRuntimeSelection>(join(updates, 'selection.json')),
     } satisfies ServiceTrial;
@@ -167,7 +197,78 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     createHash('sha256').update(id).digest('hex') + '.json',
   );
 
+  const { move } = service;
+  const next = move ? { label: move.label, path: move.path } : service;
+  const changes = move ? [...move.folders, ...(move.app ? [move.app] : [])] : [];
+  const at_new_place = <T extends MacRuntimeSelection>(selection: T): T => ({
+    ...selection,
+    runtime_path: with_new_names(selection.runtime_path, changes),
+    previous_runtime_path:
+      selection.previous_runtime_path && with_new_names(selection.previous_runtime_path, changes),
+  });
+  const console_script = (names: readonly NameChange[]) => {
+    for (const { to } of move?.folders ?? []) rewrite_file(join(to, 'bin/panels'), names);
+  };
+
+  async function move_to_new_names(move: MachineMove) {
+    if (process.platform === 'linux') {
+      await machine_unit_at_login(service.label, false);
+      if (service.path !== move.path && existsSync(additions(service.path)))
+        await cp(additions(service.path), additions(move.path), { recursive: true });
+    }
+    move_folders(move.folders);
+    console_script(changes);
+    if (move.app && !existsSync(move.app.to)) {
+      await rename(launcher!.staged, move.app.to);
+      await fsync_path(dirname(move.app.to));
+    }
+    replace_existing_text(move.path, service.candidate);
+    if (service.path !== move.path) await remove_record(service.path);
+    // The supervisor of the new service compares its own folder with this one.
+    atomic_write_json(path, { ...trial!, pending: at_new_place(pending) });
+    if (process.platform === 'linux') {
+      await machine_service_command(['/usr/bin/systemctl', '--user', 'daemon-reload']);
+      await machine_unit_at_login(move.label, true);
+    }
+  }
+  /** Any part of the move can be missing here. */
+  async function move_back(move: MachineMove) {
+    const linux = process.platform === 'linux';
+    if (linux && move.path !== service.path) {
+      if (existsSync(move.path)) await machine_unit_at_login(move.label, false);
+      await rm(additions(move.path), { force: true, recursive: true });
+    }
+    console_script(backwards(changes));
+    move_folders_back(move.folders);
+    if (move.app) await rm(move.app.to, { force: true, recursive: true });
+    replace_existing_text(service.path, service.previous);
+    if (service.path !== move.path) await remove_record(move.path);
+    if (linux) {
+      await machine_service_command(['/usr/bin/systemctl', '--user', 'daemon-reload']);
+      await machine_unit_at_login(service.label, true);
+    }
+  }
+  /** The update holds, so nothing starts from the old names any more. The links stay. */
+  async function finish_move(move: MachineMove) {
+    if (move.app) await rm(move.app.from, { force: true, recursive: true });
+    if (process.platform !== 'linux' || service.path === move.path) return;
+    await rm(additions(service.path), { force: true, recursive: true });
+    remove_service_manager_comeback(service.path);
+  }
+
   async function use_definition(target: 'previous' | 'candidate') {
+    // A unit with a new name has its own copy, and the files beside the old one never changed.
+    const unit = target === 'candidate' ? next.path : service.path;
+    await use_service(target);
+    for (const { name, written } of trial!.additions) {
+      const text = target === 'candidate' ? addition_with_newest_names(written) : written;
+      const path = join(additions(unit), name);
+      if (existsSync(path) && (await readFile(path, 'utf8')) !== text)
+        replace_existing_text(path, text);
+    }
+  }
+  async function use_service(target: 'previous' | 'candidate') {
+    if (move) return target === 'candidate' ? move_to_new_names(move) : move_back(move);
     const previous = target === 'candidate' ? 'previous' : 'candidate';
     const current = await readFile(service.path, 'utf8');
     if (current !== service[target]) {
@@ -197,13 +298,13 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       // The predecessor can clear its own pending intent during shutdown.
       if ((await read<MacRuntimeSelection>(failure_path))?.request_id === id)
         await remove_record(failure_path);
-      atomic_write_json(pending_path, pending);
+      atomic_write_json(pending_path, at_new_place(pending));
       if (launcher)
         atomic_write_json(receipt, {
           ready: true,
           signing_requirement_changed: launcher.signing_requirement_changed,
         });
-      await start_machine_service(service);
+      await start_machine_service(next);
       const deadline = performance.now() + MACHINE_RUNTIME_READY_TIMEOUT_SECONDS * 1000;
       while (!(await selected()) && (await wanted()) && performance.now() < deadline)
         await delay(200);
@@ -213,11 +314,12 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   }
 
   if (trial.started && !(await selected())) {
-    await stop_machine_service(service);
+    if (existsSync(next.path)) await stop_machine_service(next);
+    if (move && existsSync(service.path)) await stop_machine_service(service);
     // The supervisor can settle as a deadline expires, and once it settles its process may resume
     // work, so that decision is kept.
     if (await selected()) {
-      await start_machine_service(service);
+      await start_machine_service(next);
     } else {
       await use_definition('previous');
       if (trial.previous) atomic_write_json(selection_path, trial.previous);
@@ -227,6 +329,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       await start_machine_service(service);
     }
   }
+  if (move && (await selected())) await finish_move(move);
   if (launcher) await rm(launcher.staged, { force: true, recursive: true });
   await remove_record(path);
   await remove_machine_coordinator(service, trial.helper);

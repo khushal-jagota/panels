@@ -1,7 +1,7 @@
 import { CLI_COMMAND } from '../../cli/command_name.ts';
 import { BASIC_PARTS } from '../logic/proposal_parts/kinds.ts';
 
-/** What `panels structure schema` prints. An author reads only this before the first structure. */
+/** What `staff structure schema` prints. An author reads only this before the first structure. */
 export const STRUCTURE_EXAMPLE = {
   structure: [
     {

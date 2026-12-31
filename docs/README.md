@@ -49,7 +49,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Scripts that watch services](watches.md): how an agent looks at a service on a timer.
 - [GitHub](github.md): the one GitHub sign-in, and how `git` and `gh` of agents use it.
 - [Extra machines](executor.md): Workers on other Mac and Linux machines.
-- [The command line](cli.md): how people and agents use `panels`.
+- [The command line](cli.md): how people and agents use `staff`.
 
 ## Operating a host
 

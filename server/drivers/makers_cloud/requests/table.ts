@@ -63,7 +63,7 @@ export const STAFF_COMMANDS: Readonly<Record<string, Command>> = {
   },
   'wait-for-checks': { words: [1, 1], write: true, help: 'wait-for-checks PULL_REQUEST_URL' },
 };
-/** Commands of this program. They are not part of `panels`. */
+/** Commands of this program. They are not part of `staff`. */
 export const OWN_COMMANDS: Readonly<Record<string, Command>> = {
   'file get': {
     words: [1, 1],

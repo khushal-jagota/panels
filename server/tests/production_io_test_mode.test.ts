@@ -31,11 +31,11 @@ import { post_voice_http } from '../conversation/voice_transcription/http.ts';
 import { fetchRates } from '../conversation/usage/http.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 
-// Ordinary Vitest/Pytest markers previously hid the PLAN_TEST_MODE=true guard mismatch.
+// Ordinary Vitest/Pytest markers previously hid the REGULAR_STAFF_TEST_MODE=true guard mismatch.
 test('a filtered probe can start only outside test mode, which also blocks HTTP', async () => {
   vi.stubEnv('VITEST', undefined);
   vi.stubEnv('PYTEST_CURRENT_TEST', undefined);
-  vi.stubEnv('PLAN_TEST_MODE', '0');
+  vi.stubEnv('REGULAR_STAFF_TEST_MODE', '0');
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
     throw new Error('Unexpected recorded fetch call');
   });
@@ -66,7 +66,7 @@ test('a filtered probe can start only outside test mode, which also blocks HTTP'
       expect.objectContaining({ env: { PATH: '/synthetic/bin', DRIVER_HOME: '/selected' } }),
     );
     recording.spawn.mockClear();
-    vi.stubEnv('PLAN_TEST_MODE', 'true');
+    vi.stubEnv('REGULAR_STAFF_TEST_MODE', 'true');
     expect(() => new SubprocessBackendProbeEnvironment(children)).toThrow(
       'Production backend I/O is unavailable in tests',
     );
@@ -104,7 +104,7 @@ test('a filtered probe can start only outside test mode, which also blocks HTTP'
 test('the proxy CONNECT agent receives the same abort signal as the rates request', async () => {
   vi.stubEnv('VITEST', undefined);
   vi.stubEnv('PYTEST_CURRENT_TEST', undefined);
-  vi.stubEnv('PLAN_TEST_MODE', '0');
+  vi.stubEnv('REGULAR_STAFF_TEST_MODE', '0');
   vi.stubEnv('https_proxy', 'http://recorded-proxy.invalid:8080');
   vi.stubEnv('no_proxy', '');
   vi.stubEnv('NO_PROXY', undefined);

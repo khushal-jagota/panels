@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { run_npm_ci } from './npm_dependency_cache.ts';
 
 const [cache_root, real_npm, ...argv] = process.argv.slice(2);

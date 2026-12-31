@@ -114,9 +114,9 @@ test('offline event publication preserves every delta and its order with complet
     ].join('\n');
     const printed = `\u001b[32m${openai}\u001b[0m Credential=${aws}/20261222/x\n${keys.map((key) => `{"out":"a\\n${key}"}`).join('\n')}\n${normal}`;
     const hidden = `\u001b[32m[redacted]\u001b[0m Credential=[redacted]/20261222/x\n${keys.map(() => '{"out":"a\\n[redacted]"}').join('\n')}\n${normal}`;
-    const own = `PLAN_EXECUTOR_CAPABILITY=${capability}\n{"credential":"${machine_credential}"}\nBearer ${agent_sign_in}\n`;
+    const own = `REGULAR_STAFF_EXECUTOR_CAPABILITY=${capability}\n{"credential":"${machine_credential}"}\nBearer ${agent_sign_in}\n`;
     const own_hidden =
-      'PLAN_EXECUTOR_CAPABILITY=[redacted:PLAN_EXECUTOR_CAPABILITY]\n{"credential":"[redacted:MACHINE_CREDENTIAL]"}\nBearer [redacted:AGENT_SIGN_IN]\n';
+      'REGULAR_STAFF_EXECUTOR_CAPABILITY=[redacted:REGULAR_STAFF_EXECUTOR_CAPABILITY]\n{"credential":"[redacted:MACHINE_CREDENTIAL]"}\nBearer [redacted:AGENT_SIGN_IN]\n';
     await sink.report(
       turn,
       new ToolCallProgress({

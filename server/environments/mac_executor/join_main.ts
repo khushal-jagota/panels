@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { readFileSync, writeSync } from 'node:fs';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { refusal_words } from '../../installation/refusal_words.ts';

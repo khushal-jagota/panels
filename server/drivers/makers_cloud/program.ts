@@ -3,6 +3,7 @@
  * machine code. Its arguments are the module of the maker, the
  * program of the maker, the private folder, the model and the effort.
  */
+import '../../core/take_settings.ts';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -18,7 +19,7 @@ import { create_code } from './requests/code.ts';
 import { create_requests, type RunProgram } from './requests/run.ts';
 import { create_worker, type Chat } from './worker.ts';
 
-const LEGACY_CLI = fileURLToPath(new URL('../../cli/main.ts', import.meta.url));
+const CLI = fileURLToPath(new URL('../../cli/main.ts', import.meta.url));
 /** A write waits through an update of the home. */
 const PROGRAM_TIMEOUT_MS = 10 * 60_000;
 const PROGRAM_OUTPUT_BYTES = 16 * 1024 * 1024;
@@ -40,7 +41,7 @@ mkdirSync(empty, { recursive: true });
 const run: RunProgram = (program, args, { input, environment, signal } = {}) =>
   new Promise((resolve) => {
     const [file, words] =
-      program === 'panels' ? [process.execPath, [LEGACY_CLI, ...args]] : [program, args];
+      program === 'staff' ? [process.execPath, [CLI, ...args]] : [program, args];
     const child = execFile(
       file,
       words,
@@ -84,14 +85,14 @@ const worker = create_worker({
   requests: create_requests({
     record,
     run,
-    artifacts: process.env.PLAN_TICKET_ARTIFACTS_DIR!,
+    artifacts: process.env.REGULAR_STAFF_TICKET_ARTIFACTS_DIR!,
     checkout,
     folder,
     wait,
     ask_machine: (question, submission_id) => request(question, { submission_id }),
   }),
   async ticket(with_project) {
-    const shown = await run('panels', ['ticket', 'show', '--json']);
+    const shown = await run('staff', ['ticket', 'show', '--json']);
     if (shown.code) throw new TurnFailed(`The home did not show the Ticket: ${shown.stderr}`);
     const { header } = JSON.parse(shown.stdout) as {
       header: { stage: string; starting_branch: string | null };

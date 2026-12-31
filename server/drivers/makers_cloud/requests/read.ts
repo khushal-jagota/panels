@@ -12,7 +12,7 @@ export type Requests =
   | { readonly state: 'wrong'; readonly words: string }
   | { readonly state: 'requests'; readonly requests: readonly Request[]; readonly rest: string };
 
-const START = /^```panels[ \t]*$/gm;
+const START = /^```(?:staff|panels)[ \t]*$/gm;
 
 export function read_requests(answer: string, number: number): Requests {
   const last = [...answer.replaceAll('\r\n', '\n').matchAll(START)].at(-1);

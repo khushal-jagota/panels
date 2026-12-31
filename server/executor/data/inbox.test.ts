@@ -68,8 +68,8 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
   const inbox = new InboxStore(database, { machine_id: ORIGINAL_MAC_MACHINE_ID } as FileStaging);
   const options = { identity };
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_FAKE_NOW: new Date(now * 1000).toISOString(),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_FAKE_NOW: new Date(now * 1000).toISOString(),
   });
   expect(() =>
     inbox.accept(
@@ -154,7 +154,7 @@ test('a duplicate reads its committed receipt while new work still waits for the
   const store = new InboxStore(database, { machine_id: ORIGINAL_MAC_MACHINE_ID } as FileStaging);
   const inbox = new MachineInbox(
     store,
-    buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
+    buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' })),
     {
       authority: () => CHIEF,
       validate_stop() {},

@@ -193,7 +193,7 @@ export class ConnectionOperations {
     if (!tool)
       throw new PlannerError(
         'not_found',
-        `${row.service_name} has no tool ${name}. See \`panels service tools ${row.service}\`.`,
+        `${row.service_name} has no tool ${name}. See \`staff service tools ${row.service}\`.`,
       );
     return tool;
   }

@@ -26,7 +26,7 @@ const drivers = [
     },
   }),
   driver('claude', {
-    executable: { name: 'claude', override_environment_name: 'PLAN_CLAUDE_EXECUTABLE' },
+    executable: { name: 'claude', override_environment_name: 'REGULAR_STAFF_CLAUDE_EXECUTABLE' },
   }),
   driver('scripted'),
 ];
@@ -49,7 +49,12 @@ const imports = (files: readonly SourceFile[]) =>
 describe('names', () => {
   it('splits words on separators, camelCase and letter/digit boundaries', () => {
     expect(name_parts('readCodexSnapshot')).toEqual(['read', 'codex', 'snapshot']);
-    expect(name_parts('PLAN_CLAUDE_EXECUTABLE')).toEqual(['plan', 'claude', 'executable']);
+    expect(name_parts('REGULAR_STAFF_CLAUDE_EXECUTABLE')).toEqual([
+      'regular',
+      'staff',
+      'claude',
+      'executable',
+    ]);
     expect(name_parts('HTTPCodex2')).toEqual(['http', 'codex', '2']);
     expect(name_parts('claude4_card')).toEqual(['claude', '4', 'card']);
     // An accepted limit: words glued in all capitals stay one part.
@@ -86,7 +91,7 @@ describe('names', () => {
       '/* claude in a block */',
       "const key = 'codex';",
       'function read_claude_card() {}',
-      'const t = `${x} PLAN_CLAUDE_EXECUTABLE`;',
+      'const t = `${x} REGULAR_STAFF_CLAUDE_EXECUTABLE`;',
       'const version = /^codex-cli (\\S+)$/;',
       'const codecs = "codexes";',
       'const scripted_card = 1;',
@@ -161,7 +166,7 @@ describe('allowances', () => {
     // the Pi executable override, a different spelling, or a reach into the Pi package.
     const pi = [
       driver('pi_coding_agent', {
-        executable: { name: 'pi', override_environment_name: 'PLAN_PI_EXECUTABLE' },
+        executable: { name: 'pi', override_environment_name: 'REGULAR_STAFF_PI_EXECUTABLE' },
         home: {
           environment_name: 'PI_CODING_AGENT_DIR',
           default_path: '~/.pi/agent',
@@ -191,10 +196,10 @@ describe('allowances', () => {
     const mixed = scope([
       {
         path: 'server/drivers/oh_my_pi/runtime.ts',
-        text: "const env = [['PI_CODING_AGENT_DIR', home], ['PLAN_PI_EXECUTABLE', bin]];",
+        text: "const env = [['PI_CODING_AGENT_DIR', home], ['REGULAR_STAFF_PI_EXECUTABLE', bin]];",
       },
     ]);
-    expect(uncoveredText(mixed)).toEqual(['PLAN_PI_EXECUTABLE']);
+    expect(uncoveredText(mixed)).toEqual(['REGULAR_STAFF_PI_EXECUTABLE']);
     expect(mixed.stale_names).toEqual([]);
 
     // A different spelling of the name is a candidate finding but not an exact match, so it
