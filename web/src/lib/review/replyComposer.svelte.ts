@@ -3,6 +3,7 @@ import type { ReplyAnswers } from "../replyAnswers.svelte";
 import { noteWithAnswers } from "../htmlAnswers";
 import { onDestroy, tick, untrack } from 'svelte';
 import { flushDrafts } from "../outbox/drafts";
+import { recoverChatDraft } from "./lateDrafts";
 import { canPost } from "../outbox/messageSender";
 import { get } from 'svelte/store';
 import { connectionStatus, onConnected } from '../liveSocket';
@@ -41,11 +42,11 @@ type Options = {
 // A card and its bar beneath an open artifact edit one draft and send from one list.
 const mounted = new Map<string, { composer: ReviewReplyComposer; references: number; mounts: number }>();
 
+const boxOf = (textKey: string) => [...mounted.values()].find(({ composer, mounts }) => mounts && composer.textKey === textKey)?.composer;
+
+/** A box shows this draft, or its words are on their way into a reply or back out of one. */
 export function isReviewReplyOpen(textKey: string): boolean {
-  for (const { composer, mounts } of mounted.values()) {
-    if (mounts && composer.textKey === textKey) return true;
-  }
-  return false;
+  return [...mounted.values()].some(({ composer, mounts }) => composer.textKey === textKey && (mounts > 0 || composer.moving));
 }
 
 export function reviewReplyComposer(options: Options): ReviewReplyComposer {
@@ -74,6 +75,8 @@ export class ReviewReplyComposer {
   #queue?: QueueWatch;
   #draft: ReturnType<typeof textDraft>;
   returnedNote = $state<string>();
+  /** The words in the box when that note came. */
+  returnedText = "";
   uploadDestination: UploadDestination = $state({ kind: 'chief', id: 'chief', expected_conversation_id: null });
   attachmentReady = $state(false);
   /** The saved draft could not be read yet, so nothing may replace it. */
@@ -86,6 +89,8 @@ export class ReviewReplyComposer {
   /** The newest reply home accepted, the read boundary it was sent with, and the messages that home
    *  finished with each accepted reply. */
   accepted = $state<{ through: number | undefined; finished: readonly number[] } | null>(null);
+  /** The messages that home finished with the replies of late boxes, which can have joined this box. */
+  finishedByLateBoxes = $state.raw<readonly number[]>([]);
   /** The IDs of replies home accepted in this visit. Only the queue read below says which are still held. */
   #acceptedIds = $state.raw<string[]>([]);
 
@@ -98,7 +103,10 @@ export class ReviewReplyComposer {
     // A reply home takes now shows as sent. One it had taken before this composer heard of it
     // does not show again.
     this.#stopHearing = this.#ledger.onFateMoved((message, before) => {
-      if (message.sentFrom === this.#key && !['accepted', 'held', 'delivered'].includes(before) && homeHasIt(message)) this.#accepted(message);
+      if (['accepted', 'held', 'delivered'].includes(before) || !homeHasIt(message)) return;
+      if (message.sentFrom === this.#key) this.#accepted(message);
+      else if (this.#options.textKey === undefined && message.sentFrom?.startsWith(`${this.#key}:`))
+        this.finishedByLateBoxes = [...this.finishedByLateBoxes, ...message.request?.owner_finished_sequences ?? []];
     });
   }
 
@@ -115,6 +123,11 @@ export class ReviewReplyComposer {
       && (this.#options.textKey === undefined || message.sentFrom === this.#key) && (
       message.fate.kind === 'waiting' || message.fate.kind === 'uncertain' || message.fate.kind === 'checking'
       || message.fate.kind === 'no_answer' || (message.fate.kind === 'refused' && (message.request?.answers_page || message.request?.answers_pages || message.restored || this.couldNotReturn(message) || message.sentFrom !== this.#key))));
+  }
+
+  /** Replies that left the own boxes of these messages before the boxes joined this one. */
+  sentFromOwnBoxes(sequences: readonly number[]): SentMessage[] {
+    return this.#ledger.messages.filter(({ fate, sentFrom }) => fate.kind === 'sending' && sequences.some(sequence => sentFrom === `${this.#key}:${sequence}`));
   }
 
   async sendAgain(message: SentMessage): Promise<void> {
@@ -151,6 +164,9 @@ export class ReviewReplyComposer {
   get submitting(): boolean {
     return this.#saving > 0 || this.#editing || this.replies.some(reply => reply.fate.kind === 'sending');
   }
+
+  /** The words are leaving the box for a reply, or come back from one. */
+  get moving(): boolean { return this.#saving > 0 || this.#editing; }
 
   get draftKey() { return this.#key; }
   /** Home holds a reply this visit sent, because the agent is busy. */
@@ -234,8 +250,23 @@ export class ReviewReplyComposer {
       this.#mountsAbort?.abort();
       this.#unsubscribe?.();
       this.#watchQueue?.();
+      // A late box that joined the one box leaves its files and its recording there.
+      if (this.#options.textKey !== undefined) this.intakeBusy = this.recording = false;
       this.#disposeIfIdle();
     };
+  }
+
+  /** The box of a late message can be gone when its words come back. They then go to the one box. */
+  async #joinOneBox(): Promise<void> {
+    if (this.#options.textKey !== undefined && !isReviewReplyOpen(this.textKey))
+      await recoverChatDraft(messageDraftKey(this.#options.owner)).catch(() => undefined);
+  }
+
+  /** The words of a reply are back in a box, and the note says why. */
+  cameBack(note: string): void {
+    const box = boxOf(this.textKey) ?? boxOf(messageDraftKey(this.#options.owner)) ?? this;
+    box.returnedText = box.text;
+    box.returnedNote = note;
   }
 
   #disposeIfIdle(): void {
@@ -321,7 +352,7 @@ export class ReviewReplyComposer {
     const uploads = this.uploads;
     const originalText = this.text;
     const text = noteWithAnswers(originalText.trim(), answers?.text ?? "");
-    const submitted = answers?.tiles.flatMap(tile => tile.place ?? []) ?? [];
+    const submitted = answers?.tiles.flatMap(({ sequence, place }) => sequence === undefined || place === undefined ? [] : [{ sequence, place }]) ?? [];
     const partial = finished && this.work.waitsAfter(submitted, Boolean(originalText.trim() || uploads.length));
     const content: SentMessagePiece[] = text ? [{piece:"text", text}] : [];
     if (!uploads.length && !content.length) return;
@@ -334,8 +365,11 @@ export class ReviewReplyComposer {
       sentAtUnixMilliseconds, queueWhilePending: false, ...(uploads.length ? { uploads } : {}),
       request: { conversation_id: conversationId, sender_label: 'owner', mode: 'steer', sender_message_id: messageId,
         sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }),
-        ...(finished === undefined ? {} : { owner_finished_sequences: finished }), ...answers?.request,
-        ...(partial && { owner_read_through_sequence: 0, owner_finished_sequences: [] }) },
+        ...answers?.request,
+        // Answers alone finish only their own messages while another form in the box waits.
+        ...(finished && { owner_finished_sequences: partial
+          ? finished.filter(sequence => submitted.some(page => page.sequence === sequence) && !this.work.waitsAfter(submitted, false, sequence)) : finished }),
+        ...(partial && { owner_read_through_sequence: 0 }) },
       fate: { kind: 'waiting' }
     };
     this.#saving += 1;
@@ -344,6 +378,7 @@ export class ReviewReplyComposer {
     // Recovery must not prepend the refused reply to its own submitted words.
     this.#draft.clearSubmitted(originalText);
     this.#saving -= 1;
+    void this.#joinOneBox();
     if (refusal) {
       // Nothing was kept, so the reply comes back to the box with the reason, as a refused one does.
       await this.#ledger.apply({ kind: 'add', message: { ...reply, fate: { kind: 'refused', reason: refusal, local: true } } }, false);
@@ -389,6 +424,7 @@ export class ReviewReplyComposer {
       return false;
     } finally {
       this.#editing = false;
+      await this.#joinOneBox();
       this.#disposeIfIdle();
     }
   }

@@ -10,9 +10,13 @@
   /** The destination's one line, as another screen left it: messages waiting their turn, and
    *  messages that stepped out of it with Try Again, Edit and Remove. The box shows Review's own
    *  replies. One that could not come back into it is here, with Edit and Remove. */
-  let { composer }: { composer: ReviewReplyComposer } = $props();
+  let { composer, sequences = [] }: {
+    composer: ReviewReplyComposer;
+    /** The messages of the box. A reply can still be on its way from the own box that one of them had. */
+    sequences?: readonly number[];
+  } = $props();
   let busy = $state(false);
-  const messages = $derived([...composer.messagesAboveTheBox].sort((one, other) => one.sentAtUnixMilliseconds - other.sentAtUnixMilliseconds));
+  const messages = $derived([...composer.messagesAboveTheBox, ...composer.sentFromOwnBoxes(sequences)].sort((one, other) => one.sentAtUnixMilliseconds - other.sentAtUnixMilliseconds));
 
   function wordsOf(message: SentMessage): string {
     return queuedMessageLabel(message.content);

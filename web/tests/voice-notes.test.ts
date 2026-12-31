@@ -39,7 +39,8 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("ends a recording after its last box leaves, and puts its words in the saved draft", async () => {
   vi.useFakeTimers();
-  const { note, draft, VOICE_LEAVE_WAIT_MS } = await page();
+  const joins = await page();
+  const { note, draft, VOICE_LEAVE_WAIT_MS } = joins;
   draft.text = "Typed.";
   const leaveFirst = note.show({});
   await note.capture.startRecording();
@@ -54,6 +55,28 @@ it("ends a recording after its last box leaves, and puts its words in the saved 
   await answered();
   answers[0].resolve("Spoken.");
   await vi.waitFor(() => expect(draft.text).toBe("Typed. Spoken."));
+
+  // Risk: the box of a new message joins the owner's box while it records, and the recording ends or its words go away.
+  const { voiceNoteFor, noteInBox, gatherLateVoiceNotes, deps } = joins;
+  const { lateDraftKey } = await import("../src/lib/outbox/drafts");
+  const late = voiceNoteFor(lateDraftKey(KEY, 7), deps);
+  const leaveLate = late.show({});
+  await late.capture.startRecording();
+  void gatherLateVoiceNotes(KEY, []);
+  await vi.advanceTimersByTimeAsync(VOICE_LEAVE_WAIT_MS / 2);
+  expect(noteInBox(KEY), "a box on screen keeps its recording").toBe(note);
+  leaveLate();
+  void gatherLateVoiceNotes(KEY, []);
+  await vi.waitFor(() => expect(noteInBox(KEY)).toBe(late));
+  const leaveOne = noteInBox(KEY).show({});
+  await vi.advanceTimersByTimeAsync(VOICE_LEAVE_WAIT_MS);
+  expect([late.state.phase, microphoneOn]).toEqual(["recording", true]);
+  late.capture.stopRecording();
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers[1].resolve("Still here.");
+  await vi.waitFor(() => expect(draft.text).toBe("Typed. Spoken. Still here."));
+  expect(noteInBox(KEY)).toBe(note);
+  leaveOne();
 });
 
 it("keeps a failed note through a reload until Retry or Cancel, and never past them", async () => {
