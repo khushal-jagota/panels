@@ -57,8 +57,10 @@ export function folders_to_move(root: string, account_home: string): NameChange[
         from: join(account_home, name),
         to: join(account_home, names.mac_joined_machine_program_folder.newest),
       });
-  return moves.filter(({ from, to }) => is_folder(from) && !taken(to));
+  return unmoved_folders(moves);
 }
+export const unmoved_folders = (moves: readonly NameChange[]) =>
+  moves.filter(({ from, to }) => is_folder(from) && !taken(to));
 
 /** Both names always lead to the folder, so a stop at any point leaves a machine that can start. */
 export function move_folders(moves: readonly NameChange[]): void {

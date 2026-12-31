@@ -23,6 +23,7 @@ import type {
   ProbeCommandOptions,
   BackendSnapshot,
 } from './contracts.ts';
+import { account_folder } from './account_folder.ts';
 import { parse_version } from './logic/versions.ts';
 import { VERSION_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
 
@@ -47,7 +48,7 @@ export async function person_program(copy: string): Promise<string | null> {
   }
 }
 export function managed_root(local: string, name: string) {
-  return join(local, 'share/panels/backends', name);
+  return join(account_folder(local, 'backends'), name);
 }
 export function managed_advisory(source: AccountInstall): BackendUpdateAdvisory {
   return {

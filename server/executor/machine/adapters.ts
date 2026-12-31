@@ -1,3 +1,4 @@
+import { move_agent_programs } from '../../conversation/snapshot/account_folder.ts';
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
@@ -113,6 +114,7 @@ const is_installed = ({ host, manifest }: MachineDriver) =>
   host.executable !== manifest.executable.name;
 export function create_machine_adapter_host(options: MachineAdapterOptions): MachineAdapterHost {
   const environment: NodeJS.ProcessEnv = { ...(options.environment ?? process.env) };
+  move_agent_programs(join(environment.HOME ?? homedir(), '.local'));
   // Last, so a Worker finds the `gh` that Regular Staff installed only if there is no other. The
   // same for an agent kept from a release: Workers ran it by name from that release's folder.
   const own_folders = [

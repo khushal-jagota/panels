@@ -3,6 +3,8 @@
 import { basename, dirname, join, resolve } from 'node:path';
 import { lstat, readFile, readlink, readdir, rm, writeFile } from 'node:fs/promises';
 
+import { account_folder } from './account_folder.ts';
+
 const releases = new Map<string, { users: number; retired: boolean }>();
 const release_name = /^release-[a-zA-Z0-9]{6}$/;
 const retiring = new Map<string, Promise<void>>();
@@ -34,7 +36,10 @@ function retire(prefix: string) {
 
 export function retain_release(executable: string): () => void {
   const prefix = dirname(dirname(executable));
-  if (!release_name.test(basename(prefix)) || !prefix.includes('/share/panels/backends/'))
+  if (
+    !release_name.test(basename(prefix)) ||
+    !prefix.includes(account_folder('/', 'backends') + '/')
+  )
     return () => {};
   const held = releases.get(prefix) ?? { users: 0, retired: false };
   held.users++;

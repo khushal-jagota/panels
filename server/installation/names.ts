@@ -66,6 +66,8 @@ export const INSTALLED_NAMES = {
     newest: 'regular-staff-machine',
     earlier: ['panels/executor-typescript'],
   },
+  /** Below `.local/share`: the programs of agents that Regular Staff installed in the account. */
+  agent_programs_folder: { newest: 'regular-staff-agents', earlier: ['panels'] },
   linux_joined_machine_service: {
     newest: 'regular-staff-machine.service',
     earlier: ['panels-executor-typescript.service'],

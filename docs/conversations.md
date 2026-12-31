@@ -124,7 +124,7 @@ Sign in also works for an agent that is not on the machine. Regular Staff instal
 
 An agent's manifest says where it comes from: its npm package, an archive that its vendor publishes, or the vendor's install script. Everything comes over HTTPS. npm checks its packages, and Regular Staff checks an archive against the vendor's checksum. A script runs with a new, empty folder as its home, so it cannot change the person's shell files or settings. Hermes Agent, Mistral Vibe, Letta Code and your own ACP agent have no install here. Their rows say what to do.
 
-The copy goes under `~/.local/share/panels/backends/`, and it is the last place that a machine looks. A copy that the person has, or adds later, always wins. The person's own terminal does not find ours. No version is fixed: an install takes the current one, and Update later does the same again.
+The copy goes under `~/.local/share/regular-staff-agents/backends/`, and it is the last place that a machine looks. A copy that the person has, or adds later, always wins. The person's own terminal does not find ours. No version is fixed: an install takes the current one, and Update later does the same again.
 
 Closing the sheet does not stop an install, but no sign-in starts after it. The row in Settings then shows the install. If an install fails, the machine remembers why until it restarts. An install, its downloads included, ends after 10 minutes. What a vendor's script leaves running ends with the script, except a process that opened its own session: that one can stay.
 
@@ -183,7 +183,7 @@ Only on Linux machines where this check succeeds but cannot find our `staff`, Co
 
 ### Agents from an older release
 
-Older releases carried Claude Code and Codex. Before a release without them takes over a machine, the new machine code keeps each one that is in use, while the old code can still continue. It makes a copy of the same version under `~/.local/share/panels/backends/`. The copy uses hard links, so it needs no download and almost no space. On another disk it copies the files, after it checks the free space. The sign-in is in the agent's own home folder, so it stays.
+Older releases carried Claude Code and Codex. Before a release without them takes over a machine, the new machine code keeps each one that is in use, while the old code can still continue. It makes a copy of the same version under `~/.local/share/regular-staff-agents/backends/`. The copy uses hard links, so it needs no download and almost no space. On another disk it copies the files, after it checks the free space. The sign-in is in the agent's own home folder, so it stays.
 
 - A copy that the person installed stays as it is, and then the machine keeps nothing. A link that leads nowhere stays too, and the machine log names it.
 - If an agent works in the old release and cannot be kept, the update stops. The old release continues with its agents.
@@ -199,7 +199,7 @@ The main [Update](deployment.md) button uses the same updater for every installe
 
 In Settings → Backends, select a machine. Choose Update beside the tool. Each installed tool with an update command offers Update, even when the latest version is unknown or the installed version is current. The User and The Boss can update one tool at a time on the home or a connected machine.
 
-The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools from npm, pnpm or bun, and for tools in an older release, Regular Staff installs a separate copy under `~/.local/share/panels/backends/`. It checks the version before it switches the link. The original files stay intact. The machine keeps the current copy and each copy that a Worker or command still uses. It removes an old copy after its last process exits. The npm copy that a person starts in a terminal keeps its version, because the machine cannot see who uses it there. The result of the update names its old version. If the person updates it to a newer version than the separate copy, agents use the person's copy.
+The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools from npm, pnpm or bun, and for tools in an older release, Regular Staff installs a separate copy under `~/.local/share/regular-staff-agents/backends/`. It checks the version before it switches the link. The original files stay intact. The machine keeps the current copy and each copy that a Worker or command still uses. It removes an old copy after its last process exits. The npm copy that a person starts in a terminal keeps its version, because the machine cannot see who uses it there. The result of the update names its old version. If the person updates it to a newer version than the separate copy, agents use the person's copy.
 
 Homebrew, uv, pipx, most built-in updaters and an administrator's own command change files in place. The machine queues such an update until no Worker uses that installation. Settings shows how many Workers still use it. Workers start and continue while the update waits. Each start can extend the wait, so a tool that always has an open Worker keeps its old version. When the last Worker exits, the write starts. Only the write holds new starts of that tool, and it includes the download. The Ticket and the chat then show **Waiting for a program update**. Other tools stay available.
 
@@ -207,7 +207,7 @@ Cancel update drops an update that still waits. An update that already writes fi
 
 The machine checks the version after each attempt. It also checks the affected tool when its files change or a new process starts. When the version changes, open model pickers receive fresh choices without a restart.
 
-If a custom installation hides its installer, the machine administrator can set its documented command in `/etc/panels/backend-updates.json`. Use the absolute launcher path as the key. Use a list with the absolute updater path and each argument as separate entries.
+If a custom installation hides its installer, the machine administrator can set its documented command in `/etc/regular-staff/backend-updates.json`. Use the absolute launcher path as the key. Use a list with the absolute updater path and each argument as separate entries.
 
 ```json
 {"/opt/example/bin/agent":["/opt/example/bin/agent","update"]}
@@ -247,7 +247,7 @@ The manifest of each driver states `skills`: the folder inside the home of the a
 Each machine can offer one extra agent that speaks ACP over standard input and output. The agent uses its existing login, model and reasoning defaults. Regular Staff sends permission requests to the usual cards and sends Stop through ACP.
 
 1. Install the agent outside the project and sign in on that machine.
-2. As an administrator, create `/etc/panels/installed-acp.json` with the agent name, absolute executable path and separate arguments.
+2. As an administrator, create `/etc/regular-staff/installed-acp.json` with the agent name, absolute executable path and separate arguments.
 
    ```json
    {"name":"My agent","executable":"/opt/my-agent/bin/agent","args":["acp"]}

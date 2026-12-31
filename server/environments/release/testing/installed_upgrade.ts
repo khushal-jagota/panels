@@ -801,7 +801,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     assert.notEqual(before.conversation_id, after.conversation_id);
     if (carried_claude !== null)
       assert.equal(
-        await claude_version(join(homedir(), '.local/share/panels/backends/claude/current/bin')),
+        await claude_version(
+          join(homedir(), '.local/share/regular-staff-agents/backends/claude/current/bin'),
+        ),
         carried_claude,
         'The account must keep the Claude Code that the predecessor carried',
       );
