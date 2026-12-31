@@ -274,9 +274,11 @@ describe("the update cover and sidebar", () => {
     });
     expect(updateCoverView({ ...cover, status: failed, session: { ...session, continued: attempt.attempt_id } })).toBeNull();
     const waiting = withCard({ ...failed, available: null, allowed_actions: [] });
-    const first = updateCoverView({ ...cover, status: waiting });
-    expect(first).toMatchObject({ retry: "Try again", retryUntil: 61_000, continue: "Continue" });
+    const closed = withCard({ ...waiting, writes_admitted: false });
+    const first = updateCoverView({ ...cover, status: closed });
+    expect(first).toMatchObject({ pendingLead: true, retry: "Try again", retryUntil: 61_000, continue: "Continue" });
     const waitingSession = { ...session, retryWait: { attempt: attempt.attempt_id, until: first!.retryUntil! } };
+    expect(updateCoverView({ ...cover, status: waiting, session: waitingSession, now: 1500 })?.retryUntil).toBe(61_000);
     const after = { ...cover, session: waitingSession, now: 61_000 };
     expect(updateCoverView({ ...after, status: waiting })?.retry).toBeUndefined();
     expect(updateCoverView({ ...after, status: failed })).toMatchObject({ retry: "Try again", retryUntil: 0 });
@@ -294,7 +296,7 @@ describe("the update cover and sidebar", () => {
     const superseded = withCard({ ...failed, state: "available", allowed_actions: ["update"] });
     expect(updateCoverView({ ...cover, status: superseded, session: { ...session, observedAttempt: attempt.attempt_id } }))
       .toMatchObject({ phase: "failed", retry: undefined, continue: "Continue" });
-    const unresolved = withCard({ ...failed, writes_admitted: false, attempt: { ...failed.attempt!, rollback_failed: true } });
+    const unresolved = withCard({ ...waiting, writes_admitted: false, attempt: { ...failed.attempt!, rollback_failed: true } });
     expect(updateCoverView({ ...cover, status: unresolved })).toMatchObject({ phase: "failed", lead: "Regular Staff couldn't go back.", retry: undefined, continue: undefined });
   });
 

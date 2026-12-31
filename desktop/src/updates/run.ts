@@ -1,4 +1,4 @@
-import { RETRY_POLL_MS, retryDeadline } from './retry';
+import { RETRY_POLL_MS, retryAllowed, retryDeadline } from './retry';
 import { reporter } from '../failures/report';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { UpdateAttemptView } from '../../../server/environments/updates/view_contracts';
@@ -202,7 +202,7 @@ export function desktopUpdateRun({
       const same = reply?.app_sha === target.from && attempt?.state === 'failed' &&
         attempt.attempt_id === id && attempt.from_sha === target.from && attempt.to_sha === target.to &&
         (!reply.available || reply.available.app_sha === target.to);
-      record.failure.retry = same && reply.writes_admitted && reply.allowed_actions.includes('retry');
+      record.failure.retry = same && retryAllowed(reply);
       record.retryStep = record.failure.retry ? 'server' : null;
       if (same) {
         status = current;
@@ -247,7 +247,7 @@ export function desktopUpdateRun({
       // attempt can consume that retry. A replacement receipt needs no POST.
       if (missingReceipt && record.retryStep === 'server' && prior?.state === 'failed' &&
         prior.attempt_id === target.priorAttempt && prior.from_sha === target.from && prior.to_sha === target.to) {
-        const allowed = current.app_sha === target.from && current.allowed_actions.includes('retry') && current.writes_admitted;
+        const allowed = retryAllowed(current);
         if (retry !== 'server' || !allowed) {
           fail(record, prior.detail || 'The server update failed.', allowed ? 'server' : null);
           return watchFailure(record, target, api, signal, current);

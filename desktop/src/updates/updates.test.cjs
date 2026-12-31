@@ -1301,8 +1301,8 @@ test('a saved server retry survives quit before dispatch and never repeats after
   store.save(savedRun());
   const failed = { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
   const replacement = { ...failed, attempt_id: 'replacement', state: 'done' };
-  let current = { app_sha: 'old', state: 'failed', writes_admitted: true, allowed_actions: [], attempt: failed,
-    card: { experience: { failure: { previous_version_available: true } } } };
+  let current = { app_sha: 'old', state: 'failed', writes_admitted: false, allowed_actions: [], attempt: failed,
+    card: { experience: { failure: { previous_version_available: false } } } };
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   let retries = 0, installs = 0, paused = false;
   let nextPoll, interval;
@@ -1335,7 +1335,14 @@ test('a saved server retry survives quit before dispatch and never repeats after
   assert.equal(interval, 500);
   await run.retry();
   assert.equal(retries, 0);
-  t.mock.timers.tick(59_999);
+  const until = run.view().retryUntil;
+  assert.equal(until, Date.now() + 60_000);
+  t.mock.timers.tick(500);
+  current = { ...current, writes_admitted: true, card: { experience: { failure: { previous_version_available: true } } } };
+  await poll();
+  assert.equal(run.view().retryUntil, until);
+  assert.equal(run.view().restored, true);
+  t.mock.timers.tick(59_499);
   run.stop();
   run = launch();
   await settle();

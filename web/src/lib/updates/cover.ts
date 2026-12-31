@@ -1,4 +1,4 @@
-import { retryDeadline } from "../../../../desktop/src/updates/retry";
+import { retryAllowed, retryDeadline } from "../../../../desktop/src/updates/retry";
 import { updateApp } from "../../desktop/computer";
 import { replaceWindowURL } from "../pageMove/visit";
 import { onDeviceClock } from "../serverClock";
@@ -26,6 +26,7 @@ export type UpdateCoverView = {
   phase: "updating" | "late" | "done" | "failed" | "settled";
   title: string;
   lead: string;
+  pendingLead?: boolean;
   detail?: string | null;
   step?: UpdateStep | null;
   startedAt?: number | null;
@@ -113,16 +114,17 @@ export function updateCoverView({
     (status?.state === "failed" || session.observedAttempt === attempt.attempt_id || session.retryWait?.attempt === attempt.attempt_id);
   if (status && !starting && knownFailure && session.continued !== attempt.attempt_id) {
     const failure = status.card?.experience?.failure;
-    const canContinue = status.writes_admitted !== false;
     const previous = session.retryWait?.attempt === attempt.attempt_id ? session.retryWait.until : undefined;
     const retryUntil = retryDeadline(status, previous, now);
+    const waiting = retryUntil > now;
     return {
       phase: "failed", title: words.failed.title,
-      lead: failure?.previous_version_available ? words.failed.restored : words.failed.not_restored ?? "",
+      lead: failure?.previous_version_available || waiting ? words.failed.restored : words.failed.not_restored ?? "",
+      pendingLead: waiting && !failure?.previous_version_available,
       detail: failure?.detail ?? attempt.detail,
       retryUntil,
-      retry: (retryUntil ?? 0) > now || (canContinue && status.allowed_actions.includes("retry")) ? words.failed.retry : undefined,
-      continue: canContinue ? words.failed.continue : undefined,
+      retry: waiting || retryAllowed(status) ? words.failed.retry : undefined,
+      continue: waiting || status.writes_admitted !== false ? words.failed.continue : undefined,
     };
   }
   const progress = session.progress;
