@@ -118,15 +118,12 @@ export function move_position(
   );
 }
 
-const REACHED_THE_USER = [
+const SHOWN = [
   'message_to_owner',
   'user_input_requested',
   'permission_asked',
   'credential_request',
   'connection_card',
-] satisfies ConversationEventKind[];
-const SHOWN = [
-  ...REACHED_THE_USER,
   'turn_ended',
   'prompt_delivery_refused',
   'prompt_delivery_uncertain',
@@ -189,8 +186,8 @@ export function user_wrote_last_from(
   );
 }
 /**
- * The last text of a turn in which The Boss took a message from the place and then neither sent the
- * User a message nor opened a card.
+ * The last text of a turn in which The Boss took a message from the place and then sent the User no
+ * message. It can follow the answer to a card.
  */
 export function unsent_answer(
   sql: ReadSql,
@@ -207,7 +204,7 @@ export function unsent_answer(
     [conversation_id, sequence, prefix.length, prefix, conversation_id, sequence],
   )!;
   if (asked === null) return null;
-  const kinds = [...REACHED_THE_USER, 'agent_message'] satisfies ConversationEventKind[];
+  const kinds = ['message_to_owner', 'agent_message'] satisfies ConversationEventKind[];
   const rows = sql.all<{ kind: ConversationEventKind; payload: string }>(
     `SELECT kind,payload FROM conversation_events INDEXED BY conversation_event_kind
       WHERE conversation_id=? AND kind IN (${kinds.map(() => '?').join(',')}) AND sequence>? AND sequence<?

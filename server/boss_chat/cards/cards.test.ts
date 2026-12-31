@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { SqliteProcessConversationSystem } from '../../conversation/system.ts';
 import {
+  AgentMessageCompleted,
   BackendPermissionAsk,
   PermissionAskRaised,
 } from '../../conversation/backends/contracts.ts';
@@ -212,6 +213,11 @@ test('the User answers each kind of card from Slack', async () => {
   expect(inputs).toContain('q0:chosen');
   slack.submit({ 'q0:chosen': ['Composer', 'Transcript'], 'q1:chosen': ['Browser test'] });
   await until(() => expect(questions.text).toContain('You answered: Composer, Transcript'));
+  // The Boss only writes this answer and does not send it.
+  const content = text_message_content('Both changed.');
+  await h.registry.child(h.chief()).emit(new AgentMessageCompleted({ content }));
+  await h.registry.child(h.chief()).finish();
+  await until(() => expect(slack.posted()).toContain('Both changed.'));
 
   const ticket = propose(
     database,
