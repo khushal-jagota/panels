@@ -148,7 +148,8 @@ export class LearnedPages {
   }
   /** Whether somebody wrote on this page after that time. */
   async changed_since(slug: string, time: number): Promise<boolean> {
-    const updated_after = new Date(time * 1000).toISOString();
+    // The queue keeps whole seconds, so our own write can look newer within that second.
+    const updated_after = new Date((time + 1) * 1000).toISOString();
     return (await this.#slugs({ slug_prefix: slug, updated_after })).includes(slug);
   }
   async #slugs(filter: Readonly<Record<string, string>>): Promise<string[]> {
