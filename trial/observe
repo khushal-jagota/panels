@@ -1,0 +1,93 @@
+#!/bin/bash
+exec >/dev/ttyS1 2>&1
+set -Eu
+diagnose(){
+ echo "STEP $1"
+ cat "$home/log" || true
+ cat "$root/update.json" || true
+ journalctl -b --no-pager |grep -E 'Desktop update:|Error: |linux_launcher|linux_package|linux_versions|regular-staff.*(failed|Error|Cannot)' |grep -E 'regular-staff|Desktop update:|linux_launcher|linux_package|linux_versions'|tail -15|cut -c1-205|sed 's/^/STEP /' || true
+ grep -oE 'TypeError: process.execve is not a function|ERR_[A-Z_]+|Error: [A-Z]+' "$home/errors" |head || true
+ if test -f "$home/entered"; then echo "STEP launcher entered"; fi
+ if grep -qiE 'No usable sandbox|SUID sandbox|Failed to move to new namespace|zygote_host_impl_linux' "$home/errors"; then echo 'STEP startup refused by Chromium'; fi
+ if journalctl -k -b |grep -i 'regular-staff'| grep -qi 'userns_create'; then echo 'STEP namespace event'; fi
+ echo INCOMPLETE
+}
+trap 'trap - ERR; diagnose $LINENO; exit 1' ERR
+set -e
+home=/home/tester
+dir=$home/.local/share/regular-staff/versions/0.0.2
+. /etc/os-release
+echo "SYSTEM $PRETTY_NAME"
+echo "BOOT $(cat /proc/sys/kernel/random/boot_id)"
+if [ "$ID" = fedora ]; then
+ echo "POLICY $(getenforce)"
+ test "$(getenforce)" = Enforcing
+ if [ ! -d "$dir" ]; then
+  dnf -y install "$home/Downloads/regular-staff.rpm" >/var/log/pkg-proof 2>&1 || { tail /var/log/pkg-proof; echo INCOMPLETE; exit 1; }
+ fi
+else
+ grep regular-staff /sys/kernel/security/apparmor/profiles
+fi
+root=$home/.local/share/regular-staff
+if test -d /opt/faults; then
+ mkdir -p /opt/small
+ mount -t tmpfs -o size=1m,mode=0700,uid=1000 tmpfs /opt/small
+fi
+chmod g+w "$home"
+echo "RESULT group $(stat -c '%a %U %G' "$home")"
+for i in {1..120}; do
+ if pgrep -u tester -x gnome-shell >/dev/null; then break; fi
+ sleep 2
+done
+
+measure(){
+ for i in {1..100}; do
+  for proc in /proc/[0-9]*/exe; do
+   test "$(readlink "$proc")" = "$2/regular-staff" || continue
+   path=${proc%/exe}
+   grep -aq -- '--type=renderer' "$path/cmdline" || continue
+   echo "STEP renderer reached"
+   if grep -aq -- '--no-sandbox' "$path/cmdline"; then return 1; fi
+   grep -q '^Seccomp:.*2' "$path/status" || return 1
+   grep -q '^NoNewPrivs:.*1' "$path/status" || return 1
+   echo "STEP filters confirmed"
+   test "$(readlink "$path/ns/user")" != "$(readlink /proc/1/ns/user)" || return 1
+   main=$(cat "$home/mainpid" 2>/dev/null) || continue
+   test "$(readlink /proc/$main/exe)" = "$2/regular-staff" || continue
+   echo "RESULT $1 main=$main profile=$(cat /proc/$main/attr/current)"
+   if [ -f "$home/elapsed" ]; then echo "RESULT $1 ms=$(cat "$home/elapsed")"; fi
+   count=$(journalctl -k -b --no-pager |grep -Ei 'apparmor="DENIED"|avc:.*denied' |grep -icE 'regular-staff|electron|chrome|zygote' || true)
+   echo "RESULT $1 kernel refusals=$count"
+   test "$count" = 0 || return 1
+   echo "PASS $1 $path $(grep -E '^(NoNewPrivs|Seccomp|Seccomp_filters|NSpid):' "$path/status"|xargs) $(readlink "$path/ns/user") $(cat "$path/attr/current")"
+   return 0
+  done
+  sleep 1
+ done
+ return 1
+}
+until_log(){
+ for i in {1..100}; do if grep -Fq "$1" "$home/log" 2>/dev/null; then return; fi; sleep 1; done
+ return 1
+}
+close_app(){
+ touch "$home/quit-$main"
+ for j in {1..90}; do if ! test -d /proc/$main; then return; fi; sleep 1; done
+ return 1
+}
+ln -sfn /opt/feed/2 /opt/latest
+XDG_RUNTIME_DIR=/run/user/1000 runuser -u tester -- systemd-run --user --unit=proof-feed python3 -m http.server 19901 --bind 127.0.0.1 --directory /opt/latest
+echo MENU1
+measure package /opt/regular-staff
+until_log '0.0.1 button'
+until_log '0.0.2 entered'
+ln -sfn /opt/feed/3 /opt/latest
+touch /opt/next
+measure restart "$dir"
+until_log '0.0.2 read send tomorrow'
+echo "RESULT updated $(cat "$root/update.json")"
+cat "$home/log"
+echo SCREEN
+sleep 8
+XDG_RUNTIME_DIR=/run/user/1000 runuser -u tester -- systemctl --user stop proof-feed
+echo FINISHED

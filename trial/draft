@@ -1,0 +1,13 @@
+if (location.host === "setup") {
+  Object.assign(window, {trialDraft: async (first: boolean) => {
+    const drafts = await import("./lib/outbox/drafts");
+    const storage = await import("./lib/outbox/storage");
+    storage.startMessageStorage(async () => {});
+    storage.selectMessageHome("throwaway");
+    const key="owner:ticket:test-draft";
+    await drafts.openDraft(key);
+    if(first) await drafts.saveDraft(key,{words:"send tomorrow"});
+    await drafts.flushDrafts();
+    return first ? "send tomorrow" : drafts.draftWords.get(key);
+  }});
+}

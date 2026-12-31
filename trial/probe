@@ -1,0 +1,55 @@
+
+import * as trialFs from 'node:fs';
+const trialVersion = app.getVersion();
+const trialLog = (text:string) => trialFs.appendFileSync('/home/tester/log','RESULT '+trialVersion+' '+text+'\n');
+const trialRollback = trialFs.existsSync('/home/tester/failed');
+trialFs.writeFileSync('/home/tester/mainpid',String(process.pid));
+trialLog('entered '+process.pid);
+if(trialVersion==='0.0.3'){
+ trialFs.appendFileSync('/home/tester/failed',process.pid+'\n');
+ process.exit(1);
+}
+if(trialVersion==='0.0.2' && !trialRollback){
+ for(let i=0;i<100 && !trialFs.existsSync('/opt/next');i++)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);
+}
+void started.then(async()=>{
+ const win=mainWindow!;
+ const first=trialVersion==='0.0.1';
+ if(first){win.unmaximize();await delay(600);win.setBounds({x:44,y:53,width:870,height:640});}
+ await delay(2500);
+ const place=JSON.stringify(win.getNormalBounds());
+ trialLog('bounds '+place);
+ if(first)trialFs.writeFileSync('/home/tester/place',place);
+ else if(place!==trialFs.readFileSync('/home/tester/place','utf8'))throw Error('window changed');
+ if(trialRollback){
+   const screen=await win.webContents.executeJavaScript('document.body.innerText');
+   trialLog('screen '+JSON.stringify(screen).slice(0,350));
+   if(!screen.includes('Version 0.0.3 did not start.')||!screen.includes('Continue')||/Try again/i.test(screen))throw Error('wrong recovery');
+   trialLog('recovery visible');
+   for(let i=0;i<100 && !trialFs.existsSync('/opt/picture');i++)await delay(500);
+   await win.webContents.executeJavaScript("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Continue').click()");
+ }
+ for(let i=0;i<80;i++){
+  await delay(500);
+  if(!await win.webContents.executeJavaScript("typeof window.trialDraft==='function'").catch(()=>false))continue;
+  const text=await win.webContents.executeJavaScript('window.trialDraft('+first+')');
+  if(text!=='send tomorrow')throw Error('draft lost');
+  trialLog((first?'wrote ':trialRollback?'recovered ':'read ')+text+' pid '+process.pid+' visible '+win.isVisible());
+  if(trialRollback)return;
+  for(let j=0;j<120&&!shellUpdates?.available();j++)await delay(500);
+  trialLog('offer '+shellUpdates?.available());
+  await openUpdatePage();
+  for(let j=0;j<60;j++){
+   await delay(500);
+   const contents=modal?.contents??win.webContents;
+   if(await contents.executeJavaScript("!!document.querySelector('[data-update-confirm][open] button[type=submit]')").catch(()=>false)){
+    trialLog('button');
+    await delay(2500);
+    await contents.executeJavaScript("document.querySelector('[data-update-confirm][open] button[type=submit]').click()");
+    return;
+   }
+  }
+  throw Error('missing update button');
+ }
+ throw Error('no draft page '+win.webContents.getURL().split('?')[0]);
+}).catch(e=>trialLog('test error '+String(e).slice(0,200)));
