@@ -140,7 +140,13 @@ export interface LiveConnection {
   identity: DesktopClientIdentity;
 }
 
-export type CaptureWorker = { id: string; conversation: string | null; title: string; manager: string; current?: boolean };
+/** Someone who can get the picture. Screens from before The Boss and Managers were on the list send no `kind`: a Worker. */
+export type CaptureWorker = {
+  id: string; conversation: string | null; title: string; manager: string; current?: boolean;
+  kind?: 'chief' | 'manager' | 'ticket';
+  /** The panel has no connection to a home, so the face comes with the name. */
+  look?: { avatar: { character: string; eyes: string }; colour: string; black_and_white?: boolean };
+};
 export type CaptureSend = { worker: CaptureWorker; note: string; png: string };
 export type CaptureReceipt = { status: 'sent' | 'queued' | 'check' } | { status: 'error'; reason: string };
 export type CaptureRequest = { kind: 'point' } | { kind: 'workers' } | { kind: 'send'; send: CaptureSend };

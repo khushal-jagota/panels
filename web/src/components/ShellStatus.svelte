@@ -5,6 +5,7 @@
   import { desktopBridge } from "../desktop/bridge";
   import { refreshScreen } from "../lib/resourceVersions/refresh";
   import { isStep, pictureUrl, type SidebarCard } from "../lib/sidebarCards";
+  import { POINT_CARD } from "../lib/capture/offer";
   import { requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
   import { isMoving, move, release } from "../lib/motion/engine";
@@ -205,7 +206,7 @@
         data-kind={card.kind} data-status-state={card.id} data-navigation-health={card.health}
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
         <button type="button" class="card-button" disabled={!action || !(phase === "rest" || (done && card.done?.action))}
-          aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
+          aria-label={copy.title} data-status-action={card.statusAction} data-point-preview={card.id === POINT_CARD ? "" : undefined} onclick={action}>
           {#if card.picture || card.pictureAddress}
             {#key card.picture}
               <span class={slim ? "tile" : "scene"} style:background-image={`url(${card.pictureAddress ?? pictureUrl(card.picture!)})`}></span>

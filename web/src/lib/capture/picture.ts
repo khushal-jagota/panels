@@ -72,16 +72,23 @@ export function detector(image: HTMLImageElement) {
   };
 }
 
+/** A mark can stand a little over the edge of the preview that it is on. */
+export function holds(region: Box, box: Box, slack: number): boolean {
+  return box.x >= region.x - slack && box.y >= region.y - slack &&
+    box.x + box.w <= region.x + region.w + slack && box.y + box.h <= region.y + region.h + slack;
+}
+
 /** The review thumbnail and the outgoing file share this one encoding. */
-export function renderPicture(image: HTMLImageElement, box: Box, crop: boolean): string {
+export function renderPicture(image: HTMLImageElement, box: Box, crop: boolean, region?: Box): string {
   const canvas = document.createElement("canvas");
-  canvas.width = crop ? box.w : image.naturalWidth;
-  canvas.height = crop ? box.h : image.naturalHeight;
+  const out = crop ? box : region ?? { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight };
+  canvas.width = out.w;
+  canvas.height = out.h;
   const ctx = canvas.getContext("2d")!;
-  if (crop) ctx.drawImage(image, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
-  else {
-    ctx.drawImage(image, 0, 0);
-    const scale = Math.max(1, canvas.width / image.clientWidth);
+  ctx.drawImage(image, out.x, out.y, out.w, out.h, 0, 0, out.w, out.h);
+  if (!crop) {
+    const scale = Math.max(1, image.naturalWidth / image.clientWidth);
+    ctx.translate(-out.x, -out.y);
     ctx.beginPath();
     ctx.roundRect(box.x, box.y, box.w, box.h, 5*scale);
     ctx.strokeStyle = "white"; ctx.lineWidth = 5*scale; ctx.stroke();

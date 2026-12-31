@@ -23,6 +23,7 @@
   import { untrack, tick, onDestroy } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationWindow, type NavigationPresentation } from "../lib/navigation/presentation";
+  import { followRail } from "../lib/capture/people";
   import { stabilizeWorkspaceRail } from "../lib/workspaceRail";
   import type { NavigationPublication } from "../lib/navigation/publication";
   import { createRailMotionController, type WorkspaceRailPresentation } from "../lib/workspaceRailMotion";
@@ -173,6 +174,7 @@
   const renderedRailWindow=(section:'rail_parents'|'settled')=>
     presentation.scrollPublication?.windows.find(window=>window.request.section===section);
   let rail = $derived(presentation.rail);
+  $effect(() => followRail(rail));
   let settledOpen = $derived(presentation.settledOpen);
   let drawer = $state<StageDrawer | null>(null);
   let requestedSettledOpen = $derived(drawer === "settled");
