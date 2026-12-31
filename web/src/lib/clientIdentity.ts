@@ -1,3 +1,5 @@
+import { pageMeta } from './pageMeta';
+import { bothNames } from "../../../server/shared/renamedHeaders";
 import { noteServerTime } from "./serverClock";
 import { noteServer } from "./serverMove";
 import { liveRequest } from "./liveRequests";
@@ -51,7 +53,7 @@ export function browserName(agent: string): string {
 export function browserClientIdentity(): ClientIdentity {
   const version = typeof document === 'undefined'
     ? 'development'
-    : document.querySelector<HTMLMetaElement>('meta[name="panels-app-sha"]')?.content.trim() || 'development';
+    : pageMeta('app-sha')?.content.trim() || 'development';
   const name = typeof navigator === 'undefined' ? null : browserName(navigator.userAgent);
   return { kind: 'browser', device_id: deviceId(), version, closed_pages: 1, ...(name ? { name } : {}) };
 }
@@ -60,9 +62,9 @@ export function clientIdentityHeaders(headers?: HeadersInit): Record<string, str
   const result: Record<string, string> = headers instanceof Headers
     ? Object.fromEntries(headers.entries())
     : Array.isArray(headers) ? Object.fromEntries(headers) : { ...headers };
-  for (const name of Object.keys(result)) if (name.toLowerCase() === 'x-panels-client') delete result[name];
-  result['X-Panels-Client'] = JSON.stringify(browserClientIdentity());
-  return result;
+  for (const name of Object.keys(result)) if (name.toLowerCase() === 'x-regular-staff-client') delete result[name];
+  result['X-Regular-Staff-Client'] = JSON.stringify(browserClientIdentity());
+  return bothNames(result);
 }
 
 /**

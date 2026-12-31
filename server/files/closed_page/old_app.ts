@@ -11,6 +11,6 @@ const AGENTS = new Set<Principal['kind']>(['chief', 'manager', 'ticket', 'agent'
  * `closed_pages`. An agent and the command line read the HTML as a text and do not run it.
  */
 export function shows_closed_pages(request: FastifyRequest, principal: Principal): boolean {
-  const client = declared_client(request.headers['x-panels-client']);
+  const client = declared_client(request.headers['x-regular-staff-client']);
   return AGENTS.has(principal.kind) || client?.kind === 'cli' || !!client?.closed_pages;
 }

@@ -50,7 +50,7 @@ describe("reading a managed file", () => {
     const fresh = readManagedFile(href, reader().signal, {...options, fresh: true});
     const otherRoot = readManagedFile(href, reader().signal, {artifactRootHref:'/files/tickets/t_1/index.html'});
     expect(calls).toHaveLength(3);
-    expect(calls[0].init).toMatchObject({headers:{'X-Panels-Artifact-Root':options.artifactRootHref},redirect:'error'});
+    expect(calls[0].init).toMatchObject({headers:{'X-Regular-Staff-Artifact-Root':options.artifactRootHref},redirect:'error'});
     expect(calls[1].init).toMatchObject({cache:'no-store'});
     leaving.abort();
     expect(calls[0].signal.aborted).toBe(false);
@@ -72,23 +72,22 @@ describe("reading a managed file", () => {
     expect(await later).toBe("after the rewrite");
   });
 
-  it("lets go after a failure, so a retry is a retry", async () => {
+  it("reports a lost link or a refused status as a failure, and lets go, so a retry is a retry", async () => {
     const { calls, gates } = stubFetch();
     const failed = readManagedFile("/f/b.md", reader().signal);
-    gates[0].fail(new Error("the link went down"));
-    await expect(failed).rejects.toThrow("the link went down");
+    // Chrome's own words for an answer that stops part-way.
+    gates[0].fail(new TypeError("network error"));
+    await expect(failed).rejects.toThrow("The server did not answer.");
+
+    const refused = readManagedFile("/f/b.md", reader().signal);
+    expect(calls).toHaveLength(2);
+    gates[1].settle(answer("", false));
+    await expect(refused).rejects.toThrow("file fetch failed: 500");
 
     const retried = readManagedFile("/f/b.md", reader().signal);
-    expect(calls).toHaveLength(2);
-    gates[1].settle(answer("it came back"));
+    expect(calls).toHaveLength(3);
+    gates[2].settle(answer("it came back"));
     expect(await retried).toBe("it came back");
-  });
-
-  it("reports a refused status as a failure rather than a body", async () => {
-    const { gates } = stubFetch();
-    const read = readManagedFile("/f/c.md", reader().signal);
-    gates[0].settle(answer("", false));
-    await expect(read).rejects.toThrow("file fetch failed: 500");
   });
 
   it("abandons the read when the last preview leaves", async () => {

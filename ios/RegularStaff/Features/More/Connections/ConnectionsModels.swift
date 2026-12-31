@@ -37,6 +37,8 @@ struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
     }
     /// What a machine that is away can still do after Disconnect. An older home sends none.
     var disconnectNote: String?
+    /// Only for iMessage. Every page shows this one state.
+    var mac: ConnectedMac?
     var id: String { accountId }
     var isStopped: Bool { state == "signed_out" }
     var label: String { name ?? serviceName }
@@ -48,6 +50,57 @@ struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
         return [question, disconnectNote].compactMap(\.self).joined(separator: " ")
     }
 }
+struct ConnectedMac: Codable, Sendable, Equatable {
+    struct Access: Codable, Sendable, Equatable { let disk: Bool; let contacts: Bool }
+    let machineId: String
+    let name: String?
+    let isAway: Bool
+    /// Nil before the first look.
+    let access: Access?
+    let sending: Bool
+    /// Only the memory says this.
+    var learnsContacts: Bool?
+    var line: String { (name ?? "Your Mac") + (isAway ? ", away" : "") }
+    /// An away Mac cannot be asked, so it is never shown as a Mac without access.
+    func lacksAccess(_ right: MessagesRight) -> Bool {
+        guard let access, !isAway else { return false }
+        return right == .disk ? !access.disk : right == .contacts && !access.contacts
+    }
+}
+/// One Mac that can read and send with Messages.
+struct MessagesMac: Decodable, Sendable, Identifiable {
+    let machineId: String
+    let name: String
+    let isAway: Bool
+    var sending: Bool?
+    var id: String { machineId }
+}
+struct MessagesAccess: Decodable, Sendable { let disk: Bool; let contacts: Bool; let automation: Bool }
+struct MessagesSetupAnswer: Decodable, Sendable { let access: MessagesAccess; let helper: String }
+/// The words of web/src/components/connections/MessagesSetup.svelte. The raw value is the step that the home knows.
+enum MessagesRight: String, CaseIterable, Identifiable {
+    case disk, contacts, automation
+    var id: Self { self }
+    var title: String { switch self { case .disk: "Chat history"; case .contacts: "Contact names"; case .automation: "Sending" } }
+    var key: String { switch self { case .disk: "Allow reading"; case .contacts: "Allow names"; case .automation: "Allow sending" } }
+    var reason: String {
+        switch self {
+        case .disk: "Read messages, check recipients in existing chats and send files. Full Disk Access also covers your other files."
+        case .contacts: "Match numbers and email addresses to names in Contacts. You still see the exact recipients."
+        case .automation: "Off until you allow it. Agents can then send an iMessage to an exact number or email."
+        }
+    }
+    func help(_ helper: String) -> String {
+        switch self {
+        case .disk: "Drag \(helper) from Finder into Full Disk Access and turn it on."
+        case .contacts: "Check Privacy & Security → Contacts on the Mac."
+        case .automation: "Open Messages and sign in. Check Privacy & Security → Automation → Messages."
+        }
+    }
+    func isGranted(_ access: MessagesAccess) -> Bool { switch self { case .disk: access.disk; case .contacts: access.contacts; case .automation: access.automation } }
+    /// macOS can allow sending before the person allows it here.
+    func isAllowed(_ access: MessagesAccess, on mac: MessagesMac) -> Bool { isGranted(access) && (self != .automation || mac.sending == true) }
+}
 struct ConnectionAccounts: Codable, Sendable { @ReadableRows var accounts: [ConnectionAccount] }
 
 /// One row of the Connected list: a service with all of its accounts.
@@ -57,6 +110,7 @@ struct ConnectedService: Identifiable, Equatable {
     var id: String { service }
     var name: String { accounts[0].serviceName }
     var stopped: ConnectionAccount? { accounts.first(where: \.isStopped) }
+    var withoutAccess: ConnectionAccount? { accounts.first { $0.mac?.lacksAccess(.disk) == true } }
 
     static func group(_ accounts: [ConnectionAccount]) -> [ConnectedService] {
         var order: [String] = [], byService: [String: [ConnectionAccount]] = [:]
@@ -307,6 +361,13 @@ extension APIClient {
     func connectionSignIn(_ attempt: String) async throws -> ConnectionSignInResult { try await get("/api/connections/sign-ins/\(attempt)") }
     func startConnectionSignIn(_ body: ConnectionSignInBody) async throws -> ConnectionSignIn {
         try await connectionWrite("/api/connections/sign-ins", method: "POST", body: body)
+    }
+    func messagesMacs(of account: String?) async throws -> [MessagesMac] {
+        try await get("/api/connections/imessage/macs" + (account.map { "?account_id=\($0)" } ?? ""))
+    }
+    /// The Mac can wait for the person, so this has the long limit of a connection.
+    func messagesSetup(_ machine: String, action: String) async throws -> MessagesSetupAnswer {
+        try await connectionWrite("/api/connections/imessage/setup", method: "POST", body: ["machine_id": machine, "action": action])
     }
     func connectWithKey(_ body: ConnectionKeyBody) async throws -> ConnectionAccount {
         try await connectionWrite("/api/connections/keys", method: "POST", body: body)

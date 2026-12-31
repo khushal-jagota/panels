@@ -43,8 +43,8 @@ import UserNotifications
     private(set) var leftHomeStillNotifies: URL?
     private var stopping = Set<URL>()
     private let defaults: UserDefaults
-    private static let registrationsKey = "panels.push.registrations"
-    private static let turnedOffKey = "panels.push.turnedOff"
+    private static let registrationsKey = "regularstaff.push.registrations"
+    private static let turnedOffKey = "regularstaff.push.turnedOff"
     private var liveActivityTokens = LiveActivityTokens()
     private var registrationVersion: Int?
     private var reportScope = UUID()
@@ -66,12 +66,12 @@ import UserNotifications
     private let takeDeliveredProof: () async -> String?
     private let postLocalNotification: (UNNotificationRequest) async throws -> Void
     private let removeLocalNotifications: ([String]) -> Void
-    private static let replyAlertsKey = "panels.push.replyAlerts"
+    private static let replyAlertsKey = "regularstaff.push.replyAlerts"
     private var posting = Set<String>()
     var visibleConversationID: String?
 
-    init(registrationEnabled: Bool = (Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsRegistrationEnabled") as? String) == "YES",
-         environment: String = Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsEnvironment") as? String ?? "development",
+    init(registrationEnabled: Bool = (Bundle.main.object(forInfoDictionaryKey: "RegularStaffAPNsRegistrationEnabled") as? String) == "YES",
+         environment: String = Bundle.main.object(forInfoDictionaryKey: "RegularStaffAPNsEnvironment") as? String ?? "development",
          replyOutbox: Outbox? = nil,
          defaults: UserDefaults = .standard,
          passStorage: PushPassStorage = .shared,
@@ -834,8 +834,9 @@ final class RegularStaffNotificationDelegate: NSObject, UIApplicationDelegate, U
         center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: NotificationActions.reply, title: "Reply",
             options: [.authenticationRequired], textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
-        center.setNotificationCategories([UNNotificationCategory(identifier: NotificationActions.messageCategory,
-            actions: [reply], intentIdentifiers: [])])
+        center.setNotificationCategories(Set([NotificationActions.messageCategory, NotificationActions.earlierMessageCategory].map {
+            UNNotificationCategory(identifier: $0, actions: [reply], intentIdentifiers: [])
+        }))
         // iOS can prepare the process before the first unlock and launch it after.
         OpenedApp.start.openIfReadable(unlocked: application.isProtectedDataAvailable)
         // A push-to-start can launch the app with no scene. The tokens must reach the server then too.

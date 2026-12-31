@@ -1,31 +1,30 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
-import type { LeftOut } from './left_out.ts';
 import type { OwnWords } from './contracts.ts';
 
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
  * - day: one day of a Manager or The Boss.
  * - version: a new version of the guidance of a stage. An edit of the User becomes a note.
- * - guidance: the guidance of a stage, as soon as its evidence changes.
+ * - lessons: lessons that changed without the filing agent, which then updates the pages above them.
+ * - guidance: the guidance of a stage, as soon as a Worker must act differently.
  * - advice: the model and effort for a Worker type, on the day after a remark about it.
  * - working_text: how the User wants to be worked with, on the day after a remark about all work.
  * - join and remove: the skill of GBrain for idea pages, each week and each month.
  * - day_end: finds what a new day brings.
- * - left_out: what the User does not want saved. The moment says when they said it, and never what.
  */
 export type WorkKind =
   | 'ticket'
   | 'day'
   | 'version'
+  | 'lessons'
   | 'guidance'
   | 'advice'
   | 'working_text'
   | 'join'
   | 'remove'
-  | 'day_end'
-  | 'left_out';
+  | 'day_end';
 export interface QueuedWork {
   readonly kind: WorkKind;
   readonly subject_id: string;
@@ -33,7 +32,7 @@ export interface QueuedWork {
   /** `read` makes the note, and `file` puts it into the pages. */
   readonly state: 'read' | 'file' | 'done' | 'set_aside';
   readonly attempts: number;
-  /** The address of the note in the memory, or the list of the first removal. */
+  /** The address of the note in the memory. */
   readonly note: string | null;
   readonly updated_at: number;
 }
@@ -49,7 +48,17 @@ interface SavedNote {
 }
 
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
-const NEVER = Number.MAX_SAFE_INTEGER;
+/** An earlier release let the first removal wait like this for a yes of the User. It goes on now. */
+const WAITED_FOR_YES = Number.MAX_SAFE_INTEGER;
+const PART_MARKS = ['File only: '];
+/** The remarks have their pages. A file still waits. */
+const is_waiting_part = (point: string) => PART_MARKS.some((mark) => point.includes('\n' + mark));
+/** Only waiting files of this older reading remain. */
+const ONLY_PARTS_WAIT = `older.state IN ('file','set_aside') AND EXISTS (
+  SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
+  AND json_type(own_words)='object' AND json_array_length(own_words,'$.points')>0
+  AND NOT EXISTS (SELECT 1 FROM json_each(own_words,'$.points')
+    WHERE ${PART_MARKS.map((mark) => `instr(value,char(10)||'${mark}')=0`).join(' AND ')}))`;
 
 /** Each step is saved before the next one, so a restart or a failure loses nothing. */
 export class LearningQueue {
@@ -79,12 +88,13 @@ export class LearningQueue {
   next(now: number): QueuedWork[] {
     const rows = this.#database.read((sql) =>
       sql.all<QueuedWork>(
-        `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND next_try_at<=?
+        `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND (next_try_at<=? OR next_try_at=?)
            AND (kind<>'ticket' OR NOT EXISTS (
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
-             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid))
+             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid
+             AND NOT (${ONLY_PARTS_WAIT})))
          ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
-        [now],
+        [now, WAITED_FOR_YES],
       ),
     );
     const batch: QueuedWork[] = [];
@@ -105,31 +115,7 @@ export class LearningQueue {
     );
     return row?.moment ?? null;
   }
-  /** A later reading leaves the same out, whatever the model says then. */
-  left_out(subject_id: string): LeftOut[] {
-    return this.#database
-      .read((sql) =>
-        sql.all<{ moment: string }>(
-          "SELECT moment FROM learning_work WHERE kind='left_out' AND subject_id=?",
-          [subject_id],
-        ),
-      )
-      .map(({ moment }) => JSON.parse(moment) as LeftOut);
-  }
-  leave_out(subject_id: string, left_out: readonly LeftOut[], now: number): void {
-    const before = this.left_out(subject_id).length;
-    this.#database.write((tx) => {
-      for (const one of left_out)
-        tx.run(
-          `INSERT OR IGNORE INTO learning_work(kind,subject_id,moment,state,created_at,updated_at)
-           VALUES('left_out',?,?,'done',?,?)`,
-          [subject_id, JSON.stringify(one), now, now],
-        );
-    });
-    if (this.left_out(subject_id).length === before)
-      throw new Error('The same words are still in the work');
-  }
-  /** The last completed reading of this Ticket. */
+  /** The last reading of this Ticket whose remarks have their pages. */
   ticket_before(work: WorkName): {
     readonly read_until: number | null;
     readonly note: string | null;
@@ -137,7 +123,8 @@ export class LearningQueue {
     return this.#read((sql) =>
       sql.get<{ read_until: number | null; note: string | null }>(
         `SELECT max(CAST(moment AS INTEGER)) AS read_until, max(note) AS note
-         FROM learning_work WHERE kind='ticket' AND subject_id=? AND state='done' AND moment<>?`,
+         FROM learning_work AS older WHERE kind='ticket' AND subject_id=? AND moment<>?
+           AND (state='done' OR ${ONLY_PARTS_WAIT})`,
         [work.subject_id, work.moment],
       ),
     )!;
@@ -147,6 +134,19 @@ export class LearningQueue {
       note ?? null,
       now,
     ]);
+  }
+  /** The waiting parts of an older reading go on with this one, so they never hold it back. */
+  take_over_parts(work: WorkName, now: number): void {
+    this.#database.write((tx) =>
+      tx.run(
+        `UPDATE learning_work AS older SET state='done',attempts=0,next_try_at=0,updated_at=?
+         WHERE kind='ticket' AND subject_id=? AND moment<>? AND ${ONLY_PARTS_WAIT}`,
+        [now, work.subject_id, work.moment],
+      ),
+    );
+  }
+  waiting_parts(note: string): string[] {
+    return this.pending(note).points?.filter(is_waiting_part) ?? [];
   }
   reread(work: QueuedWork): void {
     this.#change(work, "state='read', attempts=0,next_try_at=0", []);
@@ -178,6 +178,15 @@ export class LearningQueue {
       );
     });
   }
+  /** A restart goes on with these points. The words and the queued results stay. */
+  still_waiting(note: string, points: readonly string[]): void {
+    this.#database.write((tx) =>
+      tx.run(
+        "UPDATE learning_notes SET own_words=json_set(own_words,'$.points',json(?)) WHERE note=?",
+        [JSON.stringify(points), note],
+      ),
+    );
+  }
   pending(note: string): SavedNote {
     const row = this.#database.read((sql) =>
       sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes WHERE note=?', [note]),
@@ -205,15 +214,6 @@ export class LearningQueue {
       tx.run(
         "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=? WHERE kind=? AND subject_id=? AND moment=?",
         [now, work.kind, work.subject_id, work.moment],
-      );
-    });
-  }
-  remove_note(note: string, now?: number): void {
-    this.#database.write((tx) => {
-      tx.run('DELETE FROM learning_notes WHERE note=?', [note]);
-      tx.run(
-        "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=coalesce(?,updated_at) WHERE note=? AND state IN ('file','set_aside')",
-        [now ?? null, note],
       );
     });
   }
@@ -268,14 +268,13 @@ export class LearningQueue {
     this.#database.write((tx) => {
       // Their pages are gone too, so no result of these notes counts as queued.
       tx.run(
-        `UPDATE learning_notes SET own_words=json_remove(own_words,'$.results')
+        `UPDATE learning_notes SET own_words=json_set(json_remove(own_words,'$.results'),'$.points',json('null'))
          WHERE json_type(own_words)='object' AND note IN (
            SELECT note FROM learning_work WHERE updated_at>=? AND kind='ticket' AND note IS NOT NULL)`,
         [done_after],
       );
       tx.run(
-        `UPDATE learning_work SET attempts=0,next_try_at=0,
-           state=CASE WHEN kind='remove' AND note IS NOT NULL THEN 'file' ELSE 'read' END
+        `UPDATE learning_work SET attempts=0,next_try_at=0,state='read'
          WHERE updated_at>=? AND (
            (kind IN ('version','join','remove') AND state='done')
            OR (kind IN ('ticket','day','version') AND note IS NOT NULL))`,
@@ -289,28 +288,6 @@ export class LearningQueue {
     if (wait === undefined) this.#change(work, "state='set_aside',updated_at=?", [now]);
     else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
     return wait === undefined;
-  }
-  /** The memory shows this list and waits for a yes. */
-  ask_first(work: WorkName, list: string): void {
-    this.#change(work, "state='file',note=?,next_try_at=?", [list, NEVER]);
-  }
-  /** The User said yes to a list before. */
-  removal_allowed(): boolean {
-    return (
-      this.#read((sql) =>
-        sql.get(
-          "SELECT 1 FROM learning_work WHERE kind='remove' AND state='done' AND note IS NOT NULL",
-        ),
-      ) !== null
-    );
-  }
-  allow_removal(now: number): void {
-    this.#database.write((tx) =>
-      tx.run("UPDATE learning_work SET next_try_at=? WHERE kind='remove' AND next_try_at=?", [
-        now,
-        NEVER,
-      ]),
-    );
   }
   try_again(): void {
     this.#database.write((tx) => {
@@ -328,11 +305,7 @@ export class LearningQueue {
            coalesce(sum(state='set_aside'),0) AS set_aside FROM learning_work`,
         [now + RETRY_SECONDS.at(-1)!],
       )!;
-      const removal = sql.get<{ note: string }>(
-        "SELECT note FROM learning_work WHERE kind='remove' AND next_try_at=?",
-        [NEVER],
-      );
-      return { waiting, set_aside, first_removal: removal?.note ?? null };
+      return { waiting, set_aside };
     });
   }
   #read<T>(read: (sql: ReadSql) => T | undefined): T | null {

@@ -11,7 +11,7 @@ import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 
 function production_providers(children: OneShotChildren, database: Database = {} as Database) {
   vi.stubEnv('VITEST', '');
-  vi.stubEnv('PLAN_TEST_MODE', '0');
+  vi.stubEnv('REGULAR_STAFF_TEST_MODE', '0');
   vi.stubEnv('PYTEST_CURRENT_TEST', undefined);
   return create_codex_providers({
     one_shot_children: children,
@@ -81,7 +81,7 @@ test('a retained production sign-in refuses test context before its first login 
   });
   try {
     const providers = production_providers(children);
-    vi.stubEnv('PLAN_TEST_MODE', '1');
+    vi.stubEnv('REGULAR_STAFF_TEST_MODE', '1');
     await expect(providers.sign_in.start()).rejects.toThrow(
       'Production sign-in is unavailable in tests.',
     );

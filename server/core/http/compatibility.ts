@@ -85,7 +85,7 @@ export function installCompatibility(app: FastifyInstance): void {
       reply.code(error.statusCode).send(error.toPayload());
       return;
     }
-    if (error.code === 'PANELS_SEND_TOO_LARGE') {
+    if (error.code === 'REGULAR_STAFF_SEND_TOO_LARGE') {
       reply.code(413).send({ detail: 'a conversation send request is too large' });
       return;
     }

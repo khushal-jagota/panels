@@ -79,7 +79,7 @@ const asks_by_itself = (name: string) => name === '.claude' || name === '.mcp.js
 
 /** A rule for the check of Claude Code, which decides in place of a person in the mode "auto". */
 const only_the_user = (staff: boolean) =>
-  'Only the User changes the settings of Regular Staff (also called Panels): the modes of the agent programs, Dangerous mode, its permission cards and its approvals. ' +
+  'Only the User changes these settings of Regular Staff (also called Panels): the modes of the agent programs, Dangerous mode, its permission cards and its approvals. ' +
   `Never do this for the User, in any way. An agent talks to Regular Staff only with the \`${staff ? 'staff' : 'panels'}\` command.`;
 
 /**

@@ -28,12 +28,12 @@ final class ReviewerFaceTests: XCTestCase {
     func testReviewerAvatarMapsEachPrincipalAndNone() {
         let owner = Principal(kind: "owner", id: "owner")
         let chief = Principal(kind: "chief", id: "chief")
-        let manager = Principal(kind: "manager", id: "m_panels")
+        let manager = Principal(kind: "manager", id: "m_home")
         let worker = Principal(kind: "worker", id: "w_1")
 
         XCTAssertEqual(ReviewerAvatar.forReviewer(owner), .user)
         XCTAssertEqual(ReviewerAvatar.forReviewer(chief), .staff(.chief))
-        XCTAssertEqual(ReviewerAvatar.forReviewer(manager), .staff(.manager("m_panels")))
+        XCTAssertEqual(ReviewerAvatar.forReviewer(manager), .staff(.manager("m_home")))
         XCTAssertEqual(ReviewerAvatar.forReviewer(nil), .none)
         XCTAssertEqual(ReviewerAvatar.forReviewer(worker), .none)
 
@@ -51,11 +51,11 @@ final class ReviewerFaceTests: XCTestCase {
 
         let managerSnapshot = try viewSnapshot(records: [
             ticketRecord(id: "t_moved", holderKind: "manager", holderID: "m_ios", waitingSince: 100, proposalID: 7),
-            managerRecord(id: "m_ios", title: "Panels iPhone app"),
+            managerRecord(id: "m_ios", title: "Regular Staff iPhone app"),
             chiefRecord(label: "The Boss")
         ])
         let managerMoved = try XCTUnwrap(NavigationPresentation(managerSnapshot.content.records).movedReviewer(for: item, in: managerSnapshot))
-        XCTAssertEqual(managerMoved, MovedReviewer(name: "Panels iPhone app", principal: Principal(kind: "manager", id: "m_ios")))
+        XCTAssertEqual(managerMoved, MovedReviewer(name: "Regular Staff iPhone app", principal: Principal(kind: "manager", id: "m_ios")))
         XCTAssertEqual(ReviewerAvatar.forReviewer(managerMoved.principal), .staff(.manager("m_ios")))
 
         let chiefSnapshot = try viewSnapshot(records: [

@@ -33,27 +33,27 @@ function private_production_environment(
     HOME: join(root, 'home'),
     CODEX_HOME: join(root, 'codex'),
     CLAUDE_CONFIG_DIR: join(root, 'claude'),
-    PLAN_DB_PATH: path,
-    PLAN_CONFIG_PATH: join(root, 'absent-config.yaml'),
-    PLAN_WORKSPACE_ROOT: root,
-    PLAN_PORT: '0',
-    PLAN_SERVER_URL: 'http://127.0.0.1:0',
-    PLAN_TEST_MODE: '1',
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
-    PLAN_LOGS_DIR: join(root, 'logs'),
-    PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_CREDENTIAL_KEY_PATH: join(root, 'credential.key'),
-    PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
-    PLAN_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'lifecycle.lock'),
-    PLAN_CLAUDE_EXECUTABLE: claude_path,
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_CONFIG_PATH: join(root, 'absent-config.yaml'),
+    REGULAR_STAFF_WORKSPACE_ROOT: root,
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+    REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: join(root, 'credential.key'),
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
+    REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'lifecycle.lock'),
+    REGULAR_STAFF_CLAUDE_EXECUTABLE: claude_path,
     PATH: bin,
-    PLAN_APP_ROOT: app_root,
+    REGULAR_STAFF_APP_ROOT: app_root,
   }))
     vi.stubEnv(key, value);
-  vi.stubEnv('PLAN_SERVER_LISTENER_FD', undefined);
-  vi.stubEnv('PLAN_TICKET_SCRATCH_ROOT', undefined);
-  vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
+  vi.stubEnv('REGULAR_STAFF_SERVER_LISTENER_FD', undefined);
+  vi.stubEnv('REGULAR_STAFF_TICKET_SCRATCH_ROOT', undefined);
+  vi.stubEnv('REGULAR_STAFF_TICKET_SCRATCH_DATABASE', undefined);
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
@@ -77,9 +77,9 @@ test('default production startup binds the real installer and environment runtim
     join(application_root, 'server/memory/release.json'),
   );
   writeFileSync(join(application_root, 'manifest.json'), '{}');
-  vi.stubEnv('PLAN_APP_SHA', undefined);
-  vi.stubEnv('PLAN_UPDATE_REPOSITORY', undefined);
-  vi.stubEnv('PLAN_UPDATE_TOKEN_FILE', undefined);
+  vi.stubEnv('REGULAR_STAFF_APP_SHA', undefined);
+  vi.stubEnv('REGULAR_STAFF_UPDATE_REPOSITORY', undefined);
+  vi.stubEnv('REGULAR_STAFF_UPDATE_TOKEN_FILE', undefined);
   const installer = vi.spyOn(installation, 'create_installer_operations');
   const mac = vi.spyOn(mac_composition, 'create_machine_update_composition');
   const backend = vi.spyOn(snapshot, 'create_backend_runtime');

@@ -9,7 +9,7 @@
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import PageLine from "./pageHeader/PageLine.svelte";
   import PageLinePlace from "./pageHeader/PageLinePlace.svelte";
-  import { liftTopLine, wideLayout } from "../lib/stage/frame.svelte";
+  import { liftTopLine, wideLayout, windowInactive } from "../lib/stage/frame.svelte";
   import { TOP_LINE_GAP_PX, TOP_LINE_PLACE_MIN_WIDTH_PX } from "../lib/stage/config";
   import type { NavigationReviewItem } from "../lib/navigation/contracts";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
@@ -84,7 +84,7 @@
       </span>{/if}
       <span class="fixed" bind:offsetWidth={fixedWidth}>
         <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={card.skipDisabled} onclick={card.onSkip}>Skip</Button>
-        {#if card.item.review_item_type !== "claims"}<ReviewCardMenu item={card.item} {lead} bind:error bind:cleanupNote />{/if}
+        {#if card.item.review_item_type === "page"}<ReviewCardMenu item={card.item} {lead} bind:error bind:cleanupNote />{/if}
       </span>
     </div>
   {:else}
@@ -93,7 +93,7 @@
 {/snippet}
 {#snippet phoneLine()}<div class="phone-line">{@render controls()}</div>{/snippet}
 
-<div class="review-place" style:--review-actions-width={`${actionsWidth}px`} bind:clientWidth={placeWidth}>
+<div class="review-place" class:dimmed={windowInactive.current} style:--review-actions-width={`${actionsWidth}px`} bind:clientWidth={placeWidth}>
   <div class="owner" data-review-place><PageLinePlace {...line} /></div>
 </div>
 {#if wideLayout.current}<PageLine {...line} placeOnPage foldControls={!card} bind:width={lineWidth} {controls} />{/if}
@@ -116,7 +116,7 @@
     .review-place::after { content:""; position:absolute; left:0; right:0; top:100%; height:var(--stage-line-fade); background:linear-gradient(to bottom, var(--surface-1), transparent); pointer-events:none; }
     :global(.board-workspace-shell--rail-hidden) .review-place { padding-left:calc(var(--stage-chip-width) + var(--space-3)); }
   }
-  :global(:root[data-window-inactive]) .review-place :global(*) { color:var(--tone-faint); }
+  .review-place.review-place.dimmed :global(*) { color:var(--tone-faint); }
   p { color:var(--tone-tertiary); font-size:var(--type-small); }
   @media (prefers-reduced-motion: reduce) { .review-place { transition:none; } }
   @media (max-width:720px) {

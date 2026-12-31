@@ -7,7 +7,7 @@ const { createHash } = require('node:crypto');
 const { desktopRelease, newestDesktopRelease } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/logic.js'));
 const { windowlessInstall } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/lifecycle.js'));
 
-test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order and checks Linux signatures', async () => {
+test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order and checks Linux releases', async () => {
   const candidates = [
     ['desktop-v0.0.9', false, false], ['release-99999', false, false],
     ['desktop-v0.0.12', true, false], ['desktop-v0.0.11', false, true],
@@ -15,7 +15,7 @@ test('desktop release selection ignores server releases, drafts, and prereleases
   ].map(args => desktopRelease(...args)).filter(Boolean);
   assert.equal(newestDesktopRelease(candidates).tag, 'desktop-v0.0.10');
   assert.equal(newestDesktopRelease([]), null);
-  const { checkLinuxUpdates } = await import('../../../scripts/linux-key-checks.mjs');
+  const { checkLinuxUpdates } = await import('../../../scripts/linux-release-checks.mjs');
   await checkLinuxUpdates(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates'));
 });
 
@@ -472,7 +472,7 @@ test('initial checks require success for no update and confirmation for a recove
   await run.loadOffer();
   assert.match(run.view().detail, /reach.*server/i);
 
-  // The signature tests use temporary keys. Check the real shipping file here.
+  // An absent Linux release means no offer.
   const Module = require('node:module');
   const load = Module._load;
   const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/linux_package.js');
@@ -480,8 +480,7 @@ test('initial checks require success for no update and confirmation for a recove
   try {
     Module._load = function(request, parent, ...args) {
       if (parent?.filename === path) {
-        if (request === './linux_public_keys.json') return require('./linux_public_keys.json');
-        if (request === './feed') return { updateFeed() { feedChecks++; throw Error('Unexpected feed request'); } };
+        if (request === './feed') return { releaseFeed() { feedChecks++; return null; } };
         if (request === 'electron') return {};
       }
       return load.call(this, request, parent, ...args);
@@ -491,7 +490,7 @@ test('initial checks require success for no update and confirmation for a recove
     server = null;
     await run.loadOffer();
     assert.equal(run.view().phase, 'unavailable');
-    assert.equal(feedChecks, 0);
+    assert.equal(feedChecks, 1);
     await assert.rejects(source.prepare(), /no verified update/);
   } finally {
     Module._load = load;
@@ -1301,14 +1300,16 @@ test('a saved server retry survives quit before dispatch and never repeats after
   store.save(savedRun());
   const failed = { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
   const replacement = { ...failed, attempt_id: 'replacement', state: 'done' };
-  let current = { app_sha: 'old', writes_admitted: true, allowed_actions: [], attempt: failed };
+  let current = { app_sha: 'old', state: 'failed', writes_admitted: false, allowed_actions: [], attempt: failed,
+    card: { experience: { failure: { previous_version_available: false } } } };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   let retries = 0, installs = 0, paused = false;
-  let nextPoll;
+  let nextPoll, interval;
   async function poll() { nextPoll(); await settle(); }
   const launch = () => {
     const run = testRun({
       address: () => home, store, changed: () => {},
-      delay: () => new Promise(resolve => { nextPoll = resolve; }),
+      delay: (_, ms) => new Promise(resolve => { nextPoll = resolve; interval = ms; }),
       server: () => ({
         status: async () => paused ? new Promise(() => {}) : current,
         install: async () => { installs++; },
@@ -1330,6 +1331,24 @@ test('a saved server retry survives quit before dispatch and never repeats after
   await settle();
   assert.equal(run.view().phase, 'failed');
   assert.equal(run.view().retry, false);
+  assert.equal(interval, 500);
+  await run.retry();
+  assert.equal(retries, 0);
+  const until = run.view().retryUntil;
+  assert.equal(until, Date.now() + 60_000);
+  t.mock.timers.tick(500);
+  current = { ...current, writes_admitted: true, card: { experience: { failure: { previous_version_available: true } } } };
+  await poll();
+  assert.equal(run.view().retryUntil, until);
+  assert.equal(run.view().restored, true);
+  t.mock.timers.tick(59_499);
+  run.stop();
+  run = launch();
+  await settle();
+  assert.equal(interval, 500);
+  t.mock.timers.tick(1);
+  await poll();
+  assert.equal(interval, 2_000);
   current = { ...current, allowed_actions: ['retry'] };
   await poll();
   assert.equal(run.view().retry, true);
@@ -1768,13 +1787,14 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
   const feedPath = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/feed.js');
   const originalLoad = Module._load;
   let repository = 'regularstaff/regular-staff';
+  const linux = [];
   Module._load = function(request, parent, ...rest) {
     if (parent?.filename === feedPath) {
       if (request === 'electron') return {
         app: { getAppPath: () => '/fictional' },
         net: { fetch: async (url) => {
           assert.equal(url, 'https://api.github.com/repositories/1308911820/releases?per_page=100&page=1');
-          return Response.json([{ tag_name: 'desktop-v1.2.3', draft: false, prerelease: false,
+          return Response.json([...linux, { tag_name: 'desktop-v1.2.3', draft: false, prerelease: false,
             html_url: `https://github.com/${repository}/releases/tag/desktop-v1.2.3` }]);
         } },
       };
@@ -1783,7 +1803,17 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
     return originalLoad.call(this, request, parent, ...rest);
   };
   try {
-    const { updateFeed } = require(feedPath);
+    const { updateFeed, releaseFeed } = require(feedPath);
+    assert.equal(await releaseFeed('linux'), null);
+    for (const [tag, draft, prerelease] of [
+      ['linux-v2.0.10', false, false], ['linux-v3.0.0', true, false],
+      ['linux-v4.0.0', false, true], ['linux-v2.0.9', false, false],
+    ]) linux.push({ tag_name: tag, draft, prerelease, html_url: `https://github.com/${repository}/releases/tag/${tag}` });
+    assert.deepEqual(await releaseFeed('linux'), {
+      url: 'https://github.com/regularstaff/regular-staff/releases/download/linux-v2.0.10/', version: '2.0.10',
+    });
+    linux[0].draft = true;
+    assert.equal((await releaseFeed('linux')).version, '2.0.9');
     assert.equal(await updateFeed(), 'https://github.com/regularstaff/regular-staff/releases/download/desktop-v1.2.3/');
     repository = 'example-owner/example-app';
     assert.equal(await updateFeed(), 'https://github.com/example-owner/example-app/releases/download/desktop-v1.2.3/');

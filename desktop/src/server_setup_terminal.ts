@@ -6,7 +6,7 @@ import type { MacTailscale } from './mac_tailscale';
 import { findTailscaleHomes } from './tailscale_homes';
 
 /** Released with the app's own setup script. The link to this way shows only if it answers. */
-export const SETUP_SCRIPT_URL = 'https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh';
+export const SETUP_SCRIPT_URL = 'https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_server_setup.sh';
 
 export function terminalCommand(mac: MacTailscale, timeZone: string): string {
   const options = ['--owner-login', mac.login, '--tailnet', mac.tailnet, '--time-zone', timeZone].map(quote).join(' ');

@@ -189,6 +189,27 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
     if (value === undefined) facts.set(encoded, (value = record(sql, key)));
     return value;
   }
+  /** Reads these records and all that they depend on, one query for each step of dependency. */
+  function loadFacts(wanted: { key: Key; full: boolean }[]): void {
+    while (wanted.length) {
+      const missing = new Map(
+        wanted
+          .map(({ key }): [string, Key] => [identity(key), key])
+          .filter(([id]) => !facts.has(id)),
+      );
+      if (missing.size)
+        for (const row of sql.all<{ kind: string; id: string; value: string }>(
+          `SELECT r.kind,r.id,r.value FROM json_each(?) k CROSS JOIN navigation_records r
+          ON r.kind=json_extract(k.value,'$[0]') AND r.id=json_extract(k.value,'$[1]')`,
+          [JSON.stringify([...missing.values()])],
+        ))
+          facts.set(identity([row.kind, row.id]), JSON.parse(row.value) as Fact);
+      wanted = wanted.flatMap(({ key, full }) => {
+        const raw = facts.get(identity(key));
+        return raw ? dependencies(key, raw, full).map((next) => ({ key: next, full: true })) : [];
+      });
+    }
+  }
   const parentSettled = (ticket: Fact): boolean =>
     ticket.manager_kind === 'manager' &&
     !!ticket.manager_id &&
@@ -341,6 +362,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
     function pageRows(start: number): WindowPosition[] {
       const result: WindowPosition[] = [];
       if (!order) return result;
+      order.load(backward ? start - window.limit + 1 : start, window.limit);
       for (let step = 0; step < window.limit; step++) {
         const index = backward ? start - step : start + step;
         if (index < 0 || index >= total) break;
@@ -371,6 +393,11 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
   function admitMember(item: PendingWindow, row: WindowPosition): boolean {
     return admit([row[3], row[4]], false, item.window.section === 'settled');
   }
+  loadFacts(
+    pendingWindows.flatMap(({ rows, window }) =>
+      rows.map((row) => ({ key: [row[3], row[4]] as Key, full: window.section !== 'settled' })),
+    ),
+  );
   // Give each window one closure before any window consumes its remaining page budget.
   for (const item of pendingWindows)
     for (const row of item.rows.slice(0, 1)) if (admitMember(item, row)) item.accepted.push(row);

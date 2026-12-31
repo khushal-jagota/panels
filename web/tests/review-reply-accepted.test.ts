@@ -11,7 +11,10 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
 vi.mock('svelte', async (original) => ({ ...(await original<typeof import('svelte')>()), onDestroy: () => undefined }));
 
 import { messageDraftKey, textDraft } from '../src/lib/conversation/composerDraft';
-import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
+import { postOwnerSend } from '../src/lib/conversation/ownerSend';
+import { lateDraftKey } from '../src/lib/outbox/drafts';
+import { gatherLateDrafts } from '../src/lib/review/lateDrafts';
+import { ReviewReplyComposer, reviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
 import { sentMessageLedgerFor } from '../src/lib/conversation/sentMessages/ledger.svelte';
 
 // Reads of the queue and the record find no server here.
@@ -34,6 +37,40 @@ it('ends a queued reply at acceptance and keeps it as held in the ledger', async
   expect(composer.sending).toBe(false);
   expect(sentMessageLedgerFor({ kind: 'chief', id: 'chief' }).messages.map(message => [message.sentFrom, message.fate.kind]))
     .toEqual([['review-accepted-test', 'held']]);
+
+  // Risk: the box of a new message joins the one box while its reply is on its way. The reply must
+  // still arrive, its words must not stand in the one box too, and a refusal must bring them back there.
+  const owner = { kind: 'manager' as const, id: 'joins' };
+  const box = async (sequence?: number) => {
+    const draftKey = 'review-draft:joins' + (sequence === undefined ? '' : `:${sequence}`);
+    const composer = reviewReplyComposer({ draftKey, attachmentDraftId: draftKey, owner, destination: () => 'conversation-1',
+      legacyConversationId: 'conversation-1', ...(sequence === undefined ? {} : { textKey: lateDraftKey(messageDraftKey(owner), sequence) }) });
+    const close = composer.mount();
+    await vi.waitFor(() => expect(composer.ready).toBe(true));
+    return { composer, close };
+  };
+  const { composer: one, close } = await box();
+  one.text = 'Half a reply';
+  const joinsWhileSending = async (sequence: number, words: string) => {
+    let answer!: (sent: unknown) => void;
+    vi.mocked(postOwnerSend).mockReturnValueOnce(new Promise(resolve => { answer = resolve as typeof answer; }));
+    const late = await box(sequence);
+    late.composer.text = words;
+    void late.composer.send(0, [sequence]);
+    late.close();
+    await gatherLateDrafts(owner, []);
+    await vi.waitFor(() => expect(one.sentFromOwnBoxes([sequence]).map(({ content }) => content)).toEqual([[{ piece: 'text', text: words }]]));
+    expect(one.text).toBe('Half a reply');
+    return answer;
+  };
+  (await joinsWhileSending(6, 'On its way.'))({ fate: 'queued', queue_position: 1, conversation_id: 'conversation-1' });
+  await vi.waitFor(() => expect(one.finishedByLateBoxes).toEqual([6]));
+  expect([one.text, one.accepted]).toEqual(['Half a reply', null]);
+  (await joinsWhileSending(7, 'Comes back.'))({ fate: 'refused', refusal_reason: 'x', reason: 'busy', conversation_id: 'conversation-1' });
+  await vi.waitFor(() => expect(one.returnedNote).toContain('Busy'));
+  expect(one.text).toBe('Half a reply\n\nComes back.');
+  expect(one.finishedByLateBoxes).toEqual([6]);
+  close();
 });
 
 // A saved draft that could not be read is still there, so the box cannot be saved. A refused reply

@@ -1,7 +1,7 @@
 <script lang="ts">
   import SkeletonRegion from "./SkeletonRegion.svelte";
   import { tick, untrack } from 'svelte';
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery } from '../lib/createQuery';
   import { kept } from '../lib/keptPage.svelte';
   import { jsonQuery } from '../lib/queryCatalogue';
   import { CATALOG_PAGE_SIZE, CATALOG_ROW_HEIGHT } from '../lib/catalogs/config';

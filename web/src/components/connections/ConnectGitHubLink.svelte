@@ -1,6 +1,6 @@
 <script lang="ts">
   /* "Connect GitHub" inside a sentence. It opens the one connect sheet in place. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { connectGitHub } from "../../lib/connections/connect";
   import { queries } from "../../lib/queryCatalogue";
 

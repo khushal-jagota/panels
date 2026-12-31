@@ -1,4 +1,6 @@
 /** Reads finished work from the records of Regular Staff. A model has no part in who said what. */
+import { pages_of_event } from '../../conversation/message_pages/data.ts';
+import { page_file_id } from '../../shared/message_pages.ts';
 import { event_json } from '../../conversation/record/data/tool_results.ts';
 import { actor_name } from '../../agent_identity/data.ts';
 import { is_record } from '../../core/records.ts';
@@ -20,7 +22,6 @@ import { brief_field } from '../../tickets/logic/rules/rounds.ts';
 import type { StageDefinition } from '../../worker_types/contracts.ts';
 import { day_bounds, local_time } from '../night.ts';
 import { answered_proposal, answered_question, OpenWords, QUESTION } from './answered.ts';
-import { without, type LeftOut } from './left_out.ts';
 import type { Line, Said, Speaker, Work, WorkStage } from './contracts.ts';
 
 const LONG_WAIT_SECONDS = 600;
@@ -59,18 +60,39 @@ function content_text(content: MessageContent): string {
     .join('\n');
 }
 /** A line, with the one text that it surely answers. */
+export type Attachment = {
+  conversation_id: string;
+  stored_file_id: string;
+  name: string;
+  packed?: true;
+  where: string;
+  words: string;
+  at: number;
+};
 interface TalkLine extends Line {
   /** Null when nobody can know the text of the proposal any more. */
   readonly proposal?: string | null;
   readonly question?: Line;
   /** The stage whose proposal is decided with this line. */
   readonly settles?: string;
+  readonly reviewed_field?: string;
 }
-const plain_line = ({ proposal: _, question: __, settles: ___, ...line }: TalkLine): Line => line;
+const plain_line = ({
+  proposal: _,
+  question: __,
+  settles: ___,
+  reviewed_field: _field,
+  ...line
+}: TalkLine): Line => line;
 interface EventRow {
   readonly kind: string;
   readonly payload: string;
   readonly created_at: number;
+}
+type Inline = (text: string, at: number, where: string, field?: string) => void;
+interface SharedFiles {
+  readonly messages: Attachment[];
+  readonly inline: Inline;
 }
 /** The words of one conversation, without its tool steps. `own` is the agent that it belongs to. */
 function conversation_lines(
@@ -79,19 +101,60 @@ function conversation_lines(
   own: Speaker,
   from = 0,
   until = Number.MAX_SAFE_INTEGER,
+  attachments?: Attachment[],
+  shared?: (text: string, at: number, where: string) => void,
 ): TalkLine[] {
-  const rows = sql.all<EventRow>(
-    `SELECT kind,payload,created_at FROM conversation_events
+  const rows = sql.all<EventRow & { sequence: number }>(
+    `SELECT sequence,kind,payload,created_at FROM conversation_events
      WHERE conversation_id=? AND kind IN (${LINE_KINDS.map(() => '?').join(',')})
        AND created_at>=? AND created_at<? ORDER BY sequence`,
     [conversation_id, ...LINE_KINDS, from, until],
   );
   const questions = new Map<string, Line>();
-  return rows.flatMap(({ kind, payload, created_at: at }): TalkLine[] => {
+  return rows.flatMap(({ kind, payload, sequence, created_at: at }): TalkLine[] => {
     const event = conversation_event_payload_from_canonical_json(
       kind as ConversationEventKind,
       payload,
     );
+    if (
+      attachments &&
+      'content' in event &&
+      Array.isArray(event.content) &&
+      (event.kind === 'message_to_owner' ||
+        (event.kind === 'prompt' && !event.system_generated && speaker(event.sender) === 'user'))
+    ) {
+      const where =
+        (event.kind === 'prompt' ? 'From the User' : 'To the User') +
+        ' in message ' +
+        conversation_id +
+        '/' +
+        sequence;
+      const words = message_content_text(event.content);
+      shared?.(words, at, where);
+      for (const piece of event.content as MessageContent)
+        if (!(piece instanceof MessageText))
+          attachments.push({
+            conversation_id,
+            stored_file_id: piece.stored_file_id,
+            where,
+            words,
+            name: piece.file_name || 'image.' + piece.media_type.split('/')[1],
+            at,
+          });
+    }
+    if (event.kind === 'message_to_owner') {
+      if (attachments)
+        for (const place of pages_of_event(event).keys())
+          attachments.push({
+            conversation_id,
+            stored_file_id: page_file_id({ sequence, place }),
+            name: 'message.html',
+            packed: true,
+            where: 'To the User in message ' + conversation_id + '/' + sequence,
+            words: message_content_text(event.content),
+            at,
+          });
+    }
     switch (event.kind) {
       case 'prompt': {
         // A step text repeats a decision, and the record of the decision has it.
@@ -223,6 +286,7 @@ function decision_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
       : !sent_back && !decisions.slice(index + 1).some((later) => later.field === field);
     return {
       at: row.created_at,
+      reviewed_field: field,
       by: speaker({ kind: row.actor_kind, id: row.actor_id }),
       text: typeof command.message === 'string' ? command.message : '',
       about: `review of ${stage?.label ?? field}, ${is_sent_back ? 'sent back' : 'approved'}`,
@@ -303,7 +367,7 @@ export function read_ticket_work(
   sql: ReadSql,
   ticket_id: string,
   time_zone: string,
-  left_out: readonly LeftOut[],
+  media?: SharedFiles,
 ): Work {
   const ticket = read_ticket(sql, ticket_id);
   const { workflow, worker_type, field_values } = ticket;
@@ -325,16 +389,41 @@ export function read_ticket_work(
     const id = stage_id ?? steps.findLast(({ opened_at }) => opened_at <= at)?.stage;
     return stages.find((stage) => stage.id === id) ?? null;
   };
-  const all_lines: TalkLine[] = [
+  const filed = filed_lines(sql, ticket);
+  const decisions = decision_lines(sql, ticket);
+  for (const decision of decisions) {
+    if (decision.by !== 'user' || !decision.settles) continue;
+    const previous = filed.findLast(
+      (line) => line.at <= decision.at && line.proposal_for === decision.settles,
+    );
+    const text = previous?.text || decision.proposal;
+    if (text)
+      media?.inline(
+        text,
+        decision.at,
+        decision.about!,
+        text === decision.proposal ? decision.reviewed_field : undefined,
+      );
+  }
+  const lines: TalkLine[] = [
     ...clean_record(
-      filed_lines(sql, ticket).map((line) => ({ ...line, text: proposal_text(line.text) })),
+      filed.map((line) => {
+        return { ...line, text: proposal_text(line.text) };
+      }),
     ),
     ...conversations.flatMap(({ conversation_id }) =>
-      conversation_lines(sql, conversation_id, 'worker'),
+      conversation_lines(
+        sql,
+        conversation_id,
+        'worker',
+        0,
+        undefined,
+        media?.messages,
+        media?.inline,
+      ),
     ),
-    ...clean_record(decision_lines(sql, ticket)),
+    ...clean_record(decisions),
   ].sort((a, b) => a.at - b.at);
-  const lines = without(all_lines, left_out);
   const proposals = workflow.stages.flatMap(({ gating_field: field, label, id, version }) => {
     const text = field === null ? undefined : field_values[field];
     return text
@@ -387,7 +476,7 @@ export function read_ticket_work(
     troubles: conversations.flatMap(({ conversation_id }) => troubles(sql, conversation_id)),
   };
 }
-const supervisor = (id: string) =>
+export const supervisor = (id: string) =>
   id === CHIEF_ID ? ({ kind: 'chief', id: 'chief' } as const) : ({ kind: 'manager', id } as const);
 /** The conversation of the supervisor shows each Ticket that it made. */
 function brief_writer(sql: ReadSql, ticket: Ticket): string {
@@ -424,7 +513,8 @@ export function supervisors_of_day(sql: ReadSql, date: string, time_zone: string
     .filter(({ id }) =>
       supervisor_conversations(sql, id).some(
         (conversation_id) =>
-          at_work.has(conversation_id) && user_spoke(sql, conversation_id, 'manager', from, until),
+          at_work.has(conversation_id) &&
+          has_words_or_files(sql, conversation_id, 'manager', from, until),
       ),
     );
 }
@@ -443,7 +533,7 @@ export function tickets_with_later_words(sql: ReadSql, date: string, time_zone: 
     );
     if (!ticket) return [];
     const after = Math.max(ticket.done_at + 1, from);
-    return user_spoke(sql, conversation_id, 'worker', after, until) ? [ticket.id] : [];
+    return has_words_or_files(sql, conversation_id, 'worker', after, until) ? [ticket.id] : [];
   });
   return [...new Set(ids)];
 }
@@ -451,40 +541,51 @@ export function tickets_with_later_words(sql: ReadSql, date: string, time_zone: 
 function conversations_at_work(sql: ReadSql, from: number, until: number): ReadonlySet<string> {
   const rows = sql.all<{ conversation_id: string }>(
     `SELECT DISTINCT conversation_id FROM conversation_events
-     WHERE kind IN ('prompt','agent_turn_started') AND created_at>=? AND created_at<?`,
+     WHERE kind IN ('prompt','agent_turn_started','message_to_owner','message_to_agent','agent_message') AND created_at>=? AND created_at<?`,
     [from, until],
   );
   return new Set(rows.map(({ conversation_id }) => conversation_id));
 }
-const user_spoke = (
+const has_words_or_files = (
   sql: ReadSql,
   conversation_id: string,
   own: Speaker,
   from: number,
   until: number,
-): boolean =>
-  conversation_lines(sql, conversation_id, own, from, until).some(
-    ({ by, text }) => by === 'user' && text.trim(),
+): boolean => {
+  const attachments: Attachment[] = [];
+  return (
+    conversation_lines(sql, conversation_id, own, from, until, attachments).some(
+      ({ by, text, about }) => (by === 'user' || about === 'message to the User') && text.trim(),
+    ) || attachments.length > 0
   );
+};
 export function read_day_work(
   sql: ReadSql,
   manager_id: string,
   date: string,
   time_zone: string,
-  left_out: readonly LeftOut[],
+  media?: SharedFiles,
 ): Work {
   const { from, until } = day_bounds(date, time_zone);
   const own: Speaker = manager_id === CHIEF_ID ? 'boss' : 'manager';
   const conversations = supervisor_conversations(sql, manager_id);
   // A message in the morning can answer a text of the day before.
-  const talk = without(
-    conversations
-      .flatMap((conversation_id) =>
-        conversation_lines(sql, conversation_id, own, from - EARLIER_SECONDS, until),
-      )
-      .sort((a, b) => a.at - b.at),
-    left_out,
-  );
+  const talk = conversations
+    .flatMap((conversation_id) =>
+      conversation_lines(
+        sql,
+        conversation_id,
+        own,
+        from - EARLIER_SECONDS,
+        until,
+        media?.messages,
+        (text, at, where) => {
+          if (at >= from) media?.inline(text, at, where);
+        },
+      ),
+    )
+    .sort((a, b) => a.at - b.at);
   const is_today = ({ at }: { readonly at: number }) => at >= from;
   const name = clean_text(actor_name(sql, supervisor(manager_id)));
   const launch = sql.get<{ model: string; backend: string }>(

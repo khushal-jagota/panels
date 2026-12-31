@@ -7,7 +7,7 @@ User=panels-demo
 Group=panels-demo
 WorkingDirectory=/opt/panels-demo
 EnvironmentFile=/opt/panels-demo/revision.env
-ExecStart=/usr/bin/env -i HOME=/var/lib/panels-demo TMPDIR=/var/lib/panels-demo PATH=/usr/bin:/bin /usr/bin/node server/demo/main.ts /var/lib/panels-demo 18867 ${PANELS_DEMO_REVISION}
+ExecStart=/usr/bin/env -i HOME=/var/lib/panels-demo TMPDIR=/var/lib/panels-demo PATH=/usr/bin:/bin /usr/bin/node server/demo/main.ts /var/lib/panels-demo 18867 ${REGULAR_STAFF_DEMO_REVISION}
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=90

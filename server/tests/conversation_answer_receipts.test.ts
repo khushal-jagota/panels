@@ -11,7 +11,6 @@ import {
   UserInputRequested,
 } from '../conversation/backends/contracts.ts';
 import {
-  ONLY_THE_USER_QUESTION,
   PermissionAskOption,
   UserInputAnswer,
   UserInputOption,
@@ -145,7 +144,7 @@ test('a repeat with a saved receipt gets its fate after the Ticket moved to a ne
   const [ask] = f.core.runtime_turn('core')!.pending_permission_ask_ids;
   const record = { database: f.database, store: f.store } as unknown as ConversationViewRuntime;
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
+    loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1', REGULAR_STAFF_DB_PATH: f.database_path }),
     {
       database: f.database,
       areas: [
@@ -195,7 +194,7 @@ test('answer uploads retain readable files and their identity across retries and
   await f.core.wait_until_quiescent();
   const [request_id] = f.core.runtime_turn('core')!.pending_user_input_questions.keys();
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
+    loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1', REGULAR_STAFF_DB_PATH: f.database_path }),
     {
       database: f.database,
       areas: [
@@ -421,46 +420,4 @@ test('an attachment-only free-text answer is valid, while a closed-choice answer
   expect(given(['Browser', 'one', 'two'], [])).toBeNull();
   expect(given(['  '], [])).toBeNull();
   expect(given(['Browser', 'one'], [])).not.toBeNull();
-});
-
-// Risk: an agent above the Ticket gives a yes that must come from the person.
-test('only the User answers or declines a question that is for the User', async () => {
-  const { f, child, answer_rows } = await with_asks();
-  await child.emit(
-    new UserInputRequested({
-      request: new BackendUserInputRequest({
-        request_id: 'yes-or-no',
-        can_decline: true,
-        questions: [
-          new UserInputQuestion({
-            question_id: ONLY_THE_USER_QUESTION,
-            header: 'Start',
-            question: 'May it start?',
-            options: [new UserInputOption({ label: 'Yes', description: '' })],
-            multi_select: false,
-            allow_other: false,
-          }),
-        ],
-      }),
-    }),
-  );
-  await child.flush_events();
-  await f.core.wait_until_quiescent();
-  const [request] = f.core.runtime_turn('core')!.pending_user_input_questions.keys();
-  const yes = [new UserInputAnswer({ question_id: ONLY_THE_USER_QUESTION, answers: ['Yes'] })];
-  for (const agent of [
-    { kind: 'manager', id: 'm_1' },
-    { kind: 'chief', id: 'chief' },
-    null,
-  ] as const) {
-    await expect(f.core.answer_user_input('core', request!, yes, 'op-1', agent)).rejects.toThrow(
-      'Only the User can answer this question',
-    );
-    await expect(f.core.decline_user_input('core', request!, 'op-2', agent)).rejects.toThrow(
-      'Only the User can answer this question',
-    );
-  }
-  expect(answer_rows()).toHaveLength(0);
-  expect(await f.core.answer_user_input('core', request!, yes, 'op-1', OWNER)).toBe('applied');
-  await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
 });

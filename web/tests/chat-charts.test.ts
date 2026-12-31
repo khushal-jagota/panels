@@ -42,6 +42,9 @@ it('requires an explicit matching fence before attaching trusted metadata', () =
   const valid = charts(parseMarkdown(fence()).children);
   expect(valid).toHaveLength(1);
   expect(valid[0].chart?.source).toBe(fence());
+  // An agent can write the fence with the old name or with the new name.
+  const renamed = fence().replace('panels-chart', 'regular-staff-chart');
+  expect(charts(parseMarkdown(renamed).children)[0].chart?.source).toBe(renamed);
   for (const source of [fence().slice(0, -4), fence().slice(0, -1), fence().replace(/```$/, '~~~'),
     fence('{'), fence().replace('panels-chart', 'json'), fence().replace('panels-chart', 'panels-chart extra')]) {
     expect(charts(parseMarkdown(source).children)).toHaveLength(0);

@@ -102,11 +102,11 @@ export async function run_service_command(inv: Invocation): Promise<CommandResul
       );
     }
     case 'search': {
-      const results = (await send(inv, 'GET', '/api/connections/search', {
+      const { services } = (await send(inv, 'GET', '/api/connections/search', {
         params: { query: v.query, ...(v.service ? { service: v.service } : {}) },
-      })) as SearchResult[];
+      })) as { services: SearchResult[] };
       const reason = String(v.query).trim().replace(/'/g, "'\\''");
-      const lines = results.map(({ service, name, accounts, tools, more }) => {
+      const lines = services.map(({ service, name, accounts, tools, more }) => {
         const remaining = numeric_value(more);
         const status = accounts.length
           ? 'Connected as ' +
@@ -120,7 +120,11 @@ export async function run_service_command(inv: Invocation): Promise<CommandResul
           `  ${remaining} more ${remaining === 1 ? 'tool' : 'tools'} · staff service search '${reason}' --service ${service}`,
         ].join('\n');
       });
-      return emit_text(results, v.as_json, lines.join('\n') || 'No tool matches. Try other words.');
+      return emit_text(
+        services,
+        v.as_json,
+        lines.join('\n') || 'No tool matches. Try other words.',
+      );
     }
     case 'tools': {
       const listed = (await send(inv, 'GET', account_path + '/tools', {

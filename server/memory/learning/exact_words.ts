@@ -38,18 +38,6 @@ function ways_to_read(quoted: string): string[][] {
     .filter((pieces) => pieces.length > 0);
 }
 
-/** Where the words begin in a message. The marks between them count too. Null when they are not in it. */
-export function place_of(message: string, quoted: string): number | null {
-  const text = plain(message);
-  for (const pieces of ways_to_read(plain(quoted))) {
-    const found = in_order(text, pieces);
-    if (found) return found[0]!.from;
-  }
-  return null;
-}
-export const are_words_of = (said: readonly string[], quoted: string): boolean =>
-  said.some((message) => place_of(message, quoted) !== null);
-
 /** Small letters with one space between the words, and where each of them stands in the text. */
 function only_words(text: string): { words: string; places: number[] } {
   let words = '';
@@ -58,24 +46,11 @@ function only_words(text: string): { words: string; places: number[] } {
     words += letters;
     for (let one = 0; one < letters.length; one++) places.push(place);
   };
-  // A zero stands between two parts of a message that are not one.
-  for (const { 0: word, index } of text.matchAll(/[\p{L}\p{M}\p{N}]+|\0/gu)) {
+  for (const { 0: word, index } of text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
     if (words) add(' ', index);
     for (let at = 0; at < word.length; at++) add(word[at]!.toLowerCase(), index + at);
   }
   return { words, places };
-}
-/** Where each stretch of the words stands in the message. */
-export function exact_places(text: string, quoted: string): [number, number][] | null {
-  const { words, places } = only_words(text);
-  for (const pieces of ways_to_read(one_line(quoted))) {
-    const found = in_order(
-      words,
-      pieces.map((piece) => only_words(piece).words),
-    );
-    if (found) return found.map(({ from, to }) => [places[from]!, places[to - 1]! + 1]);
-  }
-  return null;
 }
 /** The words as they stand in the message. Only the letters of the quotation must be the same. */
 export function exact_words(said: readonly string[], quoted: string): string | null {
@@ -91,7 +66,7 @@ export function exact_words(said: readonly string[], quoted: string): string | n
           .map(({ from, to }) => {
             const end = places[to - 1]! + 1;
             return one_line(
-              text.slice(places[from], end) + /^[.!?]*/.exec(text.slice(end, end + 3))![0],
+              text.slice(places[from], end) + /^[.!?。！？]*/.exec(text.slice(end, end + 3))![0],
             );
           })
           .join(' … ');

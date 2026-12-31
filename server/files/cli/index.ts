@@ -1,5 +1,5 @@
 import { CLI_COMMAND } from '../../cli/command_name.ts';
-/** `panels file get`: copy a served file, with the files that its page needs, to this machine. */
+/** `staff file get`: copy a served file, with the files that its page needs, to this machine. */
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -10,7 +10,7 @@ import { open_new_file } from '../../cli/temporary_file.ts';
 import { numeric_value } from '../../core/http/numeric_json.ts';
 import { is_record } from '../../core/records.ts';
 import { RETENTION_SECONDS } from '../../ticket_workspaces/contracts.ts';
-import { FILE_PART_QUERY, type FilePart, type MissingTicketFile } from '../contracts.ts';
+import { file_part_query, type FilePart, type MissingTicketFile } from '../contracts.ts';
 import { address_names, file_address, page_references, type PageReference } from './links.ts';
 
 /** One command copies at most this much, because a page chooses what it names. */
@@ -164,7 +164,7 @@ export async function copy_served_file(
 }
 async function read_part(inv: Invocation, address: string, start: number): Promise<FilePart> {
   const part = await send(inv, 'GET', address, {
-    params: { [FILE_PART_QUERY]: String(start) },
+    params: file_part_query(start),
   });
   const size = is_record(part) ? numeric_value(part.size) : undefined;
   if (is_record(part) && typeof part.base64 === 'string' && size !== undefined)
@@ -247,8 +247,8 @@ function explain(inv: Invocation, address: string, error: unknown): never {
   );
 }
 function ask_for_copy(inv: Invocation): string {
-  const ticket = inv.environment.PLAN_TICKET_ID?.trim();
-  const manager = inv.environment.PLAN_MANAGER_ID?.trim();
+  const ticket = inv.environment.REGULAR_STAFF_TICKET_ID?.trim();
+  const manager = inv.environment.REGULAR_STAFF_MANAGER_ID?.trim();
   const recipient = ticket
     ? `--ticket ${ticket}`
     : manager

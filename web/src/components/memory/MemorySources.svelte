@@ -1,6 +1,7 @@
 <script lang="ts">
   import SourceArchive from "./SourceArchive.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
+  import { IMESSAGE } from "../../../../server/shared/message_replies";
   import type { MemoryAccount } from "../../../../server/memory_sources/contracts";
   import { signInAgain } from "../../lib/connections/connect";
   import { summaryFallback, changeSources, connectSource, costOf, COULD_NOT_READ, failedItems, FIRST_OFFERED, OFFERED, signInWithoutKey, WHAT_IT_LEARNS } from "../../lib/memory/sources";
@@ -14,8 +15,9 @@
   import SettingsSwitchRow from "../settings/SettingsSwitchRow.svelte";
   import ChannelsButton from "./ChannelsButton.svelte";
   import MacSources from "./MacSources.svelte";
-  import MacSourceSheet from "./MacSourceSheet.svelte";
   import NowLearns from "./NowLearns.svelte";
+  import VoiceNote from "./VoiceNote.svelte";
+  import OldChats from "./OldChats.svelte";
   import PublicLinks from "./PublicLinks.svelte";
 
   /* What self-improving staff learns from. The setup and the page show the same rows. */
@@ -31,7 +33,6 @@
   const first = $derived(shown.slice(0, FIRST_OFFERED));
   const others = $derived(shown.slice(FIRST_OFFERED));
   let more = $state(false);
-  let macSheet = $state<MacSourceSheet>();
   const memory = createQuery(() => queries.memory());
   const all = $derived(!setup || more);
   const nameOf = (service: string) => catalog.data?.byId.get(service)?.name ?? "";
@@ -43,6 +44,7 @@
 
 {#snippet nowLearns(accountId: string)}<NowLearns {accountId} {setup} slack={false} />{/snippet}
 {#snippet nowCalendars(accountId: string)}<NowLearns {accountId} {setup} slack={false} calendar />{/snippet}
+{#snippet nowContacts(accountId: string)}<NowLearns {accountId} {setup} contacts />{/snippet}
 {#snippet nowChoose(accountId: string)}<NowLearns {accountId} {setup} slack />{/snippet}
 
 {#snippet offered(service: typeof OFFERED[number])}
@@ -55,7 +57,7 @@
 {#snippet rows()}
   <SettingsRead error={sources.error ?? catalog.error} hasData={ready}
     onRetry={() => Promise.all([sources.refetch(), catalog.refetch()])} loadingText="Loading your accounts…">
-    {#each accounts as account (account.account_id)}
+    {#each accounts.filter(account => account.service !== IMESSAGE) as account (account.account_id)}
       {#snippet lead()}<ServiceIcon service={account.service} name={account.service_name} size={20} />{/snippet}
       {#if account.state === "signed_out"}
         <SettingsRow label={account.service_name} description={account.name ?? ""} {lead} rowId={`memory:${account.account_id}`}>
@@ -73,7 +75,7 @@
       {/if}
     {/each}
     {#each first.filter(isMissing) as service (service)}{@render offered(service)}{/each}
-    <MacSources sheet={macSheet} />
+    <MacSources accounts={accounts.filter(account => account.service === IMESSAGE)} learns={{ imessage: nowLearns, contacts: nowContacts }} />
     {#if all}{#each others.filter(isMissing) as service (service)}{@render offered(service)}{/each}
       <PublicLinks links={sources.data?.links ?? []} />
     {:else}<button type="button" class="more" onclick={() => { more = true; }}>Show more</button>{/if}
@@ -82,7 +84,7 @@
 
 {#if setup}<div class="memory-card">{@render rows()}</div>
 {:else}<SettingsSection title="Learn from these accounts" note={WHAT_IT_LEARNS}>{@render rows()}</SettingsSection>{/if}
-{#if memory.data}<MacSourceSheet bind:this={macSheet} view={memory.data} changed={() => memory.refetch()} />{/if}
+{#if !setup && memory.data?.activity === "on"}<VoiceNote /><OldChats formats={memory.data.chat_exports} />{/if}
 
 <style>
   .again { display:flex; margin:-10px calc(-1 * var(--space-4)) -10px 0; }

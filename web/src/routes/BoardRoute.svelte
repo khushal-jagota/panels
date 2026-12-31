@@ -23,11 +23,12 @@
   import { untrack, tick, onDestroy } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationWindow, type NavigationPresentation } from "../lib/navigation/presentation";
+  import { followRail } from "../lib/capture/people";
   import { stabilizeWorkspaceRail } from "../lib/workspaceRail";
   import type { NavigationPublication } from "../lib/navigation/publication";
   import { createRailMotionController, type WorkspaceRailPresentation } from "../lib/workspaceRailMotion";
   import { onMount } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
   import { mutateJson } from "../lib/mutate";
   import { buildWorkspaceRail, firstRailRows, type WorkspaceRailItem } from "../lib/workspaceRail";
@@ -173,6 +174,7 @@
   const renderedRailWindow=(section:'rail_parents'|'settled')=>
     presentation.scrollPublication?.windows.find(window=>window.request.section===section);
   let rail = $derived(presentation.rail);
+  $effect(() => followRail(rail));
   let settledOpen = $derived(presentation.settledOpen);
   let drawer = $state<StageDrawer | null>(null);
   let requestedSettledOpen = $derived(drawer === "settled");
@@ -298,7 +300,7 @@
   $effect(() => {
     const hidden = railHidden;
     untrack(() => {
-      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(!matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && !layoutChangesJump());
+      if (railHiddenBefore !== null && hidden !== railHiddenBefore) sidebarMotion.after(!matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches && !layoutChangesJump(), hidden);
       railHiddenBefore = hidden;
     });
   });
@@ -762,16 +764,12 @@
   button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   @media(min-width:721px) {
     .workspace-rail { width:var(--rail-width); }
-    .board-workspace-shell--rail-hidden .workspace-rail { visibility:hidden; pointer-events:none; transition:visibility 0s linear var(--timing-move-duration); }
+    /* Every row inherits visibility and would be styled again. This leaves them all out in one step. */
+    .workspace-rail:global([data-covered]) { content-visibility:hidden; }
     .board-workspace-shell--rail-hidden .rail-grip { display:none; }
-    .rail-status { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
-    .board-workspace-shell--rail-hidden .rail-status { opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
   }
-  :global(:root[data-artifact-viewer-swap]) .workspace-rail,
-  :global(:root[data-artifact-viewer-swap]) .workspace-rail :global(:is(*, *::before, *::after)) { transition:none !important; }
   @media(prefers-reduced-motion:reduce) {
     .rail-grip::after { transition:none; }
-    .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail, .page-frame, .rail-status { transition:none; }
     /* The ends' fades follow the scroll, not time, so they stay under reduced motion, where the
      * rail stops every other animation. */
     .active-work-scroll, .workspace-rail :global(.stage-drawer-scroll) { animation:rail-fade-top linear both, rail-fade-bottom linear both !important; animation-timeline:scroll(self), scroll(self) !important;

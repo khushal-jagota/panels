@@ -43,16 +43,9 @@ tar --transform 's,.*,gbrain,' -cJf gbrain-darwin-arm64.tar.xz bin/gbrain-darwin
 
 If `build:flag-registry` changes a file, commit it. For a new Postgres, get both files of [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries/releases) and pack each one with `server/memory/repack_postgres.sh`. Read its list of removed libraries against the new file. Stay on Postgres 17. A new main version needs a change in our code, because it cannot read the old database folder.
 
-## Sign GBrain Helper
+## The reader on a Mac
 
-A Mac reads messages and contacts with GBrain Helper. macOS ties the access of the person to its signature, so we sign it once for each GBrain version. **Ask the owner first.** The file is public and carries their signature. The certificate stays in this repository and never goes to `khushal-jagota/gbrain`.
-
-1. Write the new GBrain commit in `server/memory/release.json` on a branch, and push it.
-2. Run `gh workflow run desktop.yml --ref <branch> -f gbrain_helper=true`. It builds the helper of that commit without a change, signs it and lets Apple check it.
-3. Download `gbrain-helper` from the run. Put `gbrain-helper-darwin-arm64.zip` with the files of step 4.
-4. Write its address and sum as `gbrain.files.helper` in `release.json`.
-
-`server/memory/mac/build_helper.sh` builds the same app on a Mac. `-` as the identity gives a test signature, for a try on your own machine only.
+Regular Staff Messages Helper reads messages and contacts for the memory with GBrain's own code, `apple/helper/Sources/HelperCore`. The build takes it from GBrain's source at the commit in `server/memory/release.json` and compiles it in unchanged. Each GBrain version must have the sum of that folder there as `gbrain.helper_core`, made like the sum under `skills`. The build stops at another sum and prints the right one. "Messages helper on a clean Mac" checks the reading on a pull request. The signature of our helper stays, so macOS asks the person for nothing new.
 
 ## 4. Publish the files
 
@@ -77,7 +70,7 @@ gh release create build-<version>-<count> --repo khushal-jagota/gbrain --target 
 
 2. Make the files that homes download. Push the branch and run `gh workflow run memory-programs.yml --ref <branch>`. It makes one file on Linux and one on a Mac, with the code of `server/memory/release_programs.ts`. It has no key and publishes nothing. Download both artifacts. **Ask the owner first**, then put the two `.tar.zst` files and their `SHA256SUMS` in the next release of `khushal-jagota/gbrain`, as in section 4. Write the address, names, sums and sizes under `programs` in `release.json`. The run prints them. A release build is red until the files are public and right.
 3. Read GBrain's list of changes for a new setting, a new step of the night or a changed command. Ask the owner about each one that changes what GBrain does here.
-   `server/memory/commands.ts` holds the commands of GBrain that somebody looked at. The agents that file and join pages have the shorter list, `MEMORY_AGENT_COMMANDS`. Compare the code and the input of each one of it in the old and the new GBrain, and ask the owner about a new input. Add a command to it only when a skill of that work needs it, and ask the owner first.
-4. The proof of step 5 fails if GBrain has a command that is on no list, or if a listed one is gone. Then read the code of each new command in GBrain. Can it open an address, use a file outside the memory, or start a program? If the answer to each question is no, add it to `AGENT_COMMANDS`. If one is yes, add it to `REFUSED_COMMANDS` and tell the owner of the permissions of agents. Remove a command that is gone.
+   `server/memory/commands.ts` holds the commands of GBrain that somebody looked at. The agents that file and join pages use the same commands. Compare the input of `episode_query` in the new GBrain with `server/memory/brain/episodes.ts`, because the package proof only sees that it answers.
+4. The package proof compares the commands of GBrain’s ordinary login with `AGENT_COMMANDS` while remote skills and advice are on. Read each new command before the upgrade. Check its scope, file access, network access and ability to run programs. Tell the User about any new permission. Keep administrator rights out of the agent login. Update the inventory to match the reviewed login.
 5. Build the package and run `server/memory/testing/package_proof.ts` with it and with the packed file of that system, on Linux and on a Mac. It uses invented text and its own folder. With a signed-in Claude as the last argument, it also fails if a note gives a fact or if the night writes a theme page. Do this at least once, because an update of GBrain can change the field and the setting that stop both. The hosted run `typescript-lifecycle-native.yml` with `prove_first_install` builds both packages.
 6. Try the update of an older memory: the database must be copied first and the notes must still be there.

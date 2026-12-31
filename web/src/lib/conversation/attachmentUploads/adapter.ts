@@ -1,3 +1,4 @@
+import { eitherName } from "../../../../../server/shared/renamedHeaders";
 import { serverError } from "../../serverError";
 import { clientFetch, withUpdateWritePause } from "../../clientIdentity";
 import { mutationHeaders } from "../../releaseMonitor";
@@ -28,9 +29,9 @@ export const attachmentUploadAdapter: AttachmentUploadAdapter = {
       request.upload.onload = () => progress(file.size);
       request.onload = () => {
         signal.removeEventListener("abort", abort);
-        const proof = request.getResponseHeader("X-Panels-Write-Admitted");
+        const proof = eitherName(name => request.getResponseHeader(name), "x-regular-staff-write-admitted");
         resolve(new Response(request.responseText, { status: request.status,
-          headers: proof === null ? {} : { "X-Panels-Write-Admitted": proof } }));
+          headers: proof == null ? {} : { "X-Regular-Staff-Write-Admitted": proof } }));
       };
       request.onerror = () => { signal.removeEventListener("abort", abort); reject(new Error("The file upload was interrupted. Retry to upload it again.")); };
       request.onabort = () => { signal.removeEventListener("abort", abort); reject(new Error("The file upload was interrupted.")); };

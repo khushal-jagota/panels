@@ -1,25 +1,28 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../server/shared/appAddress";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { connectionStatus, probeServer, type ConnectionStatus } from "../lib/liveSocket";
   import { desktopBridge } from "../desktop/bridge";
   import { refreshScreen } from "../lib/resourceVersions/refresh";
   import { isStep, pictureUrl, type SidebarCard } from "../lib/sidebarCards";
+  import { POINT_CARD } from "../lib/capture/offer";
   import { requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
   import { isMoving, move, release } from "../lib/motion/engine";
   import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
   import { TIMINGS, timingProgress } from "../lib/motion/timings";
+  import type { UpdateActionError } from "../lib/updates/logic/actionError";
 
   let { connectionState, request, attempt, actionError, ondismiss, oninstall, onretry }: {
     connectionState: ConnectionStatus;
     request: SidebarCard | null;
     attempt?: string;
-    actionError: string | null;
+    actionError: UpdateActionError | null;
     ondismiss: (card: SidebarCard) => void;
     oninstall: () => void; onretry: (action: "retry" | "retry_machines") => void;
   } = $props();
-  const desktop = typeof location !== "undefined" && location.protocol === "panels:" && location.host === "app";
+  const desktop = typeof location !== "undefined" && isAppProtocol(location.protocol) && location.host === "app";
   let reachDialog = $state<HTMLDialogElement | null>(null);
   let serverAddress = $state("");
   let checking = $state(false);
@@ -204,7 +207,7 @@
         data-kind={card.kind} data-status-state={card.id} data-navigation-health={card.health}
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
         <button type="button" class="card-button" disabled={!action || !(phase === "rest" || (done && card.done?.action))}
-          aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
+          aria-label={copy.title} data-status-action={card.statusAction} data-point-preview={card.id === POINT_CARD ? "" : undefined} onclick={action}>
           {#if card.picture || card.pictureAddress}
             {#key card.picture}
               <span class={slim ? "tile" : "scene"} style:background-image={`url(${card.pictureAddress ?? pictureUrl(card.picture!)})`}></span>
@@ -230,7 +233,7 @@
         {/if}
       </div>
       {#if !desktop && onTailscale && reachFailed && card.id === "unreachable"}<span class="status-error" role="alert">Still no answer. If the Mac that runs Regular Staff has a new name, open the app on that Mac first. Then open the new address here. The app shows it under Change server address.</span>{/if}
-      {#if actionError && card.statusAction}<span class="status-error" role="alert">{actionError}</span>{/if}
+      {#if actionError?.card === card.id}<span class="status-error" role="alert">{actionError.text}</span>{/if}
     {/if}
   </div>
 </div>
@@ -245,7 +248,7 @@
       {#if reachFailed}<p class="reach-problem" role="alert">Still no answer.</p>{/if}
       {#if serverAddress.endsWith(".ts.net") && connectionState !== "offline"}<p>The computer that runs Regular Staff can be off, or it can have a new name in Tailscale. Open the app on that computer first. Then choose Change server here.</p>{/if}
       <footer>
-        <a class="button button--ghost" href="panels://setup/">Change server…</a>
+        <a class="button button--ghost" href={`${location.protocol}//setup/`}>Change server…</a>
         <button type="button" class="button button--primary" onclick={retryServer} disabled={checking}>
           {#if checking}<span class="reach-spinner" aria-hidden="true"></span>{/if}{checking ? "Checking…" : "Try again"}
         </button>
@@ -307,6 +310,8 @@
     /* The tight lines clip a descender without this. */
     padding-bottom: 3px; margin-bottom: -3px; }
   .line { display: block; margin-top: 6px; text-wrap: balance; font-size: 12px; line-height: 1.35; color: var(--soft-ink); }
+  /* The names of agents and computers can be long. */
+  [data-status-state="agent-programs"] .line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .card-action {
     position: relative; margin-top: auto; height: 28px; padding: 0 13px; border-radius: var(--radius-pill);
     background: var(--action); color: var(--action-ink); font-size: 13px; font-weight: 500; display: flex;

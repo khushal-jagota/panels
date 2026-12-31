@@ -33,7 +33,11 @@ import SwiftUI
 @MainActor @Observable final class OpenedApp {
     static let start = AppStart(canRead: { SavedDataAccess.canRead([LocalStore.file, SavedDataAccess.settingsFile]) },
                                 restoreSettings: { SavedDataAccess.restoreSettings() },
-                                open: { OpenedApp() })
+                                open: {
+                                    EarlierNames.moveSettings()
+                                    SharedServerAddress.takeAllEarlier()
+                                    return OpenedApp()
+                                })
 
     let notifications = NotificationController.shared
     // An erase that a kill interrupted finishes before anything reaches a home.
@@ -117,7 +121,7 @@ private struct OpenedAppView: View {
     private func followLink(_ url: URL) {
         guard entry.acceptsLinks else { return }
         if let home = ConnectLink.homeAddress(from: url) { opened(home); return }
-        guard url == ReviewActivityAttributes.reviewURL,
+        guard [ReviewActivityAttributes.reviewURL, ReviewActivityAttributes.earlierReviewURL].contains(url),
               let server = AppStore.configuredBaseURL.flatMap({ NotificationRouting.origin($0.absoluteString) }) else { return }
         notifications.receivedTap(NotificationOpen(id: UUID(), serverURL: server, destination: .review(ticketID: nil)))
     }

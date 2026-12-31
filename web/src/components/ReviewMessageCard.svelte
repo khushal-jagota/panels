@@ -1,10 +1,12 @@
 <script lang="ts">
   import "./reviewMessage.css";
   import { isPastUnreachable, shownConnection } from "../lib/connectionSign";
+  import { repeatOnReturn } from "../lib/repeatedReads";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import { onMount, setContext, untrack, type Snippet } from 'svelte';
   import { chatAnswersOwner, type ChatAnswersOwner } from '../lib/chatPages/chatPage';
+  import type { PagePart } from '../lib/review/arrivals';
   import type { ReviewMessageItem } from '../lib/types';
   import { queryClient } from '../lib/queryClient';
   import { queries } from '../lib/queryCatalogue';
@@ -17,6 +19,7 @@
   import { reviewConversationHref } from '../lib/review/itemHref';
   import { messageDraftKey } from '../lib/conversation/composerDraft';
   import { lateDraftKey } from '../lib/outbox/drafts';
+  import { gatherLateDrafts } from '../lib/review/lateDrafts';
   import MessagePieces from './conversation/MessagePieces.svelte';
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
@@ -25,51 +28,60 @@
   import { answeredFromHere } from '../lib/sendAnswers';
   import type { EndedPart } from '../lib/review/endedPart';
 
-  let { item, late=false, sharesDraft, earlierWaits, onResolved, onBusy, onDraft, onShown, kept=false, decisionActions, embedded=false, replyOnly=false, ended }: {
+  let { cardId, parts, late=false, readsThrough, onResolved, onBusy, onDraft, onShown, keptFrom, decisionActions, embedded=false, replyOnly=false, ended }: {
     ended?:EndedPart;
     decisionActions?:Snippet;
     embedded?:boolean;
     replyOnly?:boolean;
-    /** One message. */
-    item:ReviewMessageItem;
-    /** It came in while the page was open. */
+    cardId:string;
+    /** The messages of one conversation, in their order. */
+    parts:readonly PagePart[];
+    /** The message came in while the page was open. Its reply box has a draft of its own. */
     late?:boolean;
-    /** The reply box holds the owner's own draft for this conversation. */
-    sharesDraft:boolean;
-    /** The server moves its read mark over every earlier message, so a reply here holds it back. */
-    earlierWaits:boolean;
+    /** How far a reply that finishes these messages moves the read mark. */
+    readsThrough:(sequences:readonly number[])=>number;
     onDraft?: (active: boolean) => void;
-    /** The card shows the message. */
-    onShown?:(partId:string)=>void;
-    /** It was read on its own page. The unread list no longer has it. */
-    kept?:boolean;
-    /** Whether the server already has the message as read. */
-    onResolved:(serverHas:boolean)=>void;
-    onBusy?:(busy:boolean,partId:string)=>void;
+    /** The card shows these messages. */
+    onShown?:(partIds:readonly string[])=>void;
+    /** The first message that was read on its own page. The unread list no longer has it. */
+    keptFrom?:number;
+    /** Whether the server already has these messages as read. */
+    onResolved:(messages:readonly ReviewMessageItem[],serverHas:boolean)=>void;
+    onBusy?:(busy:boolean,cardId:string)=>void;
   } = $props();
-  // The route keys this component by its message, never by changing attention facts.
-  const { id: partId, conversation_id: conversationId, sequence } = untrack(() => item);
+  const items = $derived(parts.flatMap(({ message }) => message ?? []));
+  const waiting = $derived(parts.flatMap(({ message, ended }) => message && !ended ? [message] : []));
+  // The route keys this component by its card, never by changing attention facts.
+  const id = untrack(() => cardId);
+  const item = untrack(() => items[0]!);
+  const { conversation_id: conversationId } = item;
   const owner = untrack(() => ({ kind: item.owner_kind, id: item.owner_kind === 'chief' ? 'chief' : item.owner_id }));
   setContext<ChatAnswersOwner>(chatAnswersOwner, () => owner);
-  const answers = $derived(replyAnswers(conversationId, sequence));
-  const shares = untrack(() => sharesDraft);
-  const draftId = shares ? conversationId : `${conversationId}:${sequence}`;
+  const answers = $derived(replyAnswers(conversationId, items.map(({ sequence }) => sequence)));
+  const ownBox = untrack(() => late);
+  const draftId = ownBox ? `${conversationId}:${item.sequence}` : conversationId;
   const composer = reviewReplyComposer({
     draftKey: draftStorageKey(draftId),
     attachmentDraftId: draftId,
     owner,
-    ...(shares ? {} : { textKey: lateDraftKey(messageDraftKey(owner), sequence) }),
+    ...(ownBox ? { textKey: lateDraftKey(messageDraftKey(owner), item.sequence) } : {}),
     destination: () => conversationId,
     legacyConversationId: conversationId
   });
   let cardLoaded = $state(false);
   let loaded = $derived(replyOnly || cardLoaded);
-  let message = $state.raw<OwnerMessage | null>(null);
+  let texts = $state.raw<ReadonlyMap<number, OwnerMessage>>(new Map());
+  /** The messages that the server no longer waits for, by the read that looked for them. */
+  let gone = $state.raw<ReadonlySet<number>>(new Set());
+  const shown = $derived(items.flatMap(({ sequence }) => texts.get(sequence) ?? []));
+  const unread = $derived(items.filter(({ sequence }) => !texts.has(sequence) && !gone.has(sequence)).map(({ sequence }) => sequence).join());
+  /** What a reply and Mark read finish: the messages that this card shows. */
+  const finishes = $derived(replyOnly ? waiting : waiting.filter(({ sequence }) => texts.has(sequence)));
   /** It stays true when the ledger lets the sent answers go. */
   let answeredHere = $state(false);
-  $effect(() => { if (ended && answeredFromHere(owner, { conversationId, sequence })) answeredHere = true; });
-  /** The server no longer waits for it. */
-  let finishedBefore = $state(false);
+  $effect(() => { if (ended && items.some(({ sequence }) => answeredFromHere(owner, { conversationId, sequence }))) answeredHere = true; });
+  /** The server waited for none of them. */
+  const finishedBefore = $derived(cardLoaded && !unread && !shown.length);
   let error = $state<unknown>(null);
   const pending = $derived(!loaded && !error);
   // A Mark read that Regular Staff was out of reach for does not hide a later problem once that drop is over.
@@ -88,16 +100,27 @@
   let intakeBusy = $derived(composer.intakeBusy);
   $effect(() => {
     const active = busy || intakeBusy || composer.recording;
-    untrack(() => onBusy?.(active, partId));
+    untrack(() => onBusy?.(active, id));
   });
   $effect(() => {
     if (!loaded) return;
     const { through, finished = [] } = composer.accepted ?? {};
-    const finishedAtHome = finished.includes(sequence) || through !== undefined && through >= sequence;
     // The next message can share the box, and with it the receipt of the reply to an earlier one.
-    const accepted = finishedAtHome || through !== undefined && through > 0 && !shares;
+    const atHome = ({ sequence }: ReviewMessageItem) => finished.includes(sequence) || composer.finishedByLateBoxes.includes(sequence) || through !== undefined && through >= sequence;
+    const accepted = items.some(atHome) && waiting.every(atHome);
     if (!accepted && !finishedBefore || !composer.ready || busy || answers.text || hasDraft || composer.hasUnsettled) return;
-    resolve(finishedBefore || finishedAtHome);
+    resolve(items, true);
+  });
+  // A message can join while the reply from its own box is on its way. It leaves with that reply.
+  $effect(() => {
+    const answered = waiting.filter(({ sequence }) => composer.finishedByLateBoxes.includes(sequence));
+    if (loaded && answered.length && answered.length < waiting.length) untrack(() => onResolved(answered, true));
+  });
+  // What was finished elsewhere before it showed here has nothing to read. The others stay.
+  $effect(() => {
+    if (!cardLoaded || unread || !shown.length) return;
+    const before = items.filter(({ sequence }) => gone.has(sequence));
+    if (before.length) untrack(() => onResolved(before, true));
   });
 
   // An empty box keeps its height, so nothing above it moves. One with words can still be sent.
@@ -105,37 +128,47 @@
 
   async function load(): Promise<void> {
     error = null;
+    const wanted = items, from = keptFrom;
     try {
-      const messages = kept
-        ? (await queryClient.fetchQuery(queries.unansweredMessages(conversationId, sequence))).body.messages
-        : (await queryClient.fetchQuery(reviewMessages(item))).messages;
+      const messages = from !== undefined
+        ? (await queryClient.fetchQuery(queries.unansweredMessages(conversationId, from))).body.messages
+        : (await queryClient.fetchQuery(reviewMessages(wanted.at(-1)!))).messages;
       if (destroyed) return;
-      message = messages.find((each) => each.sequence === sequence) ?? null;
+      const read = new Map(messages.map((each) => [each.sequence, each]));
+      texts = new Map([...texts, ...wanted.flatMap(({ sequence }) => read.has(sequence) ? [[sequence, read.get(sequence)!] as const] : [])]);
+      const missing = wanted.filter(({ sequence }) => !texts.has(sequence)).map(({ sequence }) => sequence);
       // The route takes a kept message away itself.
-      if (!message && kept) return;
-      finishedBefore = !message;
+      if (from !== undefined && !shown.length) return;
+      gone = new Set([...gone, ...missing]);
       cardLoaded = true;
-      if (message) onShown?.(partId);
-    } catch (problem) { if (!destroyed) error = problem; }
+      onShown?.(wanted.filter(({ sequence }) => texts.has(sequence)).map((each) => each.id));
+    } catch (problem) {
+      if (destroyed) return;
+      error = problem;
+      repeatOnReturn(problem, () => { if (!destroyed && unread) void load(); });
+    }
   }
+  // A message can join the card after it opened.
+  $effect(() => { if (!replyOnly && unread) untrack(() => void load()); });
 
   onMount(() => {
     const unmount = composer.mount();
-    if (!replyOnly) void load();
-    return () => { destroyed = true; unmount(); if (!composer.submitting && !composer.intakeBusy) onBusy?.(false, partId); };
+    return () => { destroyed = true; unmount(); if (ownBox) void gatherLateDrafts(owner, []).catch(() => undefined); if (!composer.submitting && !composer.intakeBusy) onBusy?.(false, id); };
   });
 
-  function resolve(serverHas: boolean): void {
+  function resolve(messages: readonly ReviewMessageItem[], serverHas: boolean): void {
     if (destroyed || leaving || root?.closest('[inert]')) return;
     leaving = true;
-    onResolved(serverHas);
+    onResolved(messages, serverHas);
   }
 
   function markRead(): void {
-    if (busy || leaving || !loaded || hasDraft) return;
-    leaving = true;
-    onResolved(false);
+    if (busy || leaving || !loaded || hasDraft || !finishes.length) return;
+    // A message that did not load yet still waits after this.
+    if (finishes.length === waiting.length) leaving = true;
+    onResolved(finishes, false);
   }
+  const sendsTo = $derived(finishes.map(({ sequence }) => sequence));
 </script>
 
   {#snippet ownActions()}
@@ -150,19 +183,22 @@
   <SkeletonRegion shape="block" loadingText="Loading messages..." />
   <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div></div>
 {/if}
-<div bind:this={root} hidden={pending} data-review-card data-review-item-type="message" data-artifact-origin={partId} data-conversation-id={conversationId} data-message-identity={partId} data-review-leaving={leaving} data-review-loaded={loaded}>
+<div bind:this={root} hidden={pending} data-review-card data-review-item-type="message" data-artifact-origin={item.id} data-conversation-id={conversationId} data-review-leaving={leaving} data-review-loaded={loaded}>
     {#if loaded}
       <div class="review-message-card" class:page-card-inset={!replyOnly} class:review-message-card--reply-only={replyOnly}>
         {#if !replyOnly}{#if late}<h2 data-review-new-message>New message</h2>{/if}
-          {#if message}<div class="review-message-run" data-review-message-sequence={sequence}><MessagePieces content={messageContentOf(message)} {conversationId} pages={{ sequence, review: composer.work, places: message.pages ?? [], answered: place => message?.answered_pages?.includes(place) ?? false }}/></div>{/if}
+          {#if shown.length}<div class="review-message-run">
+            <!-- A file that opens from a message names it, so its answers go with that message. -->
+            {#each shown as message (message.sequence)}<div class="review-message-said" data-review-message-sequence={message.sequence} data-artifact-origin={items.find(({ sequence }) => sequence === message.sequence)?.id}><MessagePieces content={messageContentOf(message)} {conversationId} pages={{ sequence: message.sequence, review: composer.work, places: message.pages ?? [], answered: place => message.answered_pages?.includes(place) ?? false }}/></div>{/each}
+          </div>{/if}
         {/if}
-        <ReviewSentLine {composer} />
+        <ReviewSentLine {composer} sequences={ownBox ? [] : items.map(({ sequence }) => sequence)} />
         <div style:visibility={replyStays ? undefined : 'hidden'}>
         <ReviewReplyInput {answers} bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:text={composer.text}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive={composer.recording} attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready}
-          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(earlierWaits ? 0 : sequence, [sequence], answers)} onError={problem => composer.error = problem}/></div>
+          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(readsThrough(sendsTo), sendsTo, answers)} onError={problem => composer.error = problem}/></div>
         {#if ended}<ReviewEndedLine words={answeredHere ? "You answered this." : "You read this on another device."} {ended} />{:else}
         <div class="review-read-row" data-decision-row><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read {...shortcutAttributes("approve", "Mark read")} disabled={busy || intakeBusy || hasDraft} onclick={markRead}>Mark read</Button></div>{/if}
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
@@ -176,6 +212,8 @@
   .review-read-row:has(:global(.review-card-main)) .review-card-utilities{margin-right:calc(var(--space-4) - var(--space-2))}
   .review-message-card--reply-only{background:none;box-shadow:none;border-radius:0}
   .review-message-card--reply-only :global(.review-reply){margin-top:0}
+  .review-message-said+.review-message-said{position:relative;margin-top:var(--space-5);padding-top:var(--space-4)}
+  .review-message-said+.review-message-said::before{content:"";position:absolute;inset-block-start:0;inset-inline-start:0;inline-size:var(--space-6);border-block-start:var(--border-hairline) solid var(--text-faintest);opacity:.55}
   h2{margin:0 0 var(--space-2);color:var(--tone-secondary);font-size:var(--type-small);font-weight:var(--weight-small);line-height:18px;letter-spacing:0}
   .review-read-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2);margin-top:var(--space-3)}
   /* These buttons show no box, so their words end at the edge. */

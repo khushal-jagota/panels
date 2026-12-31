@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 import UserNotifications
 import os
-@testable import Panels
+@testable import RegularStaff
 
 /// The push service and the homes behind one stand-in. It refuses what the real service refuses: a
 /// wrong form, a lower revision, another phone key, a missing proof, and a pass that was deleted.
@@ -213,7 +213,7 @@ private final class TestClock: Sendable {
     private func start(token: UInt8? = 0xA1, server: URL? = nil, deliveredProof: String? = nil) -> NotificationController {
         let permission = permission
         let controller = NotificationController(registrationEnabled: true, defaults: defaults, passStorage: storage, pushServiceSession: session,
-            notificationAuthorization: { permission.withLock { $0 } }, bundleIdentifier: { "app.panels.test" }, selectedServer: { server },
+            notificationAuthorization: { permission.withLock { $0 } }, bundleIdentifier: { "app.regularstaff.test" }, selectedServer: { server },
             takeDeliveredProof: { deliveredProof }, now: { [clock] in clock!.now }, sleep: { [clock] in try await clock!.sleep($0) })
         if let token { controller.receivedDeviceToken(Data(repeating: token, count: 32)) }
         return controller
@@ -252,6 +252,16 @@ private final class TestClock: Sendable {
         try storage.write(all)
     }
     private var aDayAgo: Date { clock.now.addingTimeInterval(-86_401) }
+    /// The settings as a build with the old product name left them, after the first start of this one.
+    private func updateFromTheEarlierName() throws {
+        let saved = try XCTUnwrap(defaults.persistentDomain(forName: suite))
+        for (key, value) in saved where key.hasPrefix(EarlierNames.settingsPrefix) {
+            defaults.removeObject(forKey: key)
+            defaults.set(value, forKey: EarlierNames.earlierSettingsPrefix + key.dropFirst(EarlierNames.settingsPrefix.count))
+        }
+        EarlierNames.moveSettings(in: defaults, domain: suite)
+        XCTAssertEqual(defaults.persistentDomain(forName: suite) as NSDictionary?, saved as NSDictionary)
+    }
     private func settle() async throws { try await Task.sleep(for: .milliseconds(30)) }
 
     /// Risk: a home that uses the service learns the Apple token, or gets an address that the
@@ -337,7 +347,7 @@ private final class TestClock: Sendable {
     }
 
     /// Risk: a home that sends directly, or that an update took back, loses its notifications, or
-    /// keeps a pass that nobody deletes.
+    /// keeps a pass that nobody deletes. An update of the app from the old product name is the same.
     func testADirectHomeGetsTheAppleTokenAndAHomeThatIsOffGetsNothing() async throws {
         try await open(start(), at: fern)
         for way in ["direct", nil] {
@@ -346,10 +356,20 @@ private final class TestClock: Sendable {
             try await open(controller, at: fern)
             XCTAssertEqual(controller.registrationMessage, registered)
             let device = try XCTUnwrap(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).last)
-            XCTAssertEqual(device.fields as? [String: String], ["device_token": appleToken(0xA1), "bundle_id": "app.panels.test", "environment": "development"])
+            XCTAssertEqual(device.fields as? [String: String], ["device_token": appleToken(0xA1), "bundle_id": "app.regularstaff.test", "environment": "development"])
         }
         try await waitFor("the delete of the pass") { push.passes.values.allSatisfy(\.deleted) }
         XCTAssertEqual(push.passes.count, 1)
+
+        let before = push.calls("PUT", "fern-pass.invalid", PushStandIn.devices)
+        try updateFromTheEarlierName()
+        let updated = start()
+        try await open(updated, at: fern)
+        XCTAssertEqual(updated.registrationMessage, registered)
+        let after = push.calls("PUT", "fern-pass.invalid", PushStandIn.devices)
+        XCTAssertEqual(after.count, before.count + 1)
+        XCTAssertEqual(after.last?.fields as? [String: String], before.last?.fields as? [String: String])
+        XCTAssertTrue(push.calls("DELETE", "fern-pass.invalid", PushStandIn.devices).isEmpty)
 
         push.set { $0.ways["fern-pass.invalid"] = "service" }
         try await open(start(), at: fern)
@@ -923,7 +943,8 @@ private final class TestClock: Sendable {
     /// Risk: the app closed during Turn off, and the pass stays until a person opens the app.
     func testAStartWithoutAScreenFinishesTurnOff() async throws {
         try await open(start(), at: fern)
-        defaults.set(true, forKey: "panels.push.turnedOff")
+        defaults.set(true, forKey: "regularstaff.push.turnedOff")
+        try updateFromTheEarlierName()
         await start(server: fern).resumeWithoutScene()
         try await waitFor("the delete of the pass") { push.passes.values.allSatisfy(\.deleted) }
         XCTAssertEqual(push.passes.count, 1)
@@ -993,6 +1014,22 @@ private final class TestClock: Sendable {
             XCTAssertNotNil(NotificationRouting.parse(tapped))
         }
     }
+
+#if SWIFT_PACKAGE
+    /// Risk: the extension looks for the key in another keychain group than the app. Each alert then
+    /// keeps the fixed words, and nothing else fails.
+    func testTheExtensionReadsTheKeychainGroupOfTheApp() throws {
+        func list(_ name: String, _ type: String) throws -> [String: Any] {
+            let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: type, subdirectory: "Fixtures/Signing"))
+            return try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+        }
+        let group = try XCTUnwrap(list("RegularStaff", "plist")[PushPassStorage.groupKey] as? String)
+        XCTAssertEqual(try list("RegularStaffNotificationService", "plist")[PushPassStorage.groupKey] as? String, group)
+        for target in ["RegularStaff", "RegularStaffNotificationService"] {
+            XCTAssertEqual((try list(target, "entitlements")["keychain-access-groups"] as? [String])?.first, group, target)
+        }
+    }
+#endif
 
     func testAnAlertThatDoesNotOpenKeepsTheFixedWords() throws {
         let examples = try self.examples()

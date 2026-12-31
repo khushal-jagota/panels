@@ -1,10 +1,10 @@
 /** The key of the transcription service is a saved key, found by its name. */
 import { dirname, join } from 'node:path';
-import type { SavedKeys } from '../../connections/keys/index.ts';
+import type { HomeKeyName, SavedKeys } from '../../connections/keys/index.ts';
 import type { Config } from '../../core/config.ts';
 import { is_loopback_address, VOICE_KEY_FILE } from '../../core/moved_settings.ts';
 
-const VOICE_KEY = 'Voice transcription';
+const VOICE_KEY: HomeKeyName = 'Voice transcription';
 
 type VoiceConfig = Pick<
   Config,

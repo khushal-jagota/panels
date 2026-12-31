@@ -1,15 +1,16 @@
 import { usageAliases } from "./usage-aliases.mjs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
+import { appFold } from "./build/app-fold.mjs";
 import { startFiles } from "./build/start-files.mjs";
 import { markdownWorkerPlugins } from "./build/markdown-worker.mjs";
 
-const backend = process.env.PLAN_WEB_BACKEND || "http://127.0.0.1:8787";
+const backend = process.env.REGULAR_STAFF_WEB_BACKEND || "http://127.0.0.1:8787";
 
 export default defineConfig({
   base: "/_app/",
   resolve: { alias: usageAliases },
-  plugins: [svelte(), startFiles()],
+  plugins: [svelte(), appFold(), startFiles()],
   worker: { plugins: markdownWorkerPlugins },
   build: {
     outDir: "dist",

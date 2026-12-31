@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolved_path } from '../environments/paths.ts';
 import { startServer } from '../core/start.ts';

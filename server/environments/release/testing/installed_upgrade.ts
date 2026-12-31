@@ -20,6 +20,12 @@ import {
   check_committed_views,
 } from './large_conversation.ts';
 import { finish_home_setup } from './finish_home_setup.ts';
+import {
+  add_as_a_person,
+  check_file_beside,
+  check_what_a_person_added,
+  conversation_goes_on,
+} from './what_a_person_added.ts';
 import { overlap_installed_linux_trial } from './installed_linux_trial.ts';
 import { can_repeat_retry, late_installer_start } from './installed_retry.ts';
 import { installed_update_labels } from './installed_update_labels.ts';
@@ -45,7 +51,8 @@ interface Options {
   service: string;
   machine_id: string;
   joined_state: string;
-  joined_label: string;
+  /** An update can give the job a new name. */
+  joined_label(): string;
   predecessor: string;
   verify_rollback?(): Promise<void>;
 }
@@ -252,6 +259,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   await verify('before');
   const database = join(o.root, 'data/planner.db');
   seed_tool_result(database, before.conversation_id);
+  const first_job = o.joined_label();
+  const services = () => [o.service + '.service', o.joined_label()];
+  await add_as_a_person(url, database, services());
   await promisify(execFile)('python3', [
     'server/environments/release/testing/configure_feed.py',
     o.base,
@@ -444,6 +454,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
     const preserved = { ...before, model: 'TEST' };
     await verify('rollback');
+    await check_what_a_person_added(url, services(), false);
     const restored_bytes = check_tool_result(database, 'rollback');
     await verify_smoke_history(url, preserved, await history_path());
     const recovered = await turn(true, missingMachine ? 'after-rollback' : undefined);
@@ -491,7 +502,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       animations: 'disabled',
     });
     const predecessor_service = qualify_service
-      ? await machine_service_snapshot(joined_label)
+      ? await machine_service_snapshot(joined_label())
       : null;
     if (predecessor_service) {
       assert.ok(predecessor_service.pid > 0);
@@ -641,7 +652,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           (m: MachineUpdateState) => m.machine_id === o.machine_id,
         );
         if (joined?.state !== 'failed' || !joined.present || !joined.can_retry) {
-          const running = await machine_service_snapshot(joined_label).catch(() => null);
+          const running = await machine_service_snapshot(joined_label()).catch(() => null);
           if (
             running &&
             running.pid > 0 &&
@@ -661,9 +672,10 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
             ),
           'waiting for the failed machine service trial to settle',
         );
-        const restored = await machine_service_snapshot(joined_label);
+        const restored = await machine_service_snapshot(joined_label());
         assert.ok(candidate_trial, 'The replacement machine service never started');
         assert.equal(restored.definition, predecessor_service.definition);
+        if (process.platform === 'linux') await check_file_beside(joined_label(), false);
         assert.ok(restored.pid > 0 && restored.pid !== candidate_trial.pid);
         await o.verify_rollback?.();
         const restored_turn = await turn(true);
@@ -692,7 +704,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
             base: o.base,
             root: o.root,
             home_service: o.service,
-            machine_service: joined_label,
+            machine_service: joined_label(),
             machine_id: o.machine_id,
             joined_updates,
             retry: retry_machine,
@@ -728,12 +740,12 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     if (machine_service_evidence) {
       const home_label =
         o.service + (process.platform === 'linux' ? '.machine.service' : '.machine');
-      for (const label of [joined_label, home_label]) {
+      for (const label of [joined_label(), home_label]) {
         const service = await machine_service_snapshot(label);
         assert.ok(service.pid > 0);
         assert.ok(service.command.includes('updates/releases/' + candidate));
         // A planned stop of a joined machine stays stopped. The home restarts its own machine.
-        const joined = label === joined_label;
+        const joined = label !== home_label;
         assert.match(
           service.definition,
           process.platform === 'linux'
@@ -795,6 +807,13 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
     await verify('after');
     await verify_smoke_history(url, preserved, await history_path());
+    await check_what_a_person_added(
+      url,
+      services(),
+      true,
+      [first_job].filter((job) => job !== o.joined_label()),
+    );
+    await conversation_goes_on(url, before.conversation_id, DEFAULT_BACKEND_PEER_REPLY);
     const home_setup = await fetch(url + '/api/home-setup', {
       signal: AbortSignal.timeout(10_000),
     });
@@ -838,7 +857,11 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
       // These reports stay until dismissed. Neither can hide a stale update on the second load.
       if (!alreadyQuiet) {
-        if (settled.agent_programs?.some((m: AgentProgramReport) => m.programs.length)) {
+        if (
+          settled.agent_programs?.some((m: AgentProgramReport) =>
+            m.programs.some((p) => p.state === 'failed'),
+          )
+        ) {
           await slot.locator('[data-status-state="agent-programs"] button.dismiss').click();
         }
         if (settled.release_page?.waits) {

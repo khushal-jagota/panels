@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { is_setting } from '../../../core/setting_names.ts';
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -156,8 +157,8 @@ export function normalized_transcript(
 }
 
 async function capture(): Promise<void> {
-  // A deployment's PLAN_* values would make the driver act for that deployment.
-  const inherited = Object.keys(process.env).filter((name) => name.startsWith('PLAN_'));
+  // A deployment's REGULAR_STAFF_* values would make the driver act for that deployment.
+  const inherited = Object.keys(process.env).filter((name) => is_setting(name));
   if (inherited.length) throw new Error(`unset ${inherited.join(', ')} before a capture`);
   const { values, positionals } = parseArgs({
     allowPositionals: true,

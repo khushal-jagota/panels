@@ -12,7 +12,9 @@ settings:
     DEVELOPMENT_TEAM: ''
     CODE_SIGNING_ALLOWED: NO
     IPHONEOS_DEPLOYMENT_TARGET: '18.0'
-    PANELS_APP_BUNDLE_IDENTIFIER: com.khushaljagota.panels
+    REGULAR_STAFF_APP_BUNDLE_IDENTIFIER: com.khushaljagota.panels
+    # The keychain group and the app group have this name.
+    REGULAR_STAFF_SHARED_NAME: com.regularstaff.iphone
 targets:
   RegularStaff:
     type: application
@@ -83,7 +85,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
         CURRENT_PROJECT_VERSION: 37
-        PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER)
+        PRODUCT_BUNDLE_IDENTIFIER: $(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: RegularStaff/RegularStaff.entitlements
         APNS_ENVIRONMENT: development
@@ -106,7 +108,7 @@ targets:
     sources: [RegularStaffLiveActivity, LiveActivity, RegularStaff/Core/Theme/RegularStaffTiming.swift]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).LiveActivity
+        PRODUCT_BUNDLE_IDENTIFIER: $(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER).LiveActivity
         DEVELOPMENT_TEAM: FB99BBDJBA
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
@@ -131,7 +133,7 @@ targets:
       - RegularStaff/Core/Theme/SVGPath.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).Share
+        PRODUCT_BUNDLE_IDENTIFIER: $(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER).Share
         DEVELOPMENT_TEAM: FB99BBDJBA
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
@@ -150,7 +152,7 @@ targets:
     sources: [RegularStaffNotificationService, LockedAlerts]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).Notifications
+        PRODUCT_BUNDLE_IDENTIFIER: $(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER).Notifications
         DEVELOPMENT_TEAM: FB99BBDJBA
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
@@ -177,7 +179,7 @@ targets:
       - target: RegularStaff
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.panels.ios.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.regularstaff.ios.tests
         GENERATE_INFOPLIST_FILE: YES
         # The share extension sources use app types when built into this test bundle.
         OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -testable-import-module -Xfrontend RegularStaff
@@ -189,7 +191,7 @@ targets:
       - target: RegularStaff
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.panels.ios.notification-uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.regularstaff.ios.notification-uitests
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         TEST_TARGET_NAME: RegularStaff
@@ -201,7 +203,7 @@ targets:
       - target: RegularStaff
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.panels.ios.review-uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.regularstaff.ios.review-uitests
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         TEST_TARGET_NAME: RegularStaff
@@ -214,7 +216,7 @@ schemes:
       targets: [RegularStaffTests]
       shouldUseLaunchSchemeArgsEnv: false
       commandLineArguments:
-        -panels.baseURL: true
+        -regularstaff.baseURL: true
         http://127.0.0.1:1: true
   RegularStaffNotifications:
     build:
@@ -224,7 +226,7 @@ schemes:
       targets: [RegularStaffTests, RegularStaffNotificationUITests]
       shouldUseLaunchSchemeArgsEnv: false
       commandLineArguments:
-        -panels.baseURL: true
+        -regularstaff.baseURL: true
         http://127.0.0.1:1: true
   RegularStaffReview:
     build:

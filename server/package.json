@@ -11,7 +11,7 @@
     "test": "vitest run",
     "format": "prettier --write \"**/*.ts\"",
     "format:check": "prettier --check \"**/*.ts\"",
-    "test-server": "PLAN_TEST_MODE=1 node main.ts"
+    "test-server": "REGULAR_STAFF_TEST_MODE=1 node main.ts"
   },
   "overrides": {
     "baileys": { "better-sqlite3": "$better-sqlite3" }
@@ -20,6 +20,7 @@
     "baileys": "7.3.1",
     "@agentclientprotocol/sdk": "2.6.0",
     "@anthropic-ai/claude-agent-sdk": "0.3.334",
+    "@hyzyla/pdfium": "3.0.1",
     "@muse-code/sdk": "1.4.28",
     "@oomol-lab/open-connector": "1.13.0",
     "ajv": "8.20.0",

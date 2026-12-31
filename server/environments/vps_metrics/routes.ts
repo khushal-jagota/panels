@@ -308,9 +308,9 @@ export function create_metrics_routes(
       let client;
       try {
         client = parse_client_identity(
-          request.headers['x-panels-client'] === undefined
+          request.headers['x-regular-staff-client'] === undefined
             ? undefined
-            : [request.headers['x-panels-client']].flat(),
+            : [request.headers['x-regular-staff-client']].flat(),
         );
       } catch (error) {
         throw new HttpError(400, (error as Error).message);

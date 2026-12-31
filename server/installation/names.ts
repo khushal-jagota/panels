@@ -2,9 +2,10 @@
  * The names that an install, a join or an update writes on a person's computer, and that other code
  * must find again. A home keeps the names that it was made with, so a writer takes `newest` and a
  * reader accepts `earlier` too.
+ * An update moves the service, the program and the app of a joined machine to `newest`.
  *
- * `desktop/src/installation_names.ts` and `scripts/panels_install.py` hold copies of the names that
- * they use, `scripts/panels_server_setup.sh` holds the server names, and `scripts/panels_keep_running.sh` holds two.
+ * `desktop/src/installation_names.ts` and `scripts/regular_staff_install.py` hold copies of the names that
+ * they use, `scripts/regular_staff_server_setup.sh` holds the server names, and `scripts/regular_staff_keep_running.sh` holds two.
  * `names.test.ts` compares them.
  */
 export interface InstalledName {
@@ -32,11 +33,14 @@ export const INSTALLED_NAMES = {
     earlier: ['Library/Application Support/Panels/executor-typescript'],
   },
   mac_joined_machine_program_folder: {
-    newest: 'Deployments/PanelsExecutorTypeScript',
-    earlier: [],
+    newest: 'Library/Application Support/RegularStaffMachineProgram',
+    earlier: ['Deployments/PanelsExecutorTypeScript'],
   },
   /** In `Applications`. */
-  mac_joined_machine_app: { newest: 'Panels TypeScript.app', earlier: [] },
+  mac_joined_machine_app: {
+    newest: 'Regular Staff Computer.app',
+    earlier: ['Panels TypeScript.app'],
+  },
   mac_joined_machine_job: {
     newest: 'com.regularstaff.machine',
     earlier: ['com.panels.executor.typescript'],
@@ -51,7 +55,6 @@ export const INSTALLED_NAMES = {
   linux_app_staging: { newest: '.installing', earlier: [] },
   linux_app_archive: { newest: 'regular-staff.tar.gz', earlier: [] },
   linux_app_list: { newest: 'latest-linux.yml', earlier: [] },
-  linux_app_list_signature: { newest: 'latest-linux.yml.sig', earlier: [] },
   /** The package, executable, icon, desktop entry and AppArmor profile share this name. */
   linux_app: { newest: 'regular-staff', earlier: [] },
   linux_app_title: { newest: 'Regular Staff', earlier: [] },

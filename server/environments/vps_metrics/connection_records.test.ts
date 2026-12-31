@@ -39,8 +39,8 @@ async function start(): Promise<void> {
   installMiddleware(
     app,
     loadConfig(undefined, {
-      PLAN_DB_PATH: join(directory, 'unused.sqlite3'),
-      PLAN_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: join(directory, 'unused.sqlite3'),
+      REGULAR_STAFF_TEST_MODE: '1',
     }),
     undefined,
     undefined,
@@ -79,7 +79,7 @@ async function open_stream(mode: string, device_id: string): Promise<IncomingMes
   return new Promise((resolve, reject) => {
     const req = request(
       `${address}/stream/${mode}`,
-      { headers: { 'x-panels-client': identity(device_id) } },
+      { headers: { 'x-regular-staff-client': identity(device_id) } },
       (res) => {
         res.on('error', () => {});
         res.once('data', () => resolve(res));
@@ -171,7 +171,7 @@ describe('with a running metrics server', () => {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          ...(device_id ? { 'x-panels-client': identity(device_id) } : {}),
+          ...(device_id ? { 'x-regular-staff-client': identity(device_id) } : {}),
         },
         body: JSON.stringify(body),
       });

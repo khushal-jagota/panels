@@ -68,7 +68,10 @@ function scalar(raw: Record<string, unknown>): NumericJSON<CandidateObservation>
 }
 /** The script runner with the helpers of a chart script. */
 export class Runtime {
-  private readonly runner = new ScriptRunner();
+  private readonly runner: ScriptRunner;
+  constructor(home_address: Promise<string | null> = Promise.resolve(null)) {
+    this.runner = new ScriptRunner(home_address);
+  }
   cancel(id: string): void {
     this.runner.cancel(id);
   }

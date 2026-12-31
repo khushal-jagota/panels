@@ -10,7 +10,7 @@ const ARCHIVE_LIMIT = 256 * 1024 * 1024;
 const LISTING_LIMIT = 16 * 1024 * 1024;
 
 function checkDigest(actual: string, expected: string): void {
-  if (actual !== expected) throw new UpdateFault('checksum', 'The Linux app download does not match the signed list.');
+  if (actual !== expected) throw new UpdateFault('checksum', 'The Linux app download does not match the update list.');
 }
 
 export async function saveLinuxArchive(response: Response, file: string, sha512: string): Promise<void> {

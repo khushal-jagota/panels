@@ -35,7 +35,7 @@ export async function prepare_machine_providers(input: {
     );
   await writeFile(join(root, label + '-claude-launch.json'), '{}');
   const environment = {
-    PLAN_CLAUDE_EXECUTABLE: join(bin, 'claude'),
+    REGULAR_STAFF_CLAUDE_EXECUTABLE: join(bin, 'claude'),
     CODEX_HOME: join(home, '.codex'),
     CLAUDE_CONFIG_DIR: join(home, '.claude'),
   };

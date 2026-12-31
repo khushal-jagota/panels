@@ -55,7 +55,7 @@ A send back opens a [new round of the stage](tickets.md). Its step stays queued 
 
 - Its message started a turn.
 - Its message joined a turn, and a turn completed after that. An interrupted turn does not count.
-- The proposal names it: `panels ticket propose --read-note NUMBER`, with the number of the decided proposal.
+- The proposal names it: `staff ticket propose --read-note NUMBER`, with the number of the decided proposal.
 
 If not, the server does not file the proposal. The refusal shows the full note and one way out that works: name the note, end the turn, or ask for a Worker restart. A note with files that did not arrive cannot be named yet. A Stop can leave a message without proof that the agent read it. When a later turn completes, the step opens again and brings that note and its files. An errored step waits for a new turn or a restart. The attempt marks a read note, and each unread note travels with the next attempt, for example after a crash. An agent can thus get a note twice. A command stage passes the note of an approval on, so two notes can wait. The last number then names both.
 
@@ -110,7 +110,7 @@ The home's one receiver judges each result. Exit 0 is a pass: the output becomes
 
 **A command can wait for the User.** If an agent that asks first wrote it, the step stays queued until the User allows the command. See [the modes of an agent program](conversations.md#the-modes-of-an-agent-program).
 
-**A rerun is explicit.** Rerun on the web page and `panels ticket rerun` run the command again. The supervisor can ask for it. So can the Ticket's own Worker, but only at a command stage: it cannot restart itself or act on another Ticket. Whoever asked hears of the fail, so a rerun that the Worker asked for also tells the Worker. Apart from the repair below, no other fail wakes the Worker.
+**A rerun is explicit.** Rerun on the web page and `staff ticket rerun` run the command again. The supervisor can ask for it. So can the Ticket's own Worker, but only at a command stage: it cannot restart itself or act on another Ticket. Whoever asked hears of the fail, so a rerun that the Worker asked for also tells the Worker. Apart from the repair below, no other fail wakes the Worker.
 
 <a id="after-a-fail"></a>**After a fail.** A command stage can set `after_fail`: `repair`, or a list of stages that its author wrote. After a fail, those stages come after the failed one, and then a new round of the command, such as Tests, Repair, Tests 2. The failed stage stays with how the command ended, and its approval has the method `failed`. The first added stage is a normal step, and its opener holds that text. The Reviewer of the command moves to the new round. An added stage has no Reviewer unless its author names one. The third fail of a command stops the Ticket, as a fail without the setting does. That number is fixed. An added stage can be a command too, but it cannot have its own `after_fail`. An unread note goes to the first added stage.
 

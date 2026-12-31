@@ -142,7 +142,7 @@ export function codex_app_server_child_launch(options: {
     home_sign_in: options.home_sign_in,
     environment_overrides: [
       ...conversation_settings(path ? { ...environment, PATH: path } : environment, codex_manifest),
-      ['PLAN_SERVER_URL', options.panels_server_url],
+      ['REGULAR_STAFF_SERVER_URL', options.panels_server_url],
     ],
   };
 }

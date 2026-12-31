@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AccountName from "../AccountName.svelte";
   import { usageWindowName } from "../../lib/usage/usageWindowGroups";
   import { untrack } from "svelte";
   import type { DriverPresentation } from "../../lib/drivers/contracts";
@@ -48,7 +49,7 @@
       <div class="head">
         {#if icon}<img class="mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
         <span class="provider">{usageSourceLabel(account.backend_key, drivers)}</span>
-        {#if name}<span class="label" title={name}>{name}{#if email}<span class="email" title={email}>{email}</span>{/if}</span>{/if}
+        {#if name}<span class="label"><AccountName {name} {email} /></span>{/if}
         {#if account.plan}<span class="plan">{account.plan}</span>{/if}
         {#if account.checking}
           <span class="state" aria-label="Checking" data-usage-account-state="checking"><span class="spinner"></span></span>
@@ -90,8 +91,7 @@
   .head { display:flex; align-items:center; gap:var(--space-2); min-width:0; min-height:28px; }
   .mark { width:16px; height:16px; flex:none; display:block; margin-right:2px; }
   .provider { font-weight:var(--weight-page-section); color:var(--tone-strong); white-space:nowrap; }
-  .email { display:block; font-size:var(--type-small); overflow:hidden; text-overflow:ellipsis; }
-  .label { color:var(--tone-tertiary); font-size:var(--type-row); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .label { color:var(--tone-tertiary); font-size:var(--type-row); min-width:0; }
   .plan { color:var(--tone-tertiary); font-size:var(--type-small); white-space:nowrap; }
   .state { margin-left:auto; padding-left:var(--space-3); flex:none; display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; }
   .state.is-failed { color:var(--accent-error); white-space:normal; text-align:right; flex:0 1 auto; }
@@ -125,6 +125,8 @@
   @media (max-width:640px) {
     .account { padding-inline:var(--space-4); }
     .head { flex-wrap:wrap; row-gap:0; }
+    /* A zero basis keeps the account on the provider's line. A long email is cut and does not wrap. */
+    .label { flex:1 1 0; max-width:max-content; }
     .state.is-failed { flex-basis:100%; margin-left:26px; padding-left:0; text-align:left; }
     .window { grid-template-columns:minmax(0,1fr) 56px 68px; grid-template-rows:auto auto; column-gap:var(--space-3); row-gap:0; padding:var(--space-1) 0; }
     .window-label { grid-column:1; grid-row:1; }

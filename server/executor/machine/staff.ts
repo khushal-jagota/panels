@@ -19,7 +19,7 @@ export async function shell_commands(
 ): Promise<ShellCommands> {
   const unknown = { panels_command: true, staff_command: false };
   const service = environment.PATH?.split(':');
-  const root = environment.PLAN_APP_ROOT;
+  const root = environment.REGULAR_STAFF_APP_ROOT;
   const home = environment.HOME;
   if (!home || !root || service?.[0] !== join(root, 'bin')) return unknown;
   const children = new OneShotChildren();

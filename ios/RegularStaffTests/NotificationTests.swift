@@ -125,7 +125,7 @@ final class NotificationTests: XCTestCase {
         let suite = "serial-push-\(UUID().uuidString)"
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         let controller = NotificationController(registrationEnabled: true, defaults: UserDefaults(suiteName: suite)!,
-                                                notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+                                                notificationAuthorization: { .authorized }, bundleIdentifier: { "com.regularstaff.ios.test" })
         let api = APIClient(baseURL: URL(string: "https://serial-push.invalid")!, session: session)
         var empty = LiveActivityTokens()
         var enumerationGenerations: [Int] = []
@@ -191,7 +191,7 @@ final class NotificationTests: XCTestCase {
             HomesStub.requests.count { $0.url?.host == host && $0.url?.path == "/api/notifications/apns/live-activity" }
         }
         let controller = NotificationController(registrationEnabled: true, defaults: UserDefaults(suiteName: suite)!,
-            notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+            notificationAuthorization: { .authorized }, bundleIdentifier: { "com.regularstaff.ios.test" })
         let screen = CardScreen()
         if let card { screen.cards = [.init(id: "old", generation: card, state: "active")] }
         controller.refreshInventory = { [weak controller] minimum in
@@ -273,7 +273,7 @@ final class NotificationTests: XCTestCase {
         defer { HomesStub.reset(); UserDefaults().removePersistentDomain(forName: suite) }
         func start() -> NotificationController {
             let controller = NotificationController(registrationEnabled: true, defaults: defaults,
-                notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+                notificationAuthorization: { .authorized }, bundleIdentifier: { "com.regularstaff.ios.test" })
             controller.receivedDeviceToken(Data([1]))
             return controller
         }
@@ -314,7 +314,7 @@ final class NotificationTests: XCTestCase {
         await next.refresh(using: fern)
         try await waitFor { sent("DELETE", "oak-home.invalid") == 4 }
         XCTAssertEqual(HomesStub.requests.last { $0.httpMethod == "DELETE" }.flatMap(HomesStub.deviceID), id)
-        try await waitFor { defaults.data(forKey: "panels.push.registrations").map { !String(decoding: $0, as: UTF8.self).contains("oak-home") } ?? false }
+        try await waitFor { defaults.data(forKey: "regularstaff.push.registrations").map { !String(decoding: $0, as: UTF8.self).contains("oak-home") } ?? false }
         await next.refresh(using: fern)
         for _ in 0..<50 { await Task.yield() }
         XCTAssertEqual(sent("DELETE", "oak-home.invalid"), 4, "A home that stopped is not asked again")
@@ -331,7 +331,7 @@ final class NotificationTests: XCTestCase {
         defer { HomesStub.reset(); UserDefaults().removePersistentDomain(forName: suite) }
         func start() -> NotificationController {
             let controller = NotificationController(registrationEnabled: true, defaults: defaults,
-                notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+                notificationAuthorization: { .authorized }, bundleIdentifier: { "com.regularstaff.ios.test" })
             controller.receivedDeviceToken(Data([1]))
             return controller
         }
@@ -377,7 +377,7 @@ final class NotificationTests: XCTestCase {
         let new = URL(string: "https://current.invalid")!
         HomesStub.answer { _ in .json(#"{"registered":true,"applied":true,"generation":0,"registration_version":1}"#) }
         let controller = NotificationController(registrationEnabled: true, defaults: defaults,
-            notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+            notificationAuthorization: { .authorized }, bundleIdentifier: { "com.regularstaff.ios.test" })
         controller.receivedDeviceToken(Data([1]))
         for (number, url) in [old, new].enumerated() {
             let proof = HomeLocation(address: url, id: "fern", number: number)
@@ -393,15 +393,15 @@ final class NotificationTests: XCTestCase {
 
     @MainActor func testReplyUsesSavedMoveProofAndWaitsForTheRequiredUpdate() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
         let old = URL(string: "https://former-reply.invalid")!
         let new = URL(string: "https://updated-reply.invalid")!
-        let gate = "panels.updateRequired.\(NativeBuildGate.build).https://updated-reply.invalid:443"
+        let gate = "regularstaff.updateRequired.\(NativeBuildGate.build).https://updated-reply.invalid:443"
         HomesStub.reset()
         defer {
             HomesStub.reset()
             UserDefaults.standard.removeObject(forKey: gate)
-            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL")
             try? FileManager.default.removeItem(at: directory)
         }
         let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
@@ -429,14 +429,14 @@ final class NotificationTests: XCTestCase {
 
     @MainActor func testOldNotificationKeepsItsReplyIDAndMovesTheOpenApp() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
         let old = URL(string: "https://old-notification.invalid")!
         let new = URL(string: "https://new-notification.invalid")!
         let session = HomesStub.session()
         HomesStub.reset()
         defer {
             HomesStub.reset()
-            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL")
             try? FileManager.default.removeItem(at: directory)
         }
         let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
@@ -482,7 +482,7 @@ final class NotificationTests: XCTestCase {
             return .json(#"{"registered":true,"applied":true,"generation":0,"registration_version":1}"#)
         }
         let controller = NotificationController(registrationEnabled: true, defaults: defaults,
-            notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+            notificationAuthorization: { .authorized }, bundleIdentifier: { "com.regularstaff.ios.test" })
         controller.receivedDeviceToken(Data([1]))
         await controller.refresh(using: APIClient(baseURL: URL(string: "https://studio.invalid")!, session: session))
         await controller.refresh(using: APIClient(baseURL: URL(string: "https://studio-new.invalid")!, session: session))
@@ -511,7 +511,7 @@ final class NotificationTests: XCTestCase {
         home.withLock { $0.holdsToken = false }
         HomesStub.release("DELETE")
         // The phone hears the stop first, while its registration is still open.
-        try await waitFor { defaults.data(forKey: "panels.push.registrations").map { !String(decoding: $0, as: UTF8.self).contains("studio-new") } ?? false }
+        try await waitFor { defaults.data(forKey: "regularstaff.push.registrations").map { !String(decoding: $0, as: UTF8.self).contains("studio-new") } ?? false }
         HomesStub.release("PUT")
         try await waitFor { HomesStub.held("PUT") == 1 }
         XCTAssertTrue(home.withLock { $0.holdsToken }, "The last thing that the home hears is a registration")
@@ -534,7 +534,7 @@ final class NotificationTests: XCTestCase {
         HomesStub.answer { $0.httpMethod == "DELETE" ? .held(answer) : .json(answer) }
         let id = try NativeClientIdentity.deviceID()
         let controller = NotificationController(registrationEnabled: true, defaults: defaults,
-            notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+            notificationAuthorization: { .authorized }, bundleIdentifier: { "com.regularstaff.ios.test" })
         controller.receivedDeviceToken(Data([1]))
         await controller.refresh(using: APIClient(baseURL: URL(string: "https://pine-home.invalid")!, session: session))
         await controller.refresh(using: APIClient(baseURL: URL(string: "https://elm-home.invalid")!, session: session))
@@ -554,7 +554,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertNil(NativeClientIdentity.current())
 
         controller.forgetHomes()
-        XCTAssertNil(defaults.object(forKey: "panels.push.registrations"))
+        XCTAssertNil(defaults.object(forKey: "regularstaff.push.registrations"))
         try NativeClientIdentity.adopt(UUID().uuidString)
         try await waitFor { HomesStub.held("DELETE") == 2 }
         XCTAssertEqual(asked("DELETE", "pine-home.invalid").last.flatMap(HomesStub.deviceID), id, "The other home knows the old ID")
@@ -578,11 +578,11 @@ final class NotificationTests: XCTestCase {
 
     @MainActor func testColdLaunchRetainsTapAndRejectsAnotherServer() throws {
         let controller = NotificationController()
-        let payload: [AnyHashable: Any] = ["server_url": "https://panels.example:443/", "route": "/#/workspace/t_42"]
+        let payload: [AnyHashable: Any] = ["server_url": "https://home.example:443/", "route": "/#/workspace/t_42"]
         controller.receivedTap(NotificationRouting.parse(payload))
         XCTAssertNotNil(controller.pendingOpen)
-        XCTAssertEqual(controller.consumeOpen(for: URL(string: "https://panels.example")!), .ticket("t_42"))
-        XCTAssertNil(controller.consumeOpen(for: URL(string: "https://panels.example")!))
+        XCTAssertEqual(controller.consumeOpen(for: URL(string: "https://home.example")!), .ticket("t_42"))
+        XCTAssertNil(controller.consumeOpen(for: URL(string: "https://home.example")!))
         controller.receivedTap(nil, notificationID: NotificationActions.homeBack)
         XCTAssertNil(controller.pendingOpen)
         XCTAssertNil(controller.routingError)
@@ -596,11 +596,11 @@ final class NotificationTests: XCTestCase {
         XCTAssertNil(controller.consumeOpen(for: URL(string: "https://other.example")!))
         XCTAssertNotNil(controller.routingError)
         XCTAssertNil(NotificationRouting.parse(["route": "/#/workspace/t_42"]))
-        XCTAssertNil(NotificationRouting.parse(["server_url": "https://user:pass@panels.example", "route": "/#/review"]))
+        XCTAssertNil(NotificationRouting.parse(["server_url": "https://user:pass@home.example", "route": "/#/review"]))
     }
 
     func testReplyRequiresOriginalConversationAndSupportedRecipient() throws {
-        var payload: [AnyHashable: Any] = ["server_url": "https://panels.example", "reply": [
+        var payload: [AnyHashable: Any] = ["server_url": "https://home.example", "reply": [
             "conversation_id": "c_original", "message_id": "c_original:7", "recipient_kind": "manager", "recipient_id": "m_original"
         ]]
         payload["aps"] = ["alert": ["title": "Garden", "body": "Private message"]]
@@ -678,7 +678,7 @@ final class NotificationTests: XCTestCase {
             HomesStub.reset()
             HomesStub.answer { _ in answer }
             let controller = NotificationController(registrationEnabled: true, defaults: defaults,
-                notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+                notificationAuthorization: { .authorized }, bundleIdentifier: { "com.regularstaff.ios.test" })
             controller.receivedDeviceToken(Data([1]))
             await controller.refresh(using: api)
             XCTAssertEqual(controller.registrationMessage, words)
@@ -727,7 +727,7 @@ final class NotificationTests: XCTestCase {
         configuration.protocolClasses = [CurrentHomeStub.self, NativePushURLProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let device = NativePushRegistration(deviceToken: "0011aaff", bundleId: "app.panels.ios.pios-notify", environment: "development")
+        let device = NativePushRegistration(deviceToken: "0011aaff", bundleId: "com.regularstaff.ios.pios-notify", environment: "development")
         try await NativePushAPI(client: APIClient(baseURL: URL(string: "https://push-stub.invalid")!, session: session)).register(device)
         let api = NativePushAPI(client: APIClient(baseURL: URL(string: "https://push-stub.invalid")!, session: session))
         let version = try await api.registerForLiveActivity(device)
@@ -775,7 +775,7 @@ private final class NativePushURLProtocol: URLProtocol, @unchecked Sendable {
         guard ["PUT", "DELETE"].contains(request.httpMethod ?? ""), request.url?.path == "/api/notifications/apns/devices",
               request.value(forHTTPHeaderField: "Content-Type") == "application/json",
               let payload = try? JSONSerialization.jsonObject(with: body) as? [String: String],
-              payload == ["device_token": "0011aaff", "bundle_id": "app.panels.ios.pios-notify", "environment": "development"] else {
+              payload == ["device_token": "0011aaff", "bundle_id": "com.regularstaff.ios.pios-notify", "environment": "development"] else {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL)); return
         }
         let status = request.url?.host == "rejected.invalid" ? 503 : 200

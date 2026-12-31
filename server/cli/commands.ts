@@ -14,6 +14,8 @@ import {
   readable_file,
   type Audience,
 } from './declarations.ts';
+import { SEARCH_SERVICES } from '../memory/contracts.ts';
+import { USER_COMMANDS, USER_GROUPS } from './user_commands.ts';
 import { TICKET_NEEDS } from '../tickets/contracts.ts';
 import { SEARCH_SENDER_KINDS, SEARCH_SORTS } from '../conversation/search/contracts.ts';
 
@@ -169,7 +171,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: 'End of the window, in the same forms. Default: now.',
       }),
       option('device_id', '--device-id <TEXT>', text, {
-        description: 'Only this device, from the X-Panels-Client identity.',
+        description: 'Only this device, from the X-Regular-Staff-Client identity.',
       }),
       limit_input(500, 100, 'Newest rows kept for each kind, shown oldest first.'),
       json_output(),
@@ -238,7 +240,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'credential request',
-    'Ask the User for a named key in this conversation. Use it when a program needs the key itself, such as a website, or when `panels service` does not know the service.',
+    'Ask the User for a named key in this conversation. Use it when a program needs the key itself, such as a website, or when `staff service` does not know the service.',
     [
       option('request_id', '--request-id <UUID>', uuid, { required: true }),
       option('name', '--name <TEXT>', text, { required: true }),
@@ -350,7 +352,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Run git or gh with one GitHub account. Use it only if the wrong account was used.',
     [
       argument('account', '<ACCOUNT>', text, {
-        description: 'The name or the ID of the account in `panels service list`.',
+        description: 'The name or the ID of the account in `staff service list`.',
       }),
       argument('program', '<PROGRAM...>', text, {
         description: 'The command after --, for example: -- git push origin fix',
@@ -359,7 +361,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'service file',
-    'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `panels file get`.',
+    'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `staff file get`.',
     [argument('path', '<FILE>', readable_path('file', true), {}), json_output()],
   );
   command('service request', 'Ask the User to connect a service or to sign in again.', [
@@ -524,7 +526,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
     ],
   );
-  command('environment run', 'Replace this process with panels serve for one prepared instance.', [
+  command('environment run', 'Replace this process with staff serve for one prepared instance.', [
     ...environment_inputs(['staging']),
     option('test_mode', '--test-mode', boolean, { default: false, hidden: true }),
   ]);
@@ -675,7 +677,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('account', '--account <NAME>', text, {
       description:
-        'Account of that backend, by name (panels account list). Default: the default account.',
+        'Account of that backend, by name (staff account list). Default: the default account.',
     }),
     option('frame_file', '--frame-file <FILE>', readable_file, {
       description:
@@ -693,7 +695,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'Reasoning effort, for a model that takes one.',
     }),
     option('account', '--account <NAME>', text, {
-      description: 'Account for its next conversation, by name (panels account list).',
+      description: 'Account for its next conversation, by name (staff account list).',
     }),
     json_output(),
   ]);
@@ -855,12 +857,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('package guide', 'Print how a Manager turns itself into a package.', [json_output()]);
   command(
     'package draft',
-    'Save your own package as a draft, from a folder. The User publishes it.',
+    'Save your own package as a draft, from a folder. The User or The Boss publishes it.',
     [argument('folder', '<FOLDER>', readable_path('directory', true)), json_output()],
   );
 
   group('schedule', 'Manage notes, Workers, scripts and chart times.', 'everyone');
   const scheduleName = () => argument('name', '<NAME>', text);
+  const everybody = () =>
+    option('all', '--all', boolean, {
+      default: false,
+      description: 'Include the ones of every Manager and Worker. The Boss only.',
+    });
   const target = () => [
     scheduleName(),
     option('kind', '--kind <KIND>', choice(['wake', 'ticket', 'script', 'chart']), {
@@ -879,8 +886,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'Use this memory for the test. Default: the saved memory.',
     });
   command('schedule guide', 'Read how to write and test a scheduled script.', [json_output()]);
-  command('schedule list', 'List notes, Workers, scripts and chart updates.', [json_output()]);
-  command('schedule show', 'Read one schedule.', [...target(), json_output()]);
+  command('schedule list', 'List notes, Workers, scripts and chart updates.', [
+    everybody(),
+    json_output(),
+  ]);
+  command('schedule show', 'Read one schedule.', [...target(), everybody(), json_output()]);
   command(
     'schedule test',
     'Try a script without sending news or saving memory. Model calls can cost money.',
@@ -888,11 +898,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'schedule on',
-    'Resume a schedule or start a tested script. Only the User can undo a User pause.',
-    [...target(), json_output()],
+    'Resume a schedule or start a tested script. Only the User or The Boss can undo a User pause.',
+    [...target(), everybody(), json_output()],
   );
   command('schedule off', 'Pause future runs and keep the last result.', [
     ...target(),
+    everybody(),
     json_output(),
   ]);
   command(
@@ -908,7 +919,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         ? 'Schedule a script. A Manager or The Boss can also schedule a note or Worker.'
         : 'Change future runs. For charts, supply one daily time in the home zone.',
       [
-        ...(action === 'create' ? [scheduleName()] : target()),
+        ...(action === 'create' ? [scheduleName()] : [...target(), everybody()]),
         option('script', '--script <FILE>', readable_file, {
           description:
             'Read the script from this file, or - for stdin. Test changed text before use.',
@@ -943,7 +954,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       option('backend', '--backend <BACKEND>', text, {
         required: true,
-        description: 'The program. panels machine models lists them.',
+        description: 'The program. staff machine models lists them.',
       }),
       option('model', '--model <MODEL>', text, {
         description: 'Default: the default model of the program.',
@@ -974,6 +985,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   const watchName = () => argument('name', '<NAME>', text);
   command('watch guide', 'Read how to write a script, with an example.', [json_output()]);
   command('watch list', 'List your scripts, and the reads of all scripts by service.', [
+    everybody(),
     json_output(),
   ]);
   command('watch show', 'Read one script with its memory and its last test.', [
@@ -1114,22 +1126,137 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     argument('folder', '<FOLDER>', text, { required: true }),
     json_output(),
   ]);
-  command(
-    'memory confirm',
-    'Confirm the check for keys and passwords for this exact set. Only a Manager or The Boss can do this.',
-    [
-      argument('folder', '<FOLDER>', text, { required: true }),
-      argument('digest', '<SHA256>', text, { required: true }),
-      argument('report', '<REPORT>', text, { required: true }),
-      json_output(),
-    ],
-  );
+  command('memory offer', 'Put a folder of past work in Settings. The User can add it there.', [
+    argument('folder', '<FOLDER>', text, { required: true }),
+    json_output(),
+  ]);
   command('memory use', 'Run one command of GBrain with its fields as a JSON object.', [
     argument('name', '<NAME>', text, { required: true }),
     json_input(),
     json_output(),
   ]);
 
+  const for_the_boss = (words: string) => `${words} User and The Boss only.`;
+  command(
+    'memory on',
+    for_the_boss('Turn the memory on. The first time, choose two models before this.'),
+    [json_output()],
+  );
+  command('memory off', for_the_boss('Turn the whole memory off. What it has stays.'), [
+    json_output(),
+  ]);
+  command(
+    'memory choices',
+    'Show the state and the choices of the memory, or change the ones that you pass. Only the User and The Boss can change them.',
+    [
+      option('notes_model', '--notes-model <AGENT[/MODEL]>', text, {
+        description:
+          'Notes: the small model that reads finished work. Without MODEL, the newest one.',
+      }),
+      option('memory_model', '--memory-model <AGENT[/MODEL]>', text, {
+        description:
+          'Memory: the middle model that sorts, checks and joins what it learned. Without MODEL, the newest one.',
+      }),
+      option('deep_model', '--writing-model <AGENT[/MODEL]>', text, {
+        description:
+          'Writing: the model that writes the pages and the guidance, and answers hard questions. Without MODEL, the newest one.',
+      }),
+      option('subagent_model', '--helpers-model <AGENT[/MODEL]>', text, {
+        description:
+          'Helpers: the model for longer jobs that need tools. Without MODEL, the newest one.',
+      }),
+      option('only_my_taste', '--only-my-taste <BOOLEAN>', boolean, {
+        description:
+          'Make no lessons about jobs and do not change the guidance. Notes of finished work stay.',
+      }),
+      option('saves_during_chat', '--save-during-chats <BOOLEAN>', boolean, {
+        description: 'Let agents save facts and decisions while they talk.',
+      }),
+      option('brings_at_start', '--pages-at-start <BOOLEAN>', boolean, {
+        description: 'Bring pages when a conversation starts or is compacted.',
+      }),
+      option('brings_with_messages', '--pages-with-messages <BOOLEAN>', boolean, {
+        description: 'Bring pages with each message.',
+      }),
+      option('suggests_claims', '--suggest-claims <BOOLEAN>', boolean, {
+        description: 'Let each night suggest claims for Review.',
+      }),
+      option('publish_skills', '--memory-skills <BOOLEAN>', boolean, {
+        description: 'Let agents read the skills of the memory. Filing works without it too.',
+      }),
+      option('publish_advisor', '--setup-advice <BOOLEAN>', boolean, {
+        description: 'Let agents ask how to improve the setup of the memory.',
+      }),
+      option('days_between_nights', '--days-between-nights <DAYS>', choice(['1', '2', '7']), {
+        description: 'How often the memory tidies its pages at night.',
+      }),
+      option('time_zone', '--time-zone <ZONE>', text, {
+        description: 'The time zone of the User, for example Europe/Paris.',
+      }),
+      option('search_service', '--search-service <SERVICE>', choice(Object.keys(SEARCH_SERVICES)), {
+        description: 'The service for search by meaning. It needs --search-key-file.',
+      }),
+      option('search_key_file', '--search-key-file <FILE>', readable_file, {
+        description:
+          'Read the key of that service from this file, or - for stdin. No record of commands keeps it.',
+      }),
+      option('remove_search_key', '--remove-search-key', boolean, {
+        default: false,
+        description: 'Remove the key. Search by meaning stops.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory try-again',
+    for_the_boss('Try again what failed: the start, the lessons and the night.'),
+    [
+      option('only_lessons', '--only-lessons', boolean, {
+        default: false,
+        description: 'Try only the work that the memory could not read. No night starts.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory lessons-not-used',
+    for_the_boss('Show the words of the User that the memory could not file.'),
+    [json_output()],
+  );
+  command(
+    'memory voice',
+    for_the_boss('Save the words of a voice note. All staff can read them.'),
+    [
+      ...text_input(),
+      option('audio', '--audio <FILE>', readable_file, {
+        description: 'Keep this recording too: a .webm, .m4a, .ogg or .wav file.',
+      }),
+      option('note_id', '--note-id <UUID>', uuid, {
+        description: 'The ID of a note that you send again.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'memory chats',
+    for_the_boss(
+      'Check the old chats of an export from another AI app, or import them with --save.',
+    ),
+    [
+      argument('file', '<FILE>', readable_file, {
+        description: 'The conversations.json of the export. Unpack a ZIP first.',
+      }),
+      option('chats', '--chat <NUMBER>', integer(1), {
+        repeat: true,
+        description: 'Take only this chat, by its number in the check. Repeat for more.',
+      }),
+      option('save', '--save', boolean, {
+        default: false,
+        description: 'Import the chats. Without it, nothing is saved.',
+      }),
+      json_output(),
+    ],
+  );
   group(
     'review-page',
     'Make the final page of Review as HTML: the page that shows when no card is left.',
@@ -1243,7 +1370,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   const project_repository = () => [
     argument('project_id', '<PROJECT_ID>', text, {}),
     argument('repository', '<REPOSITORY>', text, {
-      description: 'Its name in `panels project show`.',
+      description: 'Its name in `staff project show`.',
     }),
   ];
   const repository_use = () =>
@@ -1316,7 +1443,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       argument('cards', '[CARDS...]', text, {
         description:
-          'Ticket IDs, Manager IDs or chief, as panels review --json shows them. New and skipped cards each go first in their own pile. The other cards keep their order.',
+          'Ticket IDs, Manager IDs or chief, as staff review --json shows them. New and skipped cards each go first in their own pile. The other cards keep their order.',
       }),
       option('oldest_first', '--oldest-first', boolean, {
         default: false,
@@ -1512,7 +1639,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       json_input(),
       option('machine_id', '--machine-id <MACHINE_ID>', text, {
-        description: 'Destination from panels machine list. Default: the home.',
+        description: 'Destination from staff machine list. Default: the home.',
       }),
       json_output(),
     ],
@@ -1523,7 +1650,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'ticket edit',
-    'Change Ticket fields, or add and remove stages ahead, from a JSON object. Keys: panels ticket schema edit.',
+    'Change Ticket fields, or add and remove stages ahead, from a JSON object. Keys: staff ticket schema edit.',
     [
       argument('ticket_id', '[TICKET_ID]', text, { description: 'Default: your own Ticket.' }),
       json_input(),
@@ -1620,7 +1747,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('card', '--card <FILE>', readable_file, {
         description:
-          'Design the card of this proposal, on a Stage that lets its Worker do so. The JSON file holds "structure" and "design". See panels structure schema --for proposal.',
+          'Design the card of this proposal, on a Stage that lets its Worker do so. The JSON file holds "structure" and "design". See staff structure schema --for proposal.',
       }),
       json_output(),
     ]),
@@ -1659,7 +1786,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('account', '--account <NAME>', text, {
         description:
-          'Account of the backend, by name (panels account list). Default: the saved one, or the first one on a cloud computer.',
+          'Account of the backend, by name (staff account list). Default: the saved one, or the first one on a cloud computer.',
       }),
       json_output(),
     ],
@@ -1676,7 +1803,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'ticket repository add',
     'Add a repository of the project to a Ticket, and wait until its checkout is there.',
     [
-      argument('name', '<NAME>', text, { description: 'Its name in `panels project show`.' }),
+      argument('name', '<NAME>', text, { description: 'Its name in `staff project show`.' }),
       option('ticket_id', '--ticket <TICKET_ID>', text, {
         envNames: ['PLAN_TICKET_ID'],
         description: 'Default: your own Ticket.',
@@ -1867,5 +1994,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       json_output(),
     ],
   );
+  for (const [path, description] of USER_GROUPS) group(path, description, 'chief');
+  for (const { path, description, inputs } of USER_COMMANDS)
+    command(path, description, [...inputs, json_output()], { audience: 'chief' });
   return root;
 }

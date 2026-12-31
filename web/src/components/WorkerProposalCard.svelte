@@ -390,17 +390,17 @@
   /* On both proposal screens the card ends in one
      row: the note, then Send back and Approve; Skip and Open ticket stand in the page's top
      band, as staging (owner's choice). On a phone the decisions go under the note. */
-  :is(.worker-proposal, .step-content):has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
-  :is(.worker-proposal, .step-content):has(> .revision) > * { grid-column:1 / -1; }
-  :is(.worker-proposal, .step-content):has(> .revision) > .revision { grid-column:1; }
-  :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:2; margin-top:0; }
-  :is(.worker-proposal, .step-content):has(> .revision) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
-  .step-content:has(> .revision) > .actions[data-made] { padding-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
+  :is(.worker-proposal:not(.in-step), .step-content) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
+  :is(.worker-proposal:not(.in-step), .step-content) > * { grid-column:1 / -1; }
+  :is(.worker-proposal:not(.in-step), .step-content) > .revision { grid-column:1; }
+  :is(.worker-proposal:not(.in-step), .step-content) > .actions { grid-column:2; margin-top:0; }
+  :is(.worker-proposal:not(.in-step), .step-content) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
+  .step-content > .actions[data-made] { padding-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
   .revision[hidden] { display:none; }
-  :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
+  :is(.worker-proposal:not(.in-step), .step-content) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
-    :is(.worker-proposal, .step-content):has(> .revision) > .revision { grid-column:1 / -1; }
-    :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
+    :is(.worker-proposal:not(.in-step), .step-content) > .revision { grid-column:1 / -1; }
+    :is(.worker-proposal:not(.in-step), .step-content) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }

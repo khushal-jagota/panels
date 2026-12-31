@@ -1,13 +1,15 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import MachineChoice from "../machines/MachineChoice.svelte";
   import BackendMachineSettings from "./BackendMachineSettings.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
   const machines = createQuery(() => queries.machines());
-  let selectedMachineId = $state<string | null>(null);
-  const machine = $derived(machines.data?.machines.find(item => selectedMachineId === null ? item.is_home : item.machine_id === selectedMachineId));
+  /** `detail` is the machine that a link names. */
+  let { detail = null }: { detail?: string | null } = $props();
+  let selectedMachineId = $derived(detail);
+  const machine = $derived(machines.data?.machines.find(item => item.machine_id === selectedMachineId) ?? machines.data?.machines.find(item => item.is_home));
 </script>
 
 {#snippet machineChoice()}

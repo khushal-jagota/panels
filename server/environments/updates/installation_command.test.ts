@@ -21,8 +21,8 @@ it('keeps literal paths and production variables without forwarding test-runner 
   try {
     const environment = {
       HOME: join(root, 'literal $HOME'),
-      PLAN_DB_PATH: join(root, 'custom database.sqlite'),
-      PLAN_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: join(root, 'custom database.sqlite'),
+      REGULAR_STAFF_TEST_MODE: '1',
       VITEST: 'true',
       PYTEST_CURRENT_TEST: 'retained',
       LANG: 'C.UTF-8',
@@ -39,7 +39,10 @@ it('keeps literal paths and production variables without forwarding test-runner 
     assert(text.includes('ConditionPathExists=' + join(root, 'marker')));
     assert(text.includes('Environment=' + JSON.stringify('HOME=' + environment.HOME)));
     assert(
-      text.includes('Environment=' + JSON.stringify('PLAN_DB_PATH=' + environment.PLAN_DB_PATH)),
+      text.includes(
+        'Environment=' +
+          JSON.stringify('REGULAR_STAFF_DB_PATH=' + environment.REGULAR_STAFF_DB_PATH),
+      ),
     );
     assert(
       text.includes(
@@ -57,8 +60,8 @@ it('keeps literal paths and production variables without forwarding test-runner 
       'HOME',
       'LANG',
       'LC_NUMERIC',
-      'PLAN_DB_PATH',
-      'PLAN_TEST_MODE',
+      'REGULAR_STAFF_DB_PATH',
+      'REGULAR_STAFF_TEST_MODE',
     ]);
     assert.throws(
       () => installer_unit(['line\nbreak'], join(root, 'marker'), {}),

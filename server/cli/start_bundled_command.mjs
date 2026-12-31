@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 const { app_sha } = JSON.parse(readFileSync(new URL('../../manifest.json', import.meta.url)));
 if (!/^[0-9a-f]{40}$/.test(app_sha)) throw Error('Invalid application revision');
-process.env.PLAN_APP_SHA = app_sha;
+process.env.REGULAR_STAFF_APP_SHA = app_sha;
 const [digest] = process.argv.splice(2, 1);
 const bundle = new URL('./bundled_command.mjs', import.meta.url);
 let command;

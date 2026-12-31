@@ -151,7 +151,7 @@ export function filed_texts_for_agents(
       html_line(path, address) {
         html[address] = links.get(path) ?? path;
         const bytes = filed.html.find((h) => h.path === path)?.byte_count ?? 0;
-        return `(HTML, ${size(bytes)}. Print it with panels ticket show ${ticket.id} ${field}.${address})`;
+        return `(HTML, ${size(bytes)}. Print it with staff ticket show ${ticket.id} ${field}.${address})`;
       },
     });
     result[field] = {

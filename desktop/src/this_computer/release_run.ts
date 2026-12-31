@@ -75,6 +75,6 @@ export async function installerEnvironment(signal: AbortSignal): Promise<NodeJS.
     }
   }
   return Object.fromEntries(Object.entries(base).filter(([name]) =>
-    !name.startsWith('PLAN_') && !name.startsWith('ELECTRON_') && !name.startsWith('DYLD_') && !name.startsWith('LD_')
+    !/^(PLAN|PANELS|REGULAR_STAFF)_/.test(name) && !name.startsWith('ELECTRON_') && !name.startsWith('DYLD_') && !name.startsWith('LD_')
     && name !== 'NODE_OPTIONS' && name !== 'NODE_PATH'));
 }

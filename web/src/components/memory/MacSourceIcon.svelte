@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { MacSource } from "../../lib/memory/macSources";
+  import type { MacSource } from "../../../../server/memory/contracts";
   let { source, size }: { source: MacSource; size: number } = $props();
 </script>
 

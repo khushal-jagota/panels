@@ -4,7 +4,7 @@
 <key>CFBundleDisplayName</key><string>Regular Staff</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
-<key>PanelsKeychainGroup</key><string>$(AppIdentifierPrefix)$(PANELS_APP_BUNDLE_IDENTIFIER)</string>
+<key>RegularStaffKeychainGroup</key><string>$(AppIdentifierPrefix)$(REGULAR_STAFF_SHARED_NAME)</string>
 <key>NSExtension</key>
 <dict>
 <key>NSExtensionPointIdentifier</key><string>com.apple.usernotifications.service</string>

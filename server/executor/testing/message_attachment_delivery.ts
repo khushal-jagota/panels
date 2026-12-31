@@ -150,9 +150,9 @@ export async function prove_message_attachment_delivery(
     },
   });
   const machine_environment = {
-    PLAN_EXECUTOR_ROOT: sender_root,
-    PLAN_EXECUTOR_CHILD_ID: sender_child.child_id,
-    PLAN_EXECUTOR_CAPABILITY: 'fixture-capability',
+    REGULAR_STAFF_EXECUTOR_ROOT: sender_root,
+    REGULAR_STAFF_EXECUTOR_CHILD_ID: sender_child.child_id,
+    REGULAR_STAFF_EXECUTOR_CAPABILITY: 'fixture-capability',
   };
   const cli = async (args: string[], environment: NodeJS.ProcessEnv) => {
     const result = await run_cli(args, environment, async () => Buffer.alloc(0));
@@ -295,8 +295,8 @@ export async function prove_message_attachment_delivery(
     });
     await gateway.start(join(sender_root, 'run', 'executor.sock'));
     const direct = {
-      PLAN_SERVER_URL: 'http://127.0.0.1:' + (app.server.address() as AddressInfo).port,
-      PLAN_LAUNCH_TOKEN: issue_launch_token(database, sender_id),
+      REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:' + (app.server.address() as AddressInfo).port,
+      REGULAR_STAFF_LAUNCH_TOKEN: issue_launch_token(database, sender_id),
     };
     expect(await run(ticket.id, 'plain HTTP text', direct)).toMatchObject({ fate: 'accepted' });
     const text_prompt = await next_prompt();
@@ -405,7 +405,7 @@ export async function prove_message_attachment_delivery(
     });
     const other_sender = {
       ...direct,
-      PLAN_LAUNCH_TOKEN: issue_launch_token(database, receiver_id),
+      REGULAR_STAFF_LAUNCH_TOKEN: issue_launch_token(database, receiver_id),
     };
     for (const id of [file_message_id, plain.message_id]) {
       await expect(status(id, other_sender)).rejects.toThrow('No message receipt');

@@ -16,7 +16,7 @@ let result: unknown;
 if (mode === 'guards') {
   delete process.env.VITEST;
   delete process.env.PYTEST_CURRENT_TEST;
-  process.env.PLAN_TEST_MODE = argument;
+  process.env.REGULAR_STAFF_TEST_MODE = argument;
   globalThis.fetch = async () => {
     throw new Error('Unexpected external HTTP');
   };
@@ -65,10 +65,13 @@ if (mode === 'guards') {
     () => assert_test_database_path('/outside-synthetic-root/database.sqlite'),
     /Tests can only use databases/,
   );
-  assert.equal(assert_test_database_path(process.env.PLAN_DB_PATH!), process.env.PLAN_DB_PATH);
+  assert.equal(
+    assert_test_database_path(process.env.REGULAR_STAFF_DB_PATH!),
+    process.env.REGULAR_STAFF_DB_PATH,
+  );
   result = true;
 } else if (mode === 'host') {
-  process.env.PLAN_TEST_MODE = argument;
+  process.env.REGULAR_STAFF_TEST_MODE = argument;
   const admitted = new Error('cross-area-host-admitted');
   globalThis.__cross_area_admitted = admitted;
   const hooks = registerHooks({

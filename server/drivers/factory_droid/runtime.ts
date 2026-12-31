@@ -89,7 +89,7 @@ function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): B
       home_key: acp_home_key(factory_droid_driver, host.home_sign_in),
       launch(start) {
         const overrides = configuration(host.environment);
-        overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
+        overrides.push(['REGULAR_STAFF_SERVER_URL', host.panels_server_url]);
         if (root) overrides.push(worker_process_root_environment(root));
         return {
           argv: [

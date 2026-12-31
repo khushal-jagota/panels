@@ -215,6 +215,8 @@ export function document_readings_json(
     last_date?: string | null;
     calendar_iso?: string;
     part?: PagePart;
+    /** Build only these ranges of the charts. */
+    show?: ChartSelection;
   } = {},
 ): Record<string, unknown> {
   now = with_calendar_iso(now, options.calendar_iso);
@@ -239,7 +241,7 @@ export function document_readings_json(
       a = first ?? (earliest !== null ? (earliest < b ? earliest : b) : b);
     retained.push([id, a, b]);
   }
-  const category_options = { first_date: first, last_date: last, show: part?.show },
+  const category_options = { first_date: first, last_date: last, show: options.show ?? part?.show },
     [category_ranges, category_dates] = category_read_ranges(sql, shown, now, category_options),
     budget = new Map<string, [string, string]>();
   for (const [id, a, b] of [...retained, ...category_ranges]) {

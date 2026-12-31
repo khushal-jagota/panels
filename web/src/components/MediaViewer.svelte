@@ -66,6 +66,11 @@
     };
   });
 
+  function markDrawn() {
+    mediaViewer.drawn = true;
+    return () => { mediaViewer.drawn = false; };
+  }
+
   function backdrop(event: MouseEvent) {
     if (event.target === event.currentTarget) closeMediaViewer();
   }
@@ -86,7 +91,7 @@
 {#if viewed && item}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div class="media-viewer" role="dialog" aria-modal="true" aria-label={item.label} tabindex="-1"
-    data-media-viewer onclick={backdrop} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 } }}>
+    data-media-viewer {@attach markDrawn} onclick={backdrop} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 } }}>
     <FileBar file={media} onClose={closeMediaViewer} bind:closeButton>
       <span class="ticket-artifact-name">{item.label}</span>
       {#if several}<span class="media-viewer-count" role="status" data-media-viewer-count>{viewed.at + 1} of {viewed.items.length}</span>{/if}

@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isAbsolute } from 'node:path';
 import { copy_environment } from '../../core/environment.ts';

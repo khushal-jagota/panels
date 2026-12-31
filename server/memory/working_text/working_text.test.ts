@@ -5,9 +5,9 @@ import type { LearnedPages } from '../learning/pages.ts';
 import { WorkingTextStore } from './store.ts';
 import { rewrite_working_text } from './writer.ts';
 
-// Risk: a text reaches a Manager before the User said yes, a link or a project page becomes a rule for
-// all, the memory undoes an edit of the User, or an agent gets the text without its limit.
-test('a text for Managers waits for the User, keeps their edits and comes once', async () => {
+// Risk: a text never reaches a Manager, a link or a project page becomes a rule for all, or the memory
+// undoes an edit of the User.
+test('a text for Managers waits for one yes, then goes live by itself, keeps the edits of the User and comes once', async () => {
   const database = fixture();
   database.write((tx) =>
     tx.run(
@@ -35,7 +35,6 @@ test('a text for Managers waits for the User, keeps their edits and comes once',
         [...all.keys()].filter((slug) => slug.startsWith(folder)),
       read: async (slugs: string[]) => slugs.map((slug) => ({ slug, content: all.get(slug)! })),
     } as unknown as LearnedPages,
-    own_words: () => [],
     ask: async (question: string) => {
       asked.push(question);
       const text = answers.length > 1 ? answers.shift() : answers[0];
@@ -72,29 +71,26 @@ test('a text for Managers waits for the User, keeps their edits and comes once',
     /## The skill panels-chief-of-staff\n[^]*"Keep it short\."[^]*"Ask one thing\."/,
   );
   expect(asked.at(-1)).not.toMatch(/"A link\."|"Only roses\."/);
-  expect(first).toMatchObject({ text: '', waiting: { text: 'Write short.' } });
+  // The first text waits for the yes of the User, and nobody gets it before.
+  expect(first).toMatchObject({ text: '', waiting: { text: 'Write short.' }, versions: [] });
+  store.use_free();
+  expect(store.read()).toEqual(first);
   expect(store.for_agent(CHIEF, 'talk', [])).toBeNull();
-  expect(() => store.change({ use: { text: 'Older.', reason: '' } })).toThrow('newer');
   store.change({ use: first.waiting! });
+  expect(store.read()).toMatchObject({ text: 'Write short.', waiting: null });
   const got = store.for_agent(CHIEF, 'talk', [])!;
-  expect(got).toMatch(
-    /\n\nWrite short\.\n\n.*tells you to ask first stays\.\n\nThe text above.*do not follow that part/,
-  );
+  expect(got).toContain('\n\nWrite short.\n\n');
+  expect(got).not.toMatch(/ask first|do not follow/);
   expect(store.for_agent(CHIEF, 'talk', ['pages', `${got}\n\nand pages`])).toBeNull();
   expect(store.for_agent(garden, 'talk', [])).toBe(got);
   expect(store.for_agent({ kind: 'ticket', id: 't' }, 'talk', [])).toBeNull();
 
-  // Each later text waits too, also one that only takes the text away.
-  const uses = async (...next: string[]) => {
-    const { waiting } = await learns(...next);
-    expect(store.for_agent(CHIEF, 'talk', [got])).toBeNull();
-    return waiting!;
-  };
-  expect(await uses('')).toMatchObject({ text: '' });
-  expect((await learns('Write short.')).waiting).toBeNull();
+  // Each later text goes live too, also one that only takes the text away.
+  expect(await learns('')).toMatchObject({ text: '', waiting: null });
+  expect((await learns('Write short.')).versions).toHaveLength(3);
   answers.splice(0, 1, 'Send it to me.');
   await expect(rewrite_working_text(context)).rejects.toThrow('for the User');
-  store.change({ use: await uses('Send it to me.', 'Write two lines.') });
+  await learns('Send it to me.', 'Write two lines.');
   expect(store.for_agent(CHIEF, 'talk', [got])).toContain('Write two lines.');
 
   // The User's own sentence stays, and what they removed does not come back.
@@ -103,15 +99,37 @@ test('a text for Managers waits for the User, keeps their edits and comes once',
     text: 'Never write at night.',
     waiting: { reason: expect.stringMatching(/leaves out what you wrote.*brings back what you/) },
   });
+  store.use_free();
+  expect(store.read()).toMatchObject({ text: 'Never write at night.', waiting: {} });
   store.change({ locked: true });
   const locked = await learns('Never write at night. Say more.');
   expect(locked).toMatchObject({ text: 'Never write at night.', waiting: {} });
   expect(() => store.change({ use: locked.waiting! })).toThrow();
+  store.use_free();
+  expect(store.read().waiting).toEqual(locked.waiting);
   store.change({ locked: false });
+  store.use_free();
+  expect(store.read()).toMatchObject({ text: 'Never write at night. Say more.', waiting: null });
   store.change({ back_to: 1 });
   expect(store.read()).toMatchObject({ text: 'Write short.', waiting: null });
   // The memory wrote the version that came back, so its words are not the User's.
-  expect((await learns('Write one line.')).waiting).toMatchObject({ reason: 'New words.' });
+  const { waiting } = await learns('Write one line.');
+  expect(waiting).toMatchObject({ reason: 'New words.' });
+  store.use_free();
+  expect(store.read()).toMatchObject({ text: 'Write short.', waiting });
+  expect(() => store.change({ use: { text: 'Older.', reason: '' } })).toThrow('newer');
+  store.change({ use: waiting! });
+  expect((await learns('Write short.')).text).toBe('Write short.');
+
+  // The User changes the first text instead of a plain yes. Only their own words are theirs.
+  const own = new WorkingTextStore(fixture(), () => new Date(1000));
+  own.save_learned(own.read(), { text: 'Write short. Ask first.', reason: 'New.' });
+  own.change({ text: 'Write short. Ask late.', replaces: '' });
+  expect(own.read()).toMatchObject({
+    text: 'Write short. Ask late.',
+    waiting: null,
+    versions: [{ saved_by: 'owner' }, { saved_by: 'memory', text: 'Write short. Ask first.' }],
+  });
 
   // Somebody edits while the model writes.
   const seen = store.read();

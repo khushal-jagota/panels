@@ -1,5 +1,5 @@
 import { IDLE } from "../../../../server/tickets/logic/status_presentation";
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery } from "../createQuery";
 import { untrack } from "svelte";
 import { jsonQuery, queries } from "../queryCatalogue";
 import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../ticketMachines";
@@ -8,7 +8,7 @@ import { navigationApplication } from "../navigation/application.svelte";
 import { ConversationViewReader } from "./view/reader.svelte";
 import type { ConversationView } from "./wire";
 import { resolveModelPicker } from "./modelPicker";
-import { askWaitingFor, WAITING_FOR_CHECKS, waitingWords, waitsForChecks } from "./dockPresentation";
+import { askWaitingFor, WAITING_FOR_CHECKS, WAITING_FOR_PROGRAM, waitingWords, waitsForChecks } from "./dockPresentation";
 import { preselectedValue } from "./composer";
 
 export type ConversationPreviewSource = {
@@ -108,13 +108,14 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
     if (currentActivity === "waiting_for_you") return waitingWords(askWaitingFor(status));
     if (waitsForChecks(status)) return WAITING_FOR_CHECKS;
     if (currentActivity === "working" || currentActivity === "background") return "Working";
-    if (currentActivity === "starting") return "Setting up";
+    if (currentActivity === "starting") return status?.waiting_for_program ? WAITING_FOR_PROGRAM : "Setting up";
     return IDLE;
   });
   return {
     get modelLabel() { return modelLabel; },
     get currentActivity() { return currentActivity; },
     get activity() { return activity; },
+    get waitingForProgram() { return status?.waiting_for_program === true; },
     get startedAtUnixMilliseconds() { return activity === "Working" ? reader?.workStartedAt ?? null : null; }
   };
 }

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 ios/scripts/check-test-files.sh
 [ -d web/node_modules ] || (cd web && npm ci)
-build=$(mktemp -d "${TMPDIR:-/tmp}/panels-offline-tests.XXXXXX")
+build=$(mktemp -d "${TMPDIR:-/tmp}/regular-staff-offline-tests.XXXXXX")
 trap 'status=$?; rm -rf "$build" || true; exit $status' EXIT
 touch "$build/.metadata_never_index"
 mkdir -p "$build/Sources/RegularStaff" "$build/Tests/RegularStaffTests"
@@ -25,6 +25,11 @@ cp ios/RegularStaffTests/ConnectionsTests.swift ios/RegularStaffTests/MemoryTest
 cp ios/RegularStaffTests/TicketTests.swift ios/RegularStaffTests/ModelDecodingTests.swift "$build/Tests/RegularStaffTests/"
 cp ios/RegularStaffTests/NotificationTests.swift ios/RegularStaffTests/PushPassTests.swift ios/RegularStaffTests/FirstConnectionTests.swift ios/RegularStaffTests/ArtifactLogicTests.swift ios/RegularStaffTests/WorkerScreenTests.swift ios/RegularStaffTests/PageTests.swift ios/RegularStaffTests/NavigationViewTests.swift ios/RegularStaffTests/ResourceRefreshTests.swift ios/RegularStaffTests/LiveSocketTests.swift ios/RegularStaffTests/ReviewMessageTests.swift ios/RegularStaffTests/ReviewChiefMessageTests.swift ios/RegularStaffTests/ReviewDecisionTests.swift ios/RegularStaffTests/ReviewQueueTests.swift ios/RegularStaffTests/ReviewSkipsTests.swift ios/RegularStaffTests/OfflineTests.swift ios/RegularStaffTests/ReviewSavedWorkTests.swift ios/RegularStaffTests/ConversationTests.swift ios/RegularStaffShareTests/ShareRetryTests.swift ios/RegularStaffTests/ManagerRetirementTests.swift "$build/Tests/RegularStaffTests/"
 cp -R ios/RegularStaffTests/Fixtures "$build/Tests/RegularStaffTests/"
+mkdir "$build/Tests/RegularStaffTests/Fixtures/Signing"
+for target in RegularStaff RegularStaffNotificationService; do
+  cp ios/$target/Info.plist "$build/Tests/RegularStaffTests/Fixtures/Signing/$target.plist"
+  cp ios/$target/$target.entitlements "$build/Tests/RegularStaffTests/Fixtures/Signing/"
+done
 mkdir -p "$build/assets" "$build/web/src/lib/proposalCard" && cp assets/{htmlAnswers.js,tokens.css} "$build/assets/" && cp web/src/lib/proposalCard/{insideFrame.js,frameNames.json,frameParts.css,fold.css} "$build/web/src/lib/proposalCard/"
 mkdir -p "$build/server/files/closed_page" && cp server/files/closed_page/says_left_out.js server/files/closed_page/without_scripts.js "$build/server/files/closed_page/"
 mkdir -p "$build/server/review_skips" "$build/server/shared" && cp server/shared/workedLine.cases.json "$build/server/shared/" && cp server/review_skips/skip_rule_cases.json "$build/server/review_skips/"
@@ -34,4 +39,4 @@ import PackageDescription
 let package = Package(name: "RegularStaffOfflineTests", platforms: [.macOS(.v15)], products: [.library(name: "RegularStaff", targets: ["RegularStaff"])], targets: [.target(name: "RegularStaff"), .testTarget(name: "RegularStaffTests", dependencies: ["RegularStaff"], resources: [.copy("Fixtures")])])
 SWIFT
 node ios/scripts/page-parity.cjs "$build/page-parity.json"
-REGULAR_STAFF_PAGE_PARITY_PATH="$build/page-parity.json" PANELS_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"
+REGULAR_STAFF_PAGE_PARITY_PATH="$build/page-parity.json" REGULAR_STAFF_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"

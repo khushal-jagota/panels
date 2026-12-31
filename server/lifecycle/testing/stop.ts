@@ -197,8 +197,8 @@ export async function stop_host_proof(spec: {
     if (spec.mode === 'failure') setInterval(() => {}, 2_147_483_647);
     await finished.promise;
     if (spec.mode !== 'http') return;
-    delete process.env.PLAN_SERVER_LISTENER_FD;
-    process.env.PLAN_PORT = '0';
+    delete process.env.REGULAR_STAFF_SERVER_LISTENER_FD;
+    process.env.REGULAR_STAFF_PORT = '0';
     // A leaked referenced timer cannot keep the actual entry alive after all application
     // finalizers complete.
     setInterval(() => {}, 2_147_483_647);

@@ -443,7 +443,11 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     await try_start('other1');
     await try_start('other2');
     const old = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], {
-      env: { PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_old', PLAN_WORKER_PROCESS_ROOT: folder },
+      env: {
+        PLAN_ACTOR: 'worker',
+        PLAN_TICKET_ID: 't_old',
+        REGULAR_STAFF_WORKER_PROCESS_ROOT: folder,
+      },
       stdio: 'ignore',
     });
     const ended = once(old, 'exit');

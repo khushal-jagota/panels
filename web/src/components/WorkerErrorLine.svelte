@@ -2,7 +2,7 @@
   /* A Worker or a command whose step errored: one red line, in the ErrorLine look. Pressed, it opens in
      place into the same red surface: what happened, and Cancel and the button that
      tries again. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import Button from "./Button.svelte";
   import ProblemLine from "./ProblemLine.svelte";
   import ChoiceMenu from "./ChoiceMenu.svelte";

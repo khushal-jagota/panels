@@ -10,7 +10,7 @@ import { failure } from '../contracts.ts';
 // against the active child runtime.
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === 'panels:attention') {
+    if (/^(?:regular-staff|panels):attention$/.test(specifier)) {
       return {
         url: new URL('../../attention/collection.ts', import.meta.url).href,
         shortCircuit: true,

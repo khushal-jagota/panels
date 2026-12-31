@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../server/shared/appAddress";
   import { visit } from "./lib/pageMove/visit";
   import { leavingManagers } from "./lib/managers/archive.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "./lib/createQuery";
   import { queries } from "./lib/queryCatalogue";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "./lib/compactLayout";
   import LazyRegion from "./components/LazyRegion.svelte";
@@ -55,9 +56,11 @@
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { updateRoute } from "./lib/updates/route";
   import { replacingScreens, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
+  import { RETRY_POLL_MS } from "../../desktop/src/updates/retry";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
   import { movedServerCard, updateCard, updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
+  import { updateActionErrorText, updateActionPlace, updateErrorStays, type UpdateActionError, type UpdateActionPlace } from "./lib/updates/logic/actionError";
   import { performUpdateAction, settleUpdateStarting, updateAccepted, updatePressedAt, updateStarting } from "./lib/updates/api";
   import { readUpdateSession, saveUpdateSession, startingUpdateProgress, updateCoverView } from "./lib/updates/cover";
   import type { UpdateStatus } from "./lib/updates/contracts";
@@ -83,11 +86,16 @@
   import { computer, linuxDesktop } from "./desktop/computer";
   import { desktopBridge } from "./desktop/bridge";
   import { answerCapture } from "./lib/capture/send";
+  import { capturePeople } from "./lib/capture/people";
+  import { offerPointing, warnAboutKeys } from "./lib/capture/offer";
+  import { followCaptureKeys } from "./lib/capture/keys.svelte";
+  import { blockPointing } from "./lib/capture/pointing.svelte";
+  import PointWindow from "./components/capture/PointWindow.svelte";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
   import { joinedMachine } from "./lib/homeSetup/address";
   import DeviceRemovedCover from "./components/DeviceRemovedCover.svelte";
-  import { claimsCards } from "./lib/review/claimsCards";
+  import { memoryCards } from "./lib/review/memoryCards";
   import { browserRemoved } from "./lib/deviceRemoval";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
@@ -130,7 +138,7 @@
       return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
     });
     const archiving = presented?.messages.filter(message => message.kind === "manager" && leavingManagers.has(message.id)).length ?? 0;
-    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving) + $claimsCards;
+    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving) + $memoryCards;
   });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
@@ -157,17 +165,19 @@
     if (setupOpen) void import("./components/homeSetup/HomeSetup.svelte").then(module => { HomeSetup = module.default; });
     else if (!homeSetup.isPending) document.documentElement.removeAttribute("data-office-opens");
   });
+  let updateClock = $state(mountedAt);
+  const waitingForRetry = $derived((updateSession.retryWait?.until ?? 0) > updateClock);
   const updates = createQuery(() => {
     // The status follows its revision: the server announces discovery, a new attempt, and an
     // attempt that another client started. While an update runs, or the page is paused, the
     // change signal can pause with the server, so the read polls until that ends.
     const pressed = $updateStarting !== null, paused = pausedForPolling;
+    const waiting = waitingForRetry;
     return { ...queries.updates(),
       refetchInterval: (query: {state: {data?: {body: import("./lib/updates/contracts").UpdateStatus}}}) =>
-        updateNeedsPolling(query.state.data?.body, pressed, paused) ? UPDATE_RECOVERY_POLL_MS : false,
+        waiting ? RETRY_POLL_MS : updateNeedsPolling(query.state.data?.body, pressed, paused) ? UPDATE_RECOVERY_POLL_MS : false,
       refetchIntervalInBackground: true, retry: false };
   });
-  let updateClock = $state(mountedAt);
   $effect(() => {
     const status = updates.data;
     updates.dataUpdatedAt;
@@ -190,6 +200,10 @@
     const cancelExpiry = expires !== null && expires > Date.now()
       ? atUpdateDeadline(expires, () => { updateClock = Date.now(); }) : undefined;
     return () => { cancelDeadline?.(); cancelExpiry?.(); cancelHandBack?.(); };
+  });
+  $effect(() => {
+    const until = updateSession.retryWait?.until;
+    if (until && waitingForRetry) return atUpdateDeadline(until, () => { updateClock = Date.now(); });
   });
   const cover = $derived(updateCoverView({
     status: updates.data, connection: $connectionStatus, starting: $updateStarting !== null,
@@ -218,7 +232,9 @@
     const success = desktopResult === undefined ? previous.success :
       updateSuccess(status, previous.success, observedAttempt, Date.now(), !!view || coverOnScreen, desktopResult);
     const continued = status && status.attempt?.attempt_id !== previous.continued ? null : previous.continued;
-    const next = { progress, observedAttempt, success, continued };
+    const retryWait = view?.retryUntil !== undefined && status?.attempt
+      ? { attempt: status.attempt.attempt_id, until: view.retryUntil } : undefined;
+    const next = { progress, observedAttempt, success, continued, retryWait };
     if (JSON.stringify(next) !== JSON.stringify(previous)) updateSession = next;
     if (view) {
       coverOnScreen = true;
@@ -235,48 +251,54 @@
     typeof (desktopBridge() as { desktopUpdatePage?: unknown } | undefined)?.desktopUpdatePage === "function";
   /** In the desktop app, the bundled update page confirms and runs the update. False in a browser. */
   async function openUpdatePage(): Promise<boolean> {
+    const place = updatePlace;
     updateError = null;
     const route = await updateRoute(desktopBridge());
     // A failed bridge call stays in the desktop app. Pressing Update again asks the bridge again.
     if (route === "bridge_failed") {
-      updateError = `Regular Staff could not open the ${computer} update. Try again.`;
+      showUpdateError(place, `Regular Staff could not open the ${computer} update. Try again.`);
       return true;
     }
     if (route === "web") return false;
     // A shell that keeps a picture of the screen for the confirm saves the screens itself, after
     // the picture. An older shell expects them saved before the page leaves.
-    if (!shellKeepsPicture() && await window.__panelsPrepareScreenReplacement?.() === false) {
-      updateError = "Regular Staff could not save the current screen for the update. Try again.";
+    if (!shellKeepsPicture() && await window.__regularStaffPrepareScreenReplacement?.() === false) {
+      showUpdateError(place, "Regular Staff could not save the current screen for the update. Try again.");
       return true;
     }
-    location.assign("panels://update/");
+    location.assign(`${location.protocol}//update/`);
     return true;
   }
   async function openUpdate(): Promise<void> {
+    const place = updatePlace;
     if (await openUpdatePage() || !updates.data) return;
-    confirmAction = "install";
+    confirmed = { action: "install", place };
     void confirmDialog.open(updates.data);
   }
   /** Install opens the confirm. So does Try again on the card, and it then retries. In the Mac
    *  app the update page confirms it, when the shell's update page can retry a failed update. */
-  let confirmAction: "install" | "retry" = "install";
+  let confirmed: { action: "install" | "retry"; place: UpdateActionPlace | null } = { action: "install", place: null };
   async function retryFromCard(action: "retry" | "retry_machines"): Promise<void> {
+    const place = updatePlace;
     if (action !== "retry") return void runUpdate(action);
     if (shellKeepsPicture() && await openUpdatePage()) return;
     if (!updates.data) return;
-    confirmAction = "retry";
+    confirmed = { action: "retry", place };
     void confirmDialog.open(updates.data);
   }
   // The Mac app's own version, for the Updated card. A browser has none to name.
   let desktopVersion = $state<string | null>(null);
   void Promise.resolve(desktopBridge()?.liveConnection?.() ?? null)
     .then(connection => { desktopVersion = connection?.identity.version ?? null; }).catch(() => {});
-  let updateError = $state<string | null>(null);
-  async function runUpdate(action: "install" | "retry" | "retry_machines", status = updates.data): Promise<void> {
+  let updateError = $state.raw<UpdateActionError | null>(null);
+  function showUpdateError(place: UpdateActionPlace | null, text: string | null): void {
+    updateError = place && text ? { ...place, text } : null;
+  }
+  async function runUpdate(action: "install" | "retry" | "retry_machines", status = updates.data, place = updatePlace): Promise<void> {
     if (!status) return;
     updateError = null;
     try { await performUpdateAction(status, { action }); }
-    catch (cause) { updateError = cause instanceof Error ? cause.message : "The update action failed."; }
+    catch (cause) { showUpdateError(place, updateActionErrorText(cause)); }
   }
   function continueAfterFailure(): void {
     updateError = null;
@@ -285,6 +307,10 @@
   const update = $derived(updatePresentation({ status: updates.data, connection: $shownConnection,
     pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
     macAvailable, appTooOld: $appTooOld, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
+  const updatePlace = $derived(updateActionPlace(updates.data, update.state, !!cover || coverOnScreen));
+  $effect(() => { if (updateError && !updateErrorStays(updateError, updatePlace)) updateError = null; });
+  const isConnected = $derived($connectionStatus === "connected");
+  $effect(() => { if (isConnected) updateError = null; });
   const sidebar = sidebarQueue();
   onDestroy(sidebar.destroy);
   let iPhoneOffered = $state(false);
@@ -310,14 +336,28 @@
   $effect(() => offerMemory(memory.data, memorySetupOpen));
   const wrapped = createQuery(() => ({ ...queries.wrapped(), enabled: iPhoneOffered && !!presented }));
   $effect(() => offerWrapped(wrapped.data));
+  // The last of the offers: it takes the place only after every other card had its turn.
+  const answered = (query: { isSuccess: boolean; failureCount: number }) => query.isSuccess || query.failureCount > 0;
+  let othersAnswered = $state(false);
+  $effect(() => {
+    // The query library reports only the fields that were read before they changed, so read both from the start.
+    const wrap = answered(wrapped), staff = answered(memory);
+    // A failed question that runs again counts as open, and must not take the card away.
+    if (iPhoneOffered && presented && wrap && ($selfImprovingStaffIsShown === false || staff)) othersAnswered = true;
+  });
+  $effect(() => offerPointing(othersAnswered && wideLayout.current));
+  blockPointing(() => shellBlocked || officeOpen);
   onDestroy(startPhoneTravel());
   let route = $state(currentPage());
   let reviewTicket = $state<string | null>(null);
   /** The setup of the memory has the whole pane. */
   const memorySetupOpen = $derived(route.hash === SETUP_HREF);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
+  const avatars = createQuery(() => queries.avatars());
+  const staffToShow = () => capturePeople(presented, route.workspace?.selection ?? null, avatars.data);
+  onMount(() => followCaptureKeys(warnAboutKeys));
   onMount(() => desktopBridge()?.onCapture?.(request =>
-    answerCapture(request, sidebarRead ? presented?.ticketsById.values() ?? [] : [], ticketPage)));
+    answerCapture(request, () => sidebarRead ? staffToShow() : [])));
   let connectionCard: SidebarCard | null = null;
   /** Review shows this Ticket's card. `at` makes each press a new request. */
   let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);
@@ -354,7 +394,7 @@
     }
     if (connectionCard) cards.push(connectionCard);
     const programs = agentProgramCard(updates.data);
-    if (programs && !(route.name === "settings" && route.params.detail === "agent-programs")) cards.push(programs);
+    if (programs && !(route.name === "settings" && route.params.section === "backends")) cards.push(programs);
     const news = releasePageCard(updates.data, state);
     if (news) cards.push(news);
     else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, canUpdateApp));
@@ -436,7 +476,7 @@
     const bridge = desktopBridge();
     if (linuxDesktop) void bridge?.supportsDesktopUpdate?.().then(value => { canUpdateApp = value; }).catch(() => {});
     let macOfferTimer: number | undefined;
-    if (location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
+    if (isAppProtocol(location.protocol) && location.host === "app" && bridge?.macUpdateAvailable) {
       const readMacOffer = () => { void bridge.macUpdateAvailable().then(value => { macAvailable = value; }).catch(() => {}); };
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
@@ -458,7 +498,7 @@
       // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
     });
-    const updateFailed = () => { updateError = `Regular Staff could not open the ${computer} update. Try again.`; };
+    const updateFailed = () => { showUpdateError(updatePlace, `Regular Staff could not open the ${computer} update. Try again.`); };
     window.addEventListener("panels-update-open-failed", updateFailed);
     startChangeStream();
     startReleaseMonitor();
@@ -494,8 +534,8 @@
 {#if openMonth.month !== null}{#key openMonth.month}{#await import("./components/WrappedMonth.svelte") then page}<page.default month={openMonth.month} />{/await}{/key}{/if}
 {#if installSteps.open}<InstallSteps onclose={() => installSteps.open = false} />{/if}
 <OutsideLinkDialog />
-<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
-<UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
+<UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmed.action, status, confirmed.place); }} />
+<UpdateCover view={cover} boot={coverBoot} error={updateError?.card === "cover" ? updateError.text : null} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />
 {#if startRead}<ReviewAhead count={presented?.globalCounts?.review ?? null} />{/if}
 <LinkHover />
@@ -504,6 +544,7 @@
 <CloudSetupSheet />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
+<PointWindow people={staffToShow} />
 <HeldKeys />
 <Tooltip />
 

@@ -1,4 +1,5 @@
 import { dirname } from 'node:path';
+import type { BuiltInDriverFacts } from '../../../drivers/built_in_manifests.ts';
 import type { ProbeRecipe } from '../../../drivers/core/status.ts';
 import type { BackendInstallMethod } from '../contracts.ts';
 
@@ -9,6 +10,11 @@ export function has_update_recipe(recipe: ProbeRecipe): boolean {
     !!recipe.python_tool ||
     !!recipe.homebrew_packages?.length
   );
+}
+
+/** False for an agent that uses the program of another agent. */
+export function checks_for_updates(driver: BuiltInDriverFacts): boolean {
+  return driver.client.machine_named === true || has_update_recipe(driver.manifest.status_recipe);
 }
 
 interface Installation {

@@ -2,11 +2,15 @@ import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
-/** All that an agent can do that works in the memory. It has no shell, no file and no network. */
+export interface Picture {
+  readonly mimeType: string;
+  readonly data: string;
+}
+/** The memory tools available to a memory agent. It has no shell and no file tools. */
 export interface MemoryTools {
+  readonly picture?: (number: number) => Picture | undefined;
   commands(): Promise<readonly MemoryCommandDescription[]>;
   use(name: string, input: unknown): Promise<MemoryCommandAnswer>;
   /** The skills of GBrain, word for word. Null in a package without them. */
@@ -24,15 +28,6 @@ export interface ToolRequest {
 const text = { type: 'string' } as const;
 const SCHEMA = 'docs/GBRAIN_RECOMMENDED_SCHEMA.md';
 const INDEX = 'docs/guides.txt';
-let guides: Record<string, string> | undefined;
-async function guide(path: string): Promise<string> {
-  if (!guides) {
-    const data = await readFile(new URL('docs/guides.json.gz', import.meta.url));
-    guides = JSON.parse((await promisify(gunzip)(data)).toString()) as Record<string, string>;
-  }
-  if (!Object.hasOwn(guides, path)) throw new Error('This guide is not shipped with Regular Staff');
-  return guides[path]!;
-}
 const TOOLS = [
   {
     name: 'list_commands',
@@ -56,28 +51,44 @@ const TOOLS = [
   },
 ];
 
+/** Guide paths index the packaged texts. They never select a file on the home machine. */
+export class GuideNotShipped extends Error {
+  constructor() {
+    super('This guide is not shipped with Regular Staff');
+  }
+}
+let guides: Record<string, string> | undefined;
+export async function read_skill(folder: string | null, path: string): Promise<string> {
+  if (path.startsWith('docs/')) {
+    try {
+      if (path === SCHEMA || path === INDEX)
+        return await readFile(new URL(path, import.meta.url), 'utf8');
+      if (!guides) {
+        const data = await readFile(new URL('docs/guides.json.gz', import.meta.url));
+        guides = JSON.parse((await promisify(gunzip)(data)).toString()) as Record<string, string>;
+      }
+      if (!Object.hasOwn(guides, path)) throw new GuideNotShipped();
+      return guides[path]!;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new GuideNotShipped();
+      throw error;
+    }
+  }
+  const root = resolve(folder ?? '');
+  const file = resolve(root, path.replace(/^skills\//, ''));
+  if (folder === null || !file.startsWith(root + sep)) throw new Error('There is no such skill');
+  return readFile(file, 'utf8');
+}
+
 async function use_tool(
   tools: MemoryTools,
   name: string,
   given: Readonly<Record<string, unknown>>,
 ): Promise<MemoryCommandAnswer> {
   const answer = (value: string) => ({ is_error: false, text: value, notices: [] });
-  if (name === 'read_skill') {
-    if (given.path === SCHEMA)
-      return answer(await readFile(new URL(SCHEMA, import.meta.url), 'utf8'));
-    if (given.path === INDEX)
-      return answer(await readFile(new URL(INDEX, import.meta.url), 'utf8'));
-    if (typeof given.path === 'string' && given.path.startsWith('docs/'))
-      return answer(await guide(given.path));
-    const root = resolve(tools.skills_folder ?? '');
-    const path = resolve(root, String(given.path).replace(/^skills\//, ''));
-    if (tools.skills_folder === null || !path.startsWith(root + sep))
-      throw new Error('There is no such skill');
-    return answer(await readFile(path, 'utf8'));
-  }
-  const commands = (await tools.commands()).filter((one) =>
-    MEMORY_AGENT_COMMANDS.includes(one.name),
-  );
+  if (name === 'read_skill')
+    return answer(await read_skill(tools.skills_folder, String(given.path)));
+  const commands = await tools.commands();
   const wanted = given.name === undefined ? null : String(given.name);
   const found = commands.find((command) => command.name === wanted);
   if (wanted !== null && !found)
@@ -106,9 +117,31 @@ export async function answer_tools(tools: MemoryTools, request: ToolRequest): Pr
       serverInfo: { name: 'memory', version: '1' },
     });
   if (method === 'ping') return result({});
-  if (method === 'tools/list') return result({ tools: TOOLS });
+  if (method === 'tools/list')
+    return result({
+      tools: tools.picture
+        ? [
+            ...TOOLS,
+            {
+              name: 'view_picture',
+              description: 'Open a picture by number, starting at 1.',
+              inputSchema: {
+                type: 'object',
+                properties: { number: { type: 'integer', minimum: 1 } },
+                required: ['number'],
+              },
+            },
+          ]
+        : TOOLS,
+    });
   if (method !== 'tools/call')
     return { jsonrpc: '2.0', id, error: { code: -32601, message: 'There is no such method' } };
+  if (params?.name === 'view_picture' && tools.picture) {
+    const picture = tools.picture(Number(params.arguments?.number));
+    return picture
+      ? result({ content: [{ type: 'image', ...picture }] })
+      : result({ isError: true, content: [{ type: 'text', text: 'Unknown picture number' }] });
+  }
   let answer: MemoryCommandAnswer;
   try {
     const input = JSON.stringify(params?.arguments ?? {}).replaceAll('@\u2060', '@');

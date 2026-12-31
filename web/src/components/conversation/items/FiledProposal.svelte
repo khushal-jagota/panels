@@ -1,7 +1,7 @@
 <script lang="ts">
   /** The proposal under its line in the chat, as it was filed. The home says which files it opens
    *  and whether it waits. While it waits, it has the decisions of the Ticket page. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../../lib/createQuery";
   import { is_brief_field } from "../../../../../server/shared/workflow";
   import { card_of_text } from "../../../../../server/tickets/logic/proposal_parts/contracts.ts";
   import { isBrokenTicket } from "../../../lib/ticketIntegrity";

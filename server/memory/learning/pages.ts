@@ -32,8 +32,8 @@ export const FENCE =
 const SOURCE = 'default';
 /** The pages that Regular Staff itself reads and writes in GBrain, through its normal commands. */
 export class LearnedPages {
-  readonly #memory: MemoryService;
-  constructor(memory: MemoryService) {
+  readonly #memory: Pick<MemoryService, 'use_for_learning'>;
+  constructor(memory: Pick<MemoryService, 'use_for_learning'>) {
     this.#memory = memory;
   }
   async #ask(name: string, input: unknown): Promise<unknown> {
@@ -210,7 +210,7 @@ export class LearnedPages {
   async write(
     slug: string,
     content: string,
-    more: { readonly drop_timeline?: true } = {},
+    more: { readonly content_origin?: 'tool_output'; readonly drop_timeline?: true } = {},
   ): Promise<void> {
     const present = await this.current(slug);
     if (present?.content === content) return;
@@ -242,12 +242,6 @@ export class LearnedPages {
         /^(conversation|proposal)-/.test(row.source)
       )
         await this.keep_original(slug, row.source, {});
-  }
-  /** The original goes first, because a retry skips a note that is gone. */
-  async remove_note(slug: string): Promise<void> {
-    if ((await this.current(slug)) === null) return;
-    await this.clear_original(slug);
-    await this.remove(slug);
   }
   async keep_original(slug: string, source: string, data: Record<string, unknown>): Promise<void> {
     await this.#ask('put_raw_data', { slug, source, data });

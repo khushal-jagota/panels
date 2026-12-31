@@ -8,7 +8,7 @@ import { MemoryFolder } from '../../folder.ts';
 import { MemoryService, type MemoryServiceOptions } from '../../service.ts';
 import { PastWork } from '../past_work.ts';
 import { LearningQueue } from '../queue.ts';
-import { invented } from './invented.ts';
+import { invented, with_file } from './invented.ts';
 import { hash } from '../checked_set.ts';
 
 const manager = { kind: 'manager', id: 'm_orchard' } as const;
@@ -121,7 +121,25 @@ function home() {
 
 export async function file_past_work() {
   const topics = home();
-  await topics.past.preview(manager, invented(2, undefined, false, true));
+  const other_words = (from: string, to: string) => {
+    const set = invented();
+    const path = `pages/${slug}.md`;
+    const page = Buffer.from(set.files[path]!, 'base64').toString();
+    expect(page).toContain(from);
+    return with_file(set, path, page.replace(from, to));
+  };
+  // The words of a remark are not compared with the messages, and they need no quotation marks.
+  for (const to of ['“Take all of orchard 0.”', 'They want orchard 0.']) {
+    const misquoted = home();
+    // A page that changed since gets the remark too.
+    misquoted.pages.set(slug, 'Newer words.\n\n<!-- timeline -->\n\n- Newer line.\n');
+    await misquoted.past.preview(other_words('“Pick orchard 0.”', to));
+    await misquoted.run();
+    expect(misquoted.past.view()[0]?.state).toBe('added');
+    expect(misquoted.pages.get(slug)).toContain(to);
+  }
+  await expect(topics.past.preview(other_words(`[[${note}]]`, 'A visit'))).rejects.toThrow();
+  await topics.past.preview(invented(2, undefined, false, true));
   await topics.run();
   expect(topics.pages.get('wiki/concepts/fruit-0')).toContain('Fresh apples.');
   expect(topics.pages.get('sources/fruit-1')).toContain('Fresh apples.');
@@ -139,10 +157,8 @@ export async function file_past_work() {
     transfers.receive(agent, { ...part, part: part.part.slice(0, half), last: false }),
   ).toBeNull();
   expect(() => transfers.receive(manager, end)).toThrow();
-  expect((await past.preview(agent, transfers.receive(agent, end))).digest).toBe(input.digest);
-  await expect(past.preview(agent, input)).rejects.toMatchObject({ code: 'agent_forbidden' });
-  await expect(past.preview(manager, { ...input, digest: hash('another') })).rejects.toThrow();
-  await expect(past.preview(manager, { ...input, report: '' })).rejects.toThrow();
+  // Without an offer the check saves nothing.
+  expect((await past.preview(transfers.receive(agent, end))).id).toBeNull();
   const changedNote = structuredClone(input);
   const path = 'pages/' + note + '.md';
   changedNote.files[path] = Buffer.from(
@@ -150,28 +166,26 @@ export async function file_past_work() {
       .toString()
       .replace('facts_backstop: "off"', 'facts_backstop: "yes"'),
   ).toString('base64');
-  await expect(past.preview(manager, changedNote)).rejects.toThrow();
+  await expect(past.preview(changedNote)).rejects.toThrow();
   const changed = structuredClone(input);
 
   changed.files['pages/' + slug + '.md'] = Buffer.from('other').toString('base64');
-  await expect(past.preview(manager, changed)).rejects.toThrow();
-  // A fresh digest cannot make a wrong count or an exposed key safe.
+  await expect(past.preview(changed)).rejects.toThrow();
+  // A manifest that fits cannot make a wrong count or an exposed key safe.
   const wrong = structuredClone(input);
   const manifest = JSON.parse(Buffer.from(wrong.files['manifest.json']!, 'base64').toString());
   manifest.counts.pages++;
   wrong.files['manifest.json'] = Buffer.from(JSON.stringify(manifest)).toString('base64');
-  wrong.digest = hash(JSON.stringify(manifest));
-  await expect(past.preview(manager, wrong)).rejects.toThrow();
+  await expect(past.preview(wrong)).rejects.toThrow();
   manifest.counts.pages--;
   const unsafe = 'NAME_API_KEY=OnlyLettersHere';
   manifest.files.push({ path: 'README.md', bytes: unsafe.length, sha256: hash(unsafe) });
   manifest.counts.files++;
   wrong.files['README.md'] = Buffer.from(unsafe).toString('base64');
   wrong.files['manifest.json'] = Buffer.from(JSON.stringify(manifest)).toString('base64');
-  wrong.digest = hash(JSON.stringify(manifest));
-  await expect(past.preview(manager, wrong)).rejects.toThrow();
+  await expect(past.preview(wrong)).rejects.toThrow();
   expect(past.view()).toEqual([]);
-  await past.preview(manager, input);
+  await past.preview(input);
   const id = past.view()[0]!.id;
   for (const actor of [agent, boss, manager]) expect(() => past.decide(actor, id, 'add')).toThrow();
   backup.mockRejectedValueOnce(Error('No space'));
@@ -223,7 +237,7 @@ export async function file_past_work() {
   expect(queue.own_words(note)).toHaveLength(1);
   expect(raw.get(note)?.size).toBe(1);
   expect(imported).toHaveBeenCalledTimes(1);
-  expect((await again.preview(manager, input)).items).toBe(0);
+  expect((await again.preview(input)).items).toBe(0);
   expect(pages.get(slug)).toContain(current);
   expect(pages.get(slug)?.match(/Pick orchard 0/g)).toHaveLength(1);
   pages.set('taste/fruit-1', pages.get('taste/fruit-1') + 'Later edit.');
@@ -247,7 +261,7 @@ export async function overlap_with_script() {
     tx.run("INSERT INTO learning_notes(note,own_words,not_used) VALUES(?,'[]','[]')", [note]);
   });
   queue.add({ kind: 'ticket', subject_id: 't_1', moment: '1798500001' }, 1798500001);
-  expect((await past.preview(manager, invented(3))).items).toBe(1);
+  expect((await past.preview(invented(3))).items).toBe(1);
   expect(
     queue.ticket_before({ kind: 'ticket', subject_id: 't_0', moment: '1798500010' }).note,
   ).toBe(note);
@@ -284,9 +298,8 @@ export async function split_manager_day() {
     input.files[file.path] = Buffer.from(content).toString('base64');
   }
   input.files['manifest.json'] = Buffer.from(JSON.stringify(manifest)).toString('base64');
-  input.digest = hash(JSON.stringify(manifest));
   Object.assign(memory, { import_limit: Date.parse('2026-11-02T12:00Z') / 1000 });
-  expect(await past.preview(manager, input)).toMatchObject({ items: 1, from: '2026-11-01' });
+  expect(await past.preview(input)).toMatchObject({ items: 1, from: '2026-11-01' });
   await run();
   queue.add({ kind: 'day', subject_id: 'm_0', moment: '2026-11-02' }, 1798500000);
   expect(queue.next(1798500001).map((w) => w.moment)).toEqual(['2026-11-02']);
@@ -297,7 +310,7 @@ export async function split_manager_day() {
 
 async function stop_during_load(undo: boolean) {
   const { past, run, extract, make, memory, pages, database } = home();
-  const preview = await past.preview(manager, invented());
+  const preview = await past.preview(invented());
   if (undo) await run();
   const reached = Promise.withResolvers<void>();
   const sealed = Promise.withResolvers<void>();
@@ -335,6 +348,9 @@ async function stop_during_load(undo: boolean) {
     days_between_nights: 1,
     only_my_taste: false,
     suggests_claims: false,
+    publish_skills: true,
+    publish_advisor: true,
+    saves_during_chat: true,
     brings_at_start: true,
     brings_with_messages: true,
   });
@@ -432,6 +448,7 @@ async function stop_during_load(undo: boolean) {
     await restarted.settled();
     expect(resumed.view()[0]?.state).toBe(undo ? 'removed' : 'added');
     expect(pages.size).toBe(undo ? 0 : 4);
+    expect(folder.read_choices()?.saves_during_chat).toBe(true);
     if (!undo) {
       expect(pages.get(slug)?.match(/Pick orchard 0/g)).toHaveLength(1);
       const content = pages.get(slug) + '\nA later edit.';
@@ -447,7 +464,7 @@ async function stop_during_load(undo: boolean) {
       expect(pages.get(slug)).toBe(content);
       expect(pages.has(note)).toBe(true);
     } else {
-      const next = await resumed.preview(manager, invented());
+      const next = await resumed.preview(invented());
       const reading = service.reading()!.read({ id: 'mail', from: { pages: [] } });
       expect(read).toHaveBeenCalledOnce();
       resumed.decide(OWNER, next.id!, 'add');
@@ -466,7 +483,7 @@ async function stop_during_load(undo: boolean) {
 
 async function interrupt_preparation(undo: boolean) {
   const pending = home();
-  await pending.past.preview(manager, invented());
+  await pending.past.preview(invented());
   if (undo) await pending.run();
   const waiting = Promise.withResolvers<void>();
   const stop = Promise.withResolvers<void>();
@@ -508,7 +525,7 @@ export async function recover_past_work() {
   await stop_during_load(true);
   const gone = home();
   gone.deleted.set(slug, 'The User deleted this.');
-  const checked = await gone.past.preview(manager, invented());
+  const checked = await gone.past.preview(invented());
   expect(checked).toMatchObject({ items: 1, deferred: 1 });
   await gone.run();
   expect(gone.past.view()[0]).toMatchObject({ state: 'added', items: 1, deferred: 1 });
@@ -517,11 +534,11 @@ export async function recover_past_work() {
     gone.queue.ticket_before({ kind: 'ticket', subject_id: 't_0', moment: '1798500010' }).note,
   ).toBeNull();
   gone.deleted.delete(slug);
-  expect((await gone.past.preview(manager, invented())).items).toBe(1);
+  expect((await gone.past.preview(invented())).items).toBe(1);
 
   const restore = home();
   const copied = Math.floor(Date.now() / 1000) - 1;
-  await restore.past.preview(manager, invented());
+  await restore.past.preview(invented());
   await restore.run();
   restore.pages.clear();
   restore.queue.do_again(copied);
@@ -532,7 +549,7 @@ export async function recover_past_work() {
   const clean = home();
   const input = invented(5);
   for (let pass = 0; pass < 2; pass++) {
-    expect(await clean.past.preview(manager, input)).toMatchObject({
+    expect(await clean.past.preview(input)).toMatchObject({
       items: 5,
       pages: 5,
       skipped: {},
@@ -553,7 +570,7 @@ export async function recover_past_work() {
     const { past, run, extract, pages, memory, queue } = home();
     const old = '---\ntitle: Orchard\n---\n\nKeep this.';
     pages.set(slug, old);
-    await past.preview(manager, invented());
+    await past.preview(invented());
     extract.mockRejectedValueOnce(Error('First')).mockRejectedValueOnce(Error('Second'));
     if (failUndo) extract.mockRejectedValueOnce(Error('Undo stopped'));
     await run();
@@ -608,8 +625,7 @@ export async function shared_pages() {
     input.files[f.path] = Buffer.from(value).toString('base64');
   }
   input.files['manifest.json'] = Buffer.from(JSON.stringify(manifest)).toString('base64');
-  input.digest = hash(JSON.stringify(manifest));
-  const preview = await past.preview(manager, input);
+  const preview = await past.preview(input);
   expect(preview.items).toBe(5);
   queue.add({ kind: 'ticket', subject_id: 't_0', moment: '1798500001' }, 1798500001);
   pages.set(third, before + ' Later correction.');
@@ -641,7 +657,7 @@ export async function shared_pages() {
   expect(pages.get(fourth)).toContain('See [[' + second + ']].');
   expect(extract).toHaveBeenCalledTimes(2);
   const partial = home();
-  await partial.past.preview(manager, input);
+  await partial.past.preview(input);
   await partial.run();
   // Every note stays. Only the first page needs to return.
   for (const key of [second, third, fourth, links[4].from_page])
@@ -649,7 +665,7 @@ export async function shared_pages() {
   await partial.run('undo');
   expect(partial.pages.has(first)).toBe(false);
   expect(partial.pages.has(note)).toBe(true);
-  const reload = await partial.past.preview(manager, input);
+  const reload = await partial.past.preview(input);
   expect(partial.imported).toHaveBeenLastCalledWith(expect.any(Number), [first]);
   expect(reload).toMatchObject({ items: 1, pages: 1, deferred: 0 });
   await partial.run();
@@ -662,5 +678,5 @@ export async function shared_pages() {
       sql.get('SELECT count(*) n FROM learning_work WHERE note=?', [note]),
     ),
   ).toEqual({ n: 1 });
-  expect((await partial.past.preview(manager, input)).items).toBe(0);
+  expect((await partial.past.preview(input)).items).toBe(0);
 }

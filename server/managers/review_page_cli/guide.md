@@ -4,10 +4,10 @@ Review shows this page when no card is on the screen. You can make it as one HTM
 
 1. Start from the standard page. The last line of this guide says where it is.
 2. Write your page as `artifacts/NAME.html` in your home folder.
-3. Look at it: `panels review-page preview <<< '{"page": {"file": "artifacts/NAME.html"}}'`. This saves nothing. It makes five pictures with the cards that wait now: light, dark, a small window, a large window, and no card. Open each picture. Correct the page if a line under the pictures names a problem.
-4. Save it with the same JSON: `panels review-page save`. The User sees it at once.
+3. Look at it: `staff review-page preview <<< '{"page": {"file": "artifacts/NAME.html"}}'`. This saves nothing. It makes five pictures with the cards that wait now: light, dark, a small window, a large window, and no card. Open each picture. Correct the page if a line under the pictures names a problem.
+4. Save it with the same JSON: `staff review-page save`. The User sees it at once.
 
-`panels review-page show` prints what is saved. `{"page": null}` with `save` removes the page. Then the User sees the standard page.
+`staff review-page show` prints what is saved. `{"page": null}` with `save` removes the page. Then the User sees the standard page.
 
 ## What the page must have
 
@@ -46,7 +46,7 @@ facts = {
 }
 ```
 
-- `kind` is `proposal`, `question`, `message` or `claims`. The one card of `claims` holds what the memory found in the night, and it is always last. `waiting_since` is in Unix seconds. `from` is the `id` of one of the staff.
+- `kind` is `proposal`, `question`, `message`, `working_text` or `claims`. The one card of `working_text` is the first text on how The Boss and the Managers work with the User. The one card of `claims` holds what the memory found in the night, and it is always last. `waiting_since` is in Unix seconds. `from` is the `id` of one of the staff.
 - `staff` has The Boss (`"chief"`) and each active Manager. `cards` is how many of their cards wait. `face` is their character for `<img src>`. It is empty until it is drawn.
 - You can write your own words about a card, for example what it asks. Find the card by its `title`, draw it only while it is in `facts.cards`, and give the cards that you do not know a place too.
 
@@ -61,7 +61,7 @@ facts = {
 | `open-card`           | a `key` of `cards` | opens that card. The other new cards follow |
 | the name of an action |                    | creates a Ticket or sends a message         |
 
-- Actions are saved with the page: `{"page": {"file": …, "actions": […]}}`. They are the same as in a block of buttons on your own page, and `panels page schema` describes them. The button must show the `label` of its action.
+- Actions are saved with the page: `{"page": {"file": …, "actions": […]}}`. They are the same as in a block of buttons on your own page, and `staff page schema` describes them. The button must show the `label` of its action.
 - Here an action can also have `"to": "MANAGER_ID"`, next to its `do`. That Manager then gets the message or the Ticket. Without it, you do.
 - An `<a href>` opens a website.
 - A button without `data-panels` can change only the page itself, for example sort a list.
@@ -90,7 +90,7 @@ Set only the position and width of this empty element. Do not style it or set it
   {"type": "chart", "id": "ideas", "kind": "number", "measure_id": "…"}]}}
 ```
 
-- Regular Staff draws the charts of a Manager page over these places, and they update by themselves. `panels page schema` describes a chart. A dataset works too.
+- Regular Staff draws the charts of a Manager page over these places, and they update by themselves. `staff page schema` describes a chart. A dataset works too.
 - To show one figure in a sentence or a row, use a chart of kind `number` in a `figure` place. It takes the font and color of the words around it, and says when its number is missing or old.
 - The place grows to the height of its chart. To show fewer charts in a small window, hide a place with a media query. Do not put a place in a part that scrolls.
 - Your HTML gets the height of a chart and the width of a figure, and never a number. A chart that takes input (`manual`) is refused.
@@ -99,5 +99,5 @@ Set only the position and width of this empty element. Do not style it or set it
 ## The design
 
 - Use the colors of Regular Staff, so that the page is right in light and dark: `--strong`, `--text`, `--quiet`, `--line`, `--fill`, `--field`, `--on-strong` (words on `--strong`), `--page`, `--good`, `--bad`. The background is the page of Regular Staff until you set one.
-- Plain buttons, fields, folds (`<details>`) and tables already have the look of Regular Staff. `class="main"`, `class="quiet"` and `class="danger"` are the other buttons. `panels structure schema` lists all of these parts.
+- Plain buttons, fields, folds (`<details>`) and tables already have the look of Regular Staff. `class="main"`, `class="quiet"` and `class="danger"` are the other buttons. `staff structure schema` lists all of these parts.
 - The page cannot load from the internet. Pictures that stand next to the HTML file go with it.

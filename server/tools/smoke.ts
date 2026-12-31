@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, type ChildProcess } from 'node:child_process';
 import { mkdir, open, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
@@ -143,7 +144,7 @@ async function stop() {
     log = undefined;
   }
 }
-const machine_environment = { ...environment, PLAN_EXECUTOR_ROOT: join(root, 'machine') };
+const machine_environment = { ...environment, REGULAR_STAFF_EXECUTOR_ROOT: join(root, 'machine') };
 async function machine_ready(not_before = 0) {
   const ready = AbortSignal.timeout(30_000);
   while (true) {
@@ -154,7 +155,7 @@ async function machine_ready(not_before = 0) {
     ready.throwIfAborted();
     try {
       const status = await local_status(machine_environment);
-      assert.equal(status.identity.application_revision, environment.PLAN_APP_SHA);
+      assert.equal(status.identity.application_revision, environment.REGULAR_STAFF_APP_SHA);
       if (
         status.lease_accepted_at_mac_ms !== null &&
         status.lease_accepted_at_mac_ms >= not_before &&
@@ -176,7 +177,10 @@ async function start_machine() {
   assert.equal(response.status, 200);
   const grant = (await response.json()) as MachineCredentialGrant;
   assert.equal(grant.machine_id, HOME_MACHINE_ID);
-  await write_credential(credential_path(machine_environment.PLAN_EXECUTOR_ROOT), grant.credential);
+  await write_credential(
+    credential_path(machine_environment.REGULAR_STAFF_EXECUTOR_ROOT),
+    grant.credential,
+  );
   machine_log = await open(join(root, 'evidence/machine.log'), 'a');
   machine = children.spawn(
     process.execPath,
@@ -187,9 +191,9 @@ async function start_machine() {
       '--executor-id',
       HOME_MACHINE_ID,
       '--application-revision',
-      environment.PLAN_APP_SHA,
+      environment.REGULAR_STAFF_APP_SHA,
       '--panels-server-url',
-      executor_link_socket_path(environment.PLAN_DB_PATH),
+      executor_link_socket_path(environment.REGULAR_STAFF_DB_PATH),
     ],
     {
       cwd: app_root,

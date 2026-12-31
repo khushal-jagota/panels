@@ -38,7 +38,7 @@ import {
 } from '../conversation/events.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
 import { read_conversation_state, read_unread_messages } from '../conversation/reads.ts';
-import { OWNER, PlannerError } from '../core/contracts.ts';
+import { CHIEF, OWNER, PlannerError, type Principal } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import {
@@ -766,7 +766,7 @@ test('recap clearing and recipient custody commit or roll back together', async 
     tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', ['manager_chief', 'core']),
   );
   update_chief_recap(f.database, { recap: 'Keep this recap' }, 1);
-  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const clock = buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }));
   const target = { kind: 'chief' as const, id: 'chief' };
   f.database.write((tx) =>
     tx.run(
@@ -814,7 +814,7 @@ test('shutdown retains the admitted delivery and its original conversation link'
   const delivery = send_message(
     f.core,
     f.database,
-    buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
+    buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' })),
     { principal: OWNER, conversationId: null },
     { kind: 'chief', id: 'chief' },
     'retained input',
@@ -1031,7 +1031,7 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
     db_path: f.database_path,
     workspace_root: f.database_path,
   });
-  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const clock = buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }));
   const target = { kind: 'chief' as const, id: 'chief' };
   const owner_send = owner_sender(f, clock, target);
   const stored_answer = (id: string) =>
@@ -1117,7 +1117,7 @@ test('two quick first messages without an agent are both refused with the reason
     throw new AgentNotInstalled(reason, 'no_agent_installed');
   });
   const target = { kind: 'chief' as const, id: 'chief' };
-  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const clock = buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }));
   const owner_send = owner_sender(f, clock, target);
   try {
     for (const id of ['first', 'second'])
@@ -1267,7 +1267,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','core')"),
   );
   const target = { kind: 'chief' as const, id: 'chief' };
-  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const clock = buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }));
   const owner_send = owner_sender(f, clock, target);
   f.database.write((tx) => {
     for (const [device_token, client_device_id] of [
@@ -1342,7 +1342,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
     const refusals = sent.filter((push) => push.intent.title === 'Reply not delivered');
     expect(refusals.map((push) => push.device.device_token)).toEqual(['aa']);
     expect(
-      JSON.parse(notification_payload(refusals[0]!.intent, 'https://x.invalid').toString()),
+      JSON.parse(notification_payload(refusals[0]!.intent, 'https://x.invalid', null).toString()),
     ).toEqual({
       aps: {
         alert: { title: 'Reply not delivered', body: 'The Boss' },
@@ -1399,7 +1399,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
     // ends every waiting one. The final page of Review names another agent as the target.
     await child.finish();
     await settled('to the newer', 'delivered');
-    app = await createApp(loadConfig(undefined, { PLAN_TEST_MODE: '1' }), {
+    app = await createApp(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }), {
       database: f.database,
       clock,
       conversationSystem: f.core,
@@ -1482,16 +1482,17 @@ test('the Chief door makes each app body whole against what runs', async () => {
     workspace_root: f.database_path,
   });
   const saved = f.database.read((sql) => read_chief_settings(sql).launch_defaults);
-  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const clock = buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }));
   const send = (
     id: string,
     named: NonNullable<Parameters<typeof send_message>[7]>['named_choice'],
+    principal: Principal = OWNER,
   ) =>
     send_message(
       f.core,
       f.database,
       clock,
-      { principal: OWNER, conversationId: null },
+      { principal, conversationId: null },
       { kind: 'chief', id: 'chief' },
       id,
       'queue',
@@ -1599,7 +1600,17 @@ test('the Chief door makes each app body whole against what runs', async () => {
     await f.children[2].finish();
     await f.core.wait_until_quiescent();
     sign_in(saved.employee_backend);
-    await send('back', { account_id: saved.employee_backend });
+    const gardener = f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+      );
+      return create_manager(tx, { title: 'Garden', project_id: null, clock });
+    });
+    const home = { account_id: saved.employee_backend };
+    await expect(send('a Manager', home, { kind: 'manager', id: gardener.id })).rejects.toThrow(
+      'keeps its account',
+    );
+    await send('back', home, CHIEF);
     expect(started()?.account_id).toBe(saved.employee_backend);
     await send('waiting for Work', change);
     f.database.write((tx) =>
@@ -1839,7 +1850,7 @@ test('an external sender reaches a busy and an idle Chief as an ordinary message
   f.database.write((tx) =>
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','core')"),
   );
-  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const clock = buildClock(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }));
   const external = {
     principal: { kind: 'unidentified' as const, id: 'unidentified' },
     conversationId: null,

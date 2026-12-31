@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { capture_stopped_database } from './interruption_capture.ts';
 const args = process.argv.slice(2);
 if (args.length !== 3) {

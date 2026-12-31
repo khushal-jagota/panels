@@ -1,5 +1,5 @@
 import { onDestroy } from "svelte";
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery } from "../createQuery";
 import { queries } from "../queryCatalogue";
 import { queryClient } from "../queryClient";
 import type { EmployeeConfigurationSnapshot } from "../types";

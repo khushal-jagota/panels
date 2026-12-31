@@ -17,7 +17,7 @@ import type { MessageDeliveryResult } from './contracts.ts';
 import { send_message } from './service.ts';
 
 export const RECAP_REQUEST_MESSAGE =
-  'File a short, top-level recap with `panels recap`. Do not send the user a message.';
+  'File a short, top-level recap with `staff recap`. Do not send the user a message.';
 
 export async function request_recap(
   conversations: ConversationSystem,

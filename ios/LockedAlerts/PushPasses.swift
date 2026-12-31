@@ -71,6 +71,8 @@ struct PushPasses: Codable, Equatable, Sendable {
 }
 
 struct PushPassStorage: Sendable {
+    /// The app and the notification extension name their shared keychain group here in Info.plist.
+    static let groupKey = "RegularStaffKeychainGroup"
     /// It throws when the Keychain cannot be read, as before the first unlock.
     var read: @Sendable () throws -> PushPasses
     var write: @Sendable (PushPasses) throws -> Void
@@ -101,8 +103,8 @@ private enum PushPassKeychain {
     }
 
     private static var query: [CFString: Any] {
-        var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "Panels push passes", kSecAttrAccount: "passes"]
-        if let group = Bundle.main.object(forInfoDictionaryKey: "PanelsKeychainGroup") as? String { query[kSecAttrAccessGroup] = group }
+        var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "Regular Staff push passes", kSecAttrAccount: "passes"]
+        if let group = Bundle.main.object(forInfoDictionaryKey: PushPassStorage.groupKey) as? String { query[kSecAttrAccessGroup] = group }
         return query
     }
 

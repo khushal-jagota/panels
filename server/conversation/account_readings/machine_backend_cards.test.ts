@@ -218,7 +218,10 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     };
     const writes = new ConversationHttpWriteScope();
     const app = await createApp(
-      loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
+      loadConfig(undefined, {
+        REGULAR_STAFF_TEST_MODE: '1',
+        REGULAR_STAFF_DB_PATH: fixture_path(database),
+      }),
       {
         database,
         areas: [
@@ -451,10 +454,13 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         });
       database.write((tx) => {
         tx.run(
-          "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES ('c_chief','codex','sample','/synthetic','full',1)",
+          "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES ('c_chief','codex','sample','/synthetic','full',1),('c_manager','codex','sample','/synthetic','full',1)",
         );
         tx.run(
-          "INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES('manager_chief','c_chief')",
+          "INSERT INTO managers(id,title,manager_backend,manager_model,settled,sidebar_position,created_at,updated_at) VALUES('m','Garden','codex','sample-primary',0,0,1,1)",
+        );
+        tx.run(
+          "INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES('manager_chief','c_chief'),('manager_m','c_manager')",
         );
       });
       const saved = (await app.inject({ method: 'GET', url: path + '&versioned=true' })).json();
@@ -466,7 +472,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         await install('codex', { payload: { install_id: 'any text' } }),
         await install('codex', { payload: { install_id, version: '1.0.0' } }),
         await install('codex', {}, '&address=https%3A%2F%2Fexample.test'),
-        await install('codex', { headers: launch_headers(database, 'c_chief') }),
+        await install('codex', { headers: launch_headers(database, 'c_manager') }),
       ];
       expect(refused.map(({ statusCode }) => statusCode)).toEqual([422, 422, 422, 422, 422, 400]);
       expect(refused.at(-1)!.json().error.code).toBe('agent_forbidden');
@@ -665,8 +671,8 @@ test('machine allowance outcomes stay distinct and an unsupported backend never 
   const no_registry = create_backend_runtime({
     database: placeholder_db,
     config: loadConfig(undefined, {
-      PLAN_TEST_MODE: '1',
-      PLAN_DB_PATH: fixture_path(placeholder_db),
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: fixture_path(placeholder_db),
     }),
     now: () => new Date(),
     environment: new RecordingBackendProbeEnvironment(),
@@ -1321,7 +1327,10 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       allowance_refresh: { backends: runtime },
     };
     const app = await createApp(
-      loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
+      loadConfig(undefined, {
+        REGULAR_STAFF_TEST_MODE: '1',
+        REGULAR_STAFF_DB_PATH: fixture_path(database),
+      }),
       {
         database,
         areas: [
@@ -1741,7 +1750,10 @@ test('a joined machine answers its recorded usage through the backend relay into
   const home_scan = vi.fn(async () => summary('vps-1') as never);
   const running: Promise<void>[] = [];
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
+    loadConfig(undefined, {
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: fixture_path(database),
+    }),
     {
       database,
       areas: [

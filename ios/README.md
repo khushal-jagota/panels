@@ -343,6 +343,22 @@ team. Its keychain sharing uses the team prefix that every profile already allow
 The notification extension needs the App ID `com.khushaljagota.panels.Notifications`, with no
 capability selected. The app's own App ID needs Push Notifications and Time Sensitive Notifications.
 
+The app ID cannot change, so the push topic and the extension IDs keep it. The keychain group
+and the app group have the name `com.regularstaff.iphone` (`REGULAR_STAFF_SHARED_NAME`). Until no
+phone can come from a build with the old names, both targets also list the two earlier groups.
+Apple must know the app group before the first upload that uses it:
+
+1. Archive with `-allowProvisioningUpdates` and an App Store Connect API key of an Admin. Xcode
+   registers `group.com.regularstaff.iphone` and adds it to both App IDs. If it refuses, an Admin
+   adds the group under Identifiers, App Groups, and selects it for `com.khushaljagota.panels` and
+   `com.khushaljagota.panels.Share`. The old group stays selected.
+2. Before the upload, read the exported app and its `Share.appex` with
+   `codesign -d --entitlements :-`. Each must list both app groups and both keychain groups, the
+   new one first. The embedded profiles must list both app groups. The exported
+   `RegularStaffNotificationService.appex` lists only the new keychain group and no app group.
+3. Install the build over an earlier one from TestFlight. The home, the sign-in, light or dark and
+   text that was not sent must be there, and a share must reach its chat.
+
 Debug and simulator builds remain unsigned. Generic iOS compile checks can
 continue to pass `CODE_SIGNING_ALLOWED=NO` explicitly. Generate the project after
 changing signing settings in `project.yml`, using
@@ -621,7 +637,7 @@ Connections shows the accounts, the keys and the list of services of the home. [
 has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon
 out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an
 account in again, from any screen, and `ConnectRun` runs it. The home writes the steps for an own ID and secret. The sign-in opens in the window of
-iOS (`ASWebAuthenticationSession`) and comes back on `panels://`. That address says only that the window is
+iOS (`ASWebAuthenticationSession`) and comes back on `regularstaff://`, or on `panels://` from a home before level 3. That address says only that the window is
 done, so the app always asks the home for the result, also after a window that the person closed. Pages
 where a person makes a key or a Google setup open in Safari, because the person can be signed in there.
 The app keeps the step and the ID of a Google setup on the phone, and never the secret or a key. If iOS
@@ -887,7 +903,7 @@ sideways inside the page, and text hugs its width, so a short own message keeps 
 bubble. The artifact page uses a lazy stack. Focus prepares blocks for long replies
 off the main thread. It groups adjacent paragraphs and reserves space for native text
 and pictures before they enter view. It reuses the layout at the same width and text
-size while the reply stays in the thread. A closed `panels-chart` fence that passes the
+size while the reply stays in the thread. A closed `regular-staff-chart` fence that passes the
 web's checks draws a Swift Charts bar or line chart with the page chart number formats. Any
 other fence stays code. A fence inside a quote is not read, so a quoted chart, which the
 web draws, shows as quote text.
@@ -1137,7 +1153,7 @@ appearance. It records screenshots of the pushed page, cancelled swipe and
 restored parent. This native navigation boundary is absent from host model tests. It uses no additional server
 or browser host.
 
-It locks PanelsLaneA, uses the
+It locks RegularStaffLaneA, uses the
 separate task bundle, and does not boot, shut down or erase a simulator. Set
 `REGULAR_STAFF_CONVERSATION_OUTPUT` to an external evidence directory. The optional
 `REGULAR_STAFF_CONVERSATION_LANE`, `REGULAR_STAFF_CONVERSATION_DEVICE`, and
@@ -1309,7 +1325,9 @@ test host, stub the refresh work, and require no server or additional browser ho
 
 ## Server compatibility
 
-Every native request sends `X-Panels-iOS-Build` from `CFBundleVersion`.
+Every native request sends `X-Regular-Staff-iOS-Build` from `CFBundleVersion`. `HomeHeader` lists the
+headers that the app and the home share. The app sends each also under its earlier `X-Panels-` name and
+reads both, because the home can be older.
 `CURRENT_PROJECT_VERSION` supplies this value in both the checked-in Xcode project
 and `project.yml`. Increase it for each TestFlight upload. Build 1 is the first
 build with this contract. Earlier headerless builds cannot show the update gate.
@@ -1539,10 +1557,13 @@ The sheet does not load the page.
 
 Use keyboard dictation to speak a note.
 
+`EarlierNames` moves what a build with the old product name saved: settings and folders at the first
+start, and each keychain item at its first read. A TestFlight update can skip builds, so it stays.
+
 The extension has no settings of its own. The app writes its current home address to a
 keychain item each time it opens or changes address, and the extension reads it. Both
-targets list the access group `$(AppIdentifierPrefix)com.khushaljagota.panels` and name
-it in `PanelsKeychainGroup` in their Info.plist. Open the updated app once before the
+targets list the access group `$(AppIdentifierPrefix)com.regularstaff.iphone` and name
+it in `RegularStaffKeychainGroup` in their Info.plist. Open the updated app once before the
 first share.
 
 Code in `ios/MessageSending/` builds into both targets: the message and upload contracts,
@@ -1567,7 +1588,7 @@ identity and finished uploads, so the server cannot record it twice. New text, a
 destination or a refusal makes a new message. If the home is not sure that it has the message, the sheet stays open and says so.
 
 The sheet saves a failure at once with its words, files, uploads and message ID in the App Group folder `FailedShares`
-(`PanelsShareGroup` in both `Info.plist` files). The app takes it into the outbox when it opens. It then shows in its chat
+(`RegularStaffShareGroup` in both `Info.plist` files, `group.com.regularstaff.iphone`). The app takes it into the outbox when it opens. It then shows in its chat
 as any refused or unconfirmed message, and only a tap sends it. Without the folder, for example in an unsigned Simulator
 build, the sheet keeps nothing and does not speak of the chat. Remove erases the folder.
 

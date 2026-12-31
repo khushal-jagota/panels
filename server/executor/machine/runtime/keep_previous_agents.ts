@@ -66,7 +66,7 @@ export async function keep_agents_of_previous_runtime(
     runtime_of_command((await readFile(`/proc/${process.ppid}/cmdline`, 'utf8')).split('\0'));
   await keep({
     ...environment,
-    PLAN_APP_ROOT: runtime,
+    REGULAR_STAFF_APP_ROOT: runtime,
     PATH: linux_executor_path(runtime, process.execPath, environment.HOME ?? homedir()),
   });
 }
@@ -91,7 +91,7 @@ export async function keep_agents_of_previous_home(
     .filter((folder) => !folder.endsWith(`/${RELEASE_AGENTS}/.bin`));
   await keep({
     ...environment,
-    PLAN_APP_ROOT: newest,
+    REGULAR_STAFF_APP_ROOT: newest,
     PATH: [...folders, join(newest, RELEASE_AGENTS, '.bin')].join(delimiter),
   });
 }

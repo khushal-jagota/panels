@@ -2,7 +2,7 @@ import Foundation
 import os
 import Security
 
-private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "Push")
+private let pushLog = Logger(subsystem: "com.regularstaff.ios", category: "Push")
 
 /// Makes, renews and deletes the pass of each connection to a home. Each change is saved before it
 /// is sent, so a lost answer or the end of the app cannot hide a right that a home still has.

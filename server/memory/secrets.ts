@@ -1,7 +1,7 @@
-import { RequestWorker } from '../core/request_worker.ts';
+import { READING_COMMANDS } from './commands.ts';
 import { providers } from './gitleaks.ts';
 
-const REMOVED = '[secret removed]';
+export const REMOVED = '[secret removed]';
 
 function provider_keys(text: string): string {
   const lower = text.toLowerCase();
@@ -56,7 +56,7 @@ function remove_private_key_blocks(text: string): string {
 }
 
 const label =
-  /\b(?:[\w-]{1,80}[_-]key|(?:[\w-]{1,80}[_-])?(?:api[ _-]?key|access[ _-]?key|secret[ _-]?key|private[ _-]?key|(?:access|refresh|auth|session|api)[ _-]?token|token|password|passwd|passphrase|pwd|pw|pass|(?:client[ _-]?)?secret))\b/i;
+  /\b(?:[\w-]{1,80}[_-]key|(?:[\w-]{1,80}[_-])?(?:api[ _-]?key|access[ _-]?key|secret[ _-]?key|private[ _-]?key|(?:access|refresh|auth|session|api)[ _-]?token|token|password|passcode|passwd|passphrase|pwd|pw|pass|(?:client[ _-]?)?secret))\b/i;
 const field_name = new RegExp('^' + label.source + '$', 'i');
 const assignment = new RegExp(
   '(' +
@@ -102,6 +102,101 @@ function assignment_text(
   const quoted = !bare && !/\bis\s*$/i.test(prefix) && !/^(?:pw|pass)\b/i.test(prefix);
   if (!password(value) && !long && !assigned && !quoted) return match;
   return prefix + REMOVED + suffix;
+}
+const NAMES = String.raw`(?:api|access|secret|private)[ _-]?key|key|token|password|passcode|passwd|passphrase|pwd|pw|pass(?=[^\w\n]{0,8}[:=])|secret`;
+const MARKS = String.raw`(?:[ \t*_~"'\x60#>\\]|</?(?:b|strong|i|em|u|mark|code|pre|kbd|samp|span|p|br|div|li|t[drh]|d[td])\b[^<>\n]{0,80}>|&nbsp;){0,20}`;
+/** "is", "is now", "was set to", "changed to". */
+const SAYS = String.raw`(?:(?:(?:is|was|has[ \t]+been)[ \t]+)?(?:now(?:[ \t]+(?:re)?set[ \t]+to)?|(?:(?:re)?set|changed|updated)[ \t]+to)|is|was)\b`;
+const LIST_MARK = String.raw`(?:(?:[-*+•]|\d{1,2}[.)])[ \t]+)?`;
+/**
+ * A label and its value with formatting between them: marks, a table line, a dash, an arrow, or a new line
+ * with a list mark, a quote or a code fence. Settings can also have them as "name" and "value".
+ */
+const formatted = new RegExp(
+  String.raw`(?<![a-z0-9])(${NAMES})(?![a-z0-9])` +
+    String.raw`((?:[ \t]+(?:field|value))?(?:[ \t]+for(?:[ \t]+[\w.-]{1,40}){1,4}?)?${MARKS}` +
+    String.raw`(?:,?\s{0,40}["'\\]{0,2}value["'\\]{0,2}[ \t]*[:=]` +
+    String.raw`|\([^()\n]{1,60}\)${MARKS}(?:[:=]|\b${SAYS})?` +
+    String.raw`|(?:${SAYS}[ \t]*)?(?:[:=：→–—|]|[-=]>|-(?=[ \t]))` +
+    String.raw`|\b${SAYS}|<(?:td|dd)\b[^<>\n]{0,80}>|>(?=[^\s<>]+</)|(?=\r?\n))` +
+    String.raw`(?:${MARKS}(?:\x60{3}\w{0,10}|[|>][+-]?)?[ \t]*\r?\n){0,3}${MARKS}${LIST_MARK}${MARKS}\|?${MARKS})` +
+    String.raw`([^\s"'\x60<>|,;]+)`,
+  'gi',
+);
+function formatted_text(
+  match: string,
+  name: string,
+  between: string,
+  found: string,
+  at: number,
+  text: string,
+): string {
+  const value = found.replace(/[*_~.:)\]}\\]+$/, '');
+  // Without formatting it is a plain assignment, and in code its value is often no key.
+  if (/^["']?\s*[:=]\s*["']?$/.test(between)) {
+    if (!/^key$/i.test(name) || !/^(?=.*\d.*\d)(?=.*[a-z])[a-z0-9]{12,}$/i.test(value))
+      return match;
+    if (/\b(?:let|var|const)\s+$/.test(text.slice(Math.max(0, at - 24), at))) return match;
+  }
+  return is_value(name, value)
+    ? match.slice(0, name.length + between.length) + REMOVED + found.slice(value.length)
+    : match;
+}
+/** "Key", "token", "secret" and "pass" also have an ordinary meaning, so their value needs a number. */
+function is_value(name: string, value: string): boolean {
+  if (!literal(value) || /^(?:[\w.]+\(|\w+\[|\w+\.[a-z_$][\w.]*$|\/)/.test(value)) return false;
+  if (/^[a-z._~-]+(?:\/[a-z._~-]*)+$/i.test(value)) return false;
+  return /key|token|secret|^pass$/i.test(name)
+    ? password(value) && /\d/.test(value)
+    : password(value) || /^\d{6,}$/.test(value);
+}
+const column = new RegExp(String.raw`(?<![a-z0-9])(?:${NAMES})s?$`, 'i');
+/** A table with a label at the top of a column. */
+function clean_table(table: string): string {
+  const [head = '', line = '', ...rows] = table.split('\n');
+  const names = head.split('|').map((cell) => cell.replace(/[*_\x60\r]/g, '').trim());
+  const clean = rows.map((row) =>
+    row
+      .split('|')
+      .map((cell, i) =>
+        column.test(names[i] ?? '')
+          ? cell.replace(/[^\s*\x60"'<>]+/, (value) =>
+              is_value(names[i]!, value) ? REMOVED : value,
+            )
+          : cell,
+      )
+      .join('|'),
+  );
+  return [head, line, ...clean].join('\n');
+}
+/** "Passwords:" and a list below it, where each line has one value or a name and a value. */
+const listed = new RegExp(
+  String.raw`(?<![a-z0-9])(${NAMES})s(?![a-z0-9])[ \t*_]*:?[ \t*_]*\r?\n(?:[ \t>]*\r?\n)?(?:[ \t>]*(?:[-*+•]|\d{1,2}[.)])[ \t]+.*(?:\n|$))+`,
+  'gi',
+);
+function clean_list(list: string, name: string): string {
+  return list.replace(
+    /^([ \t>]*(?:[-*+•]|\d{1,2}[.)])[ \t]+(?:[^\n:=–—]{1,40}(?:[:=–—]|->|→))?[ \t*_\x60"']*)([^\s*\x60"'<>|,;]+)(?=[ \t*_\x60"']*$)/gm,
+    (all, start, value) => (is_value(name, value) ? start + REMOVED : all),
+  );
+}
+/** A bold label in small letters, or the name of a variable in brackets after "key". */
+function is_label(prefix: string, value: string): boolean {
+  return (
+    (/[a-z]\s+$/i.test(prefix) &&
+      !/\b(?:is|was)\s+$/i.test(prefix) &&
+      /^[a-z]{1,15}:\*\*$/.test(value)) ||
+    (/\bkey\s+$/i.test(prefix) &&
+      /^\((?:[A-Z]+_)+(?:KEY|TOKEN|SECRET|PASSWORD)\)[.:]?$/.test(value))
+  );
+}
+/** Claude names the folder of its session logs after the path of the work. */
+function is_log_folder(value: string, before: string): boolean {
+  return (
+    before.endsWith('/projects/-') &&
+    /^(?:home|Users)-/.test(value) &&
+    value.split('-').every((part) => /^[a-z]*$/i.test(part) || part.length <= 10)
+  );
 }
 function clean_url(url: string): string {
   const path = url.split(/[?#]/, 1)[0]!.replace(/\/$/, '');
@@ -151,12 +246,19 @@ export function clean_text(text: string): string {
     );
   }
   if (HAS_LABEL_WORD.test(result)) {
+    if (/\|[ \t]*:?-/.test(result) || /-[ \t]*\|/.test(result))
+      result = result.replace(
+        /^[^\n|]*\|.*\n[ \t>]*\|?[ \t]*:?-[ \t:|-]*\r?(?:\n.*\|.*)+/gm,
+        clean_table,
+      );
     result = result
+      .replace(listed, clean_list)
+      .replace(formatted, formatted_text)
       .replace(assignment, assignment_text)
       .replace(
-        /((?<!\[)\b(?:(?:password|pw)\s+for\s+(?:[\w.-]+[ \t]+){1,4}is|api[ _-]?key|key|password|pw|passwd|passphrase|token|secret)["'\x60*]*\s+(?:(?:is|was)\s+|for\s+(?:[\w.-]+[ \t]+){0,3}[\w.-]+:\s*)?["'\x60*]*)([^\s"'\x60,;<>]+)/gi,
+        /((?<!\[)\b(?:(?:password|pw)\s+for\s+(?:[\w.-]+[ \t]+){1,4}is|api[ _-]?key|key|password|passcode|pw|passwd|passphrase|token|secret)["'\x60*]*\s+(?:(?:is|was)\s+|for\s+(?:[\w.-]+[ \t]+){0,3}[\w.-]+:\s*)?["'\x60*]*)([^\s"'\x60,;<>]+)/gi,
         (all, prefix, value) => {
-          if (/^[a-z]+[.:,?)]$/i.test(value)) return all;
+          if (/^[a-z]+[.:,?)]$/i.test(value) || is_label(prefix, value)) return all;
           return literal(value) && (password(value) || /^\d{6,}$|^[\w-]{16,}$/.test(value))
             ? prefix + REMOVED
             : all;
@@ -170,89 +272,44 @@ export function clean_text(text: string): string {
         literal(value) && (password(value) || /^\d{6,}$/.test(value)) ? prefix + REMOVED : all,
     );
   }
-  result = result.replace(/\b[A-Za-z0-9_-]{18,}\b/g, (value) =>
+  result = result.replace(/\b[A-Za-z0-9_-]{18,}\b/g, (value, at: number, all: string) =>
     /[a-z]/.test(value) &&
     /[A-Z]/.test(value) &&
     /\d/.test(value) &&
-    !/^[a-f0-9]+$|^[a-f0-9-]{36}$/i.test(value)
+    !/^[a-f0-9]+$|^[a-f0-9-]{36}$/i.test(value) &&
+    !is_log_folder(value, all.slice(Math.max(0, at - 11), at))
       ? REMOVED
       : value,
   );
   return provider_keys(result);
 }
 
-const WORKER_THRESHOLD = 16 * 1024;
-const secret_thread = new RequestWorker<
-  { readonly op: 'clean' | 'is_clean'; readonly text: string },
-  string | boolean
->(new URL('./secrets_worker.ts', import.meta.url));
-
-/** Stops the secret-cleaning worker thread (restarts on demand for the next request). */
-export function stop_secret_worker(): Promise<void> {
-  return secret_thread.stop();
-}
-
-/**
- * Cleans the entire text off the main thread in a Worker thread when large, so the result is
- * always identical to `clean_text(text)` with zero boundary cuts and without blocking the server.
- */
-export async function clean_text_async(text: string): Promise<string> {
-  if (text.length <= WORKER_THRESHOLD) return clean_text(text);
-  return (await secret_thread.ask({ op: 'clean', text })) as string;
-}
-
-/**
- * Returns true only when the whole text contains no secrets or redaction markers, running off
- * the main thread when large without copying the cleaned string back.
- */
-export async function is_secret_clean_async(text: string): Promise<boolean> {
-  if (text.length <= WORKER_THRESHOLD) {
-    const cleaned = clean_text(text);
-    return cleaned === text && !/\[secret removed\]|<REDACTED:/i.test(cleaned);
-  }
-  return (await secret_thread.ask({ op: 'is_clean', text })) as boolean;
-}
-
 /** Work records and command arguments are JSON. Keep their shape for the next reader. */
-export function clean_record<T>(value: T): T {
-  if (typeof value === 'string') return clean_text(value) as T;
-  if (Array.isArray(value)) return value.map(clean_record) as T;
+export function clean_record<T>(value: T, clean: (text: string) => string = clean_text): T {
+  if (typeof value === 'string') return clean(value) as T;
+  if (Array.isArray(value)) return value.map((item) => clean_record(item, clean)) as T;
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
       typeof item === 'string' && field_name.test(key) && literal(item)
         ? REMOVED
-        : clean_record(item),
+        : clean_record(item, clean),
     ]),
   ) as T;
 }
 
-const writes = new Set([
-  'put_page',
-  'edit_page',
-  'append_page',
-  'put_raw_data',
-  'add_link',
-  'add_tag',
-  'add_timeline_entry',
-  'remember',
-  'takes_add',
-  'takes_update',
-  'takes_supersede',
-  'takes_resolve',
-  'takes_scorecard',
-  'commit_page_upload',
-  'synthesize',
-  'capture',
-  'fetch',
-  'put_pages',
-  'begin_page_upload',
-  'upload_page_part',
-]);
+const only_read = new Set(READING_COMMANDS);
+/** GBrain gives each answer an ID that looks like a key. */
+const ANSWER_ID = /^ans_[0-9A-HJKMNP-TV-Z]{26}$/;
 export function clean_write(name: string, input: unknown): unknown {
-  if (!writes.has(name)) return input;
+  if (only_read.has(name)) return input;
   const clean = clean_record(input);
+  if (name === 'rate_answer') {
+    const { answer_id } = input as { answer_id?: unknown };
+    if (typeof answer_id === 'string' && ANSWER_ID.test(answer_id))
+      (clean as { answer_id: string }).answer_id = answer_id;
+  }
   if (name === 'edit_page') {
     const edits = (input as { edits?: unknown })?.edits;
     if (Array.isArray(edits))

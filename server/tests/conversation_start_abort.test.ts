@@ -142,10 +142,10 @@ test('machine workspace values survive resolution without server folder creation
   const { db, system } = setup();
   const machine_path = join(dirname(fixture_path(db)), 'absent-machine-folder');
   const config = loadConfig(join(dirname(fixture_path(db)), 'absent-config.yaml'), {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(db),
-    PLAN_WORKSPACE_ROOT: machine_path,
-    PLAN_TICKET_SCRATCH_ROOT: machine_path,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(db),
+    REGULAR_STAFF_WORKSPACE_ROOT: machine_path,
+    REGULAR_STAFF_TICKET_SCRATCH_ROOT: machine_path,
   });
   expect(config.workspace_root).toBe(machine_path);
   expect(config.ticket_scratch_root).toBe(machine_path);

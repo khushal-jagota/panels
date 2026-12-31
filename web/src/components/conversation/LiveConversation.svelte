@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { inPlainWords } from "../../lib/api";
   import type { CloudView } from "../../../../server/shared/cloud";
   import { cloudLineReader, healthIsBehind } from "../../lib/cloud/words";
   import { unreadMessage } from "../../../../server/shared/conversation";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { canSwitchAccount } from "../../lib/conversation/modelPicker";
   import { accountCards, chosenAccountId } from "../../lib/conversation/accountCards";
@@ -64,6 +65,7 @@
   import { get } from "svelte/store";
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
   import { isRegularStaffUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachRegularStaff, shownReadError } from "../../lib/connectionSign";
+  import { connectionNow, isRepeatedRead } from "../../lib/repeatedReads";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessage } from "../../lib/conversation/sentMessages/fate";
@@ -216,7 +218,7 @@
   }), () => queryClient);
   let pickerReadError = $derived.by(() => {
     const problem = pickerTicketId === null ? null : shownReadError(pickerQuery.error, pickerQuery.data !== undefined);
-    return problem ? sentenceFor(problem) : null;
+    return problem && !isRepeatedRead(problem, $connectionNow) ? sentenceFor(problem) : null;
   });
   async function retryScopedChoices(): Promise<void> {
     if (pickerTicketId === null) return;
@@ -837,7 +839,8 @@
 
   function sentenceFor(error: unknown): string {
     if (error instanceof ConversationWireError) return error.message;
-    return error instanceof Error ? error.message : String(error);
+    const problem = inPlainWords(error);
+    return problem instanceof Error ? problem.message : String(problem);
   }
 
   async function send(

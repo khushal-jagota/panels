@@ -69,3 +69,5 @@ export function script_fault<Code extends string>(
     ...extra,
   };
 }
+/** A script gets this in place of an address, so its command never takes the standard one. */
+export const UNKNOWN_HOME_ADDRESS = 'unknown-home-of-this-script';

@@ -3,6 +3,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { expect, it, vi } from "vitest";
 import { answersKind } from "../src/lib/chatPages/chatPage";
+import { readFrameMessage } from "../src/lib/proposalCard/frame";
 import script from "../../assets/htmlAnswers.js?raw";
 import AnswersTile from "../src/components/AnswersTile.svelte";
 import { noteWithAnswers, pressedText, type GoingAnswers } from "../src/lib/htmlAnswers";
@@ -23,7 +24,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 async function open(scope: string, html = PAGE, meanwhile = () => {}): Promise<() => void> {
   document.title = "Settings";
   document.body.innerHTML = html;
-  delete (globalThis as Record<string, unknown>).panelsAnswers;
+  delete (globalThis as Record<string, unknown>).regularStaffAnswers;
   const added: [string, EventListenerOrEventListenerObject, unknown][] = [];
   const add = window.addEventListener.bind(window);
   const spy = vi.spyOn(window, "addEventListener").mockImplementation(((type: string, listener: EventListener, options: unknown) => {
@@ -71,6 +72,22 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(answersIn(scope).text).toBe(text);
   expect([one('[value="Cards"]').getAttribute("aria-pressed"), one<HTMLInputElement>('[value="Machines"]').checked, one<HTMLTextAreaElement>("textarea").value])
     .toEqual(["true", false, "One\nTwo"]);
+  close();
+
+  // An older page around the frame passes on what says `panels: "answers"`, and it does not know the
+  // new name. Two different words count as none, so the new one cannot say something else.
+  const passedOn = (data: { panels?: string }) => data.panels === "answers" ? data : null;
+  const two = { panels: "answers", regularStaff: "height", height: 9000 };
+  expect(readFrameMessage(passedOn(two))).toBeNull();
+  expect(readFrameMessage({ ...two, panels: "height" })).toEqual({ kind: "height", height: 9000 });
+  expect(readFrameMessage({ panels: "height", height: 9000 })).toEqual({ kind: "height", height: 9000 });
+  const heard = vi.fn();
+  hearAnswers(scope + "two words", "/page.html", "page.html", { ...pageAnswers(scope, "/page.html")!, ...two, first: true }, heard);
+  expect([heard.mock.calls.length, pageAnswers(scope + "two words", "/page.html")]).toEqual([0, undefined]);
+  close = await open(scope);
+  window.dispatchEvent(new MessageEvent("message", { source: window, data: { panels: "fill", regularStaff: "answers", fields: [["Name", ["Changed"]]] } }));
+  await settle();
+  expect(one<HTMLTextAreaElement>("textarea").value).toBe("One\nTwo");
   close();
 
   // A page can rebuild the field on every input, including the one from the locked fill.
@@ -176,7 +193,7 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   // New answers on the page of an agent that asks first stand for one second before a button sends them.
   vi.useFakeTimers();
   const say = (value: string, closed: boolean) => {
-    hearAnswers(scope, "/b.html", "b.html", { panels: "answers", first: false, form: 1, hidden: [], title: "", initial: [], fields: [["Color", [value]]] }, () => {}, closed);
+    hearAnswers(scope, "/b.html", "b.html", { regularStaff: "answers", first: false, form: 1, hidden: [], title: "", initial: [], fields: [["Color", [value]]] }, () => {}, closed);
     return answersIn(scope).waits;
   };
   expect([say("Red", false), say("Blue", true)]).toEqual([false, true]);

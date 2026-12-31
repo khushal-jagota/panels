@@ -1,5 +1,5 @@
 import { visit } from "../pageMove/visit";
-import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim } from "../../../../server/memory/contracts";
+import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim, type WorkingText, type WorkingTextChange } from "../../../../server/memory/contracts";
 import { PlannerFetchError } from "../api";
 import { mutateJson } from "../mutate";
 import { saveFailureText } from "../settings/saveFailure";
@@ -21,13 +21,13 @@ const KEY_PAGES: Record<SearchServiceId, string> = {
 export const searchService = (id: SearchServiceId) => ({ id, name: SEARCH_SERVICES[id], url: KEY_PAGES[id] });
 export const searchServices = (Object.keys(SEARCH_SERVICES) as SearchServiceId[]).map(searchService);
 
-export type ModelUse = "notes" | "memory";
+export type ModelUse = "notes" | "memory" | "deep" | "subagent";
 export type MemoryTokensView = { tokens: MemoryTokens | null };
 
 export const MEMORY_NAME = "Self-improving staff";
 export const SETUP_HREF = settingsHref("self-improving", "setup");
 
-const newest = (agent: MemoryAgentOption, use: ModelUse) => use === "notes" ? agent.newest_small_model : agent.newest_middle_model;
+const newest = (agent: MemoryAgentOption, use: ModelUse) => use === "notes" ? agent.newest_small_model : use === "deep" ? agent.newest_deep_model ?? null : agent.newest_middle_model;
 const agentOf = (agents: readonly MemoryAgentOption[], key: string | undefined) => agents.find(({ backend_key }) => backend_key === key);
 
 /** The saved model, or else the first agent that is signed in and has this model filled in. */
@@ -35,6 +35,12 @@ export function chosenModel(view: MemoryView, use: ModelUse): ModelChoice | null
   const { agents } = view;
   const saved = view.choices?.[`${use}_model`];
   if (saved) return saved;
+  const middle = view.choices?.memory_model;
+  if (middle && (use === "deep" || use === "subagent")) {
+    const agent = agentOf(agents, middle.backend_key);
+    if (use === "deep") return { ...middle, model_id: agent?.newest_middle_model ?? middle.model_id };
+    return { ...middle, model_id: middle.model_id ?? agent?.newest_middle_model ?? null };
+  }
   const agent = agents.find(one => !one.signed_out && newest(one, use)) ?? agents.find(one => !one.signed_out) ?? agents[0];
   return agent ? { backend_key: agent.backend_key, model_id: null } : null;
 }
@@ -44,13 +50,15 @@ export function modelIdOf(agents: readonly MemoryAgentOption[], chosen: ModelCho
   if (!chosen || !agent) return null;
   return chosen.model_id ?? newest(agent, use);
 }
-export function pickModel(agents: readonly MemoryAgentOption[], use: ModelUse, backend_key: string, model_id: string): ModelChoice {
-  const agent = agentOf(agents, backend_key)!;
+/** Null is the start of Writing, so that a newer model of that family takes over by itself. */
+export function pickModel(view: MemoryView, use: ModelUse, backend_key: string, model_id: string): ModelChoice | null {
+  const agent = agentOf(view.agents, backend_key)!;
+  if (use === "deep" && backend_key === view.choices?.memory_model?.backend_key && model_id === agent.newest_middle_model) return null;
   return { backend_key: agent.backend_key, model_id: newest(agent, use) === model_id ? null : model_id };
 }
-/** Each agent of the two models that must sign in first. */
+/** Each selected agent that must sign in first. */
 export function signedOutAgents(view: MemoryView): readonly MemoryAgentOption[] {
-  const keys = [chosenModel(view, "notes")?.backend_key, chosenModel(view, "memory")?.backend_key];
+  const keys = (["notes", "memory", "deep", "subagent"] as const).map(use => chosenModel(view, use)?.backend_key);
   return view.agents.filter(agent => agent.signed_out && keys.includes(agent.backend_key));
 }
 
@@ -83,14 +91,17 @@ export function searchKeyFailure(error: unknown): string {
 export const tryMemoryAgain = () => mutateJson<MemoryView>("/api/memory/try-again", { method: "POST" });
 /** Only the notes that could not be read. No night starts. */
 export const readNotesAgain = () => mutateJson<MemoryView>("/api/memory/learning/try-again", { method: "POST" });
-/** The User read the list of the first removal and said yes. */
-export const allowRemoval = () => mutateJson<MemoryView>("/api/memory/allow-removal", { method: "POST" });
 
 /** The answer holds the claims that still wait. */
 export const judgeClaims = (claims: readonly number[], accepted: boolean) => mutateJson<ClaimsView>("/api/memory/claims/judge", { method: "POST", body: { claims, accepted } });
 /** A claim that is newer than this one brings the card back. */
 export const skipClaims = (newest: number) => mutateJson("/api/review-skips/claims", { method: "POST", body: { newest } });
 /** Who believes it, and how sure they are. */
+export const WORKING_TEXT_NAME = "How your staff works with you";
+export const changeWorkingText = (body: WorkingTextChange) => mutateJson<WorkingText>("/api/memory/working-text", { method: "PUT", body });
+/** Other words bring the card back. */
+export const skipWorkingText = (text: string) => mutateJson("/api/review-skips/working-text", { method: "POST", body: { text } });
+
 export function claimHolder({ holder, weight }: WaitingClaim): string {
   const name = holder === "brain" ? "Your staff" : holder === "world" ? "Common knowledge"
     : holder.slice(holder.lastIndexOf("/") + 1).split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");

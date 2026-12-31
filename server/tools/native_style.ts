@@ -49,7 +49,7 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'keys/routes.ts': /^server\/areas\.ts$/,
   'keys/requests/data.ts': /^server\/areas\.ts$/,
   'cards/data.ts': /^server\/areas\.ts$/,
-  'restored.ts': /^server\/areas\.ts$/,
+  'restored.ts': /^server\/(?:areas|core\/server_services)\.ts$/,
   'copies.ts': /^server\/(?:app\.ts$|cloud\/data\.ts$|executor\/app_transport\.ts$|machines\/)/,
   'request.ts': /^server\/executor\/machine\/ipc\//,
   'replica/door.ts': /^server\/(?:executor\/machine|github\/relay)\//,

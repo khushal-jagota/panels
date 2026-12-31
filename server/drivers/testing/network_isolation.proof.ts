@@ -230,14 +230,14 @@ async function gate_cases(): Promise<void> {
         REGULAR_STAFF_PROBE_SENTINEL: 'inert',
         SECRET_TOKEN: 'inert',
         PATH: '/evil',
-        PLAN_WORKER_PROCESS_ROOT: '/host/escape',
+        REGULAR_STAFF_WORKER_PROCESS_ROOT: '/host/escape',
       },
       { host: '127.0.0.1', port: 5 },
     );
     assert.deepEqual(Object.keys(env).sort(), [
       'HOME',
       'PATH',
-      'PLAN_WORKER_PROCESS_ROOT',
+      'REGULAR_STAFF_WORKER_PROCESS_ROOT',
       'PWD',
       'REGULAR_STAFF_FIXTURE_HOST',
       'REGULAR_STAFF_FIXTURE_PORT',
@@ -245,7 +245,7 @@ async function gate_cases(): Promise<void> {
     ]);
     assert.equal(env.PATH, '/usr/bin', 'a forbidden override must not win');
     assert.equal(
-      env.PLAN_WORKER_PROCESS_ROOT,
+      env.REGULAR_STAFF_WORKER_PROCESS_ROOT,
       '/run/panels',
       'the supervision root is set internally',
     );
@@ -345,7 +345,7 @@ async function sandbox_cases(): Promise<void> {
             for (const forbidden of ['SECRET_TOKEN', 'CODEX_CONFIG', 'HTTPS_PROXY'])
               assert.ok(!names.includes(forbidden), `${forbidden} must not reach the agent`);
             assert.ok(
-              names.includes('PLAN_WORKER_PROCESS_ROOT'),
+              names.includes('REGULAR_STAFF_WORKER_PROCESS_ROOT'),
               'the supervision root must be set internally',
             );
             // The supervision root is present, private (the sandbox /run/panels) and writable.

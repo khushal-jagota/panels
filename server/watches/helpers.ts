@@ -49,7 +49,7 @@ export default function watch_helpers({ context, call }: ChildKit): ChildHelpers
       if (!given.can_start_tickets)
         throw wrong_use('Only a script of a Manager or The Boss can start a Ticket.');
       if (!is_record(fields))
-        throw wrong_use('Give start_ticket() the same fields as `panels ticket create`.');
+        throw wrong_use('Give start_ticket() the same fields as `staff ticket create`.');
       if (ticket) throw wrong_use('One look can start one Ticket.');
       ticket = structuredClone(fields);
     },

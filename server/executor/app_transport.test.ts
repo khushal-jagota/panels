@@ -100,13 +100,13 @@ async function mac_server(database: ReturnType<typeof fixture>) {
   };
   database.read((sql) => registry.load(sql));
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
     // Installed settings can still hold the old name of the Mac.
-    PLAN_EXECUTOR_ID: 'old-name',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
+    REGULAR_STAFF_EXECUTOR_ID: 'old-name',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
   });
   const app = await createApp(config, { database, executor: registry });
   const incarnation = '11111111-1111-4111-8111-111111111111';
@@ -133,10 +133,10 @@ async function mac_server(database: ReturnType<typeof fixture>) {
         await post(
           '/api/executor/lease',
           {
-            'X-Panels-Executor-ID': name,
-            'X-Panels-Executor-Incarnation': incarnation,
-            'X-Panels-Executor-Protocol': String(PROTOCOL_VERSION),
-            ...(credential ? { 'X-Panels-Executor-Credential': credential } : {}),
+            'X-Regular-Staff-Executor-ID': name,
+            'X-Regular-Staff-Executor-Incarnation': incarnation,
+            'X-Regular-Staff-Executor-Protocol': String(PROTOCOL_VERSION),
+            ...(credential ? { 'X-Regular-Staff-Executor-Credential': credential } : {}),
           },
           { ...MAC_LEASE, identity },
         )
@@ -184,8 +184,8 @@ test('the first requests of the version before change no credential, and its sav
       ]),
     );
   const before = row();
-  const named = { 'X-Panels-Executor-ID': ORIGINAL_MAC_MACHINE_ID };
-  const keyed = { ...named, 'X-Panels-Executor-Credential': credential };
+  const named = { 'X-Regular-Staff-Executor-ID': ORIGINAL_MAC_MACHINE_ID };
+  const keyed = { ...named, 'X-Regular-Staff-Executor-Credential': credential };
   const trial = { request_id: 'trial', application_revision: 'a'.repeat(40) };
   try {
     const authorize = (headers: Record<string, string>) =>
@@ -195,7 +195,7 @@ test('the first requests of the version before change no credential, and its sav
         identity: home.identity,
       });
     expect(
-      (await authorize({ ...keyed, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+      (await authorize({ ...keyed, 'X-Regular-Staff-Executor-Credential': 'invalid' })).statusCode,
     ).toBe(403);
     expect(service.authorize).not.toHaveBeenCalled();
     const authorized = await authorize(keyed);
@@ -286,11 +286,11 @@ test('a machine reports work and saves files for its own Tickets only', async ()
   for (const machine_id of [ORIGINAL_MAC_MACHINE_ID, HOME_MACHINE_ID])
     registry.get(machine_id)!.runs.conversations = no_conversation_work;
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
   });
   const app = await createApp(config, { database, executor: registry });
   const identity = {
@@ -302,10 +302,10 @@ test('a machine reports work and saves files for its own Tickets only', async ()
   };
   const headers = {
     'Tailscale-User-Login': 'owner@example.com',
-    'X-Panels-Executor-ID': ORIGINAL_MAC_MACHINE_ID,
-    'X-Panels-Executor-Credential': grant.credential,
-    'X-Panels-Executor-Incarnation': identity.executor_incarnation,
-    'X-Panels-Executor-Protocol': String(PROTOCOL_VERSION),
+    'X-Regular-Staff-Executor-ID': ORIGINAL_MAC_MACHINE_ID,
+    'X-Regular-Staff-Executor-Credential': grant.credential,
+    'X-Regular-Staff-Executor-Incarnation': identity.executor_incarnation,
+    'X-Regular-Staff-Executor-Protocol': String(PROTOCOL_VERSION),
   };
   const bytes = Buffer.from('report bytes');
   const request = (method: 'PUT' | 'DELETE', ticket_id: string, relative_path: string) => {
@@ -317,7 +317,7 @@ test('a machine reports work and saves files for its own Tickets only', async ()
       headers: {
         ...headers,
         'Content-Type': 'application/octet-stream',
-        'X-Panels-File-Upload': Buffer.from(
+        'X-Regular-Staff-File-Upload': Buffer.from(
           JSON.stringify({
             scope: 'ticket',
             owner_id: ticket_id,
@@ -363,7 +363,8 @@ test('a machine reports work and saves files for its own Tickets only', async ()
         headers: selected,
       });
     expect(
-      (await notification({ ...headers, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+      (await notification({ ...headers, 'X-Regular-Staff-Executor-Credential': 'invalid' }))
+        .statusCode,
     ).toBe(403);
     expect((await notification(headers)).statusCode).toBe(404);
     const catalog = registry.get(ORIGINAL_MAC_MACHINE_ID)!.catalog;
@@ -428,13 +429,14 @@ test('a machine reports work and saves files for its own Tickets only', async ()
       });
     try {
       expect(
-        (await fetch_secret({ ...headers, 'X-Panels-Executor-Credential': 'invalid' })).statusCode,
+        (await fetch_secret({ ...headers, 'X-Regular-Staff-Executor-Credential': 'invalid' }))
+          .statusCode,
       ).toBe(403);
       expect(
         (
           await fetch_secret({
             ...headers,
-            'X-Panels-Executor-Incarnation': '22222222-2222-4222-8222-222222222222',
+            'X-Regular-Staff-Executor-Incarnation': '22222222-2222-4222-8222-222222222222',
           })
         ).statusCode,
       ).toBe(409);
@@ -735,11 +737,11 @@ test('a machine reports work and saves files for its own Tickets only', async ()
     // An adjacent release keeps its lease and its requests, with fields this release ignores.
     for (const adjacent of [PROTOCOL_VERSION - 1, PROTOCOL_VERSION + 1]) {
       expect((await lease(adjacent, { later_field: true })).statusCode).toBe(200);
-      headers['X-Panels-Executor-Protocol'] = String(adjacent);
+      headers['X-Regular-Staff-Executor-Protocol'] = String(adjacent);
       expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     }
     expect((await lease(PROTOCOL_VERSION + 2)).json().error.code).toBe('executor_version_refused');
-    headers['X-Panels-Executor-Protocol'] = String(PROTOCOL_VERSION + 2);
+    headers['X-Regular-Staff-Executor-Protocol'] = String(PROTOCOL_VERSION + 2);
     expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(409);
   } finally {
     await registry.stop({ deadline: performance.now() / 1000 + 5 });
@@ -761,11 +763,11 @@ test('machine code on the home account reaches executor routes, and only those, 
   });
   database.read((sql) => registry.load(sql));
   const config = loadConfig(undefined, {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '1',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.com',
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://localhost',
   });
   const previews = createPreviewRoutes();
   const attachment_core = attachment_test_core(database, registry);
@@ -1096,7 +1098,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     expect(
       await refusal('/api/executor/lease', {
         ...client.headers,
-        'X-Panels-Executor-Credential': 'x'.repeat(43),
+        'X-Regular-Staff-Executor-Credential': 'x'.repeat(43),
       }),
     ).toBe('403 Executor credential is required or invalid');
     // Over the link of a computer, a correct credential works only for the machine of that link.

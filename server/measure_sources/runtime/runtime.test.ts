@@ -4,10 +4,12 @@ import { createServer } from 'node:http';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import type { RequestListener } from 'node:http';
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { Runtime } from './supervisor.ts';
+import { with_both_setting_names } from '../../core/setting_names.ts';
+import { UNKNOWN_HOME_ADDRESS } from '../../script_runner/contracts.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { parse_runtime_json, stringify_runtime_json } from '../../script_runner/json.ts';
 import { DEFAULT_LIMITS } from '../configuration.ts';
@@ -144,7 +146,7 @@ test('good child sees frozen data and the exact environment allowlist; parent re
   };
   for (const [key, value] of Object.entries({
     ...allowed,
-    PLAN_DB_PATH: join(root, 'forbidden.sqlite'),
+    REGULAR_STAFF_DB_PATH: join(root, 'forbidden.sqlite'),
     CODEX_HOME: root,
     CLAUDE_CONFIG_DIR: root,
     UNLISTED_SOURCE_VARIABLE: 'forbidden',
@@ -155,7 +157,13 @@ test('good child sees frozen data and the exact environment allowlist; parent re
       module(`
     if (!Object.isFrozen(context) || !Object.isFrozen(context.required_outputs)) throw new Error();
     const actual={...process.env}; delete actual.HOME; delete actual.TMPDIR;
-    const expected=${JSON.stringify({ ...allowed, LANG: 'C.UTF-8' })};
+    const expected=${JSON.stringify({
+      ...allowed,
+      // The home puts its own command first, and gives its address or says that it has none.
+      PATH: `${resolve(import.meta.dirname, '../../../bin')}:${allowed.PATH}`,
+      ...with_both_setting_names({ REGULAR_STAFF_SERVER_URL: UNKNOWN_HOME_ADDRESS }),
+      LANG: 'C.UTF-8',
+    })};
     if (JSON.stringify(Object.entries(actual).sort()) !== JSON.stringify(Object.entries(expected).sort())) throw new Error();
     if (process.cwd() !== process.env.HOME || process.env.HOME !== process.env.TMPDIR) throw new Error();
     if (!process.execArgv.includes('--max-old-space-size=256')) throw new Error();

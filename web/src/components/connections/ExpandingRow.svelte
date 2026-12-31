@@ -15,6 +15,7 @@
     inside?: boolean;
     rowId: string;
     flash?: boolean;
+    expansion?: { value: boolean };
     children: Snippet;
   } = $props();
   const id = $props.id();
@@ -25,7 +26,7 @@
 
 <div class="expanding" class:open={open.value} class:inside data-connection-row={rowId}>
   <div class="head" class:flash>
-    <button type="button" class="connection-row disclosure-row" class:noticed={notice && !open.value} aria-expanded={open.value} aria-controls={id} onclick={() => { open.value = !open.value; }}>
+    <button type="button" class="connection-row disclosure-row" class:with-meta={meta} class:noticed={notice && !open.value} aria-expanded={open.value} aria-controls={id} onclick={() => { open.value = !open.value; }}>
       {@render icon?.()}<span class="name">{name}</span>{#if meta}<span class="meta">{meta}</span>{/if}{#if !open.value}{@render notice?.()}{/if}
     </button>
     {@render end?.()}
@@ -40,8 +41,9 @@
   .connection-row { position:relative; flex:1; display:flex; align-items:center; gap:9px; min-width:0; min-height:42px; padding:0 var(--space-4); border:0; border-radius:var(--radius-lg); background:none; color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-body); text-align:start; cursor:pointer; }
   .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* The name stays whole on a phone. The words after it get shorter. */
+  .with-meta .name { flex:1 0 auto; max-width:65%; }
   .noticed .name { flex:1 0 auto; max-width:50%; }
-  .noticed .meta { min-width:0; }
+  .connection-row .meta { min-width:0; }
   .meta { max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--type-small); color:var(--tone-tertiary); }
   .body { padding:var(--space-1) var(--space-4) var(--space-4); }
   .inside .connection-row { min-height:38px; padding:0 10px; font-size:var(--type-row); }

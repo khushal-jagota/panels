@@ -175,7 +175,7 @@ const bindings: MachineHostBindings = {
       const environment = Object.fromEntries(
         resolved.role_materials.identity_environment_variables,
       );
-      environment.PLAN_CONVERSATION_ID = resolved.conversation_id;
+      environment.REGULAR_STAFF_CONVERSATION_ID = resolved.conversation_id;
       assert.ok(environment[RECORD_ROOT_ENV]);
       // These fixture natives never spawn a process. Preserve that exact evidence
       // through the invocation's real owner before the scripted start can succeed.
@@ -230,7 +230,10 @@ const bindings: MachineHostBindings = {
           const claude = host.drivers.find((driver) => driver.instance_id === 'claude')!;
           const launch = {
             claude_executable: claude.host.executable,
-            environment_overrides: [['PLAN_SERVER_URL', server_address]] as [string, string][],
+            environment_overrides: [['REGULAR_STAFF_SERVER_URL', server_address]] as [
+              string,
+              string,
+            ][],
           };
           const create = create_claude_backend_child_factory(launch, {
             ...owners,
@@ -689,9 +692,9 @@ try {
         const child = service.runner.native_children.retained_children()[0]!;
         const environment = {
           ...input.environment,
-          PLAN_EXECUTOR_ROOT: input.root,
-          PLAN_EXECUTOR_CHILD_ID: child.reference.child_id,
-          PLAN_EXECUTOR_CAPABILITY: child.capability,
+          REGULAR_STAFF_EXECUTOR_ROOT: input.root,
+          REGULAR_STAFF_EXECUTOR_CHILD_ID: child.reference.child_id,
+          REGULAR_STAFF_EXECUTOR_CAPABILITY: child.capability,
         };
         // Keep the fixture control channel available while the actual IPC request waits.
         void ipc_request(command.kind, command.payload, environment).then(

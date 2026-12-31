@@ -1,3 +1,4 @@
+import type { AppScheme } from '../shared/appAddress.ts';
 import { resolve } from 'node:path';
 import { APNS_KEY_FILE } from '../core/moved_settings.ts';
 import type { APNsConfig } from './contracts.ts';
@@ -15,18 +16,24 @@ export const APNS_JWT_LIFETIME_SECONDS = 3000;
 export const APNS_PAYLOAD_MAX_BYTES = 4096;
 export const NOTIFICATION_LABEL_MAX_CHARS = 60;
 export const NOTIFICATION_PREVIEW_MAX_CHARS = 240;
-export const MESSAGE_REPLY_CATEGORY = 'PANELS_MESSAGE_REPLY';
+/** A notification holds one name, so each phone gets the one that its app registers. */
+export const MESSAGE_REPLY_CATEGORY: Readonly<Record<AppScheme, string>> = {
+  regularstaff: 'REGULAR_STAFF_MESSAGE_REPLY',
+  panels: 'PANELS_MESSAGE_REPLY',
+};
 export function load_apns_config(
   env: NodeJS.ProcessEnv = process.env,
   server_root?: string,
   values: Readonly<Record<string, unknown>> = {},
 ): APNsConfig | null {
-  const configured_path = (env.PLAN_APNS_KEY_PATH ?? (server_root ? APNS_KEY_FILE : '')).trim();
+  const configured_path = (
+    env.REGULAR_STAFF_APNS_KEY_PATH ?? (server_root ? APNS_KEY_FILE : '')
+  ).trim();
   const key_path =
     configured_path && server_root ? resolve(server_root, configured_path) : configured_path;
-  const key_id = String(env.PLAN_APNS_KEY_ID ?? values.apns_key_id ?? '').trim();
-  const team_id = String(env.PLAN_APNS_TEAM_ID ?? values.apns_team_id ?? '').trim();
-  const bundle_ids = String(env.PLAN_APNS_BUNDLE_IDS ?? values.apns_bundle_ids ?? '')
+  const key_id = String(env.REGULAR_STAFF_APNS_KEY_ID ?? values.apns_key_id ?? '').trim();
+  const team_id = String(env.REGULAR_STAFF_APNS_TEAM_ID ?? values.apns_team_id ?? '').trim();
+  const bundle_ids = String(env.REGULAR_STAFF_APNS_BUNDLE_IDS ?? values.apns_bundle_ids ?? '')
     .split(',')
     .map((v) => v.trim())
     .filter(Boolean);

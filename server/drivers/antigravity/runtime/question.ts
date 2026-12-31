@@ -12,6 +12,9 @@ import { remove_antigravity_session_files } from './session_files.ts';
 const NO_TOOLS = JSON.stringify({
   permissions: { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'mcp(*)', 'web(*)'] },
 });
+const WEB_ONLY = JSON.stringify({
+  permissions: { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'mcp(*)'] },
+});
 interface AgyResult {
   readonly response?: string;
   readonly conversation_id?: string;
@@ -43,7 +46,7 @@ export async function answer_antigravity_question(
       // `-p` takes the next argument as the question, so it gets an empty one.
       '-p=',
       '--settings',
-      NO_TOOLS,
+      question.web ? WEB_ONLY : NO_TOOLS,
     ],
     JSON.stringify({ event: 'user', message: { role: 'user', content: question.text } }) + '\n',
     question,

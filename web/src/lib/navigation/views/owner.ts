@@ -12,6 +12,8 @@ import {LIVE_FEED_RETRY_MS} from '../../liveSocket';
 
 const SCOPE_RESPONSE_TIMEOUT_MS=15_000;
 const VIEW_ROW_BUDGET=256;
+/** The request of a page that can open next. */
+export const PAGE_AHEAD_DEMAND='page-ahead';
 
 function allocateRows(windows:ViewWindowRequest[],budget:number):number {
   const desired=windows.map(window=>window.limit);
@@ -247,7 +249,9 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   function refreshDemand() {
     const base=defaultViewRequest(request.locale);
     const windows=new Map(base.windows.map(window=>[windowIdentity(window),window]));
-    for(const entry of demands.values()) {
+    // A list on the screen wins over a read for a page that can open.
+    const ahead=demands.get(PAGE_AHEAD_DEMAND);
+    for(const entry of [...(ahead?[ahead]:[]),...[...demands.values()].filter(entry=>entry!==ahead)]) {
       if(entry.selected!==undefined){base.selected=entry.selected;base.selected_conversation_id=entry.selected_conversation_id??null;}
       for(const window of entry.windows)windows.set(windowIdentity(window),{...window});
     }
@@ -277,6 +281,12 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     const value=await transport.snapshot({...defaultViewRequest(request.locale),windows:rows},read.signal);
     if(!read.signal.aborted)ahead=value;
   }
+  /** One window of a list, without the sidebar. Nothing comes when it is not from the server that feeds the live view. */
+  async function readWindow(window:ViewWindowRequest,signal:AbortSignal) {
+    const value=await transport.snapshot({...defaultViewRequest(request.locale),windows:[window]},signal);
+    if(!current || !sameAuthority(value.authority,current.authority) || !sameDomain(value.coverage,current.coverage))return;
+    return createNavigationKnowledge().accept(publication(value,0));
+  }
   function aheadView() {
     if(!ahead || !current || !state.effective?.runtimeCurrent || !sameAuthority(ahead.authority,current.authority)
       || !sameDomain(ahead.coverage,current.coverage) || compareRevision(ahead.coverage.revision,current.coverage.revision)<0)return;
@@ -286,7 +296,7 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     start(){if(started||disposed)return Promise.resolve();started=true;return startStream();},
     recover:()=>replaceScope(),setDemand,
     prioritizeWindow(window:ViewWindowRequest|undefined){if(!window)return;const identity=windowIdentity(window);if(priorityWindow!==identity){priorityWindow=identity;refreshDemand();}},
-    getRequest:()=>request,readAhead,aheadView,
+    getRequest:()=>request,readAhead,aheadView,readWindow,
     /** The row budget gives this window fewer rows than the screen asked for. */
     isCut(window:ViewWindowRequest):boolean {
       const identity=windowIdentity(window);

@@ -21,9 +21,9 @@ export interface HomeAddressSettings {
 }
 
 const INGRESS_VARIABLES = [
-  'PLAN_TRUSTED_INGRESS_PROVIDER',
-  'PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN',
-  'PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN',
+  'REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER',
+  'REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN',
+  'REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN',
 ];
 
 function refuse(message: string): never {
@@ -118,8 +118,8 @@ export function restart_after(
 
 /** The config file and the supervisor's socket, which the service gives the home. */
 export function restart_paths(): { config_path: string; control_socket: string } {
-  const config_path = process.env.PLAN_CONFIG_PATH;
-  const control_socket = process.env.PLAN_SERVER_CONTROL_SOCKET;
+  const config_path = process.env.REGULAR_STAFF_CONFIG_PATH;
+  const control_socket = process.env.REGULAR_STAFF_SERVER_CONTROL_SOCKET;
   if (!config_path || !control_socket)
     refuse('This home cannot restart itself to take the settings');
   return { config_path, control_socket };

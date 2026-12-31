@@ -31,7 +31,7 @@ struct NativePushAPI: NativePushRegistering {
         request.httpMethod = "DELETE"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         do {
-            request.setValue(try NativeClientIdentity.header(id: registration.deviceID), forHTTPHeaderField: "X-Panels-Client")
+            request.setValue(try NativeClientIdentity.header(id: registration.deviceID), for: .client)
             request.httpBody = try JSONEncoder().encode(registration.device)
             let (data, response) = try await session.data(for: request, delegate: DirectRequest.shared)
             guard DeviceRemoval.answered(by: registration.home, response: response.url) else { return false }
