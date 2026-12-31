@@ -1178,7 +1178,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: 'The service for search by meaning. It needs --search-key-file.',
       }),
       option('search_key_file', '--search-key-file <FILE>', readable_file, {
-        description: 'Read the key of that service from this file, or - for stdin.',
+        description:
+          'Read the key of that service from this file, or - for stdin. No record of commands keeps it.',
       }),
       option('remove_search_key', '--remove-search-key', boolean, {
         default: false,

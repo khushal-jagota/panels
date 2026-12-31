@@ -1,6 +1,7 @@
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, json, send } from '../../cli/http.ts';
 import { read_json_input, read_text_file } from '../../cli/input.ts';
+import { MEMORY_SEARCH_KEY_PATH } from '../../executor/service_calls.ts';
 import type { MemoryPage } from '../contracts.ts';
 
 /** `claude` is the newest model of its family. `claude/NAME` is one exact model. */
@@ -8,14 +9,18 @@ function model_of(text: string) {
   const [backend_key, ...model] = text.split('/');
   return { backend_key, model_id: model.join('/') || null };
 }
-async function wanted_choices(inv: Invocation): Promise<Record<string, unknown>> {
-  const { notes_model, memory_model, days_between_nights, search_service, search_key_file } =
-    inv.values;
-  const { remove_search_key } = inv.values;
+async function save_search_key(inv: Invocation): Promise<MemoryPage | null> {
+  const { search_service, search_key_file, remove_search_key } = inv.values;
   if ((search_service === null) !== (search_key_file === null))
     fail_validation(inv, 'pass --search-service and --search-key-file together');
   if (remove_search_key && search_service !== null)
     fail_validation(inv, 'pass a search key or --remove-search-key, not both');
+  if (search_service === null) return null;
+  const key = (await read_text_file(inv, search_key_file)).trim();
+  return send(inv, 'POST', MEMORY_SEARCH_KEY_PATH, { json_body: { service: search_service, key } });
+}
+function wanted_choices(inv: Invocation): Record<string, unknown> {
+  const { notes_model, memory_model, days_between_nights, remove_search_key } = inv.values;
   const plain = [
     'only_my_taste',
     'saves_during_chat',
@@ -30,14 +35,6 @@ async function wanted_choices(inv: Invocation): Promise<Record<string, unknown>>
     ...(memory_model === null ? {} : { memory_model: model_of(memory_model) }),
     ...(days_between_nights === null ? {} : { days_between_nights: Number(days_between_nights) }),
     ...(remove_search_key ? { search_key: null } : {}),
-    ...(search_service === null
-      ? {}
-      : {
-          search_key: {
-            service: search_service,
-            key: (await read_text_file(inv, search_key_file)).trim(),
-          },
-        }),
   };
 }
 function page_text({ choices, activity, problem, search_service, agents }: MemoryPage): string {
@@ -76,10 +73,11 @@ export async function run_memory_setting(inv: Invocation): Promise<CommandResult
       );
     }
     case 'choices': {
-      const change = await wanted_choices(inv);
+      const with_key = await save_search_key(inv);
+      const change = wanted_choices(inv);
       const page: MemoryPage = Object.keys(change).length
         ? await call('PUT', '', change)
-        : await call('GET', '');
+        : (with_key ?? (await call('GET', '')));
       return emit(page, as_json, page_text(page));
     }
     case 'try-again':

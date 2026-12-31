@@ -358,6 +358,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       }
       for (const [method, url] of [
         ['PUT', '/api/memory'],
+        ['POST', '/api/memory/search-key'],
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/allow-removal'],
         ['POST', '/api/memory/past-work/example/add'],
@@ -377,7 +378,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               ? { claims: [7], accepted: true }
               : url.endsWith('working-text')
                 ? { locked: true }
-                : choices,
+                : url.endsWith('search-key')
+                  ? { service: 'voyage', key: 'invented' }
+                  : choices,
           }),
         });
         expect(refused.json().error.code).toBe('agent_forbidden');
@@ -400,6 +403,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       days_between_nights: 7,
       only_my_taste: true,
     });
+    const search_key = { service: 'voyage', key: 'invented' };
+    expect(await by_the_boss('POST', '/search-key', search_key)).toBe(200);
+    expect(memory_folder.read_state()?.search_key).toEqual(search_key);
     for (const path of ['/try-again', '/learning/try-again', '/allow-removal'])
       expect(await by_the_boss('POST', path), path).toBe(200);
     expect(await by_the_boss('GET', '/learning/not-used')).toBe(200);

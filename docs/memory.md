@@ -128,7 +128,7 @@ The Boss can do everything on the memory that the User can do. The server refuse
 | `memory working-text` | The text on how The Boss and the Managers work with the User. |
 | `memory guidance WORKER_TYPE` | What the memory learned for a Worker type: the locks, "Use it" and going back to a version. |
 
-The first time, choose two models and the time zone with `memory choices` before `memory on`. A change of the text by The Boss is kept under the name of The Boss, so the memory does not take it for words of the User. A new sign-in, the access on a Mac and the approval of a rule in GBrain still need a person.
+The first time, choose two models and the time zone with `memory choices` before `memory on`. A change of the text by The Boss is kept under the name of The Boss, so the memory does not take it for words of the User. The key for search by meaning comes from a file or from stdin (`memory choices --search-service SERVICE --search-key-file -`). It goes to the home on the path of the service calls, so no record of commands keeps it. A new sign-in, the access on a Mac and the approval of a rule in GBrain still need a person.
 
 ## How it runs
 

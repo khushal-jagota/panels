@@ -1213,6 +1213,19 @@ test('the commands of the memory send only what The Boss changes', async () => {
       ['guidance coding', 'GET', 'worker-types/coding/learning'],
     ] as const)
       expect(await memory(args)).toEqual([method, path, body]);
+    // The shared path for writes keeps a copy, so the key goes alone on the path of the services.
+    request.mockClear();
+    const key = 'invented-search-key';
+    const saved = await run(
+      'memory choices --search-service voyage --search-key-file - --suggest-claims true'.split(' '),
+      SERVER,
+      async () => Buffer.from(key + '\n'),
+    );
+    expect(saved.stdout).not.toContain(key);
+    expect(request.mock.calls.map(([, ...sent]) => sent)).toEqual([
+      ['POST', '/api/memory/search-key', { json_body: { service: 'voyage', key } }],
+      ['PUT', '/api/memory', { json_body: { suggests_claims: true } }],
+    ]);
     const lock = { stage: 'needs_work', locked: false };
     expect(await memory('guidance coding lock', lock)).toEqual([
       'PUT',

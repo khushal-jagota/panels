@@ -22,6 +22,16 @@ const MODEL_SCHEMA = {
   required: ['backend_key', 'model_id'],
   properties: { backend_key: { type: 'string' }, model_id: { type: ['string', 'null'] } },
 } as const;
+const SEARCH_KEY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['service', 'key'],
+  properties: {
+    service: { enum: Object.keys(SEARCH_SERVICES) },
+    // A header holds the key, so it has no space and no other line.
+    key: { type: 'string', pattern: '^[!-~]+$' },
+  },
+} as const;
 const CHOICES_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -38,16 +48,7 @@ const CHOICES_SCHEMA = {
     saves_during_chat: { type: 'boolean' },
     setup_step: { enum: [...SETUP_STEPS, null] },
     /** Absent keeps the saved key. Null removes it. */
-    search_key: {
-      type: ['object', 'null'],
-      additionalProperties: false,
-      required: ['service', 'key'],
-      properties: {
-        service: { enum: Object.keys(SEARCH_SERVICES) },
-        // A header holds the key, so it has no space and no other line.
-        key: { type: 'string', pattern: '^[!-~]+$' },
-      },
-    },
+    search_key: { ...SEARCH_KEY_SCHEMA, type: ['object', 'null'] },
   },
 } as const;
 const SOURCE_SCHEMA = {
@@ -134,6 +135,11 @@ export function create_memory_routes({
       user_or_chief(request);
       const { search_key, ...choices } = request.body as ChoicesBody;
       await memory.change(choices, search_key);
+      return view();
+    });
+    app.post('/memory/search-key', { schema: { body: SEARCH_KEY_SCHEMA } }, async (request) => {
+      user_or_chief(request);
+      await memory.change({}, request.body as SearchKey);
       return view();
     });
     app.post('/memory/try-again', async (request) => {
