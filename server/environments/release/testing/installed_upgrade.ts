@@ -696,8 +696,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         if (o.after_update)
           assert.equal(
             address,
-            // A home that went back has its first address again.
-            (await lstat(o.root)).isSymbolicLink()
+            // A home that went back has its first address again. On a Mac the job file gets the new one
+            // in the update of the machine, and its saved file has it already.
+            process.platform === 'linux' && (await lstat(o.root)).isSymbolicLink()
               ? executor_link_socket_path(join(await realpath(o.root), 'data/db'))
               : predecessor_service.definition.match(HOME_ADDRESS)?.[0],
           );
@@ -771,6 +772,11 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         const service = await machine_service_snapshot(label);
         assert.ok(service.pid > 0);
         assert.ok(service.command.includes('updates/releases/' + candidate));
+        if (o.after_update && label !== home_label && (await lstat(o.root)).isSymbolicLink())
+          assert.equal(
+            service.definition.match(HOME_ADDRESS)?.[0],
+            executor_link_socket_path(join(await realpath(o.root), 'data/db')),
+          );
         // A planned stop of a joined machine stays stopped. The home restarts its own machine.
         const joined = label !== home_label;
         assert.match(
