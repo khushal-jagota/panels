@@ -264,7 +264,6 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     atomic_write_json(join(move.root, MOVED_FOLDERS_FILE), { folders: move.folders });
     console_script(move, 'new');
     change_saved_paths(move, 'new');
-    console_script(move, 'new');
     if (move.app && !existsSync(move.app.to)) {
       await rename(launcher!.staged, move.app.to);
       await fsync_path(dirname(move.app.to));
@@ -290,7 +289,6 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     await rm(join(move.root, CHANGED_PATHS_FILE), { force: true });
     if (existsSync(join(move.root, MOVED_FOLDERS_FILE)))
       await remove_record(join(move.root, MOVED_FOLDERS_FILE));
-    console_script(move, 'back');
     move_folders_back(move.folders);
     if (move.app) await rm(move.app.to, { force: true, recursive: true });
     return_keychain_logins(trial!.copied_logins ?? []);
