@@ -2434,9 +2434,9 @@ async function check_imessage(
     ...{ machine_id: 'mac', name: 'Mac', is_away: false, sending: false },
     access: { disk: true, contacts: false },
   });
-  await call('PATCH', '/accounts/' + account + '/permissions', {
-    choices: { write_answer: 'allow' },
-  });
+  const chosen = { permission: 'custom', choices: { search_messages: 'allow' } };
+  const custom = await call('PATCH', '/accounts/' + account + '/permissions', chosen);
+  expect(custom.statusCode, custom.body).toBe(200);
   const machines = async () => (await call('GET', '/imessage/macs?account_id=' + account)).json();
   expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: false }]);
   expect((await run('read_chat', { chat })).result.next).toBe(50);
