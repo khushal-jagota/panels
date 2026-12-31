@@ -3,7 +3,6 @@ import type { Database, ReadSql, TransactionSql } from '../../core/database/cont
 import type { LessonNotUsed } from '../contracts.ts';
 import type { LeftOut } from './left_out.ts';
 import type { OwnWords } from './contracts.ts';
-import { FETCHED_LINKS_HEADER } from './links.ts';
 
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
@@ -60,11 +59,11 @@ interface SavedNote {
 const REMOVED = 'removed-originals';
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
 const NEVER = Number.MAX_SAFE_INTEGER;
-const PART_MARKS = ['File only: ', FETCHED_LINKS_HEADER.trim()];
-/** The remarks have their pages. A file, or a later part of a long link, still waits. */
+const PART_MARKS = ['File only: '];
+/** The remarks have their pages. A file still waits. */
 const is_waiting_part = (point: string) => PART_MARKS.some((mark) => point.includes('\n' + mark));
 const is_file = (point: string) => point.includes('\n' + PART_MARKS[0]);
-/** Only such parts of this older reading wait. */
+/** Only waiting files of this older reading remain. */
 const ONLY_PARTS_WAIT = `older.state IN ('file','set_aside') AND EXISTS (
   SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
   AND json_type(own_words)='object' AND json_array_length(own_words,'$.points')>0

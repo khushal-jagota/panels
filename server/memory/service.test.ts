@@ -690,6 +690,11 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
           summary: 'Sample choice',
         },
       ]);
+    if (op === 'put_raw_data') {
+      expect(data.request_id).toBeUndefined();
+      writes.push(op);
+      return ok({ ok: true });
+    }
     expect(data.request_id).toMatch(/^mi-[0-9a-f]{32}$/);
     if (op === 'put_page') {
       expect(data.content_origin).toBe('tool_output');
@@ -703,7 +708,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   });
   const agent = vi
     .spyOn(memory, 'run_agent')
-    .mockImplementation(async ({ use: given, text, commands, size }) => {
+    .mockImplementation(async ({ use: given, text, commands, size, web }) => {
       const use = given!;
       /** The real model gets a refusal as an answer, and goes on. */
       const refused = async (op: string, input: object) => {
@@ -713,7 +718,11 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         learns = on_again;
       };
       expect(size).toBe('large');
+      expect(web).toBe(true);
       expect(text).toContain('skills/meeting-ingestion/hardening.md');
+      expect(text).toContain(
+        'Use your web tools for links and enrich, and skip paid services that need a key.',
+      );
       expect(text).toContain('Who sends the sample?');
       const answer = (value: unknown) => ({
         text: JSON.stringify(value),
@@ -785,6 +794,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       });
       for (const entity of entities) {
         await use('put_page', { slug: entity, content: transcript + ' at [[' + meeting + ']]' });
+        await use('put_raw_data', { slug: entity, source: 'web_search', data: { ok: true } });
         await use('add_link', { from: entity, to: meeting });
         await use('add_link', { from: meeting, to: entity });
         if (pause_at === 'timeline' && entity === entities.at(-1))

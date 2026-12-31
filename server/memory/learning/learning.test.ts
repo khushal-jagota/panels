@@ -56,7 +56,6 @@ import { json_answer } from './json_question.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
-import type { LinkFetcher } from './links.ts';
 import {
   add_invented_day,
   add_invented_talk,
@@ -84,7 +83,6 @@ afterEach(() => close());
 function learning_with(
   answer: (asked: Asked) => unknown,
   who_wrote: (piece: string) => string = () => 'person',
-  options: { fetch_link?: LinkFetcher; own_origin?: string | null } = {},
 ) {
   /** What the next readings say in place of the writers. */
   const other_answers: unknown[] = [];
@@ -266,19 +264,12 @@ function learning_with(
     check_links: async () => missing_links,
   } as unknown as MemoryService;
   const texts = new WorkingTextStore(database, () => new Date(now * 1000));
-  const default_fetch_link: LinkFetcher = async (url) => ({
-    status: 'fetch_failed',
-    url,
-    reason: 'not found',
-  });
   const make = () =>
     new Learning({
       database,
       working_text: texts,
       db_path: fixture_path(database),
       memory,
-      own_origin: options.own_origin,
-      fetch_link: options.fetch_link ?? default_fetch_link,
       now: () => new Date(now * 1000),
       announce: () => {},
     });
@@ -421,28 +412,22 @@ async function revised_results_reach_filing() {
 }
 
 /**
- * Risk: a file or a part of a link that waits holds back a changed result, or its remark is filed
- * again. Or it is still filed when the User asks to leave it out.
+ * Risk: a file that waits holds back a changed result, or its remark is filed again. Or it is
+ * still filed when the User asks to leave it out.
  */
 async function a_waiting_part_holds_nothing_back() {
-  const url = 'https://trees.example.test/guide';
-  const [first_part, second_part] = ['ALPHA_FIRST_PART', 'OMEGA_SECOND_PART'];
   for (const [set_aside, asks_to_leave_out] of [
     [false, false],
     [true, false],
     [false, true],
   ]) {
-    let second_part_waits = true;
     const page = 'taste/orchard';
     const { database, memory, learning, pages, asked, work_after } = learning_with(
       async ({ text, use }) => {
         if (text.startsWith('You pull out')) {
           const files = [...text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, file]) => file);
           return {
-            things: [
-              { ...point('Pick orchard 0.'), files, reason: 'Example' },
-              ...(text.includes(url) ? [point(`The tree is in ${url}`)] : []),
-            ],
+            things: [{ ...point('Pick orchard 0.'), files, reason: 'Example' }],
             unsaved: text.includes('Do not save the tree.')
               ? [{ scope: 'message', request: 'Do not save the tree.', secret: 'The tree.' }]
               : [],
@@ -462,9 +447,7 @@ async function a_waiting_part_holds_nothing_back() {
         const things = [...text.matchAll(/^### Thing (\d+)\n(.*)/gm)].map(([, n, kind]) =>
           kind!.startsWith('Finished work')
             ? { thing: Number(n), did: 'skip', reason: 'Seen' }
-            : second_part_waits && text.includes(second_part)
-              ? { thing: Number(n), did: 'waiting' }
-              : { thing: Number(n), did: 'write', pages: [page] },
+            : { thing: Number(n), did: 'write', pages: [page] },
         );
         const files = items.map(({ file }: { file: number }) => ({
           ...{ file, slug: page, description: 'A tree', words: '', secret: false, entities: [] },
@@ -480,18 +463,11 @@ async function a_waiting_part_holds_nothing_back() {
         return { things, files };
       },
       () => 'person',
-      {
-        fetch_link: async () => ({
-          ...{ status: 'fetched', url, final_url: url, kind: 'article', title: 'Trees' },
-          ...{ author: null, published: null, site: null, notice: null },
-          text: `${first_part} ${'one word. '.repeat(6_500)}${second_part}`,
-        }),
-      },
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const talk = [
       { by: 'user', text: 'Pick orchard 0.' },
-      { by: 'user', text: `The tree is in ${url}`, image: 'f_tree' },
+      { by: 'user', text: 'The tree stands near the gate.', image: 'f_tree' },
     ] as const;
     const proposals = { what_changes: 'A list.', implementation: 'The unchanged approach.' };
     const id = add_invented_ticket(database, ticket({ talk, proposals }));
@@ -529,11 +505,7 @@ async function a_waiting_part_holds_nothing_back() {
       )!;
       return new LearningQueue(database).pending(note).points!;
     };
-    expect(waiting()).toEqual([
-      expect.stringContaining('File only: ' + page),
-      expect.stringContaining(second_part),
-    ]);
-    expect(filed(first_part)).toHaveLength(1);
+    expect(waiting()).toEqual([expect.stringContaining('File only: ' + page)]);
     if (asks_to_leave_out) add_later_words(database, id, 'Do not save the tree.', START + 59);
     const before = asked.length;
     database.write((tx) =>
@@ -544,12 +516,11 @@ async function a_waiting_part_holds_nothing_back() {
     );
     if (asks_to_leave_out) {
       memory.read_media = read;
-      second_part_waits = false;
       for (const wait of [1, 60, 600]) await work(wait);
       expect(new Set(states())).toEqual(new Set(['done']));
       const later = asked.slice(before).filter(({ use }) => use);
       expect(JSON.stringify(later)).toContain('Pick orchard 0.');
-      expect(JSON.stringify(later)).not.toMatch(/trees\.example|_PART|f_tree/);
+      expect(JSON.stringify(later)).not.toMatch(/f_tree/);
       expect(pages.get(page)).toContain('A file is no longer available.');
       expect(pages.get(page)).not.toMatch(/f_tree|Original pending|\/files\/memory/);
       await close();
@@ -559,17 +530,14 @@ async function a_waiting_part_holds_nothing_back() {
     expect(states()).toEqual(['done', 'file']);
     expect(filed('Revision one.')).toHaveLength(1);
     expect(pages.get(page)).not.toContain('/files/memory/');
-    expect(waiting()).toHaveLength(2);
+    expect(waiting()).toHaveLength(1);
     memory.read_media = read;
-    second_part_waits = false;
     await work(60);
     expect(states()).toEqual(['done', 'done']);
     expect(pages.get(page)).toContain('/files/memory/' + page);
     expect(filed('Revision one.')).toHaveLength(1);
     expect(filed('The unchanged approach.')).toHaveLength(1);
     expect(filed('Their words: "Pick orchard 0."')).toHaveLength(1);
-    expect(filed(first_part)).toHaveLength(1);
-    expect(filed(second_part).length).toBeGreaterThan(1);
     await close();
   }
 }
@@ -597,6 +565,19 @@ test('a note has only the words of the User, and work that failed is done later'
     }),
   ).toEqual([]);
   expect([...visible, ...visible_forms].filter((text) => clean_text(text) !== text)).toEqual([]);
+  // Single-line and repeated PEM private key blocks are removed in linear time.
+  const one_line_pem =
+    '-----BEGIN PRIVATE KEY----- MC4CAQAwBQYDK2Vw BCIEIJ7aQ2xLm9Zt Rk4uVbN8sWcYpH3d EoGf5iTj6hKqXzA1 -----END PRIVATE KEY-----';
+  const hex_pem = `-----BEGIN PRIVATE KEY----- ${'a1b2c3d4'.repeat(8)} -----END PRIVATE KEY-----`;
+  expect(clean_text(one_line_pem)).toBe('[secret removed]');
+  expect(clean_text(hex_pem)).toBe('[secret removed]');
+  expect(clean_text(`${one_line_pem} middle ${hex_pem}`)).toBe(
+    '[secret removed] middle [secret removed]',
+  );
+  const repeated_begin = '-----BEGIN PRIVATE KEY----- '.repeat(20_000);
+  const pem_started = Date.now();
+  expect(clean_text(repeated_begin)).toBe(repeated_begin);
+  expect(Date.now() - pem_started).toBeLessThan(2000);
   const key = hidden[0]!;
   const with_keys = { facts: [{ fact: 'password = "Meadow89"' }], reason: key };
   const writers = AGENT_COMMANDS.filter((name) => !READING_COMMANDS.includes(name));
@@ -1136,9 +1117,7 @@ test('filing retries only missing receipts and imports checked pages', async () 
   await recover_past_work();
   await shared_pages();
   await close();
-  await fetches_user_links_and_uploads_raw();
-  await close();
-  await sends_long_link_parts_and_resumes_failed();
+  await filer_has_web_tools_and_keeps_left_out_links_out();
 });
 
 // Risk: words that the User keeps between them and one agent reach every agent, from the note, a reply,
@@ -2774,183 +2753,118 @@ async function media_after_cleanup() {
   ).toBe('blue umbrella');
 }
 
-async function fetches_user_links_and_uploads_raw() {
-  const fetched_urls: string[] = [];
-  const filing_prompts: string[] = [];
-  const { database, learning, pages, stored_files, work_after } = learning_with(
-    async (asked) => {
-      if (asked.text.includes('You pull out the things')) {
-        return {
-          things: [
-            point('Look at https://ads.example.test/slideshow'),
-            point('Check https://staff.example.test/tickets/t_999'),
-          ],
-        };
-      }
-      if (!asked.use) return 'DONE';
-      filing_prompts.push(asked.text);
-      await asked.use('put_page', {
-        slug: 'concepts/slideshow-ads',
-        content_origin: 'tool_output',
-        content:
-          '---\ntype: concept\ntitle: Slideshow Ads\n---\n\nThree-second hook before/after card.\n',
-      });
+async function filer_has_web_tools_and_keeps_left_out_links_out() {
+  const seen_web: Array<{ kind: 'file' | 'other'; web: boolean | undefined; text: string }> = [];
+  const { database, learning, pages, work_after } = learning_with(async (asked) => {
+    if (asked.text.includes('You pull out the things')) {
       return {
-        things: [
-          { thing: 1, did: 'write', pages: ['concepts/slideshow-ads'] },
-          { thing: 2, did: 'skip', pages: [], reason: 'internal link' },
-        ],
+        things: asked.text.includes('https://ads.example.test/slideshow')
+          ? [point('Look at https://ads.example.test/slideshow')]
+          : [point('Use short headings.')],
       };
-    },
-    () => 'person',
-    {
-      own_origin: 'https://staff.example.test',
-      fetch_link: async (url) => {
-        fetched_urls.push(url);
-        if (url.startsWith('https://staff.example.test/')) {
-          return { status: 'internal_skipped', url };
-        }
-        return {
-          status: 'fetched',
-          url,
-          final_url: url,
-          kind: 'article',
-          title: 'Slideshow Ad Breakdown',
-          author: 'Mina Patel',
-          published: '2026-12-01',
-          site: 'Ad Notes',
-          notice: null,
-          text: 'Open with a three-second before/after card and short captions.',
-          raw: {
-            ext: '.html',
-            bytes: Buffer.from('<article>Open with a three-second before/after card.</article>'),
-            safe: true,
-          },
-        };
-      },
-    },
-  );
+    }
+    seen_web.push({ kind: asked.use ? 'file' : 'other', web: asked.web, text: asked.text });
+    if (!asked.use) return 'DONE';
+    await asked.use('put_page', {
+      slug: 'concepts/slideshow-ads',
+      content_origin: 'tool_output',
+      content: '---\ntype: concept\ntitle: Slideshow Ads\n---\n\nShort captions.\n',
+    });
+    return { things: [{ thing: 1, did: 'write', pages: ['concepts/slideshow-ads'] }] };
+  });
 
+  // Web tools stay on for filing whether the batch has a link or not.
   add_invented_ticket(
     database,
-    ticket({
-      talk: [
-        { by: 'user', text: 'Look at https://ads.example.test/slideshow' },
-        { to: OWNER, text: 'The opening line hooks viewers with a before/after card.' },
-        { by: 'user', text: 'Check https://staff.example.test/tickets/t_999' },
-      ],
-    }),
+    ticket({ talk: [{ by: 'user', text: 'Look at https://ads.example.test/slideshow' }] }),
+  );
+  add_invented_ticket(
+    database,
+    ticket({ done_at: START - 3500, talk: [{ by: 'user', text: 'Use short headings.' }] }),
   );
   await work_after();
   await learning.drain();
 
-  expect(fetched_urls).toEqual([
-    'https://ads.example.test/slideshow',
-    'https://staff.example.test/tickets/t_999',
-  ]);
-  expect(filing_prompts[0]).toContain('Open with a three-second before/after card');
-  expect(filing_prompts[0]).toContain('What an agent said about the link:');
-  expect(filing_prompts[0]).toContain('The opening line hooks viewers with a before/after card.');
-  expect(filing_prompts[0]).toContain('"status":"internal_skipped"');
-  expect(pages.get('concepts/slideshow-ads')).toContain('Three-second hook');
-  expect(stored_files).toEqual([
-    {
-      slug: 'concepts/slideshow-ads',
-      name: expect.stringMatching(/^link-[0-9a-f]{16}\.html$/),
-      bytes: Buffer.from('<article>Open with a three-second before/after card.</article>'),
-    },
-  ]);
+  const filings = seen_web.filter((entry) => entry.kind === 'file');
+  expect(filings).toHaveLength(2);
+  for (const filing of filings) {
+    expect(filing.web).toBe(true);
+    expect(filing.text).toContain('Use your web tools for links and enrich.');
+    expect(filing.text).toContain('Skip paid services that need a key.');
+    expect(filing.text).toContain(
+      'Follow idea-ingest, media-ingest and enrich as written with your web tools, and save read source text with put_page and put_raw_data.',
+    );
+  }
+  expect(seen_web.filter((entry) => entry.kind === 'other').every((e) => !e.web)).toBe(true);
+  expect(pages.get('concepts/slideshow-ads')).toContain('Short captions.');
 
-  // Left-out links: a message with a link and "this stays between us" (and its reply link),
-  // a left-out part with a link, a waiting link whose request comes later, and a whole deleted
-  // note must never fetch, create a page, or upload an original for any left-out link.
+  // Left-out links stay out of filing prompts in the same reading, on retry, and when the note goes.
   await close();
   {
-    const seen_urls: string[] = [];
+    const filed_texts: string[] = [];
     let unsaved: Array<Record<string, string>> = [
       { scope: 'message', request: 'This stays between us.', secret: 'The private ad link.' },
       { scope: 'part', request: 'Off the record:', secret: 'The off-the-record link.' },
     ];
     let fail_filing_once = false;
-    const item = learning_with(
-      async (asked) => {
-        if (asked.text.includes('You pull out the things')) {
-          const things = asked.text.includes('https://public-keep.example.test/ok')
-            ? [point('Keep https://public-keep.example.test/ok')]
-            : asked.text.includes('Keep green icons.')
-              ? [
-                  ...(asked.text.includes('https://later-secret.example.test/ad')
-                    ? [point('Review https://later-secret.example.test/ad')]
-                    : []),
-                  point('Keep green icons.'),
-                ]
-              : asked.text.includes('https://whole-gone.example.test/ad')
-                ? [point('Review https://whole-gone.example.test/ad')]
-                : [];
-          return {
-            things,
-            unsaved: unsaved.filter(({ request }) => asked.text.includes(request)),
-          };
-        }
-        if (asked.text.includes('Name the numbers of the request itself')) {
-          const lines = asked.text.split('\n');
-          const named = lines.flatMap((line) => {
-            const m = /^(\d+)\.\s*\(message \d+\)\s*(.+)$/.exec(line);
-            if (!m) return [];
-            const num = Number(m[1]);
-            const body = m[2]!;
-            if (
-              asked.text.includes('The private ad link.') &&
-              /https:\/\/secret-msg\.example\.test|This stays between us/.test(body)
-            )
-              return [{ number: num, why: 'private link' }];
-            if (
-              asked.text.includes('The off-the-record link.') &&
-              /Off the record:|https:\/\/secret-part\.example\.test/.test(body)
-            )
-              return [{ number: num, why: 'off the record link' }];
-            return [];
-          });
-          return { named };
-        }
-        if (!asked.use) return 'DONE';
-        if (fail_filing_once) {
-          fail_filing_once = false;
-          return 'not valid json';
-        }
-        const ids = [...asked.text.matchAll(/^### Thing (\d+)/gm)].map((m) => Number(m[1]));
-        await asked.use('put_page', {
-          slug: 'concepts/kept-link',
-          content_origin: 'tool_output',
-          content: '---\ntype: concept\n---\nKept link content.\n',
-        });
+    const item = learning_with(async (asked) => {
+      if (asked.text.includes('You pull out the things')) {
+        const things = asked.text.includes('https://public-keep.example.test/ok')
+          ? [point('Keep https://public-keep.example.test/ok')]
+          : asked.text.includes('Keep green icons.')
+            ? [
+                ...(asked.text.includes('https://later-secret.example.test/ad')
+                  ? [point('Review https://later-secret.example.test/ad')]
+                  : []),
+                point('Keep green icons.'),
+              ]
+            : asked.text.includes('https://whole-gone.example.test/ad')
+              ? [point('Review https://whole-gone.example.test/ad')]
+              : [];
         return {
-          things: ids.map((thing) => ({ thing, did: 'write', pages: ['concepts/kept-link'] })),
+          things,
+          unsaved: unsaved.filter(({ request }) => asked.text.includes(request)),
         };
-      },
-      () => 'person',
-      {
-        fetch_link: async (url) => {
-          seen_urls.push(url);
-          return {
-            status: 'fetched',
-            url,
-            final_url: url,
-            kind: 'article',
-            title: 'Public Article',
-            author: null,
-            published: null,
-            site: null,
-            notice: null,
-            text: `Body for ${url}`,
-            raw: { ext: '.html', bytes: Buffer.from(`<p>${url}</p>`), safe: true },
-          };
-        },
-      },
-    );
+      }
+      if (asked.text.includes('Name the numbers of the request itself')) {
+        const lines = asked.text.split('\n');
+        const named = lines.flatMap((line) => {
+          const m = /^(\d+)\.\s*\(message \d+\)\s*(.+)$/.exec(line);
+          if (!m) return [];
+          const num = Number(m[1]);
+          const body = m[2]!;
+          if (
+            asked.text.includes('The private ad link.') &&
+            /https:\/\/secret-msg\.example\.test|This stays between us/.test(body)
+          )
+            return [{ number: num, why: 'private link' }];
+          if (
+            asked.text.includes('The off-the-record link.') &&
+            /Off the record:|https:\/\/secret-part\.example\.test/.test(body)
+          )
+            return [{ number: num, why: 'off the record link' }];
+          return [];
+        });
+        return { named };
+      }
+      if (!asked.use) return 'DONE';
+      if (fail_filing_once) {
+        fail_filing_once = false;
+        return 'not valid json';
+      }
+      filed_texts.push(asked.text);
+      const ids = [...asked.text.matchAll(/^### Thing (\d+)/gm)].map((m) => Number(m[1]));
+      await asked.use('put_page', {
+        slug: 'concepts/kept-link',
+        content_origin: 'tool_output',
+        content: '---\ntype: concept\n---\nKept link content.\n',
+      });
+      return {
+        things: ids.map((thing) => ({ thing, did: 'write', pages: ['concepts/kept-link'] })),
+      };
+    });
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    // 1. Same reading: message + reply + left-out part links stay out; kept link still fetches.
     add_invented_ticket(
       item.database,
       ticket({
@@ -2969,14 +2883,11 @@ async function fetches_user_links_and_uploads_raw() {
     );
     await item.work_after();
     await item.learning.drain();
-    expect(seen_urls).toEqual(['https://public-keep.example.test/ok']);
-    expect(JSON.stringify([...item.pages])).not.toMatch(
-      /secret-msg|secret-part|reply-gone|reply-part-gone/,
-    );
-    expect(item.stored_files.every((f) => f.bytes.toString().includes('public-keep'))).toBe(true);
+    expect(filed_texts.join('\n')).toContain('https://public-keep.example.test/ok');
+    expect(filed_texts.join('\n')).not.toMatch(/secret-msg|secret-part|reply-gone|reply-part-gone/);
 
-    // 2. Waiting link whose message-level left-out request arrives before its retry is never fetched.
-    seen_urls.length = 0;
+    // Waiting retry whose message is left out later never reaches the filer.
+    filed_texts.length = 0;
     unsaved = [];
     fail_filing_once = true;
     const waiting_ticket = add_invented_ticket(
@@ -3001,15 +2912,15 @@ async function fetches_user_links_and_uploads_raw() {
     const msg1_at = new LearningQueue(item.database)
       .own_words(waiting_note)
       .find((w) => w.text.includes('later-secret.example.test'))!.at;
-    seen_urls.length = 0;
     new LearningQueue(item.database).leave_out(waiting_ticket, [{ at: msg1_at }], START + 30);
     await item.work_after(120);
     await item.learning.drain();
-    expect(seen_urls).toEqual([]);
+    expect(filed_texts.join('\n')).toContain('Keep green icons.');
+    expect(filed_texts.join('\n')).not.toContain('later-secret.example.test');
     expect(item.state(waiting_ticket)).toMatchObject({ state: 'done' });
 
-    // 3. Whole note goes away ("Do not save this chat."): waiting link goes too and never fetches.
-    seen_urls.length = 0;
+    // Whole note goes away: waiting link goes too.
+    filed_texts.length = 0;
     fail_filing_once = true;
     const whole_ticket = add_invented_ticket(
       item.database,
@@ -3021,7 +2932,6 @@ async function fetches_user_links_and_uploads_raw() {
     await item.work_after(210);
     await item.learning.drain();
     expect(item.state(whole_ticket)).toMatchObject({ state: 'file', attempts: 1 });
-    seen_urls.length = 0;
     new LearningQueue(item.database).leave_out(
       whole_ticket,
       [{ since: 0, until: Number.MAX_SAFE_INTEGER }],
@@ -3029,226 +2939,8 @@ async function fetches_user_links_and_uploads_raw() {
     );
     await item.work_after(350);
     await item.learning.drain();
-    expect(seen_urls).toEqual([]);
+    expect(filed_texts).toEqual([]);
     expect(item.state(whole_ticket)).toMatchObject({ state: 'done' });
     expect([...item.pages.keys()].join()).not.toContain(whole_ticket.replaceAll('_', '-'));
   }
-}
-
-async function sends_long_link_parts_and_resumes_failed() {
-  const filing_prompts: string[] = [];
-  const long_body =
-    'PART_ONE_MARKER ' +
-    'Ad copy example alpha. '.repeat(2900) +
-    'PART_TWO_MARKER ' +
-    'Ad copy example beta. '.repeat(2900) +
-    'PART_THREE_MARKER';
-  let throw_part_two_once = true;
-  let wait_part_three_once = true;
-  const { database, learning, pages, work_after } = learning_with(
-    async (asked) => {
-      if (asked.text.includes('You pull out the things')) {
-        return {
-          things: [
-            point('Read https://long.example.test/full-book'),
-            point('Read https://short.example.test/second'),
-          ],
-        };
-      }
-      if (!asked.use) return 'DONE';
-      filing_prompts.push(asked.text);
-      const thing_ids = [...asked.text.matchAll(/^### Thing (\d+)/gm)].map((m) => Number(m[1]));
-      if (asked.text.includes('"part":2,"total":3') && throw_part_two_once) {
-        throw_part_two_once = false;
-        return 'not valid json';
-      }
-      if (asked.text.includes('"part":3,"total":3') && wait_part_three_once) {
-        wait_part_three_once = false;
-        return {
-          things: thing_ids.map((thing) => ({
-            thing,
-            did: 'waiting',
-            pages: [],
-            reason: 'transient error on part 3',
-          })),
-        };
-      }
-      if (asked.text.includes('https://long.example.test/full-book')) {
-        const marker = asked.text.includes('PART_ONE_MARKER')
-          ? 'PART_ONE_MARKER'
-          : asked.text.includes('PART_TWO_MARKER')
-            ? 'PART_TWO_MARKER'
-            : 'PART_THREE_MARKER';
-        const existing = pages.get('concepts/long-guide') ?? '---\ntype: concept\n---\n';
-        await asked.use('put_page', {
-          slug: 'concepts/long-guide',
-          content: `${existing}\n${marker}`,
-        });
-        return {
-          things: thing_ids.map((thing) => ({
-            thing,
-            did: 'write',
-            pages: ['concepts/long-guide'],
-          })),
-        };
-      }
-      return {
-        things: thing_ids.map((thing) => ({ thing, did: 'skip', pages: [], reason: 'checked' })),
-      };
-    },
-    () => 'person',
-    {
-      fetch_link: async (url) => ({
-        status: 'fetched',
-        url,
-        final_url: url,
-        kind: 'article',
-        title: url.includes('full-book') ? 'Long Guide' : 'Short Guide',
-        author: null,
-        published: null,
-        site: null,
-        notice: null,
-        text: url.includes('full-book') ? long_body : 'Short second article text.',
-      }),
-    },
-  );
-
-  add_invented_ticket(
-    database,
-    ticket({
-      talk: [
-        { by: 'user', text: 'Read https://long.example.test/full-book' },
-        { by: 'user', text: 'Read https://short.example.test/second' },
-      ],
-    }),
-  );
-  // Attempt 1: part 1 succeeds and is persisted immediately; part 2 throws non-JSON.
-  await work_after();
-  await learning.drain();
-  // Attempt 2: resumes directly at part 2 (never re-files part 1); part 2 succeeds, part 3 returns waiting.
-  await work_after(120 * 1000);
-  await learning.drain();
-  // Attempt 3: resumes directly at part 3 (never re-files part 1 or part 2) and completes.
-  await work_after(700 * 1000);
-  await learning.drain();
-
-  const part1_calls = filing_prompts.filter((p) => p.includes('"part":1,"total":3'));
-  const part2_calls = filing_prompts.filter((p) => p.includes('"part":2,"total":3'));
-  const part3_calls = filing_prompts.filter((p) => p.includes('"part":3,"total":3'));
-  expect(part1_calls).toHaveLength(1);
-  expect(part2_calls).toHaveLength(2);
-  expect(part3_calls).toHaveLength(2);
-  expect(part2_calls[1]).toContain('"continuation":true');
-  expect(part3_calls[1]).toContain('"continuation":true');
-
-  // Exactly one page created, with every part written once and zero repeated text.
-  const guide_pages = [...pages.keys()].filter((k) => k.startsWith('concepts/'));
-  expect(guide_pages).toEqual(['concepts/long-guide']);
-  const body = pages.get('concepts/long-guide')!;
-  expect(body.match(/PART_ONE_MARKER/g)).toHaveLength(1);
-  expect(body.match(/PART_TWO_MARKER/g)).toHaveLength(1);
-  expect(body.match(/PART_THREE_MARKER/g)).toHaveLength(1);
-  for (const prompt of filing_prompts) {
-    expect(prompt.length).toBeLessThan(100_000);
-  }
-
-  // Part 2 waits with its fetched text. Then the User asks to leave the link out.
-  const url = 'https://manual.example.test/spare-key';
-  const [first_part, second_part] = ['ALPHA_FIRST_PART', 'OMEGA_SECOND_PART'];
-  let asks_to_leave_out = false;
-  let second_part_fails = true;
-  let new_reading_fails = false;
-  const after_request: string[] = [];
-  const item = learning_with(
-    async (asked) => {
-      if (new_reading_fails && queue.left_out(id).length) return 'I could not.';
-      if (asked.text.includes('You pull out the things'))
-        return {
-          things: ['Keep our notes short.', `Read ${url}.`]
-            .filter((words) => asked.text.includes(words))
-            .map(point),
-          unsaved: asks_to_leave_out
-            ? [{ scope: 'part', request: 'Do not save the link.', secret: 'The link.' }]
-            : [],
-        };
-      const sentences = [...asked.text.matchAll(/^(\d+)\. \(message \d+\) (.*)$/gm)];
-      if (sentences.length)
-        return {
-          named: sentences
-            .filter(([, , words]) => /https|the link/.test(words!))
-            .map(([, number]) => ({ number: Number(number), why: 'The link.' })),
-        };
-      if (!asked.use) return 'DONE';
-      if (asks_to_leave_out) after_request.push(asked.text);
-      if (asked.text.includes(second_part) && second_part_fails) return 'not valid json';
-      const things = [];
-      for (const [, thing] of asked.text.matchAll(/^### Thing (\d+)/gm)) {
-        const slug = asked.text.includes(url) ? 'concepts/manual' : 'how-we-work/short-notes';
-        await asked.use('put_page', { slug, content: '---\ntype: concept\n---\nFiled.\n' });
-        things.push({ thing: Number(thing), did: 'write', pages: [slug] });
-      }
-      return { things };
-    },
-    () => 'person',
-    {
-      fetch_link: async () => ({
-        status: 'fetched',
-        url,
-        final_url: url,
-        kind: 'article',
-        title: 'Manual',
-        author: null,
-        published: null,
-        site: null,
-        notice: null,
-        text: `${first_part} ${'one word. '.repeat(6_500)}${second_part} ${'two words. '.repeat(3_000)}`,
-      }),
-    },
-  );
-  const id = add_invented_ticket(
-    item.database,
-    ticket({ talk: [{ by: 'user', text: `Keep our notes short. Read ${url}.` }] }),
-  );
-  await item.work_after();
-  await item.learning.drain();
-  const queue = new LearningQueue(item.database);
-  const { note } = item.database.read((sql) =>
-    sql.get<{ note: string }>('SELECT note FROM learning_work WHERE subject_id=?', [id]),
-  )!;
-  const waiting = queue.pending(note).points!;
-  expect(waiting[0]).toContain(second_part);
-  expect(waiting[0]).not.toContain(first_part);
-  asks_to_leave_out = true;
-  second_part_fails = false;
-  item.pages.delete('how-we-work/short-notes');
-  const later = item.options().now + 30;
-  add_later_words(item.database, id, 'Do not save the link.', later - 1);
-  item.database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [later, id]));
-  // The new reading fails until the work is set aside, and then the User presses "Try again".
-  new_reading_fails = true;
-  for (const wait of [30, 60, 600, 3600, 4 * 3600, 60]) await item.work_after(wait);
-  const with_note = () =>
-    item.database.read((sql) =>
-      sql.get('SELECT state FROM learning_work WHERE note=? ORDER BY rowid', [note]),
-    );
-  expect(with_note()).toEqual({ state: 'set_aside' });
-  expect(after_request).toEqual([]);
-  new_reading_fails = false;
-  item.learning.try_again();
-  for (const wait of [30, 60, 600]) {
-    await item.work_after(wait);
-    await item.learning.drain();
-  }
-  expect(with_note()).toEqual({ state: 'done' });
-  expect(item.state(id)).toEqual({ state: 'done', attempts: 0 });
-  expect(after_request.join('\n')).toContain('Keep our notes short.');
-  expect(after_request.join('\n')).not.toMatch(/spare-key|_PART/);
-  expect(item.pages.has('how-we-work/short-notes')).toBe(true);
-  const saved = JSON.stringify([
-    queue.pending(note),
-    item.pages.get(note),
-    ...item.originals.values(),
-  ]);
-  expect(saved).toContain('Keep our notes short.');
-  expect(saved).not.toMatch(/spare-key|_PART/);
 }

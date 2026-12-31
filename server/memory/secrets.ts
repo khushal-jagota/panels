@@ -1,4 +1,3 @@
-import { RequestWorker } from '../core/request_worker.ts';
 import { READING_COMMANDS } from './commands.ts';
 import { providers } from './gitleaks.ts';
 
@@ -283,38 +282,6 @@ export function clean_text(text: string): string {
       : value,
   );
   return provider_keys(result);
-}
-
-const WORKER_THRESHOLD = 16 * 1024;
-const secret_thread = new RequestWorker<
-  { readonly op: 'clean' | 'is_clean'; readonly text: string },
-  string | boolean
->(new URL('./secrets_worker.ts', import.meta.url));
-
-/** Stops the secret-cleaning worker thread (restarts on demand for the next request). */
-export function stop_secret_worker(): Promise<void> {
-  return secret_thread.stop();
-}
-
-/**
- * Cleans the entire text off the main thread in a Worker thread when large, so the result is
- * always identical to `clean_text(text)` with zero boundary cuts and without blocking the server.
- */
-export async function clean_text_async(text: string): Promise<string> {
-  if (text.length <= WORKER_THRESHOLD) return clean_text(text);
-  return (await secret_thread.ask({ op: 'clean', text })) as string;
-}
-
-/**
- * Returns true only when the whole text contains no secrets or redaction markers, running off
- * the main thread when large without copying the cleaned string back.
- */
-export async function is_secret_clean_async(text: string): Promise<boolean> {
-  if (text.length <= WORKER_THRESHOLD) {
-    const cleaned = clean_text(text);
-    return cleaned === text && !/\[secret removed\]|<REDACTED:/i.test(cleaned);
-  }
-  return (await secret_thread.ask({ op: 'is_clean', text })) as boolean;
 }
 
 /** Work records and command arguments are JSON. Keep their shape for the next reader. */
