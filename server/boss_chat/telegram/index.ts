@@ -50,13 +50,16 @@ import {
   asks_for_words,
   card_keyboard,
   first_question,
+  form_of_lost_question,
   is_form_press,
   press_in_form,
   pressed_button,
   question,
+  question_text,
   reply_in_form,
   with_answer,
   type Answer,
+  type FormStep,
   type Keyboard,
   type Step,
 } from './logic/card.ts';
@@ -308,15 +311,23 @@ export class TelegramPlace implements Place {
           }
           // The User can change the key while Telegram holds the request open.
           if (this.present_token() !== token) continue;
-          for (const group of with_whole_albums(updates)) {
+          // The home can stop after the work of an update and before the request that confirms it.
+          const settled = updates.findIndex(
+            ({ update_id }) => update_id === this.link()?.settled_update,
+          );
+          if (settled >= 0) offset = updates[settled]!.update_id + 1;
+          for (const group of with_whole_albums(updates.slice(settled + 1))) {
             const { message, edited_message, callback_query } = group[0]!;
             if (message)
               await this.settle(
                 group.map((update) => update.message!),
-                { token, session, signal },
+                { token, session, signal, update_id: group.at(-1)!.update_id },
               );
             if (edited_message)
-              await this.settle_edit(edited_message, group[0]!, { token, session, signal });
+              await this.settle_edit(edited_message, {
+                ...{ token, session, signal },
+                update_id: group[0]!.update_id,
+              });
             if (callback_query) this.press(callback_query, { token, session, signal });
             // The next request confirms this. If it failed, Telegram gives it again.
             offset = group.at(-1)!.update_id + 1;
@@ -351,7 +362,7 @@ export class TelegramPlace implements Place {
     }
   }
   /** Several messages are the files of one album. */
-  private async settle(messages: readonly TelegramMessage[], at: Line): Promise<void> {
+  private async settle(messages: readonly TelegramMessage[], at: UpdateLine): Promise<void> {
     const { token, session, signal } = at;
     const [message] = messages;
     const { chat, from, message_id, date } = message!;
@@ -381,6 +392,8 @@ export class TelegramPlace implements Place {
         name: command.name,
         message: { ...written, text: command.rest },
       }));
+    // A command must not run again after a restart, so this stands before its line.
+    if (told && !command!.rest) this.save_settled(at.update_id);
     if (told && told !== 'done') return this.tell(told.notice, link.account, token, signal);
     if (told === 'done' && !command!.rest) return;
     const outcome = told === null ? await session.take(written) : 'taken';
@@ -399,16 +412,13 @@ export class TelegramPlace implements Place {
       signal,
     ).catch(() => {});
   }
-  private async settle_edit(
-    message: TelegramMessage,
-    { update_id }: TelegramUpdate,
-    { token, session, signal }: Line,
-  ): Promise<void> {
+  private async settle_edit(message: TelegramMessage, at: UpdateLine): Promise<void> {
+    const { token, session, signal, update_id } = at;
     const link = this.link();
     const { chat, from, message_id, date, edit_date = date } = message;
     if (this.waiting() || chat.type !== 'private' || from?.id !== link?.account || !link) return;
     if (edit_date <= (session.not_before ?? 0)) return;
-    if (await this.edit_in_form(message, { token, session, signal })) return;
+    if (await this.edit_in_form(message, at)) return;
     const text = message_text(message);
     if (!text) return;
     const id = `telegram:${link.bot}:${link.account}:${message_id}`;
@@ -474,7 +484,7 @@ export class TelegramPlace implements Place {
       (async () => {
         if (is_form_press(data)) {
           return this.in_turn(async () => {
-            const form = this.forms().find((open) => open.message_id === message?.message_id);
+            const form = message && this.asked_form(message);
             if (!form) return void (await end(FORM_IS_GONE));
             const step = press_in_form(form, data);
             await end(typeof step.then === 'object' ? step.then.notice : undefined).catch(() => {});
@@ -488,7 +498,10 @@ export class TelegramPlace implements Place {
           await end().catch(() => {});
           const { form } = pressed;
           const asks = first_question(form, 0)!;
-          const open = { card_id, button_id, form, field: 0, asks, values: {}, messages: {} };
+          const open: FormStep = {
+            ...{ card_id, button_id, form, asks },
+            ...{ field: 0, values: {}, messages: {} },
+          };
           return this.in_turn(() => this.ask(open, at));
         }
         // Telegram takes no answer to a press that is some time ago, and no long one.
@@ -518,15 +531,22 @@ export class TelegramPlace implements Place {
     messages: readonly TelegramMessage[],
     words: string,
     files: TelegramFile[],
-    at: Line,
+    at: UpdateLine,
   ): Promise<boolean> {
     return this.in_turn(async () => {
       const { message_id, reply_to_message } = messages[0]!;
       const asked = reply_to_message!.message_id;
-      // Telegram gives a message again if the home stopped before it confirmed it.
-      if (this.is_of_form(message_id)) return true;
+      // Telegram gives a message again if the home did not confirm it. Its answer is saved, but the
+      // next question is perhaps not in the chat.
+      if (this.is_of_form(message_id)) {
+        const form = this.forms().find(
+          (open) => open.message_id === null && open.messages[message_id] !== undefined,
+        );
+        if (form) await this.ask(form, at);
+        return true;
+      }
       const replies = messages.map((one) => one.message_id);
-      const form = this.forms().find((open) => open.message_id === asked);
+      const form = this.asked_form(reply_to_message!);
       if (form) await this.go_on(form, reply_in_form(form, { words, files }, replies), at);
       else if (this.is_question(reply_to_message))
         await this.new_answer(asked, { words, files }, replies, at);
@@ -535,7 +555,7 @@ export class TelegramPlace implements Place {
     });
   }
   /** True if the User changed a reply to a question of a form. */
-  private edit_in_form(message: TelegramMessage, at: Line): Promise<boolean> {
+  private edit_in_form(message: TelegramMessage, at: UpdateLine): Promise<boolean> {
     return this.in_turn(async () => {
       const { message_id, reply_to_message } = message;
       if (!this.is_of_form(message_id) && !this.is_question(reply_to_message)) return false;
@@ -545,6 +565,21 @@ export class TelegramPlace implements Place {
       await this.new_answer(message_id, answer, [message_id], at);
       return true;
     });
+  }
+  /** The home can stop, or lose the line, after Telegram posted a question and before it knows its number. */
+  private asked_form(asked: { message_id: number; text?: string }): AskedForm | undefined {
+    const { message_id } = asked;
+    const forms = this.forms();
+    const known = forms.find((open) => open.message_id === message_id);
+    if (known) return { ...known, message_id };
+    const lost = this.is_of_form(message_id) ? null : form_of_lost_question(forms, asked);
+    return lost ? this.save_number(lost, message_id) : undefined;
+  }
+  private save_number(open: OpenForm, message_id: number): AskedForm {
+    const messages = { ...open.messages, [message_id]: open.form.fields[open.field]!.id };
+    const asked = { ...open, messages, message_id };
+    this.save_forms((forms) => forms.map((one) => (is_same_question(one, open) ? asked : one)));
+    return asked;
   }
   private is_of_form(message_id: number): boolean {
     return this.link()?.form_messages?.includes(message_id) ?? false;
@@ -559,27 +594,27 @@ export class TelegramPlace implements Place {
     of: number,
     answer: Partial<Answer>,
     replies: readonly number[],
-    { token, signal }: Line,
+    { token, signal, update_id }: UpdateLine,
   ): Promise<void> {
     const form = this.forms().find((open) => open.messages[of] !== undefined);
     if (form)
       this.save_forms((forms) =>
         forms.map((one) =>
-          one.message_id === form.message_id
-            ? with_answer(one, one.messages[of]!, answer, replies)
-            : one,
+          is_same_question(one, form) ? with_answer(one, one.messages[of]!, answer, replies) : one,
         ),
       );
+    // Before the line, because a restart must not say it again.
+    this.save_settled(update_id);
     await this.say(form ? ANSWER_CHANGED : FORM_IS_GONE, this.link()!.account, token, signal);
   }
-  private async go_on(form: OpenForm, { open, then }: Step, at: Line): Promise<void> {
+  private async go_on(form: AskedForm, { open, then }: Step, at: Line): Promise<void> {
     const { token, session, signal } = at;
     if (typeof then === 'object') return;
     const { message_id, card_id, button_id } = form;
     const chat_id = this.link()!.account;
     if (then === 'same') {
       this.save_forms((forms) =>
-        forms.map((one) => (one.message_id === message_id ? { ...open, message_id } : one)),
+        forms.map((one) => (one.message_id === message_id ? { ...one, ...open } : one)),
       );
       const { reply_markup } = question(open);
       const input = { chat_id, message_id, reply_markup };
@@ -605,24 +640,35 @@ export class TelegramPlace implements Place {
     this.save_forms((forms) => forms.filter((one) => one.message_id !== message_id), open.messages);
   }
   /** Posts the question of a form. `after` is the question that it follows. */
-  private async ask(
-    open: Omit<OpenForm, 'message_id'>,
-    { token, signal }: Line,
-    after?: number,
-  ): Promise<void> {
-    const { text, reply_markup } = question(open);
-    const [shown = ''] = cut(text, LONGEST_PLAIN_TEXT);
+  private async ask(step: FormStep, { token, signal }: Line, after?: number): Promise<void> {
+    const known = [
+      ...(this.link()?.form_messages ?? []),
+      ...Object.keys(step.messages).map(Number),
+    ];
+    const open: OpenForm = { ...step, message_id: null, asked_after: Math.max(0, ...known) };
+    // Before the question, because the User can answer it as soon as Telegram has it.
+    this.save_forms((forms) => [
+      ...forms.filter(
+        (one) => !(after !== undefined && one.message_id === after) && !is_same_question(one, open),
+      ),
+      open,
+    ]);
     const { message_id } = await this.call<{ message_id: number }>(
       'sendMessage',
       token,
-      { chat_id: this.link()!.account, text: shown, reply_markup },
+      {
+        chat_id: this.link()!.account,
+        text: question_text(open),
+        reply_markup: question(open).reply_markup,
+      },
       signal,
     );
-    const messages = { ...open.messages, [message_id]: open.form.fields[open.field]!.id };
-    this.save_forms((forms) => [
-      ...forms.filter((one) => one.message_id !== after),
-      { ...open, messages, message_id },
-    ]);
+    this.save_number(open, message_id);
+  }
+  private save_settled(settled_update: number): void {
+    const link = this.link();
+    if (link)
+      this.setup.saved.write(JSON.stringify({ ...link, settled_update } satisfies TelegramLink));
   }
   private forms(): OpenForm[] {
     const sealed = this.link()?.sealed_forms;
@@ -786,6 +832,14 @@ interface Line {
   readonly session: Session;
   readonly signal: AbortSignal;
 }
+interface UpdateLine extends Line {
+  readonly update_id: number;
+}
+type AskedForm = OpenForm & { message_id: number };
+/** A card button has at most one form whose question has no number. */
+const is_same_question = (one: OpenForm, other: OpenForm): boolean =>
+  one.message_id === other.message_id &&
+  (one.message_id !== null || (one.card_id === other.card_id && one.button_id === other.button_id));
 const TAKEN_UPDATES = ['message', 'edited_message', 'callback_query'];
 const BOT_COMMANDS = Object.entries(COMMANDS).map(([command, { says }]) => ({
   command,

@@ -310,7 +310,8 @@ test('cards that already wait come on request, and each card ends one time', asy
   await until(() => expect(elm!.text).toContain('Sent back: From the app'));
   expect(telegram.buttons(elm!)).toEqual([]);
 
-  // A form that is open over a restart still gets its answer.
+  // The home stops before it knows that Telegram posted the question.
+  telegram.fail_next('sendMessage', 'no_answer');
   telegram.press(ash!, 'Send back');
   const question = await telegram_card(telegram, 'Your words');
   await h.restart();
