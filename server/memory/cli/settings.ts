@@ -21,19 +21,23 @@ async function save_search_key(inv: Invocation): Promise<MemoryPage | null> {
   return send(inv, 'POST', MEMORY_SEARCH_KEY_PATH, { json_body: { service: search_service, key } });
 }
 function wanted_choices(inv: Invocation): Record<string, unknown> {
-  const { notes_model, memory_model, days_between_nights, remove_search_key } = inv.values;
+  const { days_between_nights, remove_search_key } = inv.values;
+  const models = ['notes_model', 'memory_model', 'deep_model', 'subagent_model'].flatMap((name) =>
+    inv.values[name] === null ? [] : [[name, model_of(inv.values[name])]],
+  );
   const plain = [
     'only_my_taste',
     'saves_during_chat',
     'brings_at_start',
     'brings_with_messages',
     'suggests_claims',
+    'publish_skills',
+    'publish_advisor',
     'time_zone',
   ].map((name) => [name, inv.values[name]] as const);
   return {
     ...Object.fromEntries(plain.filter(([, value]) => value !== null)),
-    ...(notes_model === null ? {} : { notes_model: model_of(notes_model) }),
-    ...(memory_model === null ? {} : { memory_model: model_of(memory_model) }),
+    ...Object.fromEntries(models),
     ...(days_between_nights === null ? {} : { days_between_nights: Number(days_between_nights) }),
     ...(remove_search_key ? { search_key: null } : {}),
   };

@@ -1150,10 +1150,20 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Show the state and the choices of the memory, or change the ones that you pass. Only the User and The Boss can change them.',
     [
       option('notes_model', '--notes-model <AGENT[/MODEL]>', text, {
-        description: 'The small model that reads finished work. Without MODEL, the newest one.',
+        description:
+          'Notes: the small model that reads finished work. Without MODEL, the newest one.',
       }),
       option('memory_model', '--memory-model <AGENT[/MODEL]>', text, {
-        description: 'The middle model that writes the pages. Without MODEL, the newest one.',
+        description:
+          'Memory: the middle model that sorts, checks and joins what it learned. Without MODEL, the newest one.',
+      }),
+      option('deep_model', '--writing-model <AGENT[/MODEL]>', text, {
+        description:
+          'Writing: the model that writes the pages and the guidance, and answers hard questions. Without MODEL, the newest one.',
+      }),
+      option('subagent_model', '--helpers-model <AGENT[/MODEL]>', text, {
+        description:
+          'Helpers: the model for longer jobs that need tools. Without MODEL, the newest one.',
       }),
       option('only_my_taste', '--only-my-taste <BOOLEAN>', boolean, {
         description:
@@ -1170,6 +1180,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('suggests_claims', '--suggest-claims <BOOLEAN>', boolean, {
         description: 'Let each night suggest claims for Review.',
+      }),
+      option('publish_skills', '--memory-skills <BOOLEAN>', boolean, {
+        description: 'Let agents read the skills of the memory. Filing works without it too.',
+      }),
+      option('publish_advisor', '--setup-advice <BOOLEAN>', boolean, {
+        description: 'Let agents ask how to improve the setup of the memory.',
       }),
       option('days_between_nights', '--days-between-nights <DAYS>', choice(['1', '2', '7']), {
         description: 'How often the memory tidies its pages at night.',

@@ -41,7 +41,7 @@ const SEARCH_KEY_SCHEMA = {
     key: { type: 'string', pattern: '^[!-~]+$' },
   },
 } as const;
-const CHOICES_SCHEMA = {
+export const CHOICES_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {

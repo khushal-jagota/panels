@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { run } from './main.ts';
 import * as http from './http.ts';
+import { CHOICES_SCHEMA } from '../memory/routes.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { AGENT_STATUS_WORDS } from '../tickets/logic/agent_status_words.ts';
 
@@ -448,21 +449,34 @@ async function memory_commands_send_only_what_changes() {
     expect(await memory('on')).toEqual(['PUT', 'memory', { enabled: true }]);
     expect(await memory('off')).toEqual(['PUT', 'memory', { enabled: false }]);
     expect(await memory('choices')).toEqual(['GET', 'memory', undefined]);
-    expect(
-      await memory(
-        'choices --suggest-claims false --days-between-nights 7 --notes-model claude --memory-model codex/a/b --remove-search-key',
-      ),
-    ).toEqual([
+    expect(await memory('choices --suggest-claims false')).toEqual([
       'PUT',
       'memory',
-      {
-        suggests_claims: false,
-        days_between_nights: 7,
-        notes_model: { backend_key: 'claude', model_id: null },
-        memory_model: { backend_key: 'codex', model_id: 'a/b' },
-        search_key: null,
-      },
+      { suggests_claims: false },
     ]);
+    const every_choice = {
+      '--notes-model claude': { notes_model: { backend_key: 'claude', model_id: null } },
+      '--memory-model codex/a/b': { memory_model: { backend_key: 'codex', model_id: 'a/b' } },
+      '--writing-model claude/c': { deep_model: { backend_key: 'claude', model_id: 'c' } },
+      '--helpers-model codex': { subagent_model: { backend_key: 'codex', model_id: null } },
+      '--only-my-taste true': { only_my_taste: true },
+      '--save-during-chats true': { saves_during_chat: true },
+      '--pages-at-start false': { brings_at_start: false },
+      '--pages-with-messages false': { brings_with_messages: false },
+      '--suggest-claims false': { suggests_claims: false },
+      '--memory-skills false': { publish_skills: false },
+      '--setup-advice false': { publish_advisor: false },
+      '--days-between-nights 7': { days_between_nights: 7 },
+      '--time-zone Europe/Paris': { time_zone: 'Europe/Paris' },
+      '--remove-search-key': { search_key: null },
+    };
+    const [method, path, sent] = await memory(`choices ${Object.keys(every_choice).join(' ')}`);
+    expect([method, path]).toEqual(['PUT', 'memory']);
+    expect(sent).toEqual(Object.assign({}, ...Object.values(every_choice)));
+    // The page in Settings saves only these fields. `on` and `off` have one, and one is the place in the setup.
+    expect(['enabled', 'setup_step', ...Object.keys(sent as object)].sort()).toEqual(
+      Object.keys(CHOICES_SCHEMA.properties).sort(),
+    );
     for (const [args, method, path] of [
       ['try-again', 'POST', 'memory/try-again'],
       ['try-again --only-lessons', 'POST', 'memory/learning/try-again'],
