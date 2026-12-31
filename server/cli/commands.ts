@@ -1289,7 +1289,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'memory chats',
-    for_the_boss('Check the chats of a ChatGPT or Claude export, or import them with --save.'),
+    for_the_boss(
+      'Check the old chats of an export from another AI app, or import them with --save.',
+    ),
     [
       argument('file', '<FILE>', readable_file, {
         description: 'The conversations.json of the export. Unpack a ZIP first.',
