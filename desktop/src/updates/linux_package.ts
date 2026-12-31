@@ -6,7 +6,7 @@ import { app, type BrowserWindow, dialog, net, shell } from 'electron';
 import { INSTALLED_NAMES as names } from '../installation_names';
 import { releaseFeed } from './feed';
 import { archiveBridge, saveLinuxArchive, unpackLinuxArchive } from './linux_archive';
-import { linuxOffer } from './linux_signature';
+import { linuxOffer } from './linux_list';
 import { LinuxVersions, packaged, program, release, start } from './linux_versions';
 import { DOWNLOAD_FOLDER_PREFIX } from './old_downloads';
 import type { PackageUpdater } from './package';
@@ -21,7 +21,6 @@ export function linuxPackage(): PackageUpdater {
       return {
         async latest(signal = AbortSignal.timeout(30_000)) {
           offer = null;
-          if (!require('./linux_public_keys.json').length) return null;
           const feed = await releaseFeed('linux', signal);
           if (!feed) return null;
           const update = await linuxOffer(feed.url, app.getVersion(), release(packaged).version, (url, init) => net.fetch(String(url), init), signal, feed.version);
@@ -38,7 +37,7 @@ export function linuxPackage(): PackageUpdater {
             return null;
           }
           offer = update;
-          return { version: update.version, signedSha512: update.sha512 };
+          return { version: update.version, listedSha512: update.sha512 };
         },
         async prepare() {
           if (offer?.kind !== 'archive') throw Error('There is no verified update.');

@@ -7,7 +7,7 @@ const { createHash } = require('node:crypto');
 const { desktopRelease, newestDesktopRelease } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/logic.js'));
 const { windowlessInstall } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/lifecycle.js'));
 
-test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order and checks Linux signatures', async () => {
+test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order and checks Linux releases', async () => {
   const candidates = [
     ['desktop-v0.0.9', false, false], ['release-99999', false, false],
     ['desktop-v0.0.12', true, false], ['desktop-v0.0.11', false, true],
@@ -15,7 +15,7 @@ test('desktop release selection ignores server releases, drafts, and prereleases
   ].map(args => desktopRelease(...args)).filter(Boolean);
   assert.equal(newestDesktopRelease(candidates).tag, 'desktop-v0.0.10');
   assert.equal(newestDesktopRelease([]), null);
-  const { checkLinuxUpdates } = await import('../../../scripts/linux-key-checks.mjs');
+  const { checkLinuxUpdates } = await import('../../../scripts/linux-release-checks.mjs');
   await checkLinuxUpdates(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates'));
 });
 
@@ -472,8 +472,7 @@ test('initial checks require success for no update and confirmation for a recove
   await run.loadOffer();
   assert.match(run.view().detail, /reach.*server/i);
 
-  // Empty pins must skip lookup. With pins, an absent Linux release means no offer.
-  const pins = require('./linux_public_keys.json');
+  // An absent Linux release means no offer.
   const Module = require('node:module');
   const load = Module._load;
   const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/linux_package.js');
@@ -481,7 +480,6 @@ test('initial checks require success for no update and confirmation for a recove
   try {
     Module._load = function(request, parent, ...args) {
       if (parent?.filename === path) {
-        if (request === './linux_public_keys.json') return pins;
         if (request === './feed') return { releaseFeed() { feedChecks++; return null; } };
         if (request === 'electron') return {};
       }
@@ -492,7 +490,7 @@ test('initial checks require success for no update and confirmation for a recove
     server = null;
     await run.loadOffer();
     assert.equal(run.view().phase, 'unavailable');
-    assert.equal(feedChecks, pins.length ? 1 : 0);
+    assert.equal(feedChecks, 1);
     await assert.rejects(source.prepare(), /no verified update/);
   } finally {
     Module._load = load;

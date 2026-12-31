@@ -60,9 +60,6 @@ jobs:
           test -x archive/regular-staff
           mv ./*.deb Regular-Staff.deb
           mv ./*.rpm Regular-Staff.rpm
-      - name: Require both Linux update keys
-        if: github.event_name == 'push'
-        run: node scripts/linux-release.mjs keys
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'push'
         id: upload
