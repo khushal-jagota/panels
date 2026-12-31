@@ -21,6 +21,7 @@ function call<Method extends Exclude<keyof RegularStaffBridge, 'onResume' | 'onC
 const bridge: RegularStaffBridge = {
   macUpdateAvailable: () => call('macUpdateAvailable'),
   supportsDesktopUpdate: () => call('supportsDesktopUpdate'),
+  updateForHome: (install) => call('updateForHome', install),
   desktopUpdateResult: () => call('desktopUpdateResult'),
   desktopUpdatePage: () => call('desktopUpdatePage'),
   desktopUpdate: (action) => call('desktopUpdate', action),

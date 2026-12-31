@@ -14,6 +14,8 @@ assert.equal(manifest.version, version);
 const bridge = manifest.bridgeVersion ?? manifest.panelsBridgeVersion;
 assert(Number.isInteger(bridge) && bridge >= 1, 'Missing native bridge capability');
 assert(Array.isArray(manifest.files) && manifest.files.length > 0, 'Missing update files');
+if (manifest.files.some(file => file.url === 'Panels-mac-arm64.zip'))
+  assert.equal(manifest.panelsBridgeVersion, Number.MAX_SAFE_INTEGER, 'The package under the old app ID must suit every home');
 for (const file of manifest.files) {
   assert.equal(file.url, basename(file.url), 'Update file must belong to this release directory');
   const path = join(directory, file.url);

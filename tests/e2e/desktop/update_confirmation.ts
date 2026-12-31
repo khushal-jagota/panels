@@ -1,19 +1,51 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
-async function pressUpdate(workspace: Page) {
+type Log = (message: string) => void;
+
+/** Each step stands alone, so that one failure hides neither the others nor the first error. */
+async function showWhyNoWindow(workspace: Page, evidence: string, log: Log) {
+  const steps: [string, () => unknown][] = [
+    ['picture of the screen', () => execFileSync('/usr/sbin/screencapture', ['-x', join(evidence, 'no-update-window-screen.png')], { timeout: 10_000 })],
+    ['open pages', () => log(`No update window. Open pages: ${workspace.context().pages().map(page => page.url()).join(', ')}`)],
+    ['picture of the app', () => workspace.screenshot({ path: join(evidence, 'no-update-window-app.png'), timeout: 10_000 })],
+    ['focus', async () => log(`Focus: ${await Promise.race([
+      workspace.evaluate(() => {
+        const name = (node: Element | null) => node && [node.tagName.toLowerCase(), ...['id', 'class', 'aria-label', 'data-status-action']
+          .filter(key => node.hasAttribute(key)).map(key => `${key}="${node.getAttribute(key)}"`)].join(' ');
+        const button = document.querySelector<HTMLButtonElement>('[data-status-action=install], #update');
+        return JSON.stringify({ element: name(document.activeElement), windowHasFocus: document.hasFocus(), inert: document.documentElement.inert,
+          button: name(button), buttonDisabled: button?.disabled,
+          alerts: Array.from(document.querySelectorAll<HTMLElement>('[role="alert"]')).filter(alert => alert.getClientRects().length).map(alert => alert.innerText) });
+      }),
+      new Promise(resolve => setTimeout(resolve, 5_000, 'the page did not answer')),
+    ])}`)],
+  ];
+  for (const [name, step] of steps) {
+    try { await step(); }
+    catch (error) { log(`No ${name}: ${String(error).split('\n')[0]}`); }
+  }
+}
+
+async function pressUpdate(workspace: Page, evidence: string, log: Log) {
   const opening = workspace.context().waitForEvent('page');
+  // The app gives Enter to the page, not to a button that gets the focus within 500 ms after a mouse press.
+  await workspace.waitForTimeout(600);
   await workspace.evaluate(() => document.querySelector<HTMLElement>('[data-status-action=install], #update')!.focus());
   await workspace.keyboard.press('Enter');
-  const modal = await opening;
+  const modal = await opening.catch(async error => {
+    await showWhyNoWindow(workspace, evidence, log);
+    throw error;
+  });
   // The last app with the old ID still uses the earlier address.
   await modal.waitForURL(/^(regularstaff|panels):\/\/update\/$/);
   return modal;
 }
 
-export async function openOffer(workspace: Page) {
-  const modal = await pressUpdate(workspace);
+export async function openOffer(workspace: Page, evidence: string, log: Log) {
+  const modal = await pressUpdate(workspace, evidence, log);
   await checkPicture(modal);
   return modal;
 }
@@ -110,7 +142,7 @@ export async function checkDismissals(workspace: Page, evidence: string,
   for (const action of ['normal', 'cancel', 'escape', 'save-failure']) {
     if (action === 'normal') log('Pressing Update with immediate replies.');
     else hold(true);
-    const modal = await pressUpdate(workspace);
+    const modal = await pressUpdate(workspace, evidence, log);
     assert(await workspace.evaluate(() => document.documentElement.inert));
     await assert.rejects(workspace.evaluate(() =>
       (window as unknown as { regularStaff: { desktopUpdate(action: string): Promise<unknown> } }).regularStaff.desktopUpdate('confirm')),
@@ -174,7 +206,7 @@ export async function checkDismissals(workspace: Page, evidence: string,
   const stall = await workspace.context().addInitScript(() => {
     if (location.href === 'regularstaff://update/') HTMLImageElement.prototype.decode = () => new Promise(() => {});
   });
-  const modal = await openOffer(workspace);
+  const modal = await openOffer(workspace, evidence, log);
   await stall.dispose();
   assert(await workspace.evaluate(() => document.documentElement.inert));
   await modal.waitForEvent('close', { timeout: 12_000 });

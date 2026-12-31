@@ -1,10 +1,11 @@
 import { APP_PROTOCOL } from '../app_address';
 import { workspace, startWorkspace } from '../failures/report';
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, WebContents } from 'electron';
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isScreenEntryPath } from '../link_routing';
-import { MAX_SCREEN_LOG_BYTES, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS, SCREENS_HOST, SCREENS_READY } from './configuration';
+import { FIRST_PAGE_LIMIT_MS, MAX_SCREEN_LOG_BYTES, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS, SCREENS_HOST, SCREENS_READY } from './configuration';
 import type { ScreenFailure } from './contracts';
 import type { ScreenController } from './controller';
 
@@ -14,6 +15,22 @@ export function isScreensDocument(address: string): boolean {
     const url = new URL(address);
     return url.protocol === APP_PROTOCOL && url.host === SCREENS_HOST && isScreenEntryPath(url.pathname);
   } catch { return false; }
+}
+
+/**
+ * The screens show a page of their own if the home needs a newer app. The home can answer before the first page.
+ * A native question then would stand alone and hold back the window, so the answer waits for the page, up to a limit.
+ */
+export async function screensAskForNewerApp(page: () => WebContents | null, starting: () => boolean): Promise<boolean> {
+  let waiting = true;
+  const limit = delay(FIRST_PAGE_LIMIT_MS, false, { ref: false }).finally(() => { waiting = false; });
+  const answer = async (): Promise<boolean> => {
+    while (waiting && (starting() || page()?.isLoadingMainFrame())) await delay(SCREEN_READY_POLL_MS);
+    const contents = page();
+    if (!waiting || !contents || !isScreensDocument(contents.getURL())) return false;
+    return await contents.executeJavaScript('document.documentElement.dataset.asksForNewerApp') === 'true';
+  };
+  return Promise.race([answer(), limit]);
 }
 
 // The failure log must omit the route, the server address and artifact contents.
