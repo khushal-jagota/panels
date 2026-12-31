@@ -19,7 +19,7 @@ while :; do
   [ "$(readlink /proc/$p/exe)" = /opt/regular-staff/regular-staff ] || continue
   fact sandbox "$(grep -E '^(NoNewPrivs|Seccomp):' /proc/$p/status | tr -d '\t' | xargs) namespace=$([ "$(readlink /proc/$p/ns/user)" != "$(readlink /proc/1/ns/user)" ] && echo own || echo shared)"
  done
- fact cache "$(( $(du -sk $home/.cache/regular-staff* 2>/dev/null | awk '{s+=$1} END {print s+0}') / 51200 * 50 ))MB"
+ fact cache "$(( $(du -sk $home/.cache/panels-this-mac-* 2>/dev/null | awk '{s+=$1} END {print s+0}') / 51200 * 50 ))MB"
  if curl -fsS -m 2 http://127.0.0.1:8767/api/home-setup -o /tmp/setup 2>/dev/null; then
   fact home answers
   fact step "$(tr -d ' \n' </tmp/setup | cut -c1-120)"

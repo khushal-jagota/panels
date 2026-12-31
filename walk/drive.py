@@ -43,7 +43,8 @@ def pills(im):
     red, green, blue = im.split()
     low = ImageChops.darker(ImageChops.darker(red, green), blue); high = ImageChops.lighter(ImageChops.lighter(red, green), blue)
     boxes = []
-    for mask in (ImageChops.subtract(high, low).point(lambda v: 255 * (v > 80)), high.point(lambda v: 255 * (v < 90))):
+    masks = ((ImageChops.subtract(high, low).point(lambda v: 255 * (v > 80)), 0), (high.point(lambda v: 255 * (v < 90)), 0), (low.point(lambda v: 255 * (v > 205)), 1))
+    for mask, light in masks:
         w, h = im.width // 4, im.height // 4
         small = mask.resize((w, h), Image.BOX).point(lambda v: 255 * (v > 110)).tobytes(); seen = bytearray(w * h)
         for start in range(w * h):
@@ -55,8 +56,8 @@ def pills(im):
                 for j in ((i - 1) if x else -1, (i + 1) if x < w - 1 else -1, i - w, i + w):
                     if 0 <= j < w * h and small[j] and not seen[j]: seen[j] = 1; todo.append(j)
             bw, bh = x1 - x0 + 1, y1 - y0 + 1
-            if 9 <= bw <= 130 and 5 <= bh <= 17 and n > bw * bh * .45: boxes.append((x0 * 4, y0 * 4, x1 * 4 + 4, y1 * 4 + 4))
-    return low, boxes[:14]
+            if 9 <= bw <= 130 and 5 <= bh <= 17 and n > bw * bh * .45: boxes.append((x0 * 4, y0 * 4, x1 * 4 + 4, y1 * 4 + 4, light))
+    return low, sorted(boxes, key=lambda b: abs((b[3] - b[1]) - 36))[:16]
 def lines(im):
     """Lines of the screen as (words, boxes), read normal and inverted."""
     gray = ImageOps.grayscale(im).resize((im.width * 2, im.height * 2), Image.LANCZOS)
@@ -72,8 +73,9 @@ def lines(im):
         return list(rows.values())
     low, boxes = pills(im)
     def button(item):
-        n, (x0, y0, x1, y1) = item
-        crop = ImageOps.invert(ImageOps.autocontrast(low.crop((x0 + 4, y0 + 2, x1 - 4, y1 - 2))))
+        n, (x0, y0, x1, y1, light) = item
+        crop = ImageOps.autocontrast(low.crop((x0 + 4, y0 + 2, x1 - 4, y1 - 2)))
+        if not light: crop = ImageOps.invert(crop)
         name = f'pill{n}.png'; ImageOps.expand(crop.resize((crop.width * 3, crop.height * 3), Image.LANCZOS), 30, 255).save(name)
         said = sp.run(['tesseract', name, 'stdout', '--psm', '7'], capture_output=True, text=True, env={**os.environ, 'OMP_THREAD_LIMIT': '1'}).stdout.split()
         said = [w for w in said if plain(w)]
@@ -156,7 +158,7 @@ def install():
     while fact('package') in ('', 'none'):
         turns += 1; move(1200 + turns % 7 * 5, 420)
         if time.time() - began > 600: raise RuntimeError('The app was not installed')
-        at, im = frame(); rows = lines(im); text = plain(words(rows))
+        at, im = frame(); rows = lines(im); text = plain(words(rows) + ' ' + words(lines(im.crop((420, 190, 860, 620)))))
         if ('authentic' in text or 'password' in text) and time.time() - answered > 25:
             time.sleep(1.5); shot('password', 'The system asks for the password', time.time() - (pressed or began)); answered = time.time()
             typeit(password); time.sleep(.3); key('ret', 2); seen = ''
@@ -212,7 +214,9 @@ def walk():
     step('github', 'Connect GitHub', lambda: press('Continue'), ['Connect GitHub'])
     p, *_ = step('after-github', 'After Skip', lambda: press('Skip'), ['first task', 'Start without them'], 90)
     if p == 'Start without them': step('task', 'Give a first task', lambda: press(p), ['first task'])
-    _, hits, _, _ = until(['Customers cannot change', 'Customers cannot'], 20); click(hits[0]); time.sleep(.5)
+    try: at = until(['Customers cannot change', 'Customers cannot'], 20)[1][0]
+    except RuntimeError: x, y = until(['first task'], 5)[1][0]; at = (x, y + 90); print('  the example was not read', flush=True)
+    click(at); time.sleep(.5)
     typeit('Say hello and tell me what you can do.'); time.sleep(1.5); shot('task-written', 'The first task is written')
     step('reply', 'The first reply', lambda: press('Continue'), ['This is the test agent', 'the test agent'], 240, settle=6)
     time.sleep(45); shot('reply-later', 'The app 45 seconds later')
