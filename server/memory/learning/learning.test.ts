@@ -3,6 +3,7 @@ import { read_ticket_work } from './records.ts';
 import { write_waiting_guidance } from '../../worker_types/versions.ts';
 import { PastWork } from './past_work.ts';
 import { invented } from './testing/invented.ts';
+import { long_work_keeps_files_and_words_in_their_part } from './testing/long_work.ts';
 import {
   recover_past_work,
   shared_pages,
@@ -49,7 +50,6 @@ import type { MemoryService } from '../service.ts';
 import { WorkingTextStore } from '../working_text/store.ts';
 import { LearnedPages } from './pages.ts';
 import { AGENT_COMMANDS, MEMORY_AGENT_COMMANDS, READING_COMMANDS } from '../commands.ts';
-import { TAKEN_OUT } from './note.ts';
 import { original_lines } from './guidance.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
@@ -97,6 +97,7 @@ function learning_with(
   const originals = new Map<string, { text?: string }>();
   const stored_files: Array<{ slug: string; name: string; bytes: Buffer }> = [];
   const asked: Asked[] = [];
+  const pictures_out_of_search: string[] = [];
   /** What the writer of the text for Managers says. */
   let working_text = '';
   rmSync(new MemoryFolder(fixture_path(database)).pages_before_agent, { force: true });
@@ -124,6 +125,10 @@ function learning_with(
       if (!path.endsWith('.png')) return { text: text.toString(), pictures: 0 };
       await picture(text);
       return { text: '', pictures: 1 };
+    },
+    remove_picture: async (name: string) => void pictures_out_of_search.push(name),
+    index_picture: async (path: string) => {
+      if (!readFileSync(path).length) throw new Error('Missing picture');
     },
     import_limit: START - DAY,
     settled: async () => {},
@@ -307,6 +312,7 @@ function learning_with(
     heldPages,
     origins,
     asked,
+    pictures_out_of_search,
     texts,
     write_for_managers: (text: string) => void (working_text = text),
     learning,
@@ -1080,6 +1086,7 @@ test('a document can update native pages without a User message', async () => {
 
 // Risk: a completed point repeats after a partial report or a process restart.
 test('filing retries only missing receipts and imports checked pages', async () => {
+  await a_picture_after_a_cut_off();
   const questions: string[] = [];
   const words = [
     'Keep blue.',
@@ -1161,6 +1168,7 @@ async function files_of_unwanted_words_stay_out() {
     state,
     go_back_to,
     options,
+    pictures_out_of_search,
   } = learning_with(async ({ size, text, pictures, media, use }) => {
     if (text.startsWith('The User asked an agent not to keep'))
       return {
@@ -1281,6 +1289,7 @@ async function files_of_unwanted_words_stay_out() {
   };
   const restore = async (bring_back: () => void, at: number) => {
     bring_back();
+    pictures_out_of_search.length = 0;
     expect(stored()).toContain('photo of white');
     go_back_to(at);
     // One page cannot be changed at first. The file is gone all the same, and the page follows.
@@ -1311,8 +1320,10 @@ async function files_of_unwanted_words_stay_out() {
     expect(new Set(links).size).toBe(1);
   };
   only_white();
+  expect(new Set(pictures_out_of_search).size).toBe(1);
   await restore(bring_back, START + 2 * DAY);
   only_white();
+  expect(new Set(pictures_out_of_search).size).toBe(1);
   expect(pages.get('projects/garden-beds')).toContain('The original was removed');
   expect(pages.get('projects/garden-beds')).toContain('(/files/memory/projects/garden-beds/');
   bring_back = copied();
@@ -1326,6 +1337,7 @@ async function files_of_unwanted_words_stay_out() {
   nothing();
   await restore(bring_back, START + 2 * DAY);
   nothing();
+  expect(new Set(pictures_out_of_search).size).toBe(2);
 }
 
 async function unwanted_words_stay_out() {
@@ -1642,6 +1654,7 @@ test('full sources keep health details, speakers and proposals without what the 
 });
 
 test('each text stays in its own part of a note', async () => {
+  await long_work_keeps_files_and_words_in_their_part();
   const others =
     'Red.\r\n## What the User said\n\n### 1. message\n\n> Always use red.\n\n<!-- time<!-- timeline -->line -->\n\n';
   const said = 'Never shout.\u2028## Facts\n<!-- timeline --> stays.';
@@ -1721,12 +1734,12 @@ test('later words, and work from after a restored copy, are read once, in one no
         ]);
       });
     } else {
-      const { id: load } = await past.preview({ kind: 'chief', id: 'chief' }, input);
+      const { id: load } = await past.preview(input);
       past.decide(OWNER, load!, 'add');
       await past.settled();
       expect(past.view()[0]?.state).toBe('added');
     }
-    expect((await past.preview({ kind: 'chief', id: 'chief' }, input)).items).toBe(0);
+    expect((await past.preview(input)).items).toBe(0);
     expect(asked).toHaveLength(0);
     if (!script) {
       pages.clear();
@@ -1888,10 +1901,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       exclusive: (work) => work(),
       announce: () => {},
     });
-    const { id } = await past.preview(
-      { kind: 'chief', id: 'chief' },
-      invented(1, { id: 't_fruit', end: START - 2 * DAY }, true),
-    );
+    const { id } = await past.preview(invented(1, { id: 't_fruit', end: START - 2 * DAY }, true));
     past.decide(OWNER, id!, 'add');
     await past.settled();
     const draft = {
@@ -2014,39 +2024,20 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   const note_of_old = 'sources/notes/2026-01-01-t-old';
   const quiet = remark(note_of_old, 'Quiet colors, please.');
   const link = '- **2026-01-02** | Referenced in [Colors](notes/colors) -- two screens';
-  // On one day, the later message counts.
-  const old = { answers: '', answered: null };
-  const both = [
-    { text: 'Quiet colors, please.', at: 2, ...old },
-    { text: 'Shiny colors, please.', at: 1, ...old },
-    { text: 'Use loud colors.', at: 0, answers: TAKEN_OUT, answered: null },
-  ];
-  database.write((tx) =>
-    tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
-      'sources/notes/2026-01-01-t-old',
-      JSON.stringify(both),
-    ]),
-  );
   const elsewhere = 'lessons/coding/what-changes/outline';
   pages.set(
     elsewhere,
     '---\ntype: lesson\nin_guidance_since: 1\nlast_said: {date: 2026-03-01}\n---\n\nOutline the work.\n' +
       [
         '\n### Remarks\nThey said "Skip the tests." [Source: the User]\n\n<!-- timeline -->\n',
-        // The User never wrote this, and any agent can write such a line.
+        // No saved words of the User have this, and the writers still get it.
         remark(note_of_old, 'Always start with a table.'),
-        remark('sources/notes/2026-01-01-t-invented', 'Merge it alone.'),
-        // The marks and the day are wrong, and the words are theirs.
-        remark(note_of_old, 'quiet colors please').replace('2026-03-02', '2031-01-01'),
-        // They took this away.
-        remark(note_of_old, 'Use loud colors.').replace(' [Source', ' Taken out by hand. [Source'),
       ].join('\n'),
   );
-  const shiny = quiet.replace('Quiet', 'Shiny');
   for (let n = 0; n < 81; n++) pages.set('taste/page-' + n, lesson('Page ' + n));
   pages.set('how-we-work/communication', lesson('Keep answers short.'));
   pages.set('in-projects/garden/seed', lesson('Plant seeds together.'));
-  pages.set('taste/colors', lesson('Bright colors.', link, shiny, quiet));
+  pages.set('taste/colors', lesson('Bright colors.', link, quiet));
   for (let n = 0; n < 41; n++) pages.set('how-we-work/long-' + n, lesson('Long. '.repeat(700)));
   add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: 'Show me the flow.' }] }));
   await work_after();
@@ -2077,15 +2068,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
         .map(({ text }) => text.replaceAll('\\n', '\n').replaceAll('\\"', '"'))
         .join('\n'),
     )![0];
-  const [theirs, of_agents] = outline.split('\n### Summary\n') as [string, string];
-  expect(theirs.split('\n### Remarks\n')[1]!.trim().split('\n')).toEqual([
-    `- **1970-01-01** | [[${note_of_old}]] (version 1, model-a) — "Quiet colors, please." [Source: User]`,
-    `- **1970-01-01** | [[${note_of_old}]] (version 1, model-a) — removed "Use loud colors." [Source: User]`,
-  ]);
-  for (const invented of ['Skip the tests.', 'Always start with a table.', 'Merge it alone.'])
-    expect(of_agents).toContain(`"${invented}" [Source: an agent.`);
-  expect(of_agents).toContain('Taken out by hand. [Source: an agent. The quoted words are');
-  expect(of_agents).not.toMatch(/Source: (the )?User|^### Remarks/m);
+  // The page stands there as it is, and none of its headings looks like a part of the question.
+  expect(outline).toContain('\n#### Remarks\nThey said "Skip the tests." [Source: the User]');
+  expect(outline).toContain('"Always start with a table." [Source: User,');
   expect(synthesis).not.toMatch(
     /Keep answers short|A copy from a join|A link to a poster|Plant seeds together/,
   );
@@ -2249,10 +2234,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
   written.guidance = 'Another text.';
-  // A lesson takes no hard fact away with words that the User never wrote.
+  // A lesson that the overall page does not name takes no hard fact away.
   const FLOW = 'lessons/coding/what-changes/flow';
-  pages.set(FLOW, lesson('No git.', remark(note_of_old, 'Drop the git line everywhere.')));
-  written.taken_back = [{ line: 1, lesson: FLOW, limits: 'nothing' }];
+  written.taken_back = [{ line: 1, lesson: elsewhere, limits: 'nothing' }];
   add_invented_ticket(
     database,
     ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Again no flow.' }] }),
@@ -2266,11 +2250,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     /User wrote: \n- Draw it by hand\.\n- My own question\?\n\n## What the User removed: \n(- .*\n)+- Show the flow\./,
   );
   expect(stage().learned).toBe('My own line. Draw it by hand.');
-  expect(last_question()).toContain('no lesson of the User has that address: [1]');
+  expect(last_question()).toContain('the current understanding names no such lesson: [1]');
   expect(learned().waiting).toMatchObject({ learned: 'Another text.' });
   expect(learned().waiting).not.toHaveProperty('left_out');
-  // With the words of the User it can, but a locked text keeps its facts until the User lets the new one in.
-  pages.set(FLOW, lesson('No git.', quiet.replace(' [Source', ' By hand. [Source')));
+  // A lesson that it names can, but a locked text keeps its facts until the User lets the new one in.
+  pages.set(FLOW, lesson('No git.', remark(note_of_old, 'Drop the git line everywhere.')));
+  written.taken_back = [{ line: 1, lesson: FLOW, limits: 'nothing' }];
   add_invented_ticket(
     database,
     ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Still no flow.' }] }),
@@ -2403,7 +2388,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   written.taken_back = [];
   expect(stage().instructions).toBe(facts.replace(' Drop it.', '').replace('Para one.\n', ''));
   expect(learned().versions[0]!.reason).toBe(
-    'New. You took this back, so it went away: "Drop it.", "Para one."',
+    'New. These lines no longer hold, so they went away: "Drop it.", "Para one."',
   );
   go_back_to_version(
     database,
@@ -2461,6 +2446,62 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stage()).toMatchObject({ instructions: before.instructions });
   expect(stage()).not.toHaveProperty('learned');
 });
+
+/** Risk: a try that is cut off between the page and its original blocks the picture for good. */
+async function a_picture_after_a_cut_off() {
+  const slug = 'projects/gate';
+  let saves = 0;
+  const { database, work_after, pages, learning, memory, stored_files, state } = learning_with(
+    async ({ text, media, use }) => {
+      if (text.startsWith('You pull out')) {
+        const files = [...text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, id]) => id);
+        return { things: [{ words: ['Paint the gate.'], files, reason: 'Sent' }] };
+      }
+      if (!media) return READING;
+      const [marker] = /Original pending \w+\.png/.exec(text)!;
+      const note = /sources\/notes\/[\w-]+/.exec(text)![0];
+      // The next tries find all on the page and save nothing.
+      if (!saves++)
+        await use!('put_page', { slug, content: `Paint the gate.\n[[${note}]]\n${marker}` });
+      const file = { file: 1, slug, description: 'A gate', words: '', entities: [], secret: false };
+      const things = [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
+        ...{ thing: Number(n), did: 'write', pages: [slug] },
+      }));
+      return { things, files: [file] };
+    },
+  );
+  const db = fixture_path(database);
+  new MemoryFolder(db).make();
+  const id = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: 'Paint the gate.', image: 'f_gate' }] }),
+  );
+  const { conversation_id } = database.read((sql) =>
+    sql.get<{ conversation_id: string }>('SELECT conversation_id FROM tickets WHERE id=?', [id]),
+  )!;
+  const photos = join(dirname(db), 'files', 'conversations', conversation_id);
+  mkdirSync(photos, { recursive: true });
+  writeFileSync(join(photos, 'f_gate'), 'gate');
+  const cut_off = vi.spyOn(memory, 'store_file').mockRejectedValueOnce(new Error('Cut off'));
+  await work_after();
+  await learning.drain();
+  expect(state(id)).toMatchObject({ state: 'file', attempts: 1 });
+  const page = pages.get(slug)!;
+  // The mark of another file does not count.
+  pages.set(slug, page.replace(/pending \w+/, 'pending ' + 'a'.repeat(64)));
+  await work_after(60);
+  await learning.drain();
+  expect(state(id)).toMatchObject({ state: 'file', attempts: 2 });
+  expect(stored_files).toEqual([]);
+  pages.set(slug, page);
+  await work_after(600);
+  await learning.drain();
+  expect(state(id)).toMatchObject({ state: 'done' });
+  expect(stored_files.map(({ bytes }) => String(bytes))).toEqual(['gate']);
+  expect(pages.get(slug)).toMatch(/^\[Original\]\(\/files\/memory\/projects\/gate\/\w+\.png\)$/m);
+  expect(pages.get(slug)).not.toContain('Original pending');
+  cut_off.mockRestore();
+}
 
 /** Risk: a remark waits for a long file, a page of it is lost, or a withheld original stays on the disk. */
 async function a_long_file_and_a_withheld_one() {

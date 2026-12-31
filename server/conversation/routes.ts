@@ -798,7 +798,6 @@ export function createConversationRoutes(
               request.params.conversation_id,
               request_id!,
               operation_id,
-              services.identity(request).principal,
             ),
           ),
         };

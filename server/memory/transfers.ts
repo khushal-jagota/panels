@@ -56,7 +56,7 @@ export class Transfers {
       const files: unknown = JSON.parse(
         gunzipSync(Buffer.from(data, 'base64'), { maxOutputLength: MAX }).toString(),
       );
-      return { files, digest: input.digest, report: input.report };
+      return { files, offer: input.offer };
     } catch {
       throw refused();
     }

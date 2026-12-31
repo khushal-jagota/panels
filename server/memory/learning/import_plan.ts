@@ -37,7 +37,6 @@ export interface Plan {
   repairs?: Record<string, string[]>;
   repaired: string[];
   digest: string;
-  report: string;
   since: number;
   skipped: Record<string, string>;
 }
