@@ -284,16 +284,6 @@ If the account cannot write to the folder, macOS asks for an administrator passw
 
 macOS gives permissions to an app ID and has no way to move them. `desktop/src/earlier_app.ts` therefore says why macOS asks again: for notifications at the first start, and for the microphone and Screen Recording at the next use. It says so only to a person who had allowed them. That release must stay on GitHub for good. See [the release steps](../ops/desktop/signing.md#never-delete-the-last-desktop-v-release).
 
-The app ID is `com.regularstaff.desktop`. It was `com.khushaljagota.panels.desktop`. The updater of an app accepts only a package with the same ID, so the last `desktop-v` release brings older apps over. `desktop/scripts/package_old_app.sh` makes it. Its outer bundle has the old ID and holds the complete new app. When the updater opens it, `desktop/mac/old_app.m` does this:
-
-1. It reads what the person allowed for the old ID: notifications, microphone and Screen Recording. It copies the preferences to the new ID.
-2. It copies the new app beside itself, and swaps the two in one step. An app stands at the installed path at every moment.
-3. It moves the Login Item and the Dock pin to the new app, opens it and deletes the old bundle.
-
-If the account cannot write to the folder, macOS asks for an administrator password, as it does for an update. If the person cancels, the new app opens from inside the package. It takes no update there, and the next start asks again. After a power cut, the app deletes the hidden copy that the swap can leave.
-
-macOS gives permissions to an app ID and has no way to move them. `desktop/src/earlier_app.ts` therefore says why macOS asks again: for notifications at the first start, and for the microphone and Screen Recording at the next use. It says so only to a person who had allowed them. That release must stay on GitHub for good. See [the release steps](../ops/desktop/signing.md#never-delete-the-last-desktop-v-release).
-
 The data folder is `~/Library/Application Support/Regular Staff`. Older versions used `Panels` there. The first start moves the files one by one before anything opens them (`desktop/src/data_folder.ts`). It takes the lock of the old folder first, so an older copy that runs comes to the front instead. If the power fails, the next start moves the rest. The app leaves `Panels/executor-typescript` alone, because the machine code there runs without the app and moves with its own update. After that, the next start deletes the empty old folder.
 
 If the old app has a Login Item, the move transfers that entry. If the Dock has a pin for that copy, the app updates the pin in place and the Dock briefly restarts. The app leaves custom filenames and an existing destination alone.
