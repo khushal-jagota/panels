@@ -85,22 +85,30 @@ const script = await readFile(bootstrap, 'utf8');
 const table = /^INSTALLED_NAMES: .* = (\{\n[^]*?\n\})$/m.exec(script);
 const names = table ? JSON.parse(table[1]!) : null;
 const home = homedir();
-const root = qualifying
-  ? join(
-      home,
-      system === 'linux'
-        ? (names?.linux_home_folder.newest ?? '.local/share/panels-home')
-        : (names?.mac_home_folder.newest ?? 'Library/Application Support/PanelsHome'),
-    )
-  : join(
-      home,
-      system === 'linux'
-        ? '.local/share/regular-staff-home'
-        : 'Library/Application Support/RegularStaff',
-    );
-const service = qualifying
-  ? (names?.home_service.newest ?? 'com.panels.home')
-  : 'com.regularstaff.home';
+/** A home that a person put into a folder of their choice, with a joined computer in the same account. */
+const chosen = qualifying && process.env.FIRST_INSTALL_LAYOUT === 'chosen';
+/** The home gives no answer at its new place, in the move that a real Update starts. */
+const update_hangs = process.env.FIRST_INSTALL_LAYOUT === 'hang';
+const root = chosen
+  ? join(home, 'Deployments/Panels/current')
+  : qualifying
+    ? join(
+        home,
+        system === 'linux'
+          ? (names?.linux_home_folder.newest ?? '.local/share/panels-home')
+          : (names?.mac_home_folder.newest ?? 'Library/Application Support/PanelsHome'),
+      )
+    : join(
+        home,
+        system === 'linux'
+          ? '.local/share/regular-staff-home'
+          : 'Library/Application Support/RegularStaff',
+      );
+const service = chosen
+  ? 'panels-live'
+  : qualifying
+    ? (names?.home_service.newest ?? 'com.panels.home')
+    : 'com.regularstaff.home';
 const server_build = join(base, 'build/server');
 const machine_build = join(base, 'build/machine');
 const archive = join(server_build, 'panels-app.tar.gz');
@@ -241,7 +249,9 @@ const linux_join_root = join(
   home,
   '.local/share',
   qualifying
-    ? (names?.linux_joined_machine_folder.newest ?? 'panels/executor-typescript')
+    ? chosen
+      ? 'panels/executor-typescript'
+      : (names?.linux_joined_machine_folder.newest ?? 'panels/executor-typescript')
     : 'regular-staff-machine',
 );
 const joined_state = system === 'linux' ? join(linux_join_root, 'data') : mac.state;
@@ -263,9 +273,11 @@ const linux_jobs = [
 ];
 const joined_job =
   system === 'linux'
-    ? qualifying
+    ? qualifying && !chosen
       ? (names?.linux_joined_machine_service.newest ?? 'panels-executor-typescript.service')
-      : 'regular-staff-machine.service'
+      : chosen
+        ? 'panels-executor-typescript.service'
+        : 'regular-staff-machine.service'
     : mac.job;
 const newest_folder =
   system === 'linux' ? INSTALLED_NAMES.linux_home_folder : INSTALLED_NAMES.mac_home_folder;
@@ -409,18 +421,22 @@ async function check_place(moves: boolean, ticket_folder: string) {
 }
 let page_states: Awaited<ReturnType<typeof watch_update>> = [];
 let update_work: Awaited<ReturnType<typeof manager_works>> | undefined;
+let hanging: Promise<void> | undefined;
+let update_move_ended = false;
 /** The person pressed Update, and the home takes its newest names before that update ends. */
 async function home_moves_in_its_update() {
-  if (moved) return;
-  const { result, text } = await home_move_ends(new_place, 8, async () =>
+  if (update_move_ended) return;
+  const { result, text } = await home_move_ends(new_place, update_hangs ? 16 : 8, async () =>
     assert.equal(await update_work!.starts(), 1, 'The agent began again before the home moved'),
   );
   report.home_move = text;
   await writeFile(join(evidence, 'update-page.json'), JSON.stringify(page_states, null, 2));
-  assert.equal(result, 'moved', text);
-  moved = true;
+  assert.equal(result, update_hangs ? 'went back' : 'moved', text);
+  await hanging;
+  update_move_ended = true;
+  moved = !update_hangs;
   await home_answers();
-  await check_place(true, '');
+  await check_place(moved, '');
   await let_work_end(place, update_work!);
   await check_work_ended(place, update_work!, 2);
   const begun = Date.parse(text.split(' ')[0]!);
@@ -481,8 +497,8 @@ async function main_pid(job: string): Promise<number> {
 }
 const move_report = () => readFile(join(new_place + '.move', 'report.txt'), 'utf8').catch(() => '');
 /** The programs of the home stand still at the new place, so it gives no answer there. */
-async function home_hangs() {
-  const until = performance.now() + 8 * 60_000;
+async function home_hangs(minutes = 8) {
+  const until = performance.now() + minutes * 60_000;
   let stopped = 0;
   while (stopped === 0 || performance.now() < stopped + 5_000) {
     assert.ok(performance.now() < until, 'The home did not start at its new place');
@@ -637,12 +653,15 @@ async function home_goes_back_and_moves_again(ticket_folder: string, machine_id:
     .map((line) => Date.parse(line.split(' ')[0]!));
   assert.ok(times.at(-1)! - times[0]! > 290_000, waited);
   // As after a loss of power in the middle of the move.
-  const power_goes = async () => {
+  const folder_moves = async () => {
     const until = performance.now() + 6 * 60_000;
     while (!(await move_report()).includes('The folder is at its new place')) {
       assert.ok(performance.now() < until, 'The home did not go to its new place');
       await delay(5);
     }
+  };
+  const power_goes = async () => {
+    await folder_moves();
     const pid = await main_pid(INSTALLED_NAMES.home_move_service.newest);
     assert.ok(pid > 0, 'The move ended before its program could be killed');
     process.kill(pid, 'SIGKILL');
@@ -663,6 +682,205 @@ async function home_goes_back_and_moves_again(ticket_folder: string, machine_id:
   await home_answers();
   await check_place(false, ticket_folder);
   await turns_after_the_move(url, machine_id, 'workspace-after-last-way-back');
+  // Forward once more in the same login: launchd still knows the job of the way back.
+  await move_with_work('again', machine_id, other, folder_moves, 'moved');
+  await check_place(true, ticket_folder);
+  await turns_after_the_move(url, machine_id, 'workspace-after-last-move');
+}
+const UNITS = join(home, '.config/systemd/user');
+const state_of = async (unit: string, property: string) =>
+  (
+    await run_release_command(
+      ['systemctl', '--user', 'show', unit, '--property=' + property, '--value'],
+      { environment, timeout_seconds: 10, allow_nonzero: true },
+      execution,
+    )
+  ).stdout.trim();
+/** Each start file with its text. The unit of an installer goes at the end of its update. */
+async function start_texts(): Promise<Record<string, string>> {
+  const found: Record<string, string> = {};
+  for (const name of (await readdir(UNITS, { recursive: true })).sort())
+    if (!/-update-/.test(name) && (await lstat(join(UNITS, name))).isFile())
+      found[name] = await readFile(join(UNITS, name), 'utf8');
+  return found;
+}
+/** Other services beside the home. All names are invented. */
+const OTHERS = {
+  broken: '[Service]\nExecStartPre=FOLDER/may_start.sh\nExecStart=/bin/sleep infinity\n',
+  watch:
+    '[Service]\nExecStart=FOLDER/watch.sh\nSlice=panels.slice\n[Install]\nWantedBy=default.target\n',
+  tick: '[Service]\nType=oneshot\nExecStart=/bin/true\n',
+  job: '[Service]\nType=oneshot\nExecStart=FOLDER/job.sh\n',
+  backup: '[Service]\nType=oneshot\nExecStart=FOLDER/backup.sh\n',
+};
+async function person_moves_the_home(machine_id: string) {
+  const outer = dirname(root);
+  const new_root = join(dirname(outer), 'RegularStaff/current');
+  const folder = join(outer, 'invented');
+  const marks = join(base, 'invented-marks');
+  await mkdir(folder);
+  await mkdir(marks);
+  const scripts = {
+    may_start: `test ! -e ${marks}/broken`,
+    watch: 'exec sleep infinity',
+    job: `echo start >> ${marks}/job; exec sleep infinity`,
+    backup: `while test ! -e ${marks}/backup-ends; do sleep 1; done`,
+  };
+  for (const [name, text] of Object.entries(scripts))
+    await writeFile(join(folder, name + '.sh'), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  for (const [name, text] of Object.entries(OTHERS))
+    await writeFile(
+      join(UNITS, `panels-invented-${name}.service`),
+      `[Unit]\nDescription=Panels invented ${name}\n` + text.replaceAll('FOLDER', folder),
+    );
+  await writeFile(join(UNITS, 'panels.slice'), '[Slice]\nCPUWeight=50\n');
+  await writeFile(
+    join(UNITS, 'panels-invented-tick.timer'),
+    '[Timer]\nOnActiveSec=5h\n[Install]\nWantedBy=timers.target\n',
+  );
+  const settings = join(home, '.config/panels/panels-live.env');
+  await mkdir(dirname(settings), { recursive: true });
+  await writeFile(settings, `PLAN_INVENTED_FOLDER=${folder}\n`, { mode: 0o600 });
+  await mkdir(join(UNITS, 'panels-invented-watch.service.d'));
+  await writeFile(
+    join(UNITS, 'panels-invented-watch.service.d/settings.conf'),
+    `[Service]\nEnvironmentFile=${settings}\n`,
+  );
+  const systemctl = (name: string, ...words: string[]) =>
+    run(name, ['systemctl', '--user', ...words]);
+  await systemctl('invented-reload', 'daemon-reload');
+  await systemctl(
+    'invented-enable',
+    'enable',
+    '--now',
+    'panels-invented-watch.service',
+    'panels-invented-tick.timer',
+  );
+  await systemctl('invented-broken', 'start', 'panels-invented-broken.service');
+  await systemctl(
+    'invented-oneshots',
+    'start',
+    '--no-block',
+    'panels-invented-job.service',
+    'panels-invented-backup.service',
+  );
+  const others = async (prefix: string) => {
+    const found: Record<string, string> = {};
+    for (const name of ['broken', 'watch', 'job', 'backup'])
+      found[name] = await state_of(`${prefix}-invented-${name}.service`, 'ActiveState');
+    found.tick = await state_of(prefix + '-invented-tick.timer', 'ActiveState');
+    for (const unit of ['watch.service', 'tick.timer'])
+      found[unit] = await state_of(`${prefix}-invented-${unit}`, 'UnitFileState');
+    return found;
+  };
+  const at_first = await others('panels');
+  assert.equal(at_first.job, 'activating');
+  assert.equal(at_first.backup, 'activating');
+  // From now on this service does not start again.
+  await writeFile(join(marks, 'broken'), '');
+  const all = async () => ({ names: await every_name(), texts: await start_texts() });
+  const before = await all();
+  const move = async (name: string, at: string, ...way: string[]) => {
+    const { code, stdout, stderr } = await run_release_command(
+      [join(at, 'app/node/bin/node'), join(at, 'app/server/installation/move_home.ts'), at, ...way],
+      { environment, timeout_seconds: 20 * 60, allow_nonzero: true },
+      execution,
+    );
+    await writeFile(join(evidence, name + '.log'), stdout + stderr);
+    return { code, text: stdout + stderr };
+  };
+  const list = await move('hand-list', root);
+  assert.equal(list.code, 0, list.text);
+  assert.match(
+    list.text,
+    /panels-invented-broken\.service -> regular-staff-invented-broken\.service/,
+  );
+  assert.match(list.text, /Nothing changed\./);
+  assert.deepEqual(await all(), before);
+  const refused = await move('hand-start-during-a-backup', root, '--start');
+  assert.equal(refused.code, 1, refused.text);
+  assert.match(
+    refused.text,
+    /Nothing changed\. A backup runs now: panels-invented-backup\.service/,
+  );
+  assert.deepEqual(await all(), before);
+  assert.deepEqual(await others('panels'), at_first);
+  await writeFile(join(marks, 'backup-ends'), '');
+  while ((await state_of('panels-invented-backup.service', 'ActiveState')) !== 'inactive')
+    await delay(500);
+  const did_not_start = (text: string, name: string) =>
+    text.split(`The service ${name} did not start. Look at it yourself.`).length - 1;
+  const rest = {
+    watch: 'active',
+    job: 'inactive',
+    backup: 'inactive',
+    tick: 'active',
+    'watch.service': 'enabled',
+    'tick.timer': 'enabled',
+  };
+
+  const there = await move('hand-start', root, '--start');
+  assert.equal(there.code, 0, there.text);
+  report.hand_move = there.text;
+  await home_answers();
+  assert.equal(await realpath(root), new_root);
+  assert.equal(did_not_start(there.text, 'regular-staff-invented-broken.service'), 1, there.text);
+  const { broken, ...others_there } = await others('regular-staff');
+  assert.notEqual(broken, 'active');
+  assert.deepEqual(others_there, rest);
+  assert.equal(await readFile(join(marks, 'job'), 'utf8'), 'start\n');
+  for (const unit of [
+    'regular-staff-live.service',
+    'regular-staff-live.machine.service',
+    'regular-staff-live.backup.timer',
+    newest_joined_job,
+  ])
+    assert.equal(await state_of(unit, 'ActiveState'), 'active', unit);
+  assert.equal(
+    await state_of('regular-staff-invented-watch.service', 'Slice'),
+    'regular-staff.slice',
+  );
+  const watch = await state_of('regular-staff-invented-watch.service', 'MainPID');
+  const has = (await readFile(`/proc/${watch}/environ`, 'utf8')).split('\0');
+  assert.ok(
+    has.includes('PLAN_INVENTED_FOLDER=' + join(dirname(new_root), 'invented')),
+    'The settings of another service',
+  );
+  const names_there = Object.keys(await start_texts());
+  assert.deepEqual(
+    names_there.filter((name) => /panels/i.test(name)),
+    [],
+  );
+  await turns_after_the_move(url, machine_id, 'workspace-after-hand-move');
+
+  const back = await move('hand-back', new_root, '--back');
+  assert.equal(back.code, 0, back.text);
+  report.hand_way_back = back.text;
+  await home_answers();
+  await directory_identity(root);
+  await absent(dirname(new_root));
+  assert.equal(did_not_start(back.text, 'panels-invented-broken.service'), 1, back.text);
+  assert.equal(back.text.split('goes back to its old place').length, 2, back.text);
+  const { broken: broken_back, ...others_back } = await others('panels');
+  assert.notEqual(broken_back, 'active');
+  assert.deepEqual(others_back, rest);
+  assert.equal(await readFile(join(marks, 'job'), 'utf8'), 'start\n');
+  assert.equal(await readFile(settings, 'utf8'), `PLAN_INVENTED_FOLDER=${folder}\n`);
+  const after = await all();
+  assert.deepEqual(after.texts, before.texts);
+  assert.deepEqual(
+    after.names.filter((name) => name !== 'Deployments/RegularStaff.move'),
+    before.names,
+  );
+  await turns_after_the_move(url, machine_id, 'workspace-after-hand-way-back');
+  report.hand_move_kept = { start_files: Object.keys(before.texts), names: before.names };
+  await systemctl(
+    'invented-stop',
+    'disable',
+    '--now',
+    'panels-invented-watch.service',
+    'panels-invented-tick.timer',
+  );
 }
 /** An invented login of an added Claude account, for the joined Mac and for the home. */
 const LOGIN = 'invented-login';
@@ -747,6 +965,86 @@ async function refuse_duplicate() {
   assert.notEqual(duplicate.code, 0);
   assert.match(duplicate.stdout + duplicate.stderr, /already on this computer/);
 }
+/** A computer that joined with an earlier release has the old names. The release before joins with the new ones. */
+async function give_the_joined_computer_its_old_names() {
+  const names = INSTALLED_NAMES;
+  const old_root = linux_join_root;
+  const new_root = join(home, '.local/share', names.linux_joined_machine_folder.newest);
+  const unit = names.linux_joined_machine_service.newest;
+  if (!existsSync(new_root)) return;
+  await run('old-names', [
+    'bash',
+    '-c',
+    `set -euo pipefail
+    new=$1 old=$2 unit=$3 old_unit=$4 units=$5
+    systemctl --user disable --now "$unit"
+    mkdir -p "$(dirname "$old")"
+    mv "$new" "$old"
+    # The full path stands only in files of this install, never in the program itself.
+    { grep -rIlF "$new" "$old" "$HOME/.local/bin" "$units" || true; } | while IFS= read -r file; do
+      sed -i "s|$new|$old|g" "$file"; done
+    find "$old" "$HOME/.local/bin" -type l -lname "$new*" | while IFS= read -r link; do
+      target=$(readlink "$link"); ln -sfn "$old\${target#"$new"}" "$link"; done
+    mv "$units/$unit" "$units/$old_unit"
+    if [ -d "$units/$unit.d" ]; then mv "$units/$unit.d" "$units/$old_unit.d"; fi
+    if crontab -l > "$old/crontab.tmp" 2>/dev/null; then
+      sed -i -e "s|$new|$old|g" -e "s|$unit|$old_unit|g" "$old/crontab.tmp"; crontab "$old/crontab.tmp"; fi
+    rm -f "$old/crontab.tmp"
+    systemctl --user daemon-reload
+    systemctl --user enable --now "$old_unit"
+    sleep 15
+    systemctl --user status --no-pager "$old_unit"`,
+    'old-names',
+    new_root,
+    old_root,
+    unit,
+    joined_job,
+    join(home, '.config/systemd/user'),
+  ]);
+}
+/** The names of all folders, services and commands. The jobs of an update go at its end. */
+async function every_name(): Promise<string[]> {
+  const found: string[] = [];
+  for (const folder of [
+    '.config/systemd/user',
+    '.local/bin',
+    '.local/share',
+    '.local/share/panels',
+    '.local/share/panels/executor-typescript',
+    'Deployments',
+    'Deployments/Panels',
+  ])
+    for (const name of existsSync(join(home, folder)) ? await readdir(join(home, folder)) : [])
+      if (!/^panels-(home|machine)-update-/.test(name)) found.push(join(folder, name));
+  return found.sort();
+}
+let names_before: string[] = [];
+/** On such a computer nothing gets a new name before its person starts the move. */
+async function check_every_name(when: string) {
+  if (!chosen) return;
+  const now = await every_name();
+  await writeFile(
+    join(evidence, 'every-name-' + when + '.json'),
+    JSON.stringify({ gone: names_before.filter((name) => !now.includes(name)), now }, null, 2),
+  );
+  assert.deepEqual(
+    names_before.filter((name) => !now.includes(name)),
+    [],
+    when + ': a name is gone',
+  );
+  assert.deepEqual(
+    now.filter((name) => !names_before.includes(name) && /regular.?staff/i.test(name)),
+    [],
+    when + ': a new name came',
+  );
+  const link = JSON.parse(await readFile(join(joined_state, 'server-link.json'), 'utf8'));
+  assert.equal(link.server_url, socket, 'The joined computer works for the home beside it');
+  for (const command of ['panels', 'staff'])
+    assert.match(
+      await run(`${when}-${command}`, [join(home, '.local/bin', command), 'ticket', '--help']),
+      /Usage: (panels|staff) ticket/,
+    );
+}
 async function directory_identity(path: string) {
   const info = await lstat(path, { bigint: true });
   assert.ok(info.isDirectory(), path);
@@ -828,6 +1126,7 @@ try {
   await mkdir(bin, { recursive: true });
   await mkdir(join(home, '.codex'), { recursive: true, mode: 0o700 });
   await write_default_backend_peer(base, source, bin, root);
+  if (chosen) await mkdir(dirname(root), { recursive: true });
   install_attempted = true;
   const installed = await run(
     'first-install',
@@ -845,6 +1144,7 @@ try {
       '--revision',
       revision,
       '--isolated-providers',
+      ...(chosen ? ['--root', root, '--service', service] : []),
     ],
     qualifying ? { ...no_node_environment, GH_TOKEN: 'local-qualification' } : no_node_environment,
   );
@@ -991,6 +1291,7 @@ try {
   } finally {
     await rm(private_input, { force: true });
   }
+  if (chosen) await give_the_joined_computer_its_old_names();
   const joined_regular_staff = system === 'linux' ? panels : mac_now().console;
   const second = JSON.parse(
     await run('second-machine-health', [joined_regular_staff, 'executor', 'health'], {
@@ -1093,6 +1394,7 @@ try {
     }
     const old_names =
       current_candidate &&
+      !chosen &&
       root !== join(home, newest_folder.newest) &&
       service !== INSTALLED_NAMES.home_service.newest;
     let ticket_folder = '';
@@ -1111,6 +1413,8 @@ try {
         }
         const observed = await installed_names(ticket, conversation, file, phase);
         assert.equal(await readFile(marker, 'utf8'), conversation);
+        if (phase === 'before' && chosen) names_before = await every_name();
+        await check_every_name(phase);
         if (phase === 'before') original = observed;
         else {
           // The last job is the one of the joined machine, and it moves in its own update.
@@ -1122,7 +1426,7 @@ try {
           if (current_candidate)
             assert.equal(
               observed.starts.at(-1)!.label,
-              phase === 'after' ? newest_joined_job : original!.starts.at(-1)!.label,
+              phase === 'after' && !chosen ? newest_joined_job : original!.starts.at(-1)!.label,
             );
         }
         if (old_names)
@@ -1143,6 +1447,10 @@ try {
             async before_update(page) {
               update_work = await manager_works(place, 'update');
               page_states = await watch_update(page);
+              if (update_hangs) {
+                hanging = home_hangs(40);
+                hanging.catch(() => {});
+              }
             },
             after_update: home_moves_in_its_update,
           }
@@ -1154,6 +1462,7 @@ try {
       async verify_rollback() {
         if (app_before) assert.equal(await digest_machine_build(mac_now().app), app_before);
         else await launcher?.verify_rollback();
+        await check_every_name('rollback');
         if (!current_candidate) return;
         if (old_names) await check_logins({ joined: 'old', home: moved ? 'new' : 'old' });
         const old = await run('rollback-panels', [join(bin, 'panels'), 'ticket', '--help']);
@@ -1167,11 +1476,16 @@ try {
       },
     });
     await launcher?.verify_current();
-    await refuse_duplicate();
+    if (!chosen) await refuse_duplicate();
     // A manual replay can target two releases that predate the second name.
     if (current_candidate) await check_staff();
     if (system === 'linux') await check_comeback_lines();
-    if (old_names) await home_goes_back_and_moves_again(ticket_folder, String(named[0].machine_id));
+    const joined_id = String(named[0].machine_id);
+    if (chosen) await person_moves_the_home(joined_id);
+    else if (update_hangs) {
+      await check_place(false, ticket_folder);
+      await turns_after_the_move(url, joined_id, 'workspace-after-hang');
+    } else if (old_names) await home_goes_back_and_moves_again(ticket_folder, joined_id);
   } else {
     const workspace = join(base, 'conversation-workspace');
     await mkdir(workspace, { mode: 0o700 });

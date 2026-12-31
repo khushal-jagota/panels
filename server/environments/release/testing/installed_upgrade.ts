@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -694,7 +694,13 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         // The home moved in the meantime, and gave this machine its new address.
         const address = restored.definition.match(HOME_ADDRESS)?.[0];
         if (o.after_update)
-          assert.equal(address, executor_link_socket_path(join(await realpath(o.root), 'data/db')));
+          assert.equal(
+            address,
+            // A home that went back has its first address again.
+            (await lstat(o.root)).isSymbolicLink()
+              ? executor_link_socket_path(join(await realpath(o.root), 'data/db'))
+              : predecessor_service.definition.match(HOME_ADDRESS)?.[0],
+          );
         if (process.platform === 'linux') await check_file_beside(joined_label(), false);
         assert.ok(restored.pid > 0 && restored.pid !== candidate_trial.pid);
         await o.verify_rollback?.();
