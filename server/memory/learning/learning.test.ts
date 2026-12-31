@@ -690,7 +690,10 @@ async function a_message_that_is_not_saved() {
         { by: 'user', text: 'The ladder is broken. Do not save this.' },
         { to: OWNER, text: 'I do not save that the ladder is broken.' },
         { by: 'agent', text: 'The lower step needs a nail.' },
+        { by: 'agent', text: 'Done.' },
         { by: 'user', text: 'Use red.' },
+        { by: 'agent', text: 'Done. The door is red.' },
+        { by: 'user', text: 'Paint it twice.' },
       ],
     }),
   );
@@ -701,6 +704,7 @@ async function a_message_that_is_not_saved() {
     return JSON.stringify([[...pages], [...originals], words, filed]);
   };
   expect(saved()).toMatch(/> I prefer pears\.[^]*> Use red\./);
+  expect(saved()).toMatch(/wrote in this conversation: \\*"Done\. The door is red\./);
   expect(saved()).toContain('conversation-1');
   expect(saved()).not.toMatch(/ladder|nail/);
   // A new result saves the original again.

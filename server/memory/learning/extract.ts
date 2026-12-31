@@ -43,7 +43,16 @@ function without_lines(work: Work, named: ReadonlySet<number>) {
     if (by === 'user') is_left_out = named.has(index + 1);
     else if (is_left_out) numbers.add(index + 1);
   const gone = work.lines.filter((_, index) => numbers.has(index + 1));
-  const repeated = gone.flatMap(({ by, text }) => (by !== 'user' && text.trim() ? [text] : []));
+  const lines = work.lines.filter((line) => !gone.includes(line));
+  // A short answer such as "Done." can also stand in a line that stays.
+  const repeated = work.lines.flatMap(({ by, text }, index) =>
+    by !== 'user' &&
+    text.trim() &&
+    numbers.has(index + 1) &&
+    (named.has(index + 1) || !lines.some((line) => line.text.includes(text)))
+      ? [text]
+      : [],
+  );
   const is_gone = (text = '') => repeated.some((one) => text.includes(one));
   /** The new place of each message of the User that stays. */
   const places = new Map<number, number>();
@@ -61,7 +70,7 @@ function without_lines(work: Work, named: ReadonlySet<number>) {
   }
   const kept: Work = {
     ...work,
-    lines: work.lines.filter((line) => !gone.includes(line)),
+    lines,
     said: work.said
       .filter((_, index) => places.has(index))
       .map((one) => ({
