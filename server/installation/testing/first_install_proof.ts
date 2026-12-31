@@ -1294,7 +1294,10 @@ try {
       }
     }
   }
-  if (failed) report.result = 'failed';
+  if (failed) {
+    report.result = 'failed';
+    if (moved || report.home_move) report.last_move = await move_report();
+  }
   commands.seal();
   owner.seal();
   try {

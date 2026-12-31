@@ -33,6 +33,7 @@ import { mac_installation_paths, plist } from '../executor/machine/platform.ts';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { MachineServerLink } from '../server_link/machine.ts';
+import { move_folders, MOVED_FOLDERS_FILE } from '../executor/machine/runtime/installation_move.ts';
 import { MACHINE_SERVICE_TRIAL_FILE } from '../executor/machine/configuration.ts';
 import { flock } from '../core/locks/flock.ts';
 import { free_loopback_port } from '../testing/free_port.ts';
@@ -44,6 +45,7 @@ import type { HomeControlDependencies, HomeControlRequest } from './home_control
 import { home_move_folder } from './names.ts';
 import {
   ask_way_back,
+  HOME_MOVE_REPORT,
   kept_folder,
   planned_home_move,
   read_home_move,
@@ -520,6 +522,25 @@ async function hand_home_moves(): Promise<void> {
   assert.deepEqual(files(), old);
 }
 /** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
+/** What the update of a joined machine does with its names. The home did not move in it. */
+function joined_moves(f: ReturnType<typeof fixture>, old: string) {
+  const mac = f.deps.host.system === 'darwin';
+  const names = mac
+    ? INSTALLED_NAMES.mac_joined_machine_data_folder
+    : INSTALLED_NAMES.linux_joined_machine_folder;
+  const place = (name: string) => join(f.account, mac ? '' : '.local/share', name);
+  const folders = [{ from: place(names.earlier[0]!), to: place(names.newest) }];
+  const root = join(folders[0]!.to, mac ? '' : 'data');
+  const { server_url } = JSON.parse(
+    readFileSync(join(folders[0]!.from, mac ? '' : 'data', 'server-link.json'), 'utf8'),
+  );
+  move_folders(folders);
+  f.file(join(root, MOVED_FOLDERS_FILE), JSON.stringify({ folders }));
+  rmSync(f.running.get(old)!);
+  f.running.delete(old);
+  f.enabled.delete(old);
+  return { root, label: f.joined(server_url, true) };
+}
 async function home_moves(system: System): Promise<void> {
   // An agent that runs this test has its own folder there.
   vi.stubEnv('CLAUDE_CONFIG_DIR', '');
@@ -810,6 +831,12 @@ async function home_moves(system: System): Promise<void> {
       if (full.went_wrong() && full.f.running.size <= 1) chmodSync(data(), 0o500);
     });
     await assert.rejects(full.run(), /permission|EACCES/i);
+    await assert.rejects(full.run(), /permission|EACCES/i);
+    const lines = readFileSync(join(full.list, HOME_MOVE_REPORT), 'utf8');
+    assert.equal(
+      lines.match(/It is not back yet, and tries again\. .*(permission|EACCES)/gi)?.length,
+      1,
+    );
     full.f.each_step(() => {});
     chmodSync(data(), 0o700);
     assert.equal(await full.run(), 'went back');
@@ -817,6 +844,10 @@ async function home_moves(system: System): Promise<void> {
   }
   // Another program writes into its file, and later a person wants the old names again.
   const t = await prepare();
+  const old_joined = t.f.joined(
+    earlier_executor_link_socket_path(join(t.f.usual, 'data/planner.db')),
+  );
+  const with_joined = t.f.snapshot();
   const first = t.programs();
   const { from: old, to: now } = t.plan.root;
   t.write_during_it();
@@ -831,6 +862,8 @@ async function home_moves(system: System): Promise<void> {
     ['.claude.json', '.codex/config.toml'].map((name) => join(t.f.account, name)),
   );
   const linux = system === 'linux';
+  // The joined machine beside the home gets its own new names later, in its own update.
+  const new_joined = joined_moves(t.f, old_joined);
   {
     // An update came after the move. While it runs, the answer is no and nothing changes.
     const attempt = join(now, 'data/update-attempt.json');
@@ -860,7 +893,17 @@ async function home_moves(system: System): Promise<void> {
     // The old texts of the services can hold a key.
     assert.equal(read_home_move(t.list)!.start_files, null);
     assert.deepEqual(t.programs(), first);
-    assert.deepEqual(t.f.snapshot(), { running: before.running, login: before.login });
+    // It keeps them in the way back, and nothing starts from its old ones.
+    const now_joined = (names: string[]) =>
+      names.map((name) => name.replace(old_joined, new_joined.label)).sort();
+    assert.deepEqual(
+      without_installer(t.f.snapshot()),
+      without_installer({
+        running: now_joined(with_joined.running),
+        login: now_joined(with_joined.login),
+      }),
+    );
+    assert(existsSync(join(new_joined.root, MOVED_FOLDERS_FILE)));
     assert.equal(
       readFileSync(join(old, 'data/files/managers/m/later.md'), 'utf8'),
       `See ${old}/data.\n`,

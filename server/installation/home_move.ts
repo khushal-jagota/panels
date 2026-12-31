@@ -295,8 +295,21 @@ export async function run_home_move(
       const tries = record.start_files === null ? record.tries - 1 : record.tries;
       save({ way: 'back to the old names', reason, tries });
     }
-  report('Regular Staff goes back to its old place.');
-  await go_back(record, folder, deps, save, report);
+  /** The service starts again every ten seconds until the home works, so each line comes one time. */
+  const report_once = (text: string, reason = '') => {
+    const path = join(folder, HOME_MOVE_REPORT);
+    const lines = existsSync(path) ? readFileSync(path, 'utf8').split('\n') : [];
+    const last_end = lines.findLastIndex((line) => line.includes(' works at its '));
+    if (!lines.slice(last_end + 1).some((line) => line.includes(text))) report(text + reason);
+  };
+  report_once('Regular Staff goes back to its old place.');
+  try {
+    await go_back(record, folder, deps, save, report);
+  } catch (error) {
+    deps.control.execution.signal.throwIfAborted();
+    report_once('It is not back yet, and tries again. ', refusal_words(error));
+    throw error;
+  }
   save({ result: 'went back', start_files: null });
   report('Regular Staff works at its old place, with its old names.');
   return 'went back';
@@ -410,7 +423,7 @@ async function go_back(
       );
       save({
         start_files: {
-          ...record.start_files,
+          ...without_later_moves(plan, record.start_files, host),
           ...later_start_files(plan, record.start_files, host),
         },
         machine_roots: [...new Set([...record.machine_roots, ...added])],
@@ -420,8 +433,11 @@ async function go_back(
     change_saved(plan, record, backwards(plan.folders), folder, host, report);
   }
   remove_new_start_files(plan, record.start_files!, host);
-  for (const from of record.machine_roots)
-    rmSync(join(with_exact_paths(from, plan.folders), MOVED_FOLDERS_FILE), { force: true });
+  for (const from of record.machine_roots) {
+    const to = with_exact_paths(from, plan.folders);
+    // A joined machine that moved in its own update has a list of its own.
+    if (from !== to) rmSync(join(to, MOVED_FOLDERS_FILE), { force: true });
+  }
   move_folders_back(plan.folders);
   for (const [path, file] of Object.entries(record.start_files!)) write_start_file(path, file);
   change_job_names(plan, 'from', host);
@@ -512,6 +528,18 @@ function read_start_files(
       for (const name of readdirSync(path + '.d')) add(join(path + '.d', name));
   }
   return found;
+}
+/**
+ * A joined machine beside the home can get its own new service name after this move. With its old
+ * start file again, it would run two times.
+ */
+function without_later_moves(plan: HomeMovePlan, files: StartFiles, host: Host): StartFiles {
+  const gone = new Set(
+    new_start_files(plan, files, host)
+      .filter(({ path, old }) => path === old && !existsSync(path))
+      .map(({ old }) => old),
+  );
+  return Object.fromEntries(Object.entries(files).filter(([path]) => !gone.has(path)));
 }
 /** What is new or different since the move, as start files of the old place. */
 function later_start_files(
