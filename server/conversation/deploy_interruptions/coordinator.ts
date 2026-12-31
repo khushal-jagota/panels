@@ -24,7 +24,7 @@ export const RECOVERY_PROMPT =
   'Inspect the interrupted work and continue the current authorized step. ' +
   'For direct Regular Staff API calls, use `panels api METHOD PATH --input-json - --json`. ' +
   "The command sends this conversation's credential automatically. " +
-  'Do not use X-Plan-* identity headers. ' +
+  'Do not use X-Regular-Staff-Actor. ' +
   'To write a recap, use `panels recap`.';
 export async function recover_conversations(
   system: ConversationSystem,

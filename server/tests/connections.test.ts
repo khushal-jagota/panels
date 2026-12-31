@@ -54,7 +54,7 @@ import { HomeGitHub } from '../github/compose.ts';
 import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { check_named_is_sent } from '../github/testing/plain_requests.ts';
 import { FoundMarks } from '../connections/found_marks.ts';
-import { createConnectionRoutes } from '../connections/routes.ts';
+import { createConnectionRoutes, createSignInReturnRoute } from '../connections/routes.ts';
 import { setup_steps } from '../connections/setup_steps.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
@@ -141,7 +141,10 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   const found_marks = new FoundMarks({ ask_discovery: async () => ({ connections: [row] }) });
   const app = await createApp(config, {
     database: f.database,
-    areas: [{ prefix: '/api', routes: createConnectionRoutes(operations, found_marks) }],
+    areas: [
+      { prefix: '/api', routes: createConnectionRoutes(operations, found_marks) },
+      { prefix: '', routes: createSignInReturnRoute(operations) },
+    ],
   });
   cleanups.push(async () => {
     await app.close();
@@ -171,6 +174,7 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
       ),
     );
   return {
+    app,
     ticket_id: ticket.id,
     f,
     operations,
@@ -1767,6 +1771,21 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
     return (await call('GET', '/sign-ins/' + started.attempt_id)).json().account_id;
   };
   const client = (clientId: string) => ({ client: { clientId, clientSecret: KEY } });
+  // Risk: the browser of a person opens an address that their iPhone app does not have.
+  for (const [header, scheme, address] of [
+    ['x-panels-client', {}, 'panels://'],
+    ['x-regular-staff-client', { address_scheme: 'regularstaff' }, 'regularstaff://'],
+  ] as const) {
+    const phone = { kind: 'ios', device_id: 'phone', version: '1', build: 99999, ...scheme };
+    await fixture.app.inject({
+      method: 'POST',
+      url: '/api/connections/sign-ins',
+      headers: { [header]: JSON.stringify(phone) },
+      payload: { service: 'gmail', return_to: 'iphone_app', ...client('of-ada') },
+    });
+    const back = await fixture.app.inject({ url: '/connections/oauth/callback?state=x' });
+    expect(back.headers.location).toBe(address + 'connections/sign-in-returned');
+  }
   const ada = await sign_in('gmail', 'ada@invented.example', client('of-ada'));
   await sign_in('gmail', 'ben@invented.example', client('of-ben'));
   expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);

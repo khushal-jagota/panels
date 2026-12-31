@@ -294,7 +294,7 @@ export function createRecordedConversationRoutes(
       '/conversations/:conversation_id/unread-messages',
       (request) => {
         const { conversation_id } = request.params;
-        const client = declared_client(request.headers['x-panels-client']);
+        const client = declared_client(request.headers['x-regular-staff-client']);
         return found(
           conversation_id,
           runtime.record.database.read((sql) =>
@@ -692,6 +692,11 @@ export function createConversationRoutes(
     app.post<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/permission-answers',
       async (request) => {
+        const { kind } = services.identity(request).principal;
+        if (kind !== 'owner')
+          throw new PlannerError('agent_forbidden', 'Only the User can answer this.', {
+            principal_kind: kind,
+          });
         const fields = body_fields(request.body);
         const ask_id = fields.text('ask_id');
         const option_id = fields.text('option_id');

@@ -433,7 +433,10 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     const iphone = { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816', build: 999_999 };
     const install = await fetch(owned.server.address + '/api/updates/install', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-panels-client': JSON.stringify(iphone) },
+      headers: {
+        'content-type': 'application/json',
+        'x-regular-staff-client': JSON.stringify(iphone),
+      },
       body: JSON.stringify({ app_sha: 'b'.repeat(40) }),
     });
     expect(install.status).toBe(200);

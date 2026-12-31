@@ -465,6 +465,7 @@ final class OutgoingStore {
                 answersPage: message.answersPage, answersPages: message.answersPages)
         }
         if let refused = metadata.refusedSequence { work.message?.reconcilesSequence = refused }
+        if work.kind == .voice { work.draftID = metadata.draftID }
         return work
     }
     func composedMessage(server: String, id: String) throws -> ConversationSend? {
@@ -952,6 +953,18 @@ final class OutgoingStore {
             }
             row.state = "sent"; row.note = ""; row.completed = now; row.audioFile = nil; row.expiresAt = now.addingTimeInterval(Self.finishedLifetime)
             return updated
+        }
+    }
+    /// The words of these voice notes go to another draft, also when a recording still runs.
+    func moveVoice(server: String, from old: String, to new: String) throws {
+        let notes = try summaries(server: server, draftID: old).filter { $0.kind == PendingWork.Kind.voice.rawValue && $0.holdsDraft }
+        guard !notes.isEmpty else { return }
+        try transaction(server) {
+            for note in notes {
+                guard let row = try metadata(server, note.id), row.state != "sent" else { continue }
+                row.draftID = new
+                row.lane = OutgoingMetadata.lane(kind: .voice, conversationID: nil, ownerKey: nil, ticketID: nil, draftID: new, identity: note.id)
+            }
         }
     }
     func retryVoice(server: String, id: String) throws {

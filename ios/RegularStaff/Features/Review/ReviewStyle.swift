@@ -110,6 +110,12 @@ extension ReviewSession {
         let button = notice.newVersion == nil && page.count > 1 ? "Close" : notice.button
         return ReviewEnded(line: noticeLine(for: notice), button: button) { leave(notice.newVersion != nil) }
     }
+    /// A box ends only when nothing in it waits.
+    func ended(_ box: ReviewBox, leave: @escaping (_ opensNewVersion: Bool) -> Void) -> ReviewEnded? {
+        guard hasEnded(box), let ended = ended(box.items[0], leave: leave) else { return nil }
+        guard box.together else { return ended }
+        return ReviewEnded(line: ended.line, button: page.count > box.items.count ? "Close" : ReviewNotice(item: box.items[0], ending: .gone).button, act: ended.act)
+    }
 }
 
 extension EnvironmentValues {

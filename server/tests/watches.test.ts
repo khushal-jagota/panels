@@ -299,7 +299,8 @@ test('a script wakes its Manager one time for the same news, and a test does not
     c.database.write((tx) =>
       control(tx, actor, { kind: 'script', id: clock.id, ...fields }, c.clock.nowUnix()),
     );
-  expect(() => change(CHIEF, { on: true })).toThrow('Script not found');
+  const stranger: Principal = { kind: 'manager', id: 'elsewhere' };
+  expect(() => change(stranger, { on: true })).toThrow('Script not found');
   change(c.manager, { on: true });
   change(OWNER_CALLER, { times: ['12:02'] });
   await c.run(START + 60);
@@ -563,17 +564,25 @@ test('a script runs only while the User and the state of its owner allow it', as
   await h.run();
   expect(h.notes()).toEqual([]);
   expect(h.show()).toMatchObject({ on: false, off_by: 'owner', memory: '{}' });
-  expect(() => h.turn(true)).toThrow('Only the User can turn it on again');
+  expect(() => h.turn(true)).toThrow('Only the User or The Boss can turn it on again');
   h.service.answer = NO_NEWS;
   // The same name with other capitals or spaces is the same script.
   for (const name of ['news', 'News', 'ne ws', 'ne\u200bws']) {
     h.save(script, name);
     expect(await h.try_it(name)).toMatchObject({ state: 'passed' });
-    expect(() => h.turn(true, h.manager, name)).toThrow('Only the User can turn it on again');
+    expect(() => h.turn(true, h.manager, name)).toThrow(
+      'Only the User or The Boss can turn it on again',
+    );
   }
   const seen = h.database.read((sql) => watches.list(sql, OWNER_CALLER)).groups;
   expect(seen.flatMap(({ scripts }) => scripts)).toMatchObject([{ name: 'news', off_by: 'owner' }]);
-  h.turn(true, OWNER_CALLER);
+  // The Boss finds the script by its ID and ends the pause. Its own pause leaves the Manager free.
+  const by_the_boss = (on: boolean) =>
+    h.database.write((tx) => watches.switch_script(tx, CHIEF, h.show().id, on, h.clock.nowUnix()));
+  by_the_boss(true);
+  by_the_boss(false);
+  expect(h.show()).toMatchObject({ on: false, off_by: 'chief' });
+  h.turn(true);
   h.service.answer = async () => {
     h.turn(false, OWNER_CALLER);
     h.turn(true, OWNER_CALLER);

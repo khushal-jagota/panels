@@ -1,6 +1,6 @@
 # Review on iOS
 
-Review is the root at launch and opens on its summary. Each Worker, each Manager and The Boss has one page. A page holds one card for each message, proposal and request.
+Review is the root at launch and opens on its summary. Each Worker, each Manager and The Boss has one page. A page holds one card for all waiting messages of a conversation, and one for each proposal and request.
 
 A linked form keeps its answers with the message that opened it. The reply field shows one removable tile for each form with answers. A tap opens the full answers. Send delivers them alone or with words and files. The sent bubble in chat shows the tiles. A page button that sends at once sends only its own choice. Sending a form keeps its message open while another form waits. A reply in words or a read mark can finish a message with a blank form. Read buttons wait until the User sends or clears a draft, including a form edit or a voice note.
 
@@ -12,7 +12,7 @@ A sent answer hides a question in the saved list only when the conversation and 
 
 The server sends `GET /api/review/queue` to every client. `ResourceOwner` saves the response in `LocalStore` for offline use. Review reads the ordered `cards` of each entry and ignores unknown kinds. An unavailable queue shows “Unavailable.” If a waiting entry has no cards field, Review says “Update the home to use Review on this iPhone.” A failed read leaves an open page in place.
 
-`ReviewSession` keeps one list of cards on screen. A refresh can add cards only at the bottom, even when the server lists them earlier. Each time the page opens or returns to the foreground, the phone checks the queue. The first confirmed list groups all waiting messages together, even if the page opened from a saved list. Only a message that arrives while the page stays visible in the foreground gets the extra space and the heading “New message”. A changed title or recap waits until the page opens again.
+`ReviewSession` keeps one list of cards on screen. A refresh can add cards only at the bottom, even when the server lists them earlier. Each time the page opens or returns to the foreground, the phone checks the queue. The first confirmed list puts all waiting messages of a conversation on one card, even if the page opened from a saved list. Only a message that arrives while the page stays visible in the foreground gets a card of its own, with the heading “New message”. It joins the one card at the next return. A file on top changes nothing under it. A reply on its way, a voice note and a file in preparation go on in the one card. The reply finishes only its own message. A changed title or recap waits until the page opens again.
 
 A card that ends elsewhere stays in place with its controls off. A notice says why. Close removes that card, and Next card leaves the last one. A new proposal appears below the previous one. When the User leaves the old version, the new version can take its note and files. Other unsent words and files from an ended card go to the message box of that person.
 
@@ -240,9 +240,9 @@ the audio and offers Retry. Explicit discard removes it.
 
 ### Message card
 
-The cards of a conversation share the read of `GET /api/conversation/conversations/{id}/unread-messages`. Each card selects its own sequence. Its reply, photos and retry stay with that sequence through Skip and relaunch. The text stays on screen if another device reads it. Without a saved message the phone can still mark that one sequence read offline.
+`ReviewBox` puts the queue items of one conversation in one box, and `ReviewMessageDecision` holds its reply. The boxes of a conversation share the read of `GET /api/conversation/conversations/{id}/unread-messages`, and each selects its own sequences. The one box saves its reply and photos under the conversation, so they stay through Skip and relaunch. A message that arrived in view saves them under its own sequence, and they move to the one box when it joins. The text stays on screen if another device reads it. Without a saved text the phone can still mark a single message read offline, but not several.
 
-Mark read saves `finished_sequences` with `through_sequence` zero. These records stay separate from chat read points. Each reply names its message in `owner_finished_sequences`. If an older message waits, `owner_read_through_sequence` is zero. The home finishes the exact message when it accepts the reply, even if the User left the page. A refusal leaves the message unread.
+Mark read saves `finished_sequences` with `through_sequence` zero. These records stay separate from chat read points. Each reply names the messages that its box shows in `owner_finished_sequences`. If the box holds several messages or an older one waits, `owner_read_through_sequence` is zero. The home finishes those exact messages when it accepts the reply, even if the User left the page. A refusal leaves the message unread.
 
 A lost connection or response resends the reply with the same
 identity, and the server drops the repeat. A refused reply returns to its card with

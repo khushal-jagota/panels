@@ -1,3 +1,4 @@
+import { isAppProtocol } from "../../../server/shared/appAddress";
 import { writable } from "svelte/store";
 import { base64UrlToBytes } from "./encoding";
 import { mutateJson } from "./mutate";
@@ -35,7 +36,7 @@ export async function turnOnPush(): Promise<NotificationPermission> {
 /** Remove of another browser also deletes each record without a device. Register again at each start,
  *  so that this browser's record has its device and comes back. */
 export async function keepPushSubscription(): Promise<void> {
-  if (location.protocol === "panels:" || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  if (isAppProtocol(location.protocol) || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
   const registration = await navigator.serviceWorker.ready;
   const subscription = await registration.pushManager.getSubscription();
   if (!subscription) pushIsOn.set(false);

@@ -1,3 +1,4 @@
+import { eitherName } from "../../../server/shared/renamedHeaders";
 import { LIVE_MAX_CLIENT_FRAME_BYTES, live_method, live_report, type LiveRequest, type LiveResponse } from "../../../server/live_updates/contracts";
 import { utf8ByteLength } from "./encoding";
 import { SEND_SOCKET_WAIT_MS } from "./requestLimit/config";
@@ -41,7 +42,7 @@ export function liveRequest(path: string, init: RequestInit, signal: AbortSignal
   const previous = cached?.path === path ? cached : undefined;
   const request: LiveRequest = {
     op: "request", id, path, known: previous?.digest, body: body ?? undefined,
-    sha: headers.get("x-panels-app-sha") ?? undefined,
+    sha: eitherName(name => headers.get(name), "x-regular-staff-app-sha") ?? undefined,
   };
   if (body && body.length > LIVE_MAX_CLIENT_FRAME_BYTES) return null;
   const frame = JSON.stringify(request);
@@ -70,7 +71,7 @@ export function liveRequest(path: string, init: RequestInit, signal: AbortSignal
       const unchanged = answer.status === 304 && previous;
       resolve(new Response(unchanged ? previous.body : answer.body, {
         status: unchanged ? 200 : answer.status,
-        headers: { "content-type": "application/json", ...(answer.refused ? { "x-panels-write-admitted": "false" } : {}) },
+        headers: { "content-type": "application/json", ...(answer.refused ? { "x-regular-staff-write-admitted": "false" } : {}) },
       }));
     }
     pending.set(id, complete);

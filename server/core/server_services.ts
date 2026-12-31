@@ -20,6 +20,7 @@ import { create_command_approval_routes } from '../command_approvals/routes.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
+import { install_earlier_headers } from './http/renamed_headers.ts';
 import { install_server_link } from '../server_link/http.ts';
 import { remove_copy_after_move, startup_move_hold } from '../server_move/hold.ts';
 import { dirname, join } from 'node:path';
@@ -848,6 +849,7 @@ export class ServerServices {
       const app = Fastify({ logger: false, exposeHeadRoutes: false });
       this.app.own(app);
       install_request_lifetime(app, this.lifetime.request_lifetime);
+      install_earlier_headers(app);
       install_server_link(app, () => location);
       await remove_copy_after_move(dirname(this.config.db_path));
       return this.listen(app);
