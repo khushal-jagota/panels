@@ -172,6 +172,39 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.exists, "Back online. dismissed the keyboard")
         XCTAssertEqual(input.value as? String, "Keep my draft")
         try await proof(base, "stop")
+
+        for field in [12, 6] { try await assertFieldStaysAboveKeyboard(app, base, field: field, composer: composer) }
+    }
+
+    /// The last field and one in the middle of a live page, each with a keyboard that was closed.
+    @MainActor private func assertFieldStaysAboveKeyboard(_ app: XCUIApplication, _ base: String, field: Int, composer: XCUIElement) async throws {
+        app.terminate()
+        app.launch()
+        let line = app.buttons["conversation-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 8))
+        line.tap()
+        try await proof(base, "page")
+        let whole = app.buttons["Show all"]
+        XCTAssertTrue(whole.waitForExistence(timeout: 15), "The page did not open")
+        whole.tap()
+        XCTAssertTrue(whole.waitForNonExistence(timeout: 5))
+        let thread = app.collectionViews["conversation-thread"], answer = app.textViews["Answer \(field)"]
+        for _ in 0..<3 { thread.swipeUp(velocity: .fast) }
+        let from = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.35))
+        for _ in 0..<8 where !answer.exists || answer.frame.minY < 250 {
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: 400, thenHoldForDuration: 0.2)
+        }
+        XCTAssertLessThan(answer.frame.maxY, composer.frame.minY, "Answer \(field) is not in view before the tap")
+        answer.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        for typed in ["", "A"] {
+            if !typed.isEmpty { app.typeText(typed) }
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertGreaterThan(answer.frame.minY, app.backButton.frame.maxY, "Answer \(field) is off the top after '\(typed)'")
+            XCTAssertLessThan(answer.frame.maxY, composer.frame.minY, "Answer \(field) is under the composer after '\(typed)'")
+        }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "page-field-\(field)"; shot.lifetime = .keepAlways; add(shot)
     }
 
     /// Vision can take longer than the entire wait, so it must only see the saved image and
