@@ -95,14 +95,6 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
       if (before.state === 'MERGED') return `It was already ${merged(before)}`;
       const moved = (commit: string) =>
         `Nothing was merged. The branch holds the commit ${commit} now, and not ${wanted}. Look at the new commit before you merge.`;
-      const main = await gh([
-        ...['repo', 'view', project, '--json', 'defaultBranchRef'],
-        ...['--jq', '.defaultBranchRef.name'],
-      ]);
-      if (!main.ok || !/^\S+$/.test(main.answer))
-        return `Refused: GitHub did not name the default branch: ${main.words}`;
-      if (before.target === main.answer)
-        return `Refused: ${before.target} is the default branch. Ask your Manager to merge this.`;
       if (before.commit !== wanted) return moved(before.commit);
       await before_change();
       const { words } = await gh([

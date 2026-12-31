@@ -995,7 +995,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     expect((await stat(join(home, 'artifacts'))).isDirectory()).toBe(true);
     expect(existsSync(join(home, 'logs'))).toBe(true);
     expect(await readFile(join(home, 'CLAUDE.md'), 'utf8')).toMatch(
-      /^# Your home\n\n## What this Manager is for\n[\s\S]*\nGrow ferns\.\n\nYou are a Manager/,
+      /^# Your home\n\n## The frame\n[\s\S]*\nGrow ferns\.\n\nYou are a Manager/,
     );
     // A home that got its frame in the first start still gets the starter rules.
     expect(existsSync(join(home, 'rules', 'start-rules.md'))).toBe(true);

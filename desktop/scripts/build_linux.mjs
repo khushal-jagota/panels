@@ -3,7 +3,7 @@
 // installed app from the menu. Report a refusal immediately. A terminal install cannot prove this.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, createReadStream, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Arch, build, Platform } from 'electron-builder';
 import { INSTALLED_NAMES } from '../../server/installation/names.ts';
@@ -36,7 +36,6 @@ function file(path, text, mode = 0o644) {
 async function stage() {
   const compiled = join(work, 'build');
   run(process.execPath, 'node_modules/typescript/bin/tsc', '-p', '.', '--outDir', compiled);
-  copyFileSync('src/updates/linux_public_keys.json', join(compiled, 'updates/linux_public_keys.json'));
   run(process.execPath, 'scripts/pack_web.mjs', join(compiled, 'packed'));
   const config = join(work, 'linux.json');
   writeFileSync(config, JSON.stringify({
