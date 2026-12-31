@@ -163,8 +163,8 @@ struct VPSInstrument: Identifiable, Sendable {
 
     static func all(_ sample: VPSSample) -> [VPSInstrument] {
         let value = sample.value, cores = sample.coreCount
-        let panels = sample.services.first { $0.identity == "panels-live" || $0.name == "panels-live" }
-        func own(_ text: String?) -> String? { panels == nil ? nil : text.map { "Regular Staff " + $0 } }
+        let home = sample.services.first { $0.identity == "panels-live" || $0.name == "panels-live" }
+        func own(_ text: String?) -> String? { home == nil ? nil : text.map { "Regular Staff " + $0 } }
         func joined(_ parts: String?...) -> String { parts.compactMap { $0 }.joined(separator: ", ") }
         func split(_ text: String, _ after: String = "") -> (String, String) {
             let parts = text.split(separator: " ", maxSplits: 1).map(String.init)
@@ -181,7 +181,7 @@ struct VPSInstrument: Identifiable, Sendable {
         func two(_ number: Double?) -> String { number.map { String(format: "%.2f", $0) } ?? "—" }
 
         var cpuCard = VPSInstrument(kind: .cpu, value: cpu, text: cpu.map { String(format: "%.0f", $0) } ?? missing("cpu_percent"), unit: "%",
-            detail: joined("of \(cores) cores", own(VPSPresentation.percent(VPSPresentation.cpuShare(panels?.metrics["cpu_percent"]?.value, cores: cores)))),
+            detail: joined("of \(cores) cores", own(VPSPresentation.percent(VPSPresentation.cpuShare(home?.metrics["cpu_percent"]?.value, cores: cores)))),
             waiting: value("pressure.cpu.some.avg10"), ceiling: 100)
         if cpuWaits > 40 { cpuCard.severity = .wrong; cpuCard.warning = "Work is waiting" }
         else if cpu ?? 0 > 80 { cpuCard.severity = .raised; cpuCard.warning = "Busy" }
@@ -189,7 +189,7 @@ struct VPSInstrument: Identifiable, Sendable {
         let memoryText = split(memory.map { VPSPresentation.bytes($0) } ?? missing("memory_available_bytes"))
         var memoryCard = VPSInstrument(kind: .memory, value: memory, text: memory == nil ? missing("memory_available_bytes") : memoryText.0, unit: memoryText.1,
             detail: joined("of " + VPSPresentation.bytes(total), VPSPresentation.bytes(free) + " free", swap == 0 ? "no swap" : VPSPresentation.bytes(swap) + " swap",
-                           own(VPSPresentation.bytes(panels?.metrics["memory_bytes"]?.value))),
+                           own(VPSPresentation.bytes(home?.metrics["memory_bytes"]?.value))),
             waiting: value("pressure.memory.some.avg10"), ceiling: total)
         if let free, free < 2e9 { memoryCard.severity = .wrong; memoryCard.warning = "Nearly full" }
         else if let free, free < 5e9 { memoryCard.severity = .raised; memoryCard.warning = "Filling" }

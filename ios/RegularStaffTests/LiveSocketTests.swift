@@ -19,11 +19,11 @@ final class LiveSocketTests: XCTestCase {
 
     @MainActor func testAReadyChatSendsWithoutAnotherLocationRequest() async throws {
         let home = URL(string: "https://live-fern.invalid")!
-        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let previous = UserDefaults.standard.object(forKey: "regularstaff.baseURL")
         let session = HomesStub.session()
         HomesStub.reset()
         defer {
-            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            UserDefaults.standard.set(previous, forKey: "regularstaff.baseURL")
             HomesStub.reset()
             session.invalidateAndCancel()
         }

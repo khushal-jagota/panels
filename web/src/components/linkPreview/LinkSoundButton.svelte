@@ -5,6 +5,7 @@
   let { href }: { href: string } = $props();
   let sound = $state.raw<HTMLAudioElement | null>(null);
   let progress = $state(0);
+  const RING_STEPS = 250;
 
   function stop(): void {
     sound?.pause();
@@ -18,7 +19,8 @@
     const follow = () => {
       if (sound !== playing) return;
       progress = playing.duration ? playing.currentTime / playing.duration : 0;
-      requestAnimationFrame(follow);
+      // One step for each pixel of the ring's edge. More steps show nothing more.
+      setTimeout(follow, Math.max(16, (playing.duration || 1) * 1000 / RING_STEPS));
     };
     playing.onended = stop;
     playing.play().then(follow, () => { if (sound === playing) stop(); });

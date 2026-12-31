@@ -8,6 +8,7 @@ import {
   type SentMessage, type SentMessageFate, type SentMessageInput, type SentMessageState
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
+import { rememberSentAttachments } from '../src/lib/conversation/localSentMedia';
 import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
 import { closeDatabases, refuseDatabase, refuseWrites, tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveSentMessages } from './support/outbox';
@@ -194,6 +195,11 @@ describe('the rows drawn for a conversation', () => {
     const redrawn = reduceSentMessages(taken, { kind: 'rows', conversationId: 'c', drawn: new Set(['m']), transcript: true });
     expect(own(redrawn)).toBeUndefined();
     expect(reduceSentMessages(drawn, { kind: 'rows', conversationId: 'c', drawn: new Set(), transcript: false }).messages.map(entry => entry.messageId)).toEqual(['other']);
+    // An address keeps the whole picture in memory: the window holds the last 32 messages, and never drops one that shows elsewhere.
+    const dropped = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    for (let i = 0; i < 40; i++) rememberSentAttachments(`p${i}`, [{ phase: 'ready', previewUrl: `blob:${i === 20 ? 1 : i}` } as PendingAttachment]);
+    expect(dropped.mock.calls.map(([address]) => address)).toEqual([0, 2, 3, 4, 5, 6, 7].map(i => `blob:${i}`));
+    dropped.mockRestore();
     const many = { messages: Array.from({ length: 301 }, (_, index) => message({ kind: 'delivered' }, { messageId: `d${index}`, conversationId: 'o' })), settledIds: [] };
     expect(reduceSentMessages(many, { kind: 'rows', conversationId: 'c', drawn: new Set(), transcript: true }).messages).toHaveLength(300);
   });

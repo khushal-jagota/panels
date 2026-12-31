@@ -182,9 +182,10 @@
   .small-html { contain: inline-size; margin-block: 10px; }
   .small-html:first-child { margin-top: 2px; }
   .small-html:last-child { margin-bottom: 2px; }
-  /* "Sent" stands in the row of the time, before it. */
+  /* "Sent" stands in the row of the time, before it. The message says so and its actions read it:
+     a rule from :has() to the actions restyles the actions of every message at each new word. */
   :global(.chat-a) .small-html { --sent-drop: 9px; }
-  :global(.chat-a:has(.small-html .sent) > .message-actions) { inset-inline-start: 36px; }
+  :global(.chat-a:has(.small-html .sent)) { --sent-room: 36px; }
   .sent-answers { display:flex; flex-wrap:wrap; gap:var(--space-2); }
   .sent-answers:not(:last-child) { margin-bottom:var(--space-2); }
   .c2-bubble {

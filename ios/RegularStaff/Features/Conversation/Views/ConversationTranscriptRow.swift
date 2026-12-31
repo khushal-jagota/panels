@@ -401,7 +401,7 @@ struct ConversationTranscriptRow: View {
                 }
                 .accessibilityIdentifier("conversation-proposal")
             case "package_drafted":
-                itemWithWords(.init(mark: .icon(.panels), label: "Package", preview: body.title), words: body.title)
+                itemWithWords(.init(mark: .icon(.regularStaff), label: "Package", preview: body.title), words: body.title)
             case "agent_turn_started":
                 itemWithWords(.init(mark: .icon(.clock), label: "Turn started", preview: body.reason), words: body.reason)
             case "model_changed":
@@ -462,7 +462,7 @@ struct ConversationTranscriptRow: View {
             ConversationItemRow(line: ConversationItemPresentation.regularStaffMessage(memoryPages: body.memoryPages), open: $open) {
                 ConversationItemWords { piecesWithStrip }
             }
-            .accessibilityIdentifier("conversation-panels-message")
+            .accessibilityIdentifier("conversation-regular-staff-message")
         } else if let body = row.body, body.isPrompt, !row.own {
             let line = ConversationItemPresentation.messageReceived(body, name: agentName(body.sender, label: body.senderLabel))
             agentMessage(line, body: body, failure: line.ended == nil ? nil : row.note ?? line.ended, principal: body.sender)

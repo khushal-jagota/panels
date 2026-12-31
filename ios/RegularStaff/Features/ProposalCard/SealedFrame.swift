@@ -44,7 +44,7 @@ import WebKit
         didSet {
             guard oldValue != lockedAnswers else { return }
             if lockedAnswers != nil { lock() }
-            else { webView?.callAsyncJavaScript("panelsLock(null, false)", in: nil, in: Self.world) }
+            else { webView?.callAsyncJavaScript("regularStaffLock(null, false)", in: nil, in: Self.world) }
         }
     }
     /// A direct press on a button of a question. It and the new answer of the page come on two ways, in any order.
@@ -88,7 +88,7 @@ import WebKit
     private static let answerSeconds = 8
     private static let askSeconds = 4
     /// No HTML on the card runs in this script world or sees it.
-    private static let world = WKContentWorld.world(name: "panels-card")
+    private static let world = WKContentWorld.world(name: "regular-staff-card")
     private static let pageDoor = "sealedPage"
     fileprivate static let touchDoor = "sealedTouch"
 
@@ -179,7 +179,7 @@ import WebKit
 
     private func lock() {
         guard let lockedAnswers else { return }
-        webView?.callAsyncJavaScript("panelsLock(fields, true)", arguments: ["fields": Optional(lockedAnswers).forPage], in: nil, in: Self.world)
+        webView?.callAsyncJavaScript("regularStaffLock(fields, true)", arguments: ["fields": Optional(lockedAnswers).forPage], in: nil, in: Self.world)
     }
     /// The last press, once the page has a new answer too.
     var press: PageAnswers.Press? {
@@ -209,12 +209,12 @@ import WebKit
     func show(_ theme: SealedPage.Theme) {
         guard let webView, theme != self.theme else { return }
         self.theme = theme
-        webView.callAsyncJavaScript("panelsTheme(css, scheme)", arguments: ["css": theme.css(wholePage: isWholePage), "scheme": theme.scheme], in: nil, in: Self.world)
+        webView.callAsyncJavaScript("regularStaffTheme(css, scheme)", arguments: ["css": theme.css(wholePage: isWholePage), "scheme": theme.scheme], in: nil, in: Self.world)
     }
 
     /// While the card cuts a page, a drag on the page scrolls the card.
     func hold(_ isHeld: Bool) {
-        webView?.callAsyncJavaScript("panelsHold(held)", arguments: ["held": isHeld], in: nil, in: Self.world)
+        webView?.callAsyncJavaScript("regularStaffHold(held)", arguments: ["held": isHeld], in: nil, in: Self.world)
     }
 
     #if os(iOS)
@@ -223,7 +223,7 @@ import WebKit
     func showPictures(at y: CGFloat) {
         guard hasPictures, let webView, let window = webView.window else { return }
         webView.callAsyncJavaScript(
-            "document.querySelector('iframe')?.contentWindow.postMessage({panelsWindow:[start,end]}, '*')",
+            "document.querySelector('iframe')?.contentWindow.postMessage({regularStaffWindow:[start,end]}, '*')",
             arguments: ["start": -y, "end": window.bounds.height - y], in: nil, in: Self.world)
     }
     #endif
@@ -292,7 +292,7 @@ import WebKit
         case .ready:
             answered = true; settle()
             guard asksAnswersKind else { return }
-            webView?.callAsyncJavaScript("return panelsAnswersKind()", in: nil, in: Self.world) { [weak self] result in
+            webView?.callAsyncJavaScript("return regularStaffAnswersKind()", in: nil, in: Self.world) { [weak self] result in
                 guard let self, case .success(let kind) = result else { return }
                 answersKind = (kind as? String).flatMap(AnswersKind.init)
             }
@@ -306,7 +306,7 @@ import WebKit
             guard let answersScope else { return }
             let kept = KeptAnswers.shared.hear(answers, in: answersScope, page: address ?? "design", name: answersName)
             guard answers.first else { changed = .now; onAnswers?(); return }
-            webView?.callAsyncJavaScript("panelsFill(fields, part)", arguments: ["fields": kept.forPage, "part": answers.part.map { $0 as Any } ?? NSNull()], in: nil, in: Self.world)
+            webView?.callAsyncJavaScript("regularStaffFill(fields, part)", arguments: ["fields": kept.forPage, "part": answers.part.map { $0 as Any } ?? NSNull()], in: nil, in: Self.world)
         // Two quick taps or edits can add the same number of lines.
         case .interaction(let edited):
             grown = nil

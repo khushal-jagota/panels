@@ -7,6 +7,6 @@
     "sound": "default",
     "thread-id": "panels-chief"
   },
-  "server_url": "https://panels.example.com",
+  "server_url": "https://home.example.com",
   "route": "/#/agents/chief-of-staff"
 }

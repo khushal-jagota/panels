@@ -88,7 +88,7 @@ final class ArtifactDockTests: XCTestCase {
         let (posts, _) = try await URLSession.shared.data(from: URL(string: base + "/proof/page-posts")!)
         let origins = try XCTUnwrap(JSONSerialization.jsonObject(with: posts) as? [Any])
         XCTAssertEqual(origins.count, 1)
-        XCTAssertFalse(origins.contains { ($0 as? String)?.hasPrefix("panels-artifact") == true }, "The write carries the server's origin")
+        XCTAssertFalse(origins.contains { ($0 as? String)?.hasPrefix("regular-staff-artifact") == true }, "The write carries the server's origin")
         app.backButton.tap()
         XCTAssertTrue(message.waitForExistence(timeout: 8))
 

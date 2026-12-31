@@ -220,8 +220,10 @@ export function read_record(
   };
 }
 
-/** The conversations with work in the month. Every other read of the events starts from these. */
-const ACTIVE = `conversation_id IN (SELECT conversation_id FROM conversation_events
+/** The conversations with work in the month. Every other read of the events starts from these.
+ * Without the name of the index, SQLite reads the prompts of all time. */
+const ACTIVE = `conversation_id IN (SELECT conversation_id
+  FROM conversation_events INDEXED BY work_turn_dates
   WHERE kind IN ('prompt','agent_turn_started') AND created_at>=? AND created_at<?)`;
 /** A turn can start before the month, so its conversation counts too. */
 const EARLIER = 3 * 86_400;
