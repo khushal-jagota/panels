@@ -49,8 +49,8 @@ export const JOINED_MACHINE_ROOT = join(homedir(), INSTALLED_NAMES.mac_joined_ma
 /** What the release's join refuses to replace: `mac_installation_paths` in server/executor/machine/platform.ts. */
 export const joinPaths = () => [
   ...every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map(folder => join(homedir(), folder)),
-  join(homedir(), INSTALLED_NAMES.mac_joined_machine_program_folder.newest),
-  join(homedir(), 'Applications', INSTALLED_NAMES.mac_joined_machine_app.newest),
+  ...every_form(INSTALLED_NAMES.mac_joined_machine_program_folder).map(folder => join(homedir(), folder)),
+  ...every_form(INSTALLED_NAMES.mac_joined_machine_app).map(name => join(homedir(), 'Applications', name)),
   ...every_form(INSTALLED_NAMES.mac_joined_machine_job).map(name => join(homedir(), 'Library/LaunchAgents', name + '.plist')),
 ];
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */

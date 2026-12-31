@@ -4,7 +4,7 @@
  * join and at each update.
  */
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { UNIT_TIMEOUT_STOP_SECONDS } from '../lifecycle/configuration.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import { WORKER_LAUNCHER_MODE } from '../platform_runtime/darwin/launchd/configuration.ts';
@@ -278,10 +278,25 @@ export interface LaunchJob {
   readonly ProgramArguments: string[];
   readonly EnvironmentVariables: Record<string, string>;
 }
-/** In a package of the home and of the machine code. Our team signed it, and it only starts programs. */
+/** In a package of the machine code. Our team signed it, and it only starts programs. */
 export const MAC_RUNTIME_LAUNCHER_APP = `launcher/${INSTALLED_NAMES.mac_joined_machine_app.newest}`;
-export const mac_start_program = (package_root: string) =>
-  join(package_root, MAC_RUNTIME_LAUNCHER_APP, 'Contents/MacOS/Panels');
+/**
+ * The same in a package of the home. It comes signed from an earlier release (`mac_start_program.zip`),
+ * and an installed home checks that its jobs start this file, so it keeps the name of that release.
+ */
+export const MAC_HOME_LAUNCHER_APP = `launcher/${INSTALLED_NAMES.mac_joined_machine_app.earlier[0]!}`;
+export const MAC_LAUNCHER_PROGRAM = 'Regular Staff Computer';
+/** The file that starts in a signed launcher, of this release or an earlier one. */
+export const mac_launcher_program = (app: string) =>
+  join(
+    app,
+    'Contents/MacOS',
+    INSTALLED_NAMES.mac_joined_machine_app.earlier.some((name) => name === basename(app))
+      ? 'Panels'
+      : MAC_LAUNCHER_PROGRAM,
+  );
+export const mac_start_program = (package_root: string, app: string = MAC_HOME_LAUNCHER_APP) =>
+  mac_launcher_program(join(package_root, app));
 /**
  * Login Items shows the jobs of a home as one row with the name of the app. For that, each job
  * names the app and starts through the signed program. A home from an earlier installer has no such
@@ -302,11 +317,12 @@ export const mac_job_start = (
   package_root: string,
   command: readonly string[],
   names_app: boolean,
+  app?: string,
 ): MacJobStart =>
   names_app
     ? {
         AssociatedBundleIdentifiers: [INSTALLED_NAMES.mac_app_identifier.newest],
-        ProgramArguments: [mac_start_program(package_root), WORKER_LAUNCHER_MODE, ...command],
+        ProgramArguments: [mac_start_program(package_root, app), WORKER_LAUNCHER_MODE, ...command],
       }
     : { ProgramArguments: [...command] };
 /** The `panels` program of a job of the home, or null for a job with parts of both forms. */

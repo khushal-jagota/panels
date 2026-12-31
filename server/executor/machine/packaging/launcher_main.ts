@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { run_release_command } from '../../../environments/release/process.ts';
 import { mac_launcher_bundle, MAC_APP_NAME } from '../platform.ts';
+import { mac_launcher_program } from '../../../installation/service_definition.ts';
 import { macho_arm64 } from './native_files.ts';
 
 const LAUNCHER_COMMAND_SECONDS = 120;
@@ -28,7 +29,7 @@ export async function build_mac_launcher(output: string, identity: string): Prom
   await writeFile(join(contents, 'Info.plist'), bundle.info_plist, { mode: 0o644 });
   const source = join(dirname(output), 'launcher.c');
   await writeFile(source, bundle.launcher_source, { flag: 'wx', mode: 0o644 });
-  const executable = join(contents, 'MacOS/Panels');
+  const executable = mac_launcher_program(output);
   const child_processes = new ChildProcesses();
   const execution = { child_processes, signal: new AbortController().signal, deadline: null };
   const run = (args: string[]) =>

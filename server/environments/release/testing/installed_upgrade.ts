@@ -45,7 +45,8 @@ interface Options {
   service: string;
   machine_id: string;
   joined_state: string;
-  joined_label: string;
+  /** An update can give the job a new name. */
+  joined_label(): string;
   predecessor: string;
   verify_rollback?(): Promise<void>;
 }
@@ -491,7 +492,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       animations: 'disabled',
     });
     const predecessor_service = qualify_service
-      ? await machine_service_snapshot(joined_label)
+      ? await machine_service_snapshot(joined_label())
       : null;
     if (predecessor_service) {
       assert.ok(predecessor_service.pid > 0);
@@ -641,7 +642,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           (m: MachineUpdateState) => m.machine_id === o.machine_id,
         );
         if (joined?.state !== 'failed' || !joined.present || !joined.can_retry) {
-          const running = await machine_service_snapshot(joined_label).catch(() => null);
+          const running = await machine_service_snapshot(joined_label()).catch(() => null);
           if (
             running &&
             running.pid > 0 &&
@@ -661,7 +662,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
             ),
           'waiting for the failed machine service trial to settle',
         );
-        const restored = await machine_service_snapshot(joined_label);
+        const restored = await machine_service_snapshot(joined_label());
         assert.ok(candidate_trial, 'The replacement machine service never started');
         assert.equal(restored.definition, predecessor_service.definition);
         assert.ok(restored.pid > 0 && restored.pid !== candidate_trial.pid);
@@ -692,7 +693,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
             base: o.base,
             root: o.root,
             home_service: o.service,
-            machine_service: joined_label,
+            machine_service: joined_label(),
             machine_id: o.machine_id,
             joined_updates,
             retry: retry_machine,
@@ -728,12 +729,12 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     if (machine_service_evidence) {
       const home_label =
         o.service + (process.platform === 'linux' ? '.machine.service' : '.machine');
-      for (const label of [joined_label, home_label]) {
+      for (const label of [joined_label(), home_label]) {
         const service = await machine_service_snapshot(label);
         assert.ok(service.pid > 0);
         assert.ok(service.command.includes('updates/releases/' + candidate));
         // A planned stop of a joined machine stays stopped. The home restarts its own machine.
-        const joined = label === joined_label;
+        const joined = label !== home_label;
         assert.match(
           service.definition,
           process.platform === 'linux'

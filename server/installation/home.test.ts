@@ -569,11 +569,10 @@ test('replacement root and changed service files retain their trees before any u
       if (format) {
         const job = JSON.parse(content);
         assert.deepEqual(job.AssociatedBundleIdentifiers, ['com.khushaljagota.panels.desktop']);
-        const folder = path.endsWith('.machine.plist') ? 'machine/runtime' : 'app';
-        assert.equal(
-          job.ProgramArguments[0],
-          join(darwin.request.root, folder, 'launcher/Panels TypeScript.app/Contents/MacOS/Panels'),
-        );
+        const program = path.endsWith('.machine.plist')
+          ? 'machine/runtime/launcher/Regular Staff Computer.app/Contents/MacOS/Regular Staff Computer'
+          : 'app/launcher/Panels TypeScript.app/Contents/MacOS/Panels';
+        assert.equal(job.ProgramArguments[0], join(darwin.request.root, program));
       }
     const assert_owned = async (current: string) => {
       assert.equal(current, path);

@@ -24,6 +24,7 @@ import {
 import type { ReleaseExecution } from '../../../environments/release/contracts.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { add_mac_helper } from '../../../memory/release_programs.ts';
+import { mac_launcher_program } from '../../../installation/service_definition.ts';
 import { mac_launcher_bundle, MAC_APP_NAME, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
@@ -50,7 +51,7 @@ async function mac_launcher_app(app: string): Promise<void> {
   const info = await readFile(join(app, 'Contents/Info.plist'), 'utf8');
   if (!info.includes(`<string>${mac_launcher_bundle().bundle_id}</string>`))
     throw new Error('The launcher app has a different bundle identity.');
-  await macho_arm64(join(app, 'Contents/MacOS/Panels'), true);
+  await macho_arm64(mac_launcher_program(app), true);
   for (const path of await paths(app)) {
     const entry = await lstat(path);
     if (!entry.isFile() && !entry.isDirectory())

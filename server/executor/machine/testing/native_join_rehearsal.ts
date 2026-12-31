@@ -101,7 +101,7 @@ try {
     await assert.rejects(lstat(path), { code: 'ENOENT' });
   await run(['launchctl', 'print', domain]);
   if (!process.env.MAC_REHEARSAL_PACKAGE_ID) {
-    const launcher_app = join(root, 'launcher/Panels TypeScript.app');
+    const launcher_app = join(root, 'launcher/Regular Staff Computer.app');
     await mkdir(join(root, 'launcher'));
     await build_mac_launcher(launcher_app, '-');
     await run([

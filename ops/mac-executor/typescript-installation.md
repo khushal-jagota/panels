@@ -15,12 +15,12 @@ It writes these fixed paths:
 
 | Item | Path or identity |
 | --- | --- |
-| Install | `~/Deployments/PanelsExecutorTypeScript` |
-| Fixed Node | `~/Deployments/PanelsExecutorTypeScript/supervisor/node/bin/node` |
-| Fixed bootstrap | `~/Deployments/PanelsExecutorTypeScript/supervisor/server/executor/mac/entrypoint.ts` |
-| Manual console | `~/Deployments/PanelsExecutorTypeScript/bin/panels` |
-| Signed app | `~/Applications/Panels TypeScript.app` |
-| App executable | `~/Applications/Panels TypeScript.app/Contents/MacOS/Panels` |
+| Install | `~/Library/Application Support/RegularStaffMachineProgram` |
+| Fixed Node | `~/Library/Application Support/RegularStaffMachineProgram/supervisor/node/bin/node` |
+| Fixed bootstrap | `~/Library/Application Support/RegularStaffMachineProgram/supervisor/server/executor/mac/entrypoint.ts` |
+| Manual console | `~/Library/Application Support/RegularStaffMachineProgram/bin/panels` |
+| Signed app | `~/Applications/Regular Staff Computer.app` |
+| App executable | `~/Applications/Regular Staff Computer.app/Contents/MacOS/Regular Staff Computer` |
 | Bundle identity | `com.panels.executor.typescript.app` |
 | LaunchAgent | `~/Library/LaunchAgents/com.regularstaff.machine.plist` |
 | Job label | `com.regularstaff.machine` |
@@ -42,7 +42,7 @@ Apple explains the stored requirement check in [TN3127](https://developer.apple.
 
 ## Operate an installed machine
 
-Use the manual console for executor commands, for example `~/Deployments/PanelsExecutorTypeScript/bin/panels executor health`.
+Use the manual console for executor commands, for example `"$HOME/Library/Application Support/RegularStaffMachineProgram/bin/panels" executor health`.
 Use `executor quiesce --exit-when-ready` before a planned stop.
 Require committed exit, zero work counts, and exit of the recorded runtime before you unload the job with `launchctl bootout`.
 If startup fails, retain the state and logs. Use the recovery procedure below when SQLite reports version zero.
@@ -61,11 +61,11 @@ Check the state folder before recovery. The following defaults apply to new join
 
 ```sh
 TS_ROOT="$HOME/Library/Application Support/RegularStaffMachine"
-TS_PANELS="$HOME/Deployments/PanelsExecutorTypeScript/bin/panels"
-TS_NODE="$HOME/Deployments/PanelsExecutorTypeScript/supervisor/node/bin/node"
-TS_PACKAGE="$HOME/Deployments/PanelsExecutorTypeScript/supervisor/server"
+TS_PANELS="$HOME/Library/Application Support/RegularStaffMachineProgram/bin/panels"
+TS_NODE="$HOME/Library/Application Support/RegularStaffMachineProgram/supervisor/node/bin/node"
+TS_PACKAGE="$HOME/Library/Application Support/RegularStaffMachineProgram/supervisor/server"
 TS_JOB='com.regularstaff.machine'
-EVIDENCE="$HOME/Deployments/PanelsExecutorTypeScript/recovery-evidence-$(date -u +%Y%m%dT%H%M%SZ)"
+EVIDENCE="$HOME/Library/Application Support/RegularStaffMachineProgram/recovery-evidence-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 
 The evidence directory must be new and outside the state root. Its parent must already exist.

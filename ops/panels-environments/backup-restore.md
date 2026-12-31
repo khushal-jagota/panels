@@ -155,7 +155,7 @@ ID, its Tickets and its folders. Do not join it again: a join refuses an existin
 3. Save the credential and start the machine code again. On a Mac:
 
    ```sh
-   ~/Deployments/PanelsExecutorTypeScript/bin/panels executor credential --file replacement-credential.json
+   "$HOME/Library/Application Support/RegularStaffMachineProgram/bin/panels" executor credential --file replacement-credential.json
    launchctl kickstart -k "gui/$(id -u)/com.panels.executor.typescript"
    ```
 

@@ -115,7 +115,7 @@ try {
   for (const path of [paths.install, paths.app, paths.plist, paths.state])
     await assert.rejects(lstat(path), { code: 'ENOENT' });
   await run(['launchctl', 'print', domain]);
-  const launcher_app = join(root, 'launcher/Panels TypeScript.app');
+  const launcher_app = join(root, 'launcher/Regular Staff Computer.app');
   await mkdir(join(root, 'launcher'));
   await build_mac_launcher(launcher_app, '-');
   await run([

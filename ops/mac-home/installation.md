@@ -257,7 +257,7 @@ The machine asks the new address who answers there. It saves the address only fo
 The line fits a standard installation. For another one:
 
 - **Linux:** the program is `bin/panels` in the folder that `PLAN_APP_ROOT` names in `~/.config/systemd/user/regular-staff-machine.service`. If `PLAN_EXECUTOR_ROOT` in that file is not `~/.local/share/regular-staff-machine/data`, set the same variable before you run the line. Earlier joins use `panels-executor-typescript.service` and `~/.local/share/panels/executor-typescript/data`.
-- **Mac:** the program is `~/Deployments/PanelsExecutorTypeScript/bin/panels`.
+- **Mac:** the program is `"$HOME/Library/Application Support/RegularStaffMachineProgram/bin/panels"`.
 
 ## Regular Staff for iPhone
 

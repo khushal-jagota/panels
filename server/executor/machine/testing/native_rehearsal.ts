@@ -143,7 +143,7 @@ try {
   proxy_target = server.address;
   steps.local_server = 'passed';
 
-  const launcher_app = join(root, 'launcher/Panels TypeScript.app');
+  const launcher_app = join(root, 'launcher/Regular Staff Computer.app');
   await mkdir(dirname(launcher_app));
   await build_mac_launcher(launcher_app, '-');
   await run([

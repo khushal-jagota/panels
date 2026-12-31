@@ -8,6 +8,7 @@ import { copy_environment } from '../../../core/environment.ts';
 import { WORKER_LAUNCHER_MODE } from '../../../platform_runtime/darwin/launchd/configuration.ts';
 import { MACHINE_RUNTIME_READY_TIMEOUT_SECONDS } from '../configuration.ts';
 import { mac_installation_paths } from '../platform.ts';
+import { mac_launcher_program } from '../../../installation/service_definition.ts';
 
 async function read(path: string): Promise<{ error?: string } | null> {
   try {
@@ -43,7 +44,7 @@ function verify_bundle(app: string) {
 export async function probe_signed_launcher(app: string) {
   await verify_bundle(app);
   const result = await command([
-    join(app, 'Contents/MacOS/Panels'),
+    mac_launcher_program(app),
     WORKER_LAUNCHER_MODE,
     process.execPath,
     '-p',

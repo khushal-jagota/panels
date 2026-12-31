@@ -304,13 +304,13 @@ jobs:
               --output "$FIRST_INSTALL_ROOT/build/server" \
               --public-cli-entrypoint server/cli/main.ts
             node server/executor/machine/packaging/launcher_main.ts \
-              --output "$FIRST_INSTALL_ROOT/launcher/Panels TypeScript.app" --sign -
+              --output "$FIRST_INSTALL_ROOT/launcher/Regular Staff Computer.app" --sign -
             node_distribution=$(node -p 'require("node:path").dirname(require("node:path").dirname(require("node:fs").realpathSync(process.execPath)))')
             node server/executor/machine/packaging/publication_main.ts \
               --source "$GITHUB_WORKSPACE" --revision "$GITHUB_SHA" \
               --node-distribution "$node_distribution" \
               --output "$FIRST_INSTALL_ROOT/build/machine" \
-              --launcher-app "$FIRST_INSTALL_ROOT/launcher/Panels TypeScript.app" \
+              --launcher-app "$FIRST_INSTALL_ROOT/launcher/Regular Staff Computer.app" \
               --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
           fi
           BUILD

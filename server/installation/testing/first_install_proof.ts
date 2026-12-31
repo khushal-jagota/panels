@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
+import { existsSync } from 'node:fs';
 import {
   cp,
   lstat,
@@ -13,9 +14,10 @@ import {
 } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
+import { INSTALLED_NAMES } from '../names.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../lifecycle/configuration.ts';
 import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
 import { DarwinWorkerProcesses } from '../../platform_runtime/darwin/worker_processes.ts';
@@ -249,6 +251,20 @@ const joined_job =
       ? (names?.linux_joined_machine_service.newest ?? 'panels-executor-typescript.service')
       : 'regular-staff-machine.service'
     : mac.job;
+const start_file = (job: string) =>
+  join(
+    home,
+    system === 'linux' ? '.config/systemd/user' : 'Library/LaunchAgents',
+    system === 'linux' ? job : job + '.plist',
+  );
+const newest_joined_job =
+  system === 'linux'
+    ? INSTALLED_NAMES.linux_joined_machine_service.newest
+    : INSTALLED_NAMES.mac_joined_machine_job.newest;
+/** An update moves a joined machine to its newest names, and a rollback moves it back. */
+const joined_job_now = () =>
+  existsSync(start_file(newest_joined_job)) ? newest_joined_job : joined_job;
+const mac_now = () => mac_installation_paths(home, joined_state);
 const persistent_jobs = new Set(
   system === 'linux'
     ? [service + '.service', service + '.machine.service', joined_job]
@@ -283,8 +299,9 @@ async function capture_processes(roots: Iterable<number>, required: ReadonlySet<
 }
 async function check_comeback_lines() {
   const crontab = await run('comeback-crontab', ['crontab', '-l']);
-  for (const job of [service + '.machine.service', joined_job])
+  for (const job of [service + '.machine.service', joined_job_now()])
     assert.ok(crontab.includes(`/${job}\n`), `The crontab has no comeback line for ${job}`);
+  if (joined_job_now() !== joined_job) assert.ok(!crontab.includes(`/${joined_job}\n`));
 }
 /** The manager is this throwaway computer's own. The proof itself does not run under it. */
 async function survive_manager_end() {
@@ -354,13 +371,14 @@ async function directory_identity(path: string) {
 async function installed_names(ticket: string, conversation: string, file: string) {
   const linux = system === 'linux';
   const directory = join(home, linux ? '.config/systemd/user' : 'Library/LaunchAgents');
-  const labels = [...(linux ? linux_jobs : home_jobs), joined_job];
+  const joined = joined_job_now();
+  const labels = [...(linux ? linux_jobs : home_jobs), joined];
   const starts = await Promise.all(
     labels.map(async (label) => {
-      const path = join(directory, linux ? label : label + '.plist');
+      const path = start_file(label);
       const target = await realpath(path);
       assert.ok((await lstat(target)).isFile(), target);
-      if (!linux && label !== joined_job)
+      if (!linux && label !== joined)
         assert.equal(target, await realpath(join(root, 'agents', label + '.plist')));
       if (!linux) {
         const actual = await run('label-' + label, ['plutil', '-extract', 'Label', 'raw', path]);
@@ -388,7 +406,7 @@ async function installed_names(ticket: string, conversation: string, file: strin
       (await readdir(directory)).filter(
         (name) => name.startsWith('com.regularstaff.') || name === 'regular-staff-machine.service',
       ),
-      [],
+      joined === joined_job ? [] : [basename(start_file(joined))],
     );
   }
   const database = new DatabaseSync(join(root, 'data/planner.db'), { readOnly: true });
@@ -586,7 +604,7 @@ try {
   } finally {
     await rm(private_input, { force: true });
   }
-  const joined_regular_staff = system === 'linux' ? panels : mac.console;
+  const joined_regular_staff = system === 'linux' ? panels : mac_now().console;
   const second = JSON.parse(
     await run('second-machine-health', [joined_regular_staff, 'executor', 'health'], {
       ...environment,
@@ -631,7 +649,7 @@ try {
     assert.match(help, /Usage: staff ticket/);
     if (system === 'darwin') {
       const joined = await run('joined-staff-help', [
-        join(mac.install, 'bin/staff'),
+        join(mac_now().install, 'bin/staff'),
         'executor',
         '--help',
       ]);
@@ -669,7 +687,7 @@ try {
     await Promise.all([rm(archive), rm(machine_archive)]);
     const current_candidate =
       (await readFile(join(base, 'candidate.sha'), 'utf8')).trim() === process.env.GITHUB_SHA;
-    const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac) : undefined;
+    const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac_now) : undefined;
     let original: Awaited<ReturnType<typeof installed_names>> | undefined;
     await qualify_installed_upgrade({
       base,
@@ -684,7 +702,12 @@ try {
         const observed = await installed_names(ticket, conversation, file);
         assert.equal(await readFile(marker, 'utf8'), conversation);
         if (phase === 'before') original = observed;
-        else assert.deepEqual(observed, original);
+        else {
+          // Only the job of the joined machine has a new name. It is the last one.
+          const others = (seen: typeof observed) => ({ ...seen, starts: seen.starts.slice(0, -1) });
+          assert.deepEqual(others(observed), others(original!));
+          if (current_candidate) assert.equal(observed.starts.at(-1)!.label, newest_joined_job);
+        }
         await writeFile(
           join(evidence, 'names-' + phase + '.json'),
           JSON.stringify(observed, null, 2),
@@ -694,7 +717,7 @@ try {
       service,
       machine_id: named[0].machine_id,
       joined_state,
-      joined_label: joined_job,
+      joined_label: joined_job_now,
       predecessor: revision,
       async verify_rollback() {
         await launcher?.verify_rollback();
@@ -703,7 +726,8 @@ try {
         const other = await run('rollback-staff', [join(bin, 'staff'), 'ticket', '--help']);
         assert.match(old, /Usage: panels ticket/);
         assert.equal(other.replaceAll('staff ', 'panels '), old);
-        if (system === 'darwin') await run('rollback-console', [mac.console, 'executor', '--help']);
+        if (system === 'darwin')
+          await run('rollback-console', [mac_now().console, 'executor', '--help']);
       },
     });
     await launcher?.verify_current();
@@ -830,9 +854,9 @@ try {
     }
     const jobs =
       system === 'linux'
-        ? [...(join_attempted ? [joined_job] : []), ...(install_attempted ? linux_jobs : [])]
+        ? [...(join_attempted ? [joined_job_now()] : []), ...(install_attempted ? linux_jobs : [])]
         : [
-            ...(join_attempted ? [joined_job] : []),
+            ...(join_attempted ? [joined_job_now()] : []),
             ...(install_attempted
               ? [
                   service + '.machine',
@@ -857,7 +881,7 @@ try {
           );
           if (Number.isSafeInteger(pid) && pid > 0) {
             pids.add(pid);
-            if (persistent_jobs.has(job)) required_pids.add(pid);
+            if (persistent_jobs.has(job) || job === joined_job_now()) required_pids.add(pid);
           }
         }
       }
