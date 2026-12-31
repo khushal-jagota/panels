@@ -40,6 +40,13 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent',
   },
   {
+    path: 'server/drivers/kilo/driver.ts',
+    driver_kind: 'opencode',
+    reason:
+      'Kilo Code reads opencode.json and opencode.jsonc in its config folder for compatibility.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/drivers/cline/provider_choice.ts',
     driver_kind: 'codex',
     reason: "Cline's own ID for its ChatGPT provider is openai-codex. It is not the codex driver.",

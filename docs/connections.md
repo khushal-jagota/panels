@@ -276,3 +276,23 @@ Agents use the same permission choices and Review card as WhatsApp. Each call re
 - When Messages takes a file, the card and the agent say that delivery is unconfirmed. Never send it again automatically. The helper keeps a private copy under Messages Attachments for at least 24 hours. On startup and hourly, the joined Mac checks for pending files. The helper checks the local database read-only. Files that Messages uses stay in chat history. It removes only its own unused file after checking the path and file identity. If the check fails, the helper keeps the file and tries later. It drops the cleanup record when the folder is gone. After seven days it stops trying and leaves the file alone.
 
 The provider in `server/connections/imessage` uses the ordinary Connections permissions, including script choices and Dangerous mode. The [machine link](executor.md) and signed helper live in `server/executor/imessage`. The app uses AppleScript without controlling the window. It runs once per request and installs no login item.
+
+## Found on your computers
+
+Each joined machine reads the MCP files that the manifest of each driver names (`server/drivers/core/manifest.ts`). One reader does this for all programs: `server/executor/machine/connections/discovery.ts`. It never changes a file, and it ignores the logins that a program keeps in its own sign-in files.
+
+**A look** sends the name, the host, the program, the project folders and the state of the key. It never sends a key, a header value, an address or an environment variable. It also sends a one-way fingerprint of the address and the key, so that the home can see that two programs use the same connection. A link in the path is followed only inside the home folder. If a file is there but cannot be read, the page names the program and the computer.
+
+**A process of its own** does each look and each copy: `server/executor/machine/connections/read_main.ts`, started by `reader.ts`. A read can wait for a long time, for example for the answer to a question of macOS, for iCloud or for a network folder. The service of the computer goes on. After 6 seconds the page shows what is there, and it names the program and the folder that still wait. "Look again" joins the look that still waits. A copy gets its own process, which ends after 10 seconds at the latest. The process gets no environment. It returns the names of the variables, and the service reads only those. When the service stops, it ends the process and does not wait.
+
+**Project servers** come from the private list of Claude Code, from `.mcp.json` and from `.codex/config.toml`. The reader opens only the folders that Claude Code or Codex lists itself. On a Mac, a listed folder in Documents, Desktop, Downloads or iCloud Drive can make macOS ask for access.
+
+Running Claude Code and Codex sessions report account tools and plugin servers (`server/executor/machine/connections/observed_tools.ts`). Settings shows them. Setup shows only connections from files.
+
+**Copy and Bring** read that one entry again, and one environment variable if the entry names one. The machine sends the key directly to the home (`/api/executor/connection-copy`) with a token that works once. The key never enters the command mailbox, a journal, a log or the disk of the machine. The home connects to the server before it saves anything.
+
+- An address is plain text only if it is the address of a service in the catalog, or if its path has only plain words such as `mcp` or `sse`. Every other address goes sealed into the encrypted login of the connector. `server/connections/connector/child.ts` puts it back on the outbound request.
+- A server without a key connects without a login. If it asks for one, the sign-in opens.
+- If a key is missing or is not in the file, the sheet asks the person for it. The answer holds the address only if that address is plain.
+- An account keeps the mark of each row that it belongs to (`server/connections/found_marks.ts`). The mark is the fingerprint of the address and the key. For a key in a variable, it also names the computer. The same key from a second program or computer does not make a second account, and the row says "Connected" after a reload. An account that the person makes in the sheet of a row gets the mark of that row too, with a key, a sealed address or a sign-in.
+- If two rows have the same name, each one also shows the name from the file of the person, for example "tools.example.com, garden".

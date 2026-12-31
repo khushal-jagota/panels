@@ -92,7 +92,8 @@ const PLAIN_WORDS: Readonly<Record<string, string>> = {
   mcp_oauth_failed:
     'Regular Staff found no sign-in at this address. Check the address, or use a key.',
 };
-const ADDRESS_REFUSED = 'Regular Staff cannot use this address. It must be a public address.';
+export const ADDRESS_REFUSED =
+  'Regular Staff cannot use this address. It must be a public address.';
 /** A service with fields of its own, such as an address, can also be away. */
 export const FIELDS_REFUSED =
   'The service did not answer, or it did not accept this. Check what you entered.';
@@ -113,6 +114,7 @@ export function login_state(outcome: ConnectorOutcome): 'works' | 'dead' | 'unsu
   return LOGIN_CAN_BE_DEAD.has(outcome.code) ? 'unsure' : 'works';
 }
 
+type McpAnswer = 'works' | 'login_refused' | 'refused' | 'not_reached';
 interface ConnectorValue {
   status: number;
   value: unknown;
@@ -321,7 +323,7 @@ export class ConnectorClient {
       { apiKey, ...(Object.keys(extra).length ? { extra } : {}) },
     )) as ConnectorLogin;
   }
-  /** An MCP address takes its key as one header. */
+  /** An MCP address takes its key as one header, or custom headers. */
   async connect_with_mcp_key(service: string, key: string): Promise<ConnectorLogin> {
     return await this.connect_with_fields(service, { Authorization: key });
   }
@@ -349,15 +351,36 @@ export class ConnectorClient {
    */
   async mcp_service(
     address: string,
-    way: { auth: 'oauth2'; public_origin: string } | { auth: 'headers' },
+    way:
+      | { auth: 'oauth2'; public_origin: string }
+      | {
+          auth: 'headers';
+          headers?: readonly { name: string; prefix: string }[];
+          sealed_endpoint?: boolean;
+        },
   ): Promise<string> {
     const { auth } = way;
     const public_origin = way.auth === 'oauth2' ? way.public_origin : undefined;
+    const sealed_endpoint = way.auth === 'headers' && way.sealed_endpoint === true;
+    // Never write a secret-bearing URL into the connector's plain-text custom_mcp table.
+    const stored_endpoint = sealed_endpoint ? new URL(address).origin + '/' : address;
+    const header_defs =
+      way.auth === 'headers'
+        ? [
+            ...(sealed_endpoint ? [{ name: 'X-Regular-Staff-Sealed-Endpoint', prefix: '' }] : []),
+            ...(way.headers && way.headers.length > 0
+              ? way.headers.map(({ name, prefix }) => ({ name, prefix }))
+              : sealed_endpoint
+                ? []
+                : [{ name: 'Authorization', prefix: 'Bearer ' }]),
+          ]
+        : undefined;
     // Only the connector reads this name. It takes 100 characters and each name one time.
     const displayName =
       'mcp ' +
       createHash('sha256')
-        .update(JSON.stringify([address, auth, public_origin]))
+        // Two sealed addresses of one host can be two servers with tools of their own.
+        .update(JSON.stringify([address, auth, public_origin, header_defs]))
         .digest('hex')
         .slice(0, 32);
     const saved = (await this.read('GET', '/api/custom-mcp')) as Array<{
@@ -371,25 +394,24 @@ export class ConnectorClient {
       '/api/custom-mcp',
       {
         displayName,
-        endpoint: address,
+        endpoint: stored_endpoint,
         transport: 'streamable_http',
-        auth:
-          auth === 'oauth2'
-            ? { type: auth }
-            : { type: auth, headers: [{ name: 'Authorization', prefix: 'Bearer ' }] },
+        auth: auth === 'oauth2' ? { type: 'oauth2' } : { type: 'headers', headers: header_defs },
       },
       { public_origin, words: { invalid_input: ADDRESS_REFUSED } },
     )) as { service: string };
     return service;
   }
   /** False if the service did not give its tools to this login. */
-  async read_mcp_tools(service: string, login: string | null): Promise<boolean> {
-    const record = await this.read(
+  async read_mcp_tools(service: string, login: string | null): Promise<McpAnswer> {
+    const { status, value, refusal } = await this.request(
       'POST',
       `/api/custom-mcp/${encodeURIComponent(service)}/sync`,
       login ? { connectionId: login } : {},
     );
-    return !is_record(record) || record.syncError === undefined;
+    if (status < 400 && !(is_record(value) && value.syncError !== undefined)) return 'works';
+    if (refusal === null) return 'not_reached';
+    return refusal.status === 401 || refusal.status === 403 ? 'login_refused' : 'refused';
   }
 }
 /** A timeout says nothing about the work, also when the service calls it a refusal. */

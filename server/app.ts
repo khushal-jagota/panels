@@ -13,6 +13,7 @@ import { resolve, join } from 'node:path';
 import { homedir } from 'node:os';
 import { SavedKeys } from './connections/keys/index.ts';
 import type { ConnectionCopies } from './connections/copies.ts';
+import type { ConnectionCopyInbox } from './connections/copy_inbox.ts';
 import type { Config } from './core/config.ts';
 import type { Clock } from './core/clock.ts';
 import type { DatabaseReaders } from './database_readers/index.ts';
@@ -75,6 +76,7 @@ export interface AppServices {
   executor?: HomeExecutorRegistry | null;
   github?: Pick<HomeGitHubAccess, 'serve' | 'pull_requests' | 'branch_heads' | 'commit_author'>;
   copies?: ConnectionCopies;
+  connection_copy_inbox?: ConnectionCopyInbox;
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
   httpExposure?: HttpExposure;
@@ -160,6 +162,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
         uploads: services.uploads,
         github: services.github,
         copies: services.copies,
+        connection_copy_inbox: services.connection_copy_inbox,
       }),
     );
     for (const routes of services.executorRoutes ?? []) app.register(routes);

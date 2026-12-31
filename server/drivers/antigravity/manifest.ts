@@ -11,6 +11,15 @@ export const antigravity_manifest: DriverManifest = {
     skills: { directory: 'config/skills', form: 'links' },
     // agy reads global skills from <home>/config/skills/<name>/SKILL.md.
   },
+  mcp_config: {
+    program_name: 'Antigravity',
+    files: ['config/mcp_config.json'],
+    format: 'json',
+    server_paths: ['mcpServers'],
+    url_fields: ['serverUrl', 'url'],
+    env_syntax: 'unproven',
+    managed_gateway_field: 'authProviderType',
+  },
   // Antigravity can keep its login in one keychain entry.
   accounts: 'one',
   access: {

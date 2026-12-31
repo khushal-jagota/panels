@@ -19,6 +19,13 @@ export const maki_driver: AgentDriver<null> = {
       isolated_directory_name: 'maki',
       skills: { directory: 'maki/skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Maki',
+      files: ['maki/mcp.toml'],
+      format: 'toml',
+      server_paths: ['mcp'],
+      env_syntax: 'dollar_brace_strict',
+    },
     // The login is in `auth/` below the changed HOME.
     accounts: 'several',
     launcher_environment_names: ['PLAN_MAKI_EXECUTABLE'],
