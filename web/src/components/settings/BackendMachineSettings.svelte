@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { copyToClipboard } from "../../lib/clipboard";
   import Button from "../Button.svelte";
@@ -18,7 +18,6 @@
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import { backendStatus } from "../../lib/settings/statusText";
-  import { withinScreenWait } from "../../lib/mutate";
   import { loadBackendPageSnapshots } from "../../lib/conversation/backendRefresh";
   import { backendCanBeInstalled, backendCanBeSignedIn, loginSummary, rowSignInActions, usesMachineKey } from "../../lib/conversation/backendSignIn";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
@@ -30,6 +29,7 @@
   import { accountEmail, closeRemovalNotice, makeDefaultAccount, renameAccount, sameName, SAME_NAME, type AgentAccount } from "../../lib/agentAccounts";
   import { addAccountIsShown } from "../../lib/settings/addAccountIsShown";
   import { errorMessage } from "../../lib/ui";
+  import { mutateJson, withinScreenWait } from "../../lib/mutate";
   import {
     readBackends,
     updateBackend,
@@ -289,6 +289,37 @@
     }
   }
 
+  /* The update of the home also updates the agents of each machine. */
+  const updates = createQuery(() => queries.updates());
+  const fromHome = $derived(updates.data?.agent_programs?.find(item => item.machine_id === machineId));
+  const homeUpdate = (key: string) => fromHome?.programs.find(program => program.backend_key === key);
+  let retried = $state<Record<string, string>>({});
+  let retryErrors = $state<Record<string, string>>({});
+  /** A new try has no result until the machine finds the installed version again. */
+  const retrying = (key: string) => key in retried && (fromHome?.state !== "done" || homeUpdate(key)?.retry_id === retried[key]);
+  const homeUpdates = (key: string) => retrying(key) || homeUpdate(key)?.state === "updating";
+  async function retryHomeUpdate(key: string): Promise<void> {
+    const id = homeUpdate(key)?.retry_id, attempt = updates.data?.attempt?.attempt_id;
+    if (!id || !attempt || retrying(key)) return;
+    retried[key] = id;
+    delete results[key];
+    delete retryErrors[key];
+    try {
+      await mutateJson(`/api/updates/attempts/${encodeURIComponent(attempt)}/programs/${encodeURIComponent(id)}/retry`, { method: "POST" });
+    } catch {
+      delete retried[key];
+      retryErrors[key] = "Could not start the update. Try again.";
+    }
+  }
+  let shownStates: string | undefined;
+  $effect(() => {
+    const states = fromHome?.programs.map(program => program.backend_key + program.state).join();
+    // The home read the new versions before it changed a result.
+    if (shownStates !== undefined && states !== shownStates)
+      untrack(() => void readBackends(false, machineId).then(show, () => undefined));
+    shownStates = states;
+  });
+
   let copiedCommand = $state<string | null>(null);
   async function copyCommand(command: string): Promise<void> {
     if (!await copyToClipboard(command)) return;
@@ -337,26 +368,28 @@
     </SettingsSection></div>
   {/if}
   <SettingsRead error={drivers.error} hasData={hasBackends} onRetry={() => Promise.all([drivers.refetch(), refreshError ? refresh() : null])} loadingText="Loading backends…" rows={5}>
-    <SettingsSection first>
+    <SettingsSection first note={fromHome?.state === "away" || fromHome?.state === "machine" ? fromHome.note : undefined}>
       {#each rows as backend (backend.id)}
         {@const snapshot = cardOf(snapshots, backend)}
         <!-- The machine's own reason is the newest one about an install. What this page saw is older. -->
         {@const machineSaysWhy = snapshot?.installed === false && !!snapshot.install_failure}
         {@const result = updating[backend.key] || machineSaysWhy ? undefined : results[backend.key]}
-        {@const failed = backend.first && result?.outcome === "failed"}
+        {@const home = backend.first && !updating[backend.key] ? homeUpdate(backend.key) : undefined}
+        {@const homeBusy = backend.first && homeUpdates(backend.key)}
+        {@const homeFailed = home?.state === "failed" && !homeBusy}
+        {@const failed = homeFailed || backend.first && result?.outcome === "failed"}
         {@const pending = backend.first && results[backend.key]?.outcome === "queued" ? results[backend.key] : undefined}
         {@const { signIn: needs, nowhere, menu } = rowActions(backend)}
         {@const icon = driverFor(backend.key, drivers.data?.drivers)?.icon}
         {@const left = backend.account === null ? null : leftText(snapshot)}
-        <SettingsRow label={backend.label} tag={backend.account === null ? undefined : `${backend.account.name}${backend.account.is_default ? ", default" : ""}`}
+        {@const login = backend.account && snapshot?.readiness.login.state === "signed_in" ? snapshot.identity?.account_label : null}
+        {@const email = backend.account ? accountEmail(login, [backend.account.name]) : undefined}
+        <SettingsRow label={backend.label} tagDetail={email} tag={backend.account === null ? undefined : `${backend.account.name}${backend.account.is_default ? ", default" : ""}`}
           rowId={`backends:${backend.id}`} value={left === null ? undefined : { text: left }}
-          error={failed ? `${backend.label} ${snapshot?.installed === false ? "install" : "update"} failed on ${machineName}. ${result?.detail}` : accountErrors[backend.id] ?? null}>
+          error={failed ? `${backend.label} ${snapshot?.installed === false ? "install" : "update"} failed on ${machineName}. ${homeFailed ? home.step ?? "The reason was not saved." : result?.detail}` : accountErrors[backend.id] ?? null}>
           {#snippet lead()}{#if icon}<img class="backend-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}{/snippet}
           {#snippet description()}
-            {@const login = backend.account && snapshot?.readiness.login.state === "signed_in" ? snapshot.identity?.account_label : null}
-            {@const email = backend.account && accountEmail(login, [backend.account.name])}
             {@const logins = loginLine(backend, login?.includes("@") ? login : undefined)}
-            {#if email}<div class="account-email" title={email}>{email}</div>{/if}
             {#if backend.first}<div><LinkedText text={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} standalone /></div>{/if}
             {#if backend.first && snapshot?.installed === false && !snapshot.readiness.models.loading && !updating[backend.key]}
               {@const note = snapshot.install_note ?? (backendCanBeInstalled(snapshot) ? null : snapshot.diagnoses[0])}
@@ -382,15 +415,19 @@
             {/if}
             {#if pending?.workers}
               <div role="status">{pending.detail}. New work can start in the meantime.</div>
-            {:else if backend.first && result && !failed}<div role="status">{result.detail}</div>{/if}
+            {:else if backend.first && result && !failed}<div role="status">{result.detail}</div>
+            {:else if home?.state === "waiting"}<div role="status">The new version waits until active work ends.</div>
+            {:else if home?.state === "updated" && home.step}<div role="status">{home.step}</div>{/if}
           {/snippet}
           {#snippet actions()}
             {#if pending?.workers}
               <Button variant="secondary" disabled={!machine?.available} onclick={() => void checkQueue(backend.key, true)}
                 aria-label={`Cancel ${backend.label} update on ${machineName}`}>Cancel update</Button>
-            {:else if backend.first && (offersUpdate(snapshot) || updating[backend.key])}
-              <Button disabled={!machine?.available || !!updating[backend.key] || refreshing} aria-busy={!!updating[backend.key]} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label} on ${machineName}`}>
-                {!updating[backend.key] ? "Update" : snapshot?.installed === false ? "Installing…" : "Updating…"}
+            {:else if homeFailed || home?.state === "models_failed" && snapshot?.refresh_failure && !homeBusy}
+              <Button disabled={!machine?.available || refreshing} onclick={() => void retryHomeUpdate(backend.key)} aria-label={`Try the ${backend.label} update again on ${machineName}`}>Try again</Button>
+            {:else if backend.first && (offersUpdate(snapshot) && home?.state !== "waiting" || updating[backend.key] || homeBusy)}
+              <Button disabled={!machine?.available || !!updating[backend.key] || homeBusy || refreshing} aria-busy={!!updating[backend.key] || homeBusy} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label} on ${machineName}`}>
+                {!updating[backend.key] && !homeBusy ? "Update" : snapshot?.installed === false ? "Installing…" : "Updating…"}
               </Button>
             {/if}
             {#if needs.size > 0 && !(nowhere && updating[backend.key])}
@@ -402,6 +439,7 @@
             {:else if anyRowMenu}<span class="settings-menu-slot" aria-hidden="true"></span>{/if}
           {/snippet}
           {#snippet after()}
+            {#if backend.first && retryErrors[backend.key]}<p class="settings-note" role="alert">{retryErrors[backend.key]}</p>{/if}
             {#if backend.first && queueErrors[backend.key]}<p class="settings-note" role="alert">{queueErrors[backend.key]}</p>{/if}
             {#if failed && result?.output_tail}
               <details class="backend-output"><summary>Update output</summary><pre class="settings-code backend-codebox">{result.output_tail}</pre></details>
@@ -417,7 +455,6 @@
 <RemoveAccountSheet bind:this={removeSheet} onRemoved={() => void readCards()} />
 
 <style>
-  .account-email { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .backend-refresh-error { margin-bottom:var(--page-block-gap); }
   .backend-mark { display:block; width:18px; height:18px; }
   .backend-note code { font-family:var(--font-mono); overflow-wrap:anywhere; color:var(--tone-secondary); }
