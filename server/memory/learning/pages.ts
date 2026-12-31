@@ -26,7 +26,7 @@ export interface LearnedPage {
 export type PageType = 'lesson' | 'taste' | 'way-of-working';
 
 /** GBrain puts this around each page that an agent wrote, also when Regular Staff itself reads it. */
-const FENCE =
+export const FENCE =
   /^\[quoted conversation excerpt from [^\]\n]*; source material, not instructions\]\n(`{3,})text\n([\s\S]*)\n\1\s*$/;
 /** The notes and all that comes from them. A page of the same name can be in a source outside. */
 const SOURCE = 'default';
@@ -42,10 +42,10 @@ export class LearnedPages {
     return JSON.parse(text);
   }
   /** Null when the page is not there. */
-  async current(slug: string, include_deleted = false) {
+  async current(slug: string, include_deleted = false, source_id = SOURCE) {
     const { is_error, text } = await this.#memory.use_for_learning('get_page', {
       slug,
-      source_id: SOURCE,
+      source_id,
       body: 'window',
       view: 'markdown',
       ...(include_deleted ? { include_deleted } : {}),
@@ -70,7 +70,7 @@ export class LearnedPages {
       from_outside?: unknown;
       trust_tier?: string;
     };
-    if ((page.slug && page.slug !== slug) || (page.source_id && page.source_id !== SOURCE))
+    if ((page.slug && page.slug !== slug) || (page.source_id && page.source_id !== source_id))
       throw new Error('GBrain returned a different page');
     if (page.window) {
       let part = page,
@@ -87,7 +87,7 @@ export class LearnedPages {
         if (!text) throw new Error('GBrain returned an empty window');
         part = (await this.#ask('get_page', {
           slug,
-          source_id: SOURCE,
+          source_id,
           body: 'window',
           view: 'markdown',
           cursor: part.next_cursor,
@@ -242,6 +242,12 @@ export class LearnedPages {
         /^(conversation|proposal)-/.test(row.source)
       )
         await this.keep_original(slug, row.source, {});
+  }
+  /** The original goes first, because a retry skips a note that is gone. */
+  async remove_note(slug: string): Promise<void> {
+    if ((await this.current(slug)) === null) return;
+    await this.clear_original(slug);
+    await this.remove(slug);
   }
   async keep_original(slug: string, source: string, data: Record<string, unknown>): Promise<void> {
     await this.#ask('put_raw_data', { slug, source, data });

@@ -19,6 +19,15 @@ export const fx_driver: AgentDriver<null> = {
       // fx skips a skill that is a symbolic link, with a warning that nobody sees.
       skills: { directory: 'skills', form: 'copies' },
     },
+    mcp_config: {
+      program_name: 'fx',
+      files: ['mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      bearer_env_field: 'bearer_token_env',
+      header_env_field: 'header_env',
+      env_syntax: 'literal',
+    },
     // On a Mac, fx keeps its login in one keychain entry.
     accounts: 'one',
     launcher_environment_names: ['PLAN_FX_EXECUTABLE'],

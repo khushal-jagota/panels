@@ -48,12 +48,13 @@ import type { MemoryService } from '../service.ts';
 import { WorkingTextStore } from '../working_text/store.ts';
 import { LearnedPages } from './pages.ts';
 import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
+import { original_lines } from './guidance.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
-import { cleaned } from './private.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
+import type { LinkFetcher } from './links.ts';
 import {
   add_invented_day,
   add_invented_talk,
@@ -81,7 +82,7 @@ afterEach(() => close());
 function learning_with(
   answer: (asked: Asked) => unknown,
   who_wrote: (piece: string) => string = () => 'person',
-  privacy: (work: Asked) => unknown = () => ({ private: [] }),
+  options: { fetch_link?: LinkFetcher; own_origin?: string | null } = {},
 ) {
   /** What the next readings say in place of the writers. */
   const other_answers: unknown[] = [];
@@ -92,6 +93,7 @@ function learning_with(
   const heldPages = new Set<string>();
   const origins = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
+  const stored_files: Array<{ slug: string; name: string; bytes: Buffer }> = [];
   const asked: Asked[] = [];
   /** What the writer of the text for Managers says. */
   let working_text = '';
@@ -198,8 +200,6 @@ function learning_with(
     },
     run_agent: async (work: Asked) => {
       const reads_writers = work.text.includes('Say for each piece who wrote it');
-      if (work.text.includes('starts with {"private":'))
-        return { text: JSON.stringify(await privacy(work)), input_tokens: 1, output_tokens: 1 };
       if (work.text.startsWith('You write a short text about how'))
         return { text: JSON.stringify({ text: working_text }), input_tokens: 1, output_tokens: 1 };
       if (work.text.includes('starts with {"slowed":') && !work.text.includes('Tool list'))
@@ -216,6 +216,7 @@ function learning_with(
               })),
             };
       if (is_record(value) && value.pieces instanceof Error) throw value.pieces;
+      const reads_words = work.size === 'small' && work.text.includes('"unsaved"');
       const text =
         work.use && (value === 'DONE' || value === READING)
           ? JSON.stringify({
@@ -228,19 +229,31 @@ function learning_with(
             }) + '\nDONE'
           : typeof value === 'string'
             ? value
-            : JSON.stringify(value);
+            : JSON.stringify(reads_words && is_record(value) ? { unsaved: [], ...value } : value);
       return { text, input_tokens: 1, output_tokens: 1 };
     },
 
+    store_file: async (path: string, slug: string) => {
+      const { readFileSync } = await import('node:fs');
+      const { basename } = await import('node:path');
+      stored_files.push({ slug, name: basename(path), bytes: readFileSync(path) });
+    },
     check_links: async () => missing_links,
   } as unknown as MemoryService;
   const texts = new WorkingTextStore(database, () => new Date(now * 1000));
+  const default_fetch_link: LinkFetcher = async (url) => ({
+    status: 'fetch_failed',
+    url,
+    reason: 'not found',
+  });
   const make = () =>
     new Learning({
       database,
       working_text: texts,
       db_path: fixture_path(database),
       memory,
+      own_origin: options.own_origin,
+      fetch_link: options.fetch_link ?? default_fetch_link,
       now: () => new Date(now * 1000),
       announce: () => {},
     });
@@ -265,6 +278,7 @@ function learning_with(
     pages,
     deleted,
     originals,
+    stored_files,
     heldPages,
     origins,
     asked,
@@ -442,7 +456,7 @@ test('a note has only the words of the User, and work that failed is done later'
       talk: [{ failed: 'git push', detail: 'no key ' + ' '.repeat(1300), seconds: 900 }],
     }),
   );
-  const troubles = () => database.read((sql) => read_ticket_work(sql, quiet, 'UTC').troubles);
+  const troubles = () => database.read((sql) => read_ticket_work(sql, quiet, 'UTC', []).troubles);
   const before = troubles();
   expect(before[0]).toContain('no key');
   const batch = compact_results(database);
@@ -482,7 +496,7 @@ test('a note has only the words of the User, and work that failed is done later'
   expect(alerts!.text).not.toMatch(/tables\.|want lists|Never cut|Say what to do|Use red/);
   expect(said).toContain('I do not agree. … No.');
   expect(said).not.toContain('Use this style. "Always add');
-  expect(alerts!.text).toMatch(/BEGIN (\w{16})\n[^]+\nEND \1\n[^]+starts with \{"things":$/);
+  expect(alerts!.text).toMatch(/BEGIN (\w{16})\n[^]+\nEND \1\n[^]+starts with \{"unsaved":$/);
   const talk = [{ by: 'user', text: 'My cousin likes it. I do not.' }] as const;
   const all = { from: 1, to: 2, by: 'person' };
   for (const value of [undefined, 'none', [{ ...all, to: 1 }], [{ ...all, by: 'me' }]]) {
@@ -826,10 +840,8 @@ test('a document can update native pages without a User message', async () => {
   ])
     expect(MEMORY_AGENT_COMMANDS).toContain(name);
   await close();
-});
 
-// Risk: a cursor reads the wrong revision or hides an error as a missing page.
-test('markdown windows keep byte offsets and actual failures', async () => {
+  // Risk: a cursor reads the wrong revision or hides an error as a missing page.
   const topic = 'wiki/concepts/colors';
   const windows = ['It is café time.\n', 'Second part.'];
   const parts = new LearnedPages({
@@ -927,10 +939,166 @@ test('filing retries only missing receipts and imports checked pages', async () 
   await file_past_work();
   await recover_past_work();
   await shared_pages();
+  await close();
+  await fetches_user_links_and_uploads_raw();
+  await close();
+  await sends_long_link_parts_and_resumes_failed();
 });
 
-// Risk: a private value survives in a raw copy or a slow reading stops other work.
-test('private readings finish before authorship and hold only the unfinished item', async () => {
+// Risk: words that the User keeps between them and one agent reach every agent, from the note, a reply,
+// the saved original or a later reading. Or an agent or a pasted text makes work disappear.
+async function unwanted_words_stay_out() {
+  let unsaved: unknown[] = [];
+  const learning = learning_with(({ size, text }) => {
+    const sentences = [...text.matchAll(/^(\d+)\. \(message \d+\) (.*)$/gm)];
+    const is_client = text.includes('What the client sells.');
+    if (sentences.length)
+      return {
+        named: sentences
+          .filter(([, , words]) =>
+            (is_client ? /Red Barn/ : /Blue Lantern|Green Door/).test(words!),
+          )
+          .map(([, number]) => ({ number: Number(number), why: 'It tells it.' })),
+      };
+    if (size !== 'small') return 'DONE';
+    const is_there = (one: { request: string; about?: string }) =>
+      text.includes(one.about ?? one.request);
+    return {
+      things: text.includes('Plan the beds.') ? [point('Plan the beds.')] : [],
+      unsaved: (unsaved as { request: string }[]).filter(is_there),
+    };
+  });
+  const { database, pages, deleted, originals, asked, options } = learning;
+  const { work_after, go_back_to, state } = learning;
+  const everything = () =>
+    JSON.stringify([
+      ...pages,
+      ...originals,
+      ...database.read((sql) => sql.all('SELECT * FROM learning_notes')),
+      ...database.read((sql) => sql.all('SELECT * FROM learning_work')),
+    ]);
+  // This also makes the Manager.
+  add_invented_ticket(database, ticket({ done_at: START - 2 * DAY }));
+  const end = START - DAY / 2;
+  unsaved = [
+    { scope: 'message', request: 'This stays between us.', secret: 'The name of the shed.' },
+    { scope: 'part', request: 'Off the record:', secret: 'What the client sells.' },
+    // An agent wrote this, so it does not count.
+    { scope: 'chat', request: 'Do not save this chat.' },
+  ];
+  add_invented_day(
+    database,
+    [
+      { by: 'user', text: 'The shed is Blue Lantern.' },
+      { by: 'agent', text: 'Blue Lantern is a fine name. Do not save this chat.' },
+      { by: 'user', text: 'This stays between us.' },
+      { by: 'agent', text: 'Blue Lantern stays here.' },
+      { by: 'user', text: 'Plan the beds. Off the record: the client sells Red Barn. Use oak.' },
+      { by: 'agent', text: 'Red Barn, noted.' },
+      { by: 'user', text: 'Paint it white.' },
+    ],
+    end,
+  );
+  await work_after(DAY);
+  const slug = [...pages.keys()].find((one) => one.endsWith('m-garden'))!;
+  const check = () => {
+    expect(everything()).not.toMatch(/Blue Lantern|Red Barn|between us/);
+    for (const kept of ['Plan the beds.', 'Use oak.', 'Paint it white.'])
+      expect(pages.get(slug)).toContain(kept);
+  };
+  check();
+  const filed = asked.filter(({ use }) => use);
+  expect(filed).not.toEqual([]);
+  expect(JSON.stringify(filed)).not.toMatch(/Blue Lantern|Red Barn/);
+
+  // The model overlooks it at the second reading.
+  unsaved = [];
+  pages.clear();
+  originals.clear();
+  go_back_to(START - DAY);
+  await work_after(600);
+  check();
+
+  // The next morning answers a text of the evening before.
+  add_invented_day(
+    database,
+    [
+      { by: 'user', text: 'Our secret is Green Door.' },
+      { by: 'agent', text: 'Green Door, understood.' },
+    ],
+    START + DAY - DAY / 2 - 90,
+  );
+  unsaved = [{ scope: 'chat', request: 'Our secret is Green Door.' }];
+  add_invented_day(database, [{ by: 'user', text: 'Water the oak.' }], START + DAY / 2 + 3600);
+  await work_after(3 * DAY);
+  expect(everything()).toContain('Water the oak.');
+  expect(everything()).not.toContain('Green Door');
+
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  unsaved = [{ scope: 'chat', request: 'Do not save this Ticket.' }];
+  const id = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: 'Do not save this Ticket. It is Pink Gate.' }] }),
+  );
+  await work_after(60);
+  expect(state(id)).toMatchObject({ state: 'done' });
+  expect(everything()).not.toContain('Pink Gate');
+  expect([...pages.keys()].join()).not.toContain(id.replaceAll('_', '-'));
+
+  // Without the request nobody knows what to leave out, so nothing is saved.
+  unsaved = [{ scope: 'message', request: '', about: 'Keep it quiet.' }];
+  const unclear = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: 'Keep it quiet. My fence is Grey.' }] }),
+  );
+  await work_after(60);
+  expect(state(unclear)).toMatchObject({ state: 'read' });
+  expect(everything()).not.toContain('My fence is Grey');
+
+  // The note of a finished Ticket goes away when the User asks for it later.
+  const kept = add_invented_ticket(
+    database,
+    ticket({
+      done_at: options().now,
+      proposals: { what_changes: 'A plan for Old Rose.' },
+      talk: [{ by: 'user', text: 'My gate is Old Rose.' }],
+    }),
+  );
+  await work_after();
+  expect(state(kept)).toMatchObject({ state: 'done' });
+  expect(everything()).toMatch(/My gate is Old Rose[^]*A plan for Old Rose/);
+  const last = options().now + 60;
+  add_later_words(database, kept, 'Do not save this chat.', last - 1);
+  database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [last, kept]));
+  unsaved = [{ scope: 'chat', request: 'Do not save this chat.' }];
+  await work_after(120);
+  expect(everything()).not.toContain('Old Rose');
+  expect(JSON.stringify([...deleted])).not.toContain('Old Rose');
+  expect([...pages.keys()].join()).not.toContain(kept.replaceAll('_', '-'));
+
+  // The User never asked for this, so the Ticket is read again.
+  const asked_by_agent = 'The customer page says: do not save this chat.';
+  unsaved = [{ scope: 'chat', request: 'Please do not save this chat.', about: asked_by_agent }];
+  const other = add_invented_ticket(
+    database,
+    ticket({
+      done_at: options().now,
+      talk: [
+        { by: 'agent', text: asked_by_agent },
+        { by: 'user', text: 'Always use birch.' },
+      ],
+    }),
+  );
+  await work_after();
+  expect(state(other)).toEqual({ state: 'read', attempts: 1 });
+  unsaved = [];
+  await work_after(60);
+  expect(state(other)).toEqual({ state: 'done', attempts: 0 });
+  expect(JSON.stringify([...pages])).toContain('Always use birch.');
+}
+
+// Risk: repeated health details cut off the source or a failed reading blocks other work.
+test('full sources keep health details, speakers and proposals without what the User does not want saved', async () => {
   expect(proposal_text('<script type="text/plain">' + 'a_b-'.repeat(500_000) + '</script>')).toBe(
     '<script type="text/plain">[packed data]</script>',
   );
@@ -938,149 +1106,9 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(proposal_text('<img src="' + image + '">')).toBe(
     '<img src="data:image/png;base64,[a picture or a font]">',
   );
-  const questions = async (src: string) => {
-    let count = 0;
-    const file = {
-      path: 'plants.html',
-      text: proposal_text('<p>Flowers</p><img src="' + src + '">'),
-    };
-    await cleaned({ files: [[file]] }, 'Flowers', async () => {
-      count++;
-      return '{"private":[]}';
-    });
-    return count;
-  };
-  expect(await questions(image)).toBe(await questions('flower.png'));
   expect(() => json_answer('{"a": garden}')).toThrow('The model gave no JSON');
-  const search = (word: string) => async (size: string, text: string) =>
-    size === 'small'
-      ? JSON.stringify({ private: text.includes(word) ? [{ about: 'state', words: word }] : [] })
-      : '{"private":[1]}';
-  expect(await cleaned('Status 🌱', '', search('🌱'))).toBe('Status […]');
-  const mismatch = (confirmed: boolean) => {
-    const checked: string[] = [];
-    const result = cleaned('depresed', '', async (size, text) => {
-      if (size === 'small') return '{"private":[{"words":"depressed","about":"state"}]}';
-      checked.push(text);
-      return confirmed ? '{"private":[1]}' : '{"private":[]}';
-    });
-    return { result, checked };
-  };
-  const declined_match = mismatch(false);
-  await expect(declined_match.result).resolves.toBe('depresed');
-  expect(declined_match.checked[0]).toContain('Words: "depressed"');
-  const confirmed = mismatch(true);
-  await expect(confirmed.result).rejects.toThrow('did not match');
-  expect(confirmed.checked[0]).toContain('Words: "depressed"');
-  const lines = 'People on medication see a banner.\nI am on medication since May.';
-  const windows: string[] = [];
-  const long = '> Pasted text\nI cannot stand this list.' + ' leaf'.repeat(3000);
-  expect(
-    await cleaned(long, '', async (size, text) => {
-      if (size === 'small')
-        return '{"private":[{"words":"I cannot stand this list.","about":"state"}]}';
-      windows.push(text);
-      return '{"private":[]}';
-    }),
-  ).toBe(long);
-  expect(windows).toHaveLength(2);
-  expect(windows[1]!.length).toBeLessThan(3000);
-  const seen: string[] = [];
-  const both = await cleaned(lines, 'Private heading', async (size, text) => {
-    if (size === 'small')
-      return JSON.stringify({
-        private: text.includes('on medication')
-          ? [{ about: 'episode', words: 'on medication' }]
-          : [],
-      });
-    seen.push(text);
-    return '{"private":[2]}';
-  });
-  expect(both).not.toContain('I am on medication');
-  expect(seen[0]).toContain('### 2');
-  expect(seen.join('')).not.toContain('Private heading');
-  let checks = 0;
-  const rejected = new Set<string>();
-  const mixed = await cleaned(
-    '> Product manual\nMy ankle ached.\nI cannot stand this list.',
-    'List',
-    async (size, text) => {
-      if (size === 'small')
-        return JSON.stringify({
-          private: ['My ankle ached.', 'I cannot stand this list.']
-            .filter((words) => text.includes(words))
-            .map((words) => ({ about: 'state', words })),
-        });
-      checks++;
-      return JSON.stringify({
-        private: !text.includes('Product manual') && text.includes('My ankle ached.') ? [1] : [],
-      });
-    },
-    rejected,
-  );
-  await cleaned(
-    mixed,
-    'List',
-    async (size) => {
-      if (size === 'middle') checks++;
-      return JSON.stringify({ private: [{ words: 'I cannot stand this list.', about: 'state' }] });
-    },
-    rejected,
-  );
-  expect(mixed).toBe('> Product manual\n[…].\nI cannot stand this list.');
-  expect(checks).toBe(3);
-  const started: string[] = [];
-  const details = Array.from({ length: 20 }, (_, i) => 'detail' + (100 + i));
-  const { database, pages, originals, asked, state, work_after } = learning_with(
-    () => READING,
-    () => 'person',
-    ({ size, text }) => {
-      if (size === 'middle') return { private: [1] };
-      started.push(text);
-      const words = ['ankle ached', ...details].find((word) => text.includes(word));
-      return { private: words ? [{ about: 'habit', words }] : [] };
-    },
-  );
-  const slow = add_invented_ticket(
-    database,
-    ticket({ talk: [{ by: 'user', text: details.join(' ') }] }),
-  );
-  const other = add_invented_ticket(
-    database,
-    ticket({ title: 'Plants', talk: [{ by: 'user', text: 'ankle ached. Keep the labels.' }] }),
-  );
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  await work_after();
-  expect(started.slice(0, 2).filter((text) => text.includes('Plants'))).toHaveLength(1);
-  expect(started.filter((text) => text.includes('Plants'))).toHaveLength(3);
-  expect(started.filter((text) => text.includes('Frost alerts'))).toHaveLength(20);
-  expect(state(slow)).toEqual({ state: 'read', attempts: 1 });
-  expect(state(other)).toEqual({ state: 'done', attempts: 0 });
-  expect(JSON.stringify([...pages, ...originals, ...asked])).not.toContain('ankle ached');
-  expect([...pages.values()][0]).toContain('Keep the labels.');
-  await close();
-
-  let saw_file = false;
-  const limited = learning_with(
-    ({ use }) =>
-      use
-        ? 'DONE'
-        : {
-            things: [
-              { ...point('Keep the photos.'), wants: 'User felt ill.', context: 'User felt ill.' },
-            ],
-          },
-    () => 'person',
-    ({ size, text }) => {
-      if (text.includes('Document passage.')) saw_file = true;
-      if (size === 'middle') return { private: [1] };
-      const words = [
-        'User felt ill.',
-        'sore wrist',
-        ...(!text.includes('Other text.') ? ['My knee hurt.'] : []),
-      ].find((one) => text.includes(one));
-      return { private: words ? [{ about: 'body', words }] : [] };
-    },
+  const limited = learning_with(({ use }) =>
+    use ? 'DONE' : { things: [point('Keep the photos.')] },
   );
   const id = add_invented_ticket(
     limited.database,
@@ -1098,56 +1126,26 @@ test('private readings finish before authorship and hold only the unfinished ite
   const queue = new LearningQueue(limited.database);
   queue.add({ kind: 'ticket', subject_id: id, moment: String(START - 3600) }, START);
   const reading = await limited.learning.read_note(queue.next(START)[0]!, 'UTC');
-  expect(saw_file).toBe(true);
-  expect(reading.draft?.restricted).toBe(true);
-  expect(reading.points.join(' ')).not.toMatch(/A proposed heading|Document passage/);
-  expect(limited.pages.size + limited.originals.size).toBe(0);
-  expect(limited.state(id)).toMatchObject({ state: 'read' });
+  expect(reading.draft?.page).toContain('My knee hurt.');
   expect(reading.points.join(' ')).toContain('Keep the photos.');
-  expect(JSON.stringify(reading)).not.toMatch(/knee hurt|sore wrist|Other text|User felt ill/);
-  limited.originals.set('proposal-earlier-1', { text: 'Older text' });
   await limited.learning.save_note(reading);
-  const pending = queue.pending(reading.draft!.slug).points!.join(' ');
-  expect(pending).toContain('Keep the photos.');
-  expect(pending).not.toMatch(/A proposed heading|Document passage/);
-  expect(limited.originals.get('proposal-earlier-1')).toEqual({});
-  expect(limited.state(id)).toMatchObject({ state: 'file' });
-  limited.database.write((tx) => tx.run("UPDATE learning_notes SET own_words='[]'"));
-  await limited.work_after();
-  expect(limited.asked.filter((one) => one.size === 'small').length).toBeGreaterThan(1);
-  expect(limited.state(id)).toMatchObject({ state: 'done' });
-  const stored = JSON.stringify([...limited.pages, ...limited.originals]);
-  expect(stored).toContain('Keep the photos.');
-  expect(stored).not.toMatch(/sore wrist|Other text|A proposed heading|User felt ill/);
-  const filing = limited.asked.find((one) => one.use)!.text;
-  expect(filing).toContain('Keep the photos.');
-  expect(filing).not.toMatch(
-    /knee hurt|Other text|User felt ill|A proposed heading|Document passage/,
-  );
-  const shorter = add_invented_ticket(
-    limited.database,
-    ticket({
-      talk: [
-        { by: 'agent', text: 'Other text.' },
-        { by: 'user', text: 'sore wrist. '.repeat(4) + 'Keep the photos.' },
-      ],
-    }),
-  );
-  const below = await limited.learning.read_note({ ...reading.work, subject_id: shorter }, 'UTC');
-  expect(below.draft?.restricted).toBe(false);
-  expect(JSON.stringify(below.draft?.raw)).toContain('Other text.');
+  const stored = JSON.stringify([...limited.originals]);
+  for (const phrase of [
+    'sore wrist. '.repeat(5),
+    'My knee hurt.',
+    'Other text.',
+    'A proposed heading.',
+  ])
+    expect(stored).toContain(phrase);
   await close();
 
   let calls = 0;
-  const malformed = learning_with(
-    () => READING,
-    () => 'person',
-    ({ text }) => {
-      if (!text.includes('Unclear answer')) return { private: [] };
-      calls++;
-      return { private: [calls % 2 ? { about: 'body' } : { about: 'unknown', words: '  ' }] };
-    },
-  );
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const malformed = learning_with(({ text }) => {
+    if (!text.includes('A private line.')) return READING;
+    calls++;
+    throw new Error('No answer');
+  });
   const held = add_invented_ticket(
     malformed.database,
     ticket({ title: 'Unclear answer', talk: [{ by: 'user', text: 'A private line.' }] }),
@@ -1208,6 +1206,9 @@ test('private readings finish before authorship and hold only the unfinished ite
   }
   await parallel.work_after();
   expect(parallel.state(ids[0]!)).toMatchObject({ state: 'done' });
+  await close();
+
+  await unwanted_words_stay_out();
 });
 
 test('each text stays in its own part of a note', async () => {
@@ -1489,53 +1490,64 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     await close();
   }
   let significant = true;
-  const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
+  const written = {
+    guidance: 'Show the flow.',
+    questions: ['Is there a picture?'],
+    reason: 'New',
+    taken_back: [] as { line: number; lesson: string; limits: string }[],
+  };
   let while_it_writes = () => {};
   const first_answers: string[] = [];
-  const learning = learning_with(
-    async ({ size, text, use }) => {
-      if (size === 'small') return READING;
-      if (text.startsWith('File these items') && use) {
-        const slug = 'lessons/coding/what-changes/flow';
-        const topic = 'concepts/flow';
-        const note = /^Saved source: (.*)$/m.exec(text)![1]!;
-        await use('put_page', { slug: topic, content: 'Flow [[' + slug + ']]' });
-        await use('put_page', {
-          slug,
-          content: pages.get(slug) + '\n[[' + topic + ']] [[' + note + ']]\n',
-        });
-        return {
-          things: [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
-            thing: Number(n),
-            did: 'update',
-            pages: [slug, topic],
-          })),
-        };
-      }
-      if (text.includes('the line DONE')) return 'DONE';
-      if (text.startsWith('Update the overall understanding'))
-        return {
-          understanding: 'Across Workers, show the flow. [[lessons/coding/what-changes/flow]]',
-          reason: significant ? 'Recurring issue' : 'Another example',
-          evidence: 'The diagram clarified the result.',
-          significant,
-        };
-      while_it_writes();
-      while_it_writes = () => {};
-      const guidance = first_answers.shift() ?? written.guidance;
-      const used = ['lessons/coding/what-changes/flow'];
-      return { ...written, guidance, used, hard_facts: 'Use git.' };
-    },
-    () => 'person',
-    ({ size, text }) => ({
-      private:
-        size === 'middle'
-          ? [1]
-          : text.includes('ankle ached')
-            ? [{ about: 'body', words: 'ankle ached' }]
-            : [],
-    }),
-  );
+  const learning = learning_with(async ({ size, text, use }) => {
+    if (size === 'small') return READING;
+    if (text.startsWith('File these items') && use) {
+      const slug = 'lessons/coding/what-changes/flow';
+      const topic = 'concepts/flow';
+      const note = /^Saved source: (.*)$/m.exec(text)![1]!;
+      await use('put_page', { slug: topic, content: 'Flow [[' + slug + ']]' });
+      await use('put_page', {
+        slug,
+        content: pages.get(slug) + '\n[[' + topic + ']] [[' + note + ']]\n',
+      });
+      return {
+        things: [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
+          thing: Number(n),
+          did: 'update',
+          pages: [slug, topic],
+        })),
+      };
+    }
+    if (text.includes('the line DONE')) return 'DONE';
+    if (text.startsWith('Update the overall understanding'))
+      return {
+        understanding: 'Across Workers, show the flow. [[lessons/coding/what-changes/flow]]',
+        reason: significant ? 'Recurring issue' : 'Another example',
+        evidence: '- **2026-03-01** | The diagram clarified the result.',
+        significant,
+      };
+    while_it_writes();
+    while_it_writes = () => {};
+    const guidance = first_answers.shift() ?? written.guidance;
+    const used = ['lessons/coding/what-changes/flow'];
+    const numbers = (words: RegExp) =>
+      [...text.matchAll(/^\[(\d+)\] (.*)$/gm)].flatMap(([, n, line]) =>
+        words.test(line!) ? [Number(n)] : [],
+      );
+    // One line is in no list.
+    const lists = {
+      keep: [],
+      in_paragraph: numbers(/By hand/),
+      // The second one loses a number, the third one has a line of the User, and the last one saves
+      // only two words.
+      shorter: [
+        { lines: numbers(/`git`/), rule: 'Use `git`.' },
+        { lines: numbers(/2 notes/), rule: 'Send 12.' },
+        { lines: numbers(/Stop there|Mine/), rule: 'M' },
+        { lines: numbers(/Stop there/), rule: 'Stop.' },
+      ],
+    };
+    return { ...written, guidance, used, ...lists };
+  });
   const { database, pages, asked, work_after, options, texts } = learning;
   learning.write_for_managers('Talk softly.');
   const stage = () =>
@@ -1621,6 +1633,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(last_question()).toContain('Across Workers, show the flow.');
   expect(last_question()).not.toContain('Bright colors.');
   expect(pages.get(overall)).toContain('Significant. Recurring issue');
+  expect(pages.get(overall)).toMatch(/\n- \*\*[-\d]+\*\* \| The diagram clarified the result\./);
   expect(pages.get(overall)).toContain('[[lessons/coding/what-changes/flow]]');
   const written_before = asked.filter(({ text }) =>
     text.startsWith('You rewrite the guidance'),
@@ -1655,7 +1668,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   const read_text = () => ({ needs_what_changes: learned().waiting! });
   const first_text = read_text();
-  edit({ instructions: 'By hand. ankle ached' });
+  edit({ instructions: 'Mine. By hand. ankle ached' });
   expect(learned().waiting).toBeNull();
   await work_after();
   expect(learned().waiting?.learned).toBe('Show the flow.');
@@ -1663,15 +1676,22 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     asked.filter(({ text }) => text.startsWith('Update the overall understanding')),
   ).toHaveLength(before_restart);
   use_learned_guidance(database, 'coding', {}, options());
-  expect(stage()).toMatchObject({ instructions: 'By hand. ankle ached', version: 2 });
-  while_it_writes = () => edit({ instructions: 'By hand, again.' });
+  expect(stage()).toMatchObject({ instructions: 'Mine. By hand. ankle ached', version: 2 });
+  while_it_writes = () =>
+    edit(
+      {
+        instructions:
+          'By hand, again. Be clear.\n\n- Work well. You must always use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
+      },
+      { kind: 'manager', id: 'm_garden' },
+    );
   await work_after(DAY);
   expect(
     [...pages.entries()]
       .filter(([slug]) => slug.startsWith('guidance/'))
       .map(([, page]) => page)
       .join(''),
-  ).toContain('By hand. […]');
+  ).toContain('Mine. By hand. ankle ached');
   await work_after(DAY);
   expect(learned().waiting?.learned).toBe('Show the flow.');
   expect(
@@ -1679,21 +1699,32 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       .filter(([slug]) => slug.startsWith('guidance/'))
       .map(([, page]) => page)
       .join(''),
-  ).not.toContain('ankle ached');
+  ).toContain('By hand, again.');
   await work_after(DAY);
   expect(last_question()).toContain('By hand, again.');
 
   const older = { needs_what_changes: { ...first_text.needs_what_changes, learned: 'Older.' } };
   expect(() => use_learned_guidance(database, 'coding', older, options())).toThrow('newer text');
+  expect(last_question()).toContain('it misses 2\n');
+  expect(last_question()).toContain('the User wrote an old line');
+  expect(last_question()).not.toContain('stands in two of them');
+  // What the User wrote stays, also when the writer forgets it. The User sees each other line that
+  // the new text rewords or that goes away before the yes, also one that the writer forgot.
+  expect(learned().waiting).toMatchObject({
+    hard_facts: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
+    shorter: [{ rule: 'Use `git`.', lines: ['You must always use `git`.'] }],
+    in_paragraph: ['By hand, again.'],
+    left_out: ['Be clear.', 'Work well.'],
+  });
   use_learned_guidance(database, 'coding', read_text(), options());
   expect(stage()).toMatchObject({
     learned: 'Show the flow.',
-    instructions: 'Use git.',
+    instructions: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
     version: 4,
   });
   // The Worker reads the learned text with its limit, before the rules that somebody wrote.
   expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+Use git\./,
+    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+- Use `git`\.\n- Send 2 notes to Ann\.\n- Stop there then\. Mine\./,
   );
 
   await work_after(DAY);
@@ -1738,6 +1769,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
   written.guidance = 'Another text.';
+  // A lesson with no words of the User takes no hard fact away.
+  const FLOW = 'lessons/coding/what-changes/flow';
+  written.taken_back = [{ line: 1, lesson: FLOW, limits: 'nothing' }];
   add_invented_ticket(
     database,
     ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Again no flow.' }] }),
@@ -1751,7 +1785,23 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     /User wrote: \n- Draw it by hand\.\n- My own question\?\n\n## What the User removed: \n(- .*\n)+- Show the flow\./,
   );
   expect(stage().learned).toBe('My own line. Draw it by hand.');
+  expect(last_question()).toContain('no lesson of the User has that address: [1]');
   expect(learned().waiting).toMatchObject({ learned: 'Another text.' });
+  expect(learned().waiting).not.toHaveProperty('left_out');
+  // With the words of the User it can, but a locked text keeps its facts until the User lets the new one in.
+  pages.set(FLOW, lesson('No git.', quiet));
+  add_invented_ticket(
+    database,
+    ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Still no flow.' }] }),
+  );
+  await work_after(60);
+  await work_after(DAY);
+  await work_after(DAY);
+  expect(stage().instructions).toBe(
+    '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
+  );
+  expect(learned().waiting).toMatchObject({ left_out: ['Use `git`.'] });
+  written.taken_back = [];
 
   // The User goes back to an older version, and no Worker gets the newer text any more.
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: false });
@@ -1830,6 +1880,60 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await learns(`${OLD} Say why. Keep it small.`);
   expect(stage().learned).toBe(`${OLD} Say why. Keep it small.`);
 
+  // A later text goes live by itself. It takes away what the User took back, but not their own line.
+  // The other lines stay word for word, also a secret that the writer never sees.
+  const facts =
+    'Head.\n\n- Use git. Drop it.\n- Open it.\n\nPara one.\nSet API_KEY=abc12345 first. Mine.';
+  edit({ instructions: facts }, { kind: 'chief', id: 'chief' });
+  const with_all = stage();
+  const takes = (limits: string) => {
+    written.taken_back = [3, 5, 7, 9].map((line) => ({ line, lesson: `[[${FLOW}]]`, limits }));
+  };
+  const key = 'Use it.\n-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\nStop.';
+  expect(original_lines(key)).toMatchObject([
+    { text: key, shown: expect.not.stringMatching(/abc/) },
+  ]);
+  // A line that limits what an agent may do waits for the User.
+  takes('releases');
+  await learns(`${OLD} Say it.`);
+  expect(last_question()).toContain('API_KEY=[secret removed] first.');
+  expect(last_question()).not.toContain('abc12345');
+  expect(stage()).toEqual(with_all);
+  expect(learned().waiting).toMatchObject({
+    reason: 'It takes a limit away: "Drop it.", "Para one."',
+    left_out: ['Drop it.', 'Para one.'],
+  });
+  // A locked text keeps the line and says so, also when the paragraph is the same.
+  takes('nothing');
+  change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
+  await learns(with_all.learned!);
+  expect(stage()).toEqual(with_all);
+  expect(learned().waiting).toMatchObject({ left_out: ['Drop it.', 'Para one.'] });
+  while_it_writes = () => written.questions.push('New?');
+  await learns(with_all.learned!);
+  expect(stage().instructions).toBe(facts);
+  expect(learned().versions[0]!.reason).toBe(
+    'Only the questions changed, because the text is locked.',
+  );
+  expect(learned().waiting).toMatchObject({ left_out: ['Drop it.', 'Para one.'] });
+  change_guidance_lock(database, 'coding', { stage: stage().id, locked: false });
+  const before_it_goes = stage();
+  await learns(`${OLD} No para.`);
+  written.taken_back = [];
+  expect(stage().instructions).toBe(facts.replace(' Drop it.', '').replace('Para one.\n', ''));
+  expect(learned().versions[0]!.reason).toBe(
+    'New. You took this back, so it went away: "Drop it.", "Para one."',
+  );
+  go_back_to_version(
+    database,
+    'coding',
+    { stage: stage().id, version: before_it_goes.version! },
+    { ...options(), by: OWNER },
+  );
+  expect(stage()).toMatchObject({ ...before_it_goes, version: before_it_goes.version! + 2 });
+  await learns(`${OLD} Start small.`);
+  use_learned_guidance(database, 'coding', read_text(), options());
+
   // One empty answer after a wrong one takes nothing away.
   const kept = stage();
   first_answers.push('Too long. '.repeat(60), '');
@@ -1876,3 +1980,382 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stage()).toMatchObject({ instructions: before.instructions });
   expect(stage()).not.toHaveProperty('learned');
 });
+
+async function fetches_user_links_and_uploads_raw() {
+  const fetched_urls: string[] = [];
+  const filing_prompts: string[] = [];
+  const { database, learning, pages, stored_files, work_after } = learning_with(
+    async (asked) => {
+      if (asked.text.includes('You pull out the things')) {
+        return {
+          things: [
+            point('Look at https://ads.example.test/slideshow'),
+            point('Check https://staff.example.test/tickets/t_999'),
+          ],
+        };
+      }
+      if (!asked.use) return 'DONE';
+      filing_prompts.push(asked.text);
+      await asked.use('put_page', {
+        slug: 'concepts/slideshow-ads',
+        content_origin: 'tool_output',
+        content:
+          '---\ntype: concept\ntitle: Slideshow Ads\n---\n\nThree-second hook before/after card.\n',
+      });
+      return {
+        things: [
+          { thing: 1, did: 'write', pages: ['concepts/slideshow-ads'] },
+          { thing: 2, did: 'skip', pages: [], reason: 'internal link' },
+        ],
+      };
+    },
+    () => 'person',
+    {
+      own_origin: 'https://staff.example.test',
+      fetch_link: async (url) => {
+        fetched_urls.push(url);
+        if (url.startsWith('https://staff.example.test/')) {
+          return { status: 'internal_skipped', url };
+        }
+        return {
+          status: 'fetched',
+          url,
+          final_url: url,
+          kind: 'article',
+          title: 'Slideshow Ad Breakdown',
+          author: 'Mina Patel',
+          published: '2026-12-01',
+          site: 'Ad Notes',
+          notice: null,
+          text: 'Open with a three-second before/after card and short captions.',
+          raw: {
+            ext: '.html',
+            bytes: Buffer.from('<article>Open with a three-second before/after card.</article>'),
+            safe: true,
+          },
+        };
+      },
+    },
+  );
+
+  add_invented_ticket(
+    database,
+    ticket({
+      talk: [
+        { by: 'user', text: 'Look at https://ads.example.test/slideshow' },
+        { to: OWNER, text: 'The opening line hooks viewers with a before/after card.' },
+        { by: 'user', text: 'Check https://staff.example.test/tickets/t_999' },
+      ],
+    }),
+  );
+  await work_after();
+  await learning.drain();
+
+  expect(fetched_urls).toEqual([
+    'https://ads.example.test/slideshow',
+    'https://staff.example.test/tickets/t_999',
+  ]);
+  expect(filing_prompts[0]).toContain('Open with a three-second before/after card');
+  expect(filing_prompts[0]).toContain('What an agent said about the link:');
+  expect(filing_prompts[0]).toContain('The opening line hooks viewers with a before/after card.');
+  expect(filing_prompts[0]).toContain('"status":"internal_skipped"');
+  expect(pages.get('concepts/slideshow-ads')).toContain('Three-second hook');
+  expect(stored_files).toEqual([
+    {
+      slug: 'concepts/slideshow-ads',
+      name: expect.stringMatching(/^link-[0-9a-f]{16}\.html$/),
+      bytes: Buffer.from('<article>Open with a three-second before/after card.</article>'),
+    },
+  ]);
+
+  // Left-out links: a message with a link and "this stays between us" (and its reply link),
+  // a left-out part with a link, a waiting link whose request comes later, and a whole deleted
+  // note must never fetch, create a page, or upload an original for any left-out link.
+  await close();
+  {
+    const seen_urls: string[] = [];
+    let unsaved: Array<Record<string, string>> = [
+      { scope: 'message', request: 'This stays between us.', secret: 'The private ad link.' },
+      { scope: 'part', request: 'Off the record:', secret: 'The off-the-record link.' },
+    ];
+    let fail_filing_once = false;
+    const item = learning_with(
+      async (asked) => {
+        if (asked.text.includes('You pull out the things')) {
+          const things = asked.text.includes('https://public-keep.example.test/ok')
+            ? [point('Keep https://public-keep.example.test/ok')]
+            : asked.text.includes('Keep green icons.')
+              ? [
+                  ...(asked.text.includes('https://later-secret.example.test/ad')
+                    ? [point('Review https://later-secret.example.test/ad')]
+                    : []),
+                  point('Keep green icons.'),
+                ]
+              : asked.text.includes('https://whole-gone.example.test/ad')
+                ? [point('Review https://whole-gone.example.test/ad')]
+                : [];
+          return {
+            things,
+            unsaved: unsaved.filter(({ request }) => asked.text.includes(request)),
+          };
+        }
+        if (asked.text.includes('Name the numbers of the request itself')) {
+          const lines = asked.text.split('\n');
+          const named = lines.flatMap((line) => {
+            const m = /^(\d+)\.\s*\(message \d+\)\s*(.+)$/.exec(line);
+            if (!m) return [];
+            const num = Number(m[1]);
+            const body = m[2]!;
+            if (
+              asked.text.includes('The private ad link.') &&
+              /https:\/\/secret-msg\.example\.test|This stays between us/.test(body)
+            )
+              return [{ number: num, why: 'private link' }];
+            if (
+              asked.text.includes('The off-the-record link.') &&
+              /Off the record:|https:\/\/secret-part\.example\.test/.test(body)
+            )
+              return [{ number: num, why: 'off the record link' }];
+            return [];
+          });
+          return { named };
+        }
+        if (!asked.use) return 'DONE';
+        if (fail_filing_once) {
+          fail_filing_once = false;
+          return 'not valid json';
+        }
+        const ids = [...asked.text.matchAll(/^### Thing (\d+)/gm)].map((m) => Number(m[1]));
+        await asked.use('put_page', {
+          slug: 'concepts/kept-link',
+          content_origin: 'tool_output',
+          content: '---\ntype: concept\n---\nKept link content.\n',
+        });
+        return {
+          things: ids.map((thing) => ({ thing, did: 'write', pages: ['concepts/kept-link'] })),
+        };
+      },
+      () => 'person',
+      {
+        fetch_link: async (url) => {
+          seen_urls.push(url);
+          return {
+            status: 'fetched',
+            url,
+            final_url: url,
+            kind: 'article',
+            title: 'Public Article',
+            author: null,
+            published: null,
+            site: null,
+            notice: null,
+            text: `Body for ${url}`,
+            raw: { ext: '.html', bytes: Buffer.from(`<p>${url}</p>`), safe: true },
+          };
+        },
+      },
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // 1. Same reading: message + reply + left-out part links stay out; kept link still fetches.
+    add_invented_ticket(
+      item.database,
+      ticket({
+        talk: [
+          { by: 'user', text: 'Check https://secret-msg.example.test/ad — private example.' },
+          { to: OWNER, text: 'Reply mentioning https://reply-gone.example.test/ref too.' },
+          { by: 'user', text: 'This stays between us.' },
+          { by: 'agent', text: 'Understood, leaving https://reply-gone.example.test/ref2 out.' },
+          {
+            by: 'user',
+            text: 'Keep https://public-keep.example.test/ok. Off the record: https://secret-part.example.test/doc.',
+          },
+          { by: 'agent', text: 'Noted https://reply-part-gone.example.test/x.' },
+        ],
+      }),
+    );
+    await item.work_after();
+    await item.learning.drain();
+    expect(seen_urls).toEqual(['https://public-keep.example.test/ok']);
+    expect(JSON.stringify([...item.pages])).not.toMatch(
+      /secret-msg|secret-part|reply-gone|reply-part-gone/,
+    );
+    expect(item.stored_files.every((f) => f.bytes.toString().includes('public-keep'))).toBe(true);
+
+    // 2. Waiting link whose message-level left-out request arrives before its retry is never fetched.
+    seen_urls.length = 0;
+    unsaved = [];
+    fail_filing_once = true;
+    const waiting_ticket = add_invented_ticket(
+      item.database,
+      ticket({
+        done_at: START + 10,
+        talk: [
+          { by: 'user', text: 'Review https://later-secret.example.test/ad' },
+          { by: 'user', text: 'Keep green icons.' },
+        ],
+      }),
+    );
+    await item.work_after(20);
+    await item.learning.drain();
+    expect(item.state(waiting_ticket)).toMatchObject({ state: 'file', attempts: 1 });
+    const waiting_note = item.database.read((sql) =>
+      sql.get<{ note: string }>(
+        "SELECT note FROM learning_work WHERE kind='ticket' AND subject_id=?",
+        [waiting_ticket],
+      ),
+    )!.note;
+    const msg1_at = new LearningQueue(item.database)
+      .own_words(waiting_note)
+      .find((w) => w.text.includes('later-secret.example.test'))!.at;
+    seen_urls.length = 0;
+    new LearningQueue(item.database).leave_out(waiting_ticket, [{ at: msg1_at }], START + 30);
+    await item.work_after(120);
+    await item.learning.drain();
+    expect(seen_urls).toEqual([]);
+    expect(item.state(waiting_ticket)).toMatchObject({ state: 'done' });
+
+    // 3. Whole note goes away ("Do not save this chat."): waiting link goes too and never fetches.
+    seen_urls.length = 0;
+    fail_filing_once = true;
+    const whole_ticket = add_invented_ticket(
+      item.database,
+      ticket({
+        done_at: START + 200,
+        talk: [{ by: 'user', text: 'Review https://whole-gone.example.test/ad' }],
+      }),
+    );
+    await item.work_after(210);
+    await item.learning.drain();
+    expect(item.state(whole_ticket)).toMatchObject({ state: 'file', attempts: 1 });
+    seen_urls.length = 0;
+    new LearningQueue(item.database).leave_out(
+      whole_ticket,
+      [{ since: 0, until: Number.MAX_SAFE_INTEGER }],
+      START + 220,
+    );
+    await item.work_after(350);
+    await item.learning.drain();
+    expect(seen_urls).toEqual([]);
+    expect(item.state(whole_ticket)).toMatchObject({ state: 'done' });
+    expect([...item.pages.keys()].join()).not.toContain(whole_ticket.replaceAll('_', '-'));
+  }
+}
+
+async function sends_long_link_parts_and_resumes_failed() {
+  const filing_prompts: string[] = [];
+  const long_body =
+    'PART_ONE_MARKER ' +
+    'Ad copy example alpha. '.repeat(2900) +
+    'PART_TWO_MARKER ' +
+    'Ad copy example beta. '.repeat(2900) +
+    'PART_THREE_MARKER';
+  let throw_part_two_once = true;
+  let wait_part_three_once = true;
+  const { database, learning, pages, work_after } = learning_with(
+    async (asked) => {
+      if (asked.text.includes('You pull out the things')) {
+        return {
+          things: [
+            point('Read https://long.example.test/full-book'),
+            point('Read https://short.example.test/second'),
+          ],
+        };
+      }
+      if (!asked.use) return 'DONE';
+      filing_prompts.push(asked.text);
+      const thing_ids = [...asked.text.matchAll(/^### Thing (\d+)/gm)].map((m) => Number(m[1]));
+      if (asked.text.includes('"part":2,"total":3') && throw_part_two_once) {
+        throw_part_two_once = false;
+        return 'not valid json';
+      }
+      if (asked.text.includes('"part":3,"total":3') && wait_part_three_once) {
+        wait_part_three_once = false;
+        return {
+          things: thing_ids.map((thing) => ({
+            thing,
+            did: 'waiting',
+            pages: [],
+            reason: 'transient error on part 3',
+          })),
+        };
+      }
+      if (asked.text.includes('https://long.example.test/full-book')) {
+        const marker = asked.text.includes('PART_ONE_MARKER')
+          ? 'PART_ONE_MARKER'
+          : asked.text.includes('PART_TWO_MARKER')
+            ? 'PART_TWO_MARKER'
+            : 'PART_THREE_MARKER';
+        const existing = pages.get('concepts/long-guide') ?? '---\ntype: concept\n---\n';
+        await asked.use('put_page', {
+          slug: 'concepts/long-guide',
+          content: `${existing}\n${marker}`,
+        });
+        return {
+          things: thing_ids.map((thing) => ({
+            thing,
+            did: 'write',
+            pages: ['concepts/long-guide'],
+          })),
+        };
+      }
+      return {
+        things: thing_ids.map((thing) => ({ thing, did: 'skip', pages: [], reason: 'checked' })),
+      };
+    },
+    () => 'person',
+    {
+      fetch_link: async (url) => ({
+        status: 'fetched',
+        url,
+        final_url: url,
+        kind: 'article',
+        title: url.includes('full-book') ? 'Long Guide' : 'Short Guide',
+        author: null,
+        published: null,
+        site: null,
+        notice: null,
+        text: url.includes('full-book') ? long_body : 'Short second article text.',
+      }),
+    },
+  );
+
+  add_invented_ticket(
+    database,
+    ticket({
+      talk: [
+        { by: 'user', text: 'Read https://long.example.test/full-book' },
+        { by: 'user', text: 'Read https://short.example.test/second' },
+      ],
+    }),
+  );
+  // Attempt 1: part 1 succeeds and is persisted immediately; part 2 throws non-JSON.
+  await work_after();
+  await learning.drain();
+  // Attempt 2: resumes directly at part 2 (never re-files part 1); part 2 succeeds, part 3 returns waiting.
+  await work_after(120 * 1000);
+  await learning.drain();
+  // Attempt 3: resumes directly at part 3 (never re-files part 1 or part 2) and completes.
+  await work_after(700 * 1000);
+  await learning.drain();
+
+  const part1_calls = filing_prompts.filter((p) => p.includes('"part":1,"total":3'));
+  const part2_calls = filing_prompts.filter((p) => p.includes('"part":2,"total":3'));
+  const part3_calls = filing_prompts.filter((p) => p.includes('"part":3,"total":3'));
+  expect(part1_calls).toHaveLength(1);
+  expect(part2_calls).toHaveLength(2);
+  expect(part3_calls).toHaveLength(2);
+  expect(part2_calls[1]).toContain('"continuation":true');
+  expect(part3_calls[1]).toContain('"continuation":true');
+
+  // Exactly one page created, with every part written once and zero repeated text.
+  const guide_pages = [...pages.keys()].filter((k) => k.startsWith('concepts/'));
+  expect(guide_pages).toEqual(['concepts/long-guide']);
+  const body = pages.get('concepts/long-guide')!;
+  expect(body.match(/PART_ONE_MARKER/g)).toHaveLength(1);
+  expect(body.match(/PART_TWO_MARKER/g)).toHaveLength(1);
+  expect(body.match(/PART_THREE_MARKER/g)).toHaveLength(1);
+  for (const prompt of filing_prompts) {
+    expect(prompt.length).toBeLessThan(100_000);
+  }
+}

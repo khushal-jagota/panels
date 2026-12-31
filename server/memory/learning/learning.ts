@@ -2,12 +2,12 @@ import { question_group } from '../agents/agents.ts';
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
+import { is_whole_ticket, type LeftOut } from './left_out.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { is_record } from '../../core/records.ts';
-import { cleaned, removed_places } from './private.ts';
 import { plain } from './exact_words.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
@@ -19,8 +19,21 @@ import type { LearningView, LessonNotUsed } from '../contracts.ts';
 import { day_bounds, days_after, local_time } from '../night.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
+import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { Work } from './contracts.ts';
 import { read_proposal_files } from './files.ts';
+import { extract_urls } from './link_safety.ts';
+import {
+  expand_point_with_links,
+  fetch_link,
+  LINK_PART_CHARS,
+  upload_link_raw,
+  with_user_link_context,
+  type ConnectionLinkReader,
+  type EnrichedPoint,
+  type LinkFetcher,
+  type LinkFetchOutcome,
+} from './links.ts';
 import { general_slugs, GuidanceWriter, guidance_lines } from './guidance.ts';
 import {
   filing_instruction,
@@ -118,6 +131,10 @@ export interface LearningOptions {
   readonly db_path: string;
   readonly memory: MemoryService;
   readonly working_text: WorkingTextStore;
+  readonly own_origin?: string | null;
+  readonly children?: OwnedChildProcesses;
+  readonly read_with_connection?: ConnectionLinkReader;
+  readonly fetch_link?: LinkFetcher;
   now(): Date;
   announce(): void;
 }
@@ -354,7 +371,7 @@ export class Learning {
       case 'day':
         return this.save_note(await this.read_note(work, ready.time_zone));
       case 'version':
-        await this.#writer.write_stage_page(worker_type, stage_id, this.#ask.bind(this));
+        await this.#writer.write_stage_page(worker_type, stage_id);
         return this.#take_edit(work, worker_type, stage_id, ready);
       case 'guidance':
         if (
@@ -402,44 +419,59 @@ export class Learning {
     if (work.state !== 'read' || (work.kind !== 'ticket' && work.kind !== 'day'))
       throw new Error('Expected unread work');
     const { kind, subject_id, moment } = work;
-    const source = this.#read((sql): Work | null => {
-      const table = kind === 'ticket' ? 'tickets' : 'managers';
-      if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
-      return kind === 'ticket'
-        ? read_ticket_work(sql, subject_id, time_zone)
-        : read_day_work(sql, subject_id, moment, time_zone);
-    });
-    if (source === null) return { work, points: [], note: null };
+    const read = (left_out: readonly LeftOut[]) =>
+      this.#read((sql): Work | null => {
+        const table = kind === 'ticket' ? 'tickets' : 'managers';
+        if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
+        return kind === 'ticket'
+          ? read_ticket_work(sql, subject_id, time_zone, left_out)
+          : read_day_work(sql, subject_id, moment, time_zone, left_out);
+      });
     const ask = this.#ask.bind(this);
-    const original = clean_record({
-      found: source,
-      files: source.proposals.map((p) => read_proposal_files(this.#options, source.id, p)),
-    });
-    const reconsidered = new Set<string>();
-    const { found, files } = await cleaned(original, original.found.title, ask, reconsidered);
-    const count = ({ found, files }: typeof original) =>
-      removed_places({ ...found, said: undefined, files });
-    const restricted = count({ found, files }) - count(original) >= 5;
     // A Ticket that opened again has one note. New words of the User change it.
     const { read_until, note } =
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
-    const is_new = found.said.some(({ at }) => read_until === null || at > read_until);
-    const results =
-      kind === 'ticket' &&
-      found.proposals.length > 0 &&
-      (read_until === null ||
-        this.#read((sql) =>
-          sql.get<{ done_at: number }>('SELECT done_at FROM tickets WHERE id=?', [subject_id]),
-        )?.done_at === Number(moment));
-    const pieces =
-      is_new || (results && found.said.length)
-        ? await who_wrote(found.said, (text) => ask('middle', text))
-        : [];
-    const result = is_new
-      ? await extract(found, pieces, time_zone, ask, restricted, reconsidered)
-      : results
-        ? { pieces, remarks: [], points: [] }
-        : null;
+    const is_new = read([])?.said.some(({ at }) => read_until === null || at > read_until);
+    const read_once = async (left_out: readonly LeftOut[]) => {
+      const source = read(left_out);
+      if (source === null) return null;
+      const { found, files } = clean_record({
+        found: source,
+        files: source.proposals.map((p) => read_proposal_files(this.#options, source.id, p)),
+      });
+      const results =
+        kind === 'ticket' &&
+        found.proposals.length > 0 &&
+        (read_until === null ||
+          this.#read((sql) =>
+            sql.get<{ done_at: number }>('SELECT done_at FROM tickets WHERE id=?', [subject_id]),
+          )?.done_at === Number(moment));
+      const has_words = found.said.length > 0;
+      const pieces =
+        has_words && (is_new || results)
+          ? await who_wrote(found.said, (text) => ask('middle', text))
+          : [];
+      const result =
+        is_new && has_words
+          ? await extract(found, pieces, time_zone, ask)
+          : results || (is_new && note)
+            ? { pieces, remarks: [], points: [], left_out: [] }
+            : null;
+      return { found, files, results, pieces, result };
+    };
+    let left_out = this.#queue.left_out(subject_id);
+    let reading;
+    for (;;) {
+      if (left_out.some(is_whole_ticket))
+        return { work, note: work.note ?? note, points: [], is_left_out: true };
+      reading = await read_once(left_out);
+      if (reading === null) return { work, points: [], note: null };
+      if (!reading.result?.left_out.length) break;
+      // The next reading never sees these words, so no summary can repeat them.
+      this.#queue.leave_out(subject_id, reading.result.left_out, this.#now);
+      left_out = this.#queue.left_out(subject_id);
+    }
+    const { found, files, results, pieces, result } = reading;
     let delays: string[] | undefined;
     if (kind === 'ticket') {
       try {
@@ -461,45 +493,44 @@ export class Learning {
         console.warn('The memory could not record what slowed the Worker.');
       }
     }
-    if (!result) return { work, note, delays, points: [] };
+    if (!result)
+      return {
+        work,
+        note: work.note ?? note,
+        delays,
+        points: [],
+        is_left_out: kind === 'day' && left_out.length > 0 && !found.said.length,
+      };
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    const existing = !is_new && note && !restricted ? await this.#pages.current(slug) : null;
+    const existing = !is_new && note ? await this.#pages.current(slug) : null;
     const { page, own_words } = existing
       ? { page: existing.content, own_words: this.#queue.own_words(slug) }
-      : note_page(found, result.remarks, result.pieces, time_zone, restricted);
-    const documents =
-      results && !restricted
-        ? document_items(
-            found,
-            files,
-            result.points,
-            existing ? this.#queue.queued_results(slug) : {},
-          )
-        : null;
-    const raw = restricted
-      ? {
-          proposals: [],
-          lines: own_words.map(({ at, text }) => ({
-            at,
-            by: 'user' as const,
-            text: text.replaceAll(' \u0000 ', ' […] '),
-          })),
-        }
-      : { lines: found.lines, proposals: found.proposals };
+      : note_page(found, result.remarks, result.pieces, time_zone);
+    const user_points = with_user_link_context(
+      result.points,
+      found,
+      result.pieces,
+      time_zone,
+      this.#options.own_origin,
+    );
+    const documents = results
+      ? document_items(found, files, user_points, existing ? this.#queue.queued_results(slug) : {})
+      : null;
+    const raw = { lines: found.lines, proposals: found.proposals };
     return {
       work,
       note,
       delays,
-      points: [...result.points, ...(documents?.items ?? [])],
+      points: [...user_points, ...(documents?.items ?? [])],
       draft: {
         preserve: !!existing,
         slug,
         page,
         own_words,
         raw,
-        files: restricted ? [] : files,
-        restricted,
+        files,
+        has_older_lines: left_out.length > 0 && !!note,
         results: documents?.results,
       },
     };
@@ -511,6 +542,7 @@ export class Learning {
     delays,
     points,
     draft,
+    is_left_out,
   }: Awaited<ReturnType<Learning['read_note']>>): Promise<void> {
     if (delays) {
       try {
@@ -521,10 +553,14 @@ export class Learning {
         console.warn('The memory could not record what slowed the Worker.');
       }
     }
+    if (is_left_out && note) {
+      await this.#pages.remove_note(note);
+      this.#queue.remove_note(note, this.#now);
+    }
     if (!draft) return this.#queue.done(work, this.#now, note ?? undefined);
-    const { slug, page, own_words, raw, files, restricted, results } = draft;
+    const { slug, page, own_words, raw, files, has_older_lines, results } = draft;
     if (!draft.preserve) await this.#pages.write(slug, page);
-    if (restricted) await this.#pages.clear_original(slug);
+    if (has_older_lines) await this.#pages.clear_original(slug);
     await this.#keep_original(slug, raw, files);
     this.#queue.file(work, this.#now, slug, own_words, points, results);
   }
@@ -569,11 +605,7 @@ export class Learning {
     const lines = (text: StageGuidanceText) => guidance_lines(text);
     if (!found || lines(found.before).join('\n') === lines(found.after).join('\n'))
       return this.#queue.done(work, this.#now);
-    const { definition, stage, before, after } = await cleaned(
-      found,
-      found.stage.label,
-      this.#ask.bind(this),
-    );
+    const { definition, stage, before, after } = found;
     const { date } = local_time(new Date(after.saved_at * 1000), time_zone);
     const slug = `sources/notes/${date}-guidance-${type_folder(worker_type)}-${stage_folder(stage_id)}-v${after.version}`;
     const { page, own_words } = edit_page({
@@ -651,29 +683,77 @@ export class Learning {
         );
     });
   }
+  #fetch_one_link(): LinkFetcher {
+    if (this.#options.fetch_link) return this.#options.fetch_link;
+    const temp_root = new MemoryFolder(this.#options.db_path).temporary;
+    return (url) =>
+      fetch_link(url, {
+        own_origin: this.#options.own_origin,
+        temp_root,
+        children: this.#options.children,
+        read_with_connection: this.#options.read_with_connection,
+      });
+  }
   async #file(work: QueuedWork, ready: Ready) {
     const note = work.note!;
-    const { words, points } = this.#queue.pending(note);
-    if (points === null) return this.#queue.reread(work);
+    const left_out = this.#queue.left_out(work.subject_id);
+    if (left_out.some(is_whole_ticket)) {
+      await this.#pages.remove_note(note);
+      this.#queue.remove_note(note, this.#now);
+      return this.#queue.done(work, this.#now, note);
+    }
+    const { words, points: raw_points } = this.#queue.pending(note);
+    if (raw_points === null) return this.#queue.reread(work);
+    let points = raw_points;
+    let allowed_urls: Set<string> | undefined;
+    if (left_out.length > 0 && (work.kind === 'ticket' || work.kind === 'day')) {
+      const source = this.#read((sql): Work | null => {
+        const table = work.kind === 'ticket' ? 'tickets' : 'managers';
+        if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [work.subject_id])) return null;
+        return work.kind === 'ticket'
+          ? read_ticket_work(sql, work.subject_id, ready.time_zone, left_out)
+          : read_day_work(sql, work.subject_id, work.moment, ready.time_zone, left_out);
+      });
+      if (!source || (work.kind === 'day' && !source.said.length)) {
+        await this.#pages.remove_note(note);
+        this.#queue.remove_note(note, this.#now);
+        return this.#queue.done(work, this.#now, note);
+      }
+      const clean_source = clean_record(source);
+      const kept_times = new Set(clean_source.said.map((s) => s.at));
+      allowed_urls = new Set(clean_source.said.flatMap((s) => extract_urls(s.text)));
+      const is_at_left_out = (at: number) =>
+        left_out.some((one) =>
+          'since' in one ? at >= one.since && at < one.until : at === one.at,
+        );
+      points = raw_points.filter((point) => {
+        const m = /^Message time \(UTC\): (.+)$/m.exec(point);
+        if (!m?.[1]) return true;
+        const at = Math.floor(Date.parse(m[1]) / 1000);
+        return Number.isNaN(at) || !is_at_left_out(at) || kept_times.has(at);
+      });
+      if (!points.length) return this.#queue.filed(work, this.#now, words, []);
+    }
     const remaining: string[] = [];
     const projects = this.#projects(work);
-    for (let start = 0; start < points.length;) {
-      const batch: string[] = [];
-      let size = 0;
-      while (start < points.length && batch.length < 10) {
-        const point = points[start]!;
-        if (batch.length && size + point.length > 100_000) break;
-        batch.push(point);
-        size += point.length;
-        start++;
-      }
+    const fetch_one = this.#fetch_one_link();
+    const link_cache = new Map<string, LinkFetchOutcome>();
+    const temp_root = new MemoryFolder(this.#options.db_path).temporary;
+    const store_file =
+      typeof this.#options.memory.store_file === 'function'
+        ? (path: string, slug: string) => this.#options.memory.store_file(path, slug)
+        : null;
+
+    const run_question = async (
+      entries: readonly { readonly original: string; readonly enriched: EnrichedPoint }[],
+    ): Promise<Set<string>> => {
       const saved = new Set<string>();
       const answer = await this.#options.memory.run_agent({
         size: 'large',
         uses_memory: true,
         text: filing_instruction(
           note,
-          batch,
+          entries.map((e) => e.enriched.point),
           projects,
           ready.only_my_taste ? [] : this.#read(read_definitions),
         ),
@@ -696,8 +776,9 @@ export class Learning {
       });
       const decisions = json_answer(answer.text).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
-      for (const point of batch) {
-        const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
+      const failed = new Set<string>();
+      for (const { original, enriched } of entries) {
+        const n = enriched.thing_n;
         const matches = decisions.filter((one) => is_record(one) && one.thing === n);
         const decision = matches.length === 1 ? matches[0] : null;
         if (
@@ -711,9 +792,87 @@ export class Learning {
           Array.isArray(decision.pages) &&
           decision.pages.length &&
           decision.pages.every((page: unknown) => typeof page === 'string' && saved.has(page))
-        )
+        ) {
+          if (store_file && enriched.raws.length) {
+            const target_slugs = (decision.pages as string[]).filter(
+              (s) => !!s.trim() && !s.startsWith('sources/notes/'),
+            );
+            for (const slug of target_slugs) {
+              const exists = await this.#pages.current(slug).catch(() => null);
+              if (!exists) continue;
+              for (const { url, raw } of enriched.raws) {
+                await upload_link_raw(temp_root, store_file, slug, url, raw).catch(
+                  (err: unknown) => {
+                    if (err instanceof PlannerError && err.code === 'memory_not_ready') throw err;
+                    console.warn(`The memory could not store raw link source for ${slug}`, err);
+                  },
+                );
+              }
+            }
+          }
           continue;
-        remaining.push(point);
+        }
+        failed.add(original);
+      }
+      return failed;
+    };
+
+    for (let start = 0; start < points.length;) {
+      const batch: { original: string; enriched: EnrichedPoint }[] = [];
+      let size = 0;
+      let multi_parts: { original: string; parts: EnrichedPoint[] } | null = null;
+      while (start < points.length && batch.length < 10) {
+        const point = points[start]!;
+        const parts = await expand_point_with_links(
+          point,
+          fetch_one,
+          link_cache,
+          LINK_PART_CHARS,
+          allowed_urls,
+        );
+        if (parts.length > 1 || parts[0]?.own_question) {
+          if (batch.length) break;
+          multi_parts = { original: point, parts };
+          start++;
+          break;
+        }
+        const enriched = parts[0]!;
+        if (batch.length && size + enriched.point.length > 100_000) break;
+        batch.push({ original: point, enriched });
+        size += enriched.point.length;
+        start++;
+      }
+      if (multi_parts) {
+        let failed_from = -1;
+        for (let i = 0; i < multi_parts.parts.length; i++) {
+          const part = multi_parts.parts[i]!;
+          const failed = await run_question([{ original: multi_parts.original, enriched: part }]);
+          if (failed.size) {
+            failed_from = i;
+            break;
+          }
+          // Persist remaining unfinished parts immediately after each successful part so a throw on
+          // a later part (non-JSON, usage limit, memory_not_ready) never re-files completed parts.
+          if (i + 1 < multi_parts.parts.length) {
+            this.#queue.filed(work, this.#now, words, [
+              ...remaining,
+              ...multi_parts.parts.slice(i + 1).map((p) => p.point),
+              ...points.slice(start),
+            ]);
+          }
+        }
+        if (failed_from === 0) {
+          remaining.push(multi_parts.original);
+        } else if (failed_from > 0) {
+          for (let i = failed_from; i < multi_parts.parts.length; i++) {
+            remaining.push(multi_parts.parts[i]!.point);
+          }
+        }
+      } else {
+        const failed = await run_question(batch);
+        for (const item of batch) {
+          if (failed.has(item.original)) remaining.push(item.original);
+        }
       }
       if (start < points.length)
         this.#queue.filed(work, this.#now, words, [...remaining, ...points.slice(start)]);

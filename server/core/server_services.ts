@@ -9,6 +9,9 @@ import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
 import { personal_skill_routes } from '../skills/personal_routes.ts';
+import { ConnectionCopyInbox } from '../connections/copy_inbox.ts';
+import { FoundMarks } from '../connections/found_marks.ts';
+import { found_connection_routes } from '../connections/found_routes.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
 import { Subagents } from '../subagents/index.ts';
 import { create_subagent_routes } from '../subagents/routes.ts';
@@ -464,7 +467,7 @@ export class ServerServices {
     );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
-    const with_agents = { ...context, core, backends: backendServices };
+    const with_agents = { ...context, core, backends: backendServices, connections };
     const memory = options.createMemory?.(with_agents);
     this.memory.own(memory);
     const find_writer = options.createWrappedWriter?.(with_agents);
@@ -620,6 +623,8 @@ export class ServerServices {
       run: async (operation) => await conversationWrites.run(operation),
       allowance_refresh: { backends: backendServices },
     };
+    const connection_copy_inbox = new ConnectionCopyInbox();
+    const found_marks = new FoundMarks(executor);
     const app = await createApp(config, {
       own_app: (created) => {
         this.app.own(created);
@@ -640,6 +645,15 @@ export class ServerServices {
           routes: personal_skill_routes(executor, github_access, () => changes.emit()),
         },
         {
+          prefix: '/api',
+          routes: found_connection_routes({
+            executor,
+            connections,
+            copy_inbox: connection_copy_inbox,
+            marks: found_marks,
+          }),
+        },
+        {
           prefix: '/api/conversation',
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
         },
@@ -653,7 +667,7 @@ export class ServerServices {
           ? [{ prefix: '/api', routes: create_command_approval_routes(command_approvals) }]
           : []),
         ...(subagents ? [{ prefix: '/api', routes: create_subagent_routes(subagents) }] : []),
-        { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
+        { prefix: '/api', routes: createConnectionRoutes(connections ?? null, found_marks) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
@@ -714,6 +728,7 @@ export class ServerServices {
       executor,
       github: github_access,
       copies: connections?.copies,
+      connection_copy_inbox,
       executorRoutes: environments?.executor_routes,
       httpExposure: options.httpExposure,
     });

@@ -24,7 +24,7 @@ RISKS = {
                                 ".github/workflows/typescript-first-install.yml"),
     "mac-join": (ENV + "mac_executor/", PACKAGING + "launcher", "server/executor/machine/runtime/launcher",
                  "server/installation/join", "server/installation/refusal", ".github/workflows/typescript-mac-executor.yml"),
-    "mac-signature": (PACKAGING, RELEASE + "promote_mac.", RELEASE + "mac_publication"),
+    "mac-signature": (PACKAGING, "server/executor/imessage/", RELEASE + "promote_mac.", RELEASE + "mac_publication"),
     "machine-compatibility": ("server/executor/protocol", "server/executor/wire", "server/executor/workspace_wire",
                               "server/client_versions/policy.", "server/execution_configuration.", ENV + "updates/machine/",
                               ENV + "updates/recovery.", RELEASE + "machine_", "server/executor/machine/runtime/",

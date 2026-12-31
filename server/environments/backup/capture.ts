@@ -11,11 +11,10 @@ import {
 } from '../../core/database/index.ts';
 import { memory_backup } from '../../memory/backup.ts';
 import { parseIsoDatetime } from '../../core/clock.ts';
-import {
-  CONNECTIONS_DATABASE_FILE,
-  CONNECTIONS_DIRECTORY,
-} from '../../connections/configuration.ts';
+import { CONNECTIONS_DATABASE_FILE } from '../../connections/configuration.ts';
 import { alarm_backup_integrity_failure } from './integrity_alarm.ts';
+import { managed_roots } from './managed_roots.ts';
+import { refuse_unfinished_restore } from './unfinished_restore.ts';
 import type { ManagedRootName, ManagedFilesManifest, ManagedFilesEvidence } from './contracts.ts';
 import {
   resolved_path,
@@ -43,14 +42,7 @@ const STAGED_PREFIX = TEMPORARY_PREFIX + 'staged-';
 export async function managed_file_roots(
   databasePath: string,
 ): Promise<Record<ManagedRootName, string>> {
-  const parent = dirname(await resolved_path(databasePath));
-  return {
-    files: join(parent, 'files'),
-    'worker-settings': join(parent, 'worker-settings'),
-    skills: join(parent, 'skills'),
-    connections: join(parent, CONNECTIONS_DIRECTORY),
-    memory: memory_backup(databasePath).folder,
-  };
+  return managed_roots(await resolved_path(databasePath));
 }
 
 export async function copy_managed_tree(source: string, destination: string): Promise<void> {
@@ -182,7 +174,7 @@ async function catch_up_staged_image(source: string, image: string) {
   await fs.rm(join(dirname(image), 'stage.json'), { force: true });
 }
 
-async function sync_tree(path: string): Promise<void> {
+export async function sync_tree(path: string): Promise<void> {
   for (const entry of await fs.readdir(path, { withFileTypes: true })) {
     const child = join(path, entry.name);
     if (entry.isDirectory()) await sync_tree(child);
@@ -210,6 +202,8 @@ export async function create_database_backup(
   const stagedCopy = options.staged_copy;
   const source = await resolved_path(sourceDatabase);
   const root = await resolved_path(backupDirectory);
+  // A copy of mixed files can push the last good backups out of retention.
+  if (stagedCopy === undefined) refuse_unfinished_restore(source);
   if (!(await is_file(source))) throw new Error(source);
   await fs.mkdir(root, { recursive: true });
   let temporary: string;

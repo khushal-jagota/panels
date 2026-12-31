@@ -136,7 +136,7 @@ Publication never changes Tailscale Serve. If the private route is lost, run the
 
 ### Mac Messages helper
 
-The Mac launcher contains Regular Staff Messages Helper with its own bundle identifier and Automation entitlement. The Mac build signs it before signing the launcher. Promotion verifies the helper and signs it with the same team as the launcher. The comparison checks the executable without its signature and compares the resources byte for byte. The clean Mac check uses ad hoc signatures only. It checks initial access without granting any permissions.
+The Mac launcher contains Regular Staff Messages Helper with its own bundle identifier and Automation entitlement. The Mac build signs it before signing the launcher. Promotion verifies the helper and signs it with the same team as the launcher. The comparison reads both programs and requires equal bytes before the signature, except the sizes that signing changes. It also compares the entitlements, and the resources byte for byte. The `mac-signature` release check runs the same promotion with a certificate that the job makes and deletes. The clean Mac check uses ad hoc signatures only. It checks initial access without granting any permissions.
 
 ## Return to the format before tool result compression
 
