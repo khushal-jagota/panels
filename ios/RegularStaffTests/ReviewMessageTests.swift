@@ -455,12 +455,12 @@ import XCTest
         try Outbox.shared.save(PendingWork(id: "joins-voice", created: .now, kind: .voice, state: .recording, audioFile: "joins.m4a",
                                            draftID: speaking.composer.draftKey), server: server)
         sending.composer.draft = "On its way"
-        let sent = sending.send { through in
+        let sent = sending.send(onSave: { through in
             let finished = session.finished(in: sendingBox)
             XCTAssertEqual(finished, [messages[2]], "The reply finishes its own message alone")
             session.resolve(finished[0], coverage: .messages(through: through)); session.finishExit(finished[0])
             sending.clearAcceptedDraft()
-        }
+        })
         XCTAssertTrue(sending.composer.sending)
 
         session.beginVisit()
