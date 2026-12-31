@@ -37,8 +37,8 @@ function measuringPage(): Document {
     document.body.append(frame);
     const page = frame.contentDocument!;
     page.open();
-    page.write(`<!doctype html><html data-panels-parts><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">` +
-      `<style id="theme"></style><style>@layer panels{${baseCss + foldCss + partsCss}}</style><body></body>`);
+    page.write(`<!doctype html><html data-regular-staff-parts><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">` +
+      `<style id="theme"></style><style>@layer regular-staff{${baseCss + foldCss + partsCss}}</style><body></body>`);
     page.close();
     if (font) page.fonts.add(font);
   }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import type { ValidWorkspaceTicket } from "../../lib/ticketWorkspace/contracts";
   import ConnectionCard from "../connections/ConnectionCard.svelte";

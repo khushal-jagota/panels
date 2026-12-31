@@ -10,7 +10,7 @@ struct DeviceErasePlan {
         let run: @MainActor () async throws -> Void
     }
 
-    static let defaultMarker = URL.applicationSupportDirectory.appendingPathComponent("PanelsDeviceRemoved")
+    static let defaultMarker = EarlierNames.moved("RegularStaffDeviceRemoved", from: "PanelsDeviceRemoved", in: .applicationSupportDirectory)
     let marker: URL
     /// The first step must forget the home's address and the device id.
     let steps: [Step]

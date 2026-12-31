@@ -13,22 +13,22 @@ import { ORIGINAL_MAC_MACHINE_ID } from '../../server/execution_identity.ts';
 import { replace_credential } from '../../server/machines/executor_credentials.ts';
 
 const [root, portArgument, managedRoot] = process.argv.slice(2);
-const dbPath = process.env.PLAN_DB_PATH;
-assert.equal(process.env.PLAN_TEST_MODE, '1');
-assert.equal(process.env.PLAN_DISPATCH_ENABLED, 'false');
+const dbPath = process.env.REGULAR_STAFF_DB_PATH;
+assert.equal(process.env.REGULAR_STAFF_TEST_MODE, '1');
+assert.equal(process.env.REGULAR_STAFF_DISPATCH_ENABLED, 'false');
 assert.ok(isAbsolute(root) && isAbsolute(managedRoot));
 assert.equal(dbPath, join(root, 'data', 'planner.db'));
 assert_test_database_path(dbPath);
 
-const candidate = process.env.PLAN_APP_SHA;
+const candidate = process.env.REGULAR_STAFF_APP_SHA;
 const origin = (await readFile(join(root, 'origin'), 'utf8')).trim();
 const ingressLogin = 'rehearsal@example.invalid';
 assert.match(candidate, /^[a-f0-9]{40}$/);
 assert.match(origin, /^https:\/\/127\.0\.0\.1:[0-9]+$/);
 Object.assign(process.env, {
-  PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-  PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: ingressLogin,
-  PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
+  REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+  REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: ingressLogin,
+  REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
 });
 
 const database = createDatabase(dbPath);

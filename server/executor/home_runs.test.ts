@@ -1539,7 +1539,8 @@ test('restart-worker completes through admitted_runs when an upgrade adds a conf
       const start = header + '\n' + own;
       expect(role_text(start, true)).toContain(own);
       expect(role_text(start, true)).toContain('staff subagent start');
-      expect(role_text(start, false)).toBe(start);
+      expect(role_text(start, false)).toContain(own);
+      expect(role_text(start, false)).toContain('panels subagent start');
     }
     const ticket = mac.ticket(undefined, own);
     const line =

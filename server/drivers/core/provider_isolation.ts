@@ -76,7 +76,7 @@ export function path_entry(path: string): PathEntry {
  *
  * The machine owns the signal. On an isolated install it sets the driver's home variable to the
  * directory `<providers>/<isolated_directory_name>`, where the providers folder is the `providers`
- * sibling of PLAN_EXECUTOR_ROOT in both unit layouts (Linux executor `<root>/data` ->
+ * sibling of REGULAR_STAFF_EXECUTOR_ROOT in both unit layouts (Linux executor `<root>/data` ->
  * `<root>/providers`; home-bundled `<root>/machine/data` -> `<root>/machine/providers`). Both
  * variables are machine-owned and stripped from the start identity, so a start cannot forge them.
  *
@@ -102,7 +102,7 @@ export function provider_isolation(
   home_variable: string,
   isolated_directory_name: string,
 ): ProviderIsolation {
-  const executor_root = environment.PLAN_EXECUTOR_ROOT;
+  const executor_root = environment.REGULAR_STAFF_EXECUTOR_ROOT;
   const configured = environment[home_variable];
   if (!executor_root || !configured) return { kind: 'normal' };
 

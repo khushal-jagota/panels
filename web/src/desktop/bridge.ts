@@ -1,5 +1,9 @@
 import type { RegularStaffBridge } from "../../../desktop/src/bridge";
 
-export function desktopBridge(): RegularStaffBridge {
-  return (window as unknown as Window & { panels: RegularStaffBridge }).panels;
+/** What the Mac app gives its pages, or undefined in a browser. Earlier apps give it only as `panels`. */
+export function appBridge(): RegularStaffBridge | undefined {
+  const page = globalThis as { regularStaff?: RegularStaffBridge; panels?: RegularStaffBridge };
+  return page.regularStaff ?? page.panels;
 }
+
+export const desktopBridge = (): RegularStaffBridge => appBridge()!;

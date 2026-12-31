@@ -82,7 +82,7 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       recipient: facts.supervisor,
       // A command's reason ends with a path, so no full stop follows it.
       summary: attempt.runs_command
-        ? `The command of Ticket \`${facts.ticket_id}\` (${facts.title}) failed. \`panels ticket rerun ${facts.ticket_id}\` runs it again. Reason: ${attempt.error_reason ?? 'unknown'}`
+        ? `The command of Ticket \`${facts.ticket_id}\` (${facts.title}) failed. \`staff ticket rerun ${facts.ticket_id}\` runs it again. Reason: ${attempt.error_reason ?? 'unknown'}`
         : attempt.error_detail
           ? `Ticket \`${facts.ticket_id}\` (${facts.title}) entered the explicit worker-error state: ${attempt.error_reason ?? 'unknown'}. ${attempt.error_detail}`
           : `Ticket \`${facts.ticket_id}\` (${facts.title}) entered the explicit worker-error state: ${attempt.error_reason ?? 'unknown'}.`,

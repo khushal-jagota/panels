@@ -1,3 +1,4 @@
+import { is_setting } from '../../core/setting_names.ts';
 import {
   AgentAnswerRefused,
   type AgentAnswer,
@@ -16,8 +17,7 @@ export async function ask_agent(
   if (driver.executor.answer_question === undefined)
     throw new AgentAnswerRefused('failed', `${backend_key} cannot answer without its tools`);
   const environment = { ...driver.host.environment };
-  for (const name of Object.keys(environment))
-    if (/^(PLAN_|PANELS_)/.test(name)) delete environment[name];
+  for (const name of Object.keys(environment)) if (is_setting(name)) delete environment[name];
   return driver.executor.answer_question(
     { ...driver.host, environment, panels_server_url: '' },
     question,

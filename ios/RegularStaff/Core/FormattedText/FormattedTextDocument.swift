@@ -1,8 +1,8 @@
 import Foundation
 
 extension NSAttributedString.Key {
-    static let formattedMarks = Self("panels.formatted.marks")
-    static let formattedBlock = Self("panels.formatted.block")
+    static let formattedMarks = Self("regularstaff.formatted.marks")
+    static let formattedBlock = Self("regularstaff.formatted.block")
 }
 
 /// Text that a person types, pastes or dictates arrives in the text view without marks, so this

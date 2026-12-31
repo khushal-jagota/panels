@@ -28,12 +28,14 @@ import type {
   SearchAccess,
   Talk,
 } from '../contracts.ts';
+import { MAC_SOURCE_IDS } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
 import { LearnedPages } from '../learning/pages.ts';
 import { with_installed_skills } from './installed_skills.ts';
 import { GBrainClient } from './client.ts';
+import { EPISODE_COMMAND, read_episodes } from './episodes.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
   FIRST_START_BYTES,
@@ -114,11 +116,6 @@ interface RunningBrain {
   search_key: string | null;
   sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
 }
-/** Their names in GBrain. */
-const SOURCE_IDS: Readonly<Record<MacSource, string>> = {
-  imessage: 'messages',
-  contacts: 'contacts-mac',
-};
 const token_in = /gbrain_[A-Za-z0-9_-]+/;
 const OWNER = 'home-owner';
 const CLAIMS_SWITCH = 'cycle.propose_takes.enabled';
@@ -205,10 +202,11 @@ export class Brain {
   /** GBrain lists the commands of the ordinary agent login with its current settings. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
     const { agents_client, stopping } = this.#ready();
-    return agents_client.commands(stopping.signal);
+    return [...(await agents_client.commands(stopping.signal)), EPISODE_COMMAND];
   }
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
-    const { agents_client, stopping } = this.#ready();
+    const { agents_client, gbrain, stopping } = this.#ready();
+    if (name === EPISODE_COMMAND.name) return read_episodes(gbrain, input, stopping.signal);
     if (!(await this.commands()).some((command) => command.name === name))
       throw new PlannerError('not_found', 'There is no such command');
     const answer = await agents_client.use(name, input, stopping.signal);
@@ -221,7 +219,8 @@ export class Brain {
   }
   /** On every page. */
   async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
-    const { client, stopping } = this.#ready();
+    const { client, gbrain, stopping } = this.#ready();
+    if (name === EPISODE_COMMAND.name) return read_episodes(gbrain, input, stopping.signal);
     return client.use(name, input, stopping.signal);
   }
   read_media(path: string, read_picture: ReadPicture, from: number) {
@@ -283,7 +282,7 @@ export class Brain {
   /** Takes what is new on the Mac behind the address. The first time it takes 30 days of messages. */
   async read_mac(source: MacSource, address: MacAddress, time_zone: string): Promise<void> {
     const running = this.#ready();
-    if (running.archived.has(SOURCE_IDS[source]))
+    if (running.archived.has(MAC_SOURCE_IDS[source]))
       throw new Error('Restore the source before reading it.');
     return this.#until_stop(running, this.#read_mac(running.gbrain, source, address, time_zone));
   }
@@ -291,7 +290,7 @@ export class Brain {
     if (this.#state!.source_ports?.[source] !== address.port)
       await this.#add_source(gbrain, source, address, time_zone);
     // A stop waits for this. After a read that is cut off, there is often no new copy for the backup.
-    const { code, out, err } = await gbrain.run(['sync', '--source', SOURCE_IDS[source]], {
+    const { code, out, err } = await gbrain.run(['sync', '--source', MAC_SOURCE_IDS[source]], {
       limit_seconds: null,
     });
     if (code === 0) return;
@@ -340,7 +339,7 @@ export class Brain {
       if (!found || id === 'default')
         throw new PlannerError('validation', 'No such account source.');
       if (found.archived === archive) return;
-      const options = !archive && id === SOURCE_IDS.contacts ? ['--no-federate'] : [];
+      const options = !archive && id === MAC_SOURCE_IDS.contacts ? ['--no-federate'] : [];
       await running.gbrain.must(['sources', archive ? 'archive' : 'restore', id, ...options], {
         signal: running.stopping.signal,
       });
@@ -747,7 +746,7 @@ export class Brain {
     time_zone: string,
   ): Promise<void> {
     const { brain } = this.#options.folder;
-    const id = SOURCE_IDS[source];
+    const id = MAC_SOURCE_IDS[source];
     const is_there = (await gbrain.sources()).some((present) => present.id === id);
     const connectors = join(brain, '.gbrain/connectors');
     mkdirSync(connectors, { recursive: true, mode: 0o700 });

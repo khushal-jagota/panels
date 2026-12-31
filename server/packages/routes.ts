@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
 import { PackageDraftedEventPayload } from '../conversation/events.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { require_user_rights } from '../core/authority/user_rights.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { announce_change_after_commit } from '../core/database/index.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
@@ -50,9 +50,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     );
   });
   app.post<OfManager>('/managers/:item_id/package/publish', async (request, reply) => {
-    // Rank alone would let The Boss publish.
-    if (services.identity(request).principal.kind !== 'owner')
-      throw new PlannerError('agent_forbidden', 'Only the User can publish a package.');
+    require_user_rights(services, request, 'Only the User or The Boss can publish a package.');
     if (!dictionaryBody(request.body, reply)) return;
     await publish_package(services, request.params.item_id, request.body.draft_revision);
     return database.read((sql) =>

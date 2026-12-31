@@ -164,9 +164,9 @@ export async function agentEnvironment(
   actor: string,
   identity?: string,
   options: { conversationId?: string } = {},
-): Promise<{ PLAN_LAUNCH_TOKEN: string }> {
+): Promise<{ REGULAR_STAFF_LAUNCH_TOKEN: string }> {
   const headers = await agentHeaders(server, actor, identity, options);
-  return { PLAN_LAUNCH_TOKEN: headers.Authorization.replace(/^Bearer /, "") };
+  return { REGULAR_STAFF_LAUNCH_TOKEN: headers.Authorization.replace(/^Bearer /, "") };
 }
 
 export async function startConversation(

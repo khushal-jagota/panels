@@ -55,6 +55,6 @@ anonymous address check before the next request. An address that a response anno
 that check. Normal requests and restarts do not add a separate check.
 A moved server supplies a pointer. The machine checks the active target before it sends work.
 Address changes survive restart and apply to file transfers, updates, and new provider children.
-`panels executor server-address --url https://server.example` checks and saves a manual change.
+`staff executor server-address --url https://server.example` checks and saves a manual change.
 The command preserves the pinned identity and move number. A failed target check preserves the
 previous address. Any valid higher move number that the machine saw remains its minimum.

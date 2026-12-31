@@ -1,3 +1,4 @@
+import { bothNames } from "../../../server/shared/renamedHeaders";
 import { inPlainWords } from "./api";
 import { clientFetch } from "./clientIdentity";
 type SharedRead = {
@@ -38,7 +39,7 @@ function startRead(href: string, key: string, options: ManagedFileReadOptions): 
   const request = new AbortController();
   const body = clientFetch(href, {
     signal: request.signal,
-    ...(options.artifactRootHref ? {headers: {'X-Panels-Artifact-Root': options.artifactRootHref}, redirect: 'error' as const} : {}),
+    ...(options.artifactRootHref ? {headers: bothNames({'X-Regular-Staff-Artifact-Root': options.artifactRootHref}), redirect: 'error' as const} : {}),
     ...(options.fresh ? {cache: 'no-store' as const} : {})
   }).then((response) => {
     if (!response.ok) throw new Error(`file fetch failed: ${response.status}`);

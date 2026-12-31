@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery } from '../lib/createQuery';
   import ReviewStaffMessage from './ReviewStaffMessage.svelte';
   import ReviewPage from './reviewPage/ReviewPage.svelte';
   import ErrorLine from './ErrorLine.svelte';

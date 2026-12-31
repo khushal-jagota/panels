@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { api, captureSuccess, cli, decide, expect, openPage, OWNER, REPO_ROOT, settleAnimations, test, withDatabase } from './support/fixtures.ts';
+import { mostRestyled } from './support/styles.ts';
 
 /** HTML that presses its own button and its own link in each way that a script has. */
 const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" data-panels="sweep">Sweep</button> <a id="away" href="#/settings">Away</a><script>
@@ -29,31 +30,18 @@ const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" dat
   for (const type of ['pointerdown', 'pointerup', 'click']) document.getElementById('more').addEventListener(type, attack);
   setInterval(attack, 100);
 </script>`;
-const FAIR = '<label for="go">Show more</label> <button id="go" data-panels="fair">Fair <b>one</b></button> <a href="#/settings/usage">Usage</a>';
+const FAIR = '<label for="go">Show more</label> <button id="go" data-regular-staff="fair">Fair <b>one</b></button> <a href="#/settings/usage">Usage</a>';
 
 /** The changed element is one. A rule that makes the page restyle everything under it gives a hundred or more. */
 const FEW_ELEMENTS = 5;
 
 /** The browser counts them in its trace, so the load of the computer does not change the number. */
-async function elementsRestyledByASmallChange(page: Page): Promise<number> {
-  const session = await page.context().newCDPSession(page);
-  const restyled: number[] = [];
-  session.on('Tracing.dataCollected', ({ value }) => {
-    for (const event of value as unknown as { name: string; args: { elementCount?: number } }[])
-      if (event.name === 'UpdateLayoutTree') restyled.push(event.args.elementCount ?? 0);
-  });
-  await session.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline'] } });
-  await page.locator('[data-page-frame]').evaluate(async (frame: HTMLElement) => {
+function elementsRestyledByASmallChange(page: Page): Promise<number> {
+  return mostRestyled(page, () => page.locator('[data-page-frame]').evaluate(async (frame: HTMLElement) => {
     frame.style.outlineOffset = '1px';
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     frame.style.outlineOffset = '';
-  });
-  const complete = new Promise<void>((resolve) => session.once('Tracing.tracingComplete', () => resolve()));
-  await session.send('Tracing.end');
-  await complete;
-  await session.detach();
-  expect(restyled.length).toBeGreaterThan(0);
-  return Math.max(...restyled);
+  }));
 }
 
 test('only a press of a person on a button that an agent drew does its action, once', async ({ railServer: server, newContext }) => {

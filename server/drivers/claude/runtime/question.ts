@@ -19,7 +19,8 @@ export async function answer_claude_question(
   host: ExecutorDriverHost,
   question: AgentQuestion,
 ): Promise<AgentAnswer> {
-  const { tools } = question;
+  const { tools, web } = question;
+  const allowed = [...(tools ? ['mcp__memory'] : []), ...(web ? ['WebFetch', 'WebSearch'] : [])];
   const { out, err } = await ask_program(
     { ...host, environment: { ...host.environment, ...plain_text_environment } },
     [
@@ -34,7 +35,7 @@ export async function answer_claude_question(
       '--output-format',
       'json',
       '--tools',
-      '',
+      web ? 'WebFetch,WebSearch' : '',
       ...(tools
         ? [
             '--mcp-config',
@@ -47,10 +48,9 @@ export async function answer_claude_question(
                 },
               },
             }),
-            '--allowedTools',
-            'mcp__memory',
           ]
         : []),
+      ...(allowed.length ? ['--allowedTools', allowed.join(',')] : []),
     ],
     plain_text(question.text),
     question,

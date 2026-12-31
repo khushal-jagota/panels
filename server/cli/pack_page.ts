@@ -12,7 +12,7 @@ const DEPTH = 4;
 
 /** A file in this Worker's own `artifacts/`, or a copy from the home. */
 export function local_page_file(inv: Invocation, ticket_id: string, address: string) {
-  const own = inv.environment.PLAN_TICKET_ARTIFACTS_DIR;
+  const own = inv.environment.REGULAR_STAFF_TICKET_ARTIFACTS_DIR;
   const [, owner, folder, ...path] = address_names(address);
   return own &&
     address.startsWith('/files/tickets/') &&

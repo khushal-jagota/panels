@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../server/shared/appAddress";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { connectionStatus, probeServer, type ConnectionStatus } from "../lib/liveSocket";
   import { desktopBridge } from "../desktop/bridge";
   import { refreshScreen } from "../lib/resourceVersions/refresh";
   import { isStep, pictureUrl, type SidebarCard } from "../lib/sidebarCards";
+  import { POINT_CARD } from "../lib/capture/offer";
   import { requestReleaseReload } from "../lib/releaseMonitor";
   import { retryChangeStream } from "../lib/changeStream";
   import { isMoving, move, release } from "../lib/motion/engine";
@@ -20,7 +22,7 @@
     ondismiss: (card: SidebarCard) => void;
     oninstall: () => void; onretry: (action: "retry" | "retry_machines") => void;
   } = $props();
-  const desktop = typeof location !== "undefined" && location.protocol === "panels:" && location.host === "app";
+  const desktop = typeof location !== "undefined" && isAppProtocol(location.protocol) && location.host === "app";
   let reachDialog = $state<HTMLDialogElement | null>(null);
   let serverAddress = $state("");
   let checking = $state(false);
@@ -205,7 +207,7 @@
         data-kind={card.kind} data-status-state={card.id} data-navigation-health={card.health}
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
         <button type="button" class="card-button" disabled={!action || !(phase === "rest" || (done && card.done?.action))}
-          aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
+          aria-label={copy.title} data-status-action={card.statusAction} data-point-preview={card.id === POINT_CARD ? "" : undefined} onclick={action}>
           {#if card.picture || card.pictureAddress}
             {#key card.picture}
               <span class={slim ? "tile" : "scene"} style:background-image={`url(${card.pictureAddress ?? pictureUrl(card.picture!)})`}></span>
@@ -246,7 +248,7 @@
       {#if reachFailed}<p class="reach-problem" role="alert">Still no answer.</p>{/if}
       {#if serverAddress.endsWith(".ts.net") && connectionState !== "offline"}<p>The computer that runs Regular Staff can be off, or it can have a new name in Tailscale. Open the app on that computer first. Then choose Change server here.</p>{/if}
       <footer>
-        <a class="button button--ghost" href="panels://setup/">Change server…</a>
+        <a class="button button--ghost" href={`${location.protocol}//setup/`}>Change server…</a>
         <button type="button" class="button button--primary" onclick={retryServer} disabled={checking}>
           {#if checking}<span class="reach-spinner" aria-hidden="true"></span>{/if}{checking ? "Checking…" : "Try again"}
         </button>

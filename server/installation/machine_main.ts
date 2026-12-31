@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { readFile } from 'node:fs/promises';
 import { valid_uuid } from '../execution_identity.ts';
 import { main } from '../cli/main.ts';

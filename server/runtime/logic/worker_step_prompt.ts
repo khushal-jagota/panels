@@ -20,13 +20,13 @@ import {
 import { render_workflow_guide, stage_owner_label } from '../../worker_types/guidance.ts';
 function first_read(ticket: Ticket): string {
   const brief = brief_field(ticket);
-  return `panels ticket show ${brief ?? 'workflow'}`;
+  return `staff ticket show ${brief ?? 'workflow'}`;
 }
 export const READ_LAST_DECISION =
-  'Read the note of the last decision with panels ticket show --decision.';
+  'Read the note of the last decision with staff ticket show --decision.';
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
-  'Read the full guide again with panels ticket show workflow if needed.';
+  'Read the full guide again with staff ticket show workflow if needed.';
 function supervisor_words(ticket: Ticket): [name: string, recipient: string] {
   return ticket.manager_id !== CHIEF_ID
     ? ['your Manager', `--manager ${ticket.manager_id}`]
@@ -38,7 +38,7 @@ function agent_reviewer_text(ticket: Ticket): string {
   const [supervisor, recipient] = supervisor_words(ticket);
   return (
     ` The next Reviewer is ${reviewerLabel(ticket.ceiling_holder)}, an agent that cannot answer messages. ` +
-    `For help or a blocker, write to ${supervisor} with \`panels send-message ${recipient}\`.`
+    `For help or a blocker, write to ${supervisor} with \`staff send-message ${recipient}\`.`
   );
 }
 /** Part of the guide: a Worker cannot change its stages, and its Ticket can pass the place for one. */
@@ -46,8 +46,8 @@ export function new_stage_request(ticket: Ticket): string {
   const [supervisor, recipient] = supervisor_words(ticket);
   return (
     'If the User wants a separate step before or after a stage, or a check by someone else, for example “add a security review after this”, ' +
-    `that is a new stage, and only ${supervisor} can add it. Ask with \`panels send-message ${recipient}\`, ` +
-    'tell the User, and do not run `panels ticket propose` before the answer, or the Ticket passes the place for it. ' +
+    `that is a new stage, and only ${supervisor} can add it. Ask with \`staff send-message ${recipient}\`, ` +
+    'tell the User, and do not run `staff ticket propose` before the answer, or the Ticket passes the place for it. ' +
     'Any other work that the User asks for, for example “also run the slow tests before you finish”, is part of your current stage: do it.'
   );
 }
@@ -59,7 +59,7 @@ function new_round_text(ticket: Ticket): string {
   const last = last_round(ticket.workflow, stage)!;
   return (
     ` '${stage.label}' is a new round of '${first_round(ticket.workflow, stage).label}' with the same instructions, ` +
-    `because the proposal of '${last.label}' was sent back. That proposal stays in the Ticket: panels ticket show ${last.gating_field}.`
+    `because the proposal of '${last.label}' was sent back. That proposal stays in the Ticket: staff ticket show ${last.gating_field}.`
   );
 }
 /** How to file the stage. After Send back, Regular Staff still has the parts of the last text. */

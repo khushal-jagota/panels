@@ -3,7 +3,7 @@
   // Usage, a Settings section: recorded tokens and cost on every machine, and each account's
   // limits. Svelte/query translation of T3 mobile UsageRouteScreen and runtime/state/usage.
   import { onMount, tick, untrack } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { shownReadError } from "../../lib/connectionSign";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";

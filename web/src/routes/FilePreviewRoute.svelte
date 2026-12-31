@@ -6,7 +6,7 @@
   import { untrack } from "svelte";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { ownerSendPath, postOwnerSend } from "../lib/conversation/ownerSend";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import ManagerFrame from "../components/ManagerFrame.svelte";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";

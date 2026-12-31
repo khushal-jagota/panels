@@ -2,14 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
 export interface Picture {
   readonly mimeType: string;
   readonly data: string;
 }
-/** All that an agent can do that works in the memory. It has no shell, no file and no network. */
+/** The memory tools available to a memory agent. It has no shell and no file tools. */
 export interface MemoryTools {
   readonly picture?: (number: number) => Picture | undefined;
   commands(): Promise<readonly MemoryCommandDescription[]>;
@@ -89,9 +88,7 @@ async function use_tool(
   const answer = (value: string) => ({ is_error: false, text: value, notices: [] });
   if (name === 'read_skill')
     return answer(await read_skill(tools.skills_folder, String(given.path)));
-  const commands = (await tools.commands()).filter((one) =>
-    MEMORY_AGENT_COMMANDS.includes(one.name),
-  );
+  const commands = await tools.commands();
   const wanted = given.name === undefined ? null : String(given.name);
   const found = commands.find((command) => command.name === wanted);
   if (wanted !== null && !found)

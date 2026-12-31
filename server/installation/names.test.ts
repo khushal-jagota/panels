@@ -13,7 +13,9 @@ test('each copy of the installed names is equal to the names file', async () => 
   const { INSTALLED_NAMES: app_names } = (await import(app_file)) as {
     INSTALLED_NAMES: Record<string, InstalledName>;
   };
-  const table = /^INSTALLED_NAMES: .* = (\{\n[^]*?\n\})$/m.exec(script('panels_install.py'))![1]!;
+  const table = /^INSTALLED_NAMES: .* = (\{\n[^]*?\n\})$/m.exec(
+    script('regular_staff_install.py'),
+  )![1]!;
   const command_names = JSON.parse(table) as Record<string, InstalledName>;
   for (const copy of [app_names, command_names]) {
     assert(Object.keys(copy).length > 0);
@@ -30,8 +32,8 @@ test('each copy of the installed names is equal to the names file', async () => 
     readFileSync(new URL('../../desktop/package.json', import.meta.url), 'utf8'),
   );
   assert.equal(desktop.productName, INSTALLED_NAMES.linux_app_title.newest);
-  const setup = script('panels_server_setup.sh');
-  const keep_running = script('panels_keep_running.sh');
+  const setup = script('regular_staff_server_setup.sh');
+  const keep_running = script('regular_staff_keep_running.sh');
   assert.equal(
     /^ *file="\$folder\/(.*)"$/m.exec(keep_running)?.[1],
     INSTALLED_NAMES.linux_protection_file.newest,

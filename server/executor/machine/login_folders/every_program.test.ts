@@ -192,7 +192,7 @@ process.exit(1);`,
     // person. The version command reads no login, so it counts only when nothing else ran.
     const with_login = seen.filter((settings) => !/^argv --version$/m.test(settings));
     for (const settings of with_login.length ? with_login : seen)
-      expect(settings.replace(/^PLAN_.*$/gm, ''), label).toContain(
+      expect(settings.replace(/^(?:PLAN|REGULAR_STAFF)_.*$/gm, ''), label).toContain(
         join(executor_root, 'agent-accounts', instance_id, account_id),
       );
     for (const settings of seen) {

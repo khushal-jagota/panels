@@ -23,7 +23,7 @@ struct AppShell: View {
     @State private var frame = PageFrame()
     @State private var places = OpenPlaces()
     /// The width of the Sidebar beside the page of an opened iPhone Duo.
-    @AppStorage("panels.sidebar.beside-width") private var savedBesideWidth = Double(SidebarWidth.start)
+    @AppStorage("regularstaff.sidebar.beside-width") private var savedBesideWidth = Double(SidebarWidth.start)
     @State private var besideWidth: CGFloat?
     @State private var savingTime = UIBackgroundTaskIdentifier.invalid
     @State private var arrivals = 0
@@ -77,6 +77,7 @@ struct AppShell: View {
         .task(id: "outbox:\(store.baseURL):\(scenePhase == .active)") {
             guard scenePhase == .active else { return }
             await Outbox.shared.takeFailedShares()
+            await Outbox.shared.takeFailedShares(from: FailedShares.earlierDirectory)
             await Outbox.shared.run(api: store.client)
         }
         // The Sidebar's cards join the scope first and stay in it, so opening the Sidebar never

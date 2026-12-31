@@ -125,6 +125,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
     {},
     text_only,
   );
+  expect(refusal('```regular-staff-chart\n{}\n```', {}, text_only)).toContain('a chart');
   for (const named of ['a picture: ![Map]', 'a film: ![Film]', 'HTML: <button>Go', 'a chart'])
     expect(refused_text).toContain(named);
   file('One [plan](artifacts/plan.html).\n\n`<button>`\n=== a line', {}, text_only);
@@ -235,7 +236,10 @@ test('a proposal in parts keeps its content and its own files, and later filings
   // The next round starts with that picture, and files another part only.
   file('=== idea\nShort.', {}, rounds);
 
-  const config = loadConfig(undefined, { PLAN_DB_PATH: db_path, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_DB_PATH: db_path,
+    REGULAR_STAFF_TEST_MODE: '1',
+  });
   const app = await createApp(config, { database, areas: [{ prefix: '', routes: file_routes }] });
   try {
     expect((await app.inject({ url: picture })).rawPayload).toEqual(PNG);

@@ -165,7 +165,7 @@ test('an update to a release without agents keeps the agent in use, or stops, an
   const override = (path: string) =>
     executable_override(
       claude_manifest.executable,
-      { PLAN_APP_ROOT: app, PLAN_CLAUDE_EXECUTABLE: path },
+      { REGULAR_STAFF_APP_ROOT: app, REGULAR_STAFF_CLAUDE_EXECUTABLE: path },
       (value) => value,
     );
   expect(override(`${app}/${suffix}`)).toBeUndefined();

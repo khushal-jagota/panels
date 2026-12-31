@@ -89,10 +89,10 @@ test.each([
       if (platform === 'linux') {
         const entrypoint = `
 import fs from 'node:fs';import{join}from'node:path';
-fs.writeFileSync(join(process.env.PLAN_EXECUTOR_ROOT,'trial.json'),JSON.stringify({
+fs.writeFileSync(join(process.env.REGULAR_STAFF_EXECUTOR_ROOT,'trial.json'),JSON.stringify({
   node:process.execPath,args:process.argv.slice(2),path:process.env.PATH,
-  app_root:process.env.PLAN_APP_ROOT,revision:process.env.PLAN_APP_SHA,
-  handoff:process.env.PLAN_EXECUTOR_RUNTIME_HANDOFF,ready:process.env.PLAN_EXECUTOR_RUNTIME_READY,
+  app_root:process.env.REGULAR_STAFF_APP_ROOT,revision:process.env.REGULAR_STAFF_APP_SHA,
+  handoff:process.env.REGULAR_STAFF_EXECUTOR_RUNTIME_HANDOFF,ready:process.env.REGULAR_STAFF_EXECUTOR_RUNTIME_READY,
   credentials:Object.keys(process.env).filter(key=>key.toLowerCase().includes('credential'))
 }));process.exitCode=1;
 `;
@@ -116,9 +116,9 @@ fs.writeFileSync(join(process.env.PLAN_EXECUTOR_ROOT,'trial.json'),JSON.stringif
           trial === 'dies_before_marker'
             ? 'exit 1'
             : `
-while [ ! -f "$PLAN_EXECUTOR_ROOT/${kept ? 'first-poll' : 'last-poll'}" ]; do sleep 0.01; done
-mkdir -p "$PLAN_EXECUTOR_ROOT/updates/ready"
-printf '%s\\n' '{"request_id":"trial","application_revision":"${next_revision}"}' > "$PLAN_EXECUTOR_RUNTIME_READY"
+while [ ! -f "$REGULAR_STAFF_EXECUTOR_ROOT/${kept ? 'first-poll' : 'last-poll'}" ]; do sleep 0.01; done
+mkdir -p "$REGULAR_STAFF_EXECUTOR_ROOT/updates/ready"
+printf '%s\\n' '{"request_id":"trial","application_revision":"${next_revision}"}' > "$REGULAR_STAFF_EXECUTOR_RUNTIME_READY"
 sleep ${kept ? '0.3' : '5'}
 exit 0`;
         writeFileSync(
@@ -133,7 +133,7 @@ exit 0`;
         writeFileSync(
           join(runtime, 'node/bin/node'),
           `#!/bin/sh
-printf '%s\\n' "$PATH" "$PLAN_EXECUTOR_RUNTIME_HANDOFF" "$@" > "$PLAN_EXECUTOR_ROOT/trial.txt"
+printf '%s\\n' "$PATH" "$REGULAR_STAFF_EXECUTOR_RUNTIME_HANDOFF" "$@" > "$REGULAR_STAFF_EXECUTOR_ROOT/trial.txt"
 ${trial_work}
 `,
           { mode: 0o755 },
@@ -154,10 +154,10 @@ ${trial_work}
         join(baseline, 'server/executor/mac/entrypoint.ts'),
         `
 import fs from 'node:fs';import{join}from'node:path';
-const root=process.env.PLAN_EXECUTOR_ROOT, path=join(root,'observed.json');
+const root=process.env.REGULAR_STAFF_EXECUTOR_ROOT, path=join(root,'observed.json');
 const rows=fs.existsSync(path)?JSON.parse(fs.readFileSync(path,'utf8')):[];
-rows.push({args:process.argv.slice(2),path:process.env.PATH,handoff:process.env.PLAN_EXECUTOR_RUNTIME_HANDOFF,
-  node:process.execPath,app_root:process.env.PLAN_APP_ROOT,revision:process.env.PLAN_APP_SHA,
+rows.push({args:process.argv.slice(2),path:process.env.PATH,handoff:process.env.REGULAR_STAFF_EXECUTOR_RUNTIME_HANDOFF,
+  node:process.execPath,app_root:process.env.REGULAR_STAFF_APP_ROOT,revision:process.env.REGULAR_STAFF_APP_SHA,
   credentials:Object.keys(process.env).filter(key=>key.toLowerCase().includes('credential')),
   failure:JSON.parse(fs.readFileSync(join(root,'updates/failure.json'),'utf8')).request_id});
 fs.writeFileSync(path,JSON.stringify(rows));
@@ -233,7 +233,7 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
           headers: Readonly<Record<string, string>>,
           consume: ReplyReader<T>,
         ): Promise<T> {
-          expect(headers['X-Panels-Executor-Credential']).toBe(credential);
+          expect(headers['X-Regular-Staff-Executor-Credential']).toBe(credential);
           expect(input.method).toBe('POST');
           expect(input.path).toBe('/api/executor/update');
           const response = new IncomingMessage(new Socket());
@@ -272,7 +272,7 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
           ready_path: join(root, 'controller-ready.json'),
           handoff_path: null,
         },
-        authentication_headers: () => ({ 'X-Panels-Executor-Credential': credential }),
+        authentication_headers: () => ({ 'X-Regular-Staff-Executor-Credential': credential }),
         session_factory: () => new Home(),
         request_exit() {},
         on_failure: failure,

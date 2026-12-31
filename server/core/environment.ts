@@ -8,8 +8,8 @@ export function copy_environment(
 
 export function executor_client_settings(env: Readonly<NodeJS.ProcessEnv> = process.env) {
   return {
-    root: env.PLAN_EXECUTOR_ROOT,
-    child_id: env.PLAN_EXECUTOR_CHILD_ID ?? null,
-    capability: env.PLAN_EXECUTOR_CAPABILITY ?? null,
+    root: env.REGULAR_STAFF_EXECUTOR_ROOT,
+    child_id: env.REGULAR_STAFF_EXECUTOR_CHILD_ID ?? null,
+    capability: env.REGULAR_STAFF_EXECUTOR_CAPABILITY ?? null,
   };
 }

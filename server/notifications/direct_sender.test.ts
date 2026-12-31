@@ -69,14 +69,14 @@ test('a home with an Apple key sends each alert, card and alarm byte for byte as
   const key_path = join(folder, 'throwaway.p8');
   writeFileSync(key_path, privateKey.export({ type: 'pkcs8', format: 'pem' }));
   const env = {
-    PLAN_CONFIG_PATH: join(folder, 'config.yaml'),
-    PLAN_APNS_KEY_PATH: key_path,
-    PLAN_APNS_KEY_ID: 'TESTKEY',
-    PLAN_APNS_TEAM_ID: 'TESTTEAM',
-    PLAN_APNS_BUNDLE_IDS: 'app.example',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.invalid',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://home.example.invalid',
+    REGULAR_STAFF_CONFIG_PATH: join(folder, 'config.yaml'),
+    REGULAR_STAFF_APNS_KEY_PATH: key_path,
+    REGULAR_STAFF_APNS_KEY_ID: 'TESTKEY',
+    REGULAR_STAFF_APNS_TEAM_ID: 'TESTTEAM',
+    REGULAR_STAFF_APNS_BUNDLE_IDS: 'app.example',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.invalid',
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://home.example.invalid',
   };
   const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no other service'));
   const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});

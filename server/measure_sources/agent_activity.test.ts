@@ -1,5 +1,8 @@
 import Fastify from 'fastify';
 import { registerArea } from '../core/authority/register.ts';
+import type { DatabaseReaders } from '../database_readers/index.ts';
+import { answer, type ReadName } from '../database_readers/reads.ts';
+import { routes as schedule_routes } from '../schedules/routes.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { saved_keys_at } from '../testing/saved_keys.ts';
 import type { WorkActivityDay } from './contracts.ts';
@@ -309,8 +312,8 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
   const before = view();
   expect(before.page.tables).toMatchObject({ activity: { rows: [] } });
   const config = loadConfig('/missing-activity-test-config', {
-    PLAN_DB_PATH: fixture_path(database),
-    PLAN_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
   });
   const saved_keys = saved_keys_at(database, config.db_path, now);
   const dispatcher = new SourceDispatcher({
@@ -608,7 +611,10 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     { database, clock, config },
   );
   const zone = 'Europe/London';
-  const months = async () => (await pages.inject(`/api/wrapped?zone=${zone}`)).json<WrappedView>();
+  const months = async (): Promise<WrappedView> => {
+    const view = (await pages.inject(`/api/wrapped?zone=${zone}`)).json<WrappedView>();
+    return view.months?.some(({ counting }) => counting) ? months() : view;
+  };
   const wrap = async (month: string, agent = 'sample') => {
     const url = `/api/wrapped/${month}`;
     const { statusCode } = await pages.inject({ url, method: 'POST', payload: { zone, agent } });
@@ -628,6 +634,7 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
       ...{ offer: { month: '2026-09', tokens: 25_000 }, missing: null },
       agent: { key: 'sample', label: 'Sample' },
     });
+    await expect_no_wait_for_a_count({ database, clock, config }, zone);
     // The words go to no other agent than the one that the card named.
     await wrap('2026-09', 'other');
     expect((await months()).failed).toMatchObject({ problem: 'no_agent' });
@@ -715,3 +722,41 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     await wrapped.close();
   }
 });
+
+/** Risk: a slow count holds the page of the months, or the reader that other pages use. A reader runs
+ * one read at a time, so a lane that has a count here never answers again. */
+async function expect_no_wait_for_a_count(
+  services: Parameters<typeof registerArea>[2],
+  zone: string,
+) {
+  const held = new Set<string>();
+  const { database } = services;
+  const readers = {
+    run: (name: ReadName, input: never, lane: string) => {
+      if (name === 'wrapped_month') held.add(lane);
+      if (held.has(lane)) return new Promise(() => {});
+      return Promise.resolve(Buffer.from(answer(database, name, input)));
+    },
+  } as unknown as DatabaseReaders;
+  const wrapped = new WrappedMonths({
+    ...{ database, readers, now: () => services.clock.nowUnix() },
+    find_writer: async () => ({ writer: null, looking: false, silent: [], able: [] }),
+  });
+  const app = Fastify();
+  installCompatibility(app);
+  const with_readers = { ...services, readers };
+  for (const routes of [create_wrapped_routes(wrapped), schedule_routes])
+    registerArea(app, { prefix: '/api', routes }, with_readers);
+  try {
+    const shelf = await app.inject(`/api/wrapped?zone=${zone}&shelf=true`);
+    expect(shelf.json()).toMatchObject({
+      offer: null,
+      months: [{ month: '2026-09', type: null, counting: true }],
+    });
+    expect(held.size).toBe(1);
+    expect((await app.inject('/api/schedules')).statusCode).toBe(200);
+  } finally {
+    await app.close();
+    await wrapped.close();
+  }
+}

@@ -48,7 +48,7 @@ const screens = (count: number) =>
 type Shape = StageSettings & { structure: ProposalStructure };
 /** The parts that the current Stage of the calling Worker has. */
 async function own_parts(inv: Invocation): Promise<ProposalStructure | undefined> {
-  const own_ticket = inv.environment.PLAN_TICKET_ID;
+  const own_ticket = inv.environment.REGULAR_STAFF_TICKET_ID;
   if (!own_ticket) return undefined;
   const ticket = await send(inv, 'GET', `/api/tickets/${own_ticket}/worker-self`);
   const stage = ticket.workflow.stages.find((one: { id: string }) => one.id === ticket.stage);
@@ -57,7 +57,7 @@ async function own_parts(inv: Invocation): Promise<ProposalStructure | undefined
 /** The two keys of a stage. One refusal names every mistake. `structure show` adds a version. */
 async function read_shape(inv: Invocation): Promise<Shape & { version?: unknown }> {
   const { version, ...shape } = plain(await read_json_input(inv, SHAPE));
-  await read_design_files(inv, [shape], inv.environment.PLAN_TICKET_ID);
+  await read_design_files(inv, [shape], inv.environment.REGULAR_STAFF_TICKET_ID);
   // A Worker that designs one proposal of a Stage with parts sends only a design.
   if (inv.command.path[1] === 'preview' && shape.structure === undefined)
     shape.structure = await own_parts(inv);
@@ -103,7 +103,7 @@ async function read_content(inv: Invocation, structure: ProposalStructure) {
     text,
     read: (path: string) =>
       readFile(resolve(folder, path)).catch(() => {
-        const own = find_artifact(inv, inv.environment.PLAN_TICKET_ID ?? '', path);
+        const own = find_artifact(inv, inv.environment.REGULAR_STAFF_TICKET_ID ?? '', path);
         return own ? readFile(own) : null;
       }),
   };

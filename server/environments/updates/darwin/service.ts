@@ -25,6 +25,7 @@ import {
   names_mac_app,
   SCHEDULED_SUFFIXES,
 } from '../../../installation/service_definition.ts';
+import { COMMAND_PROGRAMS } from '../../release/configuration.ts';
 import {
   DARWIN_HOME_COMMAND_SECONDS,
   DARWIN_HOME_POLL_MILLISECONDS,
@@ -143,7 +144,9 @@ export class DarwinHomeService {
     // Only what ties the file to this home. Another release can describe the job differently.
     if (
       value.Label !== label ||
-      home_job_program(root, value) !== join(root, 'app/bin/panels') ||
+      !COMMAND_PROGRAMS.some(
+        (program) => home_job_program(root, value) === join(root, 'app', program),
+      ) ||
       value.WorkingDirectory !== root ||
       environment.PLAN_DB_PATH !== join(root, 'data/planner.db') ||
       environment.PLAN_CONFIG_PATH !== join(root, 'data/config.yaml')

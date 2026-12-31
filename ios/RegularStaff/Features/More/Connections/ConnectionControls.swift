@@ -61,6 +61,12 @@ struct SignInAgainKey: View {
     }
 }
 
+struct AllowOnMacKey: View {
+    let name: String
+    let action: () -> Void
+    var body: some View { Button("Allow", action: action).buttonStyle(ConnectionKeyStyle()).accessibilityLabel("\(name), no access. Allow") }
+}
+
 /// Allow, Ask first or Off, for one tool or for a group.
 struct ToolChoiceControl: View {
     let label: String

@@ -143,7 +143,7 @@ extension APIClient {
         switch picture.source {
         case .card(let address):
             let data = try await cardFiles.picture(address)
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("panels-picture-\(UUID().uuidString)")
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("regular-staff-picture-\(UUID().uuidString)")
                 .appendingPathExtension((address as NSString).pathExtension)
             try data.write(to: file)
             return ConversationMediaFile(url: file)

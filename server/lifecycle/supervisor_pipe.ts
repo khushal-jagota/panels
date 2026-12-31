@@ -6,12 +6,12 @@ import { Socket } from 'node:net';
  * directly.
  */
 export function follow_supervisor_lifetime(): void {
-  const value = process.env.PLAN_SERVER_SUPERVISOR_PIPE_FD;
+  const value = process.env.REGULAR_STAFF_SERVER_SUPERVISOR_PIPE_FD;
   if (value === undefined) return;
-  delete process.env.PLAN_SERVER_SUPERVISOR_PIPE_FD;
+  delete process.env.REGULAR_STAFF_SERVER_SUPERVISOR_PIPE_FD;
   const fd = Number(value);
   if (!Number.isSafeInteger(fd) || fd < 3)
-    throw new Error('invalid PLAN_SERVER_SUPERVISOR_PIPE_FD');
+    throw new Error('invalid REGULAR_STAFF_SERVER_SUPERVISOR_PIPE_FD');
   // Node marks this inherited descriptor close-on-exec at startup, so APP's children hold no copy
   // of it.
   process.on('SIGHUP', () => {});

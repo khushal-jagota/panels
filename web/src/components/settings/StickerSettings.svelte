@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { tick } from "svelte";
   import { shownAvatar, type Look } from "../../lib/avatars/avatars.svelte";
   import { avatarLabel } from "../../lib/avatars/labels";

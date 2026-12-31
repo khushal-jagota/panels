@@ -4,13 +4,13 @@ import { canvasPixels, feltLook, loadFelt, paintFelt, type FeltLook } from "../a
 import type { ReviewSummary } from "../navigation/contracts";
 import type { WebReviewCard } from "../review/queue";
 
-/** What the final page of The Boss gets. The guide of `panels review-page` describes it. */
+/** What the final page of The Boss gets. The guide of `staff review-page` describes it. */
 export type ReviewPageFacts = {
   new: number;
   skipped: number;
   total: number;
   working: number;
-  cards: { key: string; title: string; kind: "proposal" | "question" | "message" | "claims"; skipped: boolean; waiting_since: number; from: string }[];
+  cards: { key: string; title: string; kind: "proposal" | "question" | "message" | "working_text" | "claims"; skipped: boolean; waiting_since: number; from: string }[];
   /** The Boss, with the ID "chief", and each active Manager. */
   staff: { id: string; name: string; face: string; cards: number }[];
 };
@@ -25,8 +25,8 @@ export function reviewPageFacts(summary: ReviewSummary, working: number | null, 
     ...summary, total: summary.new + summary.skipped, working: working ?? 0, staff,
     cards: cards.map((card) => {
       const { item } = card;
-      const kinds: string[] = item.review_item_type === "claims" ? ["claims"] : item.parts.map((part) => part.review_item_type);
-      const kind = (["ask", "proposal", "message", "claims"] as const).find((each) => kinds.includes(each))!;
+      const kinds: string[] = item.review_item_type === "page" ? item.parts.map((part) => part.review_item_type) : [item.review_item_type];
+      const kind = (["ask", "proposal", "message", "working_text", "claims"] as const).find((each) => kinds.includes(each))!;
       return { key: card.key, title: item.title, kind: kind === "ask" ? "question" : kind, skipped: card.skipped, waiting_since: item.waiting_since, from: staffOf(card) };
     }),
   };

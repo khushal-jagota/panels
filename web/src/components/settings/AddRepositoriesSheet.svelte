@@ -1,6 +1,6 @@
 <script lang="ts">
   import { visit } from "../../lib/pageMove/visit";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { connectGitHub } from "../../lib/connections/connect";
   import { addProjects, githubOwnerAndName, readRepositories, type GitHubRepository } from "../../lib/github/github";

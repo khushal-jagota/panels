@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
@@ -9,12 +9,12 @@
   const notUsed = createQuery(() => queries.lessonsNotUsed());
   const lessons = $derived(notUsed.data?.lessons ?? []);
   let sheet: SettingsSheet;
-  const WHY = {
+  // An old home can hold a reason that is not in this list.
+  const WHY: Partial<Record<string, string>> = {
     meaning: "It possibly does not say what you mean. If it is right, say it again in your next task.",
-    permission: "It lets an agent do more by itself. Your staff never learns that from you.",
     one_case: "You possibly meant it for one time only. If it is a rule, say so in your next task.",
-    not_filed: "If this still counts, say it again in your next task."
   };
+  const SAY_IT_AGAIN = "If this still counts, say it again in your next task.";
   const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
 </script>
 
@@ -34,7 +34,7 @@
         {/each}
         <p><strong>{lesson.title}</strong></p>
         <p>{lesson.text}</p>
-        <p>{WHY[lesson.why ?? "meaning"]}</p>
+        <p>{WHY[lesson.why ?? "meaning"] ?? SAY_IT_AGAIN}</p>
         <p class="lesson-day">Stopped on {day(lesson.stopped_at)}</p>
       </li>
     {/each}

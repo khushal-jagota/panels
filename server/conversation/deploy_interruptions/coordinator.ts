@@ -22,10 +22,10 @@ function execution_refusal(database: Database, id: string) {
 }
 export const RECOVERY_PROMPT =
   'Inspect the interrupted work and continue the current authorized step. ' +
-  'For direct Regular Staff API calls, use `panels api METHOD PATH --input-json - --json`. ' +
+  'For direct Regular Staff API calls, use `staff api METHOD PATH --input-json - --json`. ' +
   "The command sends this conversation's credential automatically. " +
-  'Do not use X-Plan-* identity headers. ' +
-  'To write a recap, use `panels recap`.';
+  'Do not use X-Regular-Staff-Actor. ' +
+  'To write a recap, use `staff recap`.';
 export async function recover_conversations(
   system: ConversationSystem,
   database: Database,

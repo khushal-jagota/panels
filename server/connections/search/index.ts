@@ -87,7 +87,8 @@ export class ToolSearch {
     }));
   }
   async search(accounts: ConnectionAccount[], params: Record<string, unknown>) {
-    return this.ask(accounts, text(params, 'query'), optional_text(params, 'service'), null);
+    const service = optional_text(params, 'service');
+    return { services: await this.ask(accounts, text(params, 'query'), service, null) };
   }
   async tools(
     accounts: ConnectionAccount[],

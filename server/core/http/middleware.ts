@@ -1,3 +1,4 @@
+import { APP_ORIGINS } from '../../shared/appAddress.ts';
 import { is_body_read } from './body_reads.ts';
 import type { WriteAdmission } from '../../environments/write_admission.ts';
 import { Transform } from 'node:stream';
@@ -35,8 +36,6 @@ const SEND_PATHS = [
   /^\/api\/managers\/[^/]+\/conversation\/send$/,
   /^\/api\/messages\/send$/,
 ];
-/** The desktop app serves its screens from this origin. Change it here only. */
-export const DESKTOP_APP_ORIGIN = 'panels://app';
 const securityHeaders = new Set(['tailscale-user-login', 'origin']);
 /** Tailscale Serve sets `X-Forwarded-For` on each request that it passes on, over any value of the
  * sender. A program on the home's own machine sends none of these. */
@@ -109,7 +108,7 @@ export function trusted_ingress_login(
   const own_page =
     (origin === undefined || own_origins.includes(origin)) &&
     !['cross-site', 'same-site'].includes(raw.get('sec-fetch-site')?.[0] ?? '');
-  if (!safe.has(method) && !own_page && origin !== DESKTOP_APP_ORIGIN)
+  if (!safe.has(method) && !own_page && !APP_ORIGINS.includes(origin ?? ''))
     refuse('request origin is not allowed');
   if (!config.trusted_ingress_provider) return null;
   const login = raw.get('tailscale-user-login')?.[0]?.trim();
@@ -179,8 +178,8 @@ export function installMiddleware(
           return reject(reply, 'a machine link does not accept a Tailscale login');
       }
       // Raw headers also reach the streams that hijack or flush their own headers.
-      if (request.headers.origin === DESKTOP_APP_ORIGIN) {
-        reply.raw.setHeader('access-control-allow-origin', DESKTOP_APP_ORIGIN);
+      if (APP_ORIGINS.includes(request.headers.origin ?? '')) {
+        reply.raw.setHeader('access-control-allow-origin', request.headers.origin!);
         const preflight = request.headers['access-control-request-method'];
         if (request.method === 'OPTIONS' && preflight !== undefined) {
           reply.raw.setHeader('access-control-allow-methods', preflight);
@@ -201,7 +200,7 @@ export function installMiddleware(
       }
       let client: ClientIdentity | null;
       try {
-        client = parse_client_identity(raw.get('x-panels-client'));
+        client = parse_client_identity(raw.get('x-regular-staff-client'));
       } catch (error) {
         return reply
           .code(400)
@@ -271,7 +270,7 @@ export function installMiddleware(
         !['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
         !is_body_read(request.method, path)
       ) {
-        const sha = request.headers['x-panels-app-sha'];
+        const sha = request.headers['x-regular-staff-app-sha'];
         if (sha !== undefined && sha !== config.app_sha) {
           return reply
             .code(409)
@@ -323,7 +322,7 @@ export function installMiddleware(
           reply.raw.once('close', release);
         }
       }
-      const builds = raw.get('x-panels-ios-build');
+      const builds = raw.get('x-regular-staff-ios-build');
       if (
         (builds &&
           (builds.length !== 1 ||
@@ -365,7 +364,7 @@ export function installMiddleware(
         size += chunk.length;
         if (size > MAX_CONVERSATION_SEND_REQUEST_BYTES) {
           const error = Object.assign(new Error('a conversation send request is too large'), {
-            code: 'PANELS_SEND_TOO_LARGE',
+            code: 'REGULAR_STAFF_SEND_TOO_LARGE',
           });
           done(error);
         } else done(null, chunk);

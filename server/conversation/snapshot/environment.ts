@@ -50,7 +50,7 @@ export function executable_override(
   if (executable.override_environment_name === undefined) return undefined;
   const override = environment[executable.override_environment_name];
   if (override === undefined) return undefined;
-  const app_root = environment.PLAN_APP_ROOT;
+  const app_root = environment.REGULAR_STAFF_APP_ROOT;
   const ignored =
     app_root === undefined || executable.ignored_override_path === undefined
       ? null

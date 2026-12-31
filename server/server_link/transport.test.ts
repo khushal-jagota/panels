@@ -86,7 +86,7 @@ test('TLS link follows a moved pointer, fences uploads, and adopts lease address
           response.writeHead(503).end('<html>Restart in progress</html>');
           return;
         }
-        if (request.headers.authorization || request.headers['x-panels-executor-credential'])
+        if (request.headers.authorization || request.headers['x-regular-staff-executor-credential'])
           probe_credentials++;
         response.writeHead(location.state === 'moved' ? 503 : 200, {
           'content-type': 'application/json',
@@ -163,7 +163,7 @@ test('TLS link follows a moved pointer, fences uploads, and adopts lease address
           body: Buffer.from('private work'),
           timeout: 2,
         },
-        { 'X-Panels-Executor-Credential': 'private' },
+        { 'X-Regular-Staff-Executor-Credential': 'private' },
         async (response) => {
           if (response.statusCode === 200) consumed++;
           return (await read_bounded(response, 1024)).toString();

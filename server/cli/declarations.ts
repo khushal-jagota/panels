@@ -174,7 +174,15 @@ export const argument = (
   convert: ValueParser = text,
   settings: InputSettings = {},
 ) => new CliArgument(key, syntax, convert, settings);
-export const AUDIENCES = ['worker', 'supervisor', 'everyone', 'data', 'config', 'host'] as const;
+export const AUDIENCES = [
+  'worker',
+  'supervisor',
+  'everyone',
+  'data',
+  'config',
+  'host',
+  'chief',
+] as const;
 export type Audience = (typeof AUDIENCES)[number];
 export class CliCommand extends Command {
   readonly path: string[];
@@ -183,7 +191,7 @@ export class CliCommand extends Command {
   declare unknownCommand: () => never;
   declare unknownOption: (flag: string) => never;
   constructor(path: string[], description: string) {
-    super(path.at(-1) ?? 'panels');
+    super(path.at(-1) ?? 'staff');
     this.path = path;
     this.description(description.replaceAll('\b', ''))
       .helpOption('--help', 'Show command help.')

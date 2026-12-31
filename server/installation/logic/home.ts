@@ -76,6 +76,9 @@ export function validate_home_host(
   if (host.system === 'darwin' && !/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(request.service))
     throw new Error('Use a valid launchd label');
 }
+/** What a later release writes, when its package has only the new name. */
+export const later_home_command_wrapper = (root_path: string): string =>
+  `#!/bin/sh\nexec ${shell_quote(join(root_path, 'app/bin/staff'))} "$@"\n`;
 /** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
 export function home_command_wrapper(
   root_path: string,

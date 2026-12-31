@@ -154,9 +154,9 @@ export async function supervise(
     delete environment[MACHINE_RUNTIME_HANDOFF_ENV];
     delete environment[MACHINE_SERVICE_TRIAL_ENV];
     if (service_trial) environment[MACHINE_SERVICE_TRIAL_ENV] = '1';
-    environment.PLAN_EXECUTOR_ROOT = options.paths.root;
-    environment.PLAN_APP_ROOT = directory;
-    environment.PLAN_APP_SHA = app_revision;
+    environment.REGULAR_STAFF_EXECUTOR_ROOT = options.paths.root;
+    environment.REGULAR_STAFF_APP_ROOT = directory;
+    environment.REGULAR_STAFF_APP_SHA = app_revision;
     environment.PATH = linux
       ? linux_executor_path(directory, node, environment.HOME ?? homedir())
       : join(directory, 'bin') + delimiter + (environment.PATH ?? '');

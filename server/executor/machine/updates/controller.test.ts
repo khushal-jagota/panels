@@ -68,9 +68,9 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
       consume: ReplyReader<T>,
     ): Promise<T> {
       expect(headers).toEqual({
-        'X-Panels-Executor-ID': 'scripted-mac',
-        'X-Panels-Executor-Credential': credential,
-        'X-Panels-Executor-Platform': process.platform,
+        'X-Regular-Staff-Executor-ID': 'scripted-mac',
+        'X-Regular-Staff-Executor-Credential': credential,
+        'X-Regular-Staff-Executor-Platform': process.platform,
       });
       authentication_trace.push([input.method, credential]);
       credential = 'c'.repeat(43);
@@ -137,9 +137,9 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
     presence: { identity, leased: () => true },
     outbox: { pending_count: () => 1 },
     authentication_headers: () => ({
-      'X-Panels-Executor-ID': 'scripted-mac',
-      'X-Panels-Executor-Credential': credential,
-      'X-Panels-Executor-Platform': process.platform,
+      'X-Regular-Staff-Executor-ID': 'scripted-mac',
+      'X-Regular-Staff-Executor-Credential': credential,
+      'X-Regular-Staff-Executor-Platform': process.platform,
     }),
     runtime,
     session_factory: () => new Peer(),

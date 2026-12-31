@@ -69,7 +69,7 @@ Catalog cancellation withdraws its waiting command and completes that cleanup be
 
 ## Linux launch
 
-The shared executor entrypoint also serves Linux. Linux default data paths use P5's `default_linux_executor_root` helper, with explicit `PLAN_EXECUTOR_ROOT` precedence. Relative nonempty XDG paths refuse. The supervisor uses admitted host Node for every Linux runtime and P5's exact PATH and entrypoint helpers. Retained runtime reads use `LINUX_EXECUTOR` target admission. Darwin installation assets keep their Mac paths even when the build host is Linux.
+The shared executor entrypoint also serves Linux. Linux default data paths use P5's `default_linux_executor_root` helper, with explicit `REGULAR_STAFF_EXECUTOR_ROOT` precedence. Relative nonempty XDG paths refuse. The supervisor uses admitted host Node for every Linux runtime and P5's exact PATH and entrypoint helpers. Retained runtime reads use `LINUX_EXECUTOR` target admission. Darwin installation assets keep their Mac paths even when the build host is Linux.
 
 The launch path preserves ready-marker promotion, failed-trial rollback, and handoff custody. Startup reconciles Worker cleanup before work begins. Leases carry the cached cleanup evidence under protocol 28.
 
@@ -100,7 +100,7 @@ node server/executor/tools/generate_wire.ts
 node server/executor/tools/generate_wire.ts --check
 ```
 
-Remove inherited `PLAN_*` and provider-home variables before repository execution. Supply private paths and an explicit non-live server URL. Ticket actions through `panels` retain the Worker's identity variables. The generator starts no server and opens no database or network connection.
+Remove inherited `REGULAR_STAFF_*` and provider-home variables before repository execution. Supply private paths and an explicit non-live server URL. Ticket actions through `staff` retain the Worker's identity variables. The generator starts no server and opens no database or network connection.
 
 Required nullable fields stay required. Schema defaults supply optional fields. A locally constructed lease defaults cleanup uncertainties to an empty list. Incoming leases must carry that key explicitly, or intake refuses them with `The lease lacks Worker cleanup evidence`. Generic envelopes keep opaque JSON payloads intact until their selected consumer applies its admission rules.
 

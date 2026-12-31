@@ -18,7 +18,8 @@ export interface PagePart {
   ask?: ReviewAskItem;
   proposal?: NavigationReviewProposalItem;
   message?: ReviewMessageItem;
-  claims?: true;
+  /** The only part of a card that belongs to no person. It has nothing to read after its end. */
+  single?: true;
 }
 
 /** The open card and all that stands on it. */
@@ -32,12 +33,38 @@ export interface ReviewPage {
   groups: readonly (readonly PagePart[])[];
   /** The parts that the owner finished. The queue can still hold them at the next arrival. */
   finished: ReadonlySet<string>;
-  /** The message of each conversation whose reply box holds the owner's own draft. The others have
-   *  a box of their own. */
-  sharesDraft: Readonly<Record<string, string>>;
 }
 
 export const partsOnPage = (page: ReviewPage | null): PagePart[] => page?.groups.flat() ?? [];
+
+/** What stands in one box. */
+export interface PageCard extends Omit<PagePart, "origin" | "message"> {
+  /** One part, or all waiting messages of a conversation in their order. */
+  parts: readonly PagePart[];
+}
+
+export const messagesOf = ({ parts }: PageCard): ReviewMessageItem[] => parts.flatMap(({ message }) => message ?? []);
+
+/** The cards of the page, by group. The messages of a conversation that waited when the visit
+ *  started share one card, at the place of the first. A message that came in later has its own. */
+export function cardsOnPage(page: ReviewPage | null): PageCard[][] {
+  const waiting = new Map<string, PagePart[]>();
+  for (const part of partsOnPage(page)) {
+    if (!part.message || part.late) continue;
+    const { conversation_id } = part.message;
+    waiting.set(conversation_id, [...(waiting.get(conversation_id) ?? []), part]);
+  }
+  return (page?.groups ?? []).map((group) => group.flatMap((part): PageCard[] => {
+    if (!part.message || part.late) return [{ ...part, parts: [part] }];
+    const { conversation_id } = part.message;
+    const together = waiting.get(conversation_id);
+    if (!together) return [];
+    waiting.delete(conversation_id);
+    const parts = together.sort((a, b) => a.message!.sequence - b.message!.sequence);
+    // A message that joins gets a new element, because its own box closes.
+    return [{ id: `together:${parts[0]!.id}`, late: false, ended: parts.every(({ ended }) => ended), parts }];
+  })).filter((group) => group.length);
+}
 
 function pagePart(part: ReviewPart, late: boolean): PagePart {
   const { id } = part;
@@ -73,7 +100,7 @@ export function withPositions(page: ReviewPage, positions: Positions): ReviewPag
 
 /** What the queue waits for on this card, in the order of the queue. */
 function waitingParts({ item }: WebReviewCard, visibleSince: number | null, readStartedAt: number | undefined, positions?: Positions): PagePart[] {
-  if (item.review_item_type === "claims") return [{ id: "claims", origin: "claims", late: false, ended: false, claims: true }];
+  if (item.review_item_type !== "page") return [{ id: item.review_item_type, origin: item.review_item_type, late: false, ended: false, single: true }];
   const opened = visibleSince === null ? null : serverTimeAt(visibleSince);
   const second = opened === null ? null : Math.floor(opened / 1000);
   const readWhileOpen = visibleSince !== null && readStartedAt !== undefined && readStartedAt >= visibleSince;
@@ -115,24 +142,32 @@ export function withNews(
   const groups: PagePart[][] = (continued ? before.groups : [stood]).map((group) =>
     group.filter(({ id }) => !gone.has(id) && !neverLoaded.has(id)).map((part) => {
       const now = waiting.get(part.id);
-      const late = continued && part.late;
-      return { ...(now ?? part), late, pending: continued && part.pending, ended: !now };
+      return { ...(now ?? part), late: continued && part.late, pending: continued && part.pending, ended: !now };
     })
   ).filter((group) => group.length > 0);
   addWaiting(groups, added.filter(part => !part.late && !part.pending));
   const arrivals = added.filter(part => part.late || part.pending);
   if (arrivals.length) groups.push(arrivals);
   if (!waitingPart(groups.flat()) && (gone.size > 0 || !groups.length)) return null;
-  const first = Object.fromEntries(groups.flat().flatMap(({ id, message }) => message ? [[message.conversation_id, id]] : []).reverse());
-  const sharesDraft = { ...first, ...before?.sharesDraft };
-  return { positions, visibleSince, card, inQueue, groups, finished, sharesDraft };
+  return { positions, visibleSince, card, inQueue, groups, finished };
 }
 
 export function finishParts(page: ReviewPage, ids: readonly string[]): ReviewPage {
   return { ...page, finished: new Set([...page.finished, ...ids]) };
 }
 
-/** Whether an earlier message of the same conversation still waits on the page. */
-export function earlierWaits(page: ReviewPage, { conversation_id, sequence }: ReviewMessageItem): boolean {
-  return partsOnPage(page).some(({ message, ended }) => !ended && message?.conversation_id === conversation_id && message.sequence < sequence);
+/** How far a reply to these messages moves the read mark, which covers every earlier message. It
+ *  stays where it is while an earlier one waits on the page that the reply does not finish. */
+export function readsThrough(page: ReviewPage | null, conversationId: string, sequences: readonly number[]): number {
+  const last = Math.max(0, ...sequences);
+  return partsOnPage(page).some(({ message, ended }) => !ended && message?.conversation_id === conversationId
+    && message.sequence < last && !sequences.includes(message.sequence)) ? 0 : last;
+}
+
+/** With no answer about the start of the visit, all that stands here was waiting. */
+export function positionsOnPage(page: ReviewPage | null): Positions {
+  const positions: Record<string, number> = {};
+  for (const { message } of partsOnPage(page))
+    if (message) positions[message.conversation_id] = Math.max(positions[message.conversation_id] ?? 0, message.sequence);
+  return positions;
 }
