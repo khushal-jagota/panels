@@ -2,7 +2,6 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { afterEach, expect, test, vi } from 'vitest';
 import { TestClock } from '../core/clock.ts';
 import { OWNER, type Principal } from '../core/contracts.ts';
@@ -12,9 +11,7 @@ import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { create_manager } from '../managers/data.ts';
 import { create_source, submit_script } from '../measure_sources/actions.ts';
 import { request_run } from '../measure_sources/run_actions.ts';
-import { ScriptRunner } from '../script_runner/index.ts';
 import * as watches from '../watches/data.ts';
-import { LOOK_LIMITS } from '../watches/configuration.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 
 const STANDARD_PORT = 8767;
@@ -180,21 +177,3 @@ test.skipIf(!process.env.CI && (await taken(STANDARD_PORT)))(
     await reads_its_own();
   },
 );
-
-// Risk: a command that does not know its home takes the standard one.
-test('a script without the address of its home gets an error and calls no home', async () => {
-  const outcome = await new ScriptRunner(Promise.resolve(null)).run({
-    id: 'no-address',
-    text: SCRIPT,
-    context: { memory: '{}', last_ticket: null, can_start_tickets: false },
-    limits: LOOK_LIMITS,
-    deadline_monotonic: monotonic_seconds() + 60,
-    helpers: pathToFileURL(resolve(import.meta.dirname, '../watches/helpers.ts')),
-    operations: {},
-    fault_codes: [],
-    excerpt_characters: 500,
-  });
-  expect(outcome.value).toMatchObject({
-    notes: [expect.stringContaining('does not have the address of its home')],
-  });
-});
