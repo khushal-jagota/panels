@@ -107,12 +107,15 @@ export class Media {
       name: clean_text(name),
       where: clean_text(where),
       words: clean_text(cut(proposal_text(words), 360)),
+      /** The moment of the message or the review that shows it. */
+      at: Number(/.* at (\d+)(?= in |$)/s.exec(where)?.[1] ?? 0),
     }));
   }
   async collect(database: Database, db: string, work: Work, from: number) {
     const store = new ConversationMessageFiles(db);
-    for (const { at, conversation_id, stored_file_id, name, packed, where, words } of this
+    for (const { at, conversation_id, stored_file_id, name, packed, words, ...message } of this
       .messages) {
+      const where = message.where + ' at ' + at;
       if (at < from || (!packed && !media_file(name))) continue;
       this.newest = Math.max(this.newest, at);
       try {
@@ -268,7 +271,6 @@ export class Media {
         if (
           !is_record(result) ||
           typeof result.slug !== 'string' ||
-          !saved.has(result.slug) ||
           !/^[\p{L}\p{N}_][\p{L}\p{N}_-]*(?:\/[\p{L}\p{N}_-]+)*$/u.test(result.slug) ||
           typeof result.description !== 'string' ||
           !result.description.trim() ||
@@ -282,6 +284,10 @@ export class Media {
         const page = await pages.current(slug);
         const marker = 'Original pending ' + item.file;
         const link = '[Original](/files/memory/' + slug + '/' + item.file + ')';
+        const linked = !!page?.content.includes(link);
+        const marked = !!page?.content.includes(marker);
+        // A try that was cut off can have written the page for this file already.
+        if (!saved.has(slug) && !marked && !linked) throw new Error('Incomplete filing');
         if (!page || (note && !links_to(page.content, note))) throw new Error('Missing work link');
         for (const entity of result.entities) {
           if (
@@ -291,8 +297,6 @@ export class Media {
           )
             throw new Error('Missing entity link');
         }
-        const linked = page.content.includes(link);
-        const marked = page.content.includes(marker);
         const stored = join(folder.files, slug, item.file);
         const hide =
           result.secret ||

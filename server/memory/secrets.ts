@@ -1,7 +1,7 @@
 import { READING_COMMANDS } from './commands.ts';
 import { providers } from './gitleaks.ts';
 
-const REMOVED = '[secret removed]';
+export const REMOVED = '[secret removed]';
 
 function provider_keys(text: string): string {
   const lower = text.toLowerCase();
@@ -285,16 +285,16 @@ export function clean_text(text: string): string {
 }
 
 /** Work records and command arguments are JSON. Keep their shape for the next reader. */
-export function clean_record<T>(value: T): T {
-  if (typeof value === 'string') return clean_text(value) as T;
-  if (Array.isArray(value)) return value.map(clean_record) as T;
+export function clean_record<T>(value: T, clean: (text: string) => string = clean_text): T {
+  if (typeof value === 'string') return clean(value) as T;
+  if (Array.isArray(value)) return value.map((item) => clean_record(item, clean)) as T;
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
       typeof item === 'string' && field_name.test(key) && literal(item)
         ? REMOVED
-        : clean_record(item),
+        : clean_record(item, clean),
     ]),
   ) as T;
 }

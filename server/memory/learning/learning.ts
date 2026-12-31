@@ -154,7 +154,6 @@ export class Learning {
       pages: this.#pages,
       database_parent: dirname(options.db_path),
       now: () => this.#now,
-      own_words: (note) => this.#queue.own_words(note),
       own_text: this.#queue,
     });
   }
@@ -914,7 +913,6 @@ export class Learning {
       database: this.#options.database,
       store: this.#options.working_text,
       pages: this.#pages,
-      own_words: (note) => this.#queue.own_words(note),
       ask: (text) => this.#ask('middle', text),
     });
   }

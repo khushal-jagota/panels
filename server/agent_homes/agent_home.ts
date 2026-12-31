@@ -150,13 +150,14 @@ async function remove_retired_sections(path: string): Promise<void> {
   await rename(`${file}.new`, file);
 }
 
-/** Puts what a Manager is for directly after the title of its instruction files. A start can repeat
+/** Puts the frame of a Manager directly after the title of its instruction files. A start can repeat
  * after it wrote them, so a file that has the section stays as it is. It changes no file until it
  * can write each of them: a second try doubles the text in a file that its Manager edited. */
 export async function write_manager_frame(folder: string, frame: string): Promise<void> {
-  const section = `## What this Manager is for
+  const section = `## The frame
 
-This is yours to keep current. When the User changes what they want, rewrite it here in the same turn. Take out what is old.
+What the User wants, what to optimize for, how to choose and how you work together, agreed with them. Write the day they agreed, with their words below.
+When they change it, rewrite it here in the same turn. Take out what is old.
 
 ${frame.trim()}
 `;
