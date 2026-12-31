@@ -326,7 +326,7 @@ private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         do {
             let url = try XCTUnwrap(request.url)
-            XCTAssertTrue(url.host?.hasSuffix("-stub.invalid") == true, "Tests must never reach Panels")
+            XCTAssertTrue(url.host?.hasSuffix("-stub.invalid") == true, "Tests must never reach a home")
             var data = request.httpBody ?? Data()
             if data.isEmpty, let stream = request.httpBodyStream {
                 stream.open()

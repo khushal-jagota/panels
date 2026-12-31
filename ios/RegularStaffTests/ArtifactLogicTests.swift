@@ -3,7 +3,7 @@ import SwiftUI
 @testable import RegularStaff
 
 final class ArtifactLogicTests: XCTestCase {
-    private let base = URL(string: "https://panels.example")!
+    private let base = URL(string: "https://home.example")!
 
     // Risk: the image line of a page in a message is a name that opens nothing.
     func testAnImageLineOfAPageOpensThePageInAMessage() throws {
@@ -78,7 +78,7 @@ final class ArtifactLogicTests: XCTestCase {
 
         for address in ["https://other.example/#/workspace/item/si_saved",
                         "https://other.example/files/tickets/t_other/artifacts/proof.html",
-                        "https://panels.example:8443/#/review", "mailto:a@example.com",
+                        "https://home.example:8443/#/review", "mailto:a@example.com",
                         "/#/workspace/manager/a%2Fb", "/#/workspace/manager/m_9/t_a/extra"] {
             let external = try XCTUnwrap(URL(string: address))
             XCTAssertNil(AppRoute.proseLink(external, baseURL: base, dock: .conversation(owner)), address)
@@ -93,15 +93,15 @@ final class ArtifactLogicTests: XCTestCase {
         let copied = try XCTUnwrap(ArtifactTarget.from(target.previewURL(baseURL: base), baseURL: base))
         XCTAssertEqual(copied.owner, target.owner)
         XCTAssertEqual(copied.path, target.path)
-        XCTAssertEqual(try APIClient(baseURL: base).artifactURL(target).absoluteString, "https://panels.example/files/managers/si_other/artifacts/Plan%20%231.html")
-        let preview = URL(string: "https://panels.example/#/preview?source=ticket&ticket=t_linked&path=artifacts%2FPlan%20%231.md")!
+        XCTAssertEqual(try APIClient(baseURL: base).artifactURL(target).absoluteString, "https://home.example/files/managers/si_other/artifacts/Plan%20%231.html")
+        let preview = URL(string: "https://home.example/#/preview?source=ticket&ticket=t_linked&path=artifacts%2FPlan%20%231.md")!
         let previewTarget = try XCTUnwrap(ArtifactTarget.from(preview, baseURL: base))
         XCTAssertEqual(previewTarget.owner.id, "t_linked")
         XCTAssertEqual(previewTarget.path, "artifacts/Plan #1.md")
         XCTAssertNil(ArtifactTarget.from(URL(string: "https://elsewhere.example/files/tickets/t_a/file.md")!, baseURL: base))
-        XCTAssertEqual(ArtifactTarget.from(URL(string: "https://PANELS.example:443/files/tickets/t_a/file.md")!, baseURL: base)?.path, "file.md")
-        XCTAssertNil(ArtifactTarget.from(URL(string: "https://panels.example:8443/files/tickets/t_a/file.md")!, baseURL: base))
-        XCTAssertEqual(ConversationFileLink(URL(string: "https://panels.example:443/api/conversation/conversations/c_1/files/f_1")!, baseURL: base, label: "")?.file, "f_1")
+        XCTAssertEqual(ArtifactTarget.from(URL(string: "https://HOME.example:443/files/tickets/t_a/file.md")!, baseURL: base)?.path, "file.md")
+        XCTAssertNil(ArtifactTarget.from(URL(string: "https://home.example:8443/files/tickets/t_a/file.md")!, baseURL: base))
+        XCTAssertEqual(ConversationFileLink(URL(string: "https://home.example:443/api/conversation/conversations/c_1/files/f_1")!, baseURL: base, label: "")?.file, "f_1")
     }
 
     /// A Markdown `#/workspace/…` link resolved against the artifact's own address reads as the
@@ -144,18 +144,18 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(FileOpening(path: "chart.svg"), .html)
         XCTAssertEqual(FileOpening(path: "plan.html"), .html)
         XCTAssertEqual(FileOpening(path: "plan.html").inChat, .text)
-        let file = URL(string: "https://panels.example/api/conversation/conversations/c/files/f_1")!
+        let file = URL(string: "https://home.example/api/conversation/conversations/c/files/f_1")!
         XCTAssertEqual(FileOpening.sealedPage(file, name: "plan.html")?.absoluteString, file.absoluteString + "?sealed_page=")
         XCTAssertNil(FileOpening.sealedPage(file, name: "chart.svg"))
         XCTAssertEqual(FileOpening(path: "voice.m4a").inChat, .unsupportedMedia)
         XCTAssertEqual(FileOpening.chat("clip.webm", image: false, video: true), .unsupportedMedia)
-        let document = URL(string: "https://panels.example/files/tickets/t_a/artifacts/notes.md")!
-        for (link, leaves) in [("https://panels.example/files/tickets/t_a/artifacts/shot.png", false),
-                               ("https://panels.example/#/workspace", false),
-                               ("https://panels.example:443/files/tickets/t_a/artifacts/a.html", false),
-                               ("panels-artifact://copy/files/tickets/t_a/page.html", false),
+        let document = URL(string: "https://home.example/files/tickets/t_a/artifacts/notes.md")!
+        for (link, leaves) in [("https://home.example/files/tickets/t_a/artifacts/shot.png", false),
+                               ("https://home.example/#/workspace", false),
+                               ("https://home.example:443/files/tickets/t_a/artifacts/a.html", false),
+                               ("regular-staff-artifact://copy/files/tickets/t_a/page.html", false),
                                ("about:blank", false), ("data:text/plain,a", false),
-                               ("https://github.com/o/r/pull/1", true), ("https://panels.example:8443/x", true),
+                               ("https://github.com/o/r/pull/1", true), ("https://home.example:8443/x", true),
                                ("mailto:a@b.example", true), ("tel:123", true), ("slack://open", true), ("vscode://file/a", true)] {
             XCTAssertEqual(ArtifactLink.leavesViewer(URL(string: link)!, baseURL: base), leaves, link)
         }
@@ -172,12 +172,12 @@ final class ArtifactLogicTests: XCTestCase {
         let linkedFile = URL(string: "#/workspace/t_42?source=ticket&ticket=t_42&path=a.md", relativeTo: document)!.absoluteURL
         XCTAssertEqual(ArtifactLink.pageFile(linkedFile, baseURL: base)?.id, "ticket:t_42:a.md")
         XCTAssertEqual(ArtifactLink.screen(URL(string: "/#/workspace/item/m_9", relativeTo: document)!.absoluteURL, baseURL: base), .orchestrator("m_9"))
-        XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/review")!, baseURL: base), .review(ticketID: nil))
-        XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/settings/usage")!, baseURL: base), .settings)
+        XCTAssertEqual(ArtifactLink.screen(URL(string: "https://home.example/#/review")!, baseURL: base), .review(ticketID: nil))
+        XCTAssertEqual(ArtifactLink.screen(URL(string: "https://home.example/#/settings/usage")!, baseURL: base), .settings)
         XCTAssertNil(NotificationRouting.destination("#/settings"), "A notification does not lead to Settings")
         XCTAssertNil(ArtifactLink.screen(URL(string: "https://elsewhere.example/#/workspace/t_42")!, baseURL: base))
         XCTAssertNil(ArtifactLink.screen(URL(string: "#section", relativeTo: document)!.absoluteURL, baseURL: base))
-        XCTAssertNil(ArtifactLink.screen(URL(string: "https://panels.example/#/preview?source=ticket&ticket=t_a&path=a.md")!, baseURL: base),
+        XCTAssertNil(ArtifactLink.screen(URL(string: "https://home.example/#/preview?source=ticket&ticket=t_a&path=a.md")!, baseURL: base),
                      "A preview link stays an artifact")
     }
 
@@ -317,18 +317,20 @@ final class ArtifactLogicTests: XCTestCase {
 #endif
 
     // Risk: a chart the web would leave as code (or the reverse) draws differently on the phone.
-    private let chartSpec = #"{"kind":"bar","title":"Merged PRs","stacked":true,"format":{"prefix":"$","decimals":2},"series":[{"name":"Panels","points":[{"label":"Week 1","value":-2.5},{"label":"Week 2","value":null}]},{"name":"Panels","points":[{"label":"Week 3","value":4},{"label":"Week 1","value":1500}]}]}"#
+    private let chartSpec = #"{"kind":"bar","title":"Merged PRs","stacked":true,"format":{"prefix":"$","decimals":2},"series":[{"name":"Regular Staff","points":[{"label":"Week 1","value":-2.5},{"label":"Week 2","value":null}]},{"name":"Regular Staff","points":[{"label":"Week 3","value":4},{"label":"Week 1","value":1500}]}]}"#
 
-    func testOnlyAClosedPanelsChartFenceWithAValidSpecBecomesAChart() throws {
-        let fence = "```panels-chart\n" + chartSpec + "\n```"
+    func testOnlyAClosedChartFenceWithAValidSpecBecomesAChart() throws {
+        let fence = "```regular-staff-chart\n" + chartSpec + "\n```"
         let chart = try XCTUnwrap(ArtifactMarkdownBlock.parse("Before\n\n" + fence).last?.chart)
         XCTAssertEqual(chart.series.map(\.key), ["actual", "inline-1"])
         XCTAssertTrue(chart.stacked)
-        for source in [fence.replacingOccurrences(of: "panels-chart", with: "panels-chart extra"),
-                       fence.replacingOccurrences(of: "panels-chart", with: " panels-chart"),
-                       fence.replacingOccurrences(of: "panels-chart", with: "json"),
+        // Saved messages keep the earlier name.
+        XCTAssertNotNil(ArtifactMarkdownBlock.parse(fence.replacingOccurrences(of: "regular-staff-chart", with: "panels-chart")).last?.chart)
+        for source in [fence.replacingOccurrences(of: "regular-staff-chart", with: "regular-staff-chart extra"),
+                       fence.replacingOccurrences(of: "regular-staff-chart", with: " regular-staff-chart"),
+                       fence.replacingOccurrences(of: "regular-staff-chart", with: "json"),
                        String(fence.dropLast()), fence.replacingOccurrences(of: "\n```", with: "\n~~~"),
-                       "~~~~panels-chart\n" + chartSpec + "\n~~~~"] {
+                       "~~~~regular-staff-chart\n" + chartSpec + "\n~~~~"] {
             let blocks = ArtifactMarkdownBlock.parse(source)
             XCTAssertEqual(blocks.map(\.kind), [.code], source)
             XCTAssertEqual(blocks.first?.chart == nil, !source.hasPrefix("~~~~"), source)
@@ -353,7 +355,7 @@ final class ArtifactLogicTests: XCTestCase {
                        line.replacingOccurrences(of: #"{"label":"a","value":1}"#, with: ""),
                        #"{"kind":"line","series":[]}"#]
         for source in invalid { XCTAssertNil(ArtifactChart(source: source), source) }
-        let rejected = ArtifactMarkdownBlock.parse("```panels-chart\n" + invalid[5] + "\n```")
+        let rejected = ArtifactMarkdownBlock.parse("```regular-staff-chart\n" + invalid[5] + "\n```")
         XCTAssertEqual(rejected.map(\.kind), [.code])
         XCTAssertEqual(rejected.first?.text, invalid[5])
     }

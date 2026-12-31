@@ -3,7 +3,7 @@ import Foundation
 /// Drawn from the same paths as web/src/components/conversation/items/ItemIcon.svelte.
 enum ConversationItemIconName: String, CaseIterable, Sendable {
     case read, search, exec, edit, agent, ticket, background, shield, shieldX, question, key, command
-    case info, panels, message, model, compact, check, sendBack, clock, stop, copy, dots, eye, chevron
+    case info, regularStaff, message, model, compact, check, sendBack, clock, stop, copy, dots, eye, chevron
 }
 
 /// One mark: a named 16-point icon or a tool's 24-point glyph.
@@ -142,12 +142,12 @@ enum ConversationItemPresentation {
     }
 
     static func workerBrief(_ brief: String) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.panels), label: "Task brief", preview: oneLine(brief))
+        ConversationItemLine(mark: .icon(.regularStaff), label: "Task brief", preview: oneLine(brief))
     }
 
     static func regularStaffMessage(memoryPages: Int?) -> ConversationItemLine {
         let label = memoryPages.map { $0 == 0 ? "The memory added how to work with you" : "The memory added \($0) \($0 == 1 ? "page" : "pages")" } ?? "Regular Staff system"
-        return ConversationItemLine(mark: .icon(.panels), label: label)
+        return ConversationItemLine(mark: .icon(.regularStaff), label: label)
     }
 
     static func safetyCheck(_ body: ConversationBody) -> ConversationItemLine {

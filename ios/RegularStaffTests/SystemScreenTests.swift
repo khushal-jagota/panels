@@ -311,14 +311,14 @@ final class SystemScreenTests: XCTestCase {
     // Risk: a bundled full-colour mark is replaced or tinted by the server's icon, or an SVG the
     // phone cannot draw leaves a blank.
     func testDriverMarksPreferBundledThenPNGThenInitials() throws {
-        let server = URL(string: "https://panels.invalid")!
+        let server = URL(string: "https://home.invalid")!
         let catalog = try APIClient.decoder().decode(DriverCatalog.self, from: Data(driverCatalogJSON.utf8))
         let bundled: (String) -> Bool = { $0 == "conversation-picture" }
         func mark(_ key: String, _ catalog: DriverCatalog?) -> DriverMark { DriverMark.resolve(key: key, catalog: catalog, bundled: bundled, server: server) }
         XCTAssertEqual(mark("picture", catalog), .bundled("conversation-picture"), "A bundled mark comes before the server's icon")
         XCTAssertEqual(mark("picture", nil), .bundled("conversation-picture"))
-        XCTAssertEqual(mark("glyph", catalog), .remote(URL(string: "https://panels.invalid/api/drivers/glyph/icon?v=0123456789ab")!, template: true))
-        XCTAssertEqual(mark("photo", catalog), .remote(URL(string: "https://panels.invalid/api/drivers/photo/icon?v=ba9876543210")!, template: false))
+        XCTAssertEqual(mark("glyph", catalog), .remote(URL(string: "https://home.invalid/api/drivers/glyph/icon?v=0123456789ab")!, template: true))
+        XCTAssertEqual(mark("photo", catalog), .remote(URL(string: "https://home.invalid/api/drivers/photo/icon?v=ba9876543210")!, template: false))
         XCTAssertEqual(mark("vector", catalog), .initials("V"), "An SVG-only icon gives initials")
         XCTAssertEqual(mark("elsewhere", catalog), .initials("E"), "An icon off this server is not fetched")
         XCTAssertEqual(mark("open-code", catalog), .initials("OC"), "An unknown key gives initials")
@@ -603,16 +603,16 @@ final class SystemScreenTests: XCTestCase {
     }
 
     func testServerAddressRequiresAnExplicitSavedOrigin() throws {
-        let suite = "PanelsTests.ServerAddress." + UUID().uuidString
+        let suite = "RegularStaffTests.ServerAddress." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         XCTAssertNil(SettingsServerAddress.saved(in: defaults))
 
-        defaults.set("http://other.example", forKey: "panels.baseURL")
+        defaults.set("http://other.example", forKey: "regularstaff.baseURL")
         XCTAssertNil(SettingsServerAddress.saved(in: defaults))
 
         let previous = try XCTUnwrap(URL(string: "https://my-home.example:9443/"))
-        defaults.set(previous.absoluteString, forKey: "panels.baseURL")
+        defaults.set(previous.absoluteString, forKey: "regularstaff.baseURL")
         XCTAssertEqual(SettingsServerAddress.saved(in: defaults), previous)
 
         let next = try XCTUnwrap(URL(string: "https://new-home.example"))
@@ -621,8 +621,8 @@ final class SystemScreenTests: XCTestCase {
     }
 
     func testServerAddressRejectsCredentialAndPathInjection() {
-        XCTAssertEqual(SettingsServerAddress.validated(" https://panels.example.com/ ")?.host, "panels.example.com")
-        for address in ["http://panels.example.com", "https://user:secret@panels.example.com", "https://panels.example.com/api", "https://panels.example.com?secret=x", "https://panels.example.com#fragment", "https://"] {
+        XCTAssertEqual(SettingsServerAddress.validated(" https://home.example.com/ ")?.host, "home.example.com")
+        for address in ["http://home.example.com", "https://user:secret@home.example.com", "https://home.example.com/api", "https://home.example.com?secret=x", "https://home.example.com#fragment", "https://"] {
             XCTAssertNil(SettingsServerAddress.validated(address), address)
         }
     }

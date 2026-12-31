@@ -60,7 +60,7 @@ extension APIClient {
         var request = try self.request(targetURL)
         request.httpMethod = "POST"
         request.timeoutInterval = RequestLimits.standard
-        request.setValue(status.appSha, forHTTPHeaderField: "X-Panels-App-SHA")
+        request.setValue(status.appSha, for: .appSHA)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         let (data, response) = try await self.data(for: request)

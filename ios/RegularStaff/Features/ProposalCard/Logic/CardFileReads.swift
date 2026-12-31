@@ -102,7 +102,9 @@ extension APIClient {
         var urls: [String: String] = [:]
         var html = Data(), size = 1, isClosed = false
         while html.count < size {
-            let piece = try Self.decoder().decode(Piece.self, from: await cardData(url.appending(queryItems: [.init(name: "page_films", value: "1"), .init(name: "panels_file_part", value: String(html.count))])))
+            let piece = try Self.decoder().decode(Piece.self, from: await cardData(url.appending(queryItems: [
+                .init(name: "page_films", value: "1"), .init(name: "regular_staff_file_part", value: String(html.count)),
+                .init(name: "panels_file_part", value: String(html.count))])))
             guard !piece.base64.isEmpty || piece.size == html.count else { throw URLError(.cannotDecodeContentData) }
             if html.isEmpty { urls = piece.films?.urls ?? [:] }
             html += piece.base64

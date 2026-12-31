@@ -313,7 +313,7 @@ final class NavigationViewTests: XCTestCase {
         ]
         let credentialAsk: [String: Any] = [
             "kind": "credential_request",
-            "request": ["kind": "credential_request", "request_id": "cred-1", "name": "Panels_posthog",
+            "request": ["kind": "credential_request", "request_id": "cred-1", "name": "Example_posthog",
                         "provider": "PostHog", "use": "Read usage.", "auth_kind": "fields", "header_name": NSNull(),
                         "fields": [["name": "API_KEY", "file": false]], "help": "Project settings.", "help_url": "https://posthog.com/docs",
                         "replacement": NSNull(), "state": "pending", "credential": NSNull(), "delivery": NSNull()]

@@ -4,12 +4,12 @@ final class ShareTargetTests: XCTestCase {
     @MainActor func testShareAPhotoAVideoAndALink() throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_SHARE_SERVER_URL"])
-        let panels = XCUIApplication()
-        panels.launchArguments = ["--conversation-stub", base]
-        panels.launch()
-        XCTAssertTrue(panels.wait(for: .runningForeground, timeout: 10))
-        _ = panels.buttons.firstMatch.waitForExistence(timeout: 10)
-        panels.terminate()
+        let shareApp = XCUIApplication()
+        shareApp.launchArguments = ["--conversation-stub", base]
+        shareApp.launch()
+        XCTAssertTrue(shareApp.wait(for: .runningForeground, timeout: 10))
+        _ = shareApp.buttons.firstMatch.waitForExistence(timeout: 10)
+        shareApp.terminate()
 
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         shareFromPhotos(photos, item: "Photo, ")
