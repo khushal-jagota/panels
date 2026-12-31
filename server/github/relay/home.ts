@@ -1,4 +1,5 @@
 /** The half with the login: checks one request, adds the login and passes the bytes as they come. */
+import { bothNames } from '../../shared/renamedHeaders.ts';
 import http from 'node:http';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
@@ -174,7 +175,10 @@ export function reply_over_http(
     signal: gone.signal,
     async reply(answer, body) {
       // The status of GitHub travels in a header, because a 503 here would mean a home that is away.
-      response.writeHead(200, { ...headers, [GITHUB_ANSWER_HEADER]: to_header(answer) });
+      response.writeHead(200, {
+        ...headers,
+        ...bothNames({ [GITHUB_ANSWER_HEADER]: to_header(answer) }),
+      });
       response.flushHeaders();
       await pipeline(body, response);
     },

@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
+import { require_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
@@ -25,14 +26,8 @@ const account_json = ({ account_id, program, name, is_default }: AgentAccount) =
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   type OneAccount = { Params: { account_id: string } };
-  /** An agent can read the names, but it never changes the accounts of a person. */
-  const require_user = (request: FastifyRequest) => {
-    const { kind } = services.identity(request).principal;
-    if (kind !== 'owner')
-      throw new PlannerError('agent_forbidden', 'Only the User can change an account', {
-        principal_kind: kind,
-      });
-  };
+  const require_user = (request: FastifyRequest) =>
+    require_user_rights(services, request, 'Only the User or The Boss can change an account');
   const text = (body: Record<string, unknown>, key: string) => {
     const value = body[key];
     if (typeof value !== 'string') throw new PlannerError('validation', `${key} must be text`);

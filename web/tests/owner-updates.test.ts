@@ -365,7 +365,7 @@ describe("owner update actions", () => {
       ["/api/updates/install", { app_sha: "2".repeat(40) }],
       ["/api/updates/attempts/a1/retry", null],
     ]);
-    for (const [, init] of fetch.mock.calls) expect(init?.headers).toMatchObject({ "X-Panels-App-SHA": "1".repeat(40) });
+    for (const [, init] of fetch.mock.calls) expect(init?.headers).toMatchObject({ "X-Regular-Staff-App-SHA": "1".repeat(40) });
   });
 
   it("retries a retained machine target rather than the latest server attempt, without a global restart", async () => {

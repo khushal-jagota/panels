@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../server/shared/appAddress";
   import { visit } from "./lib/pageMove/visit";
   import { leavingManagers } from "./lib/managers/archive.svelte";
   import { createQuery } from "@tanstack/svelte-query";
@@ -260,7 +261,7 @@
       showUpdateError(place, "Regular Staff could not save the current screen for the update. Try again.");
       return true;
     }
-    location.assign("panels://update/");
+    location.assign(`${location.protocol}//update/`);
     return true;
   }
   async function openUpdate(): Promise<void> {
@@ -456,7 +457,7 @@
     const bridge = desktopBridge();
     if (linuxDesktop) void bridge?.supportsDesktopUpdate?.().then(value => { canUpdateApp = value; }).catch(() => {});
     let macOfferTimer: number | undefined;
-    if (location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
+    if (isAppProtocol(location.protocol) && location.host === "app" && bridge?.macUpdateAvailable) {
       const readMacOffer = () => { void bridge.macUpdateAvailable().then(value => { macAvailable = value; }).catch(() => {}); };
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);

@@ -322,7 +322,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             ...delivery_fate_json(delivered.fate),
           };
         },
-        declared_client(request.headers['x-panels-client']),
+        declared_client(request.headers['x-regular-staff-client']),
       );
     });
   }

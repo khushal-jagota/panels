@@ -1,3 +1,4 @@
+import { APP_ORIGINS, appOrigin, EARLIEST_APP_SCHEME } from '../shared/appAddress.ts';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -25,10 +26,12 @@ const pages = new WeakMap<Database, Map<string, Page>>();
 const prefix = '/files/page-films/';
 const pictures = '/files/page-pictures/';
 const lifetime = 6 * 60 * 60 * 1000;
-const origin = (request: FastifyRequest) =>
-  declared_client(request.headers['x-panels-client'])?.kind === 'desktop'
-    ? 'panels://app'
+function origin(request: FastifyRequest): string {
+  const client = declared_client(request.headers['x-regular-staff-client']);
+  return client?.kind === 'desktop'
+    ? appOrigin(client.address_scheme ?? EARLIEST_APP_SCHEME)
     : new URL(requestOrigin(request)).origin;
+}
 
 export function film_links(
   services: AreaServices,
@@ -47,7 +50,7 @@ export function film_links(
   const id = randomUUID();
   const home = origin(request);
   const page: Page = {
-    desktop: home === 'panels://app',
+    desktop: APP_ORIGINS.includes(home),
     expires: now + lifetime,
     route: request.routeOptions.url!,
     params: { ...(request.params as Record<string, string>) },
@@ -95,7 +98,7 @@ export function film_route(app: FastifyInstance, services: AreaServices) {
         const relay =
           page?.desktop &&
           destination === 'empty' &&
-          declared_client(request.headers['x-panels-client'])?.kind === 'desktop';
+          declared_client(request.headers['x-regular-staff-client'])?.kind === 'desktop';
         if (
           !found ||
           request.headers.range?.includes(',') ||
@@ -147,7 +150,7 @@ export async function film_part(
   const no_frame = closed && !part.closed;
   if (
     no_frame &&
-    (!owner || declared_client(request.headers['x-panels-client'])?.kind !== 'desktop')
+    (!owner || declared_client(request.headers['x-regular-staff-client'])?.kind !== 'desktop')
   )
     return part;
   if (!no_frame && query.page_films === '1' && owner) {

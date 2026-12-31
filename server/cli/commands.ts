@@ -15,6 +15,7 @@ import {
   type Audience,
 } from './declarations.ts';
 import { SEARCH_SERVICES } from '../memory/contracts.ts';
+import { USER_COMMANDS, USER_GROUPS } from './user_commands.ts';
 import { TICKET_NEEDS } from '../tickets/contracts.ts';
 import { SEARCH_SENDER_KINDS, SEARCH_SORTS } from '../conversation/search/contracts.ts';
 
@@ -170,7 +171,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: 'End of the window, in the same forms. Default: now.',
       }),
       option('device_id', '--device-id <TEXT>', text, {
-        description: 'Only this device, from the X-Panels-Client identity.',
+        description: 'Only this device, from the X-Regular-Staff-Client identity.',
       }),
       limit_input(500, 100, 'Newest rows kept for each kind, shown oldest first.'),
       json_output(),
@@ -856,12 +857,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('package guide', 'Print how a Manager turns itself into a package.', [json_output()]);
   command(
     'package draft',
-    'Save your own package as a draft, from a folder. The User publishes it.',
+    'Save your own package as a draft, from a folder. The User or The Boss publishes it.',
     [argument('folder', '<FOLDER>', readable_path('directory', true)), json_output()],
   );
 
   group('schedule', 'Manage notes, Workers, scripts and chart times.', 'everyone');
   const scheduleName = () => argument('name', '<NAME>', text);
+  const everybody = () =>
+    option('all', '--all', boolean, {
+      default: false,
+      description: 'Include the ones of every Manager and Worker. The Boss only.',
+    });
   const target = () => [
     scheduleName(),
     option('kind', '--kind <KIND>', choice(['wake', 'ticket', 'script', 'chart']), {
@@ -880,8 +886,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'Use this memory for the test. Default: the saved memory.',
     });
   command('schedule guide', 'Read how to write and test a scheduled script.', [json_output()]);
-  command('schedule list', 'List notes, Workers, scripts and chart updates.', [json_output()]);
-  command('schedule show', 'Read one schedule.', [...target(), json_output()]);
+  command('schedule list', 'List notes, Workers, scripts and chart updates.', [
+    everybody(),
+    json_output(),
+  ]);
+  command('schedule show', 'Read one schedule.', [...target(), everybody(), json_output()]);
   command(
     'schedule test',
     'Try a script without sending news or saving memory. Model calls can cost money.',
@@ -889,11 +898,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'schedule on',
-    'Resume a schedule or start a tested script. Only the User can undo a User pause.',
-    [...target(), json_output()],
+    'Resume a schedule or start a tested script. Only the User or The Boss can undo a User pause.',
+    [...target(), everybody(), json_output()],
   );
   command('schedule off', 'Pause future runs and keep the last result.', [
     ...target(),
+    everybody(),
     json_output(),
   ]);
   command(
@@ -909,7 +919,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         ? 'Schedule a script. A Manager or The Boss can also schedule a note or Worker.'
         : 'Change future runs. For charts, supply one daily time in the home zone.',
       [
-        ...(action === 'create' ? [scheduleName()] : target()),
+        ...(action === 'create' ? [scheduleName()] : [...target(), everybody()]),
         option('script', '--script <FILE>', readable_file, {
           description:
             'Read the script from this file, or - for stdin. Test changed text before use.',
@@ -975,6 +985,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   const watchName = () => argument('name', '<NAME>', text);
   command('watch guide', 'Read how to write a script, with an example.', [json_output()]);
   command('watch list', 'List your scripts, and the reads of all scripts by service.', [
+    everybody(),
     json_output(),
   ]);
   command('watch show', 'Read one script with its memory and its last test.', [
@@ -1967,5 +1978,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       json_output(),
     ],
   );
+  for (const [path, description] of USER_GROUPS) group(path, description, 'chief');
+  for (const { path, description, inputs } of USER_COMMANDS)
+    command(path, description, [...inputs, json_output()], { audience: 'chief' });
   return root;
 }

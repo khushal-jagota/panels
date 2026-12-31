@@ -114,7 +114,7 @@ Settings → Self-improving staff has one row before the setup, and the card in 
 
 ## What The Boss can do
 
-The Boss can turn the memory on and off and change its settings. The server refuses these changes from Workers and Managers. `panels memory COMMAND --help` lists the fields of each command.
+The Boss can turn the memory on and off and change its settings. The server refuses these changes from Workers and Managers. `panels chief changes` lists each change by The Boss. `panels memory COMMAND --help` lists the fields of each command.
 
 | Command | What it does |
 | --- | --- |

@@ -126,6 +126,21 @@ const CHIEF_CARD: Card = [
       'manager delete',
     ],
   ],
+  [
+    'Do what the User does',
+    [
+      'schedule list',
+      'account add',
+      'agent-program list',
+      'agent-program sign-in',
+      'service connect',
+      'machine remove',
+      'personal-skill list',
+      'package publish',
+      'worker-type configure',
+      'chief changes',
+    ],
+  ],
   STRUCTURES,
   ['Your own record', ['recap', 'page show', 'page edit', 'review-page guide']],
   [
@@ -162,7 +177,7 @@ export function role_of(environment: NodeJS.ProcessEnv): keyof typeof ROLE_CARDS
   return actor && Object.hasOwn(ROLE_CARDS, actor) ? (actor as keyof typeof ROLE_CARDS) : null;
 }
 /** The other groups an agent may use: not hidden, not only host commands, not all on the card. */
-function other_groups(root: CliCommand, card: Card): string[] {
+function other_groups(root: CliCommand, card: Card, role: keyof typeof ROLE_CARDS): string[] {
   const on_card = new Set(card.flatMap(([, paths]) => paths));
   const leaves = (command: CliCommand): CliCommand[] =>
     command.commands.length
@@ -172,7 +187,10 @@ function other_groups(root: CliCommand, card: Card): string[] {
     .filter((child) => !(child as CliCommand & { _hidden?: boolean })._hidden)
     .filter((child) =>
       leaves(child as CliCommand).some(
-        (leaf) => leaf.audience !== 'host' && !on_card.has(leaf.path.join(' ')),
+        (leaf) =>
+          leaf.audience !== 'host' &&
+          (leaf.audience !== 'chief' || role === 'chief') &&
+          !on_card.has(leaf.path.join(' ')),
       ),
     )
     .filter((child) => child.commands.length)
@@ -193,7 +211,7 @@ export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): stri
   }
   lines.push(
     '',
-    `Other groups: ${other_groups(root, card).join(', ')}. Run panels <group> --help for their commands.`,
+    `Other groups: ${other_groups(root, card, role).join(', ')}. Run panels <group> --help for their commands.`,
   );
   return lines.join('\n') + '\n';
 }

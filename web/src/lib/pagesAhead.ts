@@ -1,14 +1,16 @@
 /** Loads the HTML pages that a person is likely to open next, before the click. The Mac app keeps
  *  each file that it loads, so the click then only asks whether the page changed. An early load
  *  downloads the page and never runs it. */
+import { isAppProtocol } from "../../../server/shared/appAddress";
 import { managedFileTargetFromLinkHref } from "./artifactStrip";
+import { eitherName } from "../../../server/shared/renamedHeaders";
 import { clientFetch } from "./clientIdentity";
 import { resolveMarkdownHref, resolvePreview } from "./filePreview";
 import { linkUnder } from "./linkHover.svelte";
 import { FILE_READ_LIMIT_MS } from "./requestLimit/config";
 import { RAIL_HOVER_ENTER_MS } from "./workspaceRailInteraction";
 
-const PAGE_BYTES_HEADER = "x-panels-file-bytes";
+const PAGE_BYTES_HEADER = "x-regular-staff-file-bytes";
 const LARGEST_PAGE_ON_SCREEN_BYTES = 5_000_000;
 /** After a key or a press, the line stays free this long for what it sends. */
 const QUIET_MS = 1_000;
@@ -20,7 +22,7 @@ type PageLink = HTMLAnchorElement | HTMLAreaElement;
 /** `opening` starts with the press on the link and `open` when the viewer shows its page. */
 type Load = { link: PageLink; address: string; stop: AbortController; click?: "opening" | "open" };
 
-const inTheMacApp = (): boolean => location.protocol === "panels:";
+const inTheMacApp = (): boolean => isAppProtocol(location.protocol);
 
 function pageAddress(href: string | null): string | null {
   const target = managedFileTargetFromLinkHref(href);
@@ -91,7 +93,7 @@ async function load(page: Load): Promise<void> {
   try {
     const answer = await clientFetch(page.address, { signal: page.stop.signal }, FILE_READ_LIMIT_MS);
     if (!answer.ok) throw new Error(`early load failed: ${answer.status}`);
-    const bytes = Number(answer.headers.get(PAGE_BYTES_HEADER) ?? Infinity);
+    const bytes = Number(eitherName((name) => answer.headers.get(name), PAGE_BYTES_HEADER) ?? Infinity);
     if (current === page && bytes > LARGEST_PAGE_ON_SCREEN_BYTES) {
       settled.set(page.link, "too large");
       choose();

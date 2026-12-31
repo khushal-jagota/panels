@@ -54,9 +54,3 @@ export class PlannerError extends Error {
     return { error: { code: this.code, message: this.message, detail: this.detail } };
   }
 }
-export function require_user_or_chief({ kind }: Principal): void {
-  if (kind !== 'owner' && kind !== 'chief')
-    throw new PlannerError('agent_forbidden', 'Only the User or The Boss can do this.', {
-      principal_kind: kind,
-    });
-}

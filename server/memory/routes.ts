@@ -7,7 +7,8 @@ import { sendFile } from '../core/http/static.ts';
 import { Transfers } from './transfers.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError, require_user_or_chief } from '../core/contracts.ts';
+import { PlannerError } from '../core/contracts.ts';
+import { require_user_rights } from '../core/authority/user_rights.ts';
 import {
   MAC_SOURCES,
   NIGHT_INTERVALS,
@@ -153,7 +154,8 @@ export function create_memory_routes({
 }: Memory): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     const caller = (request: FastifyRequest) => services.identity(request).principal;
-    const user_or_chief = (request: FastifyRequest) => require_user_or_chief(caller(request));
+    const user_or_chief = (request: FastifyRequest) =>
+      require_user_rights(services, request, 'Only the User or The Boss can do this');
     // What goes into the memory, what counts and what the staff follow is the choice of the User alone.
     const only_the_user = (request: FastifyRequest) => {
       const { kind } = caller(request);

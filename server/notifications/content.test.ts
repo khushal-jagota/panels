@@ -68,7 +68,9 @@ test('APNs payload retains its original reply category and omits both fields wit
     tag: 'panels-ticket-t_original',
     reply,
   };
-  const payload = JSON.parse(notification_payload(intent, 'https://panels.invalid').toString());
+  const payload = JSON.parse(
+    notification_payload(intent, 'https://panels.invalid', null).toString(),
+  );
   expect(payload).toEqual({
     aps: {
       alert: { title: 'Wren', body: 'Ready' },
@@ -80,13 +82,18 @@ test('APNs payload retains its original reply category and omits both fields wit
     route: intent.route,
     reply,
   });
+  // An app with the new address offers its Reply button only under the new name.
+  const renamed = JSON.parse(
+    notification_payload(intent, 'https://panels.invalid', 'regularstaff').toString(),
+  );
+  expect(renamed.aps).toEqual({ ...payload.aps, category: 'REGULAR_STAFF_MESSAGE_REPLY' });
   const generic = JSON.parse(
-    notification_payload({ ...intent, reply: null }, 'https://panels.invalid').toString(),
+    notification_payload({ ...intent, reply: null }, 'https://panels.invalid', null).toString(),
   );
   expect(generic.aps).not.toHaveProperty('category');
   expect(generic).not.toHaveProperty('reply');
   const urgent = JSON.parse(
-    notification_payload({ ...intent, urgent: true }, 'https://panels.invalid').toString(),
+    notification_payload({ ...intent, urgent: true }, 'https://panels.invalid', null).toString(),
   );
   expect(urgent.aps).toEqual({ ...payload.aps, 'interruption-level': 'time-sensitive' });
   expect(JSON.parse(web_payload({ ...intent, urgent: true })).urgent).toBe(true);
@@ -95,6 +102,7 @@ test('APNs payload retains its original reply category and omits both fields wit
     notification_payload(
       { ...intent, route: '/#/workspace/manager/m_one' },
       'https://panels.invalid',
+      null,
     ).toString(),
   );
   expect(manager.route).toBe('/#/workspace/item/m_one');
