@@ -36,10 +36,10 @@
 <div class="service">
   <ExpandingRow rowId={first.service} name={first.service_name} {meta} {flash}>
     {#snippet icon()}<ServiceIcon service={first.service} name={first.service_name} />{/snippet}
-    {#snippet end()}
-      {#if stopped}<span class="service-key" class:many><StoppedRowKey {...lost} name={first.service_name} onclick={() => signInAgain(stopped)} /></span>
-      {:else if oldCopy && oldCopyIsOn(oldCopy)}<span class="old-copy-notice">Old copy on</span>
-      {:else if accountNotice}<span class="account-notice">Also in your {accountNotice.account} account</span>{/if}
+    {#snippet end()}{#if stopped}<span class="service-key" class:many><StoppedRowKey {...lost} name={first.service_name} onclick={() => signInAgain(stopped)} /></span>{/if}{/snippet}
+    {#snippet notice()}
+      {#if !stopped && oldCopy && oldCopyIsOn(oldCopy)}<span class="old-copy-notice">Old copy on</span>
+      {:else if !stopped && accountNotice}<span class="account-notice">Also in your {accountNotice.account} account</span>{/if}
     {/snippet}
     {#if many}
       <div class="accounts">
@@ -62,8 +62,8 @@
   .accounts { margin:0 -10px; }
   .service-foot { margin-top:var(--space-3); }
   .service-key { display:flex; }
-  .old-copy-notice { font-size:var(--type-small); color:var(--cv-caution); white-space:nowrap; }
-  .account-notice { font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:45vw; }
-  /* The open card shows the key on the account that needs it, and the switch of an old copy. */
-  :global(.expanding.open > .head > :is(.service-key.many, .old-copy-notice)) { display:none; }
+  .old-copy-notice { flex:none; font-size:var(--type-small); color:var(--cv-caution); white-space:nowrap; }
+  .account-notice { font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  /* The open card shows the key on the account that needs it. */
+  :global(.expanding.open > .head > .service-key.many) { display:none; }
 </style>
