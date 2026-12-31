@@ -20,7 +20,12 @@
   let error = $state("");
   let inspect = $state(false);
   let drag = $state<{ id: number; anchor: Point; resize: boolean }>();
-  let suggest: ReturnType<typeof detector> | undefined;
+  let suggest: Awaited<ReturnType<typeof detector>> | undefined;
+  async function search() {
+    suggest = undefined;
+    const shown = src, found = await detector(image);
+    if (src === shown) suggest = found;
+  }
   const outline = $derived(hover ?? selection);
   function toggleInspection() {
     inspect = !inspect;
@@ -79,7 +84,7 @@
 <div class="surface" class:outside>
   <div class="stage">
     <img bind:this={image} bind:clientWidth={width} bind:clientHeight={height} {src} alt="Frozen view. Click a detail or drag around an area." draggable="false"
-      onload={() => { suggest = detector(image); }} onerror={() => error = "Cannot open the picture."}
+      onload={() => void search()} onerror={() => error = "Cannot open the picture."}
       onpointerdown={down} onpointermove={move} onpointerup={up}
       onpointerleave={() => { if (!drag) hover = undefined; }}
       onpointercancel={() => { drag = hover = undefined; }} />
