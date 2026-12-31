@@ -8,7 +8,7 @@ Every home shows the page in Settings. An update keeps a saved choice. Each agen
 
 ## How it learns
 
-Panels replaces recognized secrets with `[secret removed]` in its copy of conversations, finished work, guidance edits and proposal text. It does this before a model reads the work. Pasted passages and quotations use the same copy. The original in memory also uses that copy. The memory keeps text from proposal files. It leaves out pictures and card previews because it cannot filter their contents.
+Panels replaces recognized secrets with `[secret removed]` in its copy of conversations, finished work, guidance edits and proposal text. It does this before a model reads the work. Pasted passages and quotations use the same copy. The original in memory also uses that copy. The memory keeps text from proposal files. It leaves out pictures and card previews because it cannot filter their contents. The filter finds the usual labels and forms, not each one: for example, it does not look for labels in other languages, PIN numbers, recovery codes, a value under 8 characters, a value before its label, or a value in the arguments of a command without a label.
 
 Agent and learning writes use the same local rules. They apply to the input of each GBrain command, also of a new one, except the commands that GBrain itself marks as only reading (`READING_COMMANDS` in `server/memory/commands.ts`). GBrain also screens remote page writes with `secrets.on_write` set to `redact`. If an upload needs a change, the agent must remove the secret and start the upload again so that the checksums match.
 
