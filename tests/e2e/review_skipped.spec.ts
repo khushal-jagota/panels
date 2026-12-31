@@ -95,8 +95,11 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review new');
   await expect(title()).not.toHaveText(first);
   await shot('5-skipped-pass-band-button');
+  // A key in the first moment of a card does nothing, because it was meant for what stood there before.
+  await settleAnimations(page);
   await page.keyboard.press('ArrowRight');
   await expect(title()).not.toHaveText(first);
+  await settleAnimations(page);
   await page.keyboard.press('ArrowRight');
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('1 new, 2 skipped');
   await expect(reviewFront(page).locator('[data-review-return="new"]')).toHaveAccessibleName('Review new');

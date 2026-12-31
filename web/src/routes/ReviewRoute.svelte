@@ -76,6 +76,7 @@
   import { enterSidebar } from "../lib/keyboard/sidebar";
   import HandHints from "../components/keyboard/HandHints.svelte";
   import { isPageBox, pageBox, pressDecision } from "../lib/keyboard/pageBox";
+  import { newOnPage, stopMissedPresses, tooEarly } from "../lib/review/pressAim";
 
   let { selection, request = null, onTicket }: {
     selection: number;
@@ -703,6 +704,12 @@
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
   let viewSince = 0;
   $effect.pre(() => { void viewKey; viewSince = performance.now(); });
+  // A decided part leaves its place to the next one, as a card does.
+  const topPartId = $derived(topPart?.id);
+  $effect.pre(() => { void viewKey; void topPartId; newOnPage(); });
+  $effect(() => stopMissedPresses((target) => Boolean(decisionScope()?.contains(target)
+    || screenElement?.querySelector("[data-deck-item]:not([data-deck-leaving])")?.contains(target)
+    || target.closest("[data-review-top-decisions]"))));
 
   let rootElement = $state<HTMLElement | null>(null);
   let cardScroll = 0;
@@ -848,7 +855,7 @@
   let noteFollows = false;
   function decideWithKey(kind: "approve" | "sendBack", from: Element | null): void {
     const button = decisionButton(kind, from);
-    if (!button) return;
+    if (!button || tooEarly()) return;
     const fromNote = isPageBox(from);
     if (pressDecision(button)) noteFollows = fromNote;
   }
@@ -905,12 +912,12 @@
       registerShortcut({
         id: "skip",
         available: () => !showFinal && !landing && currentItem !== null && !keysHeld(),
-        run: () => { noteFollows = false; if (currentItem) skip(currentItem); },
+        run: () => { if (tooEarly()) return; noteFollows = false; if (currentItem) skip(currentItem); },
       }),
       registerShortcut({
         id: "openTicket",
         available: () => !showFinal && !landing && currentItem?.review_item_type === 'page' && !keysHeld(),
-        run: () => { if (currentItem) openTicket(currentItem); },
+        run: () => { if (currentItem && !tooEarly()) openTicket(currentItem); },
       }),
     ];
     return () => {

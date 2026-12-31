@@ -12,6 +12,7 @@ import {
   connectedMessage,
   expect,
   openReviewPass,
+  settleAnimations,
   test,
   ticketPrincipal,
   WAIT_MS,
@@ -95,6 +96,8 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
 
   await page.locator('[data-review-return="skipped"]').click();
   await expect(form).toBeVisible();
+  // A press in the first moment of a card does nothing.
+  await settleAnimations(page);
   await form.getByLabel('Key from Provider', { exact: true }).fill('synthetic-review-key-' + randomUUID());
   await form.getByRole('button', { name: 'Save key', exact: true }).click();
   await expect(page.locator(`[data-review-ask="credential"]`)).toHaveCount(0);

@@ -63,7 +63,7 @@
               <small>{claimHolder(claim)}</small>
               {#if claim.problem}<small class="problem" role="alert">{claim.problem}</small>{/if}
             </div>
-            <div class="judge">
+            <div class="judge" data-deck-still>
               <Button variant="ghost" aria-label={`Reject: ${claim.text}`} onclick={() => void judge([claim], false)}>Reject</Button>
               <Button variant="secondary" aria-label={`Accept: ${claim.text}`} onclick={() => void judge([claim], true)}>Accept</Button>
             </div>
