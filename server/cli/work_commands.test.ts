@@ -494,11 +494,19 @@ async function memory_commands_send_only_what_changes() {
       ['PUT', '/api/memory', { json_body: { suggests_claims: true } }],
     ]);
     request.mockReset();
-    request.mockImplementation(async (_inv, method) =>
-      method === 'GET'
-        ? { chat_exports: { mapping: { format: 'chatgpt' } } }
-        : { pages: 1, unchanged: 0, secrets: 0, unreadable: [0], slug: 'voice-notes/blue' },
-    );
+    const result = {
+      pages: 1,
+      unchanged: 0,
+      secrets: 0,
+      unreadable: [0],
+      slug: 'voice-notes/blue',
+    };
+    let asked = 0;
+    request.mockImplementation(async (_inv, method, path) => {
+      if (method === 'POST') return { work: 'w' };
+      if (path.endsWith('/w')) return ++asked === 1 ? { running: true } : { result };
+      return { chat_exports: { mapping: { format: 'chatgpt' } } };
+    });
     const chats = ['Kites', 'Lanterns'].map((title) => ({ title, mapping: {} }));
     const checked = await run(['memory', 'chats', '-', '--chat', '2'], SERVER, async () =>
       Buffer.from(JSON.stringify(chats)),
@@ -510,7 +518,10 @@ async function memory_commands_send_only_what_changes() {
     expect(request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
       ['GET', '/api/memory'],
       ['POST', '/api/memory/parts'],
+      ['GET', '/api/memory/parts/w'],
+      ['GET', '/api/memory/parts/w'],
       ['POST', '/api/memory/parts'],
+      ['GET', '/api/memory/parts/w'],
     ]);
     request.mockReset();
     request.mockResolvedValue(page);

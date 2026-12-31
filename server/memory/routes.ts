@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { CHAT_EXPORTS } from '../drivers/built_in.ts';
 import type { ChatSelection } from './chats.ts';
 import type { VoiceNote } from './voice.ts';
@@ -19,6 +20,10 @@ import {
 import type { Memory } from './memory.ts';
 import type { MemoryService } from './service.ts';
 
+/** Less than the limit of a live read. */
+const WAIT_FOR_RESULT_MS = 10_000;
+/** A machine repeats a read whose answer was lost, so a read result stays. */
+const KEEP_RESULT_MS = 3_600_000;
 const MODEL_SCHEMA = {
   type: ['object', 'null'],
   additionalProperties: false,
@@ -184,6 +189,7 @@ export function create_memory_routes({
       },
     );
     const parts_of_commands = new Transfers();
+    const works = new Map<string, { result: Promise<object>; ended: number | null }>();
     app.post('/memory/parts', async (request) => {
       user_or_chief(request);
       const whole = parts_of_commands.receive(caller(request), request.body);
@@ -192,9 +198,34 @@ export function create_memory_routes({
       const body: unknown = JSON.parse(voice ?? chats ?? 'null');
       if (!request.validateInput(body, voice === undefined ? CHATS_SCHEMA : VOICE_SCHEMA))
         throw new PlannerError('validation', 'Send one voice note, or the chats of one export.');
-      return voice === undefined
-        ? memory.chats(body as ChatSelection)
-        : memory.voice(body as VoiceNote);
+      for (const [id, { ended }] of works)
+        if (ended !== null && ended < Date.now() - KEEP_RESULT_MS) works.delete(id);
+      const result: Promise<object> =
+        voice === undefined ? memory.chats(body as ChatSelection) : memory.voice(body as VoiceNote);
+      const work = { result, ended: null as number | null };
+      const end = () => void (work.ended = Date.now());
+      void result.then(end, end);
+      const id = randomUUID();
+      works.set(id, work);
+      return { work: id };
+    });
+    // A call through a machine ends after minutes, and this work can take longer. So the command asks again.
+    app.get('/memory/parts/:id', async (request) => {
+      user_or_chief(request);
+      const work = works.get((request.params as { id: string }).id);
+      if (!work)
+        throw new PlannerError(
+          'not_found',
+          'The home restarted before it had the result. Look in the memory, then try again.',
+        );
+      const { promise: waited, resolve } = Promise.withResolvers<null>();
+      const timer = setTimeout(resolve, WAIT_FOR_RESULT_MS, null);
+      try {
+        const result = await Promise.race([work.result, waited]);
+        return result ? { result } : { running: true };
+      } finally {
+        clearTimeout(timer);
+      }
     });
     const transfers = new Transfers();
     app.post('/memory/past-work', async (request) => {

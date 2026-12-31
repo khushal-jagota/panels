@@ -18,13 +18,13 @@ const PART_CHATS = 20;
 const PART_LETTERS = 4_000_000;
 
 async function send_in_parts(inv: Invocation, files: Record<string, string>) {
-  let result;
+  let sent;
   for (const json_body of parts(files))
-    result = await send(inv, 'POST', MEMORY_PARTS_PATH, {
-      json_body,
-      transport_limits: { connect_ms: 30_000, write_ms: 30_000, read_ms: 1_830_000 },
-    });
-  return result;
+    sent = await send(inv, 'POST', MEMORY_PARTS_PATH, { json_body });
+  for (;;) {
+    const { result } = await send(inv, 'GET', `${MEMORY_PARTS_PATH}/${sent.work}`);
+    if (result) return result;
+  }
 }
 export async function save_voice_note(inv: Invocation): Promise<CommandResult> {
   const { audio, as_json } = inv.values;

@@ -13,7 +13,7 @@ import { copyFileSync, readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import Fastify from 'fastify';
 import { createDatabase } from '../core/database/index.ts';
 import { registerArea } from '../core/authority/register.ts';
@@ -39,6 +39,20 @@ import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { send_message, sender_label } from '../message_delivery/service.ts';
 import { PromptDeliveryStarted, type ConversationSystem } from '../conversation/contracts.ts';
+import { run as run_cli } from '../cli/main.ts';
+import { NEAR_DOOR } from '../connections/testing/near_door.ts';
+import { PROTOCOL_VERSION } from '../execution_configuration.ts';
+import type { GatewayOptions } from '../executor/machine/ipc/contracts.ts';
+import { AgentGateway } from '../executor/machine/ipc/gateway.ts';
+import * as ipc_client from '../executor/machine/ipc_client.ts';
+import { MachineHttpClient } from '../executor/machine/transport/http.ts';
+
+// The limit of one call through a machine is minutes. This makes a call that waits for its work fail soon.
+vi.mock('../connections/configuration.ts', async (original) => ({
+  ...(await original<typeof import('../connections/configuration.ts')>()),
+  SERVICE_CALL_SECONDS: 3,
+}));
+
 // Risk: A new area can bypass rank admission or lose matched parameter names.
 test('registered area applies rank admission for owner, Worker, Manager, and Chief', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'panels-authority-')),
@@ -64,6 +78,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   };
   const slug = 'voice-notes/blue';
   let saved = '';
+  let voice_agent_waits: Promise<void> | undefined;
   const stored: string[] = [];
   const imports: string[] = [];
   let missing = false;
@@ -262,6 +277,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
       run: async (_, work) => {
+        await voice_agent_waits;
         expect(work.uses_memory).toBe(true);
         expect(work.text).toContain('voice-note-ingest/hardening.md');
         expect(work.text).not.toContain('Cloud9-example');
@@ -660,14 +676,71 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     expect((await send_part(pieces[0]!, managerHeaders)).json().error.code).toBe('agent_forbidden');
     let last;
     for (const piece of pieces) last = await send_part(piece);
-    expect(last!.json()).toMatchObject({ pages: 1, unreadable: [] });
+    const url = `/api/memory/parts/${last!.json().work}`;
+    const result_for = async (headers: typeof chiefHeaders) =>
+      (await app.inject({ url, headers })).json();
+    expect((await result_for(managerHeaders)).error.code).toBe('agent_forbidden');
+    // A machine repeats a read whose answer was lost.
+    for (const _ of [1, 2])
+      expect((await result_for(chiefHeaders)).result).toMatchObject({ pages: 1, unreadable: [] });
     for (const wrong of [{ voice: '{}' }, { chats: '{"chats":[]}' }, { other: '{}' }] as Record<
       string,
       string
     >[])
       for (const piece of parts(wrong)) expect((await send_part(piece)).statusCode).toBe(400);
-    for (const piece of parts({ voice: JSON.stringify(voice) }))
-      expect((await send_part(piece)).json()).toEqual({ slug });
+    // Risk: a voice note that takes longer than one call through a machine loses its result.
+    const call_ended = Promise.withResolvers<void>();
+    voice_agent_waits = call_ended.promise;
+    // The home end of a machine: it gives each request to the server as The Boss.
+    const home = Fastify();
+    home.post<{ Body: { path: string; body?: object } }>('/*', async (request, reply) => {
+      const { path: url, body: payload } = request.body;
+      const method = payload ? 'POST' : 'GET';
+      const answer = await app.inject({ method, url, headers: chiefHeaders, payload });
+      return reply.code(answer.statusCode).send(answer.json());
+    });
+    await home.listen({ path: join(dir, 'home.sock') });
+    const client = new MachineHttpClient(join(dir, 'home.sock'), 'machine', {
+      application_revision: 'a'.repeat(40),
+      protocol_version: PROTOCOL_VERSION,
+      spool_format_version: 5,
+      executor_incarnation: 'inc',
+      connection_generation: 0,
+    });
+    const gateway = new AgentGateway({
+      connections: NEAR_DOOR,
+      runner: {
+        authenticate: () => ({
+          reference: { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'c_chief' },
+          active_turn: null,
+          owner: CHIEF,
+        }),
+        admission_stopped: false,
+      } as unknown as GatewayOptions['runner'],
+      outbox: {} as GatewayOptions['outbox'],
+      presence: {} as GatewayOptions['presence'],
+      client,
+      request_exit() {},
+      async settle_catalogs() {},
+      on_failure: (error) => {
+        throw error;
+      },
+    });
+    const ipc = vi.spyOn(ipc_client, 'request').mockImplementation(async (operation, payload) => {
+      const request = { operation, payload, child_id: 'child', capability: 'capability' };
+      const answer = await gateway.handle({ request_id: 'command', ...request });
+      if (operation === 'write') call_ended.resolve();
+      return answer;
+    });
+    try {
+      const args = ['memory', 'voice', '--note-id', voice.id, '--message', voice.transcript];
+      const noted = await run_cli(args, { PLAN_ACTOR: 'chief', PLAN_EXECUTOR_ROOT: dir });
+      expect(noted).toMatchObject({ exit_code: 0, stdout: `Saved in ${slug}.\n` });
+    } finally {
+      ipc.mockRestore();
+      await client.stop({ deadline: monotonic_seconds() + 5 });
+      await home.close();
+    }
     for (const path of ['/try-again', '/learning/try-again', '/allow-removal'])
       expect(await by_the_boss('POST', path), path).toBe(200);
     expect(await by_the_boss('GET', '/learning/not-used')).toBe(200);
