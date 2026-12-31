@@ -3,6 +3,7 @@ import { clientFetch, type RequestTransport } from "./clientIdentity";
 import { utf8ByteLength } from "./encoding";
 import { mutationHeaders } from "./releaseMonitor";
 import { RequestLimitError } from "./requestLimit/limit";
+import { isProxyAnswer } from "./repeatedReads";
 
 export type JsonValue =
   | null
@@ -105,6 +106,7 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
   }
 
   const { message, error } = serverError(raw);
+  if (["GET", "HEAD"].includes(method) && message === null && !error && isProxyAnswer(response.status)) throw noAnswer(method, "network");
   if (error && "code" in error) {
     throw new PlannerFetchError(message ?? "request failed", String(error.code), {
       detail: error.detail, status: response.status, isPlannerError: true

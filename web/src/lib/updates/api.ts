@@ -1,3 +1,4 @@
+import { isProxyAnswer } from "../repeatedReads";
 import { serverError } from "../serverError";
 import { clientFetch } from "../clientIdentity";
 import { get, writable } from "svelte/store";
@@ -68,7 +69,7 @@ async function postUpdate(status: UpdateStatus, request: UpdateActionRequest): P
     const { message, plain } = serverError(refusal);
     const words = plain ? null : message;
     // A proxy answers for a home that restarts.
-    if (words === null && [502, 503, 504].includes(response.status)) throw noAnswer();
+    if (words === null && isProxyAnswer(response.status)) throw noAnswer();
     throw new Error(words ?? "Regular Staff could not start the update. Try again.");
   }
   return response;

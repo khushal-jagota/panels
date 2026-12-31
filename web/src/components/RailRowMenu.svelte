@@ -29,7 +29,8 @@
   const ticket = createQuery(() => ({ ...queries.workspaceTicket(target.kind === "ticket" ? target.id : ""), enabled: target.kind === "ticket" }));
   const manager = createQuery(() => ({ ...queries.managerWorkspaceContent(target.kind === "manager" ? target.id : ""), enabled: target.kind === "manager" }));
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: target.kind === "chief" }));
-  $effect(() => { if (ticket.error || manager.error || chief.error) { error = ticket.error ?? manager.error ?? chief.error; onclose(false); } });
+  const readError = $derived(ticket.error ?? manager.error ?? chief.error);
+  $effect(() => { if (readError) onclose(false); });
 
   async function copyLink(href: string): Promise<void> {
     error = null;
@@ -53,7 +54,7 @@
   <HolderActions owner={{ kind: "chief" }} machineId={chief.data.machine_id} bind:error {at} {onclose} {lead} />
 {/if}
 </div>
-{#if error}<ErrorLine {error} />{:else if note}<p class="rail-row-menu-note" role="status">{note}</p>{/if}
+{#if error ?? readError}<ErrorLine error={error ?? readError} />{:else if note}<p class="rail-row-menu-note" role="status">{note}</p>{/if}
 
 <style>
   .rail-row-menu-actions { position:absolute; width:0; height:0; overflow:hidden; }

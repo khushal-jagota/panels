@@ -65,6 +65,7 @@
   import { get } from "svelte/store";
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
   import { isRegularStaffUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachRegularStaff, shownReadError } from "../../lib/connectionSign";
+  import { connectionNow, isRepeatedRead } from "../../lib/repeatedReads";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessage } from "../../lib/conversation/sentMessages/fate";
@@ -217,7 +218,7 @@
   }), () => queryClient);
   let pickerReadError = $derived.by(() => {
     const problem = pickerTicketId === null ? null : shownReadError(pickerQuery.error, pickerQuery.data !== undefined);
-    return problem ? sentenceFor(problem) : null;
+    return problem && !isRepeatedRead(problem, $connectionNow) ? sentenceFor(problem) : null;
   });
   async function retryScopedChoices(): Promise<void> {
     if (pickerTicketId === null) return;

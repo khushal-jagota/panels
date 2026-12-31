@@ -1,4 +1,5 @@
-import { QueryClient, type Query } from "@tanstack/svelte-query";
+import { QueryCache, QueryClient, type Query } from "@tanstack/svelte-query";
+import { noteRepeatedRead } from "./repeatedReads";
 import { boundInactiveQueries } from "./resourceVersions/cache";
 
 /** The mounting observer is already counted when the mount decides whether to fetch. */
@@ -8,6 +9,8 @@ function alreadyShown(query: Query): boolean {
 }
 
 export const queryClient = new QueryClient({
+  // The screen refresh reads an active query again when the connection returns.
+  queryCache: new QueryCache({ onError: (error, query) => { if (query.isActive()) noteRepeatedRead(error); } }),
   defaultOptions: {
     queries: {
       structuralSharing: true,
