@@ -240,15 +240,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       claims: async () => [],
       judge: async () => true,
     },
-    mac: {
-      macs: () => [],
-      settle: async () => {},
-      state: async () => ({ kind: 'away' }),
-      show: async () => {},
-      address: async () => ({ port: 0, key: '' }),
-      close: () => {},
-    },
-    has_mac_helper: false,
+    mac: { close: () => {}, open: (_source, _read, work) => work({ port: 1, key: '' }) },
     agents: {
       options: async () =>
         memory_agent_is_there
@@ -747,15 +739,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     for (const path of ['/try-again', '/learning/try-again'])
       expect(await by_the_boss('POST', path), path).toBe(200);
     expect(await by_the_boss('GET', '/learning/not-used')).toBe(200);
-    for (const [method, path] of [
-      ['PUT', ''],
-      ['POST', '/allow'],
-    ] as const) {
-      const url = '/api/memory/mac-sources/imessage' + path;
-      const payload = { machine_id: 'mac' };
-      const answer = await app.inject({ method, url, headers: chiefHeaders, payload });
-      expect(answer.json().error.code).toBe('agent_forbidden');
-    }
     // Risk: the memory and the search of Regular Staff open different conversations.
     const original_of = async (slug: string) =>
       Promise.all(

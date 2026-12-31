@@ -33,7 +33,7 @@ struct ConnectSheet: View {
                         .accessibilityIdentifier("connect.problem")
                 }
                 content
-                if [.form, .code].contains(run.phase), let other = run.otherWay {
+                if !request.isMessages, [.form, .code].contains(run.phase), let other = run.otherWay {
                     Button(run.otherWayTitle) { run.use(other) }.buttonStyle(ConnectionButtonStyle(kind: .quiet))
                 }
             }
@@ -49,7 +49,7 @@ struct ConnectSheet: View {
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height + RegularStaffTheme.Space.lg)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(busy)
-        .task(id: run.codeTurn) { await run.load() }
+        .task(id: run.codeTurn) { if !request.isMessages { await run.load() } }
         .onChange(of: run.problem) { _, problem in
             if let problem { Haptics.play(.error); AccessibilityNotification.Announcement(problem).post() }
         }
@@ -69,7 +69,9 @@ struct ConnectSheet: View {
             : again ? "Sign in to \(request.name) again" : request.service == nil ? request.title : "Connect \(request.name)"
         let line = other.map { ConnectRun.otherAccountLine(connected: $0, stopped: request.account?.name) } ?? (done ? "All your agents can use it." : again ? request.account?.name
             : request.service.map { Self.does[$0] ?? "For all your agents" } ?? "By its MCP address")
-        if let service = request.service {
+        if let service = request.service, request.isMessages {
+            ConnectionHead(service: service, name: request.name, detail: "All your agents can read what you allow, also what other people wrote to you.", compact: true)
+        } else if let service = request.service {
             ConnectionHead(service: service, iconName: request.name, name: title, detail: line, compact: true)
         } else {
             VStack(spacing: RegularStaffTheme.Space.xs) {
@@ -86,7 +88,9 @@ struct ConnectSheet: View {
     ]
 
     @ViewBuilder private var content: some View {
-        if run.phase == .done {
+        if request.isMessages {
+            MessagesSetup(request: request, store: store, onConnected: onConnected, ending: ending) { dismiss() }
+        } else if run.phase == .done {
             if let ending, let account = run.connectedAccount { ending(account) }
             Button("Done") { dismiss() }.buttonStyle(ConnectionButtonStyle()).accessibilityIdentifier("connect.done")
         } else if run.phase == .loading {

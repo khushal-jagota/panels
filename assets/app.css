@@ -8,7 +8,7 @@ html {
   overflow: clip;
 }
 
-/* Keep the workspace visible until the update picture paints. */
+/* The update page and the capture windows of the Mac app: what is behind stays visible. */
 html[data-update-page] { color-scheme: normal; }
 html[data-update-page] body { background: transparent; }
 

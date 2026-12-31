@@ -6,7 +6,7 @@ export type SidebarPicture =
   | "cant-reach" | "back-again" | "update" | "add-iphone" | "iphone-added"
   | "another-computer" | "notifications" | "old-iphone" | "stickers"
   | "connection-stopped" | "connections-stopped" | "self-improving"
-  | "wrap" | "wrapped";
+  | "wrap" | "wrapped" | "point";
 export const pictureUrl = (picture: SidebarPicture) => `/assets/sidebar-cards/${picture}.webp`;
 
 export type SidebarCard = {
@@ -28,9 +28,14 @@ export type SidebarCard = {
   /** `sending`: the connection is back and saved work is on its way. */
   phase?: "rest" | "running" | "sending" | "done";
   otherDevice?: boolean;
+  /** An offer that waits behind every other card. */
+  last?: boolean;
   statusAction?: "install" | "refresh" | "retry" | "reconnect" | "retry_machines";
   health?: string;
 };
+
+/** A person closed this step or offer on this device, or does not need it anymore. */
+export const dismissedCard = (id: string) => "sidebar.dismissed." + id;
 
 export const sidebarRequests = writable<Record<string, SidebarCard>>({});
 
@@ -50,7 +55,7 @@ function priority(card: SidebarCard) {
     case "notice": return 3;
     case "step": return card.otherDevice ? 5 : 4;
     case "cleanup": return 6;
-    case "offer": return 7;
+    case "offer": return card.last ? 8 : 7;
   }
 }
 
@@ -58,7 +63,6 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
   getItem(key) { try { return localStorage.getItem(key); } catch { return null; } },
   setItem(key, value) { try { localStorage.setItem(key, value); } catch {} },
 }) {
-  const hidden = (id: string) => "sidebar.dismissed." + id;
   let step: string | null | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let confirmation: string | undefined;
@@ -72,7 +76,7 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
       if (!cards.some(card => card.id === id && leaves(card))) finished.delete(id);
     }
     const next = cards.filter(card => !finished.has(card.id) &&
-      (!isStep(card) || ((step === undefined || step === card.id) && !storage.getItem(hidden(card.id)))))
+      (!isStep(card) || ((step === undefined || step === card.id) && !storage.getItem(dismissedCard(card.id)))))
       .sort((a, b) => priority(a) - priority(b))[0] ?? null;
     if (next && isStep(next)) step = next.id;
     else if (next && next.kind !== "notice" && step === undefined) step = null;
@@ -94,7 +98,7 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
     dismiss(card: SidebarCard) {
       if (!isStep(card)) return;
       step = null;
-      storage.setItem(hidden(card.id), "1");
+      storage.setItem(dismissedCard(card.id), "1");
       show(requests);
     },
     destroy() { clearTimeout(timer); },

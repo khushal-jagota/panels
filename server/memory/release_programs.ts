@@ -1,4 +1,4 @@
-/** Makes the files that homes download, and puts the Mac app of GBrain in its package. No home calls it. */
+/** Makes the files that homes download. No home calls it. */
 import { createHash } from 'node:crypto';
 import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
@@ -10,7 +10,6 @@ import { MAC_HOME_MINIMUM_OS } from '../environments/release/mac_home_configurat
 import { collect_mac_home_inventory } from '../environments/release/mac_home_native.ts';
 import { complete_node_runtime } from '../environments/release/native_inventory.ts';
 import { run_release_command } from '../environments/release/process.ts';
-import { PACKAGED_HELPER_APP } from './mac/helper_app.ts';
 import {
   PINNED,
   folder_sha256,
@@ -157,22 +156,6 @@ export async function pack_programs(root: string, file: string): Promise<PackedF
   });
   await writeFile(file, packed);
   return { sha256: createHash('sha256').update(packed).digest('hex'), bytes: packed.length };
-}
-/** The home offers a Mac for iMessage and Apple Contacts only if its package has this app. */
-export async function add_mac_helper(app_root: string, execution: ReleaseExecution): Promise<void> {
-  const file = PINNED.gbrain.files.helper;
-  if (!file) return;
-  const folder = dirname(join(app_root, PACKAGED_HELPER_APP));
-  const archive = join(folder, file.name);
-  await mkdir(folder);
-  await writeFile(archive, await read_pinned_file(file, execution.signal));
-  // Only `ditto` keeps the signature of an app as it is.
-  await run_release_command(
-    ['/usr/bin/ditto', '-x', '-k', archive, folder],
-    { timeout_seconds: null },
-    execution,
-  );
-  await rm(archive);
 }
 /** A library name is often a link to the full version. The package holds one plain file. */
 async function keep(from: string, to: string, name: string): Promise<void> {

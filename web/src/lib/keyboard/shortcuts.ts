@@ -39,6 +39,7 @@ export function keyCap(glyphs: string, mac = isMacPlatform()): string {
   return glyphs
     .replace("⇧⌘", "Ctrl+Shift+")
     .replace(/⌘/g, "Ctrl+")
+    .replace(/⌥/g, "Alt+")
     .replace(/⇧/g, "Shift+")
     .replace(/↩/g, "Enter");
 }
