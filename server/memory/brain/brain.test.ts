@@ -56,6 +56,7 @@ case "$name $1" in
   "gbrain delete") if [ -e "$MARKS/page-gone" ]; then echo "Error [page_not_found]" >&2; exit 1; fi ;;
   "gbrain import") [ "$GBRAIN_EMBEDDING_MULTIMODAL" = true ] || exit 1; echo '{"errors":0,"imported":1}' ;;
   "gbrain sync") if [ "$3" = fireflies-full ] && [ -e "$MARKS/no-transcript" ]; then echo connector_access_denied >&2; exit 1; fi
+    if [ "$3" = messages ]; then echo "Garden Shop: not found" >&2; echo "Sync PARTIAL [connector_item_failures]: 1 connector item(s) failed to import; 63 page(s) written."; exit 1; fi
     if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
   "gbrain providers") [ "$6" != litellm:silent ] ;;
@@ -474,9 +475,13 @@ test('a reading adds its source once, and a stop ends it', async () => {
     calls().filter((call) => call === 'gbrain sources set-sync fireflies-old off'),
   ).toHaveLength(1);
   expect(calls()).not.toContain('gbrain sources archive fireflies-old');
+  // The log says why and how many, and never which chat.
+  await expect(brain.read_mac('imessage', { port: 1, key: 'k' }, 'UTC')).rejects.toThrow(
+    /^connector_item_failures, 1$/,
+  );
   writeFileSync(reads_for_hours, '');
   const reading = expect(read('three')).rejects.toThrow();
-  await vi.waitFor(() => expect(syncs()).toHaveLength(11));
+  await vi.waitFor(() => expect(syncs()).toHaveLength(12));
   await brain.stop();
   await reading;
   expect(brain.activity).toBe('off');

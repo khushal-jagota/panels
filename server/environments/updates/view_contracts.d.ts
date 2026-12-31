@@ -130,7 +130,9 @@ export interface AgentProgramReport {
   state: 'away' | 'machine' | 'checking' | 'done';
   note?: string;
   programs: {
+    backend_key: string;
     result: string;
+    /** What the person must know about the result, such as why it failed. */
     step?: string;
     name: string;
     state:

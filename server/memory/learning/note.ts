@@ -24,6 +24,19 @@ const LEFT_OUT: Readonly<Record<Exclude<Writer, 'person'>, string>> = {
   other: '[Here the User pasted words of somebody else.]',
   unsure: '[Here is a part that somebody else possibly wrote.]',
 };
+export interface PartLine {
+  readonly at: number;
+  readonly text: string;
+  /** The User wrote a part of it themselves. */
+  readonly has_own_words: boolean;
+  /** The place in `said`, for a message of the User. */
+  readonly message: number | null;
+}
+/** What only some parts of long work get. */
+export interface PartExtra {
+  readonly instruction: string;
+  readonly context: string;
+}
 /**
  * The questions for the small model. Long work has more than one. Of a message of the User, it gets
  * only what the User wrote.
@@ -34,17 +47,22 @@ export function reading_questions(
   instruction: string,
   starts: string,
   part_characters = PART_CHARACTERS,
-  context = '',
+  extra: (part: number, parts: readonly (readonly PartLine[])[]) => PartExtra | null = () => null,
 ): string[] {
-  const messages = said_pieces.values();
-  const lines = work.lines.map((line) => {
+  let messages = 0;
+  const lines = work.lines.map((line): PartLine => {
     const is_said = line.by === 'user' && line.text.trim();
+    const message = is_said ? messages++ : null;
+    const pieces = message === null ? [] : joined(said_pieces[message] ?? []);
     const text = is_said
-      ? joined(messages.next().value ?? [])
-          .map(({ text, by }) => (by === 'person' ? text.trim() : LEFT_OUT[by]))
-          .join('\n')
+      ? pieces.map(({ text, by }) => (by === 'person' ? text.trim() : LEFT_OUT[by])).join('\n')
       : cut(line.text, AGENT_TEXT);
-    return `### ${NAMES[line.by]}${line.about ? ` (${line.about})` : ''}\n${text}`;
+    return {
+      at: line.at,
+      text: `### ${NAMES[line.by]}${line.about ? ` (${line.about})` : ''}\n${text}`,
+      message,
+      has_own_words: pieces.some(({ text, by }) => by === 'person' && text.trim()),
+    };
   });
   const used = new Set(work.said.map(({ stage }) => stage));
   const about = [
@@ -57,31 +75,32 @@ export function reading_questions(
   const troubles = work.troubles.length
     ? `## Failed steps and long steps of the Worker\n${work.troubles.map((one) => `- ${one}`).join('\n')}`
     : '';
-  const parts: string[][] = [[]];
+  const parts: PartLine[][] = [[]];
   let size = 0;
   for (const line of lines) {
-    if (size + line.length > part_characters && parts.at(-1)!.length) {
+    if (size + line.text.length > part_characters && parts.at(-1)!.length) {
       parts.push([]);
       size = 0;
     }
     parts.at(-1)!.push(line);
-    size += line.length;
+    size += line.text.length;
   }
-  return parts.map((part, index) =>
-    framed_question(
-      instruction,
+  return parts.map((part, index) => {
+    const more = extra(index, parts);
+    return framed_question(
+      instruction + (more?.instruction ?? ''),
       [
         ...about,
-        context,
+        more?.context,
         `## What was said${parts.length > 1 ? `, part ${index + 1} of ${parts.length}` : ''}`,
-        ...part,
+        ...part.map(({ text }) => text),
         index === parts.length - 1 ? troubles : '',
       ]
         .filter(Boolean)
         .join('\n\n'),
       starts,
-    ),
-  );
+    );
+  });
 }
 
 const PASTED = 'Somebody else wrote this. The User pasted it, and it is not their view:';

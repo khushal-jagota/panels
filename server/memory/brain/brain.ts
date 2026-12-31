@@ -283,11 +283,15 @@ export class Brain {
     if (this.#state!.source_ports?.[source] !== address.port)
       await this.#add_source(gbrain, source, address, time_zone);
     // A stop waits for this. After a read that is cut off, there is often no new copy for the backup.
-    const { code, err } = await gbrain.run(['sync', '--source', SOURCE_IDS[source]], {
+    const { code, out, err } = await gbrain.run(['sync', '--source', SOURCE_IDS[source]], {
       limit_seconds: null,
     });
-    // The text of GBrain can name a chat, so the log gets only its code.
-    if (code !== 0) throw new Error(/Error \[\w+\]/.exec(err)?.[0] ?? `sync ended with ${code}`);
+    if (code === 0) return;
+    // The text of GBrain can name a chat, so the log gets only its code and how many failed.
+    const partial = /^Sync PARTIAL \[(\w+)\](?:: (\d+) )?/m.exec(out)?.slice(1).filter(Boolean);
+    throw new Error(
+      /Error \[\w+\]/.exec(err)?.[0] ?? partial?.join(', ') ?? `sync ended with ${code}`,
+    );
   }
   /** Null when a stop ended it. */
   async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {

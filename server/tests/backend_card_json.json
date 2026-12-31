@@ -804,7 +804,7 @@
           "update_command": null,
           "latest_version": null,
           "update_available": false,
-          "detail": "Update this copy of Codex with its installer on this machine. The administrator can specify its updater in /etc/panels/backend-updates.json."
+          "detail": "Update this copy of Codex with its installer on this machine."
         },
         "diagnoses": [],
         "read_at": null,
