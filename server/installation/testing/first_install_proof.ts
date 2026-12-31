@@ -733,8 +733,10 @@ try {
         if (!current_candidate) return;
         const old = await run('rollback-panels', [join(bin, 'panels'), 'ticket', '--help']);
         const other = await run('rollback-staff', [join(bin, 'staff'), 'ticket', '--help']);
-        assert.match(old, /Usage: panels ticket/);
-        assert.equal(other.replaceAll('staff ', 'panels '), old);
+        // After the update of the home, a joined machine can still go back. The old command then
+        // names the new one.
+        assert.match(old, /Usage: (panels|staff) ticket/);
+        assert.equal(other.replaceAll('staff ', 'panels '), old.replaceAll('staff ', 'panels '));
         if (system === 'darwin')
           await run('rollback-console', [mac_now().console, 'executor', '--help']);
       },
