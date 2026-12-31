@@ -7,7 +7,8 @@ async function pressUpdate(workspace: Page) {
   await workspace.evaluate(() => document.querySelector<HTMLElement>('[data-status-action=install], #update')!.focus());
   await workspace.keyboard.press('Enter');
   const modal = await opening;
-  await modal.waitForURL('regularstaff://update/');
+  // The last app with the old ID still uses the earlier address.
+  await modal.waitForURL(/^(regularstaff|panels):\/\/update\/$/);
   return modal;
 }
 
