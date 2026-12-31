@@ -21,7 +21,11 @@
   let arrived = false;
   let timers: ReturnType<typeof setTimeout>[] = [];
   const serial = $derived(crewSerial(id));
-  const stage = $derived(crewPlaces(placement, serial, seats.findLastIndex((ticket) => ticket !== null) + 1));
+  const count = $derived(seats.findLastIndex((ticket) => ticket !== null) + 1);
+  const stage = $derived(crewPlaces(placement, serial, count));
+  // A figure that leaves needs its place until it is gone, so the number of places never goes down.
+  let drawnPlaces = $state(0);
+  $effect.pre(() => { drawnPlaces = Math.max(untrack(() => drawnPlaces), count); });
   const looks = $derived(CREW_EYES.map((_, index) => character ? { character, colour, eyes: CREW_EYES[(index * 5 + serial) % CREW_EYES.length] } : null));
 
   function seat(next: readonly string[]): void {
@@ -53,7 +57,7 @@
 </script>
 
 <span bind:this={element} class="crew" aria-hidden="true" style:clip-path={stage.clip ? `inset(0 0 ${stage.clip}px 0)` : undefined}>
-  {#each stage.places as place, index (index)}
+  {#each stage.places.slice(0, drawnPlaces) as place, index (index)}
     <CrewFigure {place} awaited={lit} lit={together} bind:colored={colored[index]} present={seats[index] !== null} look={looks[index % CREW_EYES.length]} />
   {/each}
 </span>

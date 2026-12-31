@@ -16,12 +16,14 @@ struct ConversationScrollPolicy: Equatable {
     private(set) var hasNewOutput = false
     private(set) var userScrolling = false
     private(set) var heldForTap = false
+    /// The person works in a live page of the thread, so nothing moves it, also at the newest line.
+    private(set) var worksInPage = false
     private var newestLineVisible = true
 
-    var shouldFollowContent: Bool { followsLatest && !userScrolling && !returningToLatest }
+    var shouldFollowContent: Bool { followsLatest && !userScrolling && !returningToLatest && !worksInPage }
     /// After a tap, a keyboard or composer change holds the bottom edge, so it never covers the
     /// newest line or the end of what the tap opened. A reader in history keeps their row.
-    var holdsBottomEdgeOnResize: Bool { heldForTap && !userScrolling }
+    var holdsBottomEdgeOnResize: Bool { (heldForTap || worksInPage && followsLatest) && !userScrolling }
 
     mutating func beginGesture() {
         userScrolling = true
@@ -32,9 +34,19 @@ struct ConversationScrollPolicy: Equatable {
 
     /// Following would pin the bottom edge and push the tapped row up, so the view holds still.
     mutating func tap() {
+        worksInPage = false
         guard shouldFollowContent else { return }
         followsLatest = false
         heldForTap = true
+    }
+
+    mutating func enterPage() { worksInPage = true }
+
+    mutating func leavePage(distance: Double) {
+        guard worksInPage else { return }
+        worksInPage = false
+        if followsLatest { followsLatest = distance <= ConversationScrollConfiguration.nearLatestDistance }
+        measure(distance: distance)
     }
 
     mutating func measure(distance: Double) {
@@ -50,24 +62,27 @@ struct ConversationScrollPolicy: Equatable {
         }
     }
 
-    mutating func endGesture(distance: Double) {
+    /// Without the keyboard in a page, a scroll to the newest line leaves the page.
+    mutating func endGesture(distance: Double, typesInPage: Bool = false) {
         userScrolling = false
         followsLatest = distance <= ConversationScrollConfiguration.nearLatestDistance
+        if followsLatest && !typesInPage { worksInPage = false }
         measure(distance: distance)
         if followsLatest { showLatest = false; hasNewOutput = false }
     }
 
     mutating func receiveOutput() {
-        if heldForTap && newestLineVisible {
+        if heldForTap && newestLineVisible && !worksInPage {
             heldForTap = false
             followsLatest = true
             return
         }
-        if !followsLatest && !returningToLatest { hasNewOutput = true }
+        if (!followsLatest || worksInPage) && !returningToLatest { hasNewOutput = true }
     }
 
     mutating func returnToLatest() {
         heldForTap = false
+        worksInPage = false
         userScrolling = false
         followsLatest = true
         returningToLatest = true

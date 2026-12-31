@@ -354,7 +354,7 @@
     }
     if (connectionCard) cards.push(connectionCard);
     const programs = agentProgramCard(updates.data);
-    if (programs && !(route.name === "settings" && route.params.detail === "agent-programs")) cards.push(programs);
+    if (programs && !(route.name === "settings" && route.params.section === "backends")) cards.push(programs);
     const news = releasePageCard(updates.data, state);
     if (news) cards.push(news);
     else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, canUpdateApp));

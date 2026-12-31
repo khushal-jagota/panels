@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
+import WebKit
 import XCTest
 @testable import Panels
 
@@ -13,6 +14,7 @@ import XCTest
         var control = false
         var field = false
         var pictures = false
+        var page = false
     }
 
     @MainActor @Observable fileprivate final class Rows {
@@ -35,6 +37,7 @@ import XCTest
         let rows: Rows
         var body: some View {
             if row.field { return AnyView(card) }
+            if row.page { return AnyView(Page().frame(height: row.height)) }
             if row.pictures {
                 return AnyView(VStack(spacing: 0) {
                     Color.gray.frame(height: 100)
@@ -55,6 +58,16 @@ import XCTest
                 Color.gray.frame(height: rows.opened.contains(row.id) ? 100 : 80)
             }
         }
+    }
+
+    private struct Page: UIViewRepresentable {
+        func makeUIView(context: Context) -> WKWebView { WKWebView() }
+        func updateUIView(_ view: WKWebView, context: Context) {}
+    }
+
+    private final class Tap: UITapGestureRecognizer {
+        var place = CGPoint.zero
+        override func location(in view: UIView?) -> CGPoint { place }
     }
 
     private struct Harness: View {
@@ -564,6 +577,40 @@ import XCTest
         thread.rows.rows.append(Row(id: "newer", height: 80))
         try await settle(thread.view)
         XCTAssertEqual(thread.top("newer") + 80, thread.visibleBottom, accuracy: 0.5, "Back at the end, it follows again")
+    }
+
+    // Risk: a new message moves a page while the person fills it in at the newest line, or the
+    // thread never follows again.
+    func testATapInAPageHoldsItUntilTheAppTakesTheKeyboard() async throws {
+        var given = rows("r", 30)
+        given.append(Row(id: "page", height: 300, page: true))
+        let thread = try await thread(given)
+        let tap = Tap()
+        func touch(_ id: String) {
+            let frame = thread.layout.frame(of: id)!
+            tap.place = CGPoint(x: frame.midX, y: frame.midY)
+            _ = thread.view.delegate?.perform(NSSelectorFromString("tapped:"), with: tap)
+        }
+        let heard = try XCTUnwrap(thread.view.gestureRecognizers?.first { $0.delegate === thread.view.delegate && $0 is UITapGestureRecognizer })
+        let taken = UITapGestureRecognizer()
+        let page = WKWebView()
+        page.scrollView.addGestureRecognizer(taken)
+        XCTAssertEqual(heard.delegate?.gestureRecognizer?(heard, shouldRecognizeSimultaneouslyWith: taken), true, "The page does not keep the tap for itself")
+        touch("page")
+        let top = thread.top("page")
+        thread.rows.rows.append(Row(id: "new", height: 80))
+        thread.scroll.receiveOutput()
+        try await settle(thread.view)
+        XCTAssertEqual(thread.top("page"), top, accuracy: 0.5, "The page stays where the person writes")
+        thread.scroll.returnToLatest(animated: false)
+        try await settle(thread.view)
+        XCTAssertEqual(thread.top("new") + 80, thread.visibleBottom, accuracy: 0.5)
+
+        touch("page")
+        NotificationCenter.default.post(name: UITextView.textDidBeginEditingNotification, object: thread.view)
+        thread.rows.rows.append(Row(id: "newer", height: 80))
+        try await settle(thread.view)
+        XCTAssertEqual(thread.top("newer") + 80, thread.visibleBottom, accuracy: 0.5, "After the person leaves the page, it follows again")
     }
 
     // Risk: the composer empties during the animated return after a send from history. The thread

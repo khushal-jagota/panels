@@ -1,6 +1,7 @@
 import { usedOnAnotherDay } from "../src/lib/phone/installedApp.svelte";
 import { showStoppedCard } from "../src/lib/connections/stopped";
 import { wrappedCard } from "../src/lib/wrapped/month.svelte";
+import { agentProgramCard } from "../src/lib/updates/agentPrograms.svelte";
 import { releasePageCard, RELEASE_PAGE_HREF } from "../src/lib/updates/releasePage.svelte";
 import { sidebarQueue, sidebarRequests, type SidebarCard } from "../src/lib/sidebarCards";
 import { offerTimeLeft } from "../src/lib/stickers/offer";
@@ -68,6 +69,15 @@ describe("the update cover and sidebar", () => {
     expect(linux.statusAction).toBeUndefined();
     expect(updateCard("app_too_old", undefined)).toMatchObject({ title: "Update Regular Staff", action: "Update", statusAction: "install" });
     expect(updatePresentation({ ...base, connection: "unreachable" })).toEqual({ state: "unreachable" });
+    // Risk: a card appears although nothing failed, or a closed card hides a new failure.
+    const programs = (...states: string[]) => agentProgramCard({ agent_programs: [{ machine_id: "desk", name: "Desk", state: "done",
+      programs: states.map(state => ({ backend_key: state, name: state, result: "", state: state.startsWith("failed") ? "failed" : state,
+        ...(state.startsWith("failed") || state === "models_failed" ? { retry_id: state } : {}) })) }] } as unknown as UpdateStatus);
+    expect(programs("updated", "unchanged", "manual", "cancelled", "waiting", "updating", "models_failed")).toBeNull();
+    expect(programs("failed", "manual")).toMatchObject({ title: "An agent did not update", line: "failed on Desk" });
+    programs("failed")!.close!();
+    expect(programs("failed")).toBeNull();
+    expect(programs("failed", "failed2", "failed3")).toMatchObject({ title: "3 agents did not update", line: "failed on Desk, and 2 more" });
     const press = vi.fn();
     const { iphone, notifications, computer, old } = setupRequests(press);
     const storage = new Map<string, string>();
@@ -134,7 +144,7 @@ describe("the update cover and sidebar", () => {
     expect([left(14.25, 14), left(15, 14), left(73, 14), left(74, 14)]).toEqual([.75, 0, 0, 1]);
 
     // A month: the offer, the work without a way to close it, a failure, and the card that stays until somebody opens the page.
-    const december = { month: "2026-12", name: "December", type: null, tokens: 25_000 }, wrap = vi.fn(), openPage = vi.fn();
+    const december = { month: "2026-12", name: "December", type: null, tokens: 25_000, counting: false }, wrap = vi.fn(), openPage = vi.fn();
     const month = (change: object, waits: string | null = null) =>
       wrappedCard({ offer: december, months: [december], running: null, failed: null, agent: { key: "sample", label: "Sample" }, missing: null, ...change }, waits, { wrap, open: openPage });
     expect(month({ offer: null })).toBeNull();

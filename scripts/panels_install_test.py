@@ -15,6 +15,7 @@ from email.message import Message
 from pathlib import Path
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tarfile
@@ -403,6 +404,42 @@ class ExistingInstall(unittest.TestCase):
 
 
 class HostChecks(unittest.TestCase):
+    def test_home_can_retry_after_the_server_closes_first(self) -> None:
+        def run(*command, **kwargs):
+            ready = "show-environment" in command
+            return subprocess.CompletedProcess(command, 0 if ready else 1, "not-found", "Could not find service")
+
+        with (
+            tempfile.TemporaryDirectory() as home,
+            patch.object(Path, "home", return_value=Path(home)),
+            patch.object(panels_install, "socket_too_long", return_value=False),
+            patch.object(panels_install, "_run", run),
+            patch.object(panels_install.shutil, "which", return_value="systemctl"),
+            patch.object(panels_install.platform, "mac_ver", return_value=("15.0", (), "")),
+        ):
+            with socket.socket() as server:
+                server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                server.bind(("127.0.0.1", 0))
+                server.listen()
+                address = server.getsockname()
+                args = SimpleNamespace(command="home", root=Path(home) / "new", service="proof",
+                                       port=address[1], isolated_providers=False)
+                for target in ("linux", "darwin"):
+                    with self.assertRaisesRegex(ValueError, f"Another program uses port {args.port}") as error:
+                        panels_install.preflight(args, target)
+                    suggested = int(str(error.exception).split("--port ")[1].split()[0])
+                    self.assertNotEqual(suggested, args.port)
+                    self.assertTrue(panels_install.port_is_free(suggested))
+
+                # Closing the server end first leaves the home port in TIME_WAIT.
+                with socket.create_connection(address, timeout=5) as client:
+                    connection, _ = server.accept()
+                    connection.close()
+                    self.assertEqual(client.recv(1), b"")
+            for target in ("linux", "darwin"):
+                with self.subTest(target=target):
+                    panels_install.preflight(args, target)
+
     def test_only_a_missing_need_stops_a_system(self) -> None:
         repository = Path(__file__).parents[1] / "server/environments"
         systems = json.loads((repository / "release/testing/linux_systems.json").read_text())

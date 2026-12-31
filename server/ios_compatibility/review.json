@@ -1,12 +1,12 @@
 {
   "oldest_supported_build": 36,
   "decision": "compatible",
-  "contract_sha256": "129595498fad2ef8fafd7db72dde43f53757ae2ba43c86449b3d18896effe3b9",
+  "contract_sha256": "a73832c4d3ca3a636e4db33990ec09762e8646513b30e75dce884f28efb7ca61",
   "internal_testflight": {
     "group": "Team",
     "build": 40,
     "expires_at": "2027-03-29T07:30:29Z",
-    "read_at": "2026-12-30T15:22:52Z",
+    "read_at": "2026-12-31T06:38:19Z",
     "external_groups": [
       {
         "name": "External Testers",
@@ -14,5 +14,5 @@
       }
     ]
   },
-  "evidence": "Private requests at 1588c3940c4e77e56374d3cd80100ef3d63543ac and 286f3964255ababae8a6c2d3356d141355ef35ed passed reads, approvals, delivery and reconnect for simulated builds 36 through 41. Build 35 received 426 without writes or frames. On the repaired server all six builds opened both full and focus views of an agent Reviewer decision and an unknown sender. Full views preserved the decision and identified the unknown sender as Unknown. No signed device test."
+  "evidence": "Private requests at 1266229adcae90a8efae2cb05c3d3488b80db598 and abf2a6aa2928787ddd2ede00e578d4539979c8c3 gave the same answers for simulated builds 36 through 41 in reads, approvals, delivery and reconnect. Build 35 received 426 without writes or frames. The server changes since the installed home only add optional fields to agent program, update and Wrapped answers. The floor stays at 36. No signed device test."
 }
