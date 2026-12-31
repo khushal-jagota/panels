@@ -1039,7 +1039,8 @@ async function check_every_name(when: string) {
   );
   const link = JSON.parse(await readFile(join(joined_state, 'server-link.json'), 'utf8'));
   assert.equal(link.server_url, socket, 'The joined computer works for the home beside it');
-  for (const command of ['panels', 'staff'])
+  // The public release of the start does not have the new command.
+  for (const command of when === 'before' ? ['panels'] : ['panels', 'staff'])
     assert.match(
       await run(`${when}-${command}`, [join(home, '.local/bin', command), 'ticket', '--help']),
       /Usage: (panels|staff) ticket/,
