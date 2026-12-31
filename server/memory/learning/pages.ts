@@ -23,7 +23,6 @@ export interface LearnedPage {
   readonly slug: string;
   readonly content: string;
 }
-export type PageType = 'lesson' | 'taste' | 'way-of-working';
 
 /** GBrain puts this around each page that an agent wrote, also when Regular Staff itself reads it. */
 export const FENCE =
@@ -129,10 +128,9 @@ export class LearnedPages {
     } while (cursor);
     return found;
   }
-  /** The newest first, without the copies that the weekly join keeps. */
-  async list(type: PageType, folder: string, changed_after?: number): Promise<string[]> {
+  /** The newest first, of any type, without the copies that the weekly join keeps. */
+  async list(folder: string, changed_after?: number): Promise<string[]> {
     const slugs = await this.#slugs({
-      type,
       slug_prefix: folder,
       ...(changed_after === undefined
         ? {}

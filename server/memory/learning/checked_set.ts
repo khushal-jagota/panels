@@ -38,13 +38,8 @@ function parse(text: string) {
   return value;
 }
 const unique = (values: string[]) => new Set(values).size === values.length;
-const types: Record<string, string> = {
-  sources: 'source',
-  taste: 'taste',
-  lessons: 'lesson',
-  'how-we-work': 'way-of-working',
-  'in-projects': 'project-lesson',
-};
+const NOTES = 'sources/notes/';
+const LEARNED_FOLDERS = ['taste/', 'lessons/', 'how-we-work/', 'in-projects/'];
 export function checked_set(input: unknown) {
   check(is_record(input));
   function bytes(name: string) {
@@ -86,9 +81,10 @@ export function checked_set(input: unknown) {
         !slug.includes('/_merged/') &&
           content.startsWith('---\n') &&
           type &&
-          (native_page(slug)
-            ? !Object.values(types).includes(type) || type === 'source'
-            : type === types[slug.split('/')[0]!]),
+          (native_page(slug) ||
+            (slug.startsWith(NOTES)
+              ? type === 'source'
+              : LEARNED_FOLDERS.some((folder) => slug.startsWith(folder)))),
       );
       if (file.base_sha256 !== undefined) {
         check(

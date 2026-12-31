@@ -35,22 +35,42 @@ function parts_with(at: number, parts: readonly (readonly PartLine[])[]): readon
     : parts.findIndex((part, n) => n > shown && part.some((line) => line.message !== null));
   return next < 0 ? [shown] : [shown, next];
 }
-/** The work without these lines. A text that repeats one of them goes too. */
-function without_lines(work: Work, numbers: ReadonlySet<number>) {
+/** The work without these lines, and without what agents wrote after such a message of the User. */
+function without_lines(work: Work, named: ReadonlySet<number>) {
+  const numbers = new Set(named);
+  let is_left_out = false;
+  for (const [index, { by }] of work.lines.entries())
+    if (by === 'user') is_left_out = named.has(index + 1);
+    else if (is_left_out) numbers.add(index + 1);
   const gone = work.lines.filter((_, index) => numbers.has(index + 1));
-  const repeated = gone.flatMap(({ by, text }) => (by !== 'user' && text.trim() ? [text] : []));
+  const lines = work.lines.filter((line) => !gone.includes(line));
+  // A short answer such as "Done." can also stand in a line that stays.
+  const repeated = work.lines.flatMap(({ by, text }, index) =>
+    by !== 'user' &&
+    text.trim() &&
+    numbers.has(index + 1) &&
+    (named.has(index + 1) || !lines.some((line) => line.text.includes(text)))
+      ? [text]
+      : [],
+  );
   const is_gone = (text = '') => repeated.some((one) => text.includes(one));
   /** The new place of each message of the User that stays. */
   const places = new Map<number, number>();
+  /** The new places of the messages directly after one that goes. The model can tell it as their context. */
+  const after_gone = new Set<number>();
   let message = 0;
+  let is_after_gone = false;
   for (const [index, { by, text }] of work.lines.entries()) {
     if (by !== 'user' || !text.trim()) continue;
-    if (!numbers.has(index + 1)) places.set(message, places.size);
+    const is_kept = !numbers.has(index + 1);
+    if (is_kept && is_after_gone) after_gone.add(places.size);
+    if (is_kept) places.set(message, places.size);
+    is_after_gone = !is_kept;
     message++;
   }
   const kept: Work = {
     ...work,
-    lines: work.lines.filter((line) => !gone.includes(line)),
+    lines,
     said: work.said
       .filter((_, index) => places.has(index))
       .map((one) => ({
@@ -59,7 +79,7 @@ function without_lines(work: Work, numbers: ReadonlySet<number>) {
         next: is_gone(one.next?.text) ? null : one.next,
       })),
   };
-  return { kept, places, gone };
+  return { kept, places, gone, after_gone };
 }
 export async function extract(
   work: Work,
@@ -83,7 +103,12 @@ export async function extract(
   );
   const answers = read.map(json_answer);
   const not_saved = answers.flatMap(({ not_saved: lines }) => (Array.isArray(lines) ? lines : []));
-  const { kept: found, places, gone } = without_lines(work, new Set(not_saved.map(Number)));
+  const {
+    kept: found,
+    places,
+    gone,
+    after_gone,
+  } = without_lines(work, new Set(not_saved.map(Number)));
   const gone_texts = gone.map(({ text }) => text);
   const moments = new Set(gone.map(({ at }) => at));
   const allowed = new Map(
@@ -125,7 +150,9 @@ export async function extract(
       const thing = {
         files,
         reason,
-        context: text_of(one.context),
+        context: evidence.some(({ message }) => message !== null && after_gone.has(message))
+          ? ''
+          : text_of(one.context),
         evidence,
       };
       if (evidence.length || files.length) first.push(thing);
