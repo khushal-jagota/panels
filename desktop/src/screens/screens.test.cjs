@@ -404,7 +404,7 @@ test('the old-server page retries discovery and posts the server API update with
   find('update').handlers.click(); await settle();
   const post = calls.find(call => call.options?.method === 'POST');
   assert.equal(post.path, '/api/updates/install');
-  assert.equal(post.options.headers['X-Panels-App-SHA'], 'running-server');
+  for (const name of ['X-Regular-Staff-App-SHA', 'X-Panels-App-SHA']) assert.equal(post.options.headers[name], 'running-server');
   assert.deepEqual(JSON.parse(post.options.body), { app_sha: 'next-server' });
   assert.match(status.textContent, /Updating the server…/);
   failedAttempt = true; available = false;
@@ -413,7 +413,7 @@ test('the old-server page retries discovery and posts the server API update with
   find('update').handlers.click(); await settle();
   const retry = calls.at(-1);
   assert.equal(retry.path, '/api/updates/attempts/failed-attempt/retry');
-  assert.equal(retry.options.headers['X-Panels-App-SHA'], 'running-server');
+  for (const name of ['X-Regular-Staff-App-SHA', 'X-Panels-App-SHA']) assert.equal(retry.options.headers[name], 'running-server');
   assert.deepEqual(JSON.parse(retry.options.body), {});
   failedAttempt = false; available = true;
   card = { title: 'Update available', tone: 'settled', detail: null, track: false, warnings: [], machines: [],

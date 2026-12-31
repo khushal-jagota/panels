@@ -84,6 +84,6 @@ export async function holdOfficePicture(window: BrowserWindow): Promise<() => vo
 
 /** Setup has its own storage, so the choice of Light or Dark in the screens reaches it as the system's. */
 export async function showScreensAppearanceInSetup(window: BrowserWindow): Promise<void> {
-  const choice = await within(window.webContents.executeJavaScript(`localStorage.getItem('panels.appearance')`), PICTURE_LIMIT_MS);
+  const choice = await within(window.webContents.executeJavaScript(`localStorage.getItem('regularstaff.appearance') ?? localStorage.getItem('panels.appearance')`), PICTURE_LIMIT_MS);
   nativeTheme.themeSource = choice === 'light' || choice === 'dark' ? choice : 'system';
 }

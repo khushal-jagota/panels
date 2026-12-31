@@ -101,7 +101,7 @@ async function press(button) {
     const path = retry ? `/api/updates/attempts/${encodeURIComponent(answer.attempt.attempt_id)}/retry` : '/api/updates/install';
     const response = await fetch(path, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'X-Panels-App-SHA': answer.app_sha },
+      headers: { 'content-type': 'application/json', 'X-Regular-Staff-App-SHA': answer.app_sha, 'X-Panels-App-SHA': answer.app_sha },
       body: JSON.stringify(retry ? {} : { app_sha: answer.available.app_sha }),
     });
     if (!response.ok) {
