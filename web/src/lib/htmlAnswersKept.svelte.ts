@@ -29,7 +29,7 @@ function pagesOf(scope: string): Pages {
 function keep(scope: string, pages: Pages): void {
   shown.set(scope, pages);
   try {
-    if (Object.values(pages).some(answersChanged)) localStorage.setItem(PREFIX + scope, JSON.stringify(pages));
+    if (Object.values(pages).some((page) => answersChanged(page) || (page.to && answersText([page])))) localStorage.setItem(PREFIX + scope, JSON.stringify(pages));
     else localStorage.removeItem(PREFIX + scope);
   } catch { /* The answers stay in this tab. */ }
 }
@@ -66,6 +66,19 @@ export function answersIn(scope: string, page?: string): { text: string; going: 
   const going = pages.map(goingAnswers).filter(({ answers }) => answers.length);
   return { text: answersText(pages), going, count: going.reduce((sum, { answers }) => sum + answers.length, 0), changed: pages.some(answersChanged), waits: waiting.has(scope), sent: pages[0]?.sent };
 }
+/** A person can close the page, or restart the app, before they send its answers. */
+export function linkAnswers(scope: string, page: string, to: NonNullable<PageAnswers["to"]>): void {
+  const pages = pagesOf(scope);
+  if (pages[page]) keep(scope, { ...pages, [page]: { ...pages[page], to } });
+}
+export function linkedAnswers(conversationId: string): { scope: string; page: string; sequence?: number }[] {
+  const scopes = new Set(shown.keys());
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) scopes.add(key.slice(PREFIX.length));
+  } catch { /* Only this tab has answers. */ }
+  return [...scopes].flatMap((scope) => Object.entries(pagesOf(scope)).flatMap(([page, { to }]) =>
+    to?.conversationId === conversationId ? [{ scope, page, sequence: to.sequence }] : []));
+}
 export function answersSent(scope: string, page: string, sent: string): void {
   const pages = pagesOf(scope);
   if (pages[page]) keep(scope, { ...pages, [page]: { ...pages[page], sent } });
@@ -82,7 +95,7 @@ export function hearAnswers(scope: string, page: string, name: string, data: unk
   const before = pages[key]?.form === form ? pages[key] : undefined;
   const kept: AnswerFields | null = first ? before?.fields ?? null : null;
   const sent = first || JSON.stringify(before?.fields) === JSON.stringify(fields) ? before?.sent : undefined;
-  keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, form, hidden, sent } });
+  keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, form, hidden, sent, to: pages[key]?.to } });
   if (closed && answersText(Object.values(pages)) !== answersIn(scope).text) waitToRead(scope);
   if (first) reply(frameSays("fill", { fields: kept, part }));
   return true;
