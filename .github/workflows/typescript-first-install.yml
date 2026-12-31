@@ -332,7 +332,7 @@ jobs:
       - name: Prove native Mac recovery after first install cleanup
         if: runner.os == 'macOS' && (!inputs.runner || github.event_name == 'workflow_dispatch')
         env:
-          REGULAR_STAFF_NATIVE_HOME_TEST: "1"
+          NATIVE_HOME_TEST: "1"
           NATIVE_EVIDENCE: ${{ runner.temp }}/first-install-proof/evidence/native-update
           MAC_HOME_BUILD_METADATA: ${{ runner.temp }}/first-install-proof/build/server/mac-home-build.json
         run: |
