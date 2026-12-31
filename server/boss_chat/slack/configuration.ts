@@ -11,4 +11,6 @@ export const ANSWER_MS = 30_000;
 export const PING_MS = 15_000;
 /** The limit of Slack for one text in Markdown. */
 export const LONGEST_TEXT = 12_000;
+/** The last text of a card leaves this much for the result. */
+export const LONGEST_RESULT = 1500;
 export const HISTORY_PAGE = 200;

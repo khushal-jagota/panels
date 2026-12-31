@@ -1,3 +1,5 @@
+import type { CardForm } from '../place.ts';
+
 /** What Settings shows. Times are Unix seconds. */
 export type TelegramState =
   | { state: 'not_connected' }
@@ -12,16 +14,72 @@ export interface TelegramLink {
   bot_name: string;
   /** The number of the User's account. It is also the number of the private chat with the bot. */
   account: number;
+  /** The forms that the User did not end, oldest first. A restart must not lose an answer. */
+  forms?: OpenForm[];
+}
+/** Telegram has no forms, so the bot asks one thing after the other. */
+export interface OpenForm {
+  /** The question that stands in the chat now. */
+  message_id: number;
+  card_id: string;
+  button_id: string;
+  form: CardForm;
+  field: number;
+  asks: 'choice' | 'words' | 'maybe_words';
+  values: Record<string, SavedValue>;
+}
+export interface SavedValue {
+  chosen: string[];
+  words: string;
+  files: TelegramFile[];
+}
+export interface TelegramFile {
+  file_id: string;
+  name: string;
+  size?: number;
+  voice?: string;
+}
+interface Media {
+  file_id: string;
+  file_unique_id?: string;
+  file_size?: number;
+  file_name?: string;
+  mime_type?: string;
 }
 export interface TelegramMessage {
   message_id: number;
   date: number;
+  edit_date?: number;
   chat: { id: number; type: string };
   from?: { id: number };
   text?: string;
+  caption?: string;
   forward_origin?: unknown;
+  reply_to_message?: { message_id: number };
+  /** Several files that the User sends at once come as messages with the same ID here. */
+  media_group_id?: string;
+  /** The same picture in several sizes, smallest first. */
+  photo?: Media[];
+  document?: Media;
+  voice?: Media;
+  audio?: Media;
+  video?: Media;
+  video_note?: Media;
+  animation?: Media;
+  sticker?: Media & { is_animated?: boolean; is_video?: boolean };
+  contact?: { phone_number: string; first_name: string; last_name?: string };
+  location?: { latitude: number; longitude: number };
+  venue?: { title: string; address: string };
+}
+export interface TelegramPress {
+  id: string;
+  from: { id: number };
+  data?: string;
+  message?: { message_id: number };
 }
 export interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
+  edited_message?: TelegramMessage;
+  callback_query?: TelegramPress;
 }

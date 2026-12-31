@@ -1,3 +1,5 @@
+import type { FormState } from './logic/card.ts';
+
 export interface SlackTokens {
   bot_token: string;
   app_token: string;
@@ -33,6 +35,18 @@ export interface SlackLink {
   /** The present answer, and a time before its first part. */
   answer: { id: string; since: string } | null;
 }
+export interface SlackFile {
+  id: string;
+  name?: string | null;
+  title?: string | null;
+  size?: number;
+  mimetype?: string;
+  subtype?: string;
+  is_external?: boolean;
+  permalink?: string;
+  url_private?: string;
+  url_private_download?: string;
+}
 /** A message as an event and as the read-back give it. */
 export interface SlackMessage {
   ts: string;
@@ -43,14 +57,32 @@ export interface SlackMessage {
   client_msg_id?: string;
   app_id?: string | null;
   bot_id?: string | null;
-  files?: unknown[];
-  edited?: unknown;
+  files?: SlackFile[];
+  blocks?: unknown;
+  edited?: { user?: string; ts: string };
   /** Previews of links, and messages that the User forwards. */
-  attachments?: { is_share?: boolean }[];
+  attachments?: { is_share?: boolean; text?: string; fallback?: string; files?: SlackFile[] }[];
   metadata?: { event_type?: string; event_payload?: { id?: unknown; part?: unknown } };
 }
 export interface SlackEvent extends SlackMessage {
   type?: string;
   channel?: string;
   channel_type?: string;
+  /** The present message, in an event that says that a message changed. */
+  message?: SlackMessage;
+}
+/** A press on a button, or a form that was sent. */
+export interface SlackInteraction {
+  type: string;
+  user?: { id: string };
+  trigger_id?: string;
+  actions?: { action_id: string; value?: string }[];
+  view?: { private_metadata: string; state: { values: FormState } };
+}
+/** What the User wrote after `/boss`, in any chat of the workspace. */
+export interface SlackCommand {
+  user_id: string;
+  text?: string;
+  trigger_id: string;
+  response_url: string;
 }

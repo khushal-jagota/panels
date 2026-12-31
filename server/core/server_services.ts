@@ -33,6 +33,7 @@ import { createAreasRuntime } from '../areas.ts';
 import { createApp } from '../app.ts';
 import { ChatPreviews } from '../files/chat_previews.ts';
 import { buildClock } from './clock.ts';
+import { OWNER, PlannerError } from './contracts.ts';
 import { applicationRootFromEnvironment, type Config } from './config.ts';
 import { ATTENTION_CHANGED, ChangeSignal } from './changes/index.ts';
 import { checkpointDatabase, createDatabase } from './database/index.ts';
@@ -66,10 +67,11 @@ import { create_backend_runtime } from '../conversation/snapshot/composition.ts'
 import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
 import { ConnectionOperations } from '../connections/service.ts';
 import { unsettled_restore_of_home } from '../connections/restored.ts';
+import type { CardServices } from '../boss_chat/cards/contracts.ts';
+import { program_name, programs_on, transcribe_voice_note } from '../boss_chat/app.ts';
 import { BossChat } from '../boss_chat/index.ts';
 import { SlackPlace, slack_routes } from '../boss_chat/slack/index.ts';
 import { TelegramPlace, telegram_routes } from '../boss_chat/telegram/index.ts';
-import type { ConversationSystem } from '../conversation/contracts.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
 import { move_voice_key } from '../conversation/voice_transcription/key.ts';
 import { PrivateTexts } from '../connections/private_texts.ts';
@@ -84,6 +86,9 @@ import {
 import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
 import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import { refresh_route } from '../agent_accounts/routes.ts';
+import { read_usage_accounts } from '../conversation/backend_usage/accounts.ts';
+import { start_allowance_refresh } from '../conversation/usage/allowance_refresh.ts';
+import { create_operation, work_move_runtime } from '../work_moves/operations.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { UsageAccountResources } from '../conversation/backend_usage/resource_versions.ts';
 import { RecordedUsageWindows } from '../conversation/usage/recorded_windows.ts';
@@ -539,8 +544,10 @@ export class ServerServices {
 
   create_background(context: TestCompositionContext, environments: EnvironmentRuntime | undefined) {
     const { options } = this;
-    const conversations = context.conversationSystem;
-    const boss_chat = conversations && this.create_boss_chat(context, conversations);
+    const { core, connections } = context;
+    const keys = this.credentials.value;
+    const boss_chat =
+      core && connections && keys && this.create_boss_chat(context, { core, connections, keys });
     const ownedContext: OwnedAreaContext = {
       readers: this.readers,
       database: context.database,
@@ -575,15 +582,65 @@ export class ServerServices {
     return background;
   }
 
+  private boss_chat_app(
+    context: TestCompositionContext,
+    system: CardServices['core'],
+  ): CardServices['app'] {
+    const { database, clock, config, saved_keys } = context;
+    const backends = this.backend.value!;
+    return {
+      memory: () => this.memory.value?.front,
+      transcribe: (bytes, media_type) =>
+        transcribe_voice_note(config, saved_keys, bytes, media_type),
+      programs: (machine_id) => programs_on(backends, database, machine_id),
+      program_name: (backend_key) => program_name(backends, backend_key),
+      usage: (sql) =>
+        read_usage_accounts(sql, backends.backend_state?.usage_refresh.view() ?? null),
+      refresh_usage: () => start_allowance_refresh(this.usage_runtime(context), database),
+      move_boss: (machine_id) => {
+        const registry = this.executor.value;
+        if (!registry) throw new PlannerError('validation', 'Machine work is unavailable.');
+        const services = {
+          ...{ database, system, registry },
+          now: () => clock.nowUnix(),
+          principal: OWNER,
+        };
+        const runtime = work_move_runtime(database);
+        runtime.assert_open();
+        const operation = create_operation(services, machine_id, { kind: 'chief' });
+        runtime.submit(services, operation);
+        return operation.operation_id;
+      },
+    };
+  }
+  private usage_runtime(context: ConversationCompositionContext): UsageHttpRuntime {
+    const { options } = this;
+    const backends = this.backend.value!;
+    return {
+      conversation_runtime_available: (options.conversationSystem ?? this.core.value) !== undefined,
+      backend_state: backends.backend_state,
+      backend_ids: backends.backend_ids,
+      machine_backends: options.createUsageControls?.(context) ?? backends.machine_backends,
+      recorded_windows: this.recorded_usage_windows,
+      announce: () => context.changes.emit(),
+      run: async (operation) => await this.conversationWrites.run(operation),
+      allowance_refresh: { backends },
+    };
+  }
+
   private create_boss_chat(
-    { database, clock, changes, config, saved_keys }: TestCompositionContext,
-    conversations: ConversationSystem,
+    context: TestCompositionContext,
+    parts: Pick<CardServices, 'core' | 'connections' | 'keys'>,
   ): ComposedBackgroundService {
+    const { database, clock, changes, config, saved_keys } = context;
     const origin = config.trusted_ingress_canonical_origin;
-    const chat = new BossChat({ database, conversations, clock, changes, origin }, [
+    const { db_path } = config;
+    const app = this.boss_chat_app(context, parts.core);
+    const chat = new BossChat({ ...parts, app, database, db_path, clock, changes, origin }, [
       {
         id: 'slack',
         name: 'Slack',
+        command_prefix: '/boss ',
         make: (saved) => {
           const slack = new SlackPlace({
             saved,
@@ -600,6 +657,7 @@ export class ServerServices {
       {
         id: 'telegram',
         name: 'Telegram',
+        command_prefix: '/',
         make: (saved) => {
           const telegram = new TelegramPlace({
             saved,
@@ -669,16 +727,7 @@ export class ServerServices {
     this.assert_startup_open();
     const background = this.create_background(testContext, environments);
     const application_ready = begin_startup_phase('HTTP composition');
-    const usage: UsageHttpRuntime = {
-      conversation_runtime_available: conversationSystem !== undefined,
-      backend_state: backendServices.backend_state,
-      backend_ids: backendServices.backend_ids,
-      machine_backends: options.createUsageControls?.(context) ?? backendServices.machine_backends,
-      recorded_windows: this.recorded_usage_windows,
-      announce: () => changes.emit(),
-      run: async (operation) => await conversationWrites.run(operation),
-      allowance_refresh: { backends: backendServices },
-    };
+    const usage = this.usage_runtime(context);
     const connection_copy_inbox = new ConnectionCopyInbox();
     const found_marks = new FoundMarks(executor);
     const app = await createApp(config, {

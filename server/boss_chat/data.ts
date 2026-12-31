@@ -1,7 +1,9 @@
 /** The saved row of each place, and what the conversations of The Boss hold for it. */
-import { current_attention } from '../conversation/publication/attention.ts';
 import type { ConversationEventKind, ConversationEventPayload } from '../conversation/events.ts';
+import type { RunChoice } from '../conversation/logic/run_choice.ts';
+import { message_content_text } from '../conversation/message_content.ts';
 import { conversation_event_payload_from_canonical_json } from '../conversation/record/codec.ts';
+import { sender_event } from '../conversation/record/data/sender.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { CHIEF_AGENT_KEY, IS_CHIEF_CONVERSATION } from '../managers/supervisors.ts';
@@ -14,10 +16,13 @@ export interface Position {
   readonly sequence: number;
 }
 export interface PlaceRow extends Position {
+  readonly linked_at: number;
   readonly posted_sequence: number;
   readonly restored_at: number | null;
   readonly restore_told: number;
   readonly saved_text: string;
+  /** The program, account and model that the User chose for the next message. */
+  readonly next_choice: string | null;
 }
 export interface BossEvent {
   readonly conversation_id: string;
@@ -47,16 +52,21 @@ function end_of_record(sql: ReadSql): Position {
     ) ?? { conversation_id: null, sequence: 0 }
   );
 }
-export function save_text(tx: TransactionSql, place_id: string, text: string | null): void {
+export function save_text(
+  tx: TransactionSql,
+  place_id: string,
+  text: string | null,
+  now: number,
+): void {
   if (text === null) {
     tx.run('DELETE FROM boss_chat_places WHERE place_id=?', [place_id]);
     return;
   }
   const { conversation_id, sequence } = end_of_record(tx);
   tx.run(
-    `INSERT INTO boss_chat_places VALUES(?,?,?,0,NULL,1,?)
+    `INSERT INTO boss_chat_places VALUES(?,?,?,?,0,NULL,1,?,NULL)
       ON CONFLICT(place_id) DO UPDATE SET saved_text=excluded.saved_text`,
-    [place_id, conversation_id, sequence, text],
+    [place_id, now, conversation_id, sequence, text],
   );
 }
 export function save_restore(tx: TransactionSql, place_id: string, restored_at: number): void {
@@ -66,6 +76,16 @@ export function save_restore(tx: TransactionSql, place_id: string, restored_at: 
       WHERE place_id=? AND restored_at IS NOT ?`,
     [conversation_id, sequence, restored_at, place_id, restored_at],
   );
+}
+export function save_choice(tx: TransactionSql, place_id: string, choice: RunChoice | null): void {
+  tx.run('UPDATE boss_chat_places SET next_choice=? WHERE place_id=?', [
+    choice && JSON.stringify(choice),
+    place_id,
+  ]);
+}
+export function next_choice(sql: ReadSql, place_id: string): RunChoice | null {
+  const saved = read_place(sql, place_id)?.next_choice;
+  return saved ? (JSON.parse(saved) as RunChoice) : null;
 }
 export function restore_is_told(tx: TransactionSql, place_id: string, restored_at: number): void {
   tx.run('UPDATE boss_chat_places SET restore_told=1 WHERE place_id=? AND restored_at=?', [
@@ -107,7 +127,6 @@ const REACHED_THE_USER = [
 ] satisfies ConversationEventKind[];
 const SHOWN = [
   ...REACHED_THE_USER,
-  'dangerous_mode_released',
   'turn_ended',
   'prompt_delivery_refused',
   'prompt_delivery_uncertain',
@@ -141,19 +160,33 @@ export function next_conversation(sql: ReadSql, after: string | null): string | 
     )?.conversation_id ?? null
   );
 }
+/** A message that an older link of the place took does not count for a new link. */
+export interface LinkedAt {
+  readonly place_id: string;
+  readonly linked_at: number;
+}
 /**
- * The last message of the User to The Boss that was accepted before this event. The saved words
- * hold the time of acceptance, and they go after seven days.
+ * If the last message of the User to The Boss came from this place. `before` is a time in whole
+ * seconds. The saved words hold the time of acceptance, and they go after seven days.
  */
-export function user_wrote_last_from(sql: ReadSql, prefix: string, event: BossEvent): boolean {
-  const last = sql.get<{ message_id: string }>(
-    // An event has whole seconds, and an answer can come in the second of its question.
-    `SELECT message_id FROM messages WHERE recipient_kind=? AND sender_kind=? AND state<>'refused'
-      AND COALESCE(json_extract(payload,'$.accepted_at_unix_milliseconds'),settled_at)<?
-      ORDER BY message_order DESC LIMIT 1`,
-    [CHIEF.kind, OWNER.kind, (event.created_at + 1) * 1000],
+export function user_wrote_last_from(
+  sql: ReadSql,
+  { place_id, linked_at }: LinkedAt,
+  before?: number,
+): boolean {
+  const last = sql.get<{ message_id: string; accepted_at: number }>(
+    `SELECT message_id,accepted_at FROM (SELECT message_id,message_order,
+        COALESCE(json_extract(payload,'$.accepted_at_unix_milliseconds'),settled_at) AS accepted_at
+        FROM messages WHERE recipient_kind=? AND sender_kind=? AND state<>'refused')
+      WHERE ? IS NULL OR accepted_at<? ORDER BY message_order DESC LIMIT 1`,
+    // An answer can come in the second of its question.
+    [CHIEF.kind, OWNER.kind, before ?? null, before === undefined ? null : (before + 1) * 1000],
   );
-  return last?.message_id.startsWith(prefix) ?? false;
+  return (
+    last !== undefined &&
+    last.message_id.startsWith(`${place_id}:`) &&
+    last.accepted_at >= linked_at * 1000
+  );
 }
 /**
  * The last text of a turn in which The Boss took a message from the place and then neither sent the
@@ -200,32 +233,23 @@ export function is_still_uncertain(
 ): boolean {
   return message_row(sql, conversation_id, message_id)?.state === 'uncertain';
 }
-/** The question that this event asks, while it waits for the User. */
-export function waiting_question(sql: ReadSql, event: BossEvent): ConversationEventPayload | null {
-  const { payload, conversation_id, sequence } = event;
-  if (payload.kind === 'connection_card' || payload.kind === 'credential_request') {
-    const [at, id] =
-      payload.kind === 'connection_card'
-        ? ['card', payload.card.card_id]
-        : ['request', payload.request.request_id];
-    // Each change is a new row, also one after which the card still waits. Only the first asks.
-    const rows = sql.all<{ sequence: number; state: string }>(
-      `SELECT sequence,json_extract(payload,'$.${at}.state') AS state FROM conversation_events
-        WHERE conversation_id=? AND kind=?
-        AND json_extract(payload,'$.${at}.${at === 'card' ? 'card_id' : 'request_id'}')=? ORDER BY sequence`,
-      [conversation_id, payload.kind, id],
-    );
-    return rows[0]?.sequence === sequence && rows.at(-1)?.state === 'pending' ? payload : null;
-  }
-  const open = current_attention(sql, [conversation_id]).get(conversation_id)?.open_questions ?? [];
-  // Dangerous mode gave the question back, so it waits from this event on.
-  const asked = open.find((question) =>
-    payload.kind === 'dangerous_mode_released'
-      ? question.request_id === payload.ask_id
-      : question.sequence === sequence,
-  );
-  if (asked === undefined) return null;
-  return payload.kind === 'dangerous_mode_released'
-    ? next_event(sql, { conversation_id, sequence: asked.sequence - 1 })!.payload
-    : payload;
+/** The words of a message of the User, as The Boss got them. */
+export function words_of_message(
+  sql: ReadSql,
+  conversation_id: string,
+  message_id: string,
+): string | null {
+  const event = sender_event(sql, conversation_id, message_id, 'DESC');
+  const payload =
+    event && conversation_event_payload_from_canonical_json(event.kind, event.payload);
+  return payload && 'content' in payload ? message_content_text(payload.content) : null;
 }
+/** The changes of a message that The Boss has, oldest first. */
+export const edits_of = (sql: ReadSql, message_id: string): string[] =>
+  sql
+    .all<{ message_id: string }>(
+      `SELECT message_id FROM messages WHERE recipient_kind=? AND sender_kind=? AND state<>'refused'
+        AND substr(message_id,1,?)=? ORDER BY message_order`,
+      [CHIEF.kind, OWNER.kind, message_id.length + 6, `${message_id}:edit:`],
+    )
+    .map((row) => row.message_id);

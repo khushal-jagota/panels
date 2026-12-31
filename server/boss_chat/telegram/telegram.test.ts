@@ -11,7 +11,8 @@ import { installMiddleware } from '../../core/http/middleware.ts';
 import { launch_headers } from '../../testing/launch_identity.ts';
 import { saved_keys_at } from '../../testing/saved_keys.ts';
 import { fixture } from '../../tests/ticket_fixture.ts';
-import type { Place } from '../place.ts';
+import { one } from '../content.ts';
+import { FileNotLoaded, type CardForm, type Place, type PlaceFile } from '../place.ts';
 import { TELEGRAM_KEY } from './configuration.ts';
 import { TelegramPlace, telegram_routes } from './index.ts';
 import {
@@ -24,9 +25,10 @@ vi.mock('./configuration.ts', async (original) => ({
   ...(await original<typeof import('./configuration.ts')>()),
   FIRST_WAIT_MS: 20,
   LONGEST_WAIT_MS: 60,
+  ALBUM_MS: 20,
 }));
 
-type Take = Parameters<Place['open']>[0]['take'];
+type Opening = Parameters<Place['open']>[0];
 const CONNECTED = 'Connected. Write to me here.';
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -50,19 +52,24 @@ async function home() {
       telegram_address: telegram.address,
     });
   const taken = new Map<string, string>();
-  const take = vi.fn<Take>(async ({ id, text }) => {
+  const take = vi.fn<Opening['take']>(async ({ id, text }) => {
     if (!taken.has(id)) taken.set(id, text);
     return 'taken';
   });
+  const press = vi.fn<Opening['press']>(async () => 'done');
+  const command = vi.fn<Opening['command']>(async () => null);
   const world = {
     telegram,
     kept,
     database,
     saved_keys,
     take,
+    press,
+    command,
     place: place(),
     texts: () => [...taken.values()],
-    open: (not_before: number | null = null) => world.place.open({ take, not_before }),
+    open: (not_before: number | null = null) =>
+      world.place.open({ take, press, command, not_before }),
     /** The home stops and starts again. Only the saved text and the key stay. */
     async restart(while_off = () => {}, not_before: number | null = null) {
       await world.place.close();
@@ -102,10 +109,10 @@ test('the User presses Start, writes, and reads the answer, also after a restart
   telegram.write('/start');
   telegram.write(undefined);
   await until(() => expect(telegram.posted()).toHaveLength(1));
-  expect(telegram.posted()[0]).toMatch(/^I did not take this message/);
+  expect(telegram.posted()[0]).toMatch(/no text and no file/);
   expect(telegram.eyes).toEqual([first.message_id, forwarded.message_id]);
-  await world.place.post('m1', 'See [the plan](/files/plan.html).');
-  expect(telegram.posts[1]).toEqual({
+  await world.place.post('m1', 'See [the plan](/files/plan.html).', []);
+  expect(telegram.posts[1]).toMatchObject({
     chat_id: STAND_IN_ACCOUNT,
     text: 'See [the plan](https://home.example/files/plan.html).',
     formatted: true,
@@ -118,6 +125,137 @@ test('the User presses Start, writes, and reads the answer, also after a restart
     'Forwarded:\n\nPay this today.',
     'And tomorrow?',
   ]);
+});
+
+const read = async (files: readonly PlaceFile[] = []) =>
+  Promise.all(
+    files.map(async ({ load }) => {
+      const parts: Uint8Array[] = [];
+      for await (const part of (await load()).bytes) parts.push(part);
+      return Buffer.concat(parts).toString();
+    }),
+  );
+
+// Risk: The Boss does not get a file or a change, or an album comes as many messages.
+test('files, albums and changes reach The Boss, and a file that is too large is said', async () => {
+  const { telegram, take, connected } = await home();
+  await connected();
+  const got: string[] = [];
+  take.mockImplementation(async ({ text, files, edit_of }) => {
+    try {
+      got.push([edit_of ? 'edit' : '', text, ...(await read(files))].filter(Boolean).join(' | '));
+      return 'taken';
+    } catch (error) {
+      return { not_taken: error instanceof FileNotLoaded ? error.message : String(error) };
+    }
+  });
+  const document = (letter: string, marks = {}) =>
+    telegram.file(`${letter}.txt`, Buffer.from(letter), marks);
+  telegram.write(undefined, { caption: 'the plan', document: document('A') });
+  telegram.write(undefined, { voice: document('V', { mime_type: 'audio/ogg' }) });
+  await until(() => expect(got).toEqual(['the plan | A', 'V']));
+  expect(take.mock.lastCall![0].files![0]!.voice).toBe('audio/ogg');
+  const picture = (letter: string) => [document('small'), document(letter)];
+  telegram.write(undefined, { caption: 'both', media_group_id: 'g', photo: picture('B') });
+  const last = telegram.write(undefined, { media_group_id: 'g', photo: picture('C') });
+  await until(() => expect(got.at(-1)).toBe('both | B | C'));
+
+  const written = telegram.write('Buy two');
+  await until(() => expect(got.at(-1)).toBe('Buy two'));
+  telegram.change(written, 'Buy three');
+  await until(() => expect(got.at(-1)).toBe('edit | Buy three'));
+  expect(take.mock.lastCall![0].edit_of).toMatch(new RegExp(`:${written.message_id}$`));
+
+  telegram.write('see', { document: document('D', { file_size: 21 * 1024 * 1024 }) });
+  await until(() => expect(telegram.posted().at(-1)).toMatch(/“D.txt” is larger than 20 MB/));
+  expect(telegram.eyes).toHaveLength(4);
+  expect(telegram.eyes).not.toContain(last.message_id);
+});
+
+const field = (id: string, more: Partial<CardForm['fields'][number]>) => ({
+  ...{ id, label: `Question ${id}`, choices: [], several: false, words: true, files: true },
+  ...{ optional: false, ...more },
+});
+const FORM: CardForm = {
+  title: 'Your answer',
+  submit: 'Send',
+  fields: [
+    field('a', {
+      several: true,
+      choices: ['Red', 'Blue'].map((label, at) => ({ id: `o${at}`, label })),
+    }),
+    field('b', {}),
+    field('c', { optional: true, initial: 'Name' }),
+  ],
+};
+
+// Risk: the User cannot decide in Telegram: a card without its end or buttons, a form that a
+// restart breaks, or a command that goes to The Boss as words.
+test('a card with files, its form, its result and the commands work in Telegram', async () => {
+  const world = await home();
+  const { telegram, press, command, connected, restart } = world;
+  await connected();
+  const text = `${'long '.repeat(8000)}end of the plan`;
+  const file = (name: string): PlaceFile => ({
+    name,
+    load: async () => ({ byte_count: 1, bytes: one(Buffer.from('x')) }),
+  });
+  const buttons = [
+    { id: 'conv_0123456789abcdef0123456789abcdef', label: 'Approve', look: 'yes' as const },
+    { id: 'form', label: 'Answer' },
+  ];
+  const handle = await world.place.show({
+    ...{ id: 'c123456789ab', text, files: [file('plan.png'), file('plan.pdf')], buttons },
+    link: { label: 'Open', url: 'https://home.example/x' },
+  });
+  expect(telegram.posts.slice(0, 2).map((post) => post.file!.as)).toEqual(['photo', 'document']);
+  const card = telegram.posts.at(-1)!;
+  expect(telegram.posted().join('')).toBe(text);
+  expect(telegram.buttons(card)).toEqual(['Approve', 'Answer', 'Open']);
+
+  telegram.press(card, 'Approve', 9009);
+  press.mockResolvedValueOnce({ notice: 'This is settled already.' });
+  telegram.press(card, 'Approve');
+  await until(() => expect(telegram.notices).toEqual(['This is settled already.']));
+  expect(press.mock.calls).toEqual([
+    [{ card_id: 'c123456789ab', button_id: buttons[0]!.id, values: null }],
+  ]);
+
+  press.mockResolvedValueOnce({ form: FORM });
+  telegram.press(card, 'Answer');
+  await until(() => expect(telegram.buttons(telegram.card('Question a'))).toContain('☐ Red'));
+  telegram.press(telegram.card('Question a'), '☐ Blue');
+  await until(() => expect(telegram.buttons(telegram.card('Question a'))).toContain('☑ Blue'));
+  await restart();
+  telegram.press(telegram.card('Question a'), 'Done');
+  await until(() =>
+    expect(telegram.card('Question b').reply_markup).toEqual({ force_reply: true }),
+  );
+  const { message_id } = telegram.card('Question b');
+  telegram.write('my words', { reply_to_message: { message_id } });
+  await until(() => expect(telegram.buttons(telegram.card('Question c'))).toContain('Keep'));
+  telegram.press(telegram.card('Question c'), 'Keep');
+  await until(() => expect(press).toHaveBeenCalledTimes(3));
+  expect(press.mock.lastCall![0]).toEqual({
+    ...{ card_id: 'c123456789ab', button_id: 'form' },
+    values: {
+      a: { chosen: ['o1'], words: '', files: [] },
+      b: { chosen: [], words: 'my words', files: [] },
+      c: { chosen: [], words: 'Name', files: [] },
+    },
+  });
+  expect(world.texts()).toEqual([]);
+
+  await world.place.change(handle!, 'You answered: Blue', []);
+  expect(card.text).toMatch(/end of the plan\n\n---\n\nYou answered: Blue$/);
+  expect(telegram.buttons(card)).toEqual([]);
+
+  expect(telegram.commands.map((one) => one.command)).toContain('stop');
+  command.mockResolvedValueOnce({ notice: 'Stopped.' });
+  telegram.write('/stop');
+  await until(() => expect(telegram.posted().at(-1)).toBe('Stopped.'));
+  telegram.write('/compact');
+  await until(() => expect(world.texts()).toEqual(['/compact']));
 });
 
 // Risk: a stranger who finds the bot becomes the person whose words The Boss follows.
@@ -161,25 +299,25 @@ test('an answer arrives whole after each fault, and a close or a disconnect ends
   telegram.fail_next('sendRichMessage', { too_many_for_seconds: 0.05 }, 'cut_before', {
     status: 502,
   });
-  await world.place.post('m1', 'one');
+  await world.place.post('m1', 'one', []);
   expect(telegram.posted()).toEqual(['one']);
 
   // A text can be there two times after an unknown result, but it is never missing.
   telegram.fail_next('sendRichMessage', 'cut_after');
-  await world.place.post('m1b', 'again');
+  await world.place.post('m1b', 'again', []);
   expect(telegram.posted()).toEqual(['one', 'again', 'again']);
   telegram.posts.length = 1;
 
   const long = 'x'.repeat(5000);
   telegram.fail_next('sendRichMessage', { status: 400 });
-  await world.place.post('m2', long);
+  await world.place.post('m2', long, []);
   expect(telegram.posts.slice(1).every(({ formatted }) => !formatted)).toBe(true);
   expect(telegram.posted().slice(1).join('')).toBe(long);
 
   const waits = async (end: () => unknown) => {
     const before = telegram.calls.length;
     telegram.fail_next('sendRichMessage', { too_many_for_seconds: 60 });
-    const ended = expect(world.place.post('m3', 'waits')).rejects.toThrow();
+    const ended = expect(world.place.post('m3', 'waits', [])).rejects.toThrow();
     await until(() => expect(telegram.calls.slice(before)).toContain('sendRichMessage'));
     await end();
     await ended;
@@ -273,7 +411,7 @@ test('only the User can use the Settings requests, a removed key is respected, a
     expect(place.state()).toMatchObject({ state: 'connect_again', reason: 'key_refused' }),
   );
   saved_keys.set(TELEGRAM_KEY, { kind: 'bearer', token: telegram.token });
-  await place.post('m1', 'goes out with the renewed key');
+  await place.post('m1', 'goes out with the renewed key', []);
   expect((await ask('GET', user)).json().state).toBe('connected');
 
   // Another screen removes the key while a request with it is open.

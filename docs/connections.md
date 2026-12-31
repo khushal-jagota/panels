@@ -180,11 +180,13 @@ Voice input sends a recording to Groq. The home uses the saved key with the name
 
 ### The Slack key of The Boss
 
-[Talking with The Boss from Slack](boss-chat.md) uses the saved key with the name `The Boss in Slack`. It holds the two tokens of the private Slack app of the User. Only the home reads it. The home posts straight to Slack with it, without `run`, without `use` and without a card, and only in the direct chat with the User. If the User changes or removes the key, the home closes the connection. This key is not the account "Slack", which agents use through permissions. "Disconnect" on the card "The Boss in Slack" removes it.
+[Talking with The Boss from Slack](boss-chat.md) uses the saved key with the name `The Boss in Slack`. It holds the two tokens of the private Slack app of the User. Only the home reads it. The home posts straight to Slack with it, without `run`, without `use` and without a card, and only in the direct chat with the User. It also loads the files that the User sends there. If the User changes or removes the key, the home closes the connection. This key is not the account "Slack", which agents use through permissions. "Disconnect" on the card "The Boss in Slack" removes it.
 
 ### The Telegram key of The Boss
 
 [Talking with The Boss from Telegram](boss-chat.md) uses the saved key with the name `The Boss in Telegram`, the key of the User's own bot, in the same way. The key is a part of each address that the home calls, so no log and no error shows that address. This key is not the account "Telegram Bot".
+
+The User can answer a card of Connections and a request for a key from both places. The answer goes through the operations that the app uses, and the key goes to this store and to no other place. See [Cards](boss-chat.md#cards).
 
 ### Keys for command runs
 

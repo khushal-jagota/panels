@@ -1,0 +1,160 @@
+/** Cards and forms as inline keyboards. */
+import type { CardButton, CardLink } from '../../place.ts';
+import type { OpenForm, SavedValue } from '../contracts.ts';
+
+type Key = { text: string; style?: string } & ({ callback_data: string } | { url: string });
+export interface Keyboard {
+  inline_keyboard: Key[][];
+}
+/** Longer labels are cut off on a phone when they share a row. */
+const LETTERS_IN_A_ROW = 28;
+const LONGEST_LABEL = 64;
+
+function rows(keys: readonly Key[]): Keyboard {
+  const inline_keyboard: Key[][] = [];
+  let letters = Infinity;
+  for (const key of keys) {
+    letters += key.text.length + 4;
+    if (letters > LETTERS_IN_A_ROW) {
+      inline_keyboard.push([]);
+      letters = key.text.length;
+    }
+    inline_keyboard.at(-1)!.push(key);
+  }
+  return { inline_keyboard };
+}
+const label = (text: string): string => {
+  const letters = [...text];
+  return letters.length <= LONGEST_LABEL
+    ? text
+    : letters.slice(0, LONGEST_LABEL - 1).join('') + '…';
+};
+export const card_keyboard = (
+  card_id: string,
+  buttons: readonly CardButton[],
+  link: CardLink | null = null,
+): Keyboard =>
+  rows([
+    ...buttons.map(({ id, label: text, look }) => ({
+      text: label(text),
+      callback_data: `${card_id}:${id}`,
+      ...(look ? { style: look === 'yes' ? 'success' : 'danger' } : {}),
+    })),
+    ...(link ? [{ text: label(link.label), url: link.url }] : []),
+  ]);
+export const pressed_button = (data: string): { card_id: string; button_id: string } => {
+  const at = data.indexOf(':');
+  return { card_id: data.slice(0, at), button_id: data.slice(at + 1) };
+};
+
+/** The ID of a card is never so short. */
+const FORM = 'f';
+export const is_form_press = (data: string): boolean => data.startsWith(`${FORM}:`);
+const form_key = (text: string, id: string, style?: string): Key => ({
+  text: label(text),
+  callback_data: `${FORM}:${id}`,
+  ...(style ? { style } : {}),
+});
+export const empty_value = (): SavedValue => ({ chosen: [], words: '', files: [] });
+
+/** The next question of a form. Null at its end. */
+export function first_question(form: OpenForm['form'], field: number): OpenForm['asks'] | null {
+  const next = form.fields[field];
+  if (!next) return null;
+  if (next.choices.length) return 'choice';
+  return next.optional || next.initial !== undefined ? 'maybe_words' : 'words';
+}
+export function question(open: Omit<OpenForm, 'message_id'>): {
+  text: string;
+  reply_markup: object;
+} {
+  const { form, field, asks, values } = open;
+  const {
+    id,
+    label: name,
+    choices,
+    several,
+    words,
+    files,
+    optional,
+    initial,
+  } = form.fields[field]!;
+  const chosen = values[id]?.chosen ?? [];
+  const count = form.fields.length > 1 ? ` (${field + 1} of ${form.fields.length})` : '';
+  const title = `${name}${count}`;
+  if (asks === 'words')
+    return {
+      text: files && !choices.length ? `${title}\n\nReply with words, or with files.` : title,
+      reply_markup: { force_reply: true },
+    };
+  if (asks === 'maybe_words')
+    return {
+      text: initial === undefined ? title : `${title}\n\n${initial}`,
+      reply_markup: rows([
+        form_key(initial === undefined ? 'Write' : 'Change', 'words'),
+        form_key(initial === undefined ? 'Skip' : 'Keep', 'skip'),
+        form_key('Cancel', 'cancel'),
+      ]),
+    };
+  return {
+    text: title,
+    reply_markup: rows([
+      ...choices.map((choice, index) =>
+        form_key(
+          several ? `${chosen.includes(choice.id) ? '☑' : '☐'} ${choice.label}` : choice.label,
+          `c${index}`,
+        ),
+      ),
+      ...(words || files ? [form_key('Own words', 'words')] : []),
+      ...(several ? [form_key('Done', 'done', 'success')] : []),
+      ...(optional && !several ? [form_key('Skip', 'skip')] : []),
+      form_key('Cancel', 'cancel'),
+    ]),
+  };
+}
+export interface Step {
+  readonly open: Omit<OpenForm, 'message_id'>;
+  /** `same` changes the buttons of the present question. */
+  readonly then: 'same' | 'next' | 'cancel' | { readonly notice: string };
+}
+function to_next_field(open: Omit<OpenForm, 'message_id'>): Step {
+  const field = open.field + 1;
+  return {
+    open: { ...open, field, asks: first_question(open.form, field) ?? 'words' },
+    then: 'next',
+  };
+}
+export function press_in_form(open: OpenForm, data: string): Step {
+  const press = data.slice(FORM.length + 1);
+  const field = open.form.fields[open.field]!;
+  const value = open.values[field.id] ?? empty_value();
+  const with_value = (changed: Partial<SavedValue>) => ({
+    ...open,
+    values: { ...open.values, [field.id]: { ...value, ...changed } },
+  });
+  if (press === 'cancel') return { open, then: 'cancel' };
+  if (press === 'words') return { open: { ...open, asks: 'words' }, then: 'next' };
+  if (press === 'skip') return to_next_field(with_value({ words: field.initial ?? '' }));
+  if (press === 'done')
+    return !value.chosen.length && !field.optional
+      ? { open, then: { notice: 'Choose one or more first.' } }
+      : to_next_field(open);
+  const choice = field.choices[Number(press.slice(1))]!.id;
+  if (!field.several) return to_next_field(with_value({ chosen: [choice] }));
+  const chosen = value.chosen.includes(choice)
+    ? value.chosen.filter((id) => id !== choice)
+    : [...value.chosen, choice];
+  return { open: with_value({ chosen }), then: 'same' };
+}
+export function reply_in_form(
+  open: OpenForm,
+  words: string,
+  files: OpenForm['values'][string]['files'],
+): Step {
+  const field = open.form.fields[open.field]!;
+  const value = open.values[field.id] ?? empty_value();
+  return to_next_field({
+    ...open,
+    values: { ...open.values, [field.id]: { ...value, words, files } },
+  });
+}

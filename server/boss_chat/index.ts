@@ -18,15 +18,15 @@ export class BossChat {
   }
   /** `restored_at` is the time of a restore that this home did not settle yet, in seconds. */
   start(restored_at: number | null): void {
-    const { changes, conversations } = this.services;
+    const { changes, core } = this.services;
     if (restored_at !== null) for (const place of this.places) place.restored(restored_at);
     this.stop_listening = changes.subscribe(() => {
       for (const place of this.places) place.carry();
     });
-    conversations.write_admission.on_close(() => {
+    core.write_admission.on_close(() => {
       for (const place of this.places) place.close();
     });
-    conversations.write_admission.on_open(() => {
+    core.write_admission.on_open(() => {
       if (this.stop_listening !== null) for (const place of this.places) place.open();
     });
   }

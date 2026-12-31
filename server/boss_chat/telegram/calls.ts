@@ -5,9 +5,11 @@ import { ANSWER_MS, LONGEST_WAIT_MS } from './configuration.ts';
 /** Telegram answered no, and nothing happened. Each other failure has an unknown result. */
 export class TelegramRefusal extends Error {
   readonly about_the_key: boolean;
-  constructor(status: number) {
+  readonly reason: string;
+  constructor(status: number, reason: string) {
     super(`Telegram refused with ${status}`);
     this.about_the_key = status === 401;
+    this.reason = reason;
   }
 }
 export type TelegramCall = <Result>(
@@ -32,8 +34,7 @@ export function telegram_call(telegram_address: string): TelegramCall {
       // The address holds the key, so it goes into no error and no log.
       const response = await fetch(`${telegram_address}bot${token}/${method}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(input),
+        ...body_of(input),
         signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_MS + held_for_ms)]),
       });
       const answer: unknown = await response.json().catch(() => null);
@@ -45,8 +46,19 @@ export function telegram_call(telegram_address: string): TelegramCall {
         continue;
       }
       if (is_record(answer) && answer.ok === true) return answer.result as Result;
-      if (is_record(answer) && status >= 400 && status < 500) throw new TelegramRefusal(status);
+      if (is_record(answer) && status >= 400 && status < 500)
+        throw new TelegramRefusal(status, String(answer.description));
       throw new Error(`Telegram gave no clear answer to ${method} (${status})`);
     }
   };
+}
+
+/** A file goes in a form, and all else as JSON. */
+function body_of(input: Record<string, unknown>): RequestInit {
+  if (!Object.values(input).some((value) => value instanceof Blob))
+    return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) };
+  const body = new FormData();
+  for (const [name, value] of Object.entries(input))
+    body.append(name, value instanceof Blob ? value : String(value));
+  return { body };
 }

@@ -15,8 +15,10 @@ const TOO_MANY = new Set(['ratelimited', 'rate_limited']);
 /** Slack answered no, and nothing happened. Each other failure has an unknown result. */
 export class SlackRefusal extends Error {
   readonly about_the_key: boolean;
+  readonly code: string;
   constructor(code: string) {
     super(`Slack refused: ${code}`);
+    this.code = code;
     this.about_the_key = ABOUT_THE_KEY.has(code);
   }
 }

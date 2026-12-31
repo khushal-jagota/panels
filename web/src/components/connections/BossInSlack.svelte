@@ -46,7 +46,7 @@
 {#snippet openSlack()}
   {#if slack?.state === "waiting_for_code"}<Button variant="primary" href={slack.open_slack} target="_blank" rel="noopener noreferrer">Open Slack ↗</Button>{/if}
 {/snippet}
-{#snippet connected()}<p>Write to “The Boss” in Slack. 👀 on your message means that The Boss has it.</p>{/snippet}
+{#snippet connected()}<p>Write to “The Boss” in Slack and send files there. Questions and Reviews come there when you wrote there last. Write /boss for a menu of the rest. 👀 on your message means that The Boss has it.</p>{/snippet}
 
 <BossPlaceRow service="slack" name="Slack" {query} queryKey={queries.bossInSlack().queryKey} fields={FIELDS} connect={connectBossInSlack} disconnect={disconnectBossInSlack}
   connectedTo={slack && "team_name" in slack ? slack.team_name : ""} waitsFor="Waits for your code" {again} {steps} code={{ text: codeText, open: openSlack }} {connected} />

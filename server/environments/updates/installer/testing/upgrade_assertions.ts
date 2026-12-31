@@ -974,8 +974,11 @@ const assertions: Record<string, UpgradeAssertion> = {
   ts_20270306_boss_chat_places() {
     // The Boss talks with the User only in the app until the User links a place.
     return {
-      read: (sql) => sql.get('SELECT count(*) AS places FROM boss_chat_places'),
-      expected: { places: 0 },
+      read: (sql) =>
+        sql.get(
+          'SELECT (SELECT count(*) FROM boss_chat_places) AS places,(SELECT count(*) FROM boss_chat_cards) AS cards',
+        ),
+      expected: { places: 0, cards: 0 },
     };
   },
   ts_20270216_learning(tx) {

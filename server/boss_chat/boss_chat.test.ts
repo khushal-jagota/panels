@@ -5,14 +5,17 @@ import { expect, test, vi } from 'vitest';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+import {
+  message_content_text,
+  MessageText,
+  text_message_content,
+} from '../conversation/message_content.ts';
+import { conversation_event_payload_from_canonical_json } from '../conversation/record/codec.ts';
+import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import {
   AgentMessageEventPayload,
-  CredentialRequestEventPayload,
   PromptDeliveryUncertainEventPayload,
   PromptEventPayload,
-  UserInputQuestion,
-  UserInputRequestedEventPayload,
   type ConversationEventPayload,
 } from '../conversation/events.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
@@ -28,19 +31,30 @@ import {
 } from '../runtime/conversation_start.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { crashed_copy, fixture_path } from '../tests/ticket_fixture.ts';
-import { connection_cards } from '../connections/cards/data.ts';
 import { current_conversation } from './data.ts';
+import type { AppControls } from './app.ts';
+import { one } from './content.ts';
 import { BossChat } from './index.ts';
-import type { Place, Saved } from './place.ts';
+import { FileNotLoaded } from './place.ts';
+import type {
+  CardButton,
+  FormValues,
+  Place,
+  PlaceCard,
+  PlaceFile,
+  PlaceMessage,
+  Saved,
+} from './place.ts';
 
 const START = 1_783_166_400;
-const NOT_REACHED = 'This message did not reach The Boss. Send it again.';
-const NOT_SURE =
-  'I do not know if The Boss got this message. Look in Regular Staff before you send it again.';
+const NOT_REACHED = 'This message did not reach The Boss.';
+const NOT_SURE = 'I do not know if The Boss got this message.';
 
 /** Keeps each text one time for its ID, as a real place does. `stuck` holds the next posts. */
 class ListPlace implements Place {
   readonly texts = new Map<string, string>();
+  readonly files: string[] = [];
+  readonly cards: (PlaceCard & { result?: string })[] = [];
   readonly saved: Saved;
   line: Parameters<Place['open']>[0] | null = null;
   stuck = false;
@@ -51,12 +65,24 @@ class ListPlace implements Place {
   open(from: Parameters<Place['open']>[0]) {
     this.line = from;
   }
-  async post(id: string, text: string) {
+  async post(id: string, text: string, files: readonly PlaceFile[]) {
+    await this.wait_while_stuck();
+    this.texts.set(id, text);
+    for (const file of files) this.files.push(await read_file(file));
+  }
+  async show(card: PlaceCard) {
+    await this.wait_while_stuck();
+    this.cards.push(card);
+    return String(this.cards.length - 1);
+  }
+  async change(handle: string, result: string, buttons: readonly CardButton[]) {
+    Object.assign(this.cards[Number(handle)]!, { result, buttons });
+  }
+  private async wait_while_stuck() {
     if (this.stuck)
       await new Promise<void>((_, reject) => {
         this.end_post = reject;
       });
-    this.texts.set(id, text);
   }
   async close() {
     this.line = null;
@@ -65,7 +91,39 @@ class ListPlace implements Place {
   get list() {
     return [...this.texts.values()];
   }
+  /** Finds a card by a part of its text, newest first. */
+  card(part: string) {
+    const found = this.cards.findLast(({ text }) => text.includes(part));
+    if (!found) throw new Error(`No card with ${part}`);
+    return found;
+  }
+  labels = (part: string) => this.card(part).buttons.map(({ label }) => label);
+  press(card: PlaceCard, label: string, values: FormValues | null = null) {
+    const { id } = card.buttons.find((button) => button.label === label)!;
+    return this.line!.press({ card_id: card.id, button_id: id, values });
+  }
 }
+async function read_file({ name, load }: PlaceFile): Promise<string> {
+  const parts: Uint8Array[] = [];
+  for await (const part of (await load()).bytes) parts.push(part);
+  return `${name}: ${Buffer.concat(parts).toString()}`;
+}
+const file = (name: string, bytes: string): PlaceFile => ({
+  name,
+  load: async () => ({ byte_count: bytes.length, bytes: one(Buffer.from(bytes)) }),
+});
+
+const APP = {
+  programs: async () => [
+    {
+      ...{ backend_key: 'claude', account_id: 'acc_2', name: 'Claude, Second' },
+      ...{ models: [{ model_id: 'other', display_name: 'Other' }], efforts: ['high'] },
+      default_model_id: null,
+    },
+  ],
+  program_name: (key: string) => key,
+  transcribe: async () => 'spoken words',
+} as unknown as AppControls;
 
 function home(options: { restart_of?: Database; restored_at?: number } = {}) {
   const changes = new ChangeSignal();
@@ -89,11 +147,31 @@ function home(options: { restart_of?: Database; restored_at?: number } = {}) {
   Object.defineProperty(core, 'write_admission', { value: gate });
   let place!: ListPlace;
   const chat = new BossChat(
-    { database, conversations: core, clock: clock as never, changes, origin: 'https://home.test' },
-    [{ id: 'list', name: 'List', make: (saved) => (place = new ListPlace(saved)) }],
+    {
+      ...{ database, core, changes, clock: clock as never },
+      ...{ db_path: fixture_path(database), origin: 'https://home.test' },
+      ...{ connections: {} as never, keys: {} as never, app: APP },
+    },
+    [
+      {
+        ...{ id: 'list', name: 'List', command_prefix: '/' },
+        make: (saved) => (place = new ListPlace(saved)),
+      },
+    ],
   );
   chat.start(options.restored_at ?? null);
   const step = () => (time.now += 10);
+  const prompts = () =>
+    database.read((sql) =>
+      sql
+        .all<{ payload: string }>(
+          "SELECT payload FROM conversation_events WHERE kind='prompt' ORDER BY rowid",
+        )
+        .map(
+          ({ payload }) =>
+            conversation_event_payload_from_canonical_json('prompt', payload) as PromptEventPayload,
+        ),
+    );
   return {
     ...f,
     chat,
@@ -103,10 +181,10 @@ function home(options: { restart_of?: Database; restored_at?: number } = {}) {
     place,
     time,
     /** The User writes in the place. */
-    async place_says(text: string, id = `list:${text}`) {
+    async place_says(text: string, id = `list:${text}`, more: Partial<PlaceMessage> = {}) {
       step();
       await vi.waitFor(() => expect(place.line).not.toBeNull());
-      const answer = await place.line!.take({ id, text, written_at: time.now });
+      const answer = await place.line!.take({ id, text, written_at: time.now, ...more });
       await vi.waitFor(() =>
         expect(
           database.read((sql) =>
@@ -158,6 +236,8 @@ function home(options: { restart_of?: Database; restored_at?: number } = {}) {
           )!.latest_sequence,
       );
     },
+    last_prompt: () => prompts().at(-1)!,
+    prompts: () => prompts().map(({ content }) => message_content_text(content)),
     reset: () => reset_agent_conversation(core, database, CHIEF_AGENT_KEY, OWNER),
     texts: (expected: string[]) => vi.waitFor(() => expect(place.list).toEqual(expected)),
     /** The place works again. A pause of the home ends the post that waited. */
@@ -282,97 +362,93 @@ test('two resets keep the order, and a message that did not surely reach The Bos
   await h.event(new PromptDeliveryUncertainEventPayload(message('list:four')));
   await h.boss_says('from the third');
   await h.repair();
-  await h.texts([
-    'from the first',
-    'late from the first',
-    NOT_REACHED,
-    'from the second',
-    NOT_SURE,
-    'from the third',
-  ]);
-  // A repeat of a dropped message adds no second line.
+  await h.texts(['from the first', 'late from the first', 'from the second', 'from the third']);
+  await vi.waitFor(() =>
+    expect(h.place.cards.map(({ text }) => text)).toEqual([
+      `${NOT_REACHED}\n\n\`\`\`\nlist:dropped\n\`\`\``,
+      `${NOT_SURE}\n\n\`\`\`\nlist:four\n\`\`\``,
+    ]),
+  );
+  // A repeat of a dropped message adds no second card, and the button sends it one time.
   expect(await h.place_says('again', 'list:dropped')).toBe('taken');
-  expect(h.place.list).toHaveLength(6);
+  const [dropped] = h.place.cards;
+  const as_posted = { ...dropped! };
+  expect(await h.place.press(as_posted, 'Try again')).toBe('done');
+  expect(await h.place.press(as_posted, 'Try again')).toEqual({
+    notice: 'This is settled already. I sent it again.',
+  });
+  await vi.waitFor(() =>
+    expect(dropped).toMatchObject({ result: 'I sent it again.', buttons: [] }),
+  );
+  await vi.waitFor(() =>
+    expect(h.prompts().filter((text) => text === 'list:dropped')).toHaveLength(1),
+  );
+  expect(h.place.cards).toHaveLength(2);
   await h.chat.close();
 });
 
-test('only a card that still waits, and a stop with a problem, get a line', async () => {
+// Risk: The Boss gets less than the User sent: a file, spoken words, a change of the text, or a
+// message in the wrong program.
+test('files, spoken words, edits and a chosen model reach The Boss as from the app', async () => {
   const h = home();
   h.link();
-  await h.place_says('choose');
-  const ask = (request_id: string, question: string) =>
-    new UserInputRequestedEventPayload({
-      request_id,
-      questions: [
-        new UserInputQuestion({
-          question_id: 'q',
-          header: 'Offer',
-          question,
-          options: [],
-          multi_select: false,
-          allow_other: true,
-        }),
-      ],
-    });
-  h.place.stuck = true;
-  await h.boss_says('wait');
-  await h.event(ask('answered', 'Which day?'));
-  const sequence = await h.event(ask('open', 'Which offer do you want?'));
-  h.database.write((tx) =>
-    tx.run('INSERT INTO signal_publication_values VALUES(?,0,?)', [
-      h.conversation(),
-      JSON.stringify({
-        attention: { open_questions: [{ kind: 'user_input', request_id: 'open', sequence }] },
-      }),
-    ]),
+  const large = new FileNotLoaded('“film.mp4” is too large.');
+  const refuses = { name: 'film.mp4', load: () => Promise.reject(large) };
+  expect(await h.place_says('see', 'list:large', { files: [refuses] })).toEqual({
+    not_taken: large.message,
+  });
+  const voice = { ...file('note.ogg', 'sound'), voice: 'audio/ogg' };
+  expect(await h.place_says('', 'list:files', { files: [voice, file('plan.md', '# Plan')] })).toBe(
+    'taken',
   );
-  const card = (card_id: string, title: string, state: string) =>
-    connection_cards.tables.event({
-      kind: 'connection_card',
-      card_id,
-      card: {
-        type: 'sign_in',
-        service: 'github',
-        service_name: title,
-        account_id: null,
-        account_name: null,
-        reason: '',
-      },
-      state,
-      delivery: null,
-    } as never);
-  await h.event(card('done', 'Fern', 'pending'));
-  await h.event(card('waits', 'Moss', 'pending'));
-  await h.event(card('done', 'Fern', 'declined'));
-  // A key request that the User looks at writes a second row that still waits.
-  for (const replacement of [null, { credential_id: 'k', name: 'Heron', revision: 1 }])
-    await h.event(
-      new CredentialRequestEventPayload({
-        request: {
-          kind: 'credential_request',
-          request_id: 'key',
-          name: 'Heron',
-          provider: 'heron',
-          use: 'reads',
-          auth_kind: 'bearer',
-          header_name: null,
-          help: null,
-          help_url: null,
-          replacement,
-          state: 'pending',
-          credential: null,
-          delivery: null,
-        } as never,
-      }),
-    );
-  await h.children.at(-1)!.finish({ ending: 'failed', error_summary: 'gone' } as never);
-  await h.repair();
-  await vi.waitFor(() => expect(h.place.list).toHaveLength(5));
-  const link = '[Open Regular Staff](https://home.test/#/workspace/chief-of-staff)';
-  expect(h.place.list[1]).toBe(`I need your answer: Which offer do you want? ${link}`);
-  expect(h.place.list[2]).toMatch(/^I need your answer: .*Moss/);
-  expect(h.place.list[3]).toBe(`I need your answer: The key "Heron" is not saved yet. ${link}`);
-  expect(h.place.list[4]).toBe(`I stopped because of a problem. ${link}`);
+  expect(h.prompts()).toEqual(['spoken words']);
+  const { content } = h.last_prompt();
+  const kept = new ConversationMessageFiles(fixture_path(h.database));
+  const bytes = await Promise.all(
+    content.flatMap((piece) =>
+      piece instanceof MessageText
+        ? []
+        : [kept.read(h.conversation(), piece.stored_file_id).then(String)],
+    ),
+  );
+  expect(bytes).toEqual(['sound', '# Plan']);
+
+  await h.place_says('Buy two', 'list:order');
+  const edit = (text: string, number: number) =>
+    h.place_says(text, `list:order:edit:${number}`, { edit_of: 'list:order' });
+  // A link preview changes the message and leaves its text.
+  await edit('Buy two', 1);
+  await edit('Buy three', 2);
+  await edit('Buy three', 3);
+  await edit('Buy two', 4);
+  expect(h.prompts().slice(1)).toEqual([
+    'Buy two',
+    'Edited message:\n\nBuy three',
+    'Edited message:\n\nBuy two',
+  ]);
+
+  const command = (name: string, text = '') =>
+    h.place.line!.command({
+      name,
+      message: { id: `list:${name}:${text}`, text, written_at: h.time.now },
+    });
+  expect(await command('compact')).toBeNull();
+  expect(await command('stop', 'the press')).toBeNull();
+  expect(await command('model')).toBe('done');
+  await vi.waitFor(() => expect(h.place.labels('Model and account')).toEqual(['Claude, Second']));
+  const model = h.place.card('Model and account');
+  expect(await h.place.press(model, 'Claude, Second')).toMatchObject({ form: expect.anything() });
+  const chosen = (id: string) => ({ chosen: [id], words: '', files: [] });
+  await h.place.press(model, 'Claude, Second', { model: chosen('other'), effort: chosen('high') });
+  await vi.waitFor(() =>
+    expect(model.result).toBe('Your next message goes to Claude, Second, Other, high.'),
+  );
+
+  // A stop with a problem gives the reason.
+  await h.children.at(-1)!.finish({ ending: 'failed', error_summary: 'No credit' } as never);
+  await h.texts([
+    'I stopped because of a problem.\n\nNo credit\n\n[Open Regular Staff](https://home.test/#/workspace/chief-of-staff)',
+  ]);
   await h.chat.close();
 });
 

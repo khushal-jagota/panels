@@ -1,17 +1,20 @@
 import WebSocket from 'ws';
 import { ANSWER_MS, PING_MS } from './configuration.ts';
-import type { SlackEvent } from './contracts.ts';
+import type { SlackCommand, SlackEvent, SlackInteraction } from './contracts.ts';
 
 export interface LineWork {
   opened(app_id: string): Promise<void>;
   /** `received` tells Slack that it need not send the event again. */
   event(event: SlackEvent, received: () => void): Promise<void>;
+  /** Slack waits 3 seconds, so it does not stand in the queue. Gives what the confirmation says. */
+  interaction(interaction: SlackInteraction): object | null;
+  command(command: SlackCommand): void;
 }
 interface Frame {
   type: string;
   envelope_id?: string;
   connection_info?: { app_id?: string };
-  payload?: { event?: SlackEvent };
+  payload?: { event?: SlackEvent } & Partial<SlackInteraction>;
 }
 
 /**
@@ -48,8 +51,18 @@ export function hold_line(url: string, signal: AbortSignal, work: LineWork): Pro
     socket.on('ping', hear).on('pong', hear);
     socket.on('message', (data) => {
       hear();
+      const frame = JSON.parse(String(data)) as Frame;
+      if (frame.type === 'interactive') {
+        const payload = work.interaction(frame.payload as SlackInteraction);
+        const { envelope_id } = frame;
+        return socket.send(JSON.stringify({ envelope_id, ...(payload ? { payload } : {}) }));
+      }
+      if (frame.type === 'slash_commands') {
+        socket.send(JSON.stringify({ envelope_id: frame.envelope_id }));
+        return work.command(frame.payload as unknown as SlackCommand);
+      }
       running = running
-        .then(() => (closed || failures.length ? undefined : handle(JSON.parse(String(data)))))
+        .then(() => (closed || failures.length ? undefined : handle(frame)))
         .catch(fail);
     });
     socket.on('error', fail);

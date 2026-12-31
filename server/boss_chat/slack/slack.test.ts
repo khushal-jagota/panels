@@ -13,11 +13,18 @@ import { launch_headers } from '../../testing/launch_identity.ts';
 import { saved_keys_at } from '../../testing/saved_keys.ts';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { answer_parts } from '../logic/answer_parts.ts';
-import type { Place } from '../place.ts';
+import { one } from '../content.ts';
+import {
+  FileNotLoaded,
+  type CardForm,
+  type Place,
+  type PlaceCard,
+  type PlaceFile,
+} from '../place.ts';
 import { SLACK_KEY } from './configuration.ts';
 import type { SlackLink } from './contracts.ts';
 import { SlackPlace, slack_routes } from './index.ts';
-import { typed_text } from './logic/message.ts';
+import { plain_text } from './logic/message.ts';
 import {
   STAND_IN_CHAT,
   STAND_IN_TOKENS,
@@ -33,7 +40,7 @@ vi.mock('./configuration.ts', async (original) => ({
   PING_MS: 80,
 }));
 
-type Take = Parameters<Place['open']>[0]['take'];
+type Opening = Parameters<Place['open']>[0];
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -59,21 +66,26 @@ async function home() {
       slack_address: slack.address,
     });
   const taken = new Map<string, string>();
-  const take = vi.fn<Take>(async ({ id, text }) => {
+  const take = vi.fn<Opening['take']>(async ({ id, text }) => {
     if (!taken.has(id)) taken.set(id, text);
     return 'taken';
   });
+  const press = vi.fn<Opening['press']>(async () => 'done');
+  const command = vi.fn<Opening['command']>(async () => null);
   const world = {
     slack,
     kept,
     database,
     saved_keys,
     take,
+    press,
+    command,
     write,
     place: place(),
     texts: () => [...taken.values()],
     link: () => JSON.parse(kept.text!) as SlackLink,
-    open: (not_before: number | null = null) => world.place.open({ take, not_before }),
+    open: (not_before: number | null = null) =>
+      world.place.open({ take, press, command, not_before }),
     /** The home stops and starts again. Only the saved text and the key stay. */
     async restart(while_off = () => {}, not_before: number | null = null) {
       await world.place.close();
@@ -105,8 +117,8 @@ async function home() {
 }
 const last = (slack: SlackStandIn) => slack.chat.at(-1)!;
 
-// Risk: a stranger, or a program, becomes the person whose words The Boss follows.
-test('only the newest code, typed in a direct chat, links Slack', async () => {
+// Risk: a stranger becomes the person whose words The Boss follows.
+test('only the newest code in a direct chat links Slack', async () => {
   const { place, slack, connect, open, saved_keys, kept, texts, link } = await home();
   open();
   await expect(place.connect({ ...STAND_IN_TOKENS, bot_token: 'xoxp-invented' })).rejects.toThrow(
@@ -128,8 +140,6 @@ test('only the newest code, typed in a direct chat, links Slack', async () => {
   );
   slack.write(old_code);
   slack.write(code, { channel_type: 'channel' });
-  slack.write(code, { app_id: 'A_OTHER' });
-  slack.write(code, { client_msg_id: undefined });
   kept.now += 15 * 60;
   slack.write(code);
   await until(() => expect(slack.unconfirmed.size).toBe(0));
@@ -154,7 +164,10 @@ test('only the newest code, typed in a direct chat, links Slack', async () => {
     expect(place.state()).toMatchObject({ open_slack: expect.stringContaining('A_BOSS') }),
   );
   const { lines } = slack;
-  slack.write(`${code.slice(0, 4)} ${code.slice(4)}`.toLowerCase());
+  // A program with the login of the User counts as the User.
+  slack.write(`${code.slice(0, 4)} ${code.slice(4)}`.toLowerCase(), {
+    ...{ app_id: 'A_OTHER', client_msg_id: undefined },
+  });
   await until(() => expect(slack.posted()).toEqual(['Connected. Write to me here.']));
   await until(() =>
     expect(place.state()).toEqual({ state: 'connected', team_name: 'Example Team' }),
@@ -168,47 +181,159 @@ test('only the newest code, typed in a direct chat, links Slack', async () => {
   expect([kept.text, saved_keys.get(SLACK_KEY)]).toEqual([null, null]);
 });
 
-// Risk: The Boss gets words that the User did not type, or the User does not learn that it got none.
-test('each kind of message gets its own treatment, live and read back', async () => {
-  const { slack, connected, restart, texts, take } = await home();
+const read = async (files: readonly PlaceFile[] = []) =>
+  Promise.all(
+    files.map(async ({ load }) => {
+      const parts: Uint8Array[] = [];
+      for await (const part of (await load()).bytes) parts.push(part);
+      return Buffer.concat(parts).toString();
+    }),
+  );
+
+// Risk: The Boss does not get words or files of the User, or it gets the words of another person.
+test('The Boss gets each message, file and change of the User, live and read back', async () => {
+  const { slack, connected, restart, take } = await home();
   await connected();
+  const got: string[] = [];
+  take.mockImplementation(async ({ text, files, edit_of }) => {
+    got.push([edit_of ? 'edit' : '', text, ...(await read(files))].filter(Boolean).join(' | '));
+    return 'taken';
+  });
   const write_all = () => {
     slack.write('typed');
-    slack.write('in a thread', { thread_ts: '1.000100' });
-    slack.write('a login of the User', { app_id: 'A_OTHER' });
-    slack.write('only a bot mark', { bot_id: 'B_OTHER' });
+    slack.write('by a program', { app_id: 'A_OTHER', client_msg_id: undefined, bot_id: 'B_OTHER' });
+    slack.write('', { blocks: [{ type: 'section', text: { type: 'mrkdwn', text: 'in blocks' } }] });
+    slack.write('see', { attachments: [{ is_share: true, text: 'the plan' }] });
+    slack.write('a link', { attachments: [{ text: 'preview' }] });
+    slack.write('two files', {
+      subtype: 'file_share',
+      files: [slack.file('a.txt', Buffer.from('A')), slack.file('b.txt', Buffer.from('B'))],
+    });
+    slack.write('', { subtype: 'file_share', files: [slack.file('c.txt', Buffer.from('C'))] });
     slack.write('another person', { user: 'U_OTHER' });
     slack.write('another chat', { user: 'U_OTHER', channel: 'D_OTHER' });
-    slack.write('edited', { subtype: 'message_changed' });
-    slack.write('text with a file', { subtype: 'file_share', files: [{}] });
-    slack.write('waves', { subtype: 'me_message' });
-    slack.write('no mark', { client_msg_id: undefined });
-    slack.write('changed by a program', { edited: { user: STAND_IN_USER } });
-    slack.write('forwarded', { attachments: [{ is_share: true }] });
-    slack.write('', {});
-    slack.write('a link', { attachments: [{}] });
   };
-  const not_taken =
-    'I did not take this message. Here I can only take text that you type. Send files in Regular Staff.';
+  const all = [
+    ...['typed', 'by a program', 'in blocks', 'see\n\nForwarded:\n\nthe plan', 'a link'],
+    ...['two files | A | B', 'C'],
+  ];
   write_all();
-  await until(() => expect(slack.posted()).toEqual(Array(6).fill(not_taken)));
-  await until(() => expect(slack.unconfirmed.size).toBe(0));
-  await until(() => {
-    expect(texts()).toEqual(['typed', 'in a thread', 'a link']);
-    expect(slack.chat.filter(({ reactions }) => reactions.length).map(({ text }) => text)).toEqual([
-      'typed',
-      'in a thread',
-      'a link',
-    ]);
-  });
+  await until(() => expect(got).toEqual(all));
+  await until(() =>
+    expect(slack.chat.filter(({ reactions }) => reactions.length)).toHaveLength(all.length),
+  );
+  expect(slack.posted()).toEqual([]);
+  const [typed] = slack.chat;
   const [{ id, written_at }] = take.mock.calls[0]!;
-  expect(id).toBe(`slack:T_EXAMPLE:${STAND_IN_CHAT}:${slack.chat[0]!.ts}`);
-  expect(written_at).toBe(Number(slack.chat[0]!.ts));
+  expect(id).toBe(`slack:T_EXAMPLE:${STAND_IN_CHAT}:${typed!.ts}`);
+  expect(written_at).toBe(Number(typed!.ts));
 
-  // The read-back does not give a reply in a thread. That gap is known.
+  got.length = 0;
+  // Slack also sends a change when a link gets its preview.
+  slack.change(typed!, { attachments: [{ text: 'preview' }] });
+  slack.change(typed!, { text: 'typed again', edited: { user: STAND_IN_USER, ts: later(typed!) } });
+  await until(() => expect(got).toEqual(['edit | typed again']));
+  expect(take.mock.lastCall![0].edit_of).toBe(id);
+
+  got.length = 0;
   await restart(write_all);
-  await until(() => expect(slack.posted()).toHaveLength(12));
-  await until(() => expect(texts()).toEqual(['typed', 'in a thread', 'a link', 'typed', 'a link']));
+  await until(() => expect(got).toEqual(all));
+  got.length = 0;
+  const c = slack.chat.findLast(({ files }) => files)!;
+  await restart(() => Object.assign(c, { text: 'changed', edited: { ts: later(c) } }));
+  await until(() => expect(got).toEqual(['edit | changed']));
+
+  // An app from before files cannot load them.
+  slack.has_the_right_for_files = false;
+  slack.write('see this', { files: [slack.file('d.txt', Buffer.from('D'))] });
+  take.mockImplementation(async ({ files }) =>
+    read(files).then(
+      () => 'taken' as const,
+      (error: Error) => ({ not_taken: error instanceof FileNotLoaded ? error.message : 'other' }),
+    ),
+  );
+  await until(() =>
+    expect(slack.posted().at(-1)).toMatch(/^I did not get “d.txt”.*create the app again/),
+  );
+});
+const later = ({ ts }: { ts: string }) => (Number(ts) + 0.5).toFixed(6);
+
+const FORM: CardForm = {
+  title: 'A very long title of a form',
+  submit: 'Send',
+  fields: [
+    {
+      ...{ id: 'q0', label: 'Which colors?', several: true, words: true, files: true },
+      ...{
+        choices: ['Red', 'Blue'].map((label, at) => ({ id: `o${at}`, label })),
+        optional: false,
+      },
+    },
+  ],
+};
+const file = (name: string, bytes: string): PlaceFile => ({
+  name,
+  load: async () => ({ byte_count: bytes.length, bytes: one(Buffer.from(bytes)) }),
+});
+
+// Risk: the User cannot decide in Slack: a card without its end or buttons, a dead form or command.
+test('a card with files, its form, its result and the commands work in Slack', async () => {
+  const world = await home();
+  const { slack, press, command, connected, restart } = world;
+  await connected();
+  const text = `${'long '.repeat(3000)}end of the plan`;
+  const card: PlaceCard = {
+    ...{ id: 'card1', text, files: [file('plan.png', 'pixels')] },
+    buttons: [
+      { id: 'yes', label: 'Approve', look: 'yes' },
+      { id: 'form', label: 'Answer' },
+    ],
+    link: { label: 'Open', url: 'https://home.example/x' },
+  };
+  slack.fail_next('chat.postMessage', 'cut_after');
+  const handle = await world.place.show(card);
+  const [pictures, first, last] = slack.chat;
+  expect(slack.chat).toHaveLength(3);
+  expect(pictures!.files!.map(({ name }) => name)).toEqual(['plan.png']);
+  expect(slack.bytes_of(pictures!.files![0]!)).toBe('pixels');
+  expect(first!.text! + last!.text!).toBe(text);
+  expect(slack.buttons(last!)).toEqual(['Approve', 'Answer', 'Open']);
+
+  slack.press(last!, 'Approve', 'U_OTHER');
+  slack.press(last!, 'Approve');
+  await until(() =>
+    expect(press.mock.calls).toEqual([[{ card_id: 'card1', button_id: 'yes', values: null }]]),
+  );
+  press.mockResolvedValueOnce({ form: FORM });
+  slack.press(last!, 'Answer');
+  await until(() => expect(slack.views).toHaveLength(1));
+  slack.submit({});
+  await until(() => expect(slack.confirmation).toMatchObject({ response_action: 'errors' }));
+  // The form of Slack stays open while the home starts again.
+  await restart();
+  await until(() => expect(slack.lines).toBe(2));
+  press.mockResolvedValueOnce({ notice: 'This is settled already.' });
+  slack.submit({
+    'q0:chosen': ['Blue'],
+    'q0:words': 'and gold',
+    'q0:files': [slack.file('x', Buffer.from('X'))],
+  });
+  await until(() => expect(slack.ephemeral).toEqual(['This is settled already.']));
+  const { values } = press.mock.lastCall![0];
+  expect(values!.q0).toMatchObject({ chosen: ['o1'], words: 'and gold' });
+  expect(await read(values!.q0!.files)).toEqual(['X']);
+
+  await world.place.change(handle!, 'You answered: Blue', []);
+  expect(slack.card('You answered: Blue')).toBe(last);
+  expect(last!.text).toContain('end of the plan');
+  expect(slack.buttons(last!)).toEqual([]);
+
+  command.mockResolvedValueOnce({ notice: 'Stopped.' });
+  slack.command('stop');
+  await until(() => expect(slack.ephemeral.at(-1)).toBe('Stopped.'));
+  slack.command('what is new?');
+  await until(() => expect(slack.posted().at(-1)).toBe('You wrote:\n\nwhat is new?'));
+  expect(world.texts()).toEqual(['what is new?']);
 });
 
 // Risk: a message is lost or taken two times when the line breaks, the home is off, or Slack repeats.
@@ -299,17 +424,17 @@ test('each answer is posted one time and whole, whatever happens to the post', a
   const { slack, connected, restart } = world;
   await connected();
   slack.fail_next('chat.postMessage', { too_many_for_seconds: 0.05 }, 'cut_after');
-  await world.place.post('m1', 'one');
+  await world.place.post('m1', 'one', []);
   slack.fail_next('chat.postMessage', 'cut_before', { error: 'internal_error' });
   world.write.mockImplementationOnce(() => {
     throw new Error('the database is busy');
   });
-  await world.place.post('m2', 'two');
+  await world.place.post('m2', 'two', []);
   expect(slack.posted()).toEqual(['one', 'two']);
 
   const pieces = ['x', 'y', 'z'].map((letter) => letter.repeat(12_000));
   slack.fail_next('chat.postMessage', 'cut_after', { too_many_for_seconds: 60 });
-  const stopped = expect(world.place.post('m3', pieces.join(''))).rejects.toThrow();
+  const stopped = expect(world.place.post('m3', pieces.join(''), [])).rejects.toThrow();
   // The home stops while it waits with the second part.
   await until(() => {
     expect(slack.posted()).toHaveLength(3);
@@ -318,19 +443,19 @@ test('each answer is posted one time and whole, whatever happens to the post', a
   await restart();
   await stopped;
   expect(slack.posted().slice(2)).toEqual([pieces[0]]);
-  await world.place.post('m3', pieces.join(''));
+  await world.place.post('m3', pieces.join(''), []);
   // The home stopped before the shared part saved that the answer is there.
   await restart();
-  await world.place.post('m3', pieces.join(''));
+  await world.place.post('m3', pieces.join(''), []);
   expect(slack.posted().slice(2)).toEqual(pieces);
 
   // Slack refuses one text. The User gets a line, one time, and the next answer goes on.
   slack.fail_next('chat.postMessage', { error: 'msg_blocks_too_long' });
-  await world.place.post('m4', 'refused');
-  await world.place.post('m4', 'refused');
-  await world.place.post('m5', 'next');
+  await world.place.post('m4', 'refused', []);
+  await world.place.post('m4', 'refused', []);
+  await world.place.post('m5', 'next', []);
   expect(slack.posted().slice(5)).toEqual([
-    'I could not post this answer here. [Open Regular Staff](https://home.example/).',
+    'I could not post this here. [Open Regular Staff](https://home.example/).',
     'next',
   ]);
 });
@@ -347,7 +472,7 @@ test('a changed key connects again, and one for another workspace or bot stops',
     saved_keys.set(SLACK_KEY, { kind: 'fields', fields: { ...STAND_IN_TOKENS, bot_token } });
 
   slack.tokens.bot_token = 'xoxb-second';
-  const posting = place.post('m1', 'waits for a good key');
+  const posting = place.post('m1', 'waits for a good key', []);
   await until(() => expect(reason()).toBe('key_refused'));
   const calls = slack.calls.length;
   await new Promise((resolve) => setTimeout(resolve, 150));
@@ -370,7 +495,7 @@ test('a changed key connects again, and one for another workspace or bot stops',
   slack.fail_next('chat.postMessage', { too_many_for_seconds: 60 });
   const posts = () => slack.calls.filter((method) => method === 'chat.postMessage').length;
   const before = posts();
-  const ended = expect(place.post('m2', 'for the old link')).rejects.toThrow('disconnected');
+  const ended = expect(place.post('m2', 'for the old link', [])).rejects.toThrow('disconnected');
   await until(() => expect(posts()).toBe(before + 1));
   // The line is renewed while the answer waits.
   const { lines } = slack;
@@ -450,7 +575,7 @@ test('only the User can use the three requests of Settings', async () => {
 // Risk: The Boss or the User reads markup in place of words, or a link that opens nothing.
 test('a text keeps its words between Slack and the home', () => {
   expect(
-    typed_text(
+    plain_text(
       'a &lt;b&gt; &amp;amp; <https://a.example|https://a.example> <https://b.example|the plan> <http://c.example|c.example> <#C1|general> <!here> <@U1>',
     ),
   ).toBe(

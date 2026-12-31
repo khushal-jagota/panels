@@ -18,7 +18,8 @@ export const CREATE_SLACK_APP = `${SLACK_APPS}?new_app=1&manifest_json=${encodeU
   features: {
     bot_user: { display_name: "The Boss" },
     app_home: { home_tab_enabled: false, messages_tab_enabled: true, messages_tab_read_only_enabled: false },
+    slash_commands: [{ command: "/boss", description: "Do in Slack what the app can do", usage_hint: "menu, stop, new, model …", should_escape: false }],
   },
-  oauth_config: { scopes: { bot: ["chat:write", "im:history", "reactions:write"] } },
-  settings: { event_subscriptions: { bot_events: ["message.im"] }, socket_mode_enabled: true },
+  oauth_config: { scopes: { bot: ["chat:write", "commands", "files:read", "files:write", "im:history", "reactions:write"] } },
+  settings: { interactivity: { is_enabled: true }, event_subscriptions: { bot_events: ["message.im"] }, socket_mode_enabled: true },
 }))}`;

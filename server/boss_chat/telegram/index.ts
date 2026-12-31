@@ -3,29 +3,69 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { SavedKeys } from '../../connections/keys/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { answer_parts, cut } from '../logic/answer_parts.ts';
-import { NOT_REACHED } from '../logic/lines.ts';
-import type { Place, Saved } from '../place.ts';
+import { REFUSED } from '../logic/lines.ts';
+import { COMMANDS } from '../logic/commands.ts';
+import {
+  FileNotLoaded,
+  type CardButton,
+  type CardPress,
+  type FormValues,
+  type Place,
+  type PlaceCard,
+  type PlaceFile,
+  type Pressed,
+  type Saved,
+} from '../place.ts';
 import { telegram_call, TelegramRefusal, type TelegramCall } from './calls.ts';
 import {
+  ALBUM_MS,
   ANSWER_MS,
   CODE_SECONDS,
   DOWN_SECONDS,
   FIRST_WAIT_MS,
+  LARGEST_FILE_IN,
+  LARGEST_FILE_OUT,
+  LARGEST_PICTURE_OUT,
   LONGEST_FORMATTED_TEXT,
+  LONGEST_NOTICE,
   LONGEST_PLAIN_TEXT,
+  LONGEST_RESULT,
   LONGEST_WAIT_MS,
+  MOST_OPEN_FORMS,
   POLL_SECONDS,
   TELEGRAM_ADDRESS,
   TELEGRAM_KEY,
 } from './configuration.ts';
-import type { TelegramLink, TelegramMessage, TelegramState, TelegramUpdate } from './contracts.ts';
+import type {
+  OpenForm,
+  TelegramFile,
+  TelegramLink,
+  TelegramMessage,
+  TelegramPress,
+  TelegramState,
+  TelegramUpdate,
+} from './contracts.ts';
+import {
+  card_keyboard,
+  first_question,
+  is_form_press,
+  press_in_form,
+  pressed_button,
+  question,
+  reply_in_form,
+  type Keyboard,
+  type Step,
+} from './logic/card.ts';
+import { command_of, message_files, message_text } from './logic/message.ts';
 
 export type { TelegramState } from './contracts.ts';
 export { telegram_routes } from './routes.ts';
 
 const CONNECTED = 'Connected. Write to me here.';
-const NOT_TAKEN =
-  'I did not take this message. Here I can only take text. Send files in Regular Staff.';
+const NOTHING_IN_IT = 'I did not take this message, because it has no text and no file.';
+const NOT_POSTED = 'I could not post this here. [Open Regular Staff](/).';
+const PRESS_FAILED = 'That did not work. Try again in a minute.';
+const FORM_IS_GONE = 'I do not wait for this answer any more. Press the button on the card again.';
 /** The number of the bot, a colon and a secret. It goes into an address, so nothing else is let through. */
 const KEY_FORM = /^\d+:[\w-]+$/;
 /** The Start button sends this, with the code if a link opened the chat. */
@@ -34,7 +74,7 @@ const START = /^\/start(?: [\w-]{22})?$/;
 type Opening = Parameters<Place['open']>[0];
 interface Session extends Opening {
   stop: AbortController;
-  posts: Set<Promise<void>>;
+  posts: Set<Promise<unknown>>;
   running: Promise<void>;
 }
 interface Pending {
@@ -51,6 +91,14 @@ export interface TelegramSetup {
   home_address: string | null;
   /** Only a test gives another address. */
   telegram_address?: string;
+}
+/** The text of a card stays, and the result goes under it. */
+interface Handle {
+  message_id: number;
+  text: string;
+  /** False when Telegram refused the form of the text. */
+  formatted: boolean;
+  id: string;
 }
 
 /** The private chat of the User with The Boss in Telegram. */
@@ -90,14 +138,50 @@ export class TelegramPlace implements Place {
     await Promise.allSettled([session.running, ...session.posts]);
   }
   /** After an unknown result it posts again, so a text can rarely be there two times. */
-  post(_id: string, text: string): Promise<void> {
+  async post(_id: string, text: string, files: readonly PlaceFile[]): Promise<void> {
+    await this.while_open(async (signal) => {
+      await this.post_files(files, signal);
+      if (text) await this.post_text(text, LONGEST_FORMATTED_TEXT, signal);
+    });
+  }
+  async show({ id, text, files, buttons, link }: PlaceCard): Promise<string | null> {
+    return await this.while_open(async (signal) => {
+      await this.post_files(files, signal);
+      const longest = LONGEST_FORMATTED_TEXT - LONGEST_RESULT;
+      const posted = await this.post_text(text, longest, signal, card_keyboard(id, buttons, link));
+      if (posted) return JSON.stringify({ ...posted, id } satisfies Handle);
+      await this.deliver('sendMessage', { text: this.own_line(NOT_POSTED) }, signal);
+      return null;
+    });
+  }
+  async change(handle: string, result: string, buttons: readonly CardButton[]): Promise<void> {
+    const { message_id, text, formatted, id } = JSON.parse(handle) as Handle;
+    const [shown = '', more] = cut(result, LONGEST_RESULT - 2);
+    const said = more ? `${shown} …` : shown;
+    const reply_markup = card_keyboard(id, buttons);
+    await this.while_open(async (signal) => {
+      const content = formatted
+        ? { rich_message: { markdown: `${text}\n\n---\n\n${said}` } }
+        : { text: `${text}\n\n${said}` };
+      const edit = { message_id, reply_markup };
+      const done = await this.deliver('editMessageText', { ...edit, ...content }, signal);
+      if (done.result || done.refusal.reason.includes('not modified')) return;
+      // The User can delete a card, and Telegram can refuse the form of a result.
+      await this.deliver('editMessageReplyMarkup', edit, signal);
+      const reply_parameters = { message_id, allow_sending_without_reply: true };
+      await this.deliver('sendMessage', { text: said, reply_parameters }, signal);
+    });
+  }
+  /** A close of the place ends the work and waits for it. */
+  private while_open<Result>(work: (signal: AbortSignal) => Promise<Result>): Promise<Result> {
     const session = this.session;
     if (!session) return Promise.reject(new Error('Telegram is closed'));
-    const posting = this.post_answer(text, session.stop.signal).finally(() =>
-      session.posts.delete(posting),
-    );
-    session.posts.add(posting);
-    return posting;
+    return this.hold(session, work(session.stop.signal));
+  }
+  private hold<Result>(session: Session, work: Promise<Result>): Promise<Result> {
+    const held = work.finally(() => session.posts.delete(held));
+    session.posts.add(held);
+    return held;
   }
 
   state(): TelegramState {
@@ -184,6 +268,7 @@ export class TelegramPlace implements Place {
     let pause = FIRST_WAIT_MS;
     let logged = false;
     let asked_bot: string | undefined;
+    let named_commands: string | null = null;
     let offset = 0;
     while (!session.stop.signal.aborted) {
       const signal = AbortSignal.any([session.stop.signal, this.again.signal]);
@@ -197,20 +282,43 @@ export class TelegramPlace implements Place {
           asked_bot = bot;
           // The first answer comes at once, so that Settings soon knows that the line works.
           const timeout = this.down_since === null ? POLL_SECONDS : 0;
-          const updates = await this.call<TelegramUpdate[]>(
-            'getUpdates',
-            token,
-            { offset, timeout, allowed_updates: ['message'] },
-            signal,
-            timeout * 1000,
-          );
+          const ask = (held_for: number) =>
+            this.call<TelegramUpdate[]>(
+              'getUpdates',
+              token!,
+              { offset, timeout: held_for, allowed_updates: TAKEN_UPDATES },
+              signal,
+              held_for * 1000,
+            );
+          let updates = await ask(timeout);
           this.down_since = null;
+          // Without a confirmation, Telegram gives the same ones again, with the rest of an album.
+          let last: number | undefined;
+          while (updates.at(-1)?.message?.media_group_id && last !== updates.at(-1)!.update_id) {
+            last = updates.at(-1)!.update_id;
+            await wait(ALBUM_MS, undefined, { signal });
+            updates = await ask(0);
+          }
           // The User can change the key while Telegram holds the request open.
           if (this.present_token() !== token) continue;
-          for (const { update_id, message } of updates) {
-            if (message) await this.settle(message, token, session, signal);
-            // The next request confirms this message. If it failed, Telegram gives it again.
-            offset = update_id + 1;
+          for (const group of with_whole_albums(updates)) {
+            const { message, edited_message, callback_query } = group[0]!;
+            if (message)
+              await this.settle(
+                group.map((update) => update.message!),
+                { token, session, signal },
+              );
+            if (edited_message)
+              await this.settle_edit(edited_message, group[0]!, { token, session, signal });
+            if (callback_query) this.press(callback_query, { token, session, signal });
+            // The next request confirms this. If it failed, Telegram gives it again.
+            offset = group.at(-1)!.update_id + 1;
+          }
+          if (named_commands !== token) {
+            named_commands = token;
+            await this.call('setMyCommands', token, { commands: BOT_COMMANDS }, signal).catch(
+              () => {},
+            );
           }
           pause = FIRST_WAIT_MS;
           logged = false;
@@ -235,30 +343,48 @@ export class TelegramPlace implements Place {
       pause = Math.min(pause * 2, LONGEST_WAIT_MS);
     }
   }
-  private async settle(
-    message: TelegramMessage,
-    token: string,
-    session: Session,
-    signal: AbortSignal,
-  ): Promise<void> {
-    const { chat, from, text, message_id } = message;
+  /** Several messages are the files of one album. */
+  private async settle(messages: readonly TelegramMessage[], at: Line): Promise<void> {
+    const { token, session, signal } = at;
+    const [message] = messages;
+    const { chat, from, message_id, date } = message!;
     // Anybody who finds the bot can write to it, also in a group.
     if (chat.type !== 'private' || !from) return;
     const pending = this.waiting();
     if (pending) {
-      if (text === `/start ${pending.code}`) await this.link_account(from.id, pending, signal);
+      if (message!.text === `/start ${pending.code}`)
+        await this.link_account(from.id, pending, signal);
       return;
     }
     const link = this.link();
-    if (from.id !== link?.account || message.date <= (session.not_before ?? 0)) return;
-    if (!text) return this.say(NOT_TAKEN, link.account, token, signal);
+    if (from.id !== link?.account || date <= (session.not_before ?? 0)) return;
+    const text = messages.map(message_text).filter(Boolean).join('\n\n');
+    const saved_files = messages.flatMap(message_files);
+    if (!text && !saved_files.length) return this.say(NOTHING_IN_IT, link.account, token, signal);
     if (START.test(text)) return;
-    const outcome = await session.take({
-      id: `telegram:${link.bot}:${link.account}:${message_id}`,
-      text: message.forward_origin ? `Forwarded:\n\n${text}` : text,
-      written_at: message.date,
-    });
-    if (outcome === 'refused') return this.say(NOT_REACHED, link.account, token, signal);
+    const asked = message!.reply_to_message?.message_id;
+    const form = link.forms?.find((open) => open.message_id === asked);
+    if (form) return this.go_on(form, reply_in_form(form, text, saved_files), at);
+    const id = `telegram:${link.bot}:${link.account}:${message_id}`;
+    const files = saved_files.map((file) => this.place_file(file, token, signal));
+    const written = { id, text, written_at: date, files };
+    const command = command_of(text);
+    const told =
+      command &&
+      (await session.command({
+        name: command.name,
+        message: { ...written, text: command.rest },
+      }));
+    if (told && told !== 'done') return this.tell(told.notice, link.account, token, signal);
+    if (told === 'done' && !command!.rest) return;
+    const outcome = told === null ? await session.take(written) : 'taken';
+    if (outcome !== 'taken')
+      return this.say(
+        outcome === 'refused' ? REFUSED : outcome.not_taken,
+        link.account,
+        token,
+        signal,
+      );
     const reaction = [{ type: 'emoji', emoji: '👀' }];
     await this.call(
       'setMessageReaction',
@@ -267,6 +393,169 @@ export class TelegramPlace implements Place {
       signal,
     ).catch(() => {});
   }
+  private async settle_edit(
+    message: TelegramMessage,
+    { update_id }: TelegramUpdate,
+    { token, session, signal }: Line,
+  ): Promise<void> {
+    const link = this.link();
+    const { chat, from, message_id, date, edit_date = date } = message;
+    if (this.waiting() || chat.type !== 'private' || from?.id !== link?.account || !link) return;
+    if (edit_date <= (session.not_before ?? 0)) return;
+    const text = message_text(message);
+    if (!text) return;
+    const id = `telegram:${link.bot}:${link.account}:${message_id}`;
+    const outcome = await session.take({
+      ...{ id: `${id}:edit:${update_id}`, edit_of: id, text },
+      written_at: edit_date,
+    });
+    if (outcome === 'refused') await this.say(REFUSED, link.account, token, signal);
+  }
+  private place_file(
+    { file_id, name, size, voice }: TelegramFile,
+    token: string,
+    signal: AbortSignal,
+  ): PlaceFile {
+    const too_large = () =>
+      new FileNotLoaded(
+        `I did not take this message. “${name}” is larger than 20 MB, and Telegram gives a bot no larger file. Send it in Regular Staff.`,
+      );
+    return {
+      name,
+      ...(voice === undefined ? {} : { voice }),
+      load: async () => {
+        if (size !== undefined && size > LARGEST_FILE_IN) throw too_large();
+        const { file_path, file_size } = await this.call<{ file_path: string; file_size?: number }>(
+          'getFile',
+          token,
+          { file_id },
+          signal,
+        ).catch((error: unknown) => {
+          throw error instanceof TelegramRefusal && !error.about_the_key ? too_large() : error;
+        });
+        const address = this.setup.telegram_address ?? TELEGRAM_ADDRESS;
+        const response = await fetch(`${address}file/bot${token}/${file_path}`, { signal });
+        if (!response.ok || !response.body)
+          throw new Error(`Telegram did not give a file (${response.status})`);
+        return {
+          byte_count: Number(response.headers.get('content-length') ?? file_size ?? size),
+          bytes: response.body as unknown as AsyncIterable<Uint8Array>,
+        };
+      },
+    };
+  }
+
+  // ---- Buttons and forms ---------------------------------------------------------------------
+
+  /** Beside the queue of messages, because an answer can take a while. */
+  private press({ id, from, data = '', message }: TelegramPress, at: Line): void {
+    const { token, session, signal } = at;
+    const link = this.link();
+    if (this.waiting() || from.id !== link?.account) return;
+    const end = (notice?: string) =>
+      this.call(
+        'answerCallbackQuery',
+        token,
+        {
+          callback_query_id: id,
+          ...(notice && notice.length <= LONGEST_NOTICE ? { text: notice, show_alert: true } : {}),
+        },
+        signal,
+      );
+    void this.hold(
+      session,
+      (async () => {
+        if (is_form_press(data)) {
+          const form = link.forms?.find((open) => open.message_id === message?.message_id);
+          if (!form) return void (await end(FORM_IS_GONE));
+          const step = press_in_form(form, data);
+          await end(typeof step.then === 'object' ? step.then.notice : undefined).catch(() => {});
+          return this.go_on(form, step, at);
+        }
+        const { card_id, button_id } = pressed_button(data);
+        const pressed = await this.pressed({ card_id, button_id, values: null }, session);
+        if (pressed === 'done') return void (await end());
+        if ('form' in pressed) {
+          await end().catch(() => {});
+          const { form } = pressed;
+          const asks = first_question(form, 0)!;
+          return this.ask({ card_id, button_id, form, field: 0, asks, values: {} }, at);
+        }
+        // Telegram takes no answer to a press that is some time ago, and no long one.
+        const told = await end(pressed.notice).then(
+          () => pressed.notice.length <= LONGEST_NOTICE,
+          () => false,
+        );
+        if (!told) await this.tell(pressed.notice, link.account, token, signal);
+      })().catch((error: unknown) => {
+        if (!signal.aborted) console.error('A press in Telegram got no answer', error);
+      }),
+    );
+  }
+  private async pressed(press: CardPress, session: Session): Promise<Pressed> {
+    return await session.press(press).catch((error: unknown) => {
+      console.error('A press in Telegram failed', error);
+      return { notice: PRESS_FAILED };
+    });
+  }
+  private async go_on(form: OpenForm, { open, then }: Step, at: Line): Promise<void> {
+    const { token, session, signal } = at;
+    if (typeof then === 'object') return;
+    const { message_id, card_id, button_id } = form;
+    const chat_id = this.link()!.account;
+    if (then === 'same') {
+      this.save_forms((forms) =>
+        forms.map((one) => (one.message_id === message_id ? { ...open, message_id } : one)),
+      );
+      const { reply_markup } = question(open);
+      const input = { chat_id, message_id, reply_markup };
+      await this.call('editMessageReplyMarkup', token, input, signal);
+      return;
+    }
+    const buttons_gone = { chat_id, message_id, reply_markup: card_keyboard('', []) };
+    if (form.asks !== 'words')
+      await this.call('editMessageReplyMarkup', token, buttons_gone, signal).catch(() => {});
+    if (then === 'next' && open.field < open.form.fields.length)
+      return this.ask(open, at, message_id);
+    if (then === 'next') {
+      const values: FormValues = Object.fromEntries(
+        Object.entries(open.values).map(([field, value]) => [
+          field,
+          { ...value, files: value.files.map((file) => this.place_file(file, token, signal)) },
+        ]),
+      );
+      const pressed = await this.pressed({ card_id, button_id, values }, session);
+      if (pressed !== 'done' && 'notice' in pressed)
+        await this.tell(pressed.notice, chat_id, token, signal);
+    }
+    this.save_forms((forms) => forms.filter((one) => one.message_id !== message_id));
+  }
+  /** Posts the question of a form. `after` is the question that it follows. */
+  private async ask(
+    open: Omit<OpenForm, 'message_id'>,
+    { token, signal }: Line,
+    after?: number,
+  ): Promise<void> {
+    const { text, reply_markup } = question(open);
+    const [shown = ''] = cut(text, LONGEST_PLAIN_TEXT);
+    const { message_id } = await this.call<{ message_id: number }>(
+      'sendMessage',
+      token,
+      { chat_id: this.link()!.account, text: shown, reply_markup },
+      signal,
+    );
+    this.save_forms((forms) => [
+      ...forms.filter((one) => one.message_id !== after),
+      { ...open, message_id },
+    ]);
+  }
+  private save_forms(change: (forms: OpenForm[]) => OpenForm[]): void {
+    const link = this.link();
+    if (!link) return;
+    const forms = change(link.forms ?? []).slice(-MOST_OPEN_FORMS);
+    this.setup.saved.write(JSON.stringify({ ...link, forms } satisfies TelegramLink));
+  }
+
   private async link_account(
     account: number,
     { token, bot, bot_name }: Pending,
@@ -277,6 +566,19 @@ export class TelegramPlace implements Place {
     this.setup.saved_keys.set(TELEGRAM_KEY, { kind: 'bearer', token });
     this.setup.saved.write(JSON.stringify({ bot, bot_name, account } satisfies TelegramLink));
     this.pending = null;
+  }
+  /** A long or formatted text of the home. */
+  private async tell(
+    markdown: string,
+    chat_id: number,
+    token: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const input = { chat_id, rich_message: { markdown } };
+    await this.call('sendRichMessage', token, input, signal).catch((error: unknown) => {
+      if (!(error instanceof TelegramRefusal) || error.about_the_key) throw error;
+      return this.say(cut(markdown, LONGEST_PLAIN_TEXT)[0]!, chat_id, token, signal);
+    });
   }
   private async say(
     text: string,
@@ -291,22 +593,74 @@ export class TelegramPlace implements Place {
     }
   }
 
-  /** Fails only if the place closes or the User disconnects. Each other fault waits here. */
-  private async post_answer(answer: string, signal: AbortSignal): Promise<void> {
-    const parts = answer_parts(answer, this.setup.home_address, LONGEST_FORMATTED_TEXT);
-    for (const markdown of parts) {
-      if (await this.deliver('sendRichMessage', { rich_message: { markdown } }, signal)) continue;
+  /**
+   * Gives the last message, or null if Telegram refused it. Fails only if the place closes or the
+   * User disconnects. Each other fault waits here.
+   */
+  private async post_text(
+    markdown_text: string,
+    longest: number,
+    signal: AbortSignal,
+    keyboard?: Keyboard,
+  ): Promise<Omit<Handle, 'id'> | null> {
+    const parts = answer_parts(markdown_text, this.setup.home_address, longest);
+    let last: Omit<Handle, 'id'> | null = null;
+    for (const [index, markdown] of parts.entries()) {
+      const at_end = index === parts.length - 1;
+      const under = at_end && keyboard?.inline_keyboard.length ? { reply_markup: keyboard } : {};
+      const rich = { rich_message: { markdown }, ...under };
+      const { result } = await this.deliver('sendRichMessage', rich, signal);
+      if (result) {
+        last = { message_id: result.message_id, text: markdown, formatted: true };
+        continue;
+      }
       // Telegram can refuse a form, for example a table with too many columns.
-      for (const text of cut(markdown, LONGEST_PLAIN_TEXT))
-        await this.deliver('sendMessage', { text }, signal);
+      const pieces = cut(markdown, LONGEST_PLAIN_TEXT - (keyboard ? LONGEST_RESULT : 0));
+      for (const [piece, text] of pieces.entries()) {
+        const more = piece === pieces.length - 1 ? under : {};
+        const plain = await this.deliver('sendMessage', { text, ...more }, signal);
+        last = plain.result
+          ? { message_id: plain.result.message_id, text, formatted: false }
+          : null;
+      }
+    }
+    return last;
+  }
+  private own_line(markdown: string): string {
+    return answer_parts(markdown, this.setup.home_address, LONGEST_PLAIN_TEXT)[0]!;
+  }
+  private async post_files(files: readonly PlaceFile[], signal: AbortSignal): Promise<void> {
+    for (const file of files) {
+      const problem = await this.post_file(file, signal);
+      if (problem) await this.deliver('sendMessage', { text: this.own_line(problem) }, signal);
     }
   }
-  /** False if Telegram refused the text. */
+  /** Gives a line for the User if the file did not go out. */
+  private async post_file({ name, load }: PlaceFile, signal: AbortSignal): Promise<string | null> {
+    let file: File;
+    try {
+      const { byte_count, bytes } = await load();
+      if (byte_count > LARGEST_FILE_OUT)
+        return `“${name}” is larger than 50 MB, and Telegram takes no larger file from a bot. [Open Regular Staff](/).`;
+      const parts: Uint8Array<ArrayBuffer>[] = [];
+      for await (const part of bytes) parts.push(new Uint8Array(part));
+      file = new File(parts, name);
+    } catch (error) {
+      if (error instanceof FileNotLoaded) return error.message;
+      throw error;
+    }
+    const is_picture = /\.(?:jpe?g|png|webp)$/i.test(name) && file.size <= LARGEST_PICTURE_OUT;
+    if (is_picture && (await this.deliver('sendPhoto', { photo: file }, signal)).result)
+      return null;
+    // A document keeps each size, and Telegram refuses a photo with too many pixels.
+    const { result } = await this.deliver('sendDocument', { document: file }, signal);
+    return result ? null : `I could not post “${name}” here. [Open Regular Staff](/).`;
+  }
   private async deliver(
     method: string,
     content: Record<string, unknown>,
     stop: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<Delivered> {
     let pause = FIRST_WAIT_MS;
     for (;;) {
       stop.throwIfAborted();
@@ -316,11 +670,12 @@ export class TelegramPlace implements Place {
       const token = this.usable_token(link);
       if (token)
         try {
-          await this.call(method, token, { chat_id: link.account, ...content }, signal);
-          return true;
+          const input = { chat_id: link.account, ...content };
+          const result = await this.call<{ message_id: number }>(method, token, input, signal);
+          return { result };
         } catch (error) {
           if (error instanceof TelegramRefusal) {
-            if (!error.about_the_key) return false;
+            if (!error.about_the_key) return { result: null, refusal: error };
             this.refused_token = token;
           }
         }
@@ -328,4 +683,28 @@ export class TelegramPlace implements Place {
       pause = Math.min(pause * 2, LONGEST_WAIT_MS);
     }
   }
+}
+type Delivered =
+  | { readonly result: { message_id: number } }
+  | { readonly result: null; readonly refusal: TelegramRefusal };
+interface Line {
+  readonly token: string;
+  readonly session: Session;
+  readonly signal: AbortSignal;
+}
+const TAKEN_UPDATES = ['message', 'edited_message', 'callback_query'];
+const BOT_COMMANDS = Object.entries(COMMANDS).map(([command, { says }]) => ({
+  command,
+  description: says,
+}));
+/** Each update stands alone, but the files of an album stand together. */
+function with_whole_albums(updates: readonly TelegramUpdate[]): TelegramUpdate[][] {
+  const groups: TelegramUpdate[][] = [];
+  for (const update of updates) {
+    const album = update.message?.media_group_id;
+    const last = groups.at(-1);
+    if (album && last?.[0]!.message?.media_group_id === album) last.push(update);
+    else groups.push([update]);
+  }
+  return groups;
 }
