@@ -1,12 +1,14 @@
 /** The cross-version update attempt file lives outside SQLite and database backups. */
 import {
   closeSync,
+  fchmodSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -69,6 +71,8 @@ export function read_record_json(path: string): unknown {
   );
   return JSON.parse(text);
 }
+/** A record can hold a key, so nobody else reads it, whatever mode it had before. */
+const RECORD_MODE = 0o600;
 export function atomic_write_json(path: string, payload: Record<string, unknown>): void {
   const parent = dirname(path);
   mkdirSync(parent, { recursive: true });
@@ -82,22 +86,26 @@ export function atomic_write_json(path: string, payload: Record<string, unknown>
   replace_existing_json(path, payload);
 }
 export function replace_existing_json(path: string, payload: Record<string, unknown>): void {
-  replace_existing_text(path, JSON.stringify(payload) + '\n');
+  replace_file(path, JSON.stringify(payload) + '\n', RECORD_MODE);
 }
-/** With `expected`, it changes nothing and gives false if another program wrote the file since. */
-export function replace_existing_text(
-  path: string,
-  text: string,
-  mode = 0o600,
-  expected?: string,
-): boolean {
+/**
+ * The file keeps its mode, for example that of a program. A new one is only for its owner. With
+ * `expected`, it changes nothing and gives false if another program wrote the file since.
+ */
+export function replace_existing_text(path: string, text: string, expected?: string): boolean {
+  const mode = statSync(path, { throwIfNoEntry: false })?.mode ?? RECORD_MODE;
+  return replace_file(path, text, mode & 0o777, expected);
+}
+function replace_file(path: string, text: string, mode: number, expected?: string): boolean {
   const parent = dirname(path);
   const encoded = Buffer.from(text);
   const temporary = join(parent, `.${basename(path)}.${randomUUID()}.tmp`);
   let descriptor: number | undefined;
   try {
-    descriptor = openSync(temporary, 'wx', mode);
+    descriptor = openSync(temporary, 'wx', RECORD_MODE);
     writeFileSync(descriptor, encoded);
+    // The mode of an open can lose bits to the umask.
+    fchmodSync(descriptor, mode);
     fsyncSync(descriptor);
     closeSync(descriptor);
     descriptor = undefined;

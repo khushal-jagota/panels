@@ -20,7 +20,7 @@ export interface DesktopLaunch {
 }
 
 export function newDesktopUserData(): string {
-  return mkdtempSync(join(tmpdir(), 'panels-desktop-'));
+  return mkdtempSync(join(tmpdir(), 'regular-staff-desktop-'));
 }
 
 export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopApp> {
@@ -36,9 +36,9 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
     args: hook ? ['-r', hook, DESKTOP, '-ApplePersistenceIgnoreState', 'YES'] : [DESKTOP, '--no-sandbox'],
     env: {
       ...process.env,
-      PANELS_DESKTOP_USER_DATA: userData,
-      PANELS_LOCAL_SERVER_ADDRESS: launch.localServerAddress,
-      PANELS_TAILSCALE_CLI: tailscale,
+      REGULAR_STAFF_DESKTOP_USER_DATA: userData,
+      REGULAR_STAFF_LOCAL_SERVER_ADDRESS: launch.localServerAddress,
+      REGULAR_STAFF_TAILSCALE_CLI: tailscale,
     },
     timeout: WAIT_MS * 3,
   });

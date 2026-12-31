@@ -49,6 +49,10 @@ export const INSTALLED_NAMES = {
   },
   /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
   mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
+  mac_app_data: {
+    newest: 'Library/Application Support/Regular Staff',
+    earlier: ['Library/Application Support/Panels'],
+  },
   linux_app_data: { newest: '.local/share/regular-staff', earlier: [] },
   linux_app_versions: { newest: 'versions', earlier: [] },
   linux_app_link: { newest: 'current', earlier: [] },
@@ -96,7 +100,10 @@ export const INSTALLED_NAMES = {
   /** In the memory's folder of the home. An update writes it, and a later version reads it. */
   memory_packed_programs_folder: { newest: 'packed-programs', earlier: [] },
   // In the temporary folder of the system.
-  app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
+  app_temporary_folder_prefix: {
+    newest: 'regular-staff-this-mac-',
+    earlier: ['panels-this-mac-'],
+  },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },
 } satisfies Record<string, InstalledName>;
 /** Every form that a reader must find, with the newest first. */

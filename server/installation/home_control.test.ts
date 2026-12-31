@@ -522,6 +522,10 @@ async function home_moves(system: System): Promise<void> {
     };
   };
   const { f, plan, run } = await prepare();
+  const note = 'data/files/managers/m/note.md';
+  const written = new Date(NOW - 86_400_000);
+  chmodSync(join(f.usual, note), 0o755);
+  utimesSync(join(f.usual, note), written, written);
   const before = { ...f.snapshot(), files: files_in(f.account) };
   assert.equal(await run(), 'moved');
   const { from, to } = plan.root;
@@ -555,7 +559,9 @@ async function home_moves(system: System): Promise<void> {
       (text.includes(from) || text.includes('com.panels.home')),
   );
   assert.deepEqual(held, []);
-  assert.match(readFileSync(join(to, 'data/files/managers/m/note.md'), 'utf8'), /Panels\.$/m);
+  assert.match(readFileSync(join(to, note), 'utf8'), /Panels\.$/m);
+  const { mode, mtimeMs } = lstatSync(join(to, note));
+  assert.deepEqual([mode & 0o777, mtimeMs], [0o755, written.getTime()]);
   assert.deepEqual(
     readdirSync(join(f.account, '.claude/projects')).sort(),
     [to + '/data/files/managers/m', from + '-other/x'].map(claude_name).sort(),
@@ -625,6 +631,7 @@ async function home_moves(system: System): Promise<void> {
     const unit = join(t.f.login, 'com.regularstaff.home.service');
     t.f.file(unit, readFileSync(unit, 'utf8') + `# later ${now}\n`);
     t.f.file(unit + '.d/later.conf', `# ${now} com.regularstaff.home.service\n`);
+    chmodSync(unit, 0o640);
     t.f.file(join(now, 'data/files/managers/m/later.md'), `See ${now}/data.\n`);
     await ask_way_back(t.list, t.f.deps);
     assert.equal(await t.run(), 'went back');
@@ -634,6 +641,7 @@ async function home_moves(system: System): Promise<void> {
       readFileSync(old_unit + '.d/later.conf', 'utf8'),
       `# ${old} com.panels.home.service\n`,
     );
+    assert.equal(lstatSync(old_unit).mode & 0o777, 0o640);
     assert(!existsSync(unit) && !existsSync(unit + '.d'));
     // The old texts of the services can hold a key.
     assert.equal(read_home_move(t.list)!.start_files, null);

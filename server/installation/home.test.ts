@@ -675,7 +675,14 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert.deepEqual(steps, []);
     may_linger = true;
     assert.equal(await install_home(f.request, deps), `http://127.0.0.1:${f.request.port}`);
-    assert.match(steps[0]!, /^Turned on a setting of this computer \(lingering\)/);
+    // The app shows only the steps that it knows by name.
+    const { HOME_INSTALL_STEPS } = (await import(
+      new URL('../../desktop/src/this_computer/install_steps.ts', import.meta.url).href
+    )) as { HOME_INSTALL_STEPS: readonly string[] };
+    assert.deepEqual(steps, [
+      'Regular Staff keeps running after you log out.',
+      ...HOME_INSTALL_STEPS,
+    ]);
     const units = Object.fromEntries(
       readdirSync(unit_directory).map((name) => [
         name,

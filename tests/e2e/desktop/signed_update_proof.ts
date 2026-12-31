@@ -19,7 +19,7 @@ if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-
 const { productName } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
 const bundle = join('/Applications', productName + '.app');
 const executable = join(bundle, 'Contents', 'MacOS', 'Panels');
-const resources = join(homedir(), 'Library', 'Application Support', 'Panels');
+const resources = join(homedir(), 'Library', 'Application Support', 'Regular Staff');
 assert(!existsSync(bundle) && !existsSync(resources), 'The proof requires its own app and updater state.');
 mkdirSync(evidence, { recursive: true });
 const logPath = join(evidence, 'proof.log');

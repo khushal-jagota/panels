@@ -57,7 +57,7 @@ export function forgetServerAddress(): void {
 
 /** The default address setup offers after the person selects this Mac. */
 export function localServerAddress(): string {
-  return process.env.PANELS_LOCAL_SERVER_ADDRESS ?? DEFAULT_LOCAL_SERVER_ADDRESS;
+  return process.env.REGULAR_STAFF_LOCAL_SERVER_ADDRESS ?? DEFAULT_LOCAL_SERVER_ADDRESS;
 }
 
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '[::1]'];

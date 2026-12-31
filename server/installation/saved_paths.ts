@@ -14,6 +14,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -72,7 +73,7 @@ export function change_program_files(
       // First the list, so a loss of power leaves no change that it does not have.
       if (!back) replace_existing_text(list, [...found].filter(Boolean).join('\n') + '\n');
       // The person can have the program open, and it writes its file at any time.
-      written = replace_existing_text(file, changed, statSync(file).mode & 0o777, text);
+      written = replace_existing_text(file, changed, text);
       if (written) for (const line of found) listed.add(line);
     }
   }
@@ -83,7 +84,7 @@ export function change_text_file(path: string, changes: readonly NameChange[]): 
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return false;
   const text = readFileSync(path, 'utf8');
   const changed = with_exact_paths(text, changes);
-  if (changed !== text) replace_existing_text(path, changed, statSync(path).mode & 0o777);
+  if (changed !== text) replace_existing_text(path, changed);
   return changed !== text;
 }
 
@@ -96,12 +97,7 @@ export function add_newest_settings(path: string): void {
   const added = settings
     .filter(([, , name]) => !present.has(newest_setting(name!)))
     .map(([, before, name, value]) => `${before}${newest_setting(name!)}=${value}\n`);
-  if (added.length)
-    replace_existing_text(
-      path,
-      text.replace(/\n?$/, '\n') + added.join(''),
-      statSync(path).mode & 0o777,
-    );
+  if (added.length) replace_existing_text(path, text.replace(/\n?$/, '\n') + added.join(''));
 }
 
 /** The way back: a setting goes when its earlier name has the same value. */
@@ -115,8 +111,7 @@ export function remove_newest_settings(path: string): void {
   );
   const lines = text.split('\n');
   const kept = lines.filter((line) => !added.has(line));
-  if (kept.length !== lines.length)
-    replace_existing_text(path, kept.join('\n'), statSync(path).mode & 0o777);
+  if (kept.length !== lines.length) replace_existing_text(path, kept.join('\n'));
 }
 
 /** The links in `folder`, and in the folders below it down to `depth`, that lead to a moved folder. */
@@ -199,7 +194,11 @@ export function change_notes(folder: string, changes: readonly NameChange[]): vo
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
     if (entry.isDirectory()) change_notes(path, changes);
-    else if (entry.name.endsWith('.md')) change_text_file(path, changes);
+    else if (entry.name.endsWith('.md')) {
+      const { atime, mtime } = lstatSync(path);
+      // Lists of files show the time when somebody wrote a note, and this is no new text.
+      if (change_text_file(path, changes)) utimesSync(path, atime, mtime);
+    }
   }
 }
 

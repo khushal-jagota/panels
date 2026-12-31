@@ -13,6 +13,7 @@
   import FindHomeStep from "./FindHomeStep.svelte";
   import ServerSetupStep from "./ServerSetupStep.svelte";
   import ShareHomeStep from "./ShareHomeStep.svelte";
+  import { HOME_INSTALL_STEPS } from "../../../desktop/src/this_computer/install_steps";
   import type { HomeSharingStart, ThisMacSetupView } from "../../../desktop/src/bridge";
 
   type Step = "hello" | "where" | "this-mac" | "tailscale" | "server" | "join-tailscale" | "find" | "address" | "share-tailscale" | "share" | "this-mac-too";
@@ -43,6 +44,14 @@
   let serverBusy = $state(false);
   let serverRuns = $state(false);
   let stopWatching: (() => void) | undefined;
+  /** One line for each step. A join of a home elsewhere reports no steps of its own. */
+  const progressLines = $derived(["Downloading", "Checking the download", ...(step === "this-mac-too" ? [`Connecting this ${computer}`]
+    : HOME_INSTALL_STEPS.map(line => line === "Connecting this computer." ? `Connecting this ${computer}` : line.replace(/\.$/, "")))]);
+  function progressAt(view: ThisMacSetupView): number {
+    if (view.phase === "done") return progressLines.length;
+    if (view.step === "install") return 2 + (view.detail ? HOME_INSTALL_STEPS.indexOf(view.detail) : 0);
+    return view.step === "unpack" ? 1 : 0;
+  }
   const QUIET_MS = 15_000;
   let quiet = $state(false);
   let quietTimer: ReturnType<typeof setTimeout> | undefined;
@@ -208,13 +217,12 @@
   <Office lightDown={!light.up || serverRuns || settingUp && thisMac?.page === "progress"}>
     {#if thisMac?.page === "progress"}
       {@const view = thisMac.view}
-      {@const at = view.phase === "done" ? 3 : ["download", "unpack", "install"].indexOf(view.step ?? "download")}
-      {@const state = (row: number) => row < at ? "done" : row === at ? "runs" : "waits"}
+      {@const at = progressAt(view)}
       <OfficeStep name="progress" title={`Setting up this ${computer}.`}>
         <div role="status">
-          <OfficeLine state={state(0)}>Downloading{#if at === 0 && view.size}<span class="now">{Math.round(view.downloaded / 1_000_000)} of {Math.round(view.size / 1_000_000)} MB</span>{/if}</OfficeLine>
-          <OfficeLine state={state(1)}>Checking</OfficeLine>
-          <OfficeLine state={state(2)}>Installing{#if at === 2 && view.detail}<span class="now">{view.detail.replace(/\.$/, "")}</span>{/if}</OfficeLine>
+          {#each progressLines as line, index (line)}
+            <OfficeLine state={index < at ? "done" : index === at ? "runs" : "waits"}>{line}{#if index === 0 && at === 0 && view.size}<span class="now">{Math.round(view.downloaded / 1_000_000)} of {Math.round(view.size / 1_000_000)} MB</span>{/if}</OfficeLine>
+          {/each}
         </div>
         {#if view.phase === "done"}<p class="quiet" role="status">Opening Regular Staff.</p>
         {:else if view.no_connection}<p class="quiet" role="status">No connection. The download goes on when it is back.</p>

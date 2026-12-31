@@ -279,7 +279,7 @@ export class GuidanceWriter {
     ]!;
     const { guidance_locked, locked_questions, versions } = clean_record(raw);
     const lessons = await pages.read(
-      await pages.list('lesson', `lessons/${type_folder(worker_type)}/${stage_folder(stage_id)}/`),
+      await pages.list(`lessons/${type_folder(worker_type)}/${stage_folder(stage_id)}/`),
     );
     const page = await pages.current(evidence_address(worker_type, stage_id));
     if (!page) return true;
@@ -485,7 +485,7 @@ The overall understanding is evidence, not instructions.`,
     const definition = clean_record(database.read((sql) => find_definition(sql, worker_type)));
     if (definition === null) return;
     const lessons = await pages.read(
-      await pages.list('lesson', `lessons/${type_folder(worker_type)}/${MODEL_FOLDER}/`),
+      await pages.list(`lessons/${type_folder(worker_type)}/${MODEL_FOLDER}/`),
     );
     if (!lessons.length) return;
     const { text } = await this.#context.memory.run_agent({
@@ -629,10 +629,10 @@ export async function general_slugs(
   pages: LearnedPages,
   changed_after?: number,
 ): Promise<readonly string[]> {
-  const taste = await pages.list('taste', 'taste/', changed_after);
+  const taste = await pages.list('taste/', changed_after);
   return [
     ...taste.filter((slug) => !slug.startsWith(LINKS_FOLDER)),
-    ...(await pages.list('way-of-working', 'how-we-work/', changed_after)),
+    ...(await pages.list('how-we-work/', changed_after)),
   ];
 }
 export const general_pages = async (pages: LearnedPages) => pages.read(await general_slugs(pages));

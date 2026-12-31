@@ -5,7 +5,15 @@
  * Its list is beside the home's folder and says only which way it goes. Each step can run again, so
  * after a loss of power the next start goes the same way from the beginning.
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { is_record } from '../core/records.ts';
 import {
@@ -83,10 +91,15 @@ type HomeMoveRecord = {
   /** The data folders of the machine code, at their place before the move. */
   readonly machine_roots: readonly string[];
   /** The start files as they were, by path. A person can write a key there, so they go after a way back. */
-  readonly start_files: Readonly<Record<string, string>> | null;
+  readonly start_files: StartFiles | null;
   /** The keychain entries that got a copy. */
   readonly copied_logins: readonly string[];
 };
+interface StartText {
+  readonly content: string;
+  readonly mode: number;
+}
+type StartFiles = Readonly<Record<string, StartText>>;
 interface UnitState {
   readonly enabled: boolean;
   readonly runs: boolean;
@@ -335,8 +348,7 @@ async function go_back(
   }
   remove_new_start_files(plan, record.start_files!, host);
   move_folders_back(plan.folders);
-  for (const [path, content] of Object.entries(record.start_files!))
-    write_start_file(path, content);
+  for (const [path, file] of Object.entries(record.start_files!)) write_start_file(path, file);
   if (host.system === 'darwin')
     for (const from of record.machine_roots)
       if (record.copied_logins.length) remove_keychain_logins(new_keychain_logins(from, plan.root));
@@ -385,11 +397,12 @@ function read_start_files(
   plan: HomeMovePlan,
   host: Host,
   at: 'from' | 'to' = 'from',
-): Record<string, string> {
-  const found: Record<string, string> = {};
+): Record<string, StartText> {
+  const found: Record<string, StartText> = {};
   const add = (path: string) => {
-    if (lstatSync(path, { throwIfNoEntry: false })?.isFile())
-      found[path] = readFileSync(path, 'utf8');
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (info?.isFile())
+      found[path] = { content: readFileSync(path, 'utf8'), mode: info.mode & 0o777 };
   };
   const others =
     plan.by_hand && host.system === 'linux'
@@ -411,34 +424,33 @@ function read_start_files(
 /** What is new or different since the move, as start files of the old place. */
 function later_start_files(
   plan: HomeMovePlan,
-  files: Readonly<Record<string, string>>,
+  files: StartFiles,
   host: Host,
-): Record<string, string> {
+): Record<string, StartText> {
   const written = new Map(
     new_start_files(plan, files, host).map(({ path, content }) => [path, content]),
   );
   const later = Object.entries(read_start_files(plan, host, 'to')).filter(
-    ([path, content]) => written.get(path) !== content,
+    ([path, { content }]) => written.get(path) !== content,
   );
   return Object.fromEntries(
-    renamed_start_files(plan, Object.fromEntries(later), host, 'to').map(({ path, content }) => [
-      path,
-      content,
-    ]),
+    renamed_start_files(plan, Object.fromEntries(later), host, 'to').map(
+      ({ path, content, mode }) => [path, { content, mode }],
+    ),
   );
 }
-type StartFile = { readonly path: string; readonly content: string; readonly old: string };
+type StartFile = StartText & { readonly path: string; readonly old: string };
 /** The files of one place, as files of the other one. */
 function renamed_start_files(
   plan: HomeMovePlan,
-  files: Readonly<Record<string, string>>,
+  files: StartFiles,
   host: Host,
   at: 'from' | 'to',
 ): StartFile[] {
   const forward = at === 'from';
   const names = service_changes(plan, host);
   const changes = [...unit_changes(plan.folders, host.account_home), ...names];
-  return Object.entries(files).map(([old, content]) => {
+  return Object.entries(files).map(([old, { content, mode }]) => {
     const change = names.find((name) => {
       const path = start_file(plan.root[at], name[at], host);
       return old === path || old.startsWith(path + '.d/');
@@ -451,43 +463,36 @@ function renamed_start_files(
     return {
       path,
       content: with_exact_paths(content, forward ? changes : backwards(changes)),
+      mode,
       old,
     };
   });
 }
 /** Where each start file goes, with its new text. */
-function new_start_files(
-  plan: HomeMovePlan,
-  files: Readonly<Record<string, string>>,
-  host: Host,
-): StartFile[] {
-  return renamed_start_files(plan, files, host, 'from').map(({ path, content, old }) => ({
-    path,
+function new_start_files(plan: HomeMovePlan, files: StartFiles, host: Host): StartFile[] {
+  return renamed_start_files(plan, files, host, 'from').map(({ content, ...file }) => ({
+    ...file,
     content: plan.by_hand
       ? addition_with_newest_names(content)
           .replaceAll('/app/bin/panels-launcher', '/app/bin/regular-staff-launcher')
           .replace(/^Description=.*$/gm, (line) => line.replace(/\bPanels\b/g, 'Regular Staff'))
       : content,
-    old,
   }));
 }
-function write_start_files(
-  plan: HomeMovePlan,
-  files: Readonly<Record<string, string>>,
-  host: Host,
-): void {
+function write_start_files(plan: HomeMovePlan, files: StartFiles, host: Host): void {
   const next = new_start_files(plan, files, host);
-  for (const { path, content } of next) write_start_file(path, content);
+  for (const file of next) write_start_file(file.path, file);
   const kept = new Set(next.map(({ path }) => path));
   for (const { old } of next) {
     const now = host.system === 'darwin' ? with_exact_paths(old, plan.folders) : old;
     if (!kept.has(now)) remove_start_file(now);
   }
 }
-function write_start_file(path: string, content: string): void {
+function write_start_file(path: string, { content, mode }: StartText): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   if (!existsSync(path) || readFileSync(path, 'utf8') !== content)
     replace_existing_text(path, content);
+  chmodSync(path, mode);
 }
 function remove_start_file(path: string): void {
   rmSync(path, { force: true });
@@ -495,11 +500,7 @@ function remove_start_file(path: string): void {
   if (folder.endsWith('.d') && existsSync(folder) && !readdirSync(folder).length)
     rmSync(folder, { recursive: true });
 }
-function remove_new_start_files(
-  plan: HomeMovePlan,
-  files: Readonly<Record<string, string>>,
-  host: Host,
-): void {
+function remove_new_start_files(plan: HomeMovePlan, files: StartFiles, host: Host): void {
   for (const { path } of new_start_files(plan, files, host))
     if (files[path] === undefined) remove_start_file(path);
 }

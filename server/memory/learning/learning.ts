@@ -825,7 +825,7 @@ export class Learning {
     )
       this.#plan_rewrite('working_text', HOME, ready);
     const definitions = this.#read(read_definitions);
-    const lessons = await this.#pages.list('lesson', 'lessons/', changed_after - 1);
+    const lessons = await this.#pages.list('lessons/', changed_after - 1);
     for (const slug of new Set([
       ...lessons,
       ...withdrawn.filter((s) => s.startsWith('lessons/')),
@@ -862,7 +862,7 @@ export class Learning {
       const page = evidence_address(worker_type, stage.id);
       const folder = `lessons/${type_folder(worker_type)}/${stage_folder(stage.id)}/`;
       const gone = lessons.filter((slug) => withdrawn.includes(slug));
-      const is_empty = gone.length > 0 && !(await this.#pages.list('lesson', folder)).length;
+      const is_empty = gone.length > 0 && !(await this.#pages.list(folder)).length;
       if (!is_empty || (await this.#pages.current(page)))
         points.push(
           `### Thing ${points.length + 1}\nThese lessons changed without you, so bring ${page} up to date.\nChanged: ${lessons.filter((slug) => !gone.includes(slug)).join(', ') || 'none'}\nTaken back: ${gone.join(', ') || 'none'}`,
