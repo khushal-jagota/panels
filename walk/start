@@ -9,7 +9,8 @@ if test "$ID" = ubuntu; then
 else
  pkg="gnome-core gnome-software-plugin-deb packagekit"
 fi
-apt-get -o Acquire::Retries=3 install -y $pkg >/var/log/desktop-proof 2>&1 || { tail -12 /var/log/desktop-proof; exit 1; }
+( while sleep 60; do echo "SETUP $(date +%T) $(tail -c 90 /var/log/desktop-proof | tail -1)"; done ) & beat=$!
+apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y $pkg >/var/log/desktop-proof 2>&1 || { tail -12 /var/log/desktop-proof; exit 1; }
 if test "$ID" = ubuntu; then
  systemctl restart systemd-resolved
  if ! ip route show default |grep -q default; then
@@ -30,7 +31,10 @@ if [ "$ID" = ubuntu ]; then
  mkdir -p /home/tester/.config/autostart
  printf '[Desktop Entry]\nType=Application\nHidden=true\n' >/home/tester/.config/autostart/update-notifier.desktop
  chown -R tester: /home/tester/.config/autostart
- snap install snap-store || echo "SETUP no App Center"
+ echo "SETUP $(date +%T) desktop is there, now the App Center"
+ timeout 180 snap wait system seed.loaded || echo "SETUP snapd is not seeded"
+ for n in 1 2 3; do timeout 420 snap install snap-store && break; echo "SETUP App Center, try $n failed"; snap changes | tail -4 || true; done
+ snap list || true
  config=/etc/gdm3/custom.conf
 else
  config=/etc/gdm3/daemon.conf
@@ -48,5 +52,6 @@ if test "$ID" = debian; then
  systemctl enable NetworkManager
  systemctl disable systemd-networkd.service systemd-networkd.socket || true
 fi
+kill $beat || true
 echo DESKTOP_READY
 systemctl reboot

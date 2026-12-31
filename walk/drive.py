@@ -1,7 +1,7 @@
 """Walks the first start like a person: reads the screen, moves the mouse and types. Nothing runs in the app."""
 import csv, io, json, os, re, socket, subprocess as sp, sys, time
 from concurrent.futures import ThreadPoolExecutor
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps
 out = sys.argv[1]
 password = sys.stdin.read()
 system = os.environ['SYSTEM']
@@ -38,6 +38,25 @@ def frame():
     im = Image.open('frame.ppm').convert('RGB'); im.load(); SIZE = im.size
     return at, im
 plain = lambda t: re.sub(r'[^a-z0-9]', '', t.lower().replace('’', "'"))
+def pills(im):
+    """Boxes of coloured or dark buttons: light words on them are lost when the whole screen is read."""
+    red, green, blue = im.split()
+    low = ImageChops.darker(ImageChops.darker(red, green), blue); high = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    boxes = []
+    for mask in (ImageChops.subtract(high, low).point(lambda v: 255 * (v > 80)), high.point(lambda v: 255 * (v < 90))):
+        w, h = im.width // 4, im.height // 4
+        small = mask.resize((w, h), Image.BOX).point(lambda v: 255 * (v > 110)).tobytes(); seen = bytearray(w * h)
+        for start in range(w * h):
+            if not small[start] or seen[start]: continue
+            seen[start] = 1; todo = [start]; n = 0; x0 = y0 = 9999; x1 = y1 = 0
+            while todo:
+                i = todo.pop(); x, y = i % w, i // w; n += 1
+                x0, x1, y0, y1 = min(x0, x), max(x1, x), min(y0, y), max(y1, y)
+                for j in ((i - 1) if x else -1, (i + 1) if x < w - 1 else -1, i - w, i + w):
+                    if 0 <= j < w * h and small[j] and not seen[j]: seen[j] = 1; todo.append(j)
+            bw, bh = x1 - x0 + 1, y1 - y0 + 1
+            if 9 <= bw <= 130 and 5 <= bh <= 17 and n > bw * bh * .45: boxes.append((x0 * 4, y0 * 4, x1 * 4 + 4, y1 * 4 + 4))
+    return low, boxes[:14]
 def lines(im):
     """Lines of the screen as (words, boxes), read normal and inverted."""
     gray = ImageOps.grayscale(im).resize((im.width * 2, im.height * 2), Image.LANCZOS)
@@ -51,8 +70,18 @@ def lines(im):
                 x, y, w, h = (int(r[k]) // 2 for k in ('left', 'top', 'width', 'height'))
                 rows.setdefault((r['block_num'], r['par_num'], r['line_num']), []).append((r['text'], x, y, w, h))
         return list(rows.values())
-    with ThreadPoolExecutor(2) as pool: a, b = pool.map(read, (0, 1))
-    return a + b
+    low, boxes = pills(im)
+    def button(item):
+        n, (x0, y0, x1, y1) = item
+        crop = ImageOps.invert(ImageOps.autocontrast(low.crop((x0 + 4, y0 + 2, x1 - 4, y1 - 2))))
+        name = f'pill{n}.png'; ImageOps.expand(crop.resize((crop.width * 3, crop.height * 3), Image.LANCZOS), 30, 255).save(name)
+        said = sp.run(['tesseract', name, 'stdout', '--psm', '7'], capture_output=True, text=True, env={**os.environ, 'OMP_THREAD_LIMIT': '1'}).stdout.split()
+        said = [w for w in said if plain(w)]
+        step = (x1 - x0) // max(1, len(said))
+        return [(w, x0 + i * step, y0, step, y1 - y0) for i, w in enumerate(said)]
+    with ThreadPoolExecutor(4) as pool:
+        whole = [pool.submit(read, i) for i in (0, 1)]; small = list(pool.map(button, enumerate(boxes)))
+    return whole[0].result() + whole[1].result() + [row for row in small if row]
 def find(rows, phrase, alone=False):
     """Centers of a phrase, from the top of the screen. `alone` asks for a line with nothing else."""
     want, hits = plain(phrase), []
@@ -95,7 +124,7 @@ def until(phrases, seconds, bad=(), each=None, alone=False):
             if find(rows, p): raise RuntimeError('The screen says: ' + p)
         if each: each(im, rows)
         n += 1
-        if n % 12 == 0: move(640 + n % 5, 795)
+        if n % 12 == 0: move(640 + n % 5, 795 - n % 24 // 12)
         time.sleep(.4)
     raise RuntimeError('Did not see ' + ' or '.join(phrases))
 def until_fact(name, test, seconds):
@@ -123,13 +152,16 @@ def install():
     if not named: raise RuntimeError('No file in Files')
     x, y, w, h = named[0][1:]
     began = time.time(); click((x + w // 2, y + h // 2), 2); move(1275, 400)
-    pressed, answered, seen, waits = 0, 0, '', {'password': 0}
+    pressed, answered, seen, turns, asked = 0, 0, '', 0, 0
     while fact('package') in ('', 'none'):
-        if time.time() - began > 900: raise RuntimeError('The app was not installed')
+        turns += 1; move(1200 + turns % 7 * 5, 420)
+        if time.time() - began > 600: raise RuntimeError('The app was not installed')
         at, im = frame(); rows = lines(im); text = plain(words(rows))
         if ('authentic' in text or 'password' in text) and time.time() - answered > 25:
             time.sleep(1.5); shot('password', 'The system asks for the password', time.time() - (pressed or began)); answered = time.time()
             typeit(password); time.sleep(.3); key('ret', 2); seen = ''
+        elif 'thirdparty' in text and (no := find(rows, 'Ignore', alone=True)) and asked < 3:
+            asked += 1; time.sleep(1); shot('third-party', 'The system asks about other software', at - began); click(no[-1])
         elif not answered or time.time() - answered > 40:
             hits = [h for p in ('Install', 'Install anyway', 'Install Package') for h in find(rows, p, alone=True)]
             if hits and time.time() - pressed > 20:
@@ -138,7 +170,7 @@ def install():
                 # A dialog lies over the page, so its button is the lowest one.
                 click(hits[-1] if pressed else hits[0]); move(1275, 400); pressed = time.time()
             elif text[:300] != seen:
-                seen = text[:300]; print('  store:', words(rows)[:300], flush=True)
+                seen = text[:300]; print('  store:', words(rows)[:700], flush=True); im.save(f'{out}/debug-{turns:03d}.png')
         time.sleep(1)
     done = time.time(); time.sleep(6)
     shot('installed', 'Installed', done - (answered or began))
