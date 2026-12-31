@@ -98,15 +98,15 @@ export function installCapture({ current, open, menuChanged }: {
       const id = ++nextId;
       function finish(answer: CaptureAnswer) {
         clearTimeout(timer);
-        ipcMain.removeListener('panels:capture-answer', receive);
+        ipcMain.removeListener('regular-staff:capture-answer', receive);
         resolve(answer);
       }
       function receive(event: Electron.IpcMainEvent, reply: number, answer: CaptureAnswer) {
         if (id === reply && trusted(event, home)) finish(answer);
       }
       const timer = setTimeout(() => finish(null), request.kind === 'send' ? 15000 : 4000);
-      ipcMain.on('panels:capture-answer', receive);
-      home.webContents.send('panels:capture-request', id, request);
+      ipcMain.on('regular-staff:capture-answer', receive);
+      home.webContents.send('regular-staff:capture-request', id, request);
     });
   }
   /** Null: the home does not answer, or the app has no home yet. */
@@ -310,7 +310,7 @@ export function installCapture({ current, open, menuChanged }: {
     if (!session || overlayOf(event) !== session.panel || session.home !== screens() || session.scope !== serverScope()) throw new Error('Capture expired.');
     return session;
   }
-  ipcMain.handle('panels:capture-send', async (event, send: CaptureSend) => {
+  ipcMain.handle('regular-staff:capture-send', async (event, send: CaptureSend) => {
     const view = active(event);
     const worker = view.workers.find(item => item.id === send.worker.id && item.conversation === send.worker.conversation);
     if (view.sending || !worker || !send.png.startsWith('data:image/png;base64,')) throw new Error('Invalid capture.');
@@ -383,9 +383,9 @@ export function installCapture({ current, open, menuChanged }: {
   const keys = shortcut = captureKeys(() => { void press(); }, () => {
     menuChanged();
     const home = screens();
-    home?.webContents.send('panels:capture-keys', keys.view());
+    home?.webContents.send('regular-staff:capture-keys', keys.view());
   }, async (letter, modifiers) => (await helper<{ free: boolean }>('keys', letter, String(modifiers))).free);
-  ipcMain.handle('panels:capture-keys-now', event => {
+  ipcMain.handle('regular-staff:capture-keys-now', event => {
     const home = current();
     if (!home || !trusted(event, home)) throw new Error('Open Regular Staff first.');
     return keys.view();
@@ -413,8 +413,8 @@ export function installCapture({ current, open, menuChanged }: {
     const home = screens();
     if (home && trusted(event, home)) changeKeys();
   });
-  ipcMain.handle('panels:capture-keys-free', (event, next: unknown) => overlayOf(event).view.kind === 'keys' && isCaptureKeys(next) && keys.free(next));
-  ipcMain.handle('panels:capture-keys-use', (event, next: unknown) => {
+  ipcMain.handle('regular-staff:capture-keys-free', (event, next: unknown) => overlayOf(event).view.kind === 'keys' && isCaptureKeys(next) && keys.free(next));
+  ipcMain.handle('regular-staff:capture-keys-use', (event, next: unknown) => {
     const overlay = overlayOf(event);
     if (overlay.view.kind !== 'keys' || !isCaptureKeys(next)) throw new Error('Press the keys first.');
     keys.use(next);

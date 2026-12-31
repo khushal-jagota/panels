@@ -7,7 +7,8 @@ async function pressUpdate(workspace: Page) {
   await workspace.evaluate(() => document.querySelector<HTMLElement>('[data-status-action=install], #update')!.focus());
   await workspace.keyboard.press('Enter');
   const modal = await opening;
-  await modal.waitForURL('panels://update/');
+  // The last app with the old ID still uses the earlier address.
+  await modal.waitForURL(/^(regularstaff|panels):\/\/update\/$/);
   return modal;
 }
 
@@ -112,7 +113,7 @@ export async function checkDismissals(workspace: Page, evidence: string,
     const modal = await pressUpdate(workspace);
     assert(await workspace.evaluate(() => document.documentElement.inert));
     await assert.rejects(workspace.evaluate(() =>
-      (window as unknown as { panels: { desktopUpdate(action: string): Promise<unknown> } }).panels.desktopUpdate('confirm')),
+      (window as unknown as { regularStaff: { desktopUpdate(action: string): Promise<unknown> } }).regularStaff.desktopUpdate('confirm')),
       /Only the bundled update page/);
     if (action !== 'normal') {
       await checkPicture(modal);
@@ -171,7 +172,7 @@ export async function checkDismissals(workspace: Page, evidence: string,
   }
 
   const stall = await workspace.context().addInitScript(() => {
-    if (location.href === 'panels://update/') HTMLImageElement.prototype.decode = () => new Promise(() => {});
+    if (location.href === 'regularstaff://update/') HTMLImageElement.prototype.decode = () => new Promise(() => {});
   });
   const modal = await openOffer(workspace);
   await stall.dispose();

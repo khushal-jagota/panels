@@ -6,6 +6,7 @@ import { answersKind } from "../src/lib/chatPages/chatPage";
 import { readFrameMessage } from "../src/lib/proposalCard/frame";
 import script from "../../assets/htmlAnswers.js?raw";
 import AnswersTile from "../src/components/AnswersTile.svelte";
+import PageReply from "../src/components/PageReply.svelte";
 import { noteWithAnswers, pressedText, type GoingAnswers } from "../src/lib/htmlAnswers";
 import { answersIn, answersSent, forgetAnswers, hearAnswers, pageAnswers, placeAnswers } from "../src/lib/htmlAnswersKept.svelte";
 import { closeMediaViewer, mediaViewer } from "../src/lib/mediaViewer.svelte";
@@ -260,4 +261,32 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(mediaViewer.viewed).toBeNull();
   expect(document.activeElement).toBe(button);
   void unmount(tile);
+
+  // An update restarts the app after the person closed the page. The answers still stand in the message box of its agent.
+  class Storage {
+    [key: string]: unknown;
+    getItem(key: string) { return this[key] ?? null; }
+    setItem(key: string, value: string) { this[key] = value; }
+    removeItem(key: string) { delete this[key]; }
+  }
+  vi.stubGlobal("localStorage", new Storage());
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  const leave = async (page: string, initial: string) => {
+    const file = { scope: "send:ticket:t_2", page };
+    hearAnswers(file.scope, page, page, { panels: "answers", first: false, form: 1, hidden: [], title: page, fields: [["Fern", ["Large"]]], initial: [["Fern", [initial]]] }, () => {});
+    const reply = mount(PageReply, { target: document.body, props: { owner: { kind: "ticket", id: "t_2" }, conversationId: "ferns", file } });
+    flushSync();
+    expect(document.querySelector("[data-answers-tile]")).not.toBeNull();
+    await unmount(reply);
+  };
+  const restart = () => { vi.resetModules(); return import("../src/lib/replyAnswers.svelte"); };
+  await leave("filled", "");
+  await leave("ready", "Large");
+  let { replyAnswers } = await restart();
+  expect(replyAnswers("ferns").text).toBe("Answers in “filled”:\n- Fern: Large\n\nAnswers in “ready”:\n- Fern: Large");
+  expect(replyAnswers("mosses").text).toBe("");
+  replyAnswers("ferns").sent();
+  ({ replyAnswers } = await restart());
+  expect(replyAnswers("ferns").text).toBe("");
+  vi.unstubAllGlobals();
 });

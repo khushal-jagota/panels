@@ -12,6 +12,8 @@ import {
   connectedMessage,
   expect,
   openReviewPass,
+  reviewTakesPresses,
+  settleAnimations,
   test,
   ticketPrincipal,
   WAIT_MS,
@@ -86,15 +88,20 @@ test('test_a_managers_key_request_is_a_review_card_the_badge_counts', async ({ s
   await expect(page.locator('[data-page-action="backlog"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   const before = await positions();
+  await reviewTakesPresses(page);
   await skip.click();
   await expect(page.locator(`${FRONT} [data-review-ticket-card][data-ticket-id="${messaged}"]`)).toBeVisible();
   expect(await positions()).toEqual(before);
+  await reviewTakesPresses(page);
   await skip.click();
   await expect(page.locator('[data-review-final-status]')).toContainText('2 skipped');
   await expect(badge).toHaveText('2');
 
+  await reviewTakesPresses(page);
   await page.locator('[data-review-return="skipped"]').click();
   await expect(form).toBeVisible();
+  // A press in the first moment of a card does nothing.
+  await settleAnimations(page);
   await form.getByLabel('Key from Provider', { exact: true }).fill('synthetic-review-key-' + randomUUID());
   await form.getByRole('button', { name: 'Save key', exact: true }).click();
   await expect(page.locator(`[data-review-ask="credential"]`)).toHaveCount(0);

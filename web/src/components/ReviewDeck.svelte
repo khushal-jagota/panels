@@ -58,7 +58,7 @@
   .deck-place { position:absolute; inset:0; pointer-events:none; }
   .deck-item { pointer-events:auto; isolation:isolate; display:flex; flex-direction:column; overflow:clip; background:var(--surface-1); box-shadow:var(--page-swipe-shadow); }
   .deck-item > :global(.page-swipe-shade) { z-index:2; }
-  .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
+  .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden auto; }
   .review-scroll:has(:global([data-review-empty])) { container-type:size; }
   .review-character { position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; }
   /* An opaque card: the count must not show through it. */

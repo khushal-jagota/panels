@@ -33,6 +33,8 @@ import WebKit
     var visible: CGRect? { didSet { if let visible { watchers.values.forEach { $0(visible) } } } }
     /// The live pages of the row. A cell off screen gets no update from SwiftUI, and its pages must stop.
     @ObservationIgnored var watchers: [String: (CGRect) -> Void] = [:]
+    /// A page of the row is on the full screen, which closes if the row leaves the list.
+    @ObservationIgnored var hasFullScreen = false
     @ObservationIgnored private(set) var resizingPage = false
     @ObservationIgnored private var sizes: [ObjectIdentifier: (edge: CGFloat, placed: CGFloat, next: CGFloat)] = [:]
 
@@ -199,6 +201,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             }
             view.boundsChanged = { [weak self] in self?.visibleHeightChanged() }
             view.laidOut = { [weak self] in self?.laidOut() }
+            view.pageFieldMoved = { [weak self] in self?.pageFieldMoved() }
             let registration = UICollectionView.CellRegistration<ConversationThreadCell, String> { [weak self] cell, _, id in
                 self?.configure(cell, id)
             }
@@ -418,7 +421,16 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             heightChanged = now
             // Short content rests on the composer, so its frames depend on the visible height.
             if layout.restsOnComposer { layout.invalidateLayout() }
-            if showField() { return }
+            if showField() || keepRowOfFullScreen() { return }
+            if UIView.inheritedAnimationDuration > 0 { keyboardRests = now + UIView.inheritedAnimationDuration }
+            // The keyboard sets its height in steps, and only the first has an animation.
+            let left = UIView.inheritedAnimationDuration > 0 ? 0 : now < keyboardRests ? keyboardRests - now : runs ? 0 : RegularStaffTiming.move.duration
+            if showPageField(in: left) { return }
+            if movedForPageField {
+                movedForPageField = false
+                owning { layout.go(to: layout.currentAnchor()) }
+                return
+            }
             if let place = placeBeforeField {
                 placeBeforeField = nil
                 owning { layout.go(to: place) }
@@ -475,7 +487,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             Task { [weak self] in
                 guard let self, let scroll else { return }
                 // The list keeps the cell of a field with the keyboard after a long drag, off screen.
-                let edits = editedField.map { $0.cell.frame.intersects(view.bounds) } ?? false
+                let edits = editedField.map { $0.cell.frame.intersects(view.bounds) } ?? pageField?.intersects(view.bounds) ?? false
                 if scroll.editsField != edits { scroll.editsField = edits }
             }
         }
@@ -487,6 +499,57 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             let label = field.convert(field.bounds, to: cell).minY - 32
             owning { layout.show(id, from: label) }
             return true
+        }
+
+        /// The keyboard of the full screen makes the covered list shorter too.
+        private func keepRowOfFullScreen() -> Bool {
+            guard let id = viewports.first(where: { $0.value.hasFullScreen })?.key else { return false }
+            let place = placeBeforeField ?? layout.currentAnchor()
+            owning { layout.go(to: place) }
+            placeBeforeField = layout.visibleIDs().contains(id) ? nil : place
+            if placeBeforeField != nil { owning { layout.show(id, from: 0) } }
+            return true
+        }
+
+        /// The keyboard opened for a field of a page, so its closing keeps the place too.
+        private var movedForPageField = false
+
+        /// The field of a page that has the keyboard. Its row can have a new place that its cell does not have yet.
+        private var pageField: CGRect? {
+            let inset = view.adjustedContentInset, room = view.bounds.height - inset.top - inset.bottom
+            for case let cell as ConversationThreadCell in view.subviews {
+                guard let id = cell.shows?.id, let row = layout.frame(of: id), let page = cell.contentView.sealedPage(typedIn: room) else { continue }
+                return page.web.convert(page.place, to: cell).offsetBy(dx: row.minX, dy: row.minY)
+            }
+            return nil
+        }
+
+        private var keyboardRests: CFTimeInterval = 0
+
+        /// The smallest move that shows the field.
+        private func showPageField(in duration: TimeInterval) -> Bool {
+            guard scroll?.policy.userScrolling != true else { return false }
+            layout.prepare()
+            guard let field = pageField else { return false }
+            movedForPageField = true
+            let inset = view.adjustedContentInset, room = view.bounds.height - inset.top - inset.bottom
+            let margin = SealedWebView.margin(field, in: room), now = view.contentOffset.y
+            let end = max(now, field.maxY + margin + inset.bottom - view.bounds.height)
+            let y = min(max(min(end, field.minY - margin - inset.top), -inset.top), layout.offset(for: .bottom))
+            guard abs(now - y) > 0.5 else { return true }
+            guard duration > 0, !UIAccessibility.isReduceMotionEnabled else { owning { view.contentOffset.y = y }; return true }
+            let cells = view.visibleCells
+            UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                self.owning { self.view.contentOffset.y = y }
+                self.keepOnScreen(cells, for: duration)
+            }
+            return true
+        }
+
+        private func pageFieldMoved() {
+            publishEditsField()
+            // Before that, the change of the height shows the field, in one move with the keyboard.
+            if ConversationKeyboard.shared.up { _ = showPageField(in: RegularStaffTiming.move.duration) }
         }
 
         func scrollToLatest(animated: Bool) {
@@ -672,6 +735,10 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 private extension UIView {
     var isInPage: Bool { self is WKWebView || superview?.isInPage == true }
     var typesInPage: Bool { self is WKWebView ? holdsKeyboard : subviews.contains(where: \.typesInPage) }
+    func sealedPage(typedIn room: CGFloat) -> (web: SealedWebView, place: CGRect)? {
+        if let web = self as? SealedWebView { return web.typedPlace(in: room).map { (web, $0) } }
+        return subviews.lazy.compactMap { $0.sealedPage(typedIn: room) }.first
+    }
     private var holdsKeyboard: Bool { isFirstResponder || subviews.contains(where: \.holdsKeyboard) }
     /// A field of several lines is a `UITextView`. So is text that only a selection can hold.
     var editedField: UIView? {
@@ -684,6 +751,7 @@ final class ConversationThreadCollectionView: UICollectionView {
     var resizingPage: () -> Bool = { false }
     var boundsChanged: () -> Void = {}
     var laidOut: () -> Void = {}
+    var pageFieldMoved: () -> Void = {}
     private var visibleHeight: CGFloat = 0
     private(set) var isLayingOut = false
     var hasLaidOutSize: Bool { abs(bounds.height - adjustedContentInset.top - adjustedContentInset.bottom - visibleHeight) <= 0.5 }

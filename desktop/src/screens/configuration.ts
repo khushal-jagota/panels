@@ -7,3 +7,7 @@ export const MAX_SCREEN_LOG_BYTES = 64 * 1024;
 export const SCREEN_READY_POLL_MS = 100;
 export const MAX_SCREEN_BYTES = 64 * 1024 * 1024;
 export const MAX_SCREEN_FILES = 4096;
+
+/** In the page. The screens of an older home give only the second mark. */
+export const SCREENS_READY =
+  `[document.documentElement.dataset.regularStaffReady, document.documentElement.dataset.panelsReady].includes('true')`;

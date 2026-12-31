@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import type { SendOwner } from "../lib/conversation/ownerSend";
-  import { offerAnswers, replyAnswers } from "../lib/replyAnswers.svelte";
+  import { linkAnswers } from "../lib/htmlAnswersKept.svelte";
+  import { replyAnswers } from "../lib/replyAnswers.svelte";
   import { reviewReplyComposer } from "../lib/review/replyComposer.svelte";
   import ReviewReplyInput from "./ReviewReplyInput.svelte";
   import ReviewSentLine from "./ReviewSentLine.svelte";
@@ -12,7 +13,7 @@
     file?: {scope: string; page: string};
   } = $props();
   const draft = untrack(() => conversationId ?? JSON.stringify([owner.kind, owner.id]));
-  $effect(() => { if (file) offerAnswers({...file, conversationId:draft}); });
+  $effect(() => { if (file) { const { scope, page } = file; untrack(() => linkAnswers(scope, page, { conversationId:draft })); } });
   const answers = $derived(replyAnswers(draft));
   const composer = untrack(() => reviewReplyComposer({
     draftKey: "viewer:" + draft, attachmentDraftId:draft,

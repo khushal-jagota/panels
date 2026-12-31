@@ -10,7 +10,7 @@
   import { POP_AWAY } from "../../../lib/motion/presence";
   import { popoverIn, popoverOut } from "../../../lib/motion/popover";
 
-  const MAC_APP = "https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg";
+  const MAC_APP = "https://github.com/regularstaff/regular-staff/releases/latest/download/Regular-Staff.dmg";
 
   let { open = $bindable(false), root = $bindable(null), disabled, fileCount, onFile, onPoint, onCommand }: {
     open?: boolean;

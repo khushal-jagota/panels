@@ -49,7 +49,10 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
       opened.push(url);
     };
   });
-  const window = await app.firstWindow();
+  // The first start with data of the earlier address opens hidden windows before this one.
+  const isShown = (page: Page) => !page.url().includes('/saved-data-move');
+  await app.firstWindow();
+  const window = app.windows().find(isShown) ?? (await app.waitForEvent('window', { predicate: isShown }));
   return {
     app,
     window,

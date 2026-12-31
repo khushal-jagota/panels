@@ -2,6 +2,7 @@
 // that the screens keep in their own storage, such as saved data, drafts and waiting
 // messages. Both belong to one server, which is kept with the screen: its permanent identity,
 // and its address for a server that has none to compare.
+import { APP_PROTOCOL, APP_SCHEME } from './app_address';
 import { session, type BrowserWindow } from 'electron';
 import { SCREENS_HOST } from './screens/configuration';
 import { forgetConnectionLog } from './connection_log';
@@ -22,14 +23,14 @@ function lastSession(): LastSession {
 
 /** The screens, at the place the person last left them. */
 export function lastScreenUrl(): string {
-  return `panels://${SCREENS_HOST}/${lastSession().hash}`;
+  return `${APP_SCHEME}://${SCREENS_HOST}/${lastSession().hash}`;
 }
 
 /** Follow the screens' address, which changes in the hash, and save it when the window closes. */
 export function rememberLastScreen(window: BrowserWindow): void {
   const follow = (url: string) => {
     const address = new URL(url);
-    if (address.protocol === 'panels:' && address.host === SCREENS_HOST) lastSession().hash = address.hash;
+    if (address.protocol === APP_PROTOCOL && address.host === SCREENS_HOST) lastSession().hash = address.hash;
   };
   window.webContents.on('did-navigate', (_event, url) => follow(url));
   window.webContents.on('did-navigate-in-page', (_event, url, mainFrame) => { if (mainFrame) follow(url); });
@@ -86,7 +87,7 @@ export async function keepLastSessionFor(server: string, id: string | null): Pro
   // The copies of opened files, which `clearStorageData` does not touch.
   await session.defaultSession.clearCache();
   // Every kind of storage. This also clears the window's session storage, which Electron has no name for.
-  await session.defaultSession.clearStorageData({ origin: `panels://${SCREENS_HOST}` });
+  await session.defaultSession.clearStorageData({ origin: `${APP_SCHEME}://${SCREENS_HOST}` });
   forgetConnectionLog();
   forgetNotifications();
   storeLastSession({ server, id, hash: '' });

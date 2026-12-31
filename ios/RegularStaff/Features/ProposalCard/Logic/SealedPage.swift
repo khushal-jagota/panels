@@ -430,6 +430,47 @@ struct SealedPage: Sendable {
       });
     })();
     """
+
+    /// Tells the app where the field with the focus is. A frame inside the page tells the page around it.
+    static let fields = """
+    (() => {
+      if (parent === window) return;
+      const say = (field) => {
+        if (parent.parent === parent) webkit.messageHandlers.sealedField.postMessage(field);
+        else parent.postMessage({ regularStaffField: field }, "*");
+      };
+      const focused = () => {
+        let one = document.activeElement;
+        while (one?.shadowRoot?.activeElement) one = one.shadowRoot.activeElement;
+        return one === document.body || one === document.documentElement ? null : one;
+      };
+      const tell = () => {
+        const one = focused();
+        if (one instanceof HTMLIFrameElement) return;
+        if (!one) return say(null);
+        const { left, top, width, height } = one.getBoundingClientRect();
+        say({ left, top, width, height });
+      };
+      const tellNext = () => requestAnimationFrame(tell);
+      addEventListener("focusin", tell, true);
+      addEventListener("focusout", tellNext, true);
+      addEventListener("input", tellNext, true);
+      addEventListener("resize", () => {
+        // On the full screen the page scrolls itself. In a card all of the page is in its window.
+        if (document.hasFocus()) focused()?.scrollIntoView({ block: "nearest" });
+        tell();
+      });
+      addEventListener("message", ({ source, data }) => {
+        const field = data?.regularStaffField;
+        if (field === undefined) return;
+        const frame = [...document.querySelectorAll("iframe")].find((one) => one.contentWindow === source);
+        if (!frame) return;
+        if (!field) return say(null);
+        const { left, top, width, height } = field, box = frame.getBoundingClientRect();
+        if ([left, top, width, height].every(Number.isFinite)) say({ left: box.left + left, top: box.top + top, width, height });
+      });
+    })();
+    """
 }
 
 enum OutsideLink {

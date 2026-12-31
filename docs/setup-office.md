@@ -39,6 +39,6 @@ Every setup step stands in one picture: the office with The Boss. `Office` draws
 
 ## Two pages, one office
 
-Setup is at `panels://setup` and the app is at `panels://app`, so a new page loads between them. The Mac app keeps a picture of the office over the window until the new page shows (`desktop/src/held_picture.ts`). The picture also goes when the new page fails, and after five seconds at most.
+Setup is at `regularstaff://setup` and the app is at `regularstaff://app`, so a new page loads between them. The Mac app keeps a picture of the office over the window until the new page shows (`desktop/src/held_picture.ts`). The picture also goes when the new page fails, and after five seconds at most.
 
 A page counts as shown when its office is drawn, or when the app is ready. If the app will open an office by itself after its start, set `data-office-opens` on the `html` element before it is ready, and remove it if no office opens. The first step of the new office stands in its place with no motion.

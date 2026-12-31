@@ -186,6 +186,56 @@ test('a new name moves the previous install and its data once, respects an exist
     assert.equal(lines.length, 3);
     assert.match(permissions.screenRecordingReason(), /new ID/);
   });
+
+  // The start waits for the copy of the saved data, so a window that never answers must not stop it for good.
+  const { EventEmitter } = require('node:events');
+  const never = new Promise(() => {}), settle = async () => { for (let turn = 0; turn < 20; turn++) await null; };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(console, 'error', () => {});
+  const userData = mkdtempSync(join(folder, 'saved-data-'));
+  for (const stops of ['the load', 'the look', 'the copy', 'a crash']) for (const again of [true, false]) {
+    rmSync(join(userData, 'saved-data-move.json'), { force: true });
+    delete require.cache[join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'stored_json.js')];
+    const questions = [], cleared = [], open = new Set();
+    let broken = true;
+    class BrowserWindow {
+      constructor() {
+        open.add(this);
+        this.webContents = Object.assign(new EventEmitter(), {
+          setWindowOpenHandler() {},
+          executeJavaScript: script => {
+            if (broken && stops === 'a crash') this.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+            const answers = !broken || (stops === 'the copy' && script === 'isEmpty()');
+            return answers ? Promise.resolve(false) : never;
+          },
+        });
+      }
+      loadURL() { return broken && stops === 'the load' ? never : Promise.resolve(); }
+      destroy() { open.delete(this); }
+    }
+    const { moveSavedData } = loadBuilt('saved_data_move.js', {
+      app: { getPath: () => userData }, BrowserWindow,
+      dialog: { showMessageBox: async options => { questions.push(options); broken = false; return { response: again ? 0 : 1 }; } },
+      session: { defaultSession: { clearStorageData: async ({ origin }) => { cleared.push(origin); }, flushStorageData() {} } },
+    });
+    let opened = false;
+    const start = moveSavedData().then(() => { opened = true; });
+    await settle();
+    if (stops !== 'a crash') {
+      t.mock.timers.tick(4 * 60_000);
+      await settle();
+      assert.equal(questions.length, 0, 'a large storage needs time');
+      t.mock.timers.tick(60_000);
+    }
+    await settle();
+    assert.deepEqual(questions.map(({ buttons }) => buttons), [['Try Again', 'Open Without Them']], stops);
+    t.mock.timers.tick(1_000);
+    await settle();
+    assert(opened, stops);
+    await start;
+    assert.equal(open.size, 0, 'no hidden window stays');
+    assert.equal(cleared.includes('panels://app'), again, 'the earlier storage goes only after a complete copy');
+  }
 });
 
 test('declining the offer continues without moving the app', async () => {
