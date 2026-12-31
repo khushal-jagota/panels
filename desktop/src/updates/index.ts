@@ -47,6 +47,7 @@ export function startShellUpdates(
   let floor = 0;
   let remindAt = 0;
   let dialogOpen = false;
+  let askingScreens = false;
   const logError = (error: unknown): void => console.warn('Desktop update:', error);
   // The first check waits, so its own download folder is never an old one.
   const oldDownloadsRemoved = removeOldDownloads(app.getPath('userData')).catch(logError);
@@ -174,13 +175,17 @@ export function startShellUpdates(
   }
 
   async function offerCompatibility(): Promise<void> {
+    if (askingScreens || floor <= DESKTOP_BRIDGE_VERSION) return;
+    askingScreens = true;
+    // The answer can take as long as the first page, so all checks come after it.
+    try { if (await screensAsk()) return; }
+    finally { askingScreens = false; }
     const address = serverAddress();
     if (stopped || installing || busy() || dialogOpen || checking || floor <= DESKTOP_BRIDGE_VERSION || Date.now() < remindAt) return;
     const canRestart = ready() && verified!.bridgeVersion >= floor;
     dialogOpen = true;
     let tryAgain = false;
     try {
-      if (await screensAsk()) return;
       const result = await dialog.showMessageBox({
         type: canRestart ? 'info' : 'warning',
         title: canRestart ? 'Restart Regular Staff' : 'Update Regular Staff',

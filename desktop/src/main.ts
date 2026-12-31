@@ -89,7 +89,7 @@ import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
 import { captureMenuItems, installCapture } from './capture';
-import { isScreensDocument, observeScreenStart } from './screens/observer';
+import { isScreensDocument, observeScreenStart, screensAskForNewerApp } from './screens/observer';
 import { reporter, startWorkspace, workspace } from './failures/report';
 import { endNetLog, selectFailureLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
@@ -477,12 +477,6 @@ async function prepareScreenReplacement(update?: { mac: boolean }): Promise<bool
     console.warn('Desktop screen handoff:', error);
     return false;
   }
-}
-
-async function screensAskForNewerApp(): Promise<boolean> {
-  const contents = mainWindow?.webContents;
-  if (!contents || !isScreensDocument(contents.getURL())) return false;
-  return await contents.executeJavaScript('document.documentElement.dataset.asksForNewerApp') === 'true';
 }
 
 /** The page of the screens for a home that answers only a newer app. */
@@ -1162,7 +1156,8 @@ const started = app.whenReady().then(async () => {
     updateRun.restore(app.getVersion());
     // The app reopened on the version it installed: it opens on Updated.
     reopenedUpdated = updateRun.result()?.completedAt != null;
-    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packages, screensAskForNewerApp);
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packages,
+      () => screensAskForNewerApp(() => mainWindow?.webContents ?? null, () => startingFirstWindow));
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
