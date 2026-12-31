@@ -53,6 +53,8 @@ case "$name $1" in
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null},{"id":"github-2","local_path":null,"archived":true}]}' ;;
+  "gbrain delete") if [ -e "$MARKS/page-gone" ]; then echo "Error [page_not_found]" >&2; exit 1; fi ;;
+  "gbrain import") [ "$GBRAIN_EMBEDDING_MULTIMODAL" = true ] || exit 1; echo '{"errors":0,"imported":1}' ;;
   "gbrain sync") if [ "$3" = fireflies-full ] && [ -e "$MARKS/no-transcript" ]; then echo connector_access_denied >&2; exit 1; fi
     if [ "$3" = messages ]; then echo "Garden Shop: not found" >&2; echo "Sync PARTIAL [connector_item_failures]: 1 connector item(s) failed to import; 63 page(s) written."; exit 1; fi
     if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
@@ -76,20 +78,26 @@ case "$name $1" in
       for await (const part of request) body += part;
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
       const tools = ["search", "search_by_image", "new_in_gbrain", "get_skill", "list_skills"].map((name) => ({ name }));
-      if (body && JSON.parse(body).method === "tools/list") return response.end(JSON.stringify({ result: { tools } }));
-      if (body && JSON.parse(body).params.name === "list_skills") {
+      if (body && JSON.parse(body).method === "tools/list") {
+        require("fs").appendFileSync(process.argv[2], "tools/list\\n");
+        return response.end(JSON.stringify({ result: { tools } }));
+      }
+      const command = body && JSON.parse(body).params.name;
+      if (command === "get_skill" && JSON.parse(body).params.arguments.name === "memory-care" && request.headers.authorization === "Bearer gbrain_token")
+        return response.end(JSON.stringify({ result: { content: [{ type: "text", text: "How to correct." }] } }));
+      if (command === "list_skills") {
         const text = JSON.stringify({ count: 1, skills: [{ name: "published" }] });
         return response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
       }
-      if (body && JSON.parse(body).params.name === "get_skill") {
+      if (command === "get_skill") {
         const published = JSON.parse(body).params.arguments.name === "published";
         const text = published ? "Published revision" : JSON.stringify({code:"skill_not_found"});
         return response.end(JSON.stringify({ result: { isError: !published, content: [{ type: "text", text }] } }));
       }
-      const text = body && JSON.parse(body).params.name + " " + request.headers.authorization;
+      const text = command==="get_page"? JSON.stringify({slug:"projects/weather",content:"[Original](/files/memory/projects/weather/"+"a".repeat(64)+".png)"}): command + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
-  ' "$4" ;;
+  ' "$4" "$MARKS/calls" ;;
 esac
 `;
 const SETTINGS = {
@@ -102,6 +110,8 @@ const SETTINGS = {
   search: null,
   answers: { address: 'http://127.0.0.1:1/v1', key: 'key' },
   suggests_claims: false,
+  publish_skills: true,
+  publish_advisor: true,
   saves_during_chat: false,
 };
 const stops: (() => Promise<void>)[] = [];
@@ -170,6 +180,7 @@ function home() {
     cut_off_mark: join(programs, 'cut-off'),
     setup_failed: join(programs, 'setup-failed'),
     service_is_away: join(programs, 'service-is-away'),
+    page_gone: join(programs, 'page-gone'),
     starts_slowly: join(programs, 'starts-slowly'),
     reads_for_hours: join(programs, 'reads-for-hours'),
     calls: () => readFileSync(join(programs, 'calls'), 'utf8').split('\n'),
@@ -377,7 +388,26 @@ test('a reading adds its source once, and a stop ends it', async () => {
     });
   const shared = 'gbrain dream --source default --json';
   expect(nights()).toEqual([shared, ...account_nights(false)]);
-  await brain.run({ ...SETTINGS, suggests_claims: true, saves_during_chat: true });
+  for (const name of ['publish_skills', 'publish_advisor'])
+    expect(calls()).toContain('gbrain config set mcp.' + name + ' true');
+  const skill = await brain.use_for_learning('get_skill', { name: 'memory-care' });
+  expect(skill.text).toContain('How to correct.');
+  await Promise.all([brain.commands(), brain.use('search', {})]);
+  const lists = () => calls().filter((call) => call === 'tools/list');
+  expect(lists()).toHaveLength(1);
+  await brain.run({
+    ...SETTINGS,
+    suggests_claims: true,
+    saves_during_chat: true,
+    publish_skills: false,
+    publish_advisor: false,
+    models: { ...SETTINGS.models, deep: { name: 'deep' } },
+  });
+  for (const name of ['publish_skills', 'publish_advisor'])
+    expect(calls()).toContain('gbrain config set mcp.' + name + ' false');
+  await brain.use('search', {});
+  expect(lists()).toHaveLength(2);
+  expect(calls()).toContain('gbrain config set models.tier.deep litellm:deep');
   expect(calls()).toContain('gbrain config set memory.auto_writeback salient');
   expect(calls()).toContain('gbrain auth rescope-client gbrain_agents --bound-slug-prefixes none');
   expect(folder.read_state()?.agents_login?.folder_limits_removed).toBe(true);
@@ -778,16 +808,45 @@ test('a copy waits for unfinished work and for another copy, and a failed one le
 // Risk: a search service that is away keeps the memory off, or its pages are never sent later.
 // Risk: GBrain opens the database while it still holds the search data of another service.
 test('another search service gets all pages once, and one that is away stops nothing', async () => {
-  const { brain: make, folder, calls, service_is_away } = home();
+  const { brain: make, folder, calls, service_is_away, page_gone } = home();
   const brain = await make('1');
   const moves = () => calls().filter((call) => /migrate.*--yes|^gbrain serve/.test(call));
   const search = (service: 'voyage' | 'openai', key: string) =>
     brain.run({ ...SETTINGS, search: { service, key, address: 'http://127.0.0.1:1/v1' } });
+  const image = 'a'.repeat(64) + '.png';
+  mkdirSync(join(folder.files, 'projects/weather'), { recursive: true });
+  writeFileSync(join(folder.files, 'projects/weather', image), 'umbrella');
+  writeFileSync(join(folder.files, 'projects/weather', 'draft.png'), 'unshared');
+  writeFileSync(
+    join(folder.files, 'projects/weather', 'b'.repeat(64) + '.png'),
+    'no longer linked',
+  );
   await search('voyage', 'pass');
   const sent = (key: string) =>
     vi.waitFor(() => expect(folder.read_state()?.applied_search_key).toBe(key));
   await sent('pass');
+  await vi.waitFor(() => expect(folder.read_state()?.applied_picture_key).toBe('pass'));
+  expect(calls().filter((call) => call.startsWith('gbrain import'))).toEqual([
+    'gbrain import ' + join(folder.files, 'projects/weather', image) + ' --source default --json',
+  ]);
+  expect(calls()).toContain(
+    'gbrain link projects/weather ' + image + ' --context Original picture',
+  );
   await search('voyage', 'pass');
+  expect(calls().filter((call) => call.startsWith('gbrain import'))).toHaveLength(1);
+  // The import copied the picture. A second try finds the page gone and still takes the copy away.
+  for (const is_gone of [false, true]) {
+    writeFileSync(join(folder.pages, image), 'umbrella');
+    if (is_gone) writeFileSync(page_gone, '');
+    await brain.remove_picture(image);
+    expect(existsSync(join(folder.pages, image))).toBe(false);
+  }
+  expect(calls()).toContain(`gbrain delete ${image} --purge --force --source-id default`);
+  // A failed picture leaves the text index current.
+  folder.change_state({ applied_picture_key: null });
+  await search('voyage', 'pass');
+  await vi.waitFor(() => expect(folder.read_state()?.applied_picture_key).toBe('pass'));
+  expect(calls().filter((call) => call.startsWith('gbrain import'))).toHaveLength(2);
   expect(moves()).toEqual([
     expect.stringMatching(/voyage:voyage-4.*--no-embed/),
     expect.stringContaining('serve'),

@@ -4,7 +4,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { is_record } from '../../core/records.ts';
 import { maker_environment, type Maker, type MakerOptions } from '../makers_cloud/contracts.ts';
@@ -19,13 +19,6 @@ const ANSWER_BYTES = 1024 * 1024;
 const SEND_MS = 90_000;
 const WORDS_CHARACTERS = 2_000;
 const MINUTE_MS = 60_000;
-const QUESTION = {
-  title: 'Claude in the cloud',
-  question: 'May Regular Staff start Claude in the cloud with your account?',
-  yes: 'Yes, start Claude in the cloud',
-  yes_means: `It does this for each Ticket that you or your agents give to Claude's cloud. It uses your Claude plan. For each project and model, it makes one scheduled task in your Claude account. The task is switched off and never starts by itself. A Worker there can push code to that project, and Regular Staff does not ask you before a push. The answers go through a private project ${ANSWERS} on your GitHub. Each cloud Worker can read the answers of all your cloud Workers there.`,
-  no: 'No',
-} as const;
 const RULES = `Two projects are on your computer: the work project, and ${ANSWERS}, which is only for your answers. The first line of each message is [Regular Staff N] NAME CODE. NAME stays the same, and CODE is new for each message. Never write a CODE into a file, a commit or an answer.
 
 Answer each message in this way:
@@ -51,12 +44,11 @@ export const signature = (code: string, number: number, answer: string) =>
   createHmac('sha256', code).update(`${number}\n${answer}`).digest('hex');
 
 export function create_claude(
-  { executable, folder, run, ask_person, repository, model }: MakerOptions,
+  { executable, folder, run, repository, model }: MakerOptions,
   call: CallTool,
 ): Maker {
-  /** The folder of all conversations of this program. The yes of the person counts for all. */
+  /** The folder of all conversations of this program. */
   const shared = join(folder, '..', '..');
-  const agreed = join(shared, 'agreed');
   const answers = join(folder, 'answers.git');
   let owner: string | null = null;
   let no_gh = false;
@@ -184,11 +176,6 @@ export function create_claude(
     async cannot_start() {
       if ((await repository()) === null)
         return `${LABEL} needs a Ticket whose project is on GitHub.`;
-      if (!existsSync(agreed)) {
-        if (!(await ask_person(QUESTION)))
-          return 'You did not agree that Regular Staff starts Claude in the cloud, so nothing started. Write a message to see the question again.';
-        writeFileSync(agreed, '');
-      }
       return await not_private({ make: true });
     },
     async start(name) {
