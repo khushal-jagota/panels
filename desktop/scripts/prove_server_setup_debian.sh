@@ -165,6 +165,11 @@ record = json.load(sys.stdin)
 assert record["id"] == sys.argv[1] and record["name"] == sys.argv[2]
 ' "$1" "$2"
 }
+only_first_project='
+import json, sys
+ids = [project["id"] for project in json.load(sys.stdin)["projects"]]
+assert sys.argv[1] in ids and sys.argv[2] not in ids, ids
+'
 
 echo '--- A backup that fails keeps the last good copy'
 project=$(create_project 'Before the move')
@@ -294,7 +299,7 @@ window_completes 'This uses the file regular-staff.tar.' /home/person names earl
 units_are 'inactive|failed'
 take_over_and_start
 check_restore
-if on_server curl -fsS "$projects?detail=full&id=$later_project" | grep -F 'After the move'; then exit 1; fi
+on_server curl -fsS "$projects?detail=full" | docker exec -i "$server" python3 -c "$only_first_project" "$project" "$later_project"
 window_completes 'The folder from before is back.' /home/person names go-back
 in_window /home/person names stop-again
 units_are 'inactive|failed'
