@@ -521,8 +521,8 @@ async function silent_target_ends_the_move(folder: Folder) {
           socketPath: socket_path,
           path: `/api/executor/server-move${path}`,
           headers: {
-            'x-panels-executor-id': machine_id,
-            'x-panels-executor-credential': credential,
+            'x-regular-staff-executor-id': machine_id,
+            'x-regular-staff-executor-credential': credential,
           },
         },
         resolve,
@@ -758,8 +758,8 @@ function local_request(
         path,
         headers: {
           'content-type': 'application/json',
-          'x-panels-executor-id': credential.machine_id,
-          'x-panels-executor-credential': credential.credential,
+          'x-regular-staff-executor-id': credential.machine_id,
+          'x-regular-staff-executor-credential': credential.credential,
         },
       },
       (response) => {

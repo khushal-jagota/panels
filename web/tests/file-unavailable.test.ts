@@ -61,7 +61,7 @@ it("shows a framed page once its text is in, and says so when the file is missin
   const fetchPreview = vi.fn(async (href: string, init: RequestInit) => {
     if (href.endsWith("b.jpg")) await new Promise<void>((_, reject) =>
       init.signal!.addEventListener("abort", () => reject(new Error("left"))));
-    return new Response("picture", { headers: { "x-panels-chat-preview": "ready" } });
+    return new Response("picture", { headers: { "x-regular-staff-chat-preview": "ready" } });
   });
   vi.stubGlobal("fetch", fetchPreview);
   const leave = prepareNextPictures(screen, card_of_text(`![A](${first})\n![B](${second})`))!;

@@ -100,7 +100,12 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
   });
   const url = '/api/managers/chief/page';
   const iphone = {
-    'x-panels-client': JSON.stringify({ kind: 'ios', device_id: 'fern', version: '1', build: 99 }),
+    'x-regular-staff-client': JSON.stringify({
+      kind: 'ios',
+      device_id: 'fern',
+      version: '1',
+      build: 99,
+    }),
   };
   const save = (payload: object, headers = {}) =>
     app.inject({ method: 'PATCH', url, headers, payload });

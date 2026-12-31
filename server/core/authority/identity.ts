@@ -43,10 +43,8 @@ export function requestContext(request: FastifyRequest, sql?: ReadSql): RequestC
   }
   if (identityRequest.authenticatedOwner === true)
     return { principal: OWNER, conversationId: null };
-  const legacyClaim = Object.keys(request.headers).some((name) =>
-    name.toLowerCase().startsWith('x-plan-'),
-  );
-  return !legacyClaim && !identityRequest[TRUSTED_INGRESS_CONFIGURED]
+  const not_the_owner = request.headers['x-regular-staff-actor'] !== undefined;
+  return !not_the_owner && !identityRequest[TRUSTED_INGRESS_CONFIGURED]
     ? { principal: OWNER, conversationId: null }
     : unidentified;
 }

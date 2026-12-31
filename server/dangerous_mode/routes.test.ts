@@ -74,7 +74,11 @@ const callers: [
     'the CLI',
     () => ({
       ...OWNER_LOGIN,
-      'x-panels-client': JSON.stringify({ kind: 'cli', device_id: 'mac', version: 'development' }),
+      'x-regular-staff-client': JSON.stringify({
+        kind: 'cli',
+        device_id: 'mac',
+        version: 'development',
+      }),
     }),
   ],
 ];

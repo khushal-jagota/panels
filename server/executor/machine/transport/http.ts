@@ -70,9 +70,9 @@ export const CONNECTORS = {
   github: settings.MACHINE_GITHUB_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
-  'X-Panels-Executor-ID',
-  'X-Panels-Executor-Credential',
-  'X-Panels-Executor-Platform',
+  'X-Regular-Staff-Executor-ID',
+  'X-Regular-Staff-Executor-Credential',
+  'X-Regular-Staff-Executor-Platform',
   CLIENT_IDENTITY_HEADER,
 ]);
 const is_time = (value: unknown): value is number | null =>
@@ -103,10 +103,10 @@ export class MachineHttpClient {
         protocol_version: identity.protocol_version,
         outbox_format: identity.spool_format_version,
       } satisfies ClientIdentity),
-      'X-Panels-Executor-ID': executor_id,
-      'X-Panels-Executor-Incarnation': identity.executor_incarnation,
-      'X-Panels-Executor-Protocol': String(identity.protocol_version),
-      'X-Panels-Executor-Platform': process.platform,
+      'X-Regular-Staff-Executor-ID': executor_id,
+      'X-Regular-Staff-Executor-Incarnation': identity.executor_incarnation,
+      'X-Regular-Staff-Executor-Protocol': String(identity.protocol_version),
+      'X-Regular-Staff-Executor-Platform': process.platform,
       'Accept-Encoding': 'identity',
     });
     this.sessions = new HttpSessions(this.initial_server_url, CONNECTORS, options);
@@ -116,7 +116,7 @@ export class MachineHttpClient {
   }
   /** The saved key of this machine, once it is read. */
   get machine_credential(): string | null {
-    return this.headers['X-Panels-Executor-Credential'] ?? null;
+    return this.headers['X-Regular-Staff-Executor-Credential'] ?? null;
   }
   authentication_headers(): Readonly<Record<string, string>> {
     return Object.fromEntries(
@@ -134,7 +134,7 @@ export class MachineHttpClient {
         );
       this.request_headers = Object.freeze({
         ...this.headers,
-        'X-Panels-Executor-Credential': credential,
+        'X-Regular-Staff-Executor-Credential': credential,
       });
     });
   }

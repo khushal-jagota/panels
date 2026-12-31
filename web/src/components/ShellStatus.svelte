@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../server/shared/appAddress";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { connectionStatus, probeServer, type ConnectionStatus } from "../lib/liveSocket";
@@ -20,7 +21,7 @@
     ondismiss: (card: SidebarCard) => void;
     oninstall: () => void; onretry: (action: "retry" | "retry_machines") => void;
   } = $props();
-  const desktop = typeof location !== "undefined" && location.protocol === "panels:" && location.host === "app";
+  const desktop = typeof location !== "undefined" && isAppProtocol(location.protocol) && location.host === "app";
   let reachDialog = $state<HTMLDialogElement | null>(null);
   let serverAddress = $state("");
   let checking = $state(false);
@@ -246,7 +247,7 @@
       {#if reachFailed}<p class="reach-problem" role="alert">Still no answer.</p>{/if}
       {#if serverAddress.endsWith(".ts.net") && connectionState !== "offline"}<p>The computer that runs Regular Staff can be off, or it can have a new name in Tailscale. Open the app on that computer first. Then choose Change server here.</p>{/if}
       <footer>
-        <a class="button button--ghost" href="panels://setup/">Change server…</a>
+        <a class="button button--ghost" href={`${location.protocol}//setup/`}>Change server…</a>
         <button type="button" class="button button--primary" onclick={retryServer} disabled={checking}>
           {#if checking}<span class="reach-spinner" aria-hidden="true"></span>{/if}{checking ? "Checking…" : "Try again"}
         </button>

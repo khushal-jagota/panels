@@ -18,8 +18,11 @@ import {
   APNS_RETRY_BASE_SECONDS,
 } from './config.ts';
 /** Every reader of phones uses these columns, so none sends an address to Apple as a token. */
-export const PHONE_COLUMNS =
-  'phone.device_id,phone.device_token,phone.bundle_id,phone.environment,phone.registration_version,phone.updated_at,phone.message_key';
+const PHONE_FACTS =
+  'phone.device_id,phone.device_token,phone.bundle_id,phone.environment,phone.registration_version,phone.updated_at';
+export const PHONE_COLUMNS = `${PHONE_FACTS},phone.message_key,
+  (SELECT json_extract(client.identity_json,'$.address_scheme') FROM client_versions client
+   WHERE client.kind='ios' AND client.device_id=phone.client_device_id) AS address_scheme`;
 export function read_phones(sql: ReadSql): APNsDevice[] {
   // During an update, an alarm of the new release can read the database before its step ran.
   const has_key = sql.get(
@@ -27,7 +30,7 @@ export function read_phones(sql: ReadSql): APNsDevice[] {
   );
   const columns = has_key
     ? PHONE_COLUMNS
-    : PHONE_COLUMNS.replace('phone.message_key', 'NULL AS message_key');
+    : `${PHONE_FACTS},NULL AS message_key,NULL AS address_scheme`;
   return sql.all<APNsDevice>(
     `SELECT ${columns} FROM notification_apns_devices phone ORDER BY phone.created_at,phone.device_id`,
   );
@@ -148,6 +151,7 @@ export function pending_deliveries(sql: TransactionSql, now: number): PendingAPN
         registration_version: row.registration_version,
         updated_at: row.updated_at,
         message_key: row.message_key,
+        address_scheme: row.address_scheme,
       },
       intent: {
         title: row.title,

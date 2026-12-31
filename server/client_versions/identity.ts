@@ -1,4 +1,5 @@
 /** Client declarations describe versions. Authority still comes from the existing boundary. */
+import { APP_SCHEMES } from '../shared/appAddress.ts';
 import type { ClientIdentity, ClientKind } from './contracts.ts';
 const kinds = new Set<ClientKind>(['ios', 'desktop', 'browser', 'machine', 'cli']);
 const numeric_fields = [
@@ -47,12 +48,14 @@ export function parse_client_identity(
     if (number !== undefined && (!Number.isSafeInteger(number) || (number as number) < 0))
       throw new Error(`Client identity ${field} must be a nonnegative integer.`);
   }
+  const scheme = APP_SCHEMES.find((one) => one === identity.address_scheme);
   // Keep only the version facts in the contract, not arbitrary caller data.
   return {
     kind: identity.kind as ClientKind,
     device_id: identity.device_id,
     version: identity.version,
     ...(name === undefined ? {} : { name }),
+    ...(scheme === undefined ? {} : { address_scheme: scheme }),
     ...Object.fromEntries(
       numeric_fields
         .filter((field) => identity[field] !== undefined)

@@ -1,3 +1,4 @@
+import { bothNames } from '../shared/renamedHeaders.ts';
 import { CLI_COMMAND } from './command_name.ts';
 import { is_record } from '../core/records.ts';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -462,7 +463,10 @@ async function request(
       throw new Error(`Request URL has an unsupported protocol '${url.protocol.slice(0, -1)}://'.`);
     add_params(url, options.params);
     const headers = authentication_headers(env);
-    headers[CLIENT_IDENTITY_HEADER] = JSON.stringify(cli_client_identity());
+    Object.assign(
+      headers,
+      bothNames({ [CLIENT_IDENTITY_HEADER]: JSON.stringify(cli_client_identity()) }),
+    );
     if (options.json_body !== undefined) headers['Content-Type'] = 'application/json';
     if (options.upload) {
       headers['Content-Type'] = 'application/octet-stream';

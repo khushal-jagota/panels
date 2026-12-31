@@ -169,7 +169,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: 'End of the window, in the same forms. Default: now.',
       }),
       option('device_id', '--device-id <TEXT>', text, {
-        description: 'Only this device, from the X-Panels-Client identity.',
+        description: 'Only this device, from the X-Regular-Staff-Client identity.',
       }),
       limit_input(500, 100, 'Newest rows kept for each kind, shown oldest first.'),
       json_output(),

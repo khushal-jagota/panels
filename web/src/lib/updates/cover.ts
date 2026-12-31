@@ -1,3 +1,4 @@
+import { pageMeta } from "../pageMeta";
 import { retryAllowed, retryDeadline } from "../../../../desktop/src/updates/retry";
 import { updateApp } from "../../desktop/computer";
 import { replaceWindowURL } from "../pageMove/visit";
@@ -52,7 +53,7 @@ export type UpdateSession = {
 const empty: UpdateSession = { progress: null, observedAttempt: null, success: null, continued: null };
 
 function sessionKey(): string {
-  const server = document.querySelector<HTMLMetaElement>('meta[name="panels-server-address"]')?.content || location.origin;
+  const server = pageMeta('server-address')?.content || location.origin;
   return "panels.update-experience:" + server;
 }
 
