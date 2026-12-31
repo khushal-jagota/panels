@@ -36,6 +36,9 @@ export interface PublishedReleaseQuery {
   readonly read_proof: (artifact_id: number) => Promise<unknown>;
 }
 
+/** GitHub lists only the first 1,000 releases, 100 on a page. It refuses each page after them. */
+export const RELEASE_LIST_PAGES = 10;
+
 const PACKAGE_FILES = [
   [null, 'app.zip'],
   ['mac_home', 'mac-home.zip'],
@@ -57,7 +60,7 @@ function records(value: unknown): Json[] {
 /** Published server releases, newest first. GitHub's own list order is not the publication order. */
 async function candidates(query: PublishedReleaseQuery): Promise<Json[]> {
   const releases: Json[] = [];
-  for (let page = 1; ; page++) {
+  for (let page = 1; page <= RELEASE_LIST_PAGES; page++) {
     const listed = records(await query.read_page(page));
     releases.push(...listed);
     if (listed.length < 100) break;

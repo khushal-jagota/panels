@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 
-const PROVIDER_HOME_NAMES: readonly string[] = BUILT_IN_MANIFESTS.flatMap(({ manifest }) =>
+export const PROVIDER_HOME_NAMES: readonly string[] = BUILT_IN_MANIFESTS.flatMap(({ manifest }) =>
   manifest.home === undefined
     ? []
     : [manifest.home.environment_name, ...(manifest.home.extra_environment_names ?? [])],

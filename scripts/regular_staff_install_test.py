@@ -925,10 +925,14 @@ class SharedReleaseCases(unittest.TestCase):
                 listed.append(release)
                 proofs[f"releases/assets/{entry['number']}0"] = publication
 
+            listed += [{"tag_name": "desktop-v1.0.0"}] * case.get("padding_after", 0)
+
             def api(path, **_kwargs):
                 page = re.fullmatch(r"releases\?per_page=100&page=(\d+)", path)
                 if page is None:
                     return proofs[path]
+                if int(page[1]) > 10:
+                    raise ValueError("GitHub refuses the page (422)")
                 return listed[(int(page[1]) - 1) * 100 : int(page[1]) * 100]
 
             for name, expected in case["answers"].items():
