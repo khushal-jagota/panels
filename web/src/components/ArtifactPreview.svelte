@@ -2,7 +2,7 @@
   import { isAppProtocol } from "../../../server/shared/appAddress";
   import { visit } from "../lib/pageMove/visit";
   import FileBar from "../components/FileBar.svelte";
-  import { showViewer } from "../lib/capture/preview.svelte";
+  import { showViewer } from "../lib/capture/window";
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { targetFromHref, isManagedFile, previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
@@ -212,7 +212,7 @@
   let captureSlot = $state<HTMLElement>();
   $effect(() => {
     bodyKey;
-    if (revealed && element && captureSlot) return showViewer({ root: element, slot: captureSlot, bar: !!bar });
+    if (revealed && captureSlot) return showViewer(captureSlot);
   });
   let bodies = $state<FileBody[]>(untrack(() => [{ id: nextBodyId++, key: bodyKey, target, reloadSignal, containedHref: null, kind: resolved.kind, first: true }]));
   $effect(() => {

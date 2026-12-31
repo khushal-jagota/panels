@@ -22,6 +22,7 @@ Use the first applicable entry. Break ties in request order.
 5. Setup for this device, then setup for other devices.
 6. Cleanup.
 7. An offer: the month that ended, or the stickers.
+8. The offer to show your staff what you mean.
 
 A Mac app that is too old for its home shows “Update Regular Staff” in place of a refresh, because it cannot open the newer screens. Update opens the bundled update page.
 
@@ -48,6 +49,10 @@ A connected service that signed out shows a problem card. One account: “Gmail 
 ## Self-improving staff
 
 This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app after the steps for this device and the iPhone, while nobody has set the memory up. The iPhone app does not show it.
+
+## Show your staff what you mean
+
+This offer starts [pointing at the window](conversations.md#attachments-in-composers). It is the last of all cards. It shows in the Mac app and in a browser that can take the picture, not at phone width. It leaves for good after the first picture that the User sends or attaches, or after the ×. `web/src/lib/capture/offer.ts` holds the rule.
 
 ## On a phone
 

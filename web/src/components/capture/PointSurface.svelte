@@ -1,24 +1,38 @@
 <script lang="ts">
-  import { between, detector, renderPicture, type Box, type Point } from "../../lib/capture/picture";
+  import { onMount, tick } from "svelte";
+  import { between, detector, holds, renderPicture, type Box, type Point } from "../../lib/capture/picture";
+  import { move as fly } from "../../lib/motion/engine";
+  import Button from "../Button.svelte";
 
-  let { src, outside = false, locked = false, onpicture, resume, cancel, attach }: {
+  let { src, region, from, outside = false, locked = false, ready, onpicture, resume, cancel, attach }: {
     src: string;
+    /** An open preview in the picture. A mark on it sends the preview alone. */
+    region?: Box;
+    /** Where the real window stands. The picture moves from there to its place, and back. */
+    from?: Box;
     outside?: boolean;
     locked?: boolean;
+    /** Called when the first frame is drawn, and awaited before anything moves. */
+    ready?: () => Promise<unknown> | void;
     onpicture: (png: string) => void;
     resume?: () => void;
     cancel: () => void;
     attach?: () => void;
   } = $props();
 
+  let stage = $state<HTMLElement>()!;
+  let picture = $state<HTMLElement>()!;
   let image = $state<HTMLImageElement>()!;
-  let width = $state(0), height = $state(0);
+  let attachButton = $state<HTMLElement>();
+  let room = $state({ w: 0, h: 0 });
+  let natural = $state({ w: 0, h: 0 });
   let hover = $state<Box>();
   let selection = $state<Box>();
   let crop = $state(false);
   let thumbnail = $state("");
   let error = $state("");
   let inspect = $state(false);
+  let leaving = $state(false);
   let drag = $state<{ id: number; anchor: Point; resize: boolean }>();
   let suggest: Awaited<ReturnType<typeof detector>> | undefined;
   async function search() {
@@ -27,9 +41,55 @@
     if (src === shown) suggest = found;
   }
   const outline = $derived(hover ?? selection);
+  // Never larger than the window itself.
+  const scale = $derived(natural.w ? Math.min(room.w / natural.w, (room.h - 8) / natural.h, from ? from.w / natural.w : 1 / devicePixelRatio) : 0);
+  const width = $derived(Math.max(1, Math.floor(natural.w * scale))), height = $derived(Math.max(1, Math.floor(natural.h * scale)));
+  const wholePreview = $derived(!!region && !!selection && holds(region, selection, 4 * natural.w / width));
+
+  /** From the place of the real window to the place of the picture. */
+  function away() {
+    const rect = picture.getBoundingClientRect();
+    return { x: from!.x - rect.x, y: from!.y - rect.y, scale: from!.w / rect.width };
+  }
+  onMount(() => {
+    const measure = () => { room = { w: stage.clientWidth, h: stage.clientHeight }; void begin(); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  });
+  function loaded() {
+    natural = { w: image.naturalWidth, h: image.naturalHeight };
+    void begin();
+  }
+  let begun = false;
+  /** The picture can load before the dialog around it is open and has a size. */
+  async function begin() {
+    if (begun || !natural.w || !room.w) return;
+    begun = true;
+    await tick();
+    const start = from && away();
+    if (start) fly(picture, start, "move", { from: start });
+    await ready?.();
+    if (start) fly(picture, { x: 0, y: 0, scale: 1 }, "move");
+    requestAnimationFrame(() => void search());
+  }
+  /** The picture goes back to the real window. */
+  export async function leave(): Promise<void> {
+    inspect = false;
+    leaving = true;
+    hover = selection = undefined;
+    if (from && natural.w) await fly(picture, away(), "move").finished;
+  }
+  /** Escape first closes the large view. */
+  export function closeInspection(): boolean {
+    if (!inspect) return false;
+    toggleInspection();
+    return true;
+  }
   function toggleInspection() {
     inspect = !inspect;
-    if (!inspect) resume?.();
+    if (!inspect) (attachButton ? () => attachButton?.focus() : resume)?.();
   }
   function point(event: PointerEvent): Point {
     const rect = image.getBoundingClientRect();
@@ -45,14 +105,14 @@
     }
   }
   function down(event: PointerEvent) {
-    if (locked || drag || event.button !== 0 || !suggest) return;
+    if (locked || leaving || drag || event.button !== 0 || !suggest) return;
     image.setPointerCapture(event.pointerId);
     const p = point(event), opposite = corner(p);
     drag = { id: event.pointerId, anchor: opposite ?? p, resize: !!opposite };
     move(event);
   }
   function move(event: PointerEvent) {
-    if (locked || !suggest || (drag && drag.id !== event.pointerId)) return;
+    if (locked || leaving || !suggest || (drag && drag.id !== event.pointerId)) return;
     const p = point(event);
     image.style.cursor = corner(p) ? "move" : "crosshair";
     if (!drag) {
@@ -65,8 +125,9 @@
   }
   function publish() {
     if (!selection || locked) return;
-    thumbnail = renderPicture(image, selection, crop);
+    thumbnail = renderPicture(image, selection, crop, wholePreview ? region : undefined);
     onpicture(thumbnail);
+    if (attach) void tick().then(() => attachButton?.focus());
   }
   function up(event: PointerEvent) {
     if (drag?.id !== event.pointerId) return;
@@ -81,64 +142,70 @@
   }
 </script>
 
-<div class="surface" class:outside>
-  <div class="stage">
-    <img bind:this={image} bind:clientWidth={width} bind:clientHeight={height} {src} alt="Frozen view. Click a detail or drag around an area." draggable="false"
-      onload={() => void search()} onerror={() => error = "Cannot open the picture."}
-      onpointerdown={down} onpointermove={move} onpointerup={up}
-      onpointerleave={() => { if (!drag) hover = undefined; }}
-      onpointercancel={() => { drag = hover = undefined; }} />
-    {#if outline}
-      <div class="mark" class:chosen={selection && !drag}
-        style:left={"calc(50% + " + (outline.x / image.naturalWidth - .5)*width + "px)"}
-        style:top={"calc(50% + " + (outline.y / image.naturalHeight - .5)*height + "px)"}
-        style:width={outline.w * width / image.naturalWidth + "px"}
-        style:height={outline.h * height / image.naturalHeight + "px"}>
-        {#if selection}<i></i><i></i><i></i><i></i>{/if}
-      </div>
-    {/if}
-    {#if inspect}
-      <button type="button" class="inspect" onclick={toggleInspection} title="Back to selection">
-        <img src={thumbnail} alt="Exact attachment" />
-      </button>
-    {/if}
+<div class="stage" class:outside bind:this={stage}>
+  <div class="picture" class:hidden={inspect} bind:this={picture} style:width={width + "px"} style:height={height + "px"}>
+    <div class="clip">
+      <img bind:this={image} {src} alt="Frozen view. Click a detail or drag around an area." draggable="false"
+        onload={loaded} onerror={() => { error = "Cannot open the picture."; void ready?.(); }}
+        onpointerdown={down} onpointermove={move} onpointerup={up}
+        onpointerleave={() => { if (!drag) hover = undefined; }}
+        onpointercancel={() => { drag = hover = undefined; }} />
+      {#if outline}
+        <div class="mark" class:chosen={selection && !drag}
+          style:left={outline.x * scale + "px"} style:top={outline.y * scale + "px"}
+          style:width={outline.w * scale + "px"} style:height={outline.h * scale + "px"}>
+          {#if selection}<i></i><i></i><i></i><i></i>{/if}
+        </div>
+      {/if}
+    </div>
   </div>
-  <div class="capture-tools">
-    {#if thumbnail}
-      <button class="peek" type="button" aria-label="Inspect attachment" aria-pressed={inspect} onclick={toggleInspection}>
-        <img class="result" alt="What goes out" src={thumbnail} />
-      </button>
-      <div class="scope">
-        <button type="button" disabled={locked} aria-pressed={!crop} onclick={() => scope(false)}>Whole {outside ? "window" : "preview"}</button>
-        <button type="button" disabled={locked} aria-pressed={crop} onclick={() => scope(true)}>Selection only</button>
-      </div>
-      {#if attach}<button type="button" onclick={attach}>Attach</button>{/if}
-    {:else}
-      <span role="status">{error || "Click a detail or drag around an area"}</span>
-    {/if}
-    <button class="cancel" type="button" disabled={locked} onclick={cancel} aria-label="Cancel capture" title="Cancel (Esc)">×</button>
-  </div>
+  {#if inspect}
+    <button type="button" class="inspect" onclick={toggleInspection} title="Back to selection">
+      <img src={thumbnail} alt="What goes out" />
+    </button>
+  {/if}
+</div>
+<div class="tools" class:gone={leaving}>
+  {#if thumbnail}
+    <button class="peek" type="button" aria-label="See what goes out" title="See what goes out" aria-pressed={inspect} onclick={toggleInspection}>
+      <img alt="" src={thumbnail} />
+    </button>
+    <div class="scope">
+      <button type="button" disabled={locked} aria-pressed={!crop} onclick={() => scope(false)}>Whole {wholePreview ? "preview" : "window"}</button>
+      <button type="button" disabled={locked} aria-pressed={crop} onclick={() => scope(true)}>Selection only</button>
+    </div>
+    {#if attach}<span bind:this={() => attachButton, element => { attachButton = element?.querySelector("button") ?? undefined; }}><Button variant="primary" onclick={attach}>Attach</Button></span>{/if}
+  {:else}
+    <span role="status">{error || "Click a detail or drag around an area"}</span>
+  {/if}
+  <button class="cancel" type="button" disabled={locked} onclick={cancel} aria-label="Cancel" title="Cancel (Esc)">×</button>
 </div>
 
 <style>
-  .surface { position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; background:var(--surface-1,#fafafa); color:var(--text,#222); font: 500 14px/1.35 system-ui; }
-  .surface.outside { position:relative; flex:1; min-height:0; background:transparent; }
-  .stage { min-height:0; position:relative; flex:1; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); place-items:center; overflow:hidden; }
-  .stage img { max-height:100%; max-width:100%; touch-action:none; user-select:none; cursor:crosshair; }
-  .outside .stage img { box-shadow:0 6px 26px #0002; border-radius:6px; }
-  .mark { pointer-events:none; position:absolute; border-radius:5px; outline:2.5px solid #2059e9; box-shadow:0 0 0 4px white, 0 0 0 100vmax #16233833; }
-  .mark.chosen { box-shadow:0 0 0 4px white; }
-  i { position:absolute; width:8px; height:8px; border-radius:50%; border:1px solid white; background:#2059e9; }
+  .stage { position:relative; flex:1; min-height:0; display:grid; place-items:center; }
+  .picture { transform-origin:0 0; border-radius:8px; box-shadow:0 6px 26px #0004; }
+  .picture.hidden { visibility:hidden; }
+  .clip { position:relative; width:100%; height:100%; overflow:clip; border-radius:8px; }
+  /* A Mac window is rounder, and the picture has black corners behind its own. */
+  .outside .picture, .outside .clip { border-radius:16px; }
+  .clip img { display:block; width:100%; height:100%; touch-action:none; user-select:none; cursor:crosshair; }
+  .mark { pointer-events:none; position:absolute; border-radius:5px; outline:2.5px solid #2059e9; box-shadow:0 0 0 4px #fff, 0 0 0 100vmax #16233833; }
+  .mark.chosen { box-shadow:0 0 0 4px #fff; }
+  i { position:absolute; width:8px; height:8px; border-radius:50%; border:1px solid #fff; background:#2059e9; }
   i:nth-child(odd) { left:-5px } i:nth-child(even) { right:-5px }
   i:nth-child(-n+2) { top:-5px } i:nth-child(n+3) { bottom:-5px }
-  .capture-tools,.scope { display:flex; justify-content:center; align-items:center; gap:6px; }
-  .capture-tools { min-height:50px; padding:6px; flex-wrap:wrap; }
-  .scope { gap:0; border-radius:12px; padding:3px; background:color-mix(in srgb,currentColor 8%,transparent); }
-  button { font:inherit; font-size:13px; white-space:nowrap; border:0; border-radius:9px; background:transparent; color:inherit; padding:7px 10px; cursor:pointer; }
-  button[aria-pressed=true] { background:var(--surface-1,white); box-shadow:0 1px 5px #0002; }
-  .inspect { position:absolute; inset:0; background:var(--surface-1,white); cursor:zoom-out; }
-  .stage .inspect img { cursor:zoom-out; }
-  .peek { padding:2px; cursor:zoom-in; }
-  .result { display:block; width:56px; height:40px; object-fit:contain; }
-  .cancel { font-size:21px; line-height:18px; }
+  .tools { flex:none; display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:6px; min-height:56px; font-weight:500; font-size:var(--type-body);
+    animation:point-in var(--timing-state-duration) calc(var(--timing-move-duration) * .7) var(--timing-ease) backwards; }
+  .tools.gone { visibility:hidden; }
+  .scope { display:flex; border-radius:12px; padding:3px; background:color-mix(in srgb, currentColor 8%, transparent); }
+  .tools button:not(:global(.button)) { font:500 13px/1.35 var(--font-ui); white-space:nowrap; border:0; border-radius:9px; background:transparent; color:inherit; padding:7px 10px; cursor:pointer; }
+  .scope button[aria-pressed=true]:not(:global(.button)) { background:var(--surface-1); box-shadow:0 1px 5px #0002; }
+  .tools button.peek:not(:global(.button)) { padding:2px; cursor:zoom-in; }
+  .peek img { display:block; width:56px; height:40px; object-fit:contain; }
+  .tools button.cancel:not(:global(.button)) { width:34px; padding:7px 0; font-size:21px; line-height:18px; }
+  button:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
+  .inspect { position:absolute; inset:0; z-index:2; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); place-items:center; padding:0; border:0; background:none; cursor:zoom-out; }
+  .inspect img { max-width:100%; max-height:100%; border-radius:8px; }
+  @keyframes point-in { from { opacity:0; } }
+  @media (prefers-reduced-motion:reduce) { .tools { animation:none; } }
 </style>
