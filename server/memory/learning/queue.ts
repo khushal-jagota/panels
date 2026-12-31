@@ -3,6 +3,7 @@ import type { Database, ReadSql, TransactionSql } from '../../core/database/cont
 import type { LessonNotUsed } from '../contracts.ts';
 import type { LeftOut } from './left_out.ts';
 import type { OwnWords } from './contracts.ts';
+import { FETCHED_LINKS_HEADER } from './links.ts';
 
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
@@ -48,16 +49,22 @@ interface SavedNote {
   readonly results?: QueuedResults;
   /** The stored originals of this work: each path, with the key of its file in the work. */
   readonly originals?: Readonly<Record<string, string>>;
+  /** Files that waited before the User asked to leave something out. The new reading looks at them. */
+  readonly old_files?: readonly string[];
 }
 
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
 const NEVER = Number.MAX_SAFE_INTEGER;
-/** The remarks of this older reading have their pages, and only files still wait. */
-const ONLY_FILES_WAIT = `older.state IN ('file','set_aside') AND EXISTS (
+const PART_MARKS = ['File only: ', FETCHED_LINKS_HEADER.trim()];
+/** The remarks have their pages. A file, or a later part of a long link, still waits. */
+const is_waiting_part = (point: string) => PART_MARKS.some((mark) => point.includes('\n' + mark));
+const is_file = (point: string) => point.includes('\n' + PART_MARKS[0]);
+/** Only such parts of this older reading wait. */
+const ONLY_PARTS_WAIT = `older.state IN ('file','set_aside') AND EXISTS (
   SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
   AND json_type(own_words)='object' AND json_array_length(own_words,'$.points')>0
   AND NOT EXISTS (SELECT 1 FROM json_each(own_words,'$.points')
-    WHERE instr(value,char(10)||'File only: ')=0))`;
+    WHERE ${PART_MARKS.map((mark) => `instr(value,char(10)||'${mark}')=0`).join(' AND ')}))`;
 
 /** Each step is saved before the next one, so a restart or a failure loses nothing. */
 export class LearningQueue {
@@ -91,9 +98,13 @@ export class LearningQueue {
            AND (kind<>'ticket' OR NOT EXISTS (
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
              AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid
-             AND NOT (${ONLY_FILES_WAIT})))
+             AND NOT (${ONLY_PARTS_WAIT})))
+           -- Later words that could not be read yet can ask not to save these.
+           AND (kind<>'ticket' OR state<>'file' OR NOT EXISTS (
+             SELECT 1 FROM learning_work AS later WHERE later.kind='ticket' AND later.state='read'
+             AND later.subject_id=w.subject_id AND later.rowid>w.rowid AND later.next_try_at>?))
          ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
-        [now],
+        [now, now],
       ),
     );
     const batch: QueuedWork[] = [];
@@ -113,6 +124,25 @@ export class LearningQueue {
       ),
     );
     return row?.moment ?? null;
+  }
+  /**
+   * Later words of a Ticket whose older note still waits for its filing, or was set aside.
+   * `can_go_on`: only parts of the older note wait, so these words take them over.
+   */
+  behind_a_note(now: number): (QueuedWork & { readonly can_go_on: 0 | 1 })[] {
+    return this.#database.read((sql) =>
+      sql.all<QueuedWork & { can_go_on: 0 | 1 }>(
+        `SELECT *, NOT EXISTS (SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
+             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid
+             AND NOT (${ONLY_PARTS_WAIT})) AS can_go_on
+         FROM learning_work AS w WHERE kind='ticket' AND state='read' AND next_try_at<=?
+           AND EXISTS (SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
+             AND older.subject_id=w.subject_id AND older.note IS NOT NULL
+             AND older.state IN ('file','set_aside') AND older.rowid<w.rowid)
+         ORDER BY rowid`,
+        [now],
+      ),
+    );
   }
   /** A later reading leaves the same out, whatever the model says then. */
   left_out(subject_id: string): LeftOut[] {
@@ -134,11 +164,31 @@ export class LearningQueue {
            VALUES('left_out',?,?,'done',?,?)`,
           [subject_id, JSON.stringify(one), now, now],
         );
+      // Else "Try again" files the old points when the new reading fails.
+      for (const { note, own_words } of tx.all<{ note: string; own_words: string }>(
+        `SELECT note,own_words FROM learning_notes WHERE json_type(own_words)='object' AND note IN (
+           SELECT note FROM learning_work WHERE subject_id=? AND note IS NOT NULL
+           AND (kind='ticket' OR (kind='day' AND state='read')))`,
+        [subject_id],
+      )) {
+        const saved = JSON.parse(own_words) as SavedNote;
+        const old_files = [...(saved.old_files ?? []), ...(saved.points?.filter(is_file) ?? [])];
+        tx.run('UPDATE learning_notes SET own_words=? WHERE note=?', [
+          JSON.stringify({ ...saved, points: null, old_files }),
+          note,
+        ]);
+      }
+      // A waiting filing still holds the words, so it reads its Ticket again.
+      tx.run(
+        `UPDATE learning_work SET state='read',attempts=0,next_try_at=0
+         WHERE kind='ticket' AND subject_id=? AND state IN ('file','set_aside') AND note IS NOT NULL`,
+        [subject_id],
+      );
     });
     if (this.left_out(subject_id).length === before)
       throw new Error('The same words are still in the work');
   }
-  /** The last completed reading of this Ticket. */
+  /** The last reading of this Ticket whose remarks have their pages. */
   ticket_before(work: WorkName): {
     readonly read_until: number | null;
     readonly note: string | null;
@@ -146,7 +196,8 @@ export class LearningQueue {
     return this.#read((sql) =>
       sql.get<{ read_until: number | null; note: string | null }>(
         `SELECT max(CAST(moment AS INTEGER)) AS read_until, max(note) AS note
-         FROM learning_work WHERE kind='ticket' AND subject_id=? AND state='done' AND moment<>?`,
+         FROM learning_work AS older WHERE kind='ticket' AND subject_id=? AND moment<>?
+           AND (state='done' OR ${ONLY_PARTS_WAIT})`,
         [work.subject_id, work.moment],
       ),
     )!;
@@ -157,18 +208,33 @@ export class LearningQueue {
       now,
     ]);
   }
-  /** The files of an older reading go on with this one, so they never hold it back. */
-  take_over_files(work: WorkName, now: number): void {
+  /**
+   * The waiting parts of an older reading go on with this one, so they never hold it back.
+   * False when an older note must go first, because this reading found a request not to save.
+   */
+  take_over_parts(work: WorkName, now: number): boolean {
     this.#database.write((tx) =>
       tx.run(
         `UPDATE learning_work AS older SET state='done',attempts=0,next_try_at=0,updated_at=?
-         WHERE kind='ticket' AND subject_id=? AND moment<>? AND ${ONLY_FILES_WAIT}`,
+         WHERE kind='ticket' AND subject_id=? AND moment<>? AND ${ONLY_PARTS_WAIT}`,
         [now, work.subject_id, work.moment],
       ),
     );
+    return !this.#read((sql) =>
+      sql.get(
+        `SELECT 1 FROM learning_work AS older WHERE kind='ticket' AND subject_id=? AND state<>'done'
+           AND rowid<(SELECT rowid FROM learning_work WHERE kind='ticket' AND subject_id=? AND moment=?)`,
+        [work.subject_id, work.subject_id, work.moment],
+      ),
+    );
   }
-  waiting_files(note: string): string[] {
-    return this.pending(note).points?.filter((point) => point.includes('\nFile only: ')) ?? [];
+  /** The page of a file that is left out now must still say that the file is gone. */
+  waiting_parts(note: string, left_out: ReadonlySet<string> = new Set()): string[] {
+    const { points, old_files = [] } = this.pending(note);
+    const gone = old_files
+      .filter((point) => left_out.has(/^Context files: (.+)$/m.exec(point)![1]!))
+      .map((point) => point.replace(/^File names: .*$/m, 'File names: ["A file"]'));
+    return [...(points?.filter(is_waiting_part) ?? []), ...gone];
   }
   reread(work: QueuedWork): void {
     this.#change(work, "state='read', attempts=0,next_try_at=0", []);
@@ -252,8 +318,28 @@ export class LearningQueue {
       );
     });
   }
-  remove_note(note: string): void {
-    this.#database.write((tx) => tx.run('DELETE FROM learning_notes WHERE note=?', [note]));
+  remove_note(note: string, now?: number): void {
+    this.#database.write((tx) => {
+      tx.run('DELETE FROM learning_notes WHERE note=?', [note]);
+      tx.run(
+        "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=coalesce(?,updated_at) WHERE note=? AND state IN ('file','set_aside')",
+        [now ?? null, note],
+      );
+    });
+  }
+  /** Any agent can change a page. This says which text of the page is ours. */
+  keep_own_text(page: string, fingerprint: string): void {
+    const saved: SavedNote = { words: [], points: null, results: { text: fingerprint } };
+    this.#database.write((tx) =>
+      tx.run(
+        `INSERT INTO learning_notes(note,own_words) VALUES(?,?)
+         ON CONFLICT(note) DO UPDATE SET own_words=excluded.own_words`,
+        [page, JSON.stringify(saved)],
+      ),
+    );
+  }
+  own_text(page: string): string | null {
+    return this.queued_results(page).text ?? null;
   }
   /** What the User wrote in each message of a note. */
   own_words(note: string): OwnWords[] {

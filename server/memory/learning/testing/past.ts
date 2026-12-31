@@ -337,6 +337,7 @@ async function stop_during_load(undo: boolean) {
     suggests_claims: false,
     publish_skills: true,
     publish_advisor: true,
+    saves_during_chat: true,
     brings_at_start: true,
     brings_with_messages: true,
   });
@@ -434,6 +435,7 @@ async function stop_during_load(undo: boolean) {
     await restarted.settled();
     expect(resumed.view()[0]?.state).toBe(undo ? 'removed' : 'added');
     expect(pages.size).toBe(undo ? 0 : 4);
+    expect(folder.read_choices()?.saves_during_chat).toBe(true);
     if (!undo) {
       expect(pages.get(slug)?.match(/Pick orchard 0/g)).toHaveLength(1);
       const content = pages.get(slug) + '\nA later edit.';

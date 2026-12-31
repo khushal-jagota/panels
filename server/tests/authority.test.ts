@@ -72,7 +72,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
       read_media: async () => ({ text: '', pictures: 0 }),
-      store_media: async () => {},
+      store_file: async () => {},
       remove_picture: async () => {},
       index_picture: async () => {},
       use: async (name, input) =>

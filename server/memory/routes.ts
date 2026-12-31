@@ -39,6 +39,7 @@ const CHOICES_SCHEMA = {
     suggests_claims: { type: 'boolean' },
     publish_skills: { type: 'boolean' },
     publish_advisor: { type: 'boolean' },
+    saves_during_chat: { type: 'boolean' },
     setup_step: { enum: [...SETUP_STEPS, null] },
     /** Absent keeps the saved key. Null removes it. */
     search_key: {

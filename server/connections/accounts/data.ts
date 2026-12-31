@@ -139,6 +139,18 @@ export function use_login(
     ],
   );
 }
+export function keep_copied_from(
+  tx: TransactionSql,
+  account_id: string,
+  provider_account_id: string,
+  now: number,
+): void {
+  tx.run('UPDATE connection_accounts SET provider_account_id=?,updated_at=? WHERE account_id=?', [
+    provider_account_id,
+    now,
+    account_id,
+  ]);
+}
 /** False if the account got another login or was signed out during the renewal. */
 export function save_renewed_login(
   tx: TransactionSql,

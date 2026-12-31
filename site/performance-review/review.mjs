@@ -238,7 +238,7 @@ function review_facts() {
   const long_name = (at) => new Date(YEAR, at, 1).toLocaleDateString('en-GB', { month: 'long' }), three = (at) => long_name(at).slice(0, 3);
   return {
     month: `${YEAR}-12`, name: late === until ? long_name(late) : late === 0 && until === 11 ? String(YEAR) : `${three(late)} to ${three(until)}`, span: `${short(start)} to ${short(end)}`,
-    casting: { seed, lead: lead.character, jobs: [...JOBS.slice(turn), ...JOBS.slice(0, turn)] }, projects: names, typed: own.length,
+    casting: { seed, lead: lead.character, jobs: [...JOBS.slice(turn), ...JOBS.slice(0, turn)] }, projects: [...new Set(said.map((one) => one.project))].filter(Boolean), typed: own.length,
     facts: [{ ...who_you_are(lead), kind: 'character', must: moments.length >= 40 }, ...[tokens(Math.max(FROM, start))].filter(Boolean).map((fact) => ({ ...fact, kind: 'work' })), ...work_facts(found, first === Infinity ? from : Math.max(FROM, first), from > first + 7 * DAY), ...talk], moments, changes, outline: outline(moments, found, changes),
   };
 }

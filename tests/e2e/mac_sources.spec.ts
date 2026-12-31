@@ -6,10 +6,11 @@ const MAC = { machine_id: 'mac', name: 'Mira’s MacBook', is_away: false };
 test('a person connects iMessage, allows it on the Mac, and an away Mac asks for nothing', async ({ serverFactory, newContext }) => {
   const server = await serverFactory({});
   let state: MacSourceState | null = null;
+  let saves_during_chat = false;
   const pressed: string[] = [];
   const view = (): MemoryPage => ({
     available: true,
-    choices: { enabled: true, only_my_taste: false, suggests_claims: true, publish_skills: true, publish_advisor: true, notes_model: null, memory_model: null, days_between_nights: 1, brings_at_start: true, brings_with_messages: true, time_zone: 'UTC', setup_step: null },
+    choices: { enabled: true, only_my_taste: false, suggests_claims: true, saves_during_chat, publish_skills: true, publish_advisor: true, notes_model: null, memory_model: null, days_between_nights: 1, brings_at_start: true, brings_with_messages: true, time_zone: 'UTC', setup_step: null },
     search_service: null, search_key_refused: false, activity: 'on', programs_download: null, night_runs: false, next_night: null, last_night: null, problem: null, agents: [],
     macs: [{ ...MAC, is_away: state?.kind === 'away' }],
     mac_sources: { imessage: state && { machine_id: MAC.machine_id, machine_name: MAC.name, on: true, state }, contacts: null },
@@ -18,7 +19,9 @@ test('a person connects iMessage, allows it on the Mac, and an away Mac asks for
   const context = await newContext();
   await context.route(/\/api\/memory(\/mac-sources\/.*)?(\?.*)?$/, async (route) => {
     const request = route.request();
-    if (request.method() !== 'GET') {
+    if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/memory') {
+      saves_during_chat = request.postDataJSON().saves_during_chat;
+    } else if (request.method() !== 'GET') {
       pressed.push(`${request.method()} ${new URL(request.url()).pathname} ${request.postData() ?? ''}`.trim());
       state ??= { kind: 'no_access' };
     }
@@ -31,6 +34,13 @@ test('a person connects iMessage, allows it on the Mac, and an away Mac asks for
   const row = page.locator('[data-settings-row="memory:imessage"]');
   const sheet = page.locator('[data-mac-source-sheet]');
 
+  const chat = page.getByRole('switch', { name: 'Save during chats' });
+  await expect(chat).toHaveAttribute('aria-checked', 'false');
+  await chat.click();
+  await expect(chat).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => saves_during_chat).toBe(true);
+  await chat.click();
+  await expect.poll(() => saves_during_chat).toBe(false);
   await row.getByRole('button', { name: 'Connect iMessage' }).click();
   await expect(sheet).toContainText('All your agents can read your messages');
   expect(pressed).toEqual([]);

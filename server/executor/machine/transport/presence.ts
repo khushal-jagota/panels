@@ -272,6 +272,7 @@ export class MachineLeaseLoop {
       ticket_previews: true,
       ticket_code: true,
       personal_skills: true,
+      found_connections: true,
       ...(this.options.skill_transfer && {
         ...(this.options.skill_issues?.() && { skill_issues: true }),
         installed_skills: this.options.skill_transfer.installed,

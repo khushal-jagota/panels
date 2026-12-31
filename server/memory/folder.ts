@@ -125,6 +125,7 @@ export class MemoryFolder {
           suggests_claims: false,
           publish_skills: true,
           publish_advisor: true,
+          saves_during_chat: false,
         },
         ...saved,
       }

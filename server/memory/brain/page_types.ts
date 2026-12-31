@@ -29,12 +29,8 @@ enrichable_types: []
 filing_rules: []
 `;
 
-/**
- * Where GBrain lets an agent save: the folders of its own page types and filing rules, without the
- * ones above and without the notes in `sources/`. The guidance comes from those, so only the memory
- * itself writes there. The first folder gets a text that names no place.
- */
-export const AGENT_FOLDERS = [
+/** Page types the filer recognizes beside the types above. */
+export const NATIVE_FOLDERS = [
   'inbox/',
   'memory/',
   'agents/',

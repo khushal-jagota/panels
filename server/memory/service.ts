@@ -89,6 +89,11 @@ export type WantedChoices = Partial<
   readonly deep_model?: WantedModel | null;
   readonly subagent_model?: WantedModel | null;
 };
+const MEMORY_ACTIONS =
+  'Use panels memory use get_skill with {"name":"brain-ops"} for explicit saves. Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"}, trace copies and use correct for a stated rule, remember with replaces for a fact alone or forget for withdrawal. Report the receipt and relay next.user_message to the User for approval. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back. Regular Staff also reads each chat after the day or the Ticket ends and files what the User said, but not what they want unsaved. When you say that you did not save something, say this too. If the User asks not to save a chat that the memory has already, take back the pages that came from it and what was written about its pictures and documents, or say what stays.';
+const SAVE_DURING_CHAT =
+  'Save during chats. Read panels memory use get_memory_settings with {} and follow its current rule_text on substantive User messages. Use get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. If the User says that something stays between you, is off the record or must not reach somebody, save nothing of it, also not as a private fact, because all agents share this memory. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
+
 const FIRST_CHOICES: MemoryChoices = {
   enabled: false,
   only_my_taste: false,
@@ -101,6 +106,7 @@ const FIRST_CHOICES: MemoryChoices = {
   suggests_claims: false,
   publish_skills: true,
   publish_advisor: true,
+  saves_during_chat: false,
   setup_step: 'memory',
 };
 const model_choices = ({
@@ -341,7 +347,7 @@ export class MemoryService {
     if (
       (this.importing && !this.import_read_only) ||
       !choices?.enabled ||
-      !(choices.brings_at_start || choices.brings_with_messages)
+      !(choices.brings_at_start || choices.brings_with_messages || choices.saves_during_chat)
     )
       return null;
     // A slow or broken GBrain does not hold back the text about how to work with the User.
@@ -365,9 +371,23 @@ export class MemoryService {
       };
       if (this.#options.brain.activity !== 'on') return with_text(null);
       const opens = talk.moment !== 'message' && choices.brings_at_start;
-      if (!opens && !choices.brings_with_messages) return with_text(null);
+      const lookup = opens || choices.brings_with_messages;
       const limit = AbortSignal.timeout(opens ? START_LIMIT_MS : MESSAGE_LIMIT_MS);
-      return with_text(await this.#options.brain.bring(talk, opens, limit));
+      const found = lookup ? await this.#options.brain.bring(talk, opens, limit) : null;
+      const now = this.#choices;
+      if (!now?.enabled || this.importing) return with_text(found);
+      if (!now.saves_during_chat && !lookup) return with_text(null);
+      if (!talk.user_message) return with_text(found);
+      return with_text({
+        pages: found?.pages ?? 0,
+        text: [
+          found?.text,
+          MEMORY_ACTIONS,
+          now.saves_during_chat ? SAVE_DURING_CHAT : 'Automatic saving during the chat is off.',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      });
     } catch (error) {
       console.error(`The memory brought no pages for a message: ${String(error)}`);
       return with_text(null);
@@ -457,8 +477,8 @@ export class MemoryService {
   read_media(path: string, read_picture: ReadPicture, from: number) {
     return this.#options.brain.read_media(path, read_picture, from);
   }
-  store_media(path: string, slug: string) {
-    return this.#options.brain.store_media(path, slug);
+  store_file(path: string, slug: string) {
+    return this.#options.brain.store_file(path, slug);
   }
   remove_picture(name: string) {
     return this.#options.brain.remove_picture(name);
@@ -750,6 +770,7 @@ export class MemoryService {
       suggests_claims: choices.suggests_claims,
       publish_skills: choices.publish_skills,
       publish_advisor: choices.publish_advisor,
+      saves_during_chat: choices.saves_during_chat,
       asks_models: choices.setup_step !== null,
       getting_programs,
     });

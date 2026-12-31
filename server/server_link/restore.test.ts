@@ -2,13 +2,15 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
 import { run } from '../cli/main.ts';
+import { startServer } from '../core/start.ts';
 import { createDatabase, onlineBackup } from '../core/database/index.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { executor_link_socket_path, open_executor_link } from '../core/http/executor_link.ts';
@@ -17,6 +19,7 @@ import { restore_database_snapshot } from '../environments/backup/restore.ts';
 import { LINUX_EXECUTOR_SERVICE_NAME } from '../environments/linux_executor/configuration.ts';
 import type { LinuxExecutorInstallation } from '../environments/linux_executor/contracts.ts';
 import { render_service } from '../environments/linux_executor/units.ts';
+import * as updates from '../environments/updates/interrupted_install.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { credential_path, write_credential } from '../executor/credential_file.ts';
 import { executor_paths } from '../executor/machine/configuration.ts';
@@ -26,6 +29,7 @@ import { HttpSessions, read_bounded } from '../executor/machine/transport/sessio
 import type { MachineCredentialGrant } from '../machines/contracts.ts';
 import { authenticate_executor, register_machine } from '../machines/executor_credentials.ts';
 import { home_machine_id } from '../machines/home.ts';
+import { SCHEMA_VERSION } from '../navigation/contracts.ts';
 import { SERVER_MOVE_HELD_FILE } from '../server_move/contracts.ts';
 import { HeldServerMove } from '../server_move/held_service.ts';
 import { startup_move_hold } from '../server_move/hold.ts';
@@ -379,9 +383,103 @@ async function a_person_takes_the_machines_over() {
   await expect(home.lease(other, home.socket, joined_state)).rejects.toThrow('older move number');
 }
 
+/** Risk: a start, a backup or a new home identity uses the files of two different times. */
+async function an_unfinished_restore_blocks_only_its_home() {
+  const home = await private_home();
+  home.database.write((tx) =>
+    tx.run("INSERT INTO navigation_meta VALUES(1,'restore',?,'whole-restore',0)", [SCHEMA_VERSION]),
+  );
+  const snapshot = await home.backup();
+  const { path, folder } = home;
+  const backups = join(folder, 'backups');
+  const app = join(folder, 'app');
+  mkdirSync(app);
+  writeFileSync(join(app, 'manifest.json'), JSON.stringify({ app_sha: REVISION }));
+  const state = join(home.root, 'machine/data');
+  const local = home.join('Local');
+  await write_credential(credential_path(state), local.credential);
+  writeFileSync(join(state, 'identity.json'), JSON.stringify({ machine_id: local.machine_id }));
+  home.database.write((tx) => tx.run('UPDATE server_link SET move_number=7'));
+  for (const [key, value] of Object.entries({
+    PLAN_DB_PATH: path,
+    PLAN_CONFIG_PATH: join(home.root, 'absent-config'),
+    PLAN_PORT: '0',
+    PLAN_TEST_MODE: '1',
+  }))
+    vi.stubEnv(key, value);
+  cleanups.push(() => vi.unstubAllEnvs());
+  const environment = (...args: string[]) =>
+    run(['environment', ...args], { HOME: home.root, PLAN_TEST_MODE: '1' });
+  const save = ['--source-db', path, '--backup-dir', backups];
+  const commands = [
+    ['backup', ...save, '--deployed-revision', REVISION],
+    ['backup-current', ...save, '--current-app', app],
+    ['take-over-machines', '--database', path, '--live-stopped', '--yes'],
+  ];
+  const files = () =>
+    readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .sort()
+      .map((file) => [file, createHash('sha256').update(readFileSync(file)).digest('hex')]);
+
+  home.database.close();
+  const { rename } = fs;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const stopping = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    await rename(from, to);
+    if (to !== path) return;
+    resolve();
+    await new Promise(() => undefined);
+  });
+  void environment('restore', '--snapshot', snapshot, '--destination-db', path, '--live-stopped');
+  await promise;
+  stopping.mockRestore();
+
+  const before = files();
+  const recovery = vi.spyOn(updates, 'recover_interrupted_install');
+  await expect(startServer()).rejects.toThrow(
+    new RegExp(`run the restore again.*environment restore --snapshot .*${basename(snapshot)}`),
+  );
+  expect(recovery).not.toHaveBeenCalled();
+  for (const command of commands) {
+    const result = await environment(...command);
+    expect(result.exit_code).toBe(1);
+    expect(result.stderr).toContain('A restore of this home did not finish');
+  }
+  const unconfirmed = await environment(...commands[2]!.slice(0, -1));
+  expect(unconfirmed.stderr).toContain('run the command again with --yes');
+  expect(files()).toEqual(before);
+
+  const other = await private_home();
+  const elsewhere = ['--source-db', other.path, '--backup-dir', join(other.folder, 'backups')];
+  expect(await environment('backup', ...elsewhere, '--deployed-revision', REVISION)).toMatchObject({
+    exit_code: 0,
+  });
+
+  expect(
+    await environment(
+      'restore',
+      '--snapshot',
+      snapshot,
+      '--destination-db',
+      path,
+      '--live-stopped',
+    ),
+  ).toMatchObject({ exit_code: 0, stderr: '' });
+  const server = await startServer();
+  expect(recovery).toHaveBeenCalled();
+  await server.close({ deadline: performance.now() / 1000 + 10 });
+  recovery.mockRestore();
+  for (const command of commands)
+    expect(await environment(...command)).toMatchObject({ exit_code: 0 });
+  expect(readdirSync(backups)).toHaveLength(3);
+}
+
 test('a restore keeps the place of the home, other restores give the exact backup, and a person can take the machines over', async () => {
   await machines_connect_after_a_restore();
   await the_right_place_wins();
   await other_restores_stay_exact();
   await a_person_takes_the_machines_over();
+  await an_unfinished_restore_blocks_only_its_home();
 });
