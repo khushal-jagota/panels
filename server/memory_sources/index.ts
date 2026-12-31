@@ -6,8 +6,6 @@
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
-import { list_accounts } from '../connections/accounts/data.ts';
-import { PAGE_LOOK_SECONDS } from '../connections/imessage/index.ts';
 import type { ActionAnswer, BuiltInScript } from '../connections/contracts.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import {
@@ -132,7 +130,7 @@ export class MemorySources {
   }
 
   look_at_macs(): void {
-    void this.runtime.connections.imessage.look(PAGE_LOOK_SECONDS);
+    void this.runtime.connections.imessage.look();
   }
   /** The same Mac becomes a connection. What learned goes on, and nothing can send. */
   async adopt_macs(old: OldMacs): Promise<void> {
@@ -510,9 +508,10 @@ export class MemorySources {
     const { database, connections } = this.runtime;
     const { permissions } = connections;
     const { script } = MAC[source];
+    const accounts = connections.accounts.list();
     database.write((tx) => {
       if (!learns) return permissions.take_back_built_in(tx, account_id, script);
-      for (const other of list_accounts(tx))
+      for (const other of accounts)
         if (other.service === 'imessage' && other.account_id !== account_id)
           permissions.take_back_built_in(tx, other.account_id, script);
       if (!this.learns(tx, account_id, script))

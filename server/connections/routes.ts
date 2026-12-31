@@ -17,7 +17,6 @@ import type {
   SetupField,
   ToolChoice,
 } from '../shared/connections.ts';
-import { PAGE_LOOK_SECONDS } from './imessage/index.ts';
 import { compute_key_hash, url_needs_sealing } from './address_fingerprint.ts';
 import { with_words } from './cards/data.ts';
 import {
@@ -122,7 +121,7 @@ export function createConnectionRoutes(
 
     app.get('/connections', async (request) => {
       const { accounts, copies, imessage } = active();
-      void imessage.look(PAGE_LOOK_SECONDS);
+      void imessage.look();
       const listed = accounts.list();
       return has_user_rights(services.identity(request).principal)
         ? { accounts: copies.with_disconnect_notes(listed), cloud_accounts: accounts.cloud() }

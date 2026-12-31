@@ -46,7 +46,7 @@ export const mac_tools = message_tools
   });
 
 /** How old the state of a Mac can be while a page shows it. */
-export const PAGE_LOOK_SECONDS = 60;
+const PAGE_LOOK_SECONDS = 60;
 interface IMessagesRuntime {
   readonly macs?: Macs;
   readonly files: ServiceFiles;
@@ -125,7 +125,7 @@ export class IMessages implements WaysToSignIn {
     };
   }
   /** Asks each connected Mac again what macOS allows, if the last look is older than this. */
-  async look(seconds: number): Promise<void> {
+  async look(seconds = PAGE_LOOK_SECONDS): Promise<void> {
     const looks = this.runtime.rows().map((row) => {
       const mac = this.mac(row);
       if (!mac || mac.is_away) return;
