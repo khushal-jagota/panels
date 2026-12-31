@@ -1,4 +1,4 @@
-const FOLD = ':is(details.sp-fold, html[data-panels-parts] details:where(:not([class], [style], :has(> summary:is([class], [style])))))';
+const FOLD = ':is(details.sp-fold, html[data-regular-staff-parts] details:where(:not([class], [style], :has(> summary:is([class], [style])))))';
 const APP_FOLD = 'html details.sp-fold';
 
 /** The app draws only its own folding rows. The other half of the selector is for HTML in the sealed frame, which takes

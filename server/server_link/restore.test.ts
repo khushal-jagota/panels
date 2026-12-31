@@ -175,7 +175,7 @@ async function private_home() {
           path,
           '--live-stopped',
         ],
-        { HOME: root, PLAN_TEST_MODE: '1' },
+        { HOME: root, REGULAR_STAFF_TEST_MODE: '1' },
       );
       database = createDatabase(path);
       return result;
@@ -183,7 +183,10 @@ async function private_home() {
     async take_over(...confirm: string[]) {
       database.close();
       const command = ['environment', 'take-over-machines', '--database', path, '--live-stopped'];
-      const result = await run([...command, ...confirm], { HOME: root, PLAN_TEST_MODE: '1' });
+      const result = await run([...command, ...confirm], {
+        HOME: root,
+        REGULAR_STAFF_TEST_MODE: '1',
+      });
       database = createDatabase(path);
       return result;
     },
@@ -272,7 +275,7 @@ async function other_restores_stay_exact() {
   const damaged = await home.restore(snapshot, () => writeFileSync(home.path, 'not a database'));
   expect(damaged.exit_code).toBe(0);
   expect(damaged.stderr).toContain('Machines and apps can refuse this home.');
-  expect(damaged.stderr).toContain('panels environment take-over-machines');
+  expect(damaged.stderr).toContain('staff environment take-over-machines');
   expect(home.location()).toMatchObject({ move_number: 0, state: 'active' });
 
   home.database.write((tx) =>
@@ -284,7 +287,7 @@ async function other_restores_stay_exact() {
   const empty = join(home.root, 'empty/planner.db');
   const restored = await run(
     ['environment', 'restore', '--snapshot', snapshot, '--destination-db', empty, '--live-stopped'],
-    { HOME: home.root, PLAN_TEST_MODE: '1' },
+    { HOME: home.root, REGULAR_STAFF_TEST_MODE: '1' },
   );
   expect(restored).toMatchObject({ exit_code: 0, stderr: '' });
   expect(digest(empty)).toBe(image);
@@ -369,8 +372,8 @@ async function a_person_takes_the_machines_over() {
     file,
     process.platform === 'linux'
       ? content.replace(
-          /^Environment="PLAN_EXECUTOR_ROOT=.*"$/m,
-          'Environment=PLAN_EXECUTOR_ROOT=%h' + joined_state.slice(home.root.length),
+          /^Environment="REGULAR_STAFF_EXECUTOR_ROOT=.*"$/m,
+          'Environment=REGULAR_STAFF_EXECUTOR_ROOT=%h' + joined_state.slice(home.root.length),
         )
       : content,
   );
@@ -401,15 +404,15 @@ async function an_unfinished_restore_blocks_only_its_home() {
   writeFileSync(join(state, 'identity.json'), JSON.stringify({ machine_id: local.machine_id }));
   home.database.write((tx) => tx.run('UPDATE server_link SET move_number=7'));
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: path,
-    PLAN_CONFIG_PATH: join(home.root, 'absent-config'),
-    PLAN_PORT: '0',
-    PLAN_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_CONFIG_PATH: join(home.root, 'absent-config'),
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_TEST_MODE: '1',
   }))
     vi.stubEnv(key, value);
   cleanups.push(() => vi.unstubAllEnvs());
   const environment = (...args: string[]) =>
-    run(['environment', ...args], { HOME: home.root, PLAN_TEST_MODE: '1' });
+    run(['environment', ...args], { HOME: home.root, REGULAR_STAFF_TEST_MODE: '1' });
   const save = ['--source-db', path, '--backup-dir', backups];
   const commands = [
     ['backup', ...save, '--deployed-revision', REVISION],

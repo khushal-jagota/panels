@@ -80,7 +80,7 @@ export type WantedChoices = Partial<
   readonly subagent_model?: WantedModel | null;
 };
 const memory_actions = (asks_first?: boolean) =>
-  `Use panels memory use get_skill for explicit saves: ${memory_command('get_skill', '{"name":"brain-ops"}', asks_first)}. Each command takes its fields as JSON in this way. ` +
+  `Use staff memory use get_skill for explicit saves: ${memory_command('get_skill', '{"name":"brain-ops"}', asks_first)}. Each command takes its fields as JSON in this way. ` +
   'Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"}, trace copies and use correct for a stated rule, remember with replaces for a fact alone or forget for withdrawal. Report the receipt and relay next.user_message to the User for approval. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back. Regular Staff also reads each chat after the day or the Ticket ends and files what the User said. A chat-only instruction, such as "do not save this", suppresses capture for that message without changing the standing setting; do not save the chat-only content as a preference. Regular Staff then leaves that message out too. If the memory has it already, take back the pages that came from it and what was written about its pictures and documents, or say what stays.';
 const save_during_chat = (asks_first?: boolean) =>
   `Save during chats. Read the settings: ${memory_command('get_memory_settings', '{}', asks_first)}. ` +

@@ -1093,7 +1093,7 @@ export class ServerServices {
   private async listen(app: FastifyInstance): Promise<string> {
     const inherited =
       this.options.listenerFd ??
-      (this.options.httpExposure ? undefined : process.env.PLAN_SERVER_LISTENER_FD);
+      (this.options.httpExposure ? undefined : process.env.REGULAR_STAFF_SERVER_LISTENER_FD);
     const listening = begin_startup_phase('HTTP listener');
     let address: string;
     if (inherited !== undefined) {

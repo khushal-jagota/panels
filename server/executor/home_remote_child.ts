@@ -357,7 +357,8 @@ export class MachineRemoteChild implements BackendChild {
     const staff = this.commands.supports_staff_command?.(this.reference) === true;
     return {
       role: (text: string) => role_text(text, staff),
-      message: staff ? prompt_text : undefined,
+      message: (text: string, sender: string | null | undefined) =>
+        prompt_text(text, sender, staff),
     };
   }
   async write_prompt(

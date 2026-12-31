@@ -36,7 +36,7 @@ async function home_with_mac(gbrain: (source: MacSource, address: MacAddress) =>
   const connections = create_connections(
     {
       ...{ database, core, now: () => now, macs: mac.macs },
-      config: Object.assign(loadConfig(undefined, { PLAN_TEST_MODE: '1' }), { db_path }),
+      config: Object.assign(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }), { db_path }),
       writes: new ConversationHttpWriteScope(),
       child_processes: new ChildProcesses(),
       saved_keys: saved_keys_at(database, db_path),
@@ -161,7 +161,7 @@ async function check_what_goes_away() {
     await children.settled();
   });
   for (const [team, tokens, stays] of [
-    ['OURTEAM123', ['panels'], false],
+    ['OURTEAM123', ['panels', 'regular-staff'], false],
     ['OURTEAM123', ['panels', 'another program'], true],
     ['OTHERTEAM1', ['panels'], true],
   ] as const) {

@@ -33,8 +33,8 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
     brought_today: [],
   };
   for (const [asks_first, command] of [
-    [undefined, `\`echo '{"query":"short texts"}' | panels memory use search\``],
-    [true, '`panels memory use search --input-json FILE`'],
+    [undefined, `\`echo '{"query":"short texts"}' | staff memory use search\``],
+    [true, '`staff memory use search --input-json FILE`'],
   ] as const)
     expect((await bring_pages(ask, { ...talk, asks_first }, true))!.text).toContain(command);
   asked.length = 0;

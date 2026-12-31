@@ -94,7 +94,10 @@ async function server_folder() {
     );
     return grant;
   });
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: database_path });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: database_path,
+  });
   config.app_sha = revision;
   for (const [path, text] of [
     ['files/tickets/t_1/artifacts/plan.md', 'plan'],

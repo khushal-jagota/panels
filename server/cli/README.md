@@ -1,6 +1,6 @@
-# The `panels` command
+# The `staff` command
 
-`node server/cli/main.ts` runs the `panels` command from source. `commands.ts` declares the command tree.
+`node server/cli/main.ts` runs the `staff` command from source. `commands.ts` declares the command tree.
 
 On a machine, `executor credential --file FILE` installs a private machine credential without an HTTP or IPC request. `executor permissions` previews folder scopes, and accesses the folders only with `--check`.
 

@@ -29,7 +29,10 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   const path = join(root, 'test.sqlite');
   const database = createDatabaseFromSeed(path, application_schema_seed, () => {});
   database.write(seed_home_machine_row);
-  const config = loadConfig(undefined, { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+  });
   const clock = buildClock(config);
   const app = Fastify();
   app.setErrorHandler((error, _request, reply) => {

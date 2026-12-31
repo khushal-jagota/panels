@@ -73,7 +73,7 @@ function own_place(status: unknown): { login: string; origin: string } | null {
 
 async function read_own_place(): Promise<{ login: string; origin: string } | null> {
   // Tests name a stand-in tool here, so they never ask the machine's real Tailscale.
-  const stand_in = process.env.PANELS_TAILSCALE_CLI;
+  const stand_in = process.env.REGULAR_STAFF_TAILSCALE_CLI;
   for (const tool of stand_in ? [stand_in] : TAILSCALE_TOOLS.filter((path) => existsSync(path))) {
     const place = own_place(await read_status(tool));
     if (place) return place;

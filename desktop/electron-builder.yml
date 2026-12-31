@@ -15,8 +15,8 @@ mac:
   extraResources:
     - from: resources/Assets.car
       to: Assets.car
-    - from: ../scripts/panels_server_setup.sh
-      to: panels_server_setup.sh
+    - from: ../scripts/regular_staff_server_setup.sh
+      to: regular_staff_server_setup.sh
   # Keep the executable name too. Otherwise ShipIt renames its own path before relaunch.
   # productName also names Electron's helpers, which must match CFBundleName.
   extendInfo:

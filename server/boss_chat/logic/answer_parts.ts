@@ -6,7 +6,7 @@ export function answer_parts(
 ): string[] {
   const text = markdown
     .replace(
-      /^(`{3,}|~{3,})panels-chart[ \t]*\r?\n[\s\S]*?^\1[ \t]*$/gm,
+      /^(`{3,}|~{3,})(?:regular-staff|panels)-chart[ \t]*\r?\n[\s\S]*?^\1[ \t]*$/gm,
       () => 'There is a chart in Regular Staff.',
     )
     .replace(/(?<!!)\[([^\]\n]*)\]\((\/[^)\s]*)\)/g, (_, label: string, path: string) =>

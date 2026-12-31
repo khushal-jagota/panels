@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -90,8 +91,8 @@ export function publication_main(args: string[]): Promise<0 | 1> {
       PATH: dirname(node) + ':/usr/bin:/bin',
       HOME: process.env.HOME,
       TMPDIR: process.env.TMPDIR,
-      PLAN_SERVER_URL: 'https://127.0.0.1:9',
-      PLAN_TEST_MODE: '0',
+      REGULAR_STAFF_SERVER_URL: 'https://127.0.0.1:9',
+      REGULAR_STAFF_TEST_MODE: '0',
     };
     const cli = await run_release_command(
       [join(relocated, 'bin/panels'), 'executor', '--help'],

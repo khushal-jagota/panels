@@ -63,8 +63,8 @@ async function fixture() {
   vi.mocked(run_release_command).mockImplementation(async (argv, options, scope) => {
     if (argv[0] !== 'systemctl') {
       state.health_calls++;
-      expect(options.environment?.PLAN_DB_PATH).toBeUndefined();
-      expect(options.environment?.PLAN_EXECUTOR_ROOT).toBe(join(request.root, 'data'));
+      expect(options.environment?.REGULAR_STAFF_DB_PATH).toBeUndefined();
+      expect(options.environment?.REGULAR_STAFF_EXECUTOR_ROOT).toBe(join(request.root, 'data'));
       return {
         code: 0,
         stderr: '',
@@ -123,7 +123,7 @@ test('namespace preflight preserves foreign state and successful join waits for 
     expect(await readFile(earlier, 'utf8')).toBe('existing');
     await rm(earlier);
     await install_linux_executor(value.request, value.execution, {
-      PLAN_DB_PATH: '/foreign/db',
+      REGULAR_STAFF_DB_PATH: '/foreign/db',
       HOME: value.request.home,
     });
     expect(value.state.loaded).toBe(true);

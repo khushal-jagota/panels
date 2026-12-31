@@ -144,7 +144,7 @@ test('a repeat with a saved receipt gets its fate after the Ticket moved to a ne
   const [ask] = f.core.runtime_turn('core')!.pending_permission_ask_ids;
   const record = { database: f.database, store: f.store } as unknown as ConversationViewRuntime;
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
+    loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1', REGULAR_STAFF_DB_PATH: f.database_path }),
     {
       database: f.database,
       areas: [
@@ -194,7 +194,7 @@ test('answer uploads retain readable files and their identity across retries and
   await f.core.wait_until_quiescent();
   const [request_id] = f.core.runtime_turn('core')!.pending_user_input_questions.keys();
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
+    loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1', REGULAR_STAFF_DB_PATH: f.database_path }),
     {
       database: f.database,
       areas: [

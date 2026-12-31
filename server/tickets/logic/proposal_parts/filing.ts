@@ -323,8 +323,8 @@ export function part_instructions(structure: ProposalStructure): string {
 /** What the agent reads before it writes. */
 export function filing_instructions(structure: ProposalStructure): string {
   if (is_one_text(structure))
-    return `File this stage with panels ticket propose, as one text on stdin. The text for panels recap goes on stdin too. ${part_rule(structure[0]!)} ${structure[0]!.guidance}`.trim();
-  return `File this stage with panels ticket propose, as one text on stdin. The text for panels recap goes on stdin too. ${part_instructions(structure)}`;
+    return `File this stage with staff ticket propose, as one text on stdin. The text for staff recap goes on stdin too. ${part_rule(structure[0]!)} ${structure[0]!.guidance}`.trim();
+  return `File this stage with staff ticket propose, as one text on stdin. The text for staff recap goes on stdin too. ${part_instructions(structure)}`;
 }
 
 /** What the Worker reads on a stage where it designs the card itself. */
@@ -341,7 +341,7 @@ First read what the User said last. Ask only what they left open.
 
 **Keep the whole card under three phone screens.** To make it shorter, say fewer things, not shorter sentences.
 
-Write your sentences in Markdown. Only the thing to see or press is HTML: a complete block with no Markdown in it, directly after the sentence that introduces it. Regular Staff hides the end of a block that is higher than 700 pixels on a phone, so make two of a long one. It moves pictures and films below the last word. To keep one between your words, draw a card: \`panels structure schema --for proposal\` says how to draw and file it. \`panels structure preview\` shows each proposal, also on the phone, and counts the phone screens.
+Write your sentences in Markdown. Only the thing to see or press is HTML: a complete block with no Markdown in it, directly after the sentence that introduces it. Regular Staff hides the end of a block that is higher than 700 pixels on a phone, so make two of a long one. It moves pictures and films below the last word. To keep one between your words, draw a card: \`staff structure schema --for proposal\` says how to draw and file it. \`staff structure preview\` shows each proposal, also on the phone, and counts the phone screens.
 
 Before you file, look only at the title, the first lines, the bold words, the pictures and the buttons. They must say what this is about, what you recommend and what changes. Keep every open fault and doubt, and add no new claim or question.`;
 
@@ -358,7 +358,7 @@ export function change_instructions(structure: ProposalStructure, field: string)
           'For a small change in HTML, print the part into a file in artifacts/, edit the file, and send @artifacts/name.html.',
         ]
       : []),
-    `Read your last text with panels ticket show ${field}, or one part with panels ticket show ${field}.${(html ?? structure[0]!).id}.`,
+    `Read your last text with staff ticket show ${field}, or one part with staff ticket show ${field}.${(html ?? structure[0]!).id}.`,
   ].join('\n');
 }
 

@@ -7,8 +7,8 @@ const TURNS_OF_A_MESSAGE = 4;
 /** GBrain takes the fields as JSON. A pipe makes a question for an agent that asks first. */
 export const memory_command = (name: string, fields: string, asks_first = false) =>
   asks_first
-    ? `write \`${fields}\` to a file in your folder, then run \`panels memory use ${name} --input-json FILE\``
-    : `\`echo '${fields}' | panels memory use ${name}\``;
+    ? `write \`${fields}\` to a file in your folder, then run \`staff memory use ${name} --input-json FILE\``
+    : `\`echo '${fields}' | staff memory use ${name}\``;
 type Ask = (name: string, input: unknown) => Promise<MemoryCommandAnswer>;
 interface Page {
   readonly slug: string;

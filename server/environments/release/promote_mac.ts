@@ -23,6 +23,7 @@ import {
   mac_designated_requirement,
   stage_signed_launcher,
 } from '../../executor/machine/runtime/launcher_trial.ts';
+import { mac_launcher_program } from '../../installation/service_definition.ts';
 import { WORKER_LAUNCHER_MODE } from '../../platform_runtime/darwin/launchd/configuration.ts';
 import { hash_archive, write_hardlinks_as_files } from './archive.ts';
 import { ARCHIVE_GZIP_LEVEL } from './configuration.ts';
@@ -31,7 +32,7 @@ import { digest_machine_build } from './machine_identity.ts';
 import type { MacRuntimePublication } from './mac_publication_contracts.ts';
 
 const run = promisify(execFile);
-const binary = MAC_RUNTIME_LAUNCHER_APP + '/Contents/MacOS/Panels';
+const binary = mac_launcher_program(MAC_RUNTIME_LAUNCHER_APP);
 const seal = MAC_RUNTIME_LAUNCHER_APP + '/Contents/_CodeSignature';
 const helper = MAC_RUNTIME_LAUNCHER_APP + '/Contents/Helpers/Regular Staff Messages Helper.app';
 const helperBinary = helper + '/Contents/MacOS/MessagesHelper';
@@ -261,7 +262,7 @@ async function promote(input: string, output: string, identity: string, previous
     exchange_names(installed, staged);
     assert.equal(await digest_machine_build(installed), launcherHash);
     const probe = await run(
-      join(installed, 'Contents/MacOS/Panels'),
+      mac_launcher_program(installed),
       [WORKER_LAUNCHER_MODE, join(final, 'node/bin/node'), '-p', '"panels-worker-ready"'],
       { timeout: 30_000 },
     );

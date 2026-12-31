@@ -48,20 +48,20 @@ function setup() {
     vi.stubEnv(key, home);
   }
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: path,
-    PLAN_CONFIG_PATH: path + '.absent-config',
-    PLAN_APP_ROOT: root,
-    PLAN_WORKSPACE_ROOT: root,
-    PLAN_LOGS_DIR: path + '.logs',
-    PLAN_BACKUP_DIR: path + '.backups',
-    PLAN_DISPATCHER_LOCK_PATH: path + '.dispatcher',
-    PLAN_SERVER_CONTROL_SOCKET: path + '.control',
-    PLAN_CREDENTIAL_KEY_PATH: path + '.key',
-    PLAN_TICKET_SCRATCH_ROOT: path + '.scratch',
-    PLAN_TICKET_SCRATCH_DATABASE: path,
-    PLAN_PORT: '0',
-    PLAN_TEST_MODE: '0',
-    PLAN_DISPATCH_ENABLED: 'true',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_CONFIG_PATH: path + '.absent-config',
+    REGULAR_STAFF_APP_ROOT: root,
+    REGULAR_STAFF_WORKSPACE_ROOT: root,
+    REGULAR_STAFF_LOGS_DIR: path + '.logs',
+    REGULAR_STAFF_BACKUP_DIR: path + '.backups',
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: path + '.dispatcher',
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: path + '.control',
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: path + '.key',
+    REGULAR_STAFF_TICKET_SCRATCH_ROOT: path + '.scratch',
+    REGULAR_STAFF_TICKET_SCRATCH_DATABASE: path,
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_TEST_MODE: '0',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'true',
   }))
     vi.stubEnv(key, value);
   return path;

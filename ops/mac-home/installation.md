@@ -27,7 +27,7 @@ On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPD
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.
-Jobs do not inherit the entire installation shell PATH. Direct use of the packaged installer preserves an explicit `PLAN_CLAUDE_EXECUTABLE`.
+Jobs do not inherit the entire installation shell PATH. Direct use of the packaged installer preserves an explicit `REGULAR_STAFF_CLAUDE_EXECUTABLE`.
 On Linux, use the machine account's `~/.local/bin` or the system bin directories for provider commands you install yourself.
 
 Setup uses the host's time zone for attention and daily measures. To choose a different IANA time zone, add an option like `--time-zone Asia/Tokyo` after `home` at the end of the command.
@@ -41,7 +41,7 @@ try:
                  web.HTTPErrorProcessor, web.HTTPDefaultErrorHandler, web.UnknownHandler):
         https.add_handler(part())
     file = tempfile.NamedTemporaryFile()
-    file.write(https.open("https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_install.py", timeout=30).read())
+    file.write(https.open("https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_install.py", timeout=30).read())
     file.flush()
 except BaseException:
     sys.exit("The download did not start. Check the internet connection and the free space on the disk, then run the command again.")
@@ -68,7 +68,7 @@ It writes a small command to `~/.local/bin/panels` that runs the installed app. 
 The Mac default root is `~/Library/Application Support/RegularStaff`. The service name is `com.regularstaff.home`.
 Linux uses `~/.local/share/regular-staff-home` and the user service `com.regularstaff.home.service`.
 
-Earlier homes keep `~/Library/Application Support/PanelsHome` on Mac or `~/.local/share/panels-home` on Linux. They keep `com.panels.home` as the service label and `panels` as the server account if setup created it.
+Earlier homes keep `~/Library/Application Support/PanelsHome` on Mac or `~/.local/share/panels-home` on Linux. They keep `com.panels.home` as the service label and `staff` as the server account if setup created it.
 In the examples below, use the actual folder and service label of your home, including any number after a move. On a Mac, check both values in `data/mac-home-installation.json` inside the home. The folder alone does not tell you the label.
 
 Both hosts schedule the backup at 02:30 each day, maintenance at 03:15 each day, and the stall watchdog every 30 seconds.
@@ -88,7 +88,7 @@ The installer runs with the bundled Node from the retained release. Its service 
 For an already downloaded publication you trust, download the installer to a file. Run it with the local archive and receipt:
 
 ```sh
-python3 ./panels_install.py home --time-zone America/New_York --archive /path/to/panels-app.tar.gz --receipt /path/to/publication.json
+python3 ./regular_staff_install.py home --time-zone America/New_York --archive /path/to/panels-app.tar.gz --receipt /path/to/publication.json
 ```
 
 Use the Mac home publication on Mac and the Linux home publication on Linux.
@@ -112,7 +112,7 @@ A rented Linux x86_64 server with systemd can hold the home. One script does the
 step 4 below for you. Run it as root, or with sudo:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_server_setup.sh | sudo sh
 ```
 
 The server must have glibc 2.39 and Python 3.11.8 or newer, for example Debian 13 or Ubuntu 24.04.
@@ -156,7 +156,7 @@ On Linux, the home and the machine code run under the service manager of their u
 - **Protection.** After one administrator command, the manager ignores a plain `kill` and `systemctl --user exit`. The command restarts nothing, and installs cron if it is missing. It also gives the comeback to root (`/etc/cron.d/`), which then works while you are logged in to that computer too:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_keep_running.sh | sudo sh -s -- USER
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_keep_running.sh | sudo sh -s -- USER
 ```
 
 `USER` is the user that runs Regular Staff on that computer. The server setup above and the setup of a cloud computer run it for you. The installer prints it on other Linux computers. A home from before this change gets the comeback with its next update, and you run the command once.
@@ -180,13 +180,13 @@ A new home starts the Chief and the Managers on Codex. If you use a different pr
 
 ### 3. Make the first project
 
-A new home has no projects. The browser app shows projects but does not make them. Make one with the `panels` command:
+A new home has no projects. The browser app shows projects but does not make them. Make one with the `staff` command:
 
 ```sh
-panels project create --name "My project" --repository-url https://github.com/OWNER/REPO.git
+staff project create --name "My project" --repository-url https://github.com/OWNER/REPO.git
 ```
 
-The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If it said that another `panels` command stays, use the path that it gave. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
+The installer puts `staff` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If it said that another `staff` command stays, use the path that it gave. If you chose a `--port`, set `REGULAR_STAFF_SERVER_URL=http://127.0.0.1:PORT` before you use `staff`. Check with `staff project list`.
 
 Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
@@ -238,7 +238,7 @@ A second machine runs Workers for this home. Finish step 4 first. Sign in to Tai
 From a terminal with owner authority, the equivalent command is:
 
 ```sh
-panels machine join-command "Second machine" --home https://MACHINE.TAILNET.ts.net
+staff machine join-command "Second machine" --home https://MACHINE.TAILNET.ts.net
 ```
 
 Run the printed command on the other machine. The same command supports Linux x86_64 and Apple Silicon.
@@ -256,8 +256,8 @@ The machine asks the new address who answers there. It saves the address only fo
 
 The line fits a standard installation. For another one:
 
-- **Linux:** the program is `bin/panels` in the folder that `PLAN_APP_ROOT` names in `~/.config/systemd/user/regular-staff-machine.service`. If `PLAN_EXECUTOR_ROOT` in that file is not `~/.local/share/regular-staff-machine/data`, set the same variable before you run the line. Earlier joins use `panels-executor-typescript.service` and `~/.local/share/panels/executor-typescript/data`.
-- **Mac:** the program is `~/Deployments/PanelsExecutorTypeScript/bin/panels`.
+- **Linux:** the program is `bin/panels` in the folder that `REGULAR_STAFF_APP_ROOT` names in `~/.config/systemd/user/regular-staff-machine.service`. If `REGULAR_STAFF_EXECUTOR_ROOT` in that file is not `~/.local/share/regular-staff-machine/data`, set the same variable before you run the line. Earlier joins use `panels-executor-typescript.service` and `~/.local/share/panels/executor-typescript/data`.
+- **Mac:** the program is `"$HOME/Library/Application Support/RegularStaffMachineProgram/bin/panels"`.
 
 ## Regular Staff for iPhone
 
@@ -341,7 +341,7 @@ echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/regular-staf
 - It refuses while an update or a move runs, and for a home that moved. It also refuses a home whose machine code is in another folder, as after a move back.
 - It never follows a link out of the folder. A file without proof stays, and `left` names it.
 - The agents, their own sign-ins, Git, Tailscale and "stay on after logout" stay. So do backups in another folder.
-- On Linux, the files of an administrator in `/etc` stay. `panels_keep_running.sh --remove <account>` deletes them.
+- On Linux, the files of an administrator in `/etc` stay. `regular_staff_keep_running.sh --remove <account>` deletes them.
 - In Tailscale, only the entries for the port of this home go.
 
 ## Stop, restart, and backup
@@ -349,8 +349,8 @@ echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/regular-staf
 Set the root and label for the home you want to stop. These examples use the Mac defaults. Check both values in the installation record first.
 
 ```sh
-export PANELS_ROOT="$HOME/Library/Application Support/RegularStaff"
-export PANELS_LABEL=com.regularstaff.home
+export REGULAR_STAFF_ROOT="$HOME/Library/Application Support/RegularStaff"
+export REGULAR_STAFF_LABEL=com.regularstaff.home
 ```
 
 Before stop, record the server and machine process identities.
@@ -358,20 +358,20 @@ Stop the exact jobs, with the machine job first:
 
 ```sh
 for suffix in machine maintenance stall-watchdog backup; do
-  launchctl bootout "gui/$(id -u)/$PANELS_LABEL.$suffix"
+  launchctl bootout "gui/$(id -u)/$REGULAR_STAFF_LABEL.$suffix"
 done
-launchctl bootout "gui/$(id -u)/$PANELS_LABEL"
+launchctl bootout "gui/$(id -u)/$REGULAR_STAFF_LABEL"
 ```
-Wait until `launchctl print "gui/$(id -u)/$PANELS_LABEL"` reports that the job is absent.
+Wait until `launchctl print "gui/$(id -u)/$REGULAR_STAFF_LABEL"` reports that the job is absent.
 Check that the recorded server and machine processes ended and that the port has no listener.
 If the stop exceeds 30 seconds, record the output and stop. Do not bootstrap a replacement until these checks pass.
 Apply the same job-absence and recorded-process checks to every machine and auxiliary label before reload.
 Start the server first, then the machine and auxiliary jobs. This is also the ordinary service restart route.
 
 ```sh
-launchctl bootstrap "gui/$(id -u)" "$PANELS_ROOT/agents/$PANELS_LABEL.plist"
+launchctl bootstrap "gui/$(id -u)" "$REGULAR_STAFF_ROOT/agents/$REGULAR_STAFF_LABEL.plist"
 for suffix in machine backup maintenance stall-watchdog; do
-  launchctl bootstrap "gui/$(id -u)" "$PANELS_ROOT/agents/$PANELS_LABEL.$suffix.plist"
+  launchctl bootstrap "gui/$(id -u)" "$REGULAR_STAFF_ROOT/agents/$REGULAR_STAFF_LABEL.$suffix.plist"
 done
 ```
 
@@ -382,7 +382,7 @@ Remove only login symlinks whose targets equal this installation's generated pli
 Do not remove foreign entries, provider folders, or data during job removal.
 Keep the installation folder until all recorded jobs and processes retire.
 
-Run a backup now with `launchctl kickstart "gui/$(id -u)/$PANELS_LABEL.backup"`.
+Run a backup now with `launchctl kickstart "gui/$(id -u)/$REGULAR_STAFF_LABEL.backup"`.
 Check `logs/backup.stderr.log` and `logs/backup.stdout.log`, then inspect the snapshot under `data/backups/`.
 The snapshot contains the database, Worker settings, and managed skills. It excludes uploads, Ticket files, and provider homes.
 Retain a separate copy of those files when you need them. Database restore does not restore provider authentication.
@@ -391,7 +391,7 @@ Restore a backup of an earlier home under the same account name and in the same 
 
 ## Jobs, sleep, and logs
 
-Logs live in `$PANELS_ROOT/logs/`. Mac cleanup truncates oversized live logs in place because launchd retains their open descriptors.
+Logs live in `$REGULAR_STAFF_ROOT/logs/`. Mac cleanup truncates oversized live logs in place because launchd retains their open descriptors.
 The login session owns all five jobs. Logout stops them. Sleep makes the home unreachable.
 Calendar jobs missed during sleep run after wake. Several missed calendar events coalesce into one run.
 The watchdog skips intervals during sleep. It resumes at a later interval and does not replay each missed check.
@@ -400,5 +400,5 @@ The next interval still alarms if the checker does not recover.
 An absent login session or powered-off Mac provides no execution promise or catch-up guarantee.
 
 Check `logs/maintenance.stdout.log`, `logs/maintenance.stderr.log`, and the corresponding `stall-watchdog` logs after a failure.
-Use `launchctl print "gui/$(id -u)/$PANELS_LABEL.maintenance"` or the `.stall-watchdog` label to inspect the last exit status.
+Use `launchctl print "gui/$(id -u)/$REGULAR_STAFF_LABEL.maintenance"` or the `.stall-watchdog` label to inspect the last exit status.
 A job failure does not broaden cleanup permissions. Preserve the logs and repair the reported cause before another manual run.

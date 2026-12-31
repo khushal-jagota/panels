@@ -4,6 +4,7 @@
  * only on the loopback of the runner and opens the link. Real: the package, its installer, the
  * link program, systemd and the home's executor and conversations. Scripted: the agent.
  */
+import { is_setting } from '../../core/setting_names.ts';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -125,18 +126,18 @@ const first = await receipt('first'),
 assert.notEqual(first.build_id, second.build_id);
 const data = join(root, 'home');
 await mkdir(data, { mode: 0o700 });
-for (const name of Object.keys(process.env)) if (name.startsWith('PLAN_')) delete process.env[name];
+for (const name of Object.keys(process.env)) if (is_setting(name)) delete process.env[name];
 Object.assign(process.env, {
-  PLAN_DB_PATH: join(data, 'planner.db'),
-  PLAN_CONFIG_PATH: join(data, 'config.yaml'),
-  PLAN_PORT: '0',
-  PLAN_TEST_MODE: '1',
-  PLAN_APP_SHA: first.application_revision,
-  PLAN_DISPATCH_ENABLED: 'false',
-  PLAN_LOGS_DIR: join(data, 'logs'),
-  PLAN_BACKUP_DIR: join(data, 'backups'),
-  PLAN_DISPATCHER_LOCK_PATH: join(data, 'dispatcher.lock'),
-  PLAN_SERVER_CONTROL_SOCKET: join(data, 'control.sock'),
+  REGULAR_STAFF_DB_PATH: join(data, 'planner.db'),
+  REGULAR_STAFF_CONFIG_PATH: join(data, 'config.yaml'),
+  REGULAR_STAFF_PORT: '0',
+  REGULAR_STAFF_TEST_MODE: '1',
+  REGULAR_STAFF_APP_SHA: first.application_revision,
+  REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+  REGULAR_STAFF_LOGS_DIR: join(data, 'logs'),
+  REGULAR_STAFF_BACKUP_DIR: join(data, 'backups'),
+  REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(data, 'dispatcher.lock'),
+  REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(data, 'control.sock'),
 });
 await writeFile(join(data, 'config.yaml'), '{}\n');
 const { start_native_server, NATIVE_CODEX_MODEL } =
@@ -242,7 +243,7 @@ CMD ["/sbin/init"]
     for (const [from, to] of [
       [join(root, 'first/panels-linux-executor.tar.gz'), 'package.tar.gz'],
       [join(root, 'first/linux-executor-publication.json'), 'receipt.json'],
-      [join(source, 'scripts/panels_install.py'), 'panels_install.py'],
+      [join(source, 'scripts/regular_staff_install.py'), 'regular_staff_install.py'],
       [join(source, 'server/drivers/codex/testing/scripted_app_server.ts'), 'agent.ts'],
     ] as const)
       await docker('cp', from, `${BOX}:/srv/${to}`);
@@ -305,7 +306,7 @@ WantedBy=default.target
     );
     await until('the link opens', () => open_link().catch(() => null), 30);
     const output = await in_box(
-      `python3 /srv/panels_install.py join --home ${SOCKET} --machine-id ${own.machine_id} \\
+      `python3 /srv/regular_staff_install.py join --home ${SOCKET} --machine-id ${own.machine_id} \\
         --archive /srv/package.tar.gz --receipt /srv/receipt.json \\
         --revision ${first.application_revision} 2>&1`,
       'box',

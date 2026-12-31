@@ -62,8 +62,8 @@ function agents(
             environment: {
               PROGRAM: name,
               KEY: lists[name]!.key,
-              PLAN_ACTOR: 'owner',
-              PANELS_TOKEN: 'example',
+              REGULAR_STAFF_ACTOR: 'owner',
+              REGULAR_STAFF_TOKEN: 'example',
             },
           },
           executor: {
@@ -72,8 +72,8 @@ function agents(
                 panels_server_url: '',
                 environment: { PROGRAM: name },
               });
-              expect(_host).not.toHaveProperty('environment.PLAN_ACTOR');
-              expect(_host).not.toHaveProperty('environment.PANELS_TOKEN');
+              expect(_host).not.toHaveProperty('environment.REGULAR_STAFF_ACTOR');
+              expect(_host).not.toHaveProperty('environment.REGULAR_STAFF_TOKEN');
               asked.push([name, model]);
               await lists[name]!.asked_with?.(tools, web);
               const { answers } = lists[name]!;

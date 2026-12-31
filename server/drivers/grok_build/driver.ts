@@ -12,7 +12,7 @@ export const grok_build_driver: AgentDriver<null> = {
     accent_color: '#a1a1aa',
   },
   manifest: {
-    executable: { name: 'grok', override_environment_name: 'PLAN_GROK_EXECUTABLE' },
+    executable: { name: 'grok', override_environment_name: 'REGULAR_STAFF_GROK_EXECUTABLE' },
     home: {
       environment_name: 'GROK_HOME',
       default_path: '~/.grok',
@@ -39,7 +39,7 @@ export const grok_build_driver: AgentDriver<null> = {
     },
     // The login is in `auth.json`.
     accounts: 'several',
-    launcher_environment_names: ['PLAN_GROK_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_GROK_EXECUTABLE'],
     reserved_environment_prefixes: ['GROK_'],
     cli_floor: {
       minimum_version: '2.0.0',
@@ -57,7 +57,7 @@ export const grok_build_driver: AgentDriver<null> = {
     status_recipe: {
       executable_name: 'grok',
       missing_binary_diagnosis:
-        'Install the unified Grok Build CLI and put `grok` on PATH or set PLAN_GROK_EXECUTABLE.',
+        'Install the unified Grok Build CLI and put `grok` on PATH or set REGULAR_STAFF_GROK_EXECUTABLE.',
       identity_arguments: null,
       login_command: 'grok login',
       registry_package_name: null,

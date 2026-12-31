@@ -70,7 +70,7 @@ def package():
 def install(tested):
     print(platform.freedesktop_os_release(), platform.libc_ver(), flush=True)
     run("getenforce", check=False) if Path("/sys/fs/selinux").is_dir() else print("No SELinux.")
-    command = ["python3", str(SCRIPTS / "panels_install.py"), "home", "--root", str(ROOT), "--service", SERVICE,
+    command = ["python3", str(SCRIPTS / "regular_staff_install.py"), "home", "--root", str(ROOT), "--service", SERVICE,
                "--port", str(PORT), "--isolated-providers", "--skip-command-link", *package()]
     result = run(*command, check=False)
     if allow := re.search(r"install again: (sudo loginctl enable-linger \S+)", result.stdout):
@@ -146,7 +146,7 @@ def programs():
 
 
 def server_setup():
-    """scripts/panels_server_setup.sh up to the download of Tailscale, with the package of this proof."""
+    """scripts/regular_staff_server_setup.sh up to the download of Tailscale, with the package of this proof."""
     # The setup refuses a server that already has a home.
     units = [path.name for path in Path.home().glob(f".config/systemd/user/{SERVICE}*") if path.is_file()]
     run("systemctl", "--user", "disable", "--now", *units)
@@ -158,9 +158,9 @@ def server_setup():
     for index in (1, 3):
         run("sudo", "install", "-m", "644", arguments[index], "/srv/proof/")
         arguments[index] = "/srv/proof/" + Path(arguments[index]).name
-    run("sudo", "install", "-m", "644", str(SCRIPTS / "panels_install.py"), str(SCRIPTS / "panels_keep_running.sh"), "/srv/proof/")
+    run("sudo", "install", "-m", "644", str(SCRIPTS / "regular_staff_install.py"), str(SCRIPTS / "regular_staff_keep_running.sh"), "/srv/proof/")
     wrapper = PROOF / "wrapper.py"
-    wrapper.write_text("import os, sys\nos.execv(sys.executable, [sys.executable, '/srv/proof/panels_install.py', "
+    wrapper.write_text("import os, sys\nos.execv(sys.executable, [sys.executable, '/srv/proof/regular_staff_install.py', "
                        f"*sys.argv[1:], *{arguments!r}])\n")
     run("sudo", "install", "-m", "644", str(wrapper), "/srv/proof/wrapper.py")
     # Only the two scripts of this repository and Tailscale come from here. The public ones are older.
@@ -169,13 +169,13 @@ def server_setup():
 for last; do :; done
 out=''; while [ $# -gt 0 ]; do if [ "$1" = --output ]; then out=$2; fi; shift; done
 case "$last" in
-  */panels_install.py) cat /srv/proof/wrapper.py >"$out" ;;
-  */panels_keep_running.sh) cat /srv/proof/panels_keep_running.sh >"$out" ;;
+  */regular_staff_install.py) cat /srv/proof/wrapper.py >"$out" ;;
+  */regular_staff_keep_running.sh) cat /srv/proof/regular_staff_keep_running.sh >"$out" ;;
   *) exit 6 ;;
 esac
 """)
     run("sudo", "install", "-m", "755", str(shim), "/usr/local/bin/curl")
-    setup = ["sudo", "sh", str(SCRIPTS / "panels_server_setup.sh"), "--time-zone", "Europe/Berlin"]
+    setup = ["sudo", "sh", str(SCRIPTS / "regular_staff_server_setup.sh"), "--time-zone", "Europe/Berlin"]
     refused = run(*setup, check=False).stdout
     need = re.search(r"This server has no git and no cron\. Install git and cron there first: (.+)", refused)
     if not need or subprocess.run(["id", "regularstaff"]).returncode == 0:

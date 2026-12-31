@@ -78,8 +78,8 @@ test('backend and voice HTTP work share admission and remain owned until both se
     }),
   });
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   config.voice_transcription_base_url = 'http://127.0.0.1:9/v1';
   config.voice_transcription_api_key = 'synthetic-key';
@@ -187,8 +187,8 @@ test('all eight backend routes require the conversation runtime before validated
   });
   const app = await createApp(
     loadConfig(undefined, {
-      PLAN_TEST_MODE: '1',
-      PLAN_DB_PATH: fixture_path(database),
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: fixture_path(database),
     }),
     {
       database,
@@ -547,8 +547,8 @@ test('catalog failure cancels and joins the outstanding allowance read', async (
   });
   const app = await createApp(
     loadConfig(undefined, {
-      PLAN_TEST_MODE: '1',
-      PLAN_DB_PATH: fixture_path(database),
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: fixture_path(database),
     }),
     {
       database,
@@ -642,7 +642,7 @@ test('production registry transport refuses redirects without another external r
   let environment: SubprocessBackendProbeEnvironment | undefined;
   try {
     vi.stubEnv('VITEST', undefined);
-    vi.stubEnv('PLAN_TEST_MODE', undefined);
+    vi.stubEnv('REGULAR_STAFF_TEST_MODE', undefined);
     vi.stubEnv('PYTEST_CURRENT_TEST', undefined);
     environment = new SubprocessBackendProbeEnvironment(new OneShotChildren());
     expect(
@@ -955,8 +955,8 @@ test('POST /api/conversation/backends/refresh re-probes version and identity wit
   });
   const app = await createApp(
     loadConfig(undefined, {
-      PLAN_TEST_MODE: '1',
-      PLAN_DB_PATH: fixture_path(database),
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: fixture_path(database),
     }),
     {
       database,
@@ -1350,7 +1350,10 @@ test('a Ticket whose machine is not connected gets a sentence, not a bare 400', 
     tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, ticket.id]),
   );
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
+    loadConfig(undefined, {
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: fixture_path(database),
+    }),
     {
       database,
       areas: [
@@ -1464,8 +1467,8 @@ test('a slow provider gets an answer within the server limit, and its work stops
     owns_conversation: () => false,
   };
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   config.voice_transcription_base_url = 'http://127.0.0.1:9/v1';
   config.voice_transcription_api_key = 'synthetic-key';

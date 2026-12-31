@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { isAbsolute } from 'node:path';
 import { verifyDatabaseIntegrity } from '../core/database/index.ts';
 import { require_application_schema } from '../core/database/admission.ts';

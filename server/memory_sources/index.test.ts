@@ -70,7 +70,7 @@ function home(answers: Answers) {
   const connections = create_connections(
     {
       ...{ database, core, now: () => now },
-      config: Object.assign(loadConfig(undefined, { PLAN_TEST_MODE: '1' }), { db_path }),
+      config: Object.assign(loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1' }), { db_path }),
       writes: new ConversationHttpWriteScope(),
       child_processes: new ChildProcesses(),
       saved_keys: saved_keys_at(database, db_path),

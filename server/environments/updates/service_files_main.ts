@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { update_home_command } from '../../installation/commands.ts';
 /** Installer-only entry, run from the new app after the swap and before it starts. */
 import { realpathSync } from 'node:fs';

@@ -34,7 +34,8 @@ export async function remove_gbrain_helper(
   const { tokens } = existsSync(config)
     ? (JSON.parse(await readFile(config, 'utf8')) as { tokens: { name: string }[] })
     : { tokens: [] };
-  if (tokens.some(({ name }) => name !== 'panels')) return;
+  // A home of a later version uses its new name there.
+  if (tokens.some(({ name }) => !['panels', 'regular-staff'].includes(name))) return;
   await run(join(app, 'Contents/MacOS/gbrain-apple-helper'), 'unregister');
   // macOS finds the rights of an app by its name, and only while the app is there.
   await run('/usr/bin/tccutil', 'reset', 'All', BUNDLE_ID);

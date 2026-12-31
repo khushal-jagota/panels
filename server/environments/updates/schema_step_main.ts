@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { applySchemaSteps } from '../../core/database/index.ts';
 import { application_schema_seed } from '../../core/database/admission.ts';
 import { PYTHON_BASELINE_SEED } from '../../core/database/schema_steps/baseline.ts';

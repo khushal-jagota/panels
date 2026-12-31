@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { GLIBC_LIBRARIES } from '../updates/logic/runtime_contract.ts';
 import { SYSTEM_LIBRARY_DIRECTORIES } from './native/configuration.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';

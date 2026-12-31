@@ -67,7 +67,7 @@ export function named_account<
   if (matches.length === 0)
     throw new PlannerError(
       'not_found',
-      `Nothing is connected as ${named}. Ask the User with \`panels service request ${JSON.stringify(named)}\`.`,
+      `Nothing is connected as ${named}. Ask the User with \`staff service request ${JSON.stringify(named)}\`.`,
     );
   throw new PlannerError(
     'validation',

@@ -262,7 +262,7 @@ export class MachineConnections {
   private no_tool({ service, service_name }: CopiedAccount, tool: string): PlannerError {
     return new PlannerError(
       'not_found',
-      `${service_name} has no tool ${tool}. See \`panels service tools ${service}\`.`,
+      `${service_name} has no tool ${tool}. See \`staff service tools ${service}\`.`,
     );
   }
   /** The agent is on this computer, so a file of a service and a large result are a path here. */

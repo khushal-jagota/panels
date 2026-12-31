@@ -30,7 +30,7 @@ const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" dat
   for (const type of ['pointerdown', 'pointerup', 'click']) document.getElementById('more').addEventListener(type, attack);
   setInterval(attack, 100);
 </script>`;
-const FAIR = '<label for="go">Show more</label> <button id="go" data-panels="fair">Fair <b>one</b></button> <a href="#/settings/usage">Usage</a>';
+const FAIR = '<label for="go">Show more</label> <button id="go" data-regular-staff="fair">Fair <b>one</b></button> <a href="#/settings/usage">Usage</a>';
 
 /** The changed element is one. A rule that makes the page restyle everything under it gives a hundred or more. */
 const FEW_ELEMENTS = 5;

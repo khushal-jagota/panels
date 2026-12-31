@@ -63,18 +63,18 @@ function invented_home(title: string) {
 }
 async function start(home: ReturnType<typeof invented_home>, port: number) {
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: home.path,
-    PLAN_WORKSPACE_ROOT: home.folder,
-    PLAN_PORT: String(port),
-    PLAN_TEST_MODE: '0',
-    PLAN_TICK_SECONDS: '1',
-    PLAN_DISPATCH_ENABLED: 'true',
-    PLAN_DISPATCHER_LOCK_PATH: join(home.folder, 'dispatcher.lock'),
-    PLAN_LOGS_DIR: join(home.folder, 'logs'),
-    PLAN_BACKUP_DIR: join(home.folder, 'backups'),
-    PLAN_CREDENTIAL_KEY_PATH: home.path + '.credential-key',
-    PLAN_SERVER_CONTROL_SOCKET: join(home.folder, 'control.sock'),
-    PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
+    REGULAR_STAFF_DB_PATH: home.path,
+    REGULAR_STAFF_WORKSPACE_ROOT: home.folder,
+    REGULAR_STAFF_PORT: String(port),
+    REGULAR_STAFF_TEST_MODE: '0',
+    REGULAR_STAFF_TICK_SECONDS: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'true',
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(home.folder, 'dispatcher.lock'),
+    REGULAR_STAFF_LOGS_DIR: join(home.folder, 'logs'),
+    REGULAR_STAFF_BACKUP_DIR: join(home.folder, 'backups'),
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: home.path + '.credential-key',
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(home.folder, 'control.sock'),
+    REGULAR_STAFF_APP_ROOT: resolve(import.meta.dirname, '../..'),
   }))
     vi.stubEnv(key, value);
   const server = await startServer({ areaLoops: { measureSources: true } });

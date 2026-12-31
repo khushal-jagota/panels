@@ -22,13 +22,13 @@ If the home or GitHub stops in the middle of a change, `gh` hears that it can ha
 
 A home can have two or more GitHub accounts. The first rule that fits decides:
 
-1. The agent named the account: `panels service as NAME -- gh pr list`.
+1. The agent named the account: `staff service as NAME -- gh pr list`.
 2. The repository has an account. Each repository of a Project keeps its own (`project_repositories.github_account_id`). The Project of the agent goes before another Project with the same repository. That account counts also when it is signed out, so no other person acts there.
    The sheet "Add repositories" saves the account that listed the repository. For an address without one, the home finds an account at the first use and saves it. One that can push goes first. A new address of the main repository starts again without one.
 3. Another repository takes an account that can open it.
 4. A command without a repository takes the account of the main repository of the agent's Project, or else the first account.
 
-The permission of the chosen account counts. `panels service` shows the accounts.
+The permission of the chosen account counts. `staff service` shows the accounts.
 
 ## What the permissions cover
 
@@ -74,13 +74,13 @@ A person's own `gh` login on a machine stays for that person's terminal.
 
 ## Projects
 
-`panels project repositories --search WORDS` lists the repositories that the accounts can change, with the account and the Project of each one. An agent needs the permission "Read with git and gh" of each account. The answer says which account is not in the list, and why. `panels project create` and `panels project repository add` make a Project from them. Nobody names the account there. The setup asks for no repositories. The Boss finds the right one with these commands.
+`staff project repositories --search WORDS` lists the repositories that the accounts can change, with the account and the Project of each one. An agent needs the permission "Read with git and gh" of each account. The answer says which account is not in the list, and why. `staff project create` and `staff project repository add` make a Project from them. Nobody names the account there. The setup asks for no repositories. The Boss finds the right one with these commands.
 
 The home asks each connected account for the [pull requests of a Ticket](projects.md) and joins the answers. If one account gets no answer, the last answers stay.
 
 ## Wait for checks
 
-An agent runs `panels wait-for-checks URL` and ends its turn. The home then looks at GitHub on the clock of the [schedules](managers.md#schedules), once a minute, and sends the agent a [notice](needs.md) with the result. One question covers all pull requests of an account, up to 25, so more agents hardly cost more requests. When nobody waits, the home asks nothing.
+An agent runs `staff wait-for-checks URL` and ends its turn. The home then looks at GitHub on the clock of the [schedules](managers.md#schedules), once a minute, and sends the agent a [notice](needs.md) with the result. One question covers all pull requests of an account, up to 25, so more agents hardly cost more requests. When nobody waits, the home asks nothing.
 
 - **A result** is: the required checks passed, one failed, or the pull request cannot merge. Without required checks, all checks count. A required check that GitHub does not show yet still runs. Of two runs of one check from the same workflow and event, only the newer one counts.
 - **Two looks.** Green and "cancelled" count only when two looks, at least 30 seconds apart, see the same on the same commit, because GitHub shows the old state for some seconds after a push. A failure or a conflict counts at once, and the command prints it if it is there already.

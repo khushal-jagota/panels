@@ -100,8 +100,8 @@ async function setup(on_readers = false) {
   const app = Fastify();
   installCompatibility(app);
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(database),
   });
   const hiddenList = '/api/tickets?detail=summary&limit=1';
   for (const routes of [tickets, managers, versions])

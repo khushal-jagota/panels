@@ -1084,7 +1084,7 @@ test('a prompt to a child that ended while idle asks for a new child', async () 
       ['UNIT17_TRACE', join(folder, 'trace.jsonl')],
       ['UNIT17_CORE_PROOF', '1'],
       ['UNIT17_LARGE_HISTORY', '1'],
-      ['PLAN_WORKER_PROCESS_ROOT', join(folder, 'supervision')],
+      ['REGULAR_STAFF_WORKER_PROCESS_ROOT', join(folder, 'supervision')],
     ];
     const start_config = new ResolvedConversationStart({
       conversation_id: 'scripted-large-history',

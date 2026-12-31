@@ -30,7 +30,7 @@ mkdir -p /var/lib/systemd/linger
 systemctl start "user@$2"
 systemctl enable --now cron
 # Without this file the box still works, and cron still starts its services again.
-curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o /root/keep_running.sh "https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${revision}/scripts/panels_keep_running.sh" \
+curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o /root/keep_running.sh "https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${revision}/scripts/regular_staff_keep_running.sh" \
   && sh /root/keep_running.sh "$1" || true
 ROOT
 root="$HOME/${FOLDER}"

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { numeric_value } from '../core/http/numeric_json.ts';
+import { with_both_setting_names } from '../core/setting_names.ts';
 import { script_fault, UNKNOWN_HOME_ADDRESS } from './contracts.ts';
 import type { ScriptAnswer, ScriptFault, ScriptJob, ScriptOutcome } from './contracts.ts';
 import { stringify_runtime_json } from './json.ts';
@@ -130,7 +131,10 @@ export class ScriptRunner {
               ),
             ),
             PATH: [HOME_COMMANDS, globalThis.process.env.PATH].filter(Boolean).join(':'),
-            PLAN_SERVER_URL: home_address ?? UNKNOWN_HOME_ADDRESS,
+            // A script of a person can read the old name.
+            ...with_both_setting_names({
+              REGULAR_STAFF_SERVER_URL: home_address ?? UNKNOWN_HOME_ADDRESS,
+            }),
           },
           detached: true,
           stdio: ['ignore', 'pipe', 'pipe', 'pipe'],

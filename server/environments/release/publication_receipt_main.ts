@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { is_object } from '../updates/codec.ts';
 import { with_publication_entry } from './publication_entry.ts';
 import {

@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import {
   lifecycle_launch_root,
   private_runtime_argument,

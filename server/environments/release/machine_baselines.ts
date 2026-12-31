@@ -8,6 +8,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { is_record } from '../../core/records.ts';
 import { sha256_file } from '../backup/evidence.ts';
 import { with_zip_member } from '../updates/zip.ts';
+import { RELEASE_LIST_PAGES } from './published_releases.ts';
 import type {
   MachineBaseline,
   MachineBaselinePin,
@@ -97,7 +98,7 @@ export async function load_machine_baseline(
     ).json();
   } else {
     const releases: unknown[] = [];
-    for (let page = 1; ; page++) {
+    for (let page = 1; page <= RELEASE_LIST_PAGES; page++) {
       const batch = await (
         await get(`https://api.github.com/repos/${repository}/releases?per_page=100&page=${page}`)
       ).json();

@@ -84,7 +84,7 @@ const switched = () => argument('state', '<ON_OR_OFF>', choice(['on', 'off']));
 // Accounts of the agent programs
 const PROGRAM = () =>
   id('program', 'PROGRAM', 'The agent program, as agent-program list shows it.');
-const NAMED = () => id('account', 'ACCOUNT', 'The name of the account in panels account list.');
+const NAMED = () => id('account', 'ACCOUNT', 'The name of the account in staff account list.');
 async function account(inv: Invocation, program: string, name: string): Promise<string> {
   const { account_id_for } = await import('../agent_accounts/cli/names.ts');
   return account_id_for(inv, program, name, null);
@@ -182,7 +182,7 @@ const use_account = (kind: 'tickets' | 'managers') => async (inv: Invocation, v:
   });
 const USE_ACCOUNT = () => [
   need('program', '--program <PROGRAM>', 'The agent program of the chat.'),
-  need('account', '--account <NAME>', 'The name of the account in panels account list.'),
+  need('account', '--account <NAME>', 'The name of the account in staff account list.'),
   ...message(),
 ];
 

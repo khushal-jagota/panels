@@ -126,7 +126,10 @@ test('the move cache downloads the released server package with and without an e
       mkdirSync(join(root, 'secrets'));
       writeFileSync(join(root, 'secrets/update-token'), 'fixture-token\n');
     }
-    const config = update_repository_configuration({ PLAN_UPDATE_REPOSITORY: repository }, root)!;
+    const config = update_repository_configuration(
+      { REGULAR_STAFF_UPDATE_REPOSITORY: repository },
+      root,
+    )!;
     const packed = await archive(root, 'panels-app');
     execFileSync('python3', ['-m', 'zipfile', '-c', 'app.zip', APP_ARCHIVE_NAME], { cwd: root });
     const digest = await sha256_file(packed);

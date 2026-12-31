@@ -85,7 +85,10 @@ async function credential_routes(conversation_id: string) {
     writes,
     now: () => 100,
   });
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: f.database_path,
+  });
   // Each test database is a file in one shared folder, so its connections get their own.
   config.db_path = `${f.database_path}.home/db.sqlite`;
   const app = await createApp(config, {

@@ -8,7 +8,7 @@ import { CHOICES_SCHEMA } from '../memory/routes.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { AGENT_STATUS_WORDS } from '../tickets/logic/agent_status_words.ts';
 
-const SERVER = { PLAN_SERVER_URL: 'http://127.0.0.1:19020', PLAN_ACTOR: '' };
+const SERVER = { REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:19020', REGULAR_STAFF_ACTOR: '' };
 const complete_page = (count: number) => ({
   return_count: count,
   match_count: count,
@@ -296,7 +296,7 @@ test('machine commands print the credential once and merge ticket destination in
     ]);
     const command = joined.stdout
       .split('\n')
-      .find((line) => line.startsWith('panels_join_script='))!;
+      .find((line) => line.startsWith('regular_staff_join_script='))!;
     expect(command).toContain(remote);
     expect(command).toContain(revision);
     expect(command).not.toContain(private_grant.credential);
@@ -537,9 +537,17 @@ test('recap writes the caller record for each role and refuses without an identi
   const stdin = async () => Buffer.from('Done.');
   try {
     const roles: [NodeJS.ProcessEnv, string, string][] = [
-      [{ PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_me' }, 'PATCH', '/api/tickets/t_me'],
-      [{ PLAN_ACTOR: 'manager', PLAN_MANAGER_ID: 'si_me' }, 'PATCH', '/api/managers/si_me'],
-      [{ PLAN_ACTOR: 'chief' }, 'PATCH', '/api/managers/chief'],
+      [
+        { REGULAR_STAFF_ACTOR: 'worker', REGULAR_STAFF_TICKET_ID: 't_me' },
+        'PATCH',
+        '/api/tickets/t_me',
+      ],
+      [
+        { REGULAR_STAFF_ACTOR: 'manager', REGULAR_STAFF_MANAGER_ID: 'si_me' },
+        'PATCH',
+        '/api/managers/si_me',
+      ],
+      [{ REGULAR_STAFF_ACTOR: 'chief' }, 'PATCH', '/api/managers/chief'],
     ];
     for (const [identity, method, path] of roles) {
       const result = await run(['recap'], { ...SERVER, ...identity }, stdin);
@@ -553,7 +561,7 @@ test('recap writes the caller record for each role and refuses without an identi
     request.mockClear();
     const nobody = await run(['recap'], SERVER, stdin);
     expect(nobody.exit_code).toBe(1);
-    expect(nobody.stderr).toContain('No panels call writes a recap without an agent identity.');
+    expect(nobody.stderr).toContain('No staff call writes a recap without an agent identity.');
     expect(request).not.toHaveBeenCalled();
   } finally {
     request.mockRestore();
@@ -566,7 +574,7 @@ const APPLIED = { receipt_contract: 1, receipt: { outcome: 'applied', error: nul
 test('ticket show and approve respect the review assignment, and send-back sends its guidance', async () => {
   const request = vi.spyOn(http, 'send');
   const assigned = { kind: 'manager', id: 'si_me' };
-  const chief = { ...SERVER, PLAN_ACTOR: 'chief' };
+  const chief = { ...SERVER, REGULAR_STAFF_ACTOR: 'chief' };
   const question = 'Do the columns match?';
   const detail = (field: string) => ({
     id: 't_cli',
@@ -595,7 +603,7 @@ test('ticket show and approve respect the review assignment, and send-back sends
       advance: { needs_consequences: 'done' },
     },
   });
-  const manager = { ...SERVER, PLAN_ACTOR: 'manager', PLAN_MANAGER_ID: 'si_me' };
+  const manager = { ...SERVER, REGULAR_STAFF_ACTOR: 'manager', REGULAR_STAFF_MANAGER_ID: 'si_me' };
   try {
     const blank = await run(
       ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences', '--note', ''],
@@ -712,9 +720,9 @@ test('ticket show and approve respect the review assignment, and send-back sends
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     expect((await run(['ticket', 'approve', 't_cli', '--note', 'Good.'], manager)).stdout).toBe(
-      't_cli approved consequences. The Ticket is Done. No agent receives your note. It stays in the Ticket: panels ticket show t_cli --decision\n',
+      't_cli approved consequences. The Ticket is Done. No agent receives your note. It stays in the Ticket: staff ticket show t_cli --decision\n',
     );
-    const own = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_cli' };
+    const own = { ...SERVER, REGULAR_STAFF_ACTOR: 'worker', REGULAR_STAFF_TICKET_ID: 't_cli' };
     for (const [args, read_note] of [
       [[], null],
       [['--read-note', '2'], 2],
@@ -791,7 +799,7 @@ test('ticket show and approve respect the review assignment, and send-back sends
           proposal_id: 4,
           delivery: 'read',
         },
-        'The Boss sent back the Brief proposal #4, with a note. Read it: panels ticket show t_cli --decision',
+        'The Boss sent back the Brief proposal #4, with a note. Read it: staff ticket show t_cli --decision',
       ],
     ] as const) {
       pending.decision = decision;
@@ -810,7 +818,11 @@ test('ticket show and approve respect the review assignment, and send-back sends
     expect(projection.review_questions).toEqual([question, 'Is the total right? (from the User)']);
     expect(projection.parts.proposal.value).toEqual(pending.pending_proposal);
     expect((await run([...show, 't_cli'], chief)).stdout).not.toContain(question);
-    const ownWorker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_cli' };
+    const ownWorker = {
+      ...SERVER,
+      REGULAR_STAFF_ACTOR: 'worker',
+      REGULAR_STAFF_TICKET_ID: 't_cli',
+    };
     for (const args of [['workflow'], ['t_cli', 'workflow', 'proposal', '--json']]) {
       const own = (await run([...show, ...args], ownWorker)).stdout;
       expect(own).toContain('Export the report.');
@@ -836,17 +848,17 @@ test('manager show defaults to the caller and names its page commands', async ()
   try {
     const own = await run(['manager', 'show', 'recap'], {
       ...SERVER,
-      PLAN_ACTOR: 'manager',
-      PLAN_MANAGER_ID: 'si_me',
+      REGULAR_STAFF_ACTOR: 'manager',
+      REGULAR_STAFF_MANAGER_ID: 'si_me',
     });
     expect(request.mock.lastCall?.[3]).toEqual({ params: { detail: 'full', id: 'si_me' } });
-    expect(own.stdout).toContain('  page_edit: panels page edit --manager si_me\n');
+    expect(own.stdout).toContain('  page_edit: staff page edit --manager si_me\n');
     expect(own.stdout).toContain(
       `  tickets: 1 Needs User review, 2 ${AGENT_STATUS_WORDS.worker_owned}; 4 done\n`,
     );
     expect(own.stdout).toContain('parts:\n  recap:\n    value: Recap');
     const page = await run(['manager', 'show', 'si_me', 'page'], SERVER);
-    expect(page.stderr).toContain('Use: panels page show --manager MANAGER_ID');
+    expect(page.stderr).toContain('Use: staff page show --manager MANAGER_ID');
   } finally {
     request.mockRestore();
   }
@@ -897,7 +909,10 @@ test('machine move-work sends an explicit owner and reports partial failures', a
   };
   const path = '/api/work-moves/operations';
   const request = vi.spyOn(http, 'send');
-  const environment = { PLAN_SERVER_URL: 'http://127.0.0.1:19020', PLAN_ACTOR: '' };
+  const environment = {
+    REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:19020',
+    REGULAR_STAFF_ACTOR: '',
+  };
   try {
     const ambiguous = await run(
       ['machine', 'move-work', 'second', '--chief', '--everything'],
@@ -912,7 +927,7 @@ test('machine move-work sends an explicit owner and reports partial failures', a
     const args = ['machine', 'move-work', 'second', '--chief', '--json'];
     const individual = await run(args, environment, undefined, progress);
     expect(progress).toHaveBeenCalledWith(
-      expect.stringContaining('panels machine follow-move move-one'),
+      expect.stringContaining('staff machine follow-move move-one'),
     );
     expect(request).toHaveBeenNthCalledWith(1, expect.anything(), 'POST', path, {
       json_body: { owner: result.owner, machine_id: 'second' },
@@ -1030,7 +1045,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--reasoning-effort',
         'high',
       ],
-      { ...SERVER, PLAN_ACTOR: 'chief' },
+      { ...SERVER, REGULAR_STAFF_ACTOR: 'chief' },
     );
     expect(created).toMatchObject({ exit_code: 0 });
     expect(request.mock.lastCall?.slice(1)).toEqual([
@@ -1065,7 +1080,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--reasoning-effort',
         'high',
       ],
-      { ...SERVER, PLAN_ACTOR: 'chief' },
+      { ...SERVER, REGULAR_STAFF_ACTOR: 'chief' },
     );
     expect(configured).toMatchObject({ exit_code: 0 });
     expect(request.mock.lastCall?.slice(1)).toEqual([
@@ -1104,7 +1119,7 @@ test('manager create and configure send complete launch choices and reject parti
       ],
       ['manager', 'configure', 'si_existing', '--backend', 'codex'],
     ]) {
-      expect((await run(args, { ...SERVER, PLAN_ACTOR: 'chief' })).exit_code).toBe(1);
+      expect((await run(args, { ...SERVER, REGULAR_STAFF_ACTOR: 'chief' })).exit_code).toBe(1);
     }
     expect(request).not.toHaveBeenCalled();
   } finally {
@@ -1162,7 +1177,7 @@ test('a named account becomes its ID, and a wrong or signed-out one is refused b
   });
   const panels = async (args: string[], input?: unknown) => {
     writes.length = 0;
-    const output = await run(args, { ...SERVER, PLAN_ACTOR: 'chief' }, async () =>
+    const output = await run(args, { ...SERVER, REGULAR_STAFF_ACTOR: 'chief' }, async () =>
       Buffer.from(JSON.stringify(input ?? {})),
     );
     return { ...output, writes: [...writes] };
@@ -1181,7 +1196,7 @@ test('a named account becomes its ID, and a wrong or signed-out one is refused b
       ).toEqual([['POST', '/api/tickets/t_1/restart-worker', { ...choice, employee_account_id }]]);
     const configured = await panels(['manager', 'configure', 'm_1', '--account', 'Work']);
     expect(configured.writes).toEqual([['PUT', '/api/managers/m_1/launch-defaults', saved]]);
-    expect(configured.stdout).toContain('panels manager reset m_1');
+    expect(configured.stdout).toContain('staff manager reset m_1');
     const created = await panels(['ticket', 'create'], {
       worker_type: 'coding',
       employee_account: 'Work',

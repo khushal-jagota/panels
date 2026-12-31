@@ -130,7 +130,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
     { database: services.database, clock },
     services.streamCloseSink,
   );
-  const configuredRoot = process.env.PLAN_APP_ROOT;
+  const configuredRoot = process.env.REGULAR_STAFF_APP_ROOT;
   const root = configuredRoot
     ? resolve(
         configuredRoot === '~'

@@ -12,6 +12,8 @@ export function runtime_archive(
   unsafe = false,
   target?: RuntimeTarget,
   entrypoint = 'synthetic entrypoint',
+  /** A Linux package of a release that has only the new names. */
+  later = false,
 ) {
   const manifest = {
     schema_version: 1,
@@ -36,11 +38,11 @@ export function runtime_archive(
   const executable =
     target?.system === 'linux'
       ? [
-          { path: 'bin/panels', data: '#!/bin/sh\n', mode: 0o755 },
+          { path: later ? 'bin/staff' : 'bin/panels', data: '#!/bin/sh\n', mode: 0o755 },
           {
             path: 'manifest.json',
             data: JSON.stringify({
-              format: 'panels-app-v1',
+              format: later ? 'regular-staff-app-v1' : 'panels-app-v1',
               app_sha: revision,
               source_digest: 'b'.repeat(64),
               artifact_digest: 'c'.repeat(64),

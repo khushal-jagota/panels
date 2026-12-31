@@ -24,9 +24,9 @@ export type {
 /** Each run leaves one folder here, under the Ticket's `artifacts/`. */
 export const COMMAND_RUNS_DIRECTORY = 'command-runs';
 /** The command finds its context file through this variable. */
-export const COMMAND_CONTEXT_ENVIRONMENT = 'PANELS_COMMAND_CONTEXT';
+export const COMMAND_CONTEXT_ENVIRONMENT = 'REGULAR_STAFF_COMMAND_CONTEXT';
 /**
- * The read that `panels credential read` sends to its machine's gateway. Only a running command's
+ * The read that `staff credential read` sends to its machine's gateway. Only a running command's
  * read of this path goes on to the home, and nothing else from a command does.
  */
 export const COMMAND_RUN_CREDENTIAL_READ_PATH = '/api/command-runs/credential';
@@ -75,7 +75,7 @@ export class CommandRunRefused extends Error {
  * it, so the receiver's writes commit with the receipt. "Command stages in the core" supplies it.
  */
 export type CommandRunReceiver = (tx: TransactionSql, result: CommandRunEnded) => void;
-/** Who a `panels` call from a running command is. It is never an agent. */
+/** Who a `staff` call from a running command is. It is never an agent. */
 export interface CommandRunIdentity {
   readonly ticket_id: string;
   readonly attempt_id: string;
