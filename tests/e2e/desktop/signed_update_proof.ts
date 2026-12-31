@@ -13,7 +13,7 @@ import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['move', 'move-empty-folder', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
+  !builds || !evidence || !['move', 'move-empty-folder', 'move-locked', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
 const { productName } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
@@ -33,7 +33,7 @@ const late = scenario === 'late' || lostReply;
 const combined = scenario === 'combined' || quit || late;
 const iphone = scenario === 'iphone';
 // An app from before the new ID. The package under its ID brings it to A, and then A updates to C.
-const move = scenario === 'move' || scenario === 'move-empty-folder';
+const move = scenario === 'move' || scenario === 'move-empty-folder' || scenario === 'move-locked';
 const oldExecutable = join(bundle, 'Contents', 'MacOS', 'Panels');
 
 function release(build: 'old' | 'a' | 'a/old-app' | 'b' | 'c', archiveName = 'Regular-Staff-arm64.zip') {
@@ -196,6 +196,16 @@ try {
   execFileSync('/bin/mv', [join(extracted, move ? 'Panels.app' : productName + '.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   assert.equal(installedVersion(), first.version);
+  if (scenario === 'move-locked') {
+    // This account cannot write to Applications. The updater then asks for the right to add a system service.
+    // Allow only that right, so nobody types a password there. The package that moves the app asks for another one.
+    const root = (...args: string[]) => execFileSync('/usr/bin/sudo', args, { stdio: 'ignore' });
+    root('/usr/sbin/chown', '-R', 'root:wheel', bundle);
+    root('/bin/chmod', '-R', 'go-w', bundle);
+    root('/usr/sbin/chown', 'root:wheel', dirname(bundle));
+    root('/bin/chmod', '755', dirname(bundle));
+    root('/usr/bin/security', 'authorizationdb', 'write', 'com.apple.ServiceManagement.daemons.modify', 'allow');
+  }
   const firstData = move ? join(support, 'Panels') : resources;
   mkdirSync(firstData, { recursive: true });
   writeFileSync(join(firstData, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
@@ -256,6 +266,28 @@ try {
     checkKeychain('after the old app was used');
     const dialog = (await openOffer(page)).getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+    if (scenario === 'move-locked') {
+      const enclosed = join(bundle, 'Contents', 'Helpers', productName + '.app', 'Contents', 'MacOS', productName);
+      const programs = () => execFileSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).split('\n');
+      const asks = () => programs().some(line => line === oldExecutable || line.startsWith(oldExecutable + ' '));
+      await until(() => existsSync(enclosed) && asks(), 'the package that moves the app, opened by the updater', 150_000);
+      await delay(6_000);
+      assert(asks(), 'The package must wait for the password.');
+      screenshot('password-question');
+      // Nobody clicks. The text is invented, and Escape reaches the question only if it has the keyboard.
+      script('tell application "System Events" to keystroke "invented"');
+      await delay(2_000);
+      screenshot('password-typed');
+      script('tell application "System Events" to key code 53');
+      await until(() => !asks() && programs().some(line => line.startsWith(enclosed)), 'the app from inside the package after Escape', 20_000);
+      await until(() => runningVersions.has(releases.a.version), 'the new app at its server');
+      await delay(10_000);
+      assert(!asks(), 'macOS must not ask again by itself.');
+      screenshot('password-refused');
+      log('PASS the password question has the keyboard directly after the update, and Escape opens the new app');
+      console.log(readFileSync(logPath, 'utf8'));
+      process.exit(0);
+    }
     await until(() => runningVersions.has(releases.a.version), 'the app with the new ID', 150_000);
     await delay(5_000);
     screenshot('moved');
