@@ -7,9 +7,11 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   renameSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
 } from 'node:fs';
@@ -78,6 +80,7 @@ export function move_folders(moves: readonly NameChange[]): void {
       fsync_directory_sync(dirname(from));
       continue;
     }
+    mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
     if (!is_link(to)) symlinkSync(to, to);
     try {
       // The link that leads to its own name becomes the link at the old name.
@@ -97,6 +100,7 @@ export function move_folders_back(moves: readonly NameChange[]): void {
       if (is_link(from) && readlinkSync(from) === to) rmSync(from);
       renameSync(to, from);
     } else if (is_link(to)) rmSync(to);
+    if (existsSync(dirname(to)) && !readdirSync(dirname(to)).length) rmdirSync(dirname(to));
     for (const path of [from, to])
       if (existsSync(dirname(path))) fsync_directory_sync(dirname(path));
   }

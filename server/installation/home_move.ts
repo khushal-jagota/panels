@@ -14,7 +14,7 @@ import {
   readFileSync,
   rmSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import {
   earlier_executor_link_socket_path,
   executor_link_socket_path,
@@ -27,6 +27,7 @@ import {
 } from '../environments/updates/attempts.ts';
 import {
   backwards,
+  MOVED_FOLDERS_FILE,
   move_folders,
   move_folders_back,
   unit_changes,
@@ -220,9 +221,16 @@ export async function ask_way_back(
   const asked = record?.result === null && record.way === 'back to the old names';
   if (record === null || (record.result !== 'moved' && !asked))
     throw new Error(`No home moved with the list in ${folder}.`);
-  // The keychain of a Mac has the logins only under their new names then.
-  if (control.host.system === 'darwin') throw new Error('This works only on Linux.');
-  await refuse_busy_home(record.plan.root.to, control);
+  const { root } = record.plan;
+  await refuse_busy_home(root.to, control);
+  /** An account from after the move has its login only under its new name. */
+  const later_logins =
+    control.host.system === 'darwin' && !asked
+      ? (await home_at(root.to, control)).machine_roots.flatMap((machine) =>
+          keychain_logins_to_copy(machine, { from: root.to, to: root.from }),
+        )
+      : [];
+  const copied_logins = [...record.copied_logins, ...backwards(later_logins)];
   atomic_write_json(join(folder, RECORD), {
     ...record,
     way: 'back to the old names',
@@ -230,6 +238,9 @@ export async function ask_way_back(
     // The next release does not move it again.
     tries: MOST_TRIES,
     reason: 'A person asked for it.',
+    copied_logins: copied_logins.filter(
+      ({ to }, index) => copied_logins.findIndex((entry) => entry.to === to) === index,
+    ),
   } satisfies HomeMoveRecord);
   return record.plan;
 }
@@ -291,7 +302,7 @@ async function turn(
     throw new Error('reason' in answer ? answer.reason : `The home is not ${way}.`);
 }
 
-async function home_at(root: string, { control }: HomeMoveDependencies) {
+async function home_at(root: string, control: HomeControlDependencies) {
   const listed = await control_home({ command: 'list' }, control);
   const home = listed.answer === 'homes' && listed.homes.find((home) => home.root === root);
   if (!home) throw new Error(`There is no Regular Staff home in ${root}.`);
@@ -314,7 +325,7 @@ async function go(
     for (const { from } of plan.other_units) units[from] = await deps.other_units.state(from);
     // Nothing changed yet, so a refusal here leaves the home on.
     await refuse_busy_home(plan.root.from, deps.control);
-    const home = await home_at(plan.root.from, deps);
+    const home = await home_at(plan.root.from, deps.control);
     save({
       units,
       machine_roots: home.machine_roots,
@@ -344,6 +355,12 @@ async function go(
   report('The folder is at its new place.');
   write_start_files(plan, record.start_files!, host);
   change_saved(plan, record, plan.folders, folder, host, report);
+  // The machine code of a join beside this home knows its old folder only from here.
+  for (const { from, to } of machines)
+    if (from !== to && !from.startsWith(plan.root.from + sep))
+      atomic_write_json(join(to, MOVED_FOLDERS_FILE), {
+        folders: plan.folders.filter((folder) => from.startsWith(folder.from + sep)),
+      });
   change_job_names(plan, 'to', host);
   await services.forget_files();
   await turn('on', plan.root.to, deps);
@@ -374,7 +391,7 @@ async function go_back(
       await turn('off', plan.root.to, deps);
       forget_update_job(plan.root.to, plan.service.to, host);
       // An update after the move can change these files, and add machine code with its own.
-      const now = await home_at(plan.root.to, deps);
+      const now = await home_at(plan.root.to, deps.control);
       const added = now.machine_roots.map((root) =>
         with_exact_paths(root, backwards(plan.folders)),
       );
@@ -390,6 +407,8 @@ async function go_back(
     change_saved(plan, record, backwards(plan.folders), folder, host, report);
   }
   remove_new_start_files(plan, record.start_files!, host);
+  for (const from of record.machine_roots)
+    rmSync(join(with_exact_paths(from, plan.folders), MOVED_FOLDERS_FILE), { force: true });
   move_folders_back(plan.folders);
   for (const [path, file] of Object.entries(record.start_files!)) write_start_file(path, file);
   change_job_names(plan, 'from', host);

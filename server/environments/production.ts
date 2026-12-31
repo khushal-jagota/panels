@@ -116,16 +116,7 @@ export const create_production_environment_operations: ProductionEnvironmentFact
       if (problem) console.warn(problem);
       return {
         unfinished: () => home_move_is_unfinished(root),
-        start:
-          plan &&
-          (async () => {
-            // A home from an earlier installer has jobs that name no app, and the job of the move is like them.
-            const job = join(root, 'agents', service + '.plist');
-            const names_app =
-              host.system === 'darwin' &&
-              (await readFile(job, 'utf8')).includes('<key>AssociatedBundleIdentifiers</key>');
-            await start_home_move(plan, revision, host, execution, names_app);
-          }),
+        start: plan && (() => start_home_move(plan, revision, host, execution)),
       };
     },
     provider: () =>

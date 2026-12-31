@@ -50,6 +50,8 @@ import {
   run_home_move,
   write_home_move,
 } from './home_move.ts';
+import { hand_move_plan } from './home_move_by_hand.ts';
+import { unit_control } from './home_move_service.ts';
 import { count_running_agents, type HomeWorkPart } from './home_work.ts';
 import { home_command_wrapper } from './logic/home.ts';
 import { create_linux_home_service, linux_home_control } from './linux.ts';
@@ -450,6 +452,73 @@ const claude_name = (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-');
 const memory_folder = (account: string, path: string) =>
   join(account, '.claude/projects', claude_name(path), 'memory');
 const A_KEY = 'a-key-that-stays-in-its-file';
+/** A person starts the move of a home in a chosen folder, and all that is beside it goes with it. */
+async function hand_home_moves(): Promise<void> {
+  const f = fixture('linux');
+  const root = await f.home(
+    join(f.account, 'Deployments/Panels/current'),
+    'panels-live',
+    USUAL_PORT,
+    true,
+  );
+  const address = (root: string) =>
+    earlier_executor_link_socket_path(join(root, 'data/planner.db'));
+  f.joined(address(root));
+  f.file(join(root, 'data/config.yaml'), `db: ${root}/data/planner.db\n`);
+  const env = join(f.account, '.config/panels/panels-live.env');
+  f.file(env, `PLAN_BACKUP_DIR=${root}/data/backups\n`);
+  f.file(join(f.account, '.local/share/panels/backends/claude/current/bin/claude'), 'x');
+  const cli = join(f.account, '.local/bin/staff');
+  f.file(cli, home_command_wrapper(root, 'staff'));
+  const backup = 'panels-db-backup.service';
+  f.file(join(f.login, backup), `[Service]\nEnvironmentFile=${env}\nExecStart=${root}/app/x\n`);
+  f.running.set(backup, join(f.login, backup));
+  f.enabled.add(backup);
+  const host = f.deps.host;
+  const plan = hand_move_plan(root, 'panels-live', host);
+  const list = write_home_move(plan, 'r1');
+  const deps = {
+    control: { ...f.deps, any_folder: true },
+    other_units: unit_control(host, f.deps.execution),
+  };
+  const before = f.snapshot();
+  const files = () =>
+    Object.fromEntries(
+      Object.entries(files_in(f.account)).filter(
+        ([path]) => !path.startsWith(list) && !/\.lock$|update-admission|planner\.db/.test(path),
+      ),
+    );
+  const old = files();
+  assert.equal(await run_home_move(list, deps), 'moved');
+  const now = join(f.account, 'Deployments/RegularStaff/current');
+  const names = (names: string[]) =>
+    names
+      .map((name) =>
+        name === 'panels-executor-typescript.service'
+          ? 'regular-staff-machine.service'
+          : name.replace(/^panels/, 'regular-staff'),
+      )
+      .sort();
+  assert.deepEqual(f.snapshot(), { running: names(before.running), login: names(before.login) });
+  assert.deepEqual(
+    Object.entries(files())
+      .filter(
+        ([, text]) => !text.startsWith('-> ') && /panels(-live|-db|-exec|\/)|Panels\//.test(text),
+      )
+      .map(([path]) => path),
+    [join(f.account, '.local/share/regular-staff-machine/data/moved-folders.json')],
+  );
+  const machine = join(f.account, '.local/share/regular-staff-machine/data');
+  assert.equal(
+    new MachineServerLink(machine, now).current_url,
+    executor_link_socket_path(join(now, 'data/planner.db')),
+  );
+  assert(existsSync(join(f.account, '.local/share/regular-staff-agents/backends/claude/current')));
+  await ask_way_back(list, deps.control);
+  assert.equal(await run_home_move(list, deps), 'went back');
+  assert.deepEqual(f.snapshot(), before);
+  assert.deepEqual(files(), old);
+}
 /** A home gets its new names, or keeps its old ones, also when the power goes at any step. */
 async function home_moves(system: System): Promise<void> {
   // An agent that runs this test has its own folder there.
@@ -760,8 +829,8 @@ async function home_moves(system: System): Promise<void> {
     with_key.map(([path]) => path).sort(),
     ['.claude.json', '.codex/config.toml'].map((name) => join(t.f.account, name)),
   );
-  if (system === 'darwin') await assert.rejects(ask_way_back(t.list, t.f.deps), /only on Linux/);
-  else {
+  const linux = system === 'linux';
+  {
     // An update came after the move. While it runs, the answer is no and nothing changes.
     const attempt = join(now, 'data/update-attempt.json');
     t.f.file(attempt, JSON.stringify({ state: 'preparing' }));
@@ -769,19 +838,22 @@ async function home_moves(system: System): Promise<void> {
     assert.equal(read_home_move(t.list)!.result, 'moved');
     rmSync(attempt);
     // It changed one start file and added another one.
-    const unit = join(t.f.login, 'com.regularstaff.home.service');
-    t.f.file(unit, readFileSync(unit, 'utf8') + `# later ${now}\n`);
-    t.f.file(unit + '.d/later.conf', `# ${now} com.regularstaff.home.service\n`);
+    const start_file = (root: string, label: string) =>
+      linux ? join(t.f.login, label + '.service') : home_job_file(root, label);
+    const unit = start_file(now, 'com.regularstaff.home');
+    t.f.file(unit, readFileSync(unit, 'utf8') + `<!-- later ${now} -->\n`);
+    if (linux) t.f.file(unit + '.d/later.conf', `# ${now} com.regularstaff.home.service\n`);
     chmodSync(unit, 0o640);
     t.f.file(join(now, 'data/files/managers/m/later.md'), `See ${now}/data.\n`);
     await ask_way_back(t.list, t.f.deps);
     assert.equal(await t.run(), 'went back');
-    const old_unit = join(t.f.login, 'com.panels.home.service');
-    assert.match(readFileSync(old_unit, 'utf8'), new RegExp(`# later ${old}\n`));
-    assert.equal(
-      readFileSync(old_unit + '.d/later.conf', 'utf8'),
-      `# ${old} com.panels.home.service\n`,
-    );
+    const old_unit = start_file(old, 'com.panels.home');
+    assert.match(readFileSync(old_unit, 'utf8'), new RegExp(`<!-- later ${old} -->\n`));
+    if (linux)
+      assert.equal(
+        readFileSync(old_unit + '.d/later.conf', 'utf8'),
+        `# ${old} com.panels.home.service\n`,
+      );
     assert.equal(lstatSync(old_unit).mode & 0o777, 0o640);
     assert(!existsSync(unit) && !existsSync(unit + '.d'));
     // The old texts of the services can hold a key.
@@ -926,7 +998,10 @@ for (const system of ['linux', 'darwin'] as const) {
       assert.equal(removed.answer, 'removed', JSON.stringify(removed));
       assert.deepEqual(files_in(moved), before);
     }
-    if (system === 'linux') await setup_goes_on();
+    if (system === 'linux') {
+      await setup_goes_on();
+      await hand_home_moves();
+    }
     await home_moves(system);
   }, 60_000);
 }

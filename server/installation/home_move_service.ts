@@ -1,5 +1,5 @@
 /** The service that moves a home. It is not a part of the home, so the stop of the home does not end it. */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { replace_existing_text } from '../environments/updates/attempts.ts';
@@ -13,7 +13,13 @@ import type { HomeControlDependencies } from './home_control.ts';
 import type { HomeMoveDependencies, HomeMovePlan } from './home_move.ts';
 import { ask_way_back, write_home_move } from './home_move.ts';
 import { INSTALLED_NAMES } from './names.ts';
-import { login_link, mac_job_start, unit_command, unit_directory } from './service_definition.ts';
+import {
+  home_job_file,
+  login_link,
+  mac_job_start,
+  unit_command,
+  unit_directory,
+} from './service_definition.ts';
 
 type Host = Pick<HomeInstallHost, 'system' | 'account_home'>;
 export function home_move_service({ system, account_home }: Host): { name: string; path: string } {
@@ -70,13 +76,19 @@ export function home_move_definition(
     '',
   ].join('\n');
 }
+/** A Mac home from an earlier installer has jobs that name no app, and the job of the move is like them. */
+const home_names_app = (root: string, service: string, { system }: Host) =>
+  system === 'darwin' &&
+  readFileSync(home_job_file(root, service), 'utf8').includes(
+    '<key>AssociatedBundleIdentifiers</key>',
+  );
 export async function start_home_move(
   plan: HomeMovePlan,
   revision: string,
   host: HomeInstallHost,
   execution: ReleaseExecution,
-  names_app = false,
 ): Promise<void> {
+  const names_app = home_names_app(plan.root.from, plan.service.from, host);
   await start_service(plan, write_home_move(plan, revision), host, execution, names_app);
 }
 /** The way back after a move that worked. */
@@ -85,7 +97,9 @@ export async function start_home_way_back(
   control: HomeControlDependencies,
 ): Promise<void> {
   const { host, execution } = control;
-  await start_service(await ask_way_back(folder, control), folder, host, execution, false);
+  const plan = await ask_way_back(folder, control);
+  const names_app = home_names_app(plan.root.to, plan.service.to, host);
+  await start_service(plan, folder, host, execution, names_app);
 }
 async function start_service(
   plan: HomeMovePlan,

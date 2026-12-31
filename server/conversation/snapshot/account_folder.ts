@@ -1,5 +1,5 @@
 /** The programs of agents that Regular Staff installed in the machine account. */
-import { existsSync, lstatSync, mkdirSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { waits_for_its_home } from '../../executor/machine/runtime/chosen_home.ts';
 import {
@@ -60,11 +60,10 @@ export function moves_agent_programs(
   return !earlier.some((path) => is_folder(path) && path !== own && !root.startsWith(path + '/'));
 }
 
+export const agent_program_moves = (local: string) => unmoved_folders(moves_of(local));
 /** An earlier version on this machine, and an agent that runs, still find them at the old name. */
 export function move_agent_programs(local: string): void {
-  const moves = unmoved_folders(moves_of(local));
-  if (!moves.length) return;
-  mkdirSync(join(local, 'share', NAME.newest), { recursive: true, mode: 0o700 });
+  const moves = agent_program_moves(local);
   move_folders(moves);
 }
 /** For a machine that goes back to its earlier version, which knows only the old names. */
