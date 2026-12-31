@@ -454,12 +454,12 @@ the selected server. Release notification parsing requires HTTPS. The Regular St
 scheme also selects an unreachable loopback address to prevent live host reads.
 
 ```sh
-PANELS_PUSH_TEST_OUTPUT=/tmp/panels-notification-proof \
+REGULAR_STAFF_PUSH_TEST_OUTPUT=/tmp/panels-notification-proof \
   python3 ios/scripts/test-notifications-simulator.py --review
 ```
 
 The helper requires the owned PanelsLaneB already booted. Another task sets
-`PANELS_PUSH_LANE` to its own booted lane and `PANELS_PUSH_BUNDLE` to its own
+`REGULAR_STAFF_PUSH_LANE` to its own booted lane and `REGULAR_STAFF_PUSH_BUNDLE` to its own
 task bundle. It holds the lane lock
 and does not boot, erase, or shut down a Simulator. It surveys its loopback port
 and stops its own host when the review exits. The current Ticket records measured

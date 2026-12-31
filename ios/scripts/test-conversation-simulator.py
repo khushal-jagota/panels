@@ -29,11 +29,11 @@ import navigation_stub
 INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 
 ROOT = Path(__file__).resolve().parents[2]
-DEVICE = os.environ.get("PANELS_CONVERSATION_DEVICE")
+DEVICE = os.environ.get("REGULAR_STAFF_CONVERSATION_DEVICE")
 if not DEVICE:
-    sys.exit("Set PANELS_CONVERSATION_DEVICE to your simulator UDID (xcrun simctl list devices available).")
-LANE = os.environ.get("PANELS_CONVERSATION_LANE", "PanelsLaneA")
-BUNDLE = os.environ.get("PANELS_CONVERSATION_BUNDLE", "app.panels.ios.pios-convo-build")
+    sys.exit("Set REGULAR_STAFF_CONVERSATION_DEVICE to your simulator UDID (xcrun simctl list devices available).")
+LANE = os.environ.get("REGULAR_STAFF_CONVERSATION_LANE", "PanelsLaneA")
+BUNDLE = os.environ.get("REGULAR_STAFF_CONVERSATION_BUNDLE", "app.panels.ios.pios-convo-build")
 
 
 def review_png() -> bytes:
@@ -280,8 +280,8 @@ def main() -> int:
         )
     if hermes_conversation and not driver_review:
         raise SystemExit("--hermes-conversation needs --driver-review")
-    if review and not server_only and "/" not in os.environ.get("PANELS_CONVERSATION_TEST", ""):
-        raise SystemExit("--review requires one explicit class/method in PANELS_CONVERSATION_TEST")
+    if review and not server_only and "/" not in os.environ.get("REGULAR_STAFF_CONVERSATION_TEST", ""):
+        raise SystemExit("--review requires one explicit class/method in REGULAR_STAFF_CONVERSATION_TEST")
     if not server_only and "--locked" not in sys.argv:
         return subprocess.call(
             [
@@ -295,11 +295,11 @@ def main() -> int:
         )
     # A task may bring its own simulator: name the device as the lane and pass its UDID.
     assigned_lane = LANE in {"PanelsLaneA", "PanelsLaneB", "PanelsLaneC"}
-    assert assigned_lane or "PANELS_CONVERSATION_DEVICE" in os.environ, (
+    assert assigned_lane or "REGULAR_STAFF_CONVERSATION_DEVICE" in os.environ, (
         "Use an assigned Panels lane or your own named simulator"
     )
     assert BUNDLE.startswith("app.panels.ios.pios-"), "Use a separate task bundle"
-    output = Path(os.environ["PANELS_CONVERSATION_OUTPUT"]).resolve()
+    output = Path(os.environ["REGULAR_STAFF_CONVERSATION_OUTPUT"]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     if not server_only:
         devices = json.loads(
@@ -624,7 +624,7 @@ def main() -> int:
                 return
             if path.startswith("/proof/start/"):
                 if (
-                    os.environ.get("PANELS_CONVERSATION_RECORD_CLIPS", "0" if server_only else "1")
+                    os.environ.get("REGULAR_STAFF_CONVERSATION_RECORD_CLIPS", "0" if server_only else "1")
                     == "1"
                 ):
                     if not native_control_allowed():
@@ -1033,9 +1033,9 @@ def main() -> int:
     url = f"http://127.0.0.1:{server.server_port}"
     (output / "stub-url.txt").write_text(url)
     environment = os.environ.copy()
-    environment["TEST_RUNNER_PANELS_CONVERSATION_STUB_URL"] = url
-    environment["TEST_RUNNER_PANELS_LATEST_BASELINE"] = os.environ.get(
-        "PANELS_LATEST_BASELINE", "0"
+    environment["TEST_RUNNER_REGULAR_STAFF_CONVERSATION_STUB_URL"] = url
+    environment["TEST_RUNNER_REGULAR_STAFF_LATEST_BASELINE"] = os.environ.get(
+        "REGULAR_STAFF_LATEST_BASELINE", "0"
     )
     try:
         if server_only:
@@ -1043,7 +1043,7 @@ def main() -> int:
             signal.signal(signal.SIGTERM, lambda *_: stopped.set())
             signal.signal(signal.SIGINT, lambda *_: stopped.set())
             (output / "fixture-ready.json").write_text(
-                json.dumps({"PANELS_CONVERSATION_STUB_URL": url})
+                json.dumps({"REGULAR_STAFF_CONVERSATION_STUB_URL": url})
             )
             stopped.wait()
             return 0
@@ -1076,7 +1076,7 @@ def main() -> int:
                     "-only-testing:PanelsReviewUITests/"
                     if review else "-only-testing:PanelsNotificationUITests/"
                 )
-                + os.environ.get("PANELS_CONVERSATION_TEST", "ConversationOperationTests"),
+                + os.environ.get("REGULAR_STAFF_CONVERSATION_TEST", "ConversationOperationTests"),
                 "test",
             ],
             env=environment,

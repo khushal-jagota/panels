@@ -17,8 +17,8 @@ final class ServerReachabilityTests: XCTestCase {
             }
         }
         let env = ProcessInfo.processInfo.environment
-        let base = try XCTUnwrap(env["PANELS_OFFLINE_STUB_URL"])
-        let control = try XCTUnwrap(env["PANELS_REACHABILITY_CONTROL_URL"])
+        let base = try XCTUnwrap(env["REGULAR_STAFF_OFFLINE_STUB_URL"])
+        let control = try XCTUnwrap(env["REGULAR_STAFF_REACHABILITY_CONTROL_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         func state(_ value: String) async throws {
             let (_, response) = try await URLSession.shared.data(from: URL(string: control + "/" + value)!)

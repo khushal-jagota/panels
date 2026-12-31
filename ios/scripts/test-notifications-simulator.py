@@ -20,8 +20,8 @@ import navigation_stub
 INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = os.environ.get("PANELS_PUSH_BUNDLE", "app.panels.ios.pios-notify")
-LANE = os.environ.get("PANELS_PUSH_LANE", "PanelsLaneB")
+BUNDLE = os.environ.get("REGULAR_STAFF_PUSH_BUNDLE", "app.panels.ios.pios-notify")
+LANE = os.environ.get("REGULAR_STAFF_PUSH_LANE", "PanelsLaneB")
 PORT = 18763
 
 
@@ -66,7 +66,7 @@ def main():
         raise SystemExit(f"Exactly one {LANE} must already be booted by its owner.")
     device = lane[0]["udid"]
     wait_for_notifications(device)
-    output = Path(os.environ["PANELS_PUSH_TEST_OUTPUT"]).resolve()
+    output = Path(os.environ["REGULAR_STAFF_PUSH_TEST_OUTPUT"]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     base = f"http://127.0.0.1:{PORT}"
     lock = threading.RLock()
@@ -363,7 +363,7 @@ def main():
     # Binding fails before Xcode starts if another task owns the surveyed port.
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    environment = dict(os.environ, TEST_RUNNER_PANELS_PUSH_STUB_URL=base)
+    environment = dict(os.environ, TEST_RUNNER_REGULAR_STAFF_PUSH_STUB_URL=base)
     started = time.monotonic()
     result = 1
     try:

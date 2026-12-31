@@ -3,7 +3,7 @@ import XCTest
 final class ShareTargetTests: XCTestCase {
     @MainActor func testShareAPhotoAVideoAndALink() throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_SHARE_SERVER_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_SHARE_SERVER_URL"])
         let panels = XCUIApplication()
         panels.launchArguments = ["--conversation-stub", base]
         panels.launch()

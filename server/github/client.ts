@@ -1,6 +1,7 @@
 /** The home's own requests to GitHub, with the login of one account. */
 import http from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
+import type { CommitAuthor } from './relay/contracts.ts';
 import type { HomeRelayOptions } from './relay/home.ts';
 import type { GitHubRepository } from './contracts.ts';
 import { is_record } from '../core/records.ts';
@@ -102,6 +103,14 @@ export class GitHubClient {
   /** False only when GitHub says that the login ended. */
   async login_works(token: string): Promise<boolean> {
     return (await this.call(token, { path: '/user' })).status !== 401;
+  }
+  /** With the address that GitHub gives to each account, and never a real one. */
+  async commit_author(token: string): Promise<CommitAuthor> {
+    const { id, login } = (await this.json(token, { path: '/user' })) as {
+      id: number;
+      login: string;
+    };
+    return { name: login, email: `${id}+${login}@users.noreply.github.com` };
   }
   /** What this account can do there, or null when it cannot open the repository. */
   async access(token: string, repository: string): Promise<{ readonly push: boolean } | null> {

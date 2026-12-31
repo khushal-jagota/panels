@@ -92,6 +92,8 @@ export const ITEM_BATCH_TIMEOUT_SECONDS = 30;
 export const INPUT_DOWNLOAD_RETRY_INITIAL_SECONDS = 1;
 export const INPUT_DOWNLOAD_MAX_ATTEMPTS = 3;
 export const LIVE_READ_TIMEOUT_SECONDS = 25;
+/** The start of an agent waits for this answer. */
+export const COMMIT_AUTHOR_TIMEOUT_SECONDS = 10;
 
 export interface MachineHttpConnectorSettings {
   readonly limit: number;
