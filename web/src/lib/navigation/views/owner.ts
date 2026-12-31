@@ -12,6 +12,8 @@ import {LIVE_FEED_RETRY_MS} from '../../liveSocket';
 
 const SCOPE_RESPONSE_TIMEOUT_MS=15_000;
 const VIEW_ROW_BUDGET=256;
+/** The request of a page that can open next. */
+export const PAGE_AHEAD_DEMAND='page-ahead';
 
 function allocateRows(windows:ViewWindowRequest[],budget:number):number {
   const desired=windows.map(window=>window.limit);
@@ -247,7 +249,9 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   function refreshDemand() {
     const base=defaultViewRequest(request.locale);
     const windows=new Map(base.windows.map(window=>[windowIdentity(window),window]));
-    for(const entry of demands.values()) {
+    // A list on the screen wins over a read for a page that can open.
+    const ahead=demands.get(PAGE_AHEAD_DEMAND);
+    for(const entry of [...(ahead?[ahead]:[]),...[...demands.values()].filter(entry=>entry!==ahead)]) {
       if(entry.selected!==undefined){base.selected=entry.selected;base.selected_conversation_id=entry.selected_conversation_id??null;}
       for(const window of entry.windows)windows.set(windowIdentity(window),{...window});
     }
