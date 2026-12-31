@@ -67,7 +67,7 @@ export function exact_words(said: readonly string[], quoted: string): string | n
           .map(({ from, to }) => {
             const end = places[to - 1]! + 1;
             return one_line(
-              text.slice(places[from], end) + /^[.!?]*/.exec(text.slice(end, end + 3))![0],
+              text.slice(places[from], end) + /^[.!?。！？]*/.exec(text.slice(end, end + 3))![0],
             );
           })
           .join(' … ');

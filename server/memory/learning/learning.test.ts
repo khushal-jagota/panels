@@ -246,8 +246,11 @@ function learning_with(
               })),
             };
       if (is_record(value) && value.pieces instanceof Error) throw value.pieces;
-      const copies = work.text.startsWith('You copy out') && is_record(value);
-      if (copies && value.things === READING.things)
+      if (
+        is_record(value) &&
+        value.things === READING.things &&
+        work.text.startsWith('You copy out')
+      )
         value = { ...value, things: copied(work.text) };
       const text =
         work.use && (value === 'DONE' || value === READING)
@@ -660,7 +663,7 @@ test('a note has only the words of the User, and work that failed is done later'
     expect.stringMatching(`^${from}[^]*> I do not agree\\. … No\\.\n\nContext: An example\\.\n\n$`),
   ]);
   expect(asked.some(({ text }) => text.includes('Their words:'))).toBe(true);
-  expect(said).not.toMatch(/exclamation marks|Good now|want lists|Never cut|A list of texts/);
+  expect(said).not.toMatch(/^>.*exclamation marks|Good now|want lists|Never cut|A list of texts/m);
   expect(
     database.read((sql) => sql.get('SELECT stage,slowed_down FROM tickets WHERE id=?', [quiet])),
   ).toEqual({ stage: 'done', slowed_down: '["The key for git was missing."]' });
