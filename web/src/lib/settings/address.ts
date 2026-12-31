@@ -3,7 +3,7 @@ import { parseUsageSelection } from "../usageAddress";
 /** Where a Settings page can be, and the address of each.
  *
  * Settings has sixteen sections in three groups, and Order stickers under them. Agents, Workers, Packages, Projects, Devices and Machines also have a detail
- * page for one row, and Usage one for each of its tabs. Every other place reads this one list,
+ * page for one row, Backends one for each machine, and Usage one for each of its tabs. Every other place reads this one list,
  * so the section list and the router cannot disagree about which sections exist.
  */
 
@@ -72,7 +72,7 @@ export function parseSettingsPath(path: readonly string[]): SettingsPlace | null
   if (section === "usage") {
     return parseUsageSelection([detail]) ? { section, detail, chosen: true } : null;
   }
-  if ((section === "workers" || section === "packages" || section === "projects" || section === "devices" || section === "machines") && detail) {
+  if ((section === "workers" || section === "packages" || section === "projects" || section === "devices" || section === "machines" || section === "backends") && detail) {
     let decoded = detail;
     try { decoded = decodeURIComponent(detail); } catch { /* Keep a malformed segment as it is. */ }
     return { section, detail: decoded, chosen: true };
@@ -112,6 +112,7 @@ export function redirectedSettingsPath(path: string): string | null {
   if (match) return redirectedSettingsPath(`#/settings${match[1] ?? ""}`) ?? `#/settings${match[1] ?? ""}`;
   match = path.match(/^#\/workspace\/utility\/usage\/config(\/.*)?$/);
   if (match) return config(match[1] ?? "", "#/settings/agents");
+  if (path === "#/settings/devices/agent-programs") return "#/settings/backends";
   if (path === "#/settings/github") return "#/settings/connections";
   if (path === "#/settings/vps" || path === "#/vps") return "#/settings/diagnostics";
   if (path === "#/notifications" || path === "#/settings/general") return "#/settings/notifications";

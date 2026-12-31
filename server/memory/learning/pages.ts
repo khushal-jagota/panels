@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';
 import type { MemoryService } from '../service.ts';
@@ -31,6 +33,7 @@ export const FENCE =
 /** The notes and all that comes from them. A page of the same name can be in a source outside. */
 const SOURCE = 'default';
 /** The pages that Regular Staff itself reads and writes in GBrain, through its normal commands. */
+const FILE_REMOVED = 'The original was removed, because the User does not want it saved.';
 export class LearnedPages {
   readonly #memory: MemoryService;
   constructor(memory: MemoryService) {
@@ -210,7 +213,7 @@ export class LearnedPages {
   async write(
     slug: string,
     content: string,
-    more: { readonly drop_timeline?: true } = {},
+    more: { readonly content_origin?: 'tool_output'; readonly drop_timeline?: true } = {},
   ): Promise<void> {
     const present = await this.current(slug);
     if (present?.content === content) return;
@@ -248,6 +251,17 @@ export class LearnedPages {
     if ((await this.current(slug)) === null) return;
     await this.clear_original(slug);
     await this.remove(slug);
+  }
+  /** The page keeps its text. A retry finds the file gone and the link still there. */
+  async remove_file(path: string, files_folder: string): Promise<void> {
+    await rm(join(files_folder, path), { force: true });
+    const slug = dirname(path);
+    const page = await this.current(slug);
+    const link = `[Original](/files/memory/${path})`;
+    if (page?.content.includes(link))
+      await this.write(slug, page.content.replaceAll(link, FILE_REMOVED), {
+        content_origin: 'tool_output',
+      });
   }
   async keep_original(slug: string, source: string, data: Record<string, unknown>): Promise<void> {
     await this.#ask('put_raw_data', { slug, source, data });

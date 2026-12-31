@@ -742,6 +742,8 @@ export interface ConversationViewStatus {
   background_tasks: Array<ViewBackgroundTask>;
   /** The home watches the checks of a pull request for this agent. An older home omits it. */
   waiting_for_checks?: boolean;
+  /** The start waits while an update writes the files of the agent program. */
+  waiting_for_program?: true;
   pending_permission: ViewRequestIdentity | null;
   pending_user_input: ViewRequestIdentity | null;
   plan: ViewBodyReference | null;

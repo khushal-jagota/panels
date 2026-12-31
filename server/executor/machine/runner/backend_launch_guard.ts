@@ -32,6 +32,8 @@ export class BackendLaunchGuard {
     return keys;
   }
   private readonly writes = new Map<string, Promise<void>>();
+  /** Every installation with an update that waits or writes. */
+  private readonly updating = new Set<string>();
   private program_changes = 0;
   private restarting = false;
   private idle?: PromiseWithResolvers<void>;
@@ -67,11 +69,16 @@ export class BackendLaunchGuard {
     };
   }
 
-  async begin_launch(backend: string, cancelled: AbortSignal): Promise<LaunchLease> {
+  async begin_launch(
+    backend: string,
+    cancelled: AbortSignal,
+    held?: () => void,
+  ): Promise<LaunchLease> {
     for (;;) {
       cancelled.throwIfAborted();
       const writing = this.writes.get(backend);
       if (!writing) break;
+      held?.();
       await observe_promise(writing, cancelled);
     }
     const finish = this.retain(backend);
@@ -129,8 +136,8 @@ export class BackendLaunchGuard {
     };
   }
 
-  /** Close admission for all aliases before the first wait. Already admitted
-   * Workers can still spawn and exit. Cancellation cannot interrupt a write. */
+  /** The wait can last hours, so starts continue. Admission closes for all aliases in the same
+   * step that finds no process. Cancellation cannot interrupt a write. */
   async write_when_idle<T>(
     backend: string,
     signal: AbortSignal,
@@ -140,30 +147,34 @@ export class BackendLaunchGuard {
     signal.throwIfAborted();
     const installation = this.executables.get(backend)?.();
     const keys = this.aliases(backend, installation);
-    if (keys.some((key) => this.writes.has(key)))
+    if (keys.some((key) => this.updating.has(key)))
       throw new BackendSpawnFailed('This installation already has an update.');
+    for (const key of keys) this.updating.add(key);
     const done = Promise.withResolvers<void>();
-    for (const key of keys) this.writes.set(key, done.promise);
     try {
       const count = () => keys.reduce((n, key) => n + (this.readers.get(key)?.count ?? 0), 0);
-      if (count()) {
-        waiting?.(count);
+      if (count()) waiting?.(count);
+      while (count()) {
         await observe_promise(
           Promise.all(keys.map((key) => this.readers.get(key)?.idle.promise)),
           signal,
         );
+        signal.throwIfAborted();
       }
-      signal.throwIfAborted();
-      // The wait can last hours. Do not write to a replacement installation or
-      // bypass a new alias that acquired users during the wait.
+      // Do not write to a replacement installation or bypass a new alias that acquired
+      // users during the wait.
       if (
         this.executables.get(backend)?.() !== installation ||
         this.aliases(backend, installation).some((key) => !keys.includes(key))
       )
         throw new BackendSpawnFailed('The installation changed before the update.');
+      for (const key of keys) this.writes.set(key, done.promise);
       return await write();
     } finally {
-      for (const key of keys) this.writes.delete(key);
+      for (const key of keys) {
+        this.updating.delete(key);
+        this.writes.delete(key);
+      }
       done.resolve();
     }
   }

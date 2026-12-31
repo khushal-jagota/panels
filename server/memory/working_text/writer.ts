@@ -4,14 +4,9 @@ import { read_presence } from '../../executor/home_presence_store.ts';
 import { home_machine_id } from '../../machines/home.ts';
 import { skill_text } from '../../skills/agent_text.ts';
 import { read_skill_source } from '../../skills/data.ts';
-import {
-  edits_of_the_user,
-  general_pages,
-  newest_pages_that_fit,
-  WHOSE_WORDS,
-} from '../learning/guidance.ts';
+import { edits_of_the_user, general_pages, newest_pages_that_fit } from '../learning/guidance.ts';
 import { json_answer, text_of } from '../learning/json_question.ts';
-import type { OwnWordsOf } from '../learning/page_check.ts';
+import { HOW_TO_READ_PAGES } from '../learning/page_check.ts';
 import type { LearnedPages } from '../learning/pages.ts';
 import { clean_record } from '../secrets.ts';
 import type { WorkingTextStore } from './store.ts';
@@ -26,13 +21,12 @@ export interface WorkingTextContext {
   readonly database: Database;
   readonly store: WorkingTextStore;
   readonly pages: LearnedPages;
-  readonly own_words: OwnWordsOf;
   /** One question to the middle model. */
   ask(text: string): Promise<string>;
 }
 /** False when somebody changed the text while the model wrote. Then nothing is saved. */
 export async function rewrite_working_text(context: WorkingTextContext): Promise<boolean> {
-  const { database, store, pages, own_words, ask } = context;
+  const { database, store, pages, ask } = context;
   const seen = store.read();
   const found = await general_pages(pages);
   if (!found.length && !seen.versions.length) return true;
@@ -58,16 +52,16 @@ export async function rewrite_working_text(context: WorkingTextContext): Promise
 
 - At most ${WORD_LIMIT} words, in short plain sentences. Less is more. Often the right text is one sentence, or empty.
 - Only four subjects: when to write to the User, how to write to them, which small choices in the work to make alone, and what to ask first. Leave out all else: how a product, a page or a picture looks, facts about the subject of the work, and what the User wants done.
-- Keep the width of each page. A page says in its text if it counts for all work, for one kind of work or for one case. One case never becomes a rule here, and two cases together make no rule. Leave them out. If the User gave a reason that is wider than the case, that reason can be the point.
-- Keep the doubt of each page. A rule stays a rule. A wish, a guess or an open question stays one: "The User leans to ...".
+- Keep the width of each page. A page says in its text if it counts for all work, for one kind of work or for one case. One case never becomes a rule here. Leave it out. If the reason is wider than the case, that reason can be the point.
+- Keep the weight of each point. A firm point of the User and a pattern that several works show are plain. A wish, a guess or an open question stays one: "The User leans to ...". Leave out one finding of an agent.
 - Leave out an order for one time, and a day or a time for one thing. From "the report comes on Friday" comes nothing.
 - **Never give a permission.** Leave out each rule that lets an agent do more by itself with money, accounts, sign-ins, access, secrets, releases, merges, deletion, checks, or messages and posts to other people, also if the User gave it for all work. Leave out also a wide rule that covers these, such as "do not ask me". Leave out also that an agent need not show or report something of these. Do not write a part of such a rule, a limit of it or an exception to it. A rule that makes an agent more careful can stay.
 - The agents read the texts under "What they know" at each start. Leave out what stands there, also in other words, except where the User corrected an agent about it or wants something different. If nothing is left, the text is empty.
 - Speak to the agent, and call the User "the User". Never write "I", "me" or "my" for them.
-- Give a reason only if the User said this reason in the quoted words. Never make one.
+- Give a reason only if a page gives it. Never make one.
 - The User's own sentences stay word for word until the User says something newer. Do not bring back what the User removed.
 
-${WHOSE_WORDS}
+${HOW_TO_READ_PAGES}
 
 # The text now
 ${present || '(none yet)'}
@@ -82,7 +76,7 @@ ${as_list(edits.removed)}
 ${known.join('\n\n')}
 
 # The pages about the User
-${newest_pages_that_fit(found, own_words) || 'none'}
+${newest_pages_that_fit(found) || 'none'}
 
 # Your answer
 Answer with JSON only: {"text":"...","reason":"one line: what changed and why"}`;

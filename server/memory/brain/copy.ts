@@ -83,6 +83,15 @@ async function copy_pages_before_agent({ pages_before_agent: file }: MemoryFolde
   if (existsSync(file)) await cp(file, join(next, basename(file)));
 }
 async function write_facts(folder: MemoryFolder, next: string, copied_at: Date): Promise<void> {
+  if (existsSync(folder.files))
+    await cp(folder.files, join(next, 'files'), {
+      recursive: true,
+      filter: async (path) =>
+        (await lstat(path)).isDirectory() ||
+        /^[a-f0-9]{64}\.(?:png|jpe?g|gif|webp|pdf|docx|xlsx|pptx|webm|m4a|ogg|wav)$/.test(
+          basename(path),
+        ),
+    });
   await cp(folder.choices_file, join(next, 'choices.json'));
   if (existsSync(folder.mac_sources_file))
     await cp(folder.mac_sources_file, join(next, 'mac-sources.json'));

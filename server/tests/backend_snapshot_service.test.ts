@@ -427,13 +427,13 @@ test('an update uses only its recording environment and distinguishes changed, u
   expect(queued).toMatchObject({ outcome: 'queued', workers: 2 });
   await guard.pause_program_changes();
   guard.resume_program_changes();
-  const held = guard.begin_launch('codex', signal);
+  // A waiting update holds back no start, and counts the agent that starts meanwhile.
+  const resumed = await guard.begin_launch('codex', signal);
   first();
-  expect(await control('capabilities')).toMatchObject({ update: { workers: 1 } });
+  expect(await control('capabilities')).toMatchObject({ update: { workers: 2 } });
   expect(await control('cancel_update', String(queued.update_id))).toMatchObject({
     outcome: 'cancelled',
   });
-  const resumed = await held;
   await updates.settled();
   expect(environment.calls).toHaveLength(3);
   resumed();

@@ -1,3 +1,6 @@
+import type { ReadPicture } from './media.ts';
+import { read_media, pictures } from './media.ts';
+import { basename, extname } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -85,6 +88,27 @@ export class GBrain {
     }
     this.#environment = environment;
   }
+  read_media(path: string, read_picture: ReadPicture, from: number) {
+    return read_media(this.#access, path, read_picture, from);
+  }
+  async store_file(path: string, slug: string): Promise<void> {
+    const picture = pictures[extname(path)];
+    const audio = /\.(webm|m4a|ogg|wav)$/.test(path);
+    const output = await this.must([
+      'files',
+      ...(audio
+        ? ['upload-raw', path, '--type', 'audio', '--no-pointer']
+        : picture
+          ? ['upload-raw', path, '--no-pointer']
+          : ['upload', path]),
+      '--page',
+      slug,
+      '--source',
+      'default',
+    ]);
+    if (audio && JSON.parse(output).storagePath !== slug + '/' + basename(path))
+      throw new Error('The saved recording has another address.');
+  }
   run(args: readonly string[], options?: RunOptions): Promise<CommandResult> {
     const { children, program, signal } = this.#access;
     const { extra, ...limits } = options ?? {};
@@ -135,9 +159,6 @@ export class GBrain {
     }
   }
   /** Stores a fetched raw source next to its page in GBrain's managed local file store. */
-  async store_file(path: string, slug: string): Promise<void> {
-    await this.must(['files', 'upload', path, '--page', slug, '--source', 'default']);
-  }
   /** GBrain asks the model one short question, on the same way as in its own work. */
   async gets_answer(model: AgentModel): Promise<boolean> {
     const asked = ['providers', 'test', '--touchpoint', 'chat', '--model', model_name(model)];

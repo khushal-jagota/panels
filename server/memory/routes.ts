@@ -1,3 +1,8 @@
+import { CHAT_EXPORTS } from '../drivers/built_in.ts';
+import type { ChatSelection } from './chats.ts';
+import type { VoiceNote } from './voice.ts';
+import { file_part, requested_part } from '../files/routes.ts';
+import { sendFile } from '../core/http/static.ts';
 import { Transfers } from './transfers.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -116,17 +121,73 @@ export function create_memory_routes({
     const view = async () => ({
       ...(await memory.view()),
       learning: learning.view(),
+      chat_exports: CHAT_EXPORTS,
       past: past?.view(),
     });
     app.get('/memory', view);
     app.get('/memory/past-work/:id', async (request) =>
       past!.report(caller(request), (request.params as { id: string }).id),
     );
+    app.post(
+      '/memory/chats',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['format', 'chats'],
+            properties: {
+              format: { enum: Object.values(CHAT_EXPORTS).map(({ format }) => format) },
+              chats: {
+                type: 'array',
+                minItems: 1,
+                items: { type: 'object', additionalProperties: true },
+              },
+              save: { type: 'boolean' },
+            },
+          },
+        },
+      },
+      async (request) => {
+        only_the_user(request);
+        return memory.chats(request.body as ChatSelection);
+      },
+    );
+    app.post(
+      '/memory/voice',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'transcript'],
+            properties: {
+              id: { type: 'string', format: 'uuid' },
+              transcript: { type: 'string' },
+              recording: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['audio', 'original', 'media_type'],
+                properties: {
+                  audio: { type: 'string' },
+                  original: { type: 'string' },
+                  media_type: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+      },
+      async (request) => {
+        only_the_user(request);
+        return memory.voice(request.body as VoiceNote);
+      },
+    );
     const transfers = new Transfers();
     app.post('/memory/past-work', async (request) => {
       const actor = caller(request);
       const input = transfers.receive(actor, request.body);
-      return input ? past!.preview(actor, input) : { received: true };
+      return input ? past!.preview(input) : { received: true };
     });
     app.post('/memory/past-work/:id/:action', async (request) => {
       only_the_user(request);
@@ -202,6 +263,22 @@ export function create_memory_routes({
     app.post('/memory/commands/:name', async (request) => {
       const { name } = request.params as { name: string };
       return memory.use(caller(request), name, request.body ?? {});
+    });
+  };
+}
+
+export function memory_files(memory: MemoryService): FastifyPluginAsync<AreaServices> {
+  return async (app, services) => {
+    app.get<{ Params: { '*': string } }>('/files/memory/*', async (request, reply) => {
+      const name = request.params['*'];
+      const path = await memory.original(services.identity(request).principal, name);
+      const part = requested_part(request);
+      if (part !== undefined) return file_part(path, part);
+      reply
+        .header('cache-control', 'private, no-store')
+        .header('content-disposition', 'attachment; filename="' + name.split('/').at(-1) + '"');
+      await sendFile(request, reply, path, { mime: 'application/octet-stream' });
+      return reply;
     });
   };
 }

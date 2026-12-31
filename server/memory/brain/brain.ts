@@ -1,3 +1,5 @@
+import { ingest_chats, type ChatFormat } from '../chats.ts';
+import type { ReadPicture } from './media.ts';
 import { clean_text } from '../secrets.ts';
 import { search_answer } from './stage_results.ts';
 import { randomBytes } from 'node:crypto';
@@ -219,7 +221,18 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
-  store_file(path: string, slug: string): Promise<void> {
+  read_media(path: string, read_picture: ReadPicture, from: number) {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.read_media(path, read_picture, from));
+  }
+  ingest_chats(format: ChatFormat, chats: unknown[], preview: boolean) {
+    const running = this.#ready();
+    return this.#until_stop(
+      running,
+      ingest_chats(running.gbrain, this.#options.folder.temporary, format, chats, preview),
+    );
+  }
+  store_file(path: string, slug: string) {
     const running = this.#ready();
     return this.#until_stop(running, running.gbrain.store_file(path, slug));
   }
@@ -260,11 +273,15 @@ export class Brain {
     if (this.#state!.source_ports?.[source] !== address.port)
       await this.#add_source(gbrain, source, address, time_zone);
     // A stop waits for this. After a read that is cut off, there is often no new copy for the backup.
-    const { code, err } = await gbrain.run(['sync', '--source', SOURCE_IDS[source]], {
+    const { code, out, err } = await gbrain.run(['sync', '--source', SOURCE_IDS[source]], {
       limit_seconds: null,
     });
-    // The text of GBrain can name a chat, so the log gets only its code.
-    if (code !== 0) throw new Error(/Error \[\w+\]/.exec(err)?.[0] ?? `sync ended with ${code}`);
+    if (code === 0) return;
+    // The text of GBrain can name a chat, so the log gets only its code and how many failed.
+    const partial = /^Sync PARTIAL \[(\w+)\](?:: (\d+) )?/m.exec(out)?.slice(1).filter(Boolean);
+    throw new Error(
+      /Error \[\w+\]/.exec(err)?.[0] ?? partial?.join(', ') ?? `sync ended with ${code}`,
+    );
   }
   /** Null when a stop ended it. */
   async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {
