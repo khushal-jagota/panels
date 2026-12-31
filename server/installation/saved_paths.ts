@@ -18,6 +18,7 @@ import {
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { newest_setting } from '../core/setting_names.ts';
 import { replace_existing_text } from '../environments/updates/attempts.ts';
 
 export interface NameChange {
@@ -97,6 +98,23 @@ export function change_text_file(path: string, changes: readonly NameChange[]): 
   const changed = with_exact_paths(text, changes);
   if (changed !== text) replace_existing_text(path, changed, statSync(path).mode & 0o777);
   return changed !== text;
+}
+
+/** A file of `NAME=value` lines. The earlier names stay, so a home that moves back still works. */
+export function add_newest_settings(path: string): void {
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return;
+  const text = readFileSync(path, 'utf8');
+  const settings = [...text.matchAll(/^((?:export )?)(\w+)=(.*)$/gm)];
+  const present = new Set(settings.map(([, , name]) => name));
+  const added = settings
+    .filter(([, , name]) => !present.has(newest_setting(name!)))
+    .map(([, before, name, value]) => `${before}${newest_setting(name!)}=${value}\n`);
+  if (added.length)
+    replace_existing_text(
+      path,
+      text.replace(/\n?$/, '\n') + added.join(''),
+      statSync(path).mode & 0o777,
+    );
 }
 
 /** The links in `folder`, and in the folders below it down to `depth`, that lead to a moved folder. */

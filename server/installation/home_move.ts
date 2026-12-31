@@ -31,8 +31,10 @@ import type { HomeControlDependencies } from './home_control.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import { refusal_words } from './refusal_words.ts';
 import {
+  add_newest_settings,
   change_checkouts,
   change_home_records,
+  change_links,
   change_notes,
   change_text_file,
   json_files,
@@ -40,6 +42,7 @@ import {
   type NameChange,
 } from './saved_paths.ts';
 import {
+  addition_with_newest_names,
   home_job_file,
   home_service_names,
   home_units,
@@ -53,8 +56,13 @@ export interface HomeMovePlan {
   readonly folders: readonly NameChange[];
   readonly root: NameChange;
   readonly service: NameChange;
-  /** Then each unit of the account gets the new paths, and its description the new name. Linux only. */
-  readonly every_unit?: boolean;
+  /** For a home that a person set up by hand, on Linux. */
+  readonly by_hand?: {
+    /** Files of settings that a unit reads. Each setting gets its newest name too. */
+    readonly settings_files: readonly string[];
+    /** Folders with links that lead to a folder of this move. */
+    readonly links: readonly string[];
+  };
   /** Other units of the account that name this home, or that get a new name. Linux only. */
   readonly other_units: readonly NameChange[];
 }
@@ -323,7 +331,7 @@ function read_start_files(plan: HomeMovePlan, host: Host): Record<string, string
       found[path] = readFileSync(path, 'utf8');
   };
   const others =
-    plan.every_unit && host.system === 'linux'
+    plan.by_hand && host.system === 'linux'
       ? readdirSync(unit_directory(host.account_home)).filter((name) => UNIT.test(name))
       : // The machine code of a join can work for this home, after a move of the home.
         host.system === 'linux'
@@ -360,10 +368,10 @@ function new_start_files(
     const changed = with_exact_paths(content, changes);
     return {
       path,
-      content: plan.every_unit
-        ? changed.replace(/^Description=.*$/gm, (line) =>
-            line.replace(/\bPanels\b/g, 'Regular Staff'),
-          )
+      content: plan.by_hand
+        ? addition_with_newest_names(changed)
+            .replaceAll('/app/bin/panels-launcher', '/app/bin/regular-staff-launcher')
+            .replace(/^Description=.*$/gm, (line) => line.replace(/\bPanels\b/g, 'Regular Staff'))
         : changed,
       old,
     };
@@ -444,6 +452,17 @@ function change_saved(
     ])
       change_text_file(path, changes);
     if (forward) change_job_names();
+  });
+  step('the files of settings', () => {
+    for (const from of plan.by_hand?.settings_files ?? []) {
+      const path = with_exact_paths(from, plan.folders);
+      change_text_file(path, changes);
+      if (forward) add_newest_settings(path);
+    }
+  });
+  step('the links', () => {
+    for (const from of plan.by_hand?.links ?? [])
+      change_links(with_exact_paths(from, plan.folders), changes);
   });
   step('the commands', () => {
     for (const name of [HOME_COMMAND, INSTALLED_NAMES.staff_command.newest])

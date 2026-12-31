@@ -79,7 +79,7 @@ export function move_folders(moves: readonly NameChange[]): void {
 }
 export function move_folders_back(moves: readonly NameChange[]): void {
   for (const { from, to } of [...moves].reverse()) {
-    if (is_folder(to)) {
+    if (taken(to) && !is_link(to)) {
       if (is_link(from) && readlinkSync(from) === to) rmSync(from);
       renameSync(to, from);
     } else if (is_link(to)) rmSync(to);
