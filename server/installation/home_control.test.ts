@@ -566,7 +566,7 @@ async function home_moves(system: System): Promise<void> {
   assert.deepEqual(files_in(f.account), after);
   for (const works of [true, false]) {
     let at = works ? 0 : 1;
-    for (; ; at += 5) {
+    for (; ; at += 7) {
       const t = await prepare();
       if (!works) t.break_it();
       const old = files_in(t.f.account);

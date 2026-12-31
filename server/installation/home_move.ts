@@ -169,7 +169,10 @@ export async function ask_way_back(
   control: HomeControlDependencies,
 ): Promise<HomeMovePlan> {
   const record = read_home_move(folder);
-  if (record?.result !== 'moved') throw new Error(`No home moved with the list in ${folder}.`);
+  // The start of an earlier way back can fail after its list is written.
+  const asked = record?.result === null && record.way === 'back to the old names';
+  if (record === null || (record.result !== 'moved' && !asked))
+    throw new Error(`No home moved with the list in ${folder}.`);
   // The keychain of a Mac has the logins only under their new names then.
   if (control.host.system === 'darwin') throw new Error('This works only on Linux.');
   await refuse_busy_home(record.plan.root.to, control);
@@ -339,6 +342,8 @@ async function go_back(
   await services.forget_files();
   await turn('on', plan.root.from, deps);
   for (const [name, was] of Object.entries(record.units)) await deps.other_units.start(name, was);
+  if (host.system === 'linux')
+    await deps.other_units.forget(service_changes(plan, host).map(({ to }) => to));
 }
 
 /** An update makes the unit of its installer again, with a name from the path of the home then. */
