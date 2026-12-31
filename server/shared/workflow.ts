@@ -133,8 +133,14 @@ export interface WaitingGuidance {
   readonly review_questions: readonly string[];
   readonly reason: string;
   readonly problem: string | null;
-  /** What stays of the text of today, word for word, when the User says yes. */
+  /** The rules that stay when the User says yes: each line of today word for word, or its shorter rule. */
   readonly hard_facts?: string;
+  /** The rules of the text of today that the new text says in fewer words, with their old lines. */
+  readonly shorter?: readonly { readonly rule: string; readonly lines: readonly string[] }[];
+  /** The lines of the text of today that the new text says in its own words, as the writer claims. */
+  readonly in_paragraph?: readonly string[];
+  /** The lines of the text of today that go away with the yes, word for word. */
+  readonly left_out?: readonly string[];
 }
 export interface StageLearning {
   /** The memory does not change what is locked. */
