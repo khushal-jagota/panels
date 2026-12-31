@@ -1,15 +1,14 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { shownRailFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import type { AvatarCharacter } from "../../../server/managers/logic/avatar";
-  import { printScene } from "../lib/sidebarScene";
+  import { afterNextFrame, inQuietMoment, printScene } from "../lib/sidebarScene";
   import { wideLayout } from "../lib/stage/frame.svelte";
   import { sidebarHeader } from "../lib/sidebarHeader";
-  import { fade } from "svelte/transition";
   import { timingProgress } from "../lib/motion/timings";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
   import { colourStep } from "../lib/stage/seams";
@@ -36,9 +35,27 @@
   const kind = $derived(speech ? conversationSignalKind(signal) : null);
   let character = $state<AvatarCharacter>();
   const family = $derived(colour ?? "colour-steel");
-  function sceneFade(node: HTMLElement) {
+  // The picture has hundreds of shapes. It is drawn once, before the first change to Managers only, and then stays.
+  let pictured = $state(untrack(() => large));
+  $effect.pre(() => { if (large) pictured = true; });
+  onMount(() => inQuietMoment(() => pictured = true));
+  // The portrait has the right size on the page at once. Its drawing gets the new sharpness later.
+  const portraitPixels = $derived(large ? 104 : 52);
+  let drawnPixels = $state(untrack(() => portraitPixels));
+  $effect(() => {
+    const next = portraitPixels;
+    if (untrack(() => drawnPixels) !== next) return inQuietMoment(() => drawnPixels = next);
+  });
+  // The crew rises into view after the card starts to grow, so the first frame does not wait for its figures.
+  let crewArrived = $state(untrack(() => large));
+  $effect(() => {
+    if (!large) crewArrived = false;
+    else if (!untrack(() => crewArrived)) return afterNextFrame(() => crewArrived = true);
+  });
+  // Svelte's fade reads the opacity of each node, so each card styles the whole sidebar again.
+  function sceneFade(_node: HTMLElement) {
     const timing = timingProgress("move");
-    return fade(node, { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : timing.duration, easing: timing.easing });
+    return { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : timing.duration, easing: timing.easing, css: (t: number) => `opacity: ${t}` };
   }
   let placement = $state.raw<HeaderPlacement>();
   let marks = $state<HTMLElement>();
@@ -68,15 +85,15 @@
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="identity" data-has-preview use:sidebarHeader={{large, marked: !!colour, crewed: !!workingTickets?.length, title, onPlace: (next) => placement = next}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
     <a class="item-head" aria-keyshortcuts={chief ? undefined : "Alt+ArrowUp Alt+ArrowDown"} data-signal={kind} class:lit class:marked={!!colour} {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
-      {#if large}
-        <span class="dye" aria-hidden="true" transition:sceneFade data-fill={selected || !wideLayout.current ? 2 : pointed || focused ? 1 : 0}
+      {#if pictured}
+        <span class="dye" aria-hidden="true" data-shown={large ? "" : undefined} data-fill={selected || !wideLayout.current ? 2 : pointed || focused ? 1 : 0}
           style:--paint={colourStep(family, "lit")} style:--art-color={colourStep(family,"light")}
           style:--art-deep={colourStep(family,"deep")} style:--art-ink={colourStep(family,"fill")}>
-          <span class="illustration"><span class="print" use:printScene={character}></span></span>
+          <span class="illustration"><span class="print" use:printScene={{ character, shown: large }}></span></span>
         </span>
       {/if}
       <span class="item-title">
-        {#if colour}<FeltAvatar {owner} onPaint={(next) => character = next} size={large ? 104 : 52} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}
+        {#if colour}<FeltAvatar {owner} onPaint={(next) => character = next} size={drawnPixels} role="mini" markStep={lit ? "lit" : "rest"} class="rail-avatar" />{/if}
         <span class="item-name">{linkLabels(title)}</span>
         {#if speech && workingTickets}<span class="crew-words">{staffWorking(workingTickets.length)}</span>{/if}
       </span>
@@ -92,7 +109,7 @@
           <ConversationSignalMark {signal} {conversationId} />
         {/if}
       </span>
-      {#if speech && colour && placement}
+      {#if speech && crewArrived && colour && placement}
         <span class="crew-stage" transition:sceneFade>
           <ManagerCrew {id} {character} {colour} tickets={workingTickets} {placement} {pointed} lit={selected || pointed || focused}
             dots={() => kind === "working" && marks ? [...marks.querySelectorAll<HTMLElement>(".own i")] : []} />
@@ -100,7 +117,8 @@
       {/if}
     </a>
   </div>
-  <TicketGroups groups={shown} {selectedTicketId} {ticketHref} {onTicket} {onWorkerHover} {onLeave} />
+  <!-- Beside the header, a new row would make the browser style the whole picture again. -->
+  <div class="card-tickets"><TicketGroups groups={shown} {selectedTicketId} {ticketHref} {onTicket} {onWorkerHover} {onLeave} /></div>
 </section>
 </div>
 <style>
@@ -111,8 +129,11 @@
   .manager-card.bare { padding-bottom:0; }
   .identity { container-type:size; position:relative; z-index:1; margin:0 calc(-1 * var(--rail-bubble-pad)) var(--rail-head-gap); min-height:var(--rail-head-height); overflow:clip; border-radius:var(--rail-bubble-radius) var(--rail-bubble-radius) var(--radius-md) var(--radius-md); transition:margin-bottom var(--timing-move-duration) var(--timing-ease); }
   .manager-card.bare .identity { margin-bottom:0; border-radius:var(--rail-bubble-radius); }
-  .item-head { position:absolute; inset:0; display:block; color:inherit; text-decoration:none; cursor:pointer; -webkit-touch-callout:none; }
-  .dye { position:absolute; inset:0; pointer-events:none; }
+  .card-tickets { display:contents; }
+  /* Everything inside inherits a custom property, so a change of the header's key would restyle the whole picture. */
+  .item-head { --key-step:initial; --key-shadow:initial; position:absolute; inset:0; display:block; color:inherit; text-decoration:none; cursor:pointer; -webkit-touch-callout:none; }
+  .dye { position:absolute; inset:0; pointer-events:none; opacity:0; content-visibility:hidden; transition:opacity var(--timing-move-duration) var(--timing-ease),content-visibility var(--timing-move-duration) allow-discrete; }
+  .dye[data-shown] { opacity:1; content-visibility:visible; }
   .item-head:not(.marked) { left:var(--space-3); }
   .item-title :global(.rail-avatar),.item-name,.signal {position:absolute;top:0;left:0;transform-origin:0 0;pointer-events:none}
   .item-title :global(.rail-avatar) {width:104px; height:104px; opacity:.94;transition:opacity var(--timing-state-duration) var(--timing-ease)}
@@ -166,8 +187,9 @@
    .identity:global([data-narrow]) :is(.letter,.own){left:51px;bottom:43px}
    .identity:global([data-stacked]) :is(.letter,.own){left:53px;top:10px;bottom:auto}
    .print{mask-image:none;left:auto;width:100%;contain:strict}
-   .identity:global([data-large]){container-type:normal}
-   .identity:global([data-large]):not(:global([data-visible])) .print{content-visibility:hidden}
+   /* As a container, the header makes each shape of its picture follow its height. Only a name that bends reads the height. */
+   .identity:not(:global([data-name-bends])){container-type:normal}
+   .identity:not(:global([data-visible])) .print{content-visibility:hidden}
    .identity:not(:global([data-visible])) .illustration :global(svg){transition:none}
   }
   @property --name-bend { syntax:"<number>";initial-value:0;inherits:false }
@@ -183,7 +205,7 @@
    .identity:global([data-large][data-visible]) .item-title :global(.rail-avatar){transition-property:opacity,transform;transition-duration:var(--timing-state-duration),var(--timing-move-duration)}
   }
   @media (prefers-reduced-motion:reduce){
-   .letter,.own,.print,.illustration :global(svg){transition:none!important}
+   .dye,.letter,.own,.print,.illustration :global(svg){transition:none!important}
   }
   .illustration{display:block;position:absolute;inset:0 0 auto;height:100%;overflow:clip;--shadow:var(--stage-ground)}
   .illustration :global(svg){mask-image:var(--print-mask,none);display:block;width:100%;height:100%;opacity:.64;transition:opacity var(--timing-move-duration) var(--timing-ease)}

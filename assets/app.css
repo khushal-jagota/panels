@@ -4289,8 +4289,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :is(#key, .identity) { transition:var(--key-motion), margin-bottom var(--timing-move-duration) var(--timing-ease); }
   :is(#key, .identity)[data-large][data-visible] { transition:var(--key-motion), margin-bottom var(--timing-move-duration) var(--timing-ease), height var(--timing-move-duration) var(--timing-ease); }
   .identity:hover:not(:has(> [aria-current])) { overflow:visible; }
-  .identity:has(.dye) { --key-step:rgb(255 255 255 / 0%); --key-shadow:var(--key-card-shadow); }
-  .identity:has(.dye):is(:hover, [data-key="down"]):not(:has(> [aria-current])) { background:var(--key-card-fill); }
+  .identity[data-large] { --key-step:rgb(255 255 255 / 0%); --key-shadow:var(--key-card-shadow); }
+  .identity[data-large]:is(:hover, [data-key="down"]):not(:has(> [aria-current])) { background:var(--key-card-fill); }
   .identity :is(.item-head, .dye) { overflow:clip; border-radius:inherit; }
   .identity .dye::after { content:""; position:absolute; inset:0; border-radius:inherit; transition:box-shadow var(--timing-state-duration) var(--timing-ease); }
   .identity:hover .dye::after { box-shadow:var(--key-bright-shadow); }
