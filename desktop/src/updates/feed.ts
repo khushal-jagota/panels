@@ -9,6 +9,12 @@ import { releaseRepository, REPOSITORY_API } from '../this_computer/release';
 
 
 export async function updateFeed(signal?: AbortSignal): Promise<string> {
+  const feed = await releaseFeed('desktop', signal);
+  if (!feed) throw new Error('No stable desktop release exists');
+  return feed.url;
+}
+
+export async function releaseFeed(platform: 'desktop' | 'linux', signal?: AbortSignal) {
   const report = reporter();
   const metadata = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'));
   if (metadata.panelsUpdateFeed !== undefined) {
@@ -16,7 +22,7 @@ export async function updateFeed(signal?: AbortSignal): Promise<string> {
     if (feed?.provider !== 'generic' || typeof feed.url !== 'string') throw new Error('Invalid packaged proof feed');
     const url = new URL(feed.url);
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid packaged proof feed URL');
-    return url.href;
+    return { url: url.href, version: undefined };
   }
 
   let repository: string | undefined;
@@ -41,7 +47,7 @@ export async function updateFeed(signal?: AbortSignal): Promise<string> {
     if (!Array.isArray(entries)) throw new UpdateFault('metadata', 'Invalid desktop release list');
     for (const entry of entries) {
       if (typeof entry?.tag_name !== 'string' || typeof entry.draft !== 'boolean' || typeof entry.prerelease !== 'boolean') continue;
-      const release = desktopRelease(entry.tag_name, entry.draft, entry.prerelease);
+      const release = desktopRelease(entry.tag_name, entry.draft, entry.prerelease, platform);
       if (!release) continue;
       const tag = encodeURIComponent(release.tag);
       const current = releaseRepository(entry.html_url, tag);
@@ -54,7 +60,6 @@ export async function updateFeed(signal?: AbortSignal): Promise<string> {
     if (entries.length < 100) break;
   }
   const newest = newestDesktopRelease(releases);
-  const feed = newest && feeds.get(newest.tag);
-  if (!feed) throw new Error('No stable desktop release exists');
-  return feed;
+  if (!newest) return null;
+  return { url: feeds.get(newest.tag)!, version: newest.version.join('.') };
 }
