@@ -81,6 +81,7 @@ const bootstrap = qualifying
   ? join(base, 'predecessor-install.py')
   : join(source, 'scripts/regular_staff_install.py');
 // A replay joins through the previous installer, even after the defaults change.
+import { open_app } from '../../environments/release/testing/app_window.ts';
 const script = await readFile(bootstrap, 'utf8');
 const table = /^INSTALLED_NAMES: .* = (\{\n[^]*?\n\})$/m.exec(script);
 const names = table ? JSON.parse(table[1]!) : null;
@@ -186,8 +187,8 @@ const primitives =
     : new LinuxWorkerProcesses();
 const execution: ReleaseExecution = {
   child_processes: owner,
-  signal: AbortSignal.timeout((qualifying ? 70 : 12) * 60_000),
-  deadline: performance.now() / 1000 + (qualifying ? 70 : 12) * 60,
+  signal: AbortSignal.timeout((qualifying ? 110 : 12) * 60_000),
+  deadline: performance.now() / 1000 + (qualifying ? 110 : 12) * 60,
 };
 const phases: Record<string, number> = {};
 const report: Record<string, unknown> = {
@@ -437,6 +438,17 @@ async function home_moves_in_its_update() {
   moved = !update_hangs;
   await home_answers();
   await check_place(moved, '');
+  await check_mac_jobs('update');
+  await goes_on('update', [update_work!]);
+  await update_app?.finds_the_home();
+  await update_app?.close();
+  if (update_app) {
+    // The person quits the app and opens it again.
+    const again = await open_app({ base, evidence, url, name: 'opened-again' });
+    await again.finds_the_home();
+    await again.close();
+    update_app = null;
+  }
   await let_work_end(place, update_work!);
   await check_work_ended(place, update_work!, 2);
   const begun = Date.parse(text.split(' ')[0]!);
@@ -529,6 +541,139 @@ async function home_hangs(minutes = 8) {
     await delay(50);
   }
 }
+type Work = Awaited<ReturnType<typeof manager_works>>;
+/** The agent goes on soon after the home answers, and does not wait until the hold ends. */
+async function goes_on(what: string, works: readonly Work[]) {
+  const started = performance.now();
+  for (const work of works)
+    while ((await work.starts()) < 2) {
+      assert.ok(performance.now() - started < 120_000, `The agent does not go on: ${work.name}`);
+      await delay(250);
+    }
+  report['agents_go_on_seconds_' + what] = (performance.now() - started) / 1000;
+}
+const OURS = /^com\.(panels|regularstaff)\./;
+/** The jobs of launchd that are ours, with their process, and the files that a login starts. */
+async function mac_jobs() {
+  const { stdout } = await run_release_command(
+    ['/bin/launchctl', 'print', domain],
+    { environment, timeout_seconds: 30 },
+    execution,
+  );
+  const services = /\n\tservices = \{\n([^]*?)\n\t\}/.exec(stdout)?.[1];
+  assert.ok(services, 'launchd shows its services');
+  const jobs = services
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/))
+    .filter((words) => OURS.test(words.at(-1)!))
+    .map((words) => ({ label: words.at(-1)!, pid: Number(words[0]) || 0 }));
+  const at_login = (await readdir(join(home, 'Library/LaunchAgents')))
+    .filter((name) => OURS.test(name))
+    .sort();
+  return { jobs, at_login };
+}
+/** On a Mac: one job of the move at the most, the login items of this place, and no job of the other. */
+async function check_mac_jobs(step: string) {
+  if (system !== 'darwin') return;
+  // The trial of a joined machine can still settle.
+  for (const until = performance.now() + 60_000; ; await delay(2_000))
+    try {
+      return await check_mac_jobs_now(step);
+    } catch (error) {
+      if (performance.now() > until) throw error;
+    }
+}
+async function check_mac_jobs_now(step: string) {
+  const seen = await mac_jobs();
+  report['mac_jobs_' + step] = seen;
+  const labels = seen.jobs.map(({ label }) => label);
+  assert.equal(new Set(labels).size, labels.length, step);
+  assert.equal(labels.filter((label) => label.includes('home-move')).length, 1, step);
+  const [here, away] = moved
+    ? [INSTALLED_NAMES.home_service.newest, service]
+    : [service, INSTALLED_NAMES.home_service.newest];
+  const of = (name: string) => (label: string) =>
+    label === name || (label.startsWith(name + '.') && !label.includes('.home-move'));
+  assert.deepEqual(labels.filter(of(away)), [], step + ': a job of the other place');
+  assert.deepEqual(
+    seen.at_login.filter((name) => of(away)(name.replace(/\.plist$/, ''))),
+    [],
+    step,
+  );
+  assert.ok(
+    !seen.at_login.some((name) => name.includes('home-move')),
+    step + ': it moves at login',
+  );
+  for (const label of [here, here + '.machine', joined_job_now()]) {
+    assert.ok(seen.at_login.includes(label + '.plist'), `${step}: no login item for ${label}`);
+    assert.ok(seen.jobs.find((job) => job.label === label)?.pid, `${step}: ${label} does not run`);
+  }
+}
+/**
+ * What launchd does with our jobs at a logout and at the next login: all go, and each file in
+ * LaunchAgents starts. The session of the person stays, so it is no real logout.
+ */
+async function jobs_end_and_login_starts_them(step: string, ticket_folder: string) {
+  if (system !== 'darwin') return;
+  const before = await move_report();
+  for (const { label } of (await mac_jobs()).jobs)
+    await run_release_command(
+      ['/bin/launchctl', 'bootout', `${domain}/${label}`],
+      { environment, timeout_seconds: 90, allow_nonzero: true },
+      execution,
+    );
+  const until = performance.now() + 120_000;
+  while ((await mac_jobs()).jobs.length > 0) {
+    assert.ok(performance.now() < until, 'Our jobs do not end');
+    await delay(500);
+  }
+  for (const name of (await mac_jobs()).at_login)
+    await run('login-' + step + '-' + name, [
+      '/bin/launchctl',
+      'bootstrap',
+      domain,
+      await realpath(join(home, 'Library/LaunchAgents', name)),
+    ]);
+  await home_answers();
+  await check_place(moved, ticket_folder);
+  assert.equal(await move_report(), before, 'Something moved at the login');
+  const seen = await mac_jobs();
+  report['mac_jobs_login_' + step] = seen;
+  assert.ok(!seen.jobs.some(({ label }) => label.includes('home-move')));
+  for (const name of [home_job_now(service), home_job_now(service + '.machine'), joined_job_now()])
+    assert.ok(seen.jobs.find(({ label }) => label === name)?.pid, `${step}: ${name} does not run`);
+}
+/** The way back by command, with agents at work and the window of the app open. */
+async function person_goes_back(name: string, machine_id: string, ticket_folder: string) {
+  const workspace = join(base, 'workspace-back-' + name);
+  await mkdir(workspace, { mode: 0o700 });
+  const works = [
+    await manager_works(place, 'back-' + name + '-home'),
+    await joined_computer_works(place, 'back-' + name + '-joined', machine_id, workspace),
+  ];
+  const app = app_opens ? await open_app({ base, evidence, url, name: 'back-' + name }) : null;
+  await app?.finds_the_home();
+  await run('home-way-back-' + name, [
+    node(),
+    join(new_place, 'app/server/installation/move_home.ts'),
+    new_place,
+    '--back',
+  ]);
+  report['home_way_back_' + name] = await move_report();
+  moved = false;
+  await home_answers();
+  await goes_on('back_' + name, works);
+  for (const work of works) {
+    await let_work_end(place, work);
+    await check_work_ended(place, work, 2);
+  }
+  await app?.finds_the_home();
+  await app?.close();
+  await check_place(false, ticket_folder);
+  await check_mac_jobs('back_' + name);
+}
+const app_opens = process.env.APP_WINDOW === '1';
+let update_app = null as Awaited<ReturnType<typeof open_app>> | null;
 const OTHER_COMPUTER = 'other-computer.service';
 let other_joined = false;
 /**
@@ -625,24 +770,20 @@ async function move_with_work(
     assert.equal(await main_pid('other-computer'), other_pid);
   }
   // The joined machine of this account stops with the home, so its agent goes on one time.
+  await goes_on(name, [joined, at_home]);
   await let_work_end(place, joined);
   await check_work_ended(place, joined, 2);
   await let_work_end(place, at_home);
   await check_work_ended(place, at_home, 2);
+  await check_mac_jobs(name);
 }
 async function home_goes_back_and_moves_again(ticket_folder: string, machine_id: string) {
   const other = system === 'linux' ? await other_computer_joins() : null;
   await turns_after_the_move(url, machine_id, 'workspace-after-move');
-  await run('home-way-back', [
-    node(),
-    join(new_place, 'app/server/installation/move_home.ts'),
-    new_place,
-    '--back',
-  ]);
-  report.home_way_back = await move_report();
-  moved = false;
-  await home_answers();
-  await check_place(false, ticket_folder);
+  await jobs_end_and_login_starts_them('after_the_update', ticket_folder);
+  await turns_after_the_move(url, machine_id, 'workspace-after-login');
+  await person_goes_back('first', machine_id, ticket_folder);
+  await jobs_end_and_login_starts_them('after_the_way_back', ticket_folder);
   await turns_after_the_move(url, machine_id, 'workspace-after-way-back');
   await move_with_work('hang', machine_id, other, home_hangs, 'went back');
   await check_place(false, ticket_folder);
@@ -671,16 +812,7 @@ async function home_goes_back_and_moves_again(ticket_folder: string, machine_id:
   await check_place(true, ticket_folder);
   await turns_after_the_move(url, machine_id, 'workspace-after-power');
   // This home was updated inside the app, moved, and goes back once more by the command.
-  await run('home-way-back-at-the-end', [
-    node(),
-    join(new_place, 'app/server/installation/move_home.ts'),
-    new_place,
-    '--back',
-  ]);
-  report.home_way_back_at_the_end = await move_report();
-  moved = false;
-  await home_answers();
-  await check_place(false, ticket_folder);
+  await person_goes_back('at_the_end', machine_id, ticket_folder);
   await turns_after_the_move(url, machine_id, 'workspace-after-last-way-back');
   // Forward once more in the same login: launchd still knows the job of the way back.
   await move_with_work('again', machine_id, other, folder_moves, 'moved');
@@ -1391,6 +1523,7 @@ try {
       await absent(new_place);
       await absent(new_place + '.move');
       if (system === 'darwin') app_before = await digest_machine_build(mac_now().app);
+      if (system === 'darwin') report.mac_jobs_before = await mac_jobs();
       report.updated_in_the_app_before = { to: through, joined_service: joined_job_now() };
     }
     const old_names =
@@ -1448,6 +1581,10 @@ try {
             async before_update(page) {
               update_work = await manager_works(place, 'update');
               page_states = await watch_update(page);
+              if (app_opens) {
+                update_app = await open_app({ base, evidence, url, name: 'update' });
+                await update_app.finds_the_home();
+              }
               if (update_hangs) {
                 hanging = home_hangs(40);
                 hanging.catch(() => {});
@@ -1604,8 +1741,14 @@ try {
           report.journal_error = String(error);
         });
     }
-    const jobs =
-      system === 'linux'
+    await (update_app as Awaited<ReturnType<typeof open_app>> | null)?.close().catch(() => {});
+    /** The real logout is a step of its own, and needs the installed home. */
+    const keeps = process.env.KEEP_INSTALLED === '1' && !failed;
+    report.kept_for_the_logout = keeps;
+    if (keeps) births.clear();
+    const jobs = keeps
+      ? []
+      : system === 'linux'
         ? [
             ...(other_joined ? [OTHER_COMPUTER] : []),
             ...(join_attempted ? [joined_job_now()] : []),
@@ -1704,7 +1847,7 @@ try {
       await delay(100);
     }
     assert.ok(retired, 'An installed process or captured descendant survives service stop');
-    await check_home_port(port);
+    if (!keeps) await check_home_port(port);
     report.cleanup = report.process_capture_error
       ? 'Jobs stopped and port free; process capture was incomplete.'
       : 'all attempted jobs stopped, captured native process births retired, server port free';
