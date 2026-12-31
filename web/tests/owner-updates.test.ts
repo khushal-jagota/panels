@@ -1,5 +1,6 @@
 import { usedOnAnotherDay } from "../src/lib/phone/installedApp.svelte";
 import { showStoppedCard } from "../src/lib/connections/stopped";
+import { blinks, due } from "../src/lib/wrapped/draw";
 import { wrappedCard } from "../src/lib/wrapped/month.svelte";
 import { agentProgramCard } from "../src/lib/updates/agentPrograms.svelte";
 import { releasePageCard, RELEASE_PAGE_HREF } from "../src/lib/updates/releasePage.svelte";
@@ -145,7 +146,7 @@ describe("the update cover and sidebar", () => {
     expect([left(14.25, 14), left(15, 14), left(73, 14), left(74, 14)]).toEqual([.75, 0, 0, 1]);
 
     // A month: the offer, the work without a way to close it, a failure, and the card that stays until somebody opens the page.
-    const december = { month: "2026-12", name: "December", type: null, tokens: 25_000 }, wrap = vi.fn(), openPage = vi.fn();
+    const december = { month: "2026-12", name: "December", type: null, tokens: 25_000, counting: false }, wrap = vi.fn(), openPage = vi.fn();
     const month = (change: object, waits: string | null = null) =>
       wrappedCard({ offer: december, months: [december], running: null, failed: null, agent: { key: "sample", label: "Sample" }, missing: null, ...change }, waits, { wrap, open: openPage });
     expect(month({ offer: null })).toBeNull();
@@ -164,6 +165,16 @@ describe("the update cover and sidebar", () => {
       .toMatchObject({ title: "December is not wrapped yet", line: "Sample reached its limit.", action: "Try again" });
     expect(month({ failed: { month: "2026-12", name: "December", problem: "signed_out", agent: "Other" } }))
       .toMatchObject({ title: "Other is signed out", line: "Sample uses about 25,000 tokens" });
+    // A finished page sleeps until the next blink. No eye can move before it wakes, and it must sleep most of the time.
+    let wakes = 0, drawn = 0, eye = 0;
+    for (let life = 0; life < 30; life += 1 / 60) {
+      due.at = Infinity;
+      const now = blinks(life, 3);
+      if (life < wakes) expect(now).toBe(eye); else { drawn++; wakes = due.at; }
+      eye = now;
+    }
+    expect(eye).toBe(0);
+    expect(drawn).toBeLessThan(120);
     const made = { offer: null, months: [{ ...december, type: "The Goat Keeper", tokens: null }] };
     expect(month(made)).toBeNull();
     const ready = month(made, "2026-12")!;

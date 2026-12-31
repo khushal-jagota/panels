@@ -29,8 +29,18 @@ import { watchPagesAhead } from "../pagesAhead";
 const LAYOUT_JUMP = "data-artifact-viewer-swap";
 let layoutJumpHolds = 0;
 
+/** The sidebar's colors and marks jump too. A rule that stops their transitions would name each
+ *  element of the sidebar, and the browser would style all of them again, twice for each file. */
+function endSidebarTransitions(event?: Event): void {
+  const sidebar = document.querySelector(".workspace-rail");
+  const changed = event ? event.target as Element : sidebar;
+  if (!sidebar?.contains(changed)) return;
+  for (const animation of changed!.getAnimations({ subtree: true })) if (animation instanceof CSSTransition) animation.finish();
+}
+
 function holdLayoutJump(): () => void {
   if (typeof document === "undefined") return () => undefined;
+  if (layoutJumpHolds === 0) document.addEventListener("transitionrun", endSidebarTransitions);
   layoutJumpHolds += 1;
   document.documentElement.setAttribute(LAYOUT_JUMP, "");
   let released = false;
@@ -38,7 +48,9 @@ function holdLayoutJump(): () => void {
     if (released) return;
     released = true;
     layoutJumpHolds -= 1;
-    if (layoutJumpHolds === 0) document.documentElement.removeAttribute(LAYOUT_JUMP);
+    if (layoutJumpHolds > 0) return;
+    document.documentElement.removeAttribute(LAYOUT_JUMP);
+    document.removeEventListener("transitionrun", endSidebarTransitions);
   };
 }
 
@@ -127,7 +139,7 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   if (!page || typeof page.startViewTransition !== "function" || !viewerFades()) {
     const release = wide() ? holdLayoutJump() : null;
     update();
-    return tick().finally(() => release?.());
+    return tick().finally(() => { if (release) endSidebarTransitions(); release?.(); });
   }
   // A close that turns an opening around starts from where the file is now. An opening always
   // starts from nothing, even over a file that is still fading out.
@@ -137,7 +149,7 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   const release = holdLayoutJump();
   const root = document.documentElement;
   root.setAttribute("data-artifact-viewer-fade", direction);
-  const transition = page.startViewTransition(fileChange(() => flushSync(update)));
+  const transition = page.startViewTransition(fileChange(() => { flushSync(update); endSidebarTransitions(); }));
   fade.skip = () => {
     if ("skipTransition" in transition) (transition as ViewTransition).skipTransition();
     if (runningFade === fade) {

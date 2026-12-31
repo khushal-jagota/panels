@@ -1,7 +1,7 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import { mkdir, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { encode_frame, read_typed_frame } from '../../protocol.ts';
+import { encode_frame, ExecutorValidationError, read_typed_frame } from '../../protocol.ts';
 import type { IpcRequest, IpcResponse } from '../../wire.generated.ts';
 import { CLI_RESULT_TIMEOUT_SECONDS, CLI_TRANSPORT_RESERVE_SECONDS } from '../configuration.ts';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
@@ -33,6 +33,28 @@ function read_exact(socket: Socket, length: number): Promise<Buffer> {
     socket.once('error', failed);
     available();
   });
+}
+/** An answer that cannot go out fails its own request, and the listener goes on. */
+function encode_answer(request: IpcRequest, response: IpcResponse): Uint8Array {
+  try {
+    return encode_frame(response, 'IpcResponse');
+  } catch (error) {
+    if (!(error instanceof ExecutorValidationError)) throw error;
+    console.warn('Mac IPC answer was not sent:', error.message);
+    const reason = `This machine could not pass on the answer: ${error.message}.`;
+    const message =
+      request.operation === 'write' || request.operation === 'retry'
+        ? `${reason} The change can have happened. Check before you do it again.`
+        : reason;
+    return encode_frame(
+      {
+        request_id: request.request_id,
+        result: null,
+        error: { code: 'validation', message, detail: {} },
+      },
+      'IpcResponse',
+    );
+  }
 }
 export class GatewayListener {
   private readonly handle: (request: IpcRequest) => Promise<IpcResponse>;
@@ -117,9 +139,10 @@ export class GatewayListener {
         return;
       }
       if (socket.destroyed) return;
+      const answer = encode_answer(request, response);
       await new Promise<void>((resolve) => {
         socket.once('close', resolve);
-        socket.end(encode_frame(response, 'IpcResponse'), () => {
+        socket.end(answer, () => {
           socket.off('close', resolve);
           resolve();
         });

@@ -16,9 +16,13 @@ export const goes = (t: number, at: number, length: number) => both(part(t, at, 
 /** The same number for the same seed, so that a screen always looks the same. */
 export const chance = (seed: number) => { const v = sin(seed * 127.1 + 311.7) * 43758.5453; return v - floor(v); };
 let awake = false;
+/** When the picture on the page changes next, in `life`. The player sets it to never before it draws, and sleeps until then. */
+export const due = { at: Infinity };
+/** Says that something moves now, or `after` that many seconds. */
+export const stirs = (life: number, after = 0) => { due.at = min(due.at, life + after); return life; };
 /** Nobody blinks in a picture. */
 export const keepAwake = (on: boolean) => { awake = on; };
-export const blinks = (life: number, seed: number) => { if (awake) return 0; const every = 3.1 + 2.6 * chance(seed), at = (life + every * chance(seed + 9)) % every; return at < .16 ? sin(at / .16 * PI) : 0; };
+export const blinks = (life: number, seed: number) => { if (awake) return 0; const every = 3.1 + 2.6 * chance(seed), at = (life + every * chance(seed + 9)) % every; stirs(life, at < .16 ? 0 : every - at); return at < .16 ? sin(at / .16 * PI) : 0; };
 export const slab = (w: number, h = w) => Object.assign(document.createElement("canvas"), { width: max(1, round(w)), height: max(1, round(h)) });
 
 let wall: HTMLImageElement, you: HTMLImageElement;
