@@ -34,6 +34,9 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'routes.ts': /^server\/core\/server_services\.ts$/,
   'found_routes.ts': /^server\/core\/server_services\.ts$/,
   'found_marks.ts': /^server\/core\/server_services\.ts$/,
+  'service_match.ts': /^server\/executor\/machine\/connections\/old_copies\.ts$/,
+  'old_copies.ts':
+    /^server\/executor\/(?:home_runs|machine\/(?:host\/service|runner\/contracts|testing\/connection_discovery))\.ts$/,
   'address_fingerprint.ts':
     /^server\/executor\/machine\/(?:connections\/discovery|testing\/connection_discovery)\.ts$/,
   'reader.ts': /^server\/executor\/machine\//,

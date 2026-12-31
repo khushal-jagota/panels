@@ -66,6 +66,10 @@ function child_factory(host: Host, root?: string) {
         return {
           argv: acp_command(command, host),
           environment_overrides: overrides,
+          // A server of the session replaces the one with the same name. This one ends at once.
+          mcp_servers: start.old_copies_off?.map(({ name }) => ({
+            ...{ name, command: 'true', args: [], env: [] },
+          })),
           inherited_environment: host.environment,
         };
       },

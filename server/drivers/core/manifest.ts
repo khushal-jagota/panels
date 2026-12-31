@@ -19,8 +19,21 @@ export type DriverMcpEnvSyntax =
   | 'env_brace'
   | 'literal'
   | 'unproven';
+/**
+ * What a run of Regular Staff can do about one server in the files of the person. Try it with the
+ * real program before you change it.
+ * - `off`: the server does not start in that run.
+ * - `refused`: it starts, and the program refuses each call of an agent.
+ * - `tools_refused`: the same, but an agent can still read the documents that the server offers.
+ * - `not_loaded`: our runs never load it.
+ * - `stays`: there is no way.
+ */
+export type OldCopyWay = 'off' | 'refused' | 'tools_refused' | 'not_loaded' | 'stays';
 export interface DriverMcpConfig {
   readonly program_name: string;
+  readonly old_copy: OldCopyWay;
+  /** Another name can stop the program from starting, so such a server stays on. */
+  readonly switchable_names?: RegExp;
   /** File paths relative to the resolved driver home directory. */
   readonly files: readonly string[];
   /** File paths relative to the account home directory when the home env override is unset. */
@@ -35,9 +48,15 @@ export interface DriverMcpConfig {
   readonly server_paths: readonly string[];
   /** Project-scoped servers under a map keyed by project directory path. */
   readonly project_servers?: { readonly root: string; readonly nested_key: string };
-  /** Project-local MCP files (such as .mcp.json) inside project folders listed by this program. */
+  /** Files (such as .mcp.json) in the folder of a run, and in the folders that `dirs_root` lists. */
   readonly project_dir_files?: {
-    readonly dirs_root: string;
+    readonly dirs_root?: string;
+    readonly files: readonly string[];
+    readonly format: DriverMcpFormat;
+    readonly server_paths: readonly string[];
+  };
+  /** Files of other programs that this one also reads, relative to the account home. */
+  readonly borrowed_files?: {
     readonly files: readonly string[];
     readonly format: DriverMcpFormat;
     readonly server_paths: readonly string[];

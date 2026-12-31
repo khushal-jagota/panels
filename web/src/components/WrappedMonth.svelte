@@ -9,6 +9,7 @@
   import { INVITE, PICTURES } from "../lib/wrapped/pictures";
   import type { Player } from "../lib/wrapped/player";
   import Button from "./Button.svelte";
+  import { repeatOnReturn } from "../lib/repeatedReads";
   import ErrorLine from "./ErrorLine.svelte";
 
   let { month }: { month: string } = $props();
@@ -24,7 +25,8 @@
   }
   function play(dialog: HTMLDialogElement): void {
     dialog.showModal();
-    void (async () => {
+    const start = async () => {
+      failure = null;
       try {
         const [{ playWrapped }, page, before] = await Promise.all([
           import("../lib/wrapped/player"), fetchJson<WrappedPage>(`/api/wrapped/${month}`), older().catch(() => undefined),
@@ -33,8 +35,9 @@
         const { seed, character, ...story } = page;
         player = await playWrapped(dialog, { ...story, casting: { seed, own: page.staff, lead: character } }, PICTURES, close, { older: before, film: true, words: { ...INVITE, title: `Your ${page.name}, wrapped` } });
         if (closed) player.away();
-      } catch (error) { failure = error; }
-    })();
+      } catch (error) { failure = error; repeatOnReturn(error, () => { if (!closed) void start(); }); }
+    };
+    void start();
   }
   onDestroy(() => { if (!closed) { closed = true; player?.away(); } });
 </script>

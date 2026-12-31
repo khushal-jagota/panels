@@ -30,8 +30,9 @@ These rules hold for all three channels.
 1. **A write ends when the server answers.** A busy mark means that the server did not answer yet, and nothing else. When the answer arrives, the control is free.
 2. **The browser checks ordinary reads immediately after a write.** A send or a confirmed read of a new message also covers any pending check. The sidebar clears the unread dot as soon as the receipt covers the latest message. A control that needs a fresh read waits only briefly. A page editor takes its next revision from the save response.
 3. **Ordinary reads have one refresh path.** An own write, the change signal, a reconnect and a return to the tab all run the revision check. No code refreshes everything.
-4. **Every request has a time limit.** A read that passes its limit shows its error line above the data that the screen already has. A write that passes its limit says that the server did not answer. That is not a refusal, because the server can still save the write, and the check that follows shows what happened.
-5. **A failure stays where it is.** One slow or failed read affects only the part of the screen that shows it. It cannot hold a control, stop the revision check, or make the page read everything again.
+4. **Every request has a time limit.** A read that gets no answer in time leaves the data on the screen without an error line. A write that passes its limit says that the server did not answer. That is not a refusal, because the server can still save the write, and the check that follows shows what happened.
+5. **A failure stays where it is.** One slow or failed read affects only the part of the screen that shows it. It cannot hold a control, stop the revision check, or make the page read everything again. The error of an update button shows only on its own card or on the update screen. It leaves when that card changes or the connection returns. A press without an answer shows no error there.
+6. **A read without an answer runs again by itself.** While the connection is away, `ErrorLine` hides the error of such a read, because the sidebar already names the outage. When the connection returns, the read runs again and the old error does not come back. The query cache marks the failed reads of the open screens. A read outside the cache registers itself with `repeatOnReturn` in `web/src/lib/repeatedReads.ts`. A failed press is never marked, so its words stay until the person tries again.
 
 ## How it behaves
 
@@ -110,9 +111,9 @@ The cache limits inactive responses. When a phone screen opens, it checks saved 
 - `web/src/lib/mutate.ts`: the browser's write door.
 - `web/src/lib/liveSocket.ts`: the browser's one socket and its connection status. `web/src/lib/changeStream.ts` and `web/src/lib/resourceVersions/`: the change signal and the revision check.
 - `web/src/lib/clientIdentity.ts` and `web/src/lib/requestLimit/`: the browser's fetch boundary and its time limits.
-- `ios/Panels/Core/Networking/LiveSocket.swift`: the phone's one socket, the same rules in Swift. A stream ends with an error on a drop, and its reader (`ResourceOwner`, `AppStore`, the conversation tail) asks again at once. The socket holds the request until it is ready.
-- `ios/Panels/Core/Networking/ServerConnection.swift`: the one owner of the phone's connection. It decides when the socket tries again, and when an outage shows.
-- `ios/Panels/Core/Networking/ResourceOwner.swift`: the phone's ordinary resources, active demand, and revision admission.
+- `ios/RegularStaff/Core/Networking/LiveSocket.swift`: the phone's one socket, the same rules in Swift. A stream ends with an error on a drop, and its reader (`ResourceOwner`, `AppStore`, the conversation tail) asks again at once. The socket holds the request until it is ready.
+- `ios/RegularStaff/Core/Networking/ServerConnection.swift`: the one owner of the phone's connection. It decides when the socket tries again, and when an outage shows.
+- `ios/RegularStaff/Core/Networking/ResourceOwner.swift`: the phone's ordinary resources, active demand, and revision admission.
 - `web/src/lib/conversation/view/`: the conversation tail reader.
 
 

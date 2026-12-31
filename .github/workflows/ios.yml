@@ -42,6 +42,6 @@ jobs:
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
           ios/scripts/generate-project.sh
-          git diff --exit-code -- ios/Panels.xcodeproj/project.pbxproj
+          git diff --exit-code -- ios/RegularStaff.xcodeproj/project.pbxproj
       - name: Build
-        run: xcodebuild -project ios/Panels.xcodeproj -scheme Panels -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/panels-ios" -jobs 4 CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project ios/RegularStaff.xcodeproj -scheme RegularStaff -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/panels-ios" -jobs 4 CODE_SIGNING_ALLOWED=NO build

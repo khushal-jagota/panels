@@ -1,4 +1,4 @@
-name: Panels
+name: RegularStaff
 options:
   xcodeVersion: '16.0'
   deploymentTarget:
@@ -14,11 +14,11 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: '18.0'
     PANELS_APP_BUNDLE_IDENTIFIER: com.khushaljagota.panels
 targets:
-  Panels:
+  RegularStaff:
     type: application
     platform: iOS
     sources:
-      - Panels
+      - RegularStaff
       - LiveActivity
       - MessageSending
       - path: ../assets/sidebar-cards
@@ -69,8 +69,8 @@ targets:
         buildPhase: resources
         group: ProposalCard
     dependencies:
-      - target: PanelsLiveActivity
-      - target: PanelsShare
+      - target: RegularStaffLiveActivity
+      - target: RegularStaffShare
     attributes:
       SystemCapabilities:
         com.apple.Push:
@@ -83,10 +83,10 @@ targets:
         CURRENT_PROJECT_VERSION: 37
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_ENTITLEMENTS: Panels/Panels.entitlements
+        CODE_SIGN_ENTITLEMENTS: RegularStaff/RegularStaff.entitlements
         APNS_ENVIRONMENT: development
         APNS_REGISTRATION_ENABLED: NO
-        INFOPLIST_FILE: Panels/Info.plist
+        INFOPLIST_FILE: RegularStaff/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Regular Staff
@@ -98,10 +98,10 @@ targets:
           CODE_SIGNING_ALLOWED[sdk=iphoneos*]: YES
           APNS_ENVIRONMENT: production
           APNS_REGISTRATION_ENABLED[sdk=iphoneos*]: YES
-  PanelsLiveActivity:
+  RegularStaffLiveActivity:
     type: app-extension
     platform: iOS
-    sources: [PanelsLiveActivity, LiveActivity, Panels/Core/Theme/PanelsTiming.swift]
+    sources: [RegularStaffLiveActivity, LiveActivity, RegularStaff/Core/Theme/RegularStaffTiming.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).LiveActivity
@@ -109,24 +109,24 @@ targets:
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
         CURRENT_PROJECT_VERSION: 37
-        INFOPLIST_FILE: PanelsLiveActivity/Info.plist
+        INFOPLIST_FILE: RegularStaffLiveActivity/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: '1'
         SKIP_INSTALL: YES
       configs:
         Release:
           CODE_SIGNING_ALLOWED[sdk=iphoneos*]: YES
-  PanelsShare:
+  RegularStaffShare:
     type: app-extension
     platform: iOS
     sources:
-      - PanelsShare
+      - RegularStaffShare
       - MessageSending
-      - Panels/Features/Avatars/AvatarCatalog.swift
-      - Panels/Features/Avatars/FeltPainter.swift
-      - Panels/Core/Theme/AvatarPalette.swift
-      - Panels/Core/Theme/Appearance.swift
-      - Panels/Core/Theme/SVGPath.swift
+      - RegularStaff/Features/Avatars/AvatarCatalog.swift
+      - RegularStaff/Features/Avatars/FeltPainter.swift
+      - RegularStaff/Core/Theme/AvatarPalette.swift
+      - RegularStaff/Core/Theme/Appearance.swift
+      - RegularStaff/Core/Theme/SVGPath.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).Share
@@ -134,81 +134,81 @@ targets:
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
         CURRENT_PROJECT_VERSION: 37
-        CODE_SIGN_ENTITLEMENTS: PanelsShare/PanelsShare.entitlements
-        INFOPLIST_FILE: PanelsShare/Info.plist
+        CODE_SIGN_ENTITLEMENTS: RegularStaffShare/RegularStaffShare.entitlements
+        INFOPLIST_FILE: RegularStaffShare/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: '1,2'
         SKIP_INSTALL: YES
       configs:
         Release:
           CODE_SIGNING_ALLOWED[sdk=iphoneos*]: YES
-  PanelsTests:
+  RegularStaffTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - PanelsTests
-      - PanelsShare/ShareClient.swift
-      - PanelsShare/ShareItems.swift
-      - PanelsShare/ShareItemsView.swift
-      - PanelsShare/ShareModel.swift
-      - PanelsShare/ShareNoteEditor.swift
-      - PanelsShare/ShareSheetView.swift
+      - RegularStaffTests
+      - RegularStaffShare/ShareClient.swift
+      - RegularStaffShare/ShareItems.swift
+      - RegularStaffShare/ShareItemsView.swift
+      - RegularStaffShare/ShareModel.swift
+      - RegularStaffShare/ShareNoteEditor.swift
+      - RegularStaffShare/ShareSheetView.swift
     dependencies:
-      - target: Panels
+      - target: RegularStaff
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.panels.ios.tests
         GENERATE_INFOPLIST_FILE: YES
         # The share extension sources use app types when built into this test bundle.
-        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -testable-import-module -Xfrontend Panels
-  PanelsNotificationUITests:
+        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -testable-import-module -Xfrontend RegularStaff
+  RegularStaffNotificationUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [PanelsNotificationUITests, PanelsUITestSupport]
+    sources: [RegularStaffNotificationUITests, RegularStaffUITestSupport]
     dependencies:
-      - target: Panels
+      - target: RegularStaff
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.panels.ios.notification-uitests
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
-        TEST_TARGET_NAME: Panels
-  PanelsReviewUITests:
+        TEST_TARGET_NAME: RegularStaff
+  RegularStaffReviewUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [PanelsReviewUITests, PanelsUITestSupport]
+    sources: [RegularStaffReviewUITests, RegularStaffUITestSupport]
     dependencies:
-      - target: Panels
+      - target: RegularStaff
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.panels.ios.review-uitests
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
-        TEST_TARGET_NAME: Panels
+        TEST_TARGET_NAME: RegularStaff
 schemes:
-  Panels:
+  RegularStaff:
     build:
       targets:
-        Panels: all
+        RegularStaff: all
     test:
-      targets: [PanelsTests]
+      targets: [RegularStaffTests]
       shouldUseLaunchSchemeArgsEnv: false
       commandLineArguments:
         -panels.baseURL: true
         http://127.0.0.1:1: true
-  PanelsNotifications:
+  RegularStaffNotifications:
     build:
       targets:
-        Panels: all
+        RegularStaff: all
     test:
-      targets: [PanelsTests, PanelsNotificationUITests]
+      targets: [RegularStaffTests, RegularStaffNotificationUITests]
       shouldUseLaunchSchemeArgsEnv: false
       commandLineArguments:
         -panels.baseURL: true
         http://127.0.0.1:1: true
-  PanelsReview:
+  RegularStaffReview:
     build:
       targets:
-        Panels: all
+        RegularStaff: all
     test:
-      targets: [PanelsReviewUITests]
+      targets: [RegularStaffReviewUITests]

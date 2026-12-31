@@ -1,6 +1,6 @@
 /**
  * Risk: A short drop faded the window and put up the sign, and a send while down said it may not
- * have arrived though nothing left.
+ * have arrived though nothing left. The error of a read stayed after the connection returned.
  */
 
 import { get } from "svelte/store";
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { connectionStatus } from "../src/lib/liveSocket";
 import { CONNECTION_SIGN_DELAY_MS, isRegularStaffUnreachable, isPastUnreachable, pressOnce, reachRegularStaff, shownConnection } from "../src/lib/connectionSign";
+import { connectionNow, isRepeatedRead, repeatOnReturn } from "../src/lib/repeatedReads";
 
 beforeEach(() => { vi.useFakeTimers(); connectionStatus.set("connected"); });
 afterEach(() => { connectionStatus.set("connected"); vi.useRealTimers(); });
@@ -50,7 +51,17 @@ describe("the connection sign and a send through one drop", () => {
     expect(isRegularStaffUnreachable(note) && note.message).toBe("Not done.");
     expect(isPastUnreachable(note, get(shownConnection))).toBe(false);
 
+    const read = new TypeError("Failed to fetch"), press = new TypeError("Failed to fetch"), refusal = new Error("Not found.");
+    let reads = 0;
+    for (const problem of [read, refusal]) repeatOnReturn(problem, () => { reads += 1; });
+    expect([read, press, refusal].map(problem => isRepeatedRead(problem, get(connectionNow)))).toEqual([true, false, false]);
+
     connectionStatus.set("connected");
+    expect(reads).toBe(1);
+    expect(isRepeatedRead(read, get(connectionNow))).toBe(true);
+    const later = new TypeError("Failed to fetch");
+    repeatOnReturn(later, () => {});
+    expect(isRepeatedRead(later, get(connectionNow))).toBe(false);
     expect(get(shownConnection)).toBe("connected");
     expect(isPastUnreachable(note, get(shownConnection))).toBe(true);
 

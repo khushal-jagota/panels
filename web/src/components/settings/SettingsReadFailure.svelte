@@ -7,8 +7,6 @@
   let { title, error, disabled = false, onRetry }: { title: string; error: unknown; disabled?: boolean; onRetry: () => void } = $props();
   const reason = $derived.by(() => {
     const message = errorMessage(error);
-    // The client's own word for a request that got no answer at all.
-    if (message === "network error") return "The server did not answer.";
     return /^(HTTP \d+|Internal Server Error|invalid JSON in response)$/.test(message) ? "Regular Staff could not read this. Try again." : message;
   });
   let holder: HTMLElement;

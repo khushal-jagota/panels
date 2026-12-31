@@ -1,3 +1,4 @@
+import { inPlainWords } from "../../api";
 import { randomClientId } from "../../clientIdentity";
 import { addRestoredFile, rememberAttachmentFile, forgetAttachmentFile, checkpointAttachmentFiles, watchRestoredAttachments, takeRefusedAttachment } from "../../outbox/files";
 import { byteSizeText } from "../../byteSize";
@@ -91,8 +92,9 @@ export class AttachmentTransfers {
       attachment.mediaType = ready.media_type || attachment.mediaType;
       attachment.notice = ready.notice ?? undefined;
       attachment.file = undefined;
-    } catch (error) {
+    } catch (cause) {
       if (abort.signal.aborted) return;
+      const error = inPlainWords(cause);
       attachment.phase = "failed";
       attachment.error = error instanceof Error ? error.message : "File upload failed.";
     } finally {
@@ -123,7 +125,8 @@ export class AttachmentTransfers {
       attachment.notice = status.notice ?? undefined;
       attachment.phase = "ready";
       attachment.error = undefined;
-    } catch (error) {
+    } catch (cause) {
+      const error = inPlainWords(cause);
       attachment.phase = "failed"; attachment.error = error instanceof Error ? error.message : "Select the file again.";
     } finally { validating.delete(attachment); }
     changed();

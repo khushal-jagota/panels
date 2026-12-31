@@ -8,12 +8,15 @@ import { list_machines } from '../machines/data.ts';
 import { list_accounts } from './accounts/data.ts';
 import { copied_marks } from './accounts/logic/account_identity.ts';
 import type { Accounts } from './accounts/index.ts';
-import { service_catalog, service_of_address } from './catalog/index.ts';
+import { service_of_address } from './catalog/index.ts';
 import { SIGN_IN_ADDRESSES } from './catalog/sign_in_addresses.ts';
 import type { ConnectionCopyInbox } from './copy_inbox.ts';
-import { found_mark } from './found_marks.ts';
 import type { FoundMarks } from './found_marks.ts';
+import { old_copy_accounts, old_copy_views } from './old_copies.ts';
+import { account_of, found_mark, is_copyable, match_known_service } from './service_match.ts';
+import type { SavedAccount } from './service_match.ts';
 import type {
+  AccountNotice,
   ConnectionCopySecretPayload,
   FoundConnectionItem,
   FoundConnectionView,
@@ -30,59 +33,6 @@ function required_field(body: unknown, key: string): string {
   return value.trim();
 }
 
-function normalize_token(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, '');
-}
-
-/** The service of our list that signs in at this host. */
-function service_with_sign_in(host: string) {
-  const listed = Object.entries(SIGN_IN_ADDRESSES).find(
-    ([, address]) => new URL(address).host === host.toLowerCase(),
-  );
-  const entry = listed && service_catalog().services.find(({ service }) => service === listed[0]);
-  return entry ? { service: entry.service, name: entry.name } : null;
-}
-
-/** Match a discovered server name or host to a known Regular Staff catalog service (if any). */
-function match_known_service(
-  name: string,
-  host: string | null,
-): { readonly service: string; readonly name: string } | null {
-  const catalog = service_catalog();
-  const norm_name = normalize_token(name.replace(/^plugin:[^:]+:/i, ''));
-
-  const at_host = host && service_with_sign_in(host);
-  if (at_host) return at_host;
-  if (host) {
-    const lower_host = host.toLowerCase();
-    if (
-      lower_host === 'api.githubcopilot.com' ||
-      lower_host.endsWith('.github.com') ||
-      lower_host === 'github.com'
-    ) {
-      const gh = catalog.services.find((s) => s.service === 'github');
-      if (gh) return { service: gh.service, name: gh.name };
-    }
-  }
-
-  if (norm_name) {
-    for (const entry of catalog.services) {
-      if (
-        normalize_token(entry.service) === norm_name ||
-        normalize_token(entry.name) === norm_name ||
-        entry.aliases.some((alias) => normalize_token(alias) === norm_name)
-      ) {
-        return { service: entry.service, name: entry.name };
-      }
-    }
-  }
-  return null;
-}
-
-interface SavedAccount {
-  readonly service: string;
-  readonly copied_from: readonly string[];
-}
 function build_found_view(
   item: FoundConnectionItem,
   machine_id: string,
@@ -90,30 +40,6 @@ function build_found_view(
   accounts: readonly SavedAccount[] = [],
 ): FoundConnectionView {
   const known_service = match_known_service(item.name, item.host);
-  const is_github = known_service?.service === 'github';
-  const copyable =
-    !is_github &&
-    item.kind === 'remote' &&
-    (item.key_state === 'in_file' ||
-      item.key_state === 'in_env' ||
-      item.key_state === 'in_address' ||
-      // Such a server always asks for a sign-in, and its agent program keeps that login.
-      (item.key_state === 'none' && !(item.host && service_with_sign_in(item.host))));
-  const has_key = ['in_file', 'in_env', 'in_address'].includes(item.key_state);
-  const mark = found_mark(item, machine_id);
-  const connected = accounts.some((account) => {
-    if (mark && account.copied_from.includes(mark)) return true;
-    const same_service =
-      account.service === known_service?.service ||
-      (item.host !== null && account.service === `mcp:${item.host}`);
-    // Two keys of one server are two connections. A listed service names its person, so it has no mark.
-    return (
-      same_service &&
-      (!copyable ||
-        !has_key ||
-        (item.key_state === 'in_env' && account.service === known_service?.service))
-    );
-  });
   return {
     id: item.id,
     machine_id,
@@ -129,9 +55,9 @@ function build_found_view(
     projects: item.projects ?? [],
     account: item.account ?? null,
     known_service,
-    copyable,
-    connected,
-    is_github,
+    copyable: is_copyable(item),
+    connected: account_of(item, machine_id, accounts) !== undefined,
+    is_github: known_service?.service === 'github',
   };
 }
 
@@ -185,7 +111,8 @@ export function found_connection_routes(options: {
       async (request): Promise<FoundConnectionsResponse> => {
         const include_runtime_tools = request.query.setup !== '1';
         // Short read: Only registered machine identities and active account fingerprints are needed.
-        const { machines, accounts } = database.read((sql) => ({
+        const { machines, accounts, old_accounts } = database.read((sql) => ({
+          old_accounts: old_copy_accounts(sql),
           machines: list_machines(sql).filter(
             (machine) =>
               !request.query.machine_id || machine.machine_id === request.query.machine_id,
@@ -212,11 +139,12 @@ export function found_connection_routes(options: {
           }),
         );
 
+        const found: { machine_id: string; item: FoundConnectionItem }[] = [];
         const raw_entries: { view: FoundConnectionView; mark: string | null }[] = [];
         const away: string[] = [];
         const unreadable: UnreadableProgramNotice[] = [];
         const waiting: WaitingReadNotice[] = [];
-        const account_notices: Record<string, string> = {};
+        const account_notices: Record<string, AccountNotice> = {};
 
         for (let i = 0; i < machines.length; i++) {
           const machine = machines[i]!;
@@ -236,6 +164,9 @@ export function found_connection_routes(options: {
             });
           marks.remember(machine.machine_id, result.connections);
           for (const raw of result.connections) {
+            found.push({ machine_id: machine.machine_id, item: raw });
+            // Its row stands under the program that owns the file.
+            if (raw.borrowed) continue;
             const view = build_found_view(raw, machine.machine_id, machine.name, accounts);
             raw_entries.push({
               view,
@@ -245,10 +176,11 @@ export function found_connection_routes(options: {
             });
             if (view.kind === 'account_tool' && view.account && view.known_service) {
               const { service } = view.known_service;
-              account_notices[service] = view.account;
+              const notice = { account: view.account, program: raw.program };
+              account_notices[service] = notice;
               // A copied connection stands under its address and not under the name of the service.
               const address = SIGN_IN_ADDRESSES[service];
-              if (address) account_notices[service_of_address(address)] = view.account;
+              if (address) account_notices[service_of_address(address)] = notice;
             }
           }
         }
@@ -258,7 +190,8 @@ export function found_connection_routes(options: {
           (one, other) =>
             Number(other.kind === 'account_tool') - Number(one.kind === 'account_tool'),
         );
-        return { items, away, unreadable, waiting, account_notices };
+        const old_copies = old_copy_views(found, old_accounts);
+        return { items, away, unreadable, waiting, account_notices, old_copies };
       },
     );
 

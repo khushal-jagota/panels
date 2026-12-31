@@ -49,7 +49,7 @@ alarm all ask it. `read_phones` and `PHONE_COLUMNS` in `server/notifications/apn
 and reply. The service has no message key. It sees which phone, when, one of three sizes, and if the alert is urgent.
 For a refused reply it also sees the random ID of the message. A Lock Screen card cannot be locked, so the service sees
 its two numbers. The title of the newest item is not sent, and the Dynamic Island shows the numbers.
-`server/notifications/logic/locked_alert.ts` holds the form, and `ios/PanelsTests/Fixtures/locked-alerts.json` holds examples that the home
+`server/notifications/logic/locked_alert.ts` holds the form, and `ios/RegularStaffTests/Fixtures/locked-alerts.json` holds examples that the home
 and the app both test. A text that is too long is cut at a complete character.
 
 **The answers of the service.**
