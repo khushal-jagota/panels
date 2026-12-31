@@ -87,8 +87,12 @@ test('a new name moves the previous install and its data once, respects an exist
   const machine = 'Panels/executor-typescript/data';
   const saved = ['Panels/server.json', 'Panels/Local Storage/text'];
   const moved = ['Regular Staff/Local Storage/text', 'Regular Staff/server.json'];
+  const electron = ['Regular Staff/Cookies-journal', 'Regular Staff/Local State', 'Regular Staff/Local Storage/other'];
   const cases = {
     'a new computer': { before: [], after: [] },
+    'the new folder exists and is empty': { before: saved, empty: 'Regular Staff', after: moved },
+    'the new folder has only files of Electron': {
+      before: [...saved, 'Panels/Cookies', ...electron], after: ['Regular Staff/Cookies', electron[1], ...moved] },
     'an installed copy': { before: [...saved, 'Panels/.DS_Store'], after: moved },
     'machine code of an earlier join': { before: [...saved, machine], after: [machine, ...moved] },
     'only machine code': { before: [machine], after: [machine] },
@@ -98,10 +102,10 @@ test('a new name moves the previous install and its data once, respects an exist
     'an older copy that started again': { before: ['Panels/server.json', ...moved], after: ['Panels/server.json', ...moved] },
     'an older copy that runs': { before: saved, after: [...saved].sort(), runs: true },
   };
-  for (const [name, { before, after, runs = false }] of Object.entries(cases)) {
+  for (const [name, { before, after, empty = '', runs = false }] of Object.entries(cases)) {
     const home = mkdtempSync(join(folder, 'home-'));
     const support = join(home, 'Library/Application Support');
-    mkdirSync(support, { recursive: true });
+    mkdirSync(join(support, empty), { recursive: true });
     for (const file of before) {
       mkdirSync(join(support, file, '..'), { recursive: true });
       writeFileSync(join(support, file), '');
