@@ -62,21 +62,18 @@ export async function check_what_a_person_added(
 ) {
   assert.deepEqual(await schedules(url), { listed: true, due: true });
   if (process.platform !== 'linux') return;
-  for (const unit of units) {
-    const now = await readFile(beside(unit), 'utf8');
-    if (!updated) assert.equal(now, written, unit);
-    else {
-      // The person's own lines stay, and the setting stands there under its new name too.
-      for (const line of written.trimEnd().split('\n')) assert.ok(now.includes(line), unit);
-      const environment = await systemctl('show', unit, '--property=Environment', '--value');
-      // An update writes the new name beside the old one for a home, not yet for a joined machine.
-      const names = ['PLAN_MY_OWN_NOTE'];
-      if (unit === units[0]) names.push('REGULAR_STAFF_MY_OWN_NOTE');
-      for (const name of names)
-        assert.ok(environment.includes(name + '=100% mine'), `${unit} lost ${name}`);
-    }
-  }
+  for (const unit of units) await check_file_beside(unit, updated);
   for (const unit of former) assert.equal(existsSync(beside(unit)), false, unit);
+}
+/** The update of a home, and the update of a joined machine, each change their own file. */
+export async function check_file_beside(unit: string, updated: boolean) {
+  const now = await readFile(beside(unit), 'utf8');
+  if (!updated) return assert.equal(now, written, unit);
+  // The person's own lines stay, and the setting stands there under its new name too.
+  for (const line of written.trimEnd().split('\n')) assert.ok(now.includes(line), unit);
+  const environment = await systemctl('show', unit, '--property=Environment', '--value');
+  for (const name of ['PLAN_MY_OWN_NOTE', 'REGULAR_STAFF_MY_OWN_NOTE'])
+    assert.ok(environment.includes(name + '=100% mine'), `${unit} lost ${name}`);
 }
 
 /** Sends one more message into a conversation from before the update. */

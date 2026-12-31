@@ -54,6 +54,7 @@ type ServiceTrial = {
   pending: MacRuntimeSelection;
   previous: MacRuntimeSelection | null;
   launcher?: Launcher;
+  additions: { name: string; written: string }[];
   started: boolean;
 };
 
@@ -66,6 +67,20 @@ async function read<T>(path: string): Promise<T | null> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
+}
+
+/** The folder with what a person or a program wrote beside a unit. It goes with the unit. */
+const additions = (unit: string) => unit + '.d';
+/** The files there that hold a setting without its newest name, as they are before the update. */
+async function old_additions(unit: string): Promise<{ name: string; written: string }[]> {
+  if (!existsSync(additions(unit))) return [];
+  const found = [];
+  for (const name of await readdir(additions(unit))) {
+    if (!name.endsWith('.conf')) continue;
+    const written = await readFile(join(additions(unit), name), 'utf8');
+    if (addition_with_newest_names(written) !== written) found.push({ name, written });
+  }
+  return found;
 }
 
 async function remove_record(path: string) {
@@ -130,6 +145,7 @@ export async function bridge_machine_service(
       helper,
       pending,
       launcher,
+      additions: process.platform === 'linux' ? await old_additions(service.path) : [],
       started: false,
       previous: await read<MacRuntimeSelection>(join(updates, 'selection.json')),
     } satisfies ServiceTrial;
@@ -190,8 +206,6 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     previous_runtime_path:
       selection.previous_runtime_path && with_new_names(selection.previous_runtime_path, changes),
   });
-  /** What a person or a program wrote beside the unit goes with it. */
-  const additions = (unit: string) => unit + '.d';
   const console_script = (names: readonly NameChange[]) => {
     for (const { to } of move?.folders ?? []) rewrite_file(join(to, 'bin/panels'), names);
   };
@@ -199,16 +213,8 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   async function move_to_new_names(move: MachineMove) {
     if (process.platform === 'linux') {
       await machine_unit_at_login(service.label, false);
-      if (service.path !== move.path && existsSync(additions(service.path))) {
+      if (service.path !== move.path && existsSync(additions(service.path)))
         await cp(additions(service.path), additions(move.path), { recursive: true });
-        for (const name of await readdir(additions(move.path))) {
-          if (!name.endsWith('.conf')) continue;
-          const addition = join(additions(move.path), name);
-          const written = await readFile(addition, 'utf8');
-          const renamed = addition_with_newest_names(written);
-          if (renamed !== written) replace_existing_text(addition, renamed);
-        }
-      }
     }
     move_folders(move.folders);
     console_script(changes);
@@ -251,6 +257,17 @@ async function apply_machine_service(updates: string, path: string, request_id: 
   }
 
   async function use_definition(target: 'previous' | 'candidate') {
+    // A unit with a new name has its own copy, and the files beside the old one never changed.
+    const unit = target === 'candidate' ? next.path : service.path;
+    await use_service(target);
+    for (const { name, written } of trial!.additions) {
+      const text = target === 'candidate' ? addition_with_newest_names(written) : written;
+      const path = join(additions(unit), name);
+      if (existsSync(path) && (await readFile(path, 'utf8')) !== text)
+        replace_existing_text(path, text);
+    }
+  }
+  async function use_service(target: 'previous' | 'candidate') {
     if (move) return target === 'candidate' ? move_to_new_names(move) : move_back(move);
     const previous = target === 'candidate' ? 'previous' : 'candidate';
     const current = await readFile(service.path, 'utf8');
