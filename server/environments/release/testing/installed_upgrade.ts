@@ -886,6 +886,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
       // These reports stay until dismissed. Neither can hide a stale update on the second load.
       if (!alreadyQuiet) {
+        // The move of the home went back, and its card comes first.
+        if (settled.kept_folder)
+          await slot.locator('[data-status-state="kept-folder"] button.dismiss').click();
         if (
           settled.agent_programs?.some((m: AgentProgramReport) =>
             m.programs.some((p) => p.state === 'failed'),
