@@ -34,7 +34,7 @@ export interface QueuedWork {
   /** `read` makes the note, and `file` puts it into the pages. */
   readonly state: 'read' | 'file' | 'done' | 'set_aside';
   readonly attempts: number;
-  /** The address of the note in the memory, or the list of the first removal. */
+  /** The address of the note in the memory. */
   readonly note: string | null;
   readonly updated_at: number;
 }
@@ -59,7 +59,8 @@ interface SavedNote {
  */
 const REMOVED = 'removed-originals';
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
-const NEVER = Number.MAX_SAFE_INTEGER;
+/** An earlier release let the first removal wait like this for a yes of the User. It goes on now. */
+const WAITED_FOR_YES = Number.MAX_SAFE_INTEGER;
 const PART_MARKS = ['File only: ', FETCHED_LINKS_HEADER.trim()];
 /** The remarks have their pages. A file, or a later part of a long link, still waits. */
 const is_waiting_part = (point: string) => PART_MARKS.some((mark) => point.includes('\n' + mark));
@@ -99,7 +100,7 @@ export class LearningQueue {
   next(now: number): QueuedWork[] {
     const rows = this.#database.read((sql) =>
       sql.all<QueuedWork>(
-        `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND next_try_at<=?
+        `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND (next_try_at<=? OR next_try_at=?)
            AND (kind<>'ticket' OR NOT EXISTS (
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
              AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid
@@ -109,7 +110,7 @@ export class LearningQueue {
              SELECT 1 FROM learning_work AS later WHERE later.kind='ticket' AND later.state='read'
              AND later.subject_id=w.subject_id AND later.rowid>w.rowid AND later.next_try_at>?))
          ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
-        [now, now],
+        [now, WAITED_FOR_YES, now],
       ),
     );
     const batch: QueuedWork[] = [];
@@ -425,8 +426,7 @@ export class LearningQueue {
         [done_after],
       );
       tx.run(
-        `UPDATE learning_work SET attempts=0,next_try_at=0,
-           state=CASE WHEN kind='remove' AND note IS NOT NULL THEN 'file' ELSE 'read' END
+        `UPDATE learning_work SET attempts=0,next_try_at=0,state='read'
          WHERE updated_at>=? AND (
            (kind IN ('version','join','remove') AND state='done')
            OR (kind IN ('ticket','day','version') AND note IS NOT NULL))`,
@@ -440,28 +440,6 @@ export class LearningQueue {
     if (wait === undefined) this.#change(work, "state='set_aside',updated_at=?", [now]);
     else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
     return wait === undefined;
-  }
-  /** The memory shows this list and waits for a yes. */
-  ask_first(work: WorkName, list: string): void {
-    this.#change(work, "state='file',note=?,next_try_at=?", [list, NEVER]);
-  }
-  /** The User said yes to a list before. */
-  removal_allowed(): boolean {
-    return (
-      this.#read((sql) =>
-        sql.get(
-          "SELECT 1 FROM learning_work WHERE kind='remove' AND state='done' AND note IS NOT NULL",
-        ),
-      ) !== null
-    );
-  }
-  allow_removal(now: number): void {
-    this.#database.write((tx) =>
-      tx.run("UPDATE learning_work SET next_try_at=? WHERE kind='remove' AND next_try_at=?", [
-        now,
-        NEVER,
-      ]),
-    );
   }
   try_again(): void {
     this.#database.write((tx) => {
@@ -479,15 +457,7 @@ export class LearningQueue {
            coalesce(sum(state='set_aside'),0) AS set_aside FROM learning_work`,
         [now + RETRY_SECONDS.at(-1)!],
       )!;
-      const removal = sql.get<{ note: string }>(
-        "SELECT note FROM learning_work WHERE kind='remove' AND next_try_at=?",
-        [NEVER],
-      );
-      return {
-        waiting,
-        set_aside,
-        first_removal: removal?.note ?? null,
-      };
+      return { waiting, set_aside };
     });
   }
   #read<T>(read: (sql: ReadSql) => T | undefined): T | null {

@@ -83,8 +83,6 @@ export function searchKeyFailure(error: unknown): string {
 export const tryMemoryAgain = () => mutateJson<MemoryView>("/api/memory/try-again", { method: "POST" });
 /** Only the notes that could not be read. No night starts. */
 export const readNotesAgain = () => mutateJson<MemoryView>("/api/memory/learning/try-again", { method: "POST" });
-/** The User read the list of the first removal and said yes. */
-export const allowRemoval = () => mutateJson<MemoryView>("/api/memory/allow-removal", { method: "POST" });
 
 /** The answer holds the claims that still wait. */
 export const judgeClaims = (claims: readonly number[], accepted: boolean) => mutateJson<ClaimsView>("/api/memory/claims/judge", { method: "POST", body: { claims, accepted } });

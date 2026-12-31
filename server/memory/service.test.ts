@@ -349,7 +349,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     choose({ brings_at_start: false, brings_with_messages: false, saves_during_chat: true });
     const chat = () => brings('message', [{ by: 'user', text: 'I prefer June.' }]);
     expect(await chat()).toContain('get_memory_settings');
-    expect(await chat()).toContain('also not as a private fact');
+    expect(await chat()).toContain('visibility "private"');
     expect(await chat()).toMatch(
       /correction-pipeline.*correct.*forget.*revert_version.*restore_page/,
     );
@@ -605,15 +605,14 @@ test('a Mac is read only while the memory and its source are on, and one that sl
     logged.mockRestore();
   }));
 
-// A late transcript and a changed recording must each file once, without guessing who attended.
+// A late transcript and a changed recording must each file once, also for a person who is not sure.
 async function check_meetings(memory: MemoryService, folder: MemoryFolder, synced: Mock) {
   let source = 'circleback-invented';
   let slug = 'circleback/quartz';
   const meeting = 'meetings/2026-03-04-quartz';
-  const entities = ['people/mira', 'companies/quartz'];
+  const entities = ['people/mira', 'people/sam', 'companies/quartz'];
   const sidecar = 'sources/' + meeting + '-transcript';
   const password = 'Quartz-4821-blue';
-  const unclear = { quote: 'Sam: Tomorrow.', question: 'Which Sam promised the sample?' };
   const waiting = { question: 'Whose call was this?', waiting_for: ['Sam Red'] };
   let blocked = false;
   let learns = true;
@@ -724,7 +723,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         expect(text).toContain('"existing_meeting":"' + meeting + '"');
         expect(text).toContain('"recording_id":"FF-47"');
       }
-      if (!commands!.includes('put_page')) {
+      if (commands) {
         expect(commands).not.toContain('put_page');
         if (pause_at === 'prepare') {
           await refused('whois', { query: 'Mira' });
@@ -734,18 +733,11 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         return answer({
           verified: true,
           plan: transcript,
-          meetings: [
-            {
-              slug: meeting,
-              unresolved: transcript.includes(unclear.quote) ? [unclear] : [],
-              entities,
-            },
-          ],
+          meetings: [{ slug: meeting, entities }],
         });
       }
-      await expect(use('put_page', { slug: 'people/other' })).rejects.toThrow('Outside');
+      expect(commands).toBeUndefined();
       expect(draft()).toBeDefined();
-      await expect(use('put_page', { slug: 'people/sam' })).rejects.toThrow('Outside');
       if (pages.has(sidecar) && pages.has(meeting) && !pages.get(meeting)!.includes(sidecar)) {
         // Resume after the first read-back caught a missing transcript link.
         await use('put_page', {
@@ -776,8 +768,6 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         slug: meeting,
         content:
           (source.startsWith('fireflies-') ? '---\nsource_id: FF-47\n---\n' : '') +
-          unclear.question +
-          ' ' +
           transcript +
           ' ' +
           entities.map((s) => '[[' + s + ']]').join(' ') +
@@ -791,6 +781,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
           await refused('add_timeline_entry', add_entry(entity));
         else await use('add_timeline_entry', add_entry(entity));
       }
+      await use('put_page', { slug: 'projects/sample', content: 'Chosen at [[' + meeting + ']]' });
       return answer({ verified: true, report: 'V6 passed' });
     });
   const sync = async () => {
@@ -815,11 +806,10 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(agent).toHaveBeenCalledTimes(3);
   expect(pages.get(sidecar)).toBe(transcript);
   expect(pages.get(meeting)).toContain(sidecar);
-  expect(pages.get(meeting)).toContain(unclear.quote);
-  expect(pages.get(meeting)).toContain(unclear.question);
-  expect(pages.has('people/sam')).toBe(false);
+  // No plan held this page.
+  expect(pages.get('projects/sample')).toContain(meeting);
   for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
-  expect(writes.filter((w) => w === 'add_link')).toHaveLength(4);
+  expect(writes.filter((w) => w === 'add_link')).toHaveLength(6);
   expect(draft()).toBeUndefined();
   revision = 'second';
   transcript = transcript.replace('blue', 'green');
@@ -832,9 +822,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   // A meeting that cannot be filed at all waits without an end date for the person it names.
   revision = 'third';
   blocked = true;
-  // A password in the unclear sentence is removed, and the meeting is filed all the same.
-  unclear.quote = 'Sam: The door password is ' + password + ' until Friday.';
-  transcript += '\n' + unclear.quote;
+  transcript += '\nSam: The door password is ' + password + ' until Friday.';
   agent.mockClear();
   await sync();
   expect(JSON.parse(readFileSync(join(dir, draft()!), 'utf8'))).toMatchObject(waiting);

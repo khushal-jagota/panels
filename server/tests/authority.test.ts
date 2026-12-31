@@ -222,8 +222,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                 start: () => {},
                 close: async () => {},
                 try_again: () => {},
-                allow_removal: () => {},
-                view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
+                view: () => ({ waiting: 0, set_aside: 0 }),
                 not_used: () => [],
                 read_note: async () => {
                   throw new Error('No work');
@@ -360,7 +359,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       for (const [method, url] of [
         ['PUT', '/api/memory'],
         ['POST', '/api/memory/try-again'],
-        ['POST', '/api/memory/allow-removal'],
         ['POST', '/api/memory/past-work/example/add'],
         ['POST', '/api/memory/past-work/example/undo'],
         ['GET', '/api/memory/learning/not-used'],

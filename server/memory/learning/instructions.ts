@@ -75,9 +75,4 @@ ${missing.map((line) => `- ${line}`).join('\n')}
 Follow skills/_brain-filing-rules.md for the listed references. ${TOOLS}`;
 
 export const JOIN_INSTRUCTION = `Follow skills/concept-synthesis/SKILL.md, Phases 1 to 4. ${TOOLS}`;
-const REMOVAL = `Follow skills/concept-synthesis/SKILL.md, Phase 5. ${TOOLS}`;
-/** The skill wants a test on three to five groups that somebody reads before the first full pass. */
-export const FIRST_REMOVAL_INSTRUCTION = `${REMOVAL}
-
-This is the test before the first full pass, so change no page. Take 3 to 5 groups. Answer with one line for each page: its title, the verdict and the reason. If there is no concept page, answer only: NONE`;
-export const REMOVAL_INSTRUCTION = `${REMOVAL} The User read the test and said yes to the full pass.`;
+export const REMOVAL_INSTRUCTION = `Follow skills/concept-synthesis/SKILL.md, Phase 5. ${TOOLS}`;
