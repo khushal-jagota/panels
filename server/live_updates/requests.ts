@@ -8,12 +8,7 @@ import { live_method, live_report, type LiveRequest, type LiveResponse } from '.
 export function live_requests(app: FastifyInstance, upgrade: IncomingMessage) {
   const headers = raw_header_map(upgrade);
   const origin = upgrade.headers.origin;
-  if (
-    !origin ||
-    headers.has('authorization') ||
-    [...headers.keys()].some((key) => key.startsWith('x-plan-'))
-  )
-    return null;
+  if (!origin || headers.has('authorization') || headers.has('x-regular-staff-actor')) return null;
   const forwarded = upgrade.headers['x-forwarded-proto'];
   const login = upgrade.headers['tailscale-user-login'];
   return async (client: ClientIdentity, request: LiveRequest): Promise<LiveResponse> => {
@@ -34,8 +29,8 @@ export function live_requests(app: FastifyInstance, upgrade: IncomingMessage) {
         ...(forwarded ? { 'x-forwarded-proto': forwarded } : {}),
         origin,
         ...(login ? { 'tailscale-user-login': login } : {}),
-        'x-panels-client': JSON.stringify(client),
-        ...(sha === undefined ? {} : { 'x-panels-app-sha': sha }),
+        'x-regular-staff-client': JSON.stringify(client),
+        ...(sha === undefined ? {} : { 'x-regular-staff-app-sha': sha }),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       payload: body,
@@ -50,7 +45,7 @@ export function live_requests(app: FastifyInstance, upgrade: IncomingMessage) {
       id,
       status: response.statusCode,
       body: response.body,
-      ...(response.headers['x-panels-write-admitted'] === 'false' ? { refused: true } : {}),
+      ...(response.headers['x-regular-staff-write-admitted'] === 'false' ? { refused: true } : {}),
     };
   };
 }

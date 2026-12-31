@@ -41,7 +41,7 @@ export class ManagerDocumentResources implements ResourceProvider {
         revision: String(read_page(sql, CHIEF_ID).page_revision),
         read: () =>
           html_blocks_as_links(
-            declared_client(request.headers['x-panels-client']),
+            declared_client(request.headers['x-regular-staff-client']),
             read_page(sql, CHIEF_ID),
           ),
       };

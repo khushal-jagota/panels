@@ -160,13 +160,13 @@ test('environment providers and poll hooks share the server, and both producer g
       build: CLIENT_COMPATIBILITY.ios.minimum_build,
     };
     const declaration = await fetch(server.address + '/api/meta', {
-      headers: { 'X-Panels-Client': JSON.stringify(client_identity) },
+      headers: { 'X-Regular-Staff-Client': JSON.stringify(client_identity) },
     });
     expect(declaration.status).toBe(200);
     await declaration.text();
     const stale_declaration = await fetch(server.address + '/api/meta', {
       headers: {
-        'X-Panels-Client': JSON.stringify({
+        'X-Regular-Staff-Client': JSON.stringify({
           ...client_identity,
           device_id: 'old-iphone',
           build: CLIENT_COMPATIBILITY.ios.minimum_build - 1,
@@ -185,11 +185,11 @@ test('environment providers and poll hooks share the server, and both producer g
     expect(metrics.status).toBe(200);
     expect(await metrics.json()).toMatchObject({ sequence: null, sample: null });
     const supported_settings = await fetch(server.address + '/api/updates', {
-      headers: { 'X-Panels-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build) },
+      headers: { 'X-Regular-Staff-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build) },
     });
     expect(supported_settings.status).toBe(200);
     const obsolete_settings = await fetch(server.address + '/api/updates', {
-      headers: { 'X-Panels-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build - 1) },
+      headers: { 'X-Regular-Staff-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build - 1) },
     });
     expect(obsolete_settings.status).toBe(426);
     expect(await obsolete_settings.json()).toMatchObject({

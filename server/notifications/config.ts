@@ -1,3 +1,4 @@
+import type { AppScheme } from '../shared/appAddress.ts';
 import { resolve } from 'node:path';
 import { APNS_KEY_FILE } from '../core/moved_settings.ts';
 import type { APNsConfig } from './contracts.ts';
@@ -15,7 +16,11 @@ export const APNS_JWT_LIFETIME_SECONDS = 3000;
 export const APNS_PAYLOAD_MAX_BYTES = 4096;
 export const NOTIFICATION_LABEL_MAX_CHARS = 60;
 export const NOTIFICATION_PREVIEW_MAX_CHARS = 240;
-export const MESSAGE_REPLY_CATEGORY = 'PANELS_MESSAGE_REPLY';
+/** A notification holds one name, so each phone gets the one that its app registers. */
+export const MESSAGE_REPLY_CATEGORY: Readonly<Record<AppScheme, string>> = {
+  regularstaff: 'REGULAR_STAFF_MESSAGE_REPLY',
+  panels: 'PANELS_MESSAGE_REPLY',
+};
 export function load_apns_config(
   env: NodeJS.ProcessEnv = process.env,
   server_root?: string,

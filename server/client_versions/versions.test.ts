@@ -9,6 +9,7 @@ import { application_schema_seed } from '../core/database/admission.ts';
 import { loadConfig } from '../core/config.ts';
 import { TestClock } from '../core/clock.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
+import { install_earlier_headers } from '../core/http/renamed_headers.ts';
 import { registerCoreRoutes } from '../core/routes.ts';
 import {
   CLIENT_COMPATIBILITY,
@@ -35,6 +36,8 @@ test('declared versions gate incompatible reads and writes and accepted device v
   const clock = new TestClock('2026-12-22T12:00:00Z');
   const before_write = vi.fn();
   const admission = new WriteAdmission(join(root, 'barrier'));
+  // The requests under `x-panels-` stand for the installed apps that know only that name.
+  install_earlier_headers(app);
   installMiddleware(app, config, admission, undefined, {
     database: {
       ...database,
@@ -108,7 +111,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(meta.headers['cache-control']).toBe('no-store');
     expect(meta.json()).toEqual({
       test_mode: true,
-      ios_home_compatibility_level: 2,
+      ios_home_compatibility_level: 3,
       app_sha: 'a'.repeat(40),
       self_improving_staff_is_shown: true,
       compatibility: CLIENT_COMPATIBILITY,
@@ -178,6 +181,21 @@ test('declared versions gate incompatible reads and writes and accepted device v
       headers: { 'x-panels-client': [JSON.stringify(identity), JSON.stringify(identity)] },
     });
     expect(duplicate.statusCode).toBe(400);
+    // Risk: an app that sends both names is refused as a duplicate, or its old value counts.
+    const renamed = { ...latest, address_scheme: 'regularstaff' };
+    const send_renamed = async (client: string | string[]) =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/write',
+          headers: { ...headers(identity), 'x-regular-staff-client': client },
+        })
+      ).statusCode;
+    expect(await send_renamed(JSON.stringify(renamed))).toBe(200);
+    expect(saved()).toEqual([renamed]);
+    expect(await send_renamed([JSON.stringify(renamed), JSON.stringify(renamed)])).toBe(400);
+    expect(await send_renamed(JSON.stringify({ ...latest, address_scheme: 'other' }))).toBe(200);
+    expect(saved()).toEqual([latest]);
     expect(
       (await app.inject({ url: '/api/meta', headers: { 'x-panels-client': '{bad' } })).statusCode,
     ).toBe(400);
@@ -246,7 +264,10 @@ test('declared versions gate incompatible reads and writes and accepted device v
       headers: { 'x-panels-app-sha': 'b'.repeat(40) },
     });
     expect(old_page.statusCode).toBe(409);
-    expect(old_page.headers['x-panels-write-admitted']).toBe('false');
+    expect(old_page.headers).toMatchObject({
+      'x-regular-staff-write-admitted': 'false',
+      'x-panels-write-admitted': 'false',
+    });
     expect(old_page.json().error.code).toBe('screens_outdated');
     const before_refusals = writes;
     admission.close('update', 'sends_closed');

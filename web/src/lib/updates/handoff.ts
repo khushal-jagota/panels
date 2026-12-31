@@ -1,3 +1,5 @@
+import { pageMeta } from "../pageMeta";
+import { bothNames } from "../../../../server/shared/renamedHeaders";
 import { PRIVATE_PLACES } from '../privatePlaces';
 import { get, writable } from 'svelte/store';
 import { clientIdentityHeaders, isSignInWrite, randomClientId } from '../clientIdentity';
@@ -18,7 +20,7 @@ interface SavedWrite {
   order: number; body: BodyInit | null; form?: [string, FormDataEntryValue][];
 }
 function serverScope(): string {
-  return document.querySelector<HTMLMetaElement>('meta[name="panels-server-address"]')?.content || location.origin;
+  return pageMeta('server-address')?.content || location.origin;
 }
 function fieldsKey(): string { return 'panels.update-fields:' + serverScope(); }
 function recoveryKey(): string { return 'panels.update-recovery:' + serverScope(); }
@@ -121,7 +123,7 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
       if (!entry.id.startsWith(sessionId() + ':') || live.has(entry.id)) continue;
       await settleRefusedWrite(entry.id);
       const headers = new Headers(entry.headers);
-      headers.set('X-Panels-App-SHA', appSha);
+      for (const [name, value] of Object.entries(bothNames({ 'X-Regular-Staff-App-SHA': appSha }))) headers.set(name, value);
       const body = entry.form ? new FormData() : entry.body;
       if (entry.form && body instanceof FormData) for (const [key, value] of entry.form) body.append(key, value);
       if (entry.form) headers.delete('content-type');
