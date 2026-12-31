@@ -1,4 +1,5 @@
 import { skill_index_step } from './ts_20270304_skill_index.ts';
+import { chief_changes_step } from './ts_20270306_chief_changes.ts';
 import { old_copies_step } from './ts_20270305_old_copies.ts';
 import { tool_results_step } from './ts_20270303_tool_results.ts';
 import { personal_skills_step } from './ts_20270302_personal_skills.ts';
@@ -309,6 +310,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   tool_results_step,
   skill_index_step,
   old_copies_step,
+  chief_changes_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

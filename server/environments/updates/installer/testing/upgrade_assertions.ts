@@ -2251,6 +2251,26 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270306_chief_changes(tx) {
+    // A script that the User turned off stays off by the User.
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))
+      tx.run(`INSERT INTO watch_scripts (id,actor_kind,actor_id,name,text,every_seconds,off_by,off_at,memory,created_at)
+        VALUES ('off-by-user','chief','chief','Pears','x',300,'owner',7,'{}',1)`);
+    const read = (sql: ReadSql) => ({
+      scripts: sql.get('SELECT 1 FROM sqlite_schema WHERE name=?', ['watch_scripts'])
+        ? sql.all("SELECT off_by,off_at FROM watch_scripts WHERE id='off-by-user'")
+        : [],
+    });
+    const before = read(tx);
+    return {
+      read: (sql) => ({
+        ...read(sql),
+        changes: sql.get<{ changes: number }>('SELECT count(*) AS changes FROM chief_changes')!
+          .changes,
+      }),
+      expected: { ...before, changes: 0 },
+    };
+  },
   ts_20270305_old_copies() {
     // Nobody turned an old copy on before the update.
     return {
