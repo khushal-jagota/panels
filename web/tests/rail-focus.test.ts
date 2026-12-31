@@ -13,14 +13,12 @@ const groups = [
   { key: "agent_review", cards: [card("only-quiet", "status_awaiting_approval", false)] },
 ];
 
-it("filters sidebar rows for each Focus choice, including a Ticket with a message", () => {
+it("filters rows for each Focus choice, also a Ticket with a message, reads both preferences and persists each step", async () => {
   const shown = focusVisibleGroups(groups, 1);
   expect(shown.map(g => [g.key, g.cards.map(c => c.id)])).toEqual([["dot", ["loud", "answer"]], ["paired", ["kept"]]]);
   expect(focusVisibleGroups(groups, 2)).toBe(groups);
   expect(focusVisibleGroups(groups, 0)).toEqual([]);
-});
 
-it("reads legacy and new preferences and persists each step of the loop", async () => {
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -38,7 +36,8 @@ it("reads legacy and new preferences and persists each step of the loop", async 
 
 // Each press built every picture again, and each card measured the page after the card before it had
 // changed it. One press then laid out the page 50 times and took half a second in a full sidebar.
-it("keeps each card's picture through a change, and measures no card again", async () => {
+// The mark of the open row searched the sidebar in each frame of a hover, and the kept pictures made each search slow.
+it("keeps each card's picture through a change, measures no card again, and searches for rows only after one came or went", async () => {
   let reads = 0;
   for (const [name, size] of [["clientWidth", 300], ["offsetWidth", 90], ["offsetHeight", 20]] as const) {
     vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(() => { reads += 1; return size; });
@@ -80,10 +79,8 @@ it("keeps each card's picture through a change, and measures no card again", asy
   expect(reads).toBe(0);
   expect(pictures().every((picture, index) => picture === drawn[index])).toBe(true);
   for (const card of cards) void unmount(card);
-});
 
-// The wash searched the sidebar in each frame of a hover, and the pictures on the cards made each search slow.
-it("marks an open row that arrives later, and searches the sidebar only after a row came or went", async () => {
+  // An open row that arrives later still gets its mark.
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   let frame: (() => void) | undefined;
   vi.stubGlobal("requestAnimationFrame", (work: () => void) => { frame = work; return 1; });

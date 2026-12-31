@@ -1,6 +1,6 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
-  import { onDestroy, onMount, untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { shownRailFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
@@ -38,7 +38,8 @@
   // The picture has hundreds of shapes. It is drawn once, before the first change to Managers only, and then stays.
   let pictured = $state(untrack(() => large));
   $effect.pre(() => { if (large) pictured = true; });
-  onMount(() => inQuietMoment(() => pictured = true));
+  // A picture that comes later than its hidden frame gets its first style only when something reads it.
+  $effect(() => { if (character && !untrack(() => pictured)) return inQuietMoment(() => pictured = true); });
   // The portrait has the right size on the page at once. A growing one gets its larger drawing before the old one looks soft.
   const portraitPixels = $derived(large ? 104 : 52);
   let drawnPixels = $state(untrack(() => portraitPixels));
