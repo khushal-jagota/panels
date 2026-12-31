@@ -485,6 +485,7 @@ async function check_programs(attempts: FileUpdateAttemptStore, machines: Machin
         return {
           outcome: fail ? 'failed' : 'succeeded',
           detail: '',
+          ...(fail ? {} : { person_copy: 'The terminal copy is old.' }),
           output_tail: 'private output',
         };
       },
@@ -514,6 +515,7 @@ async function check_programs(attempts: FileUpdateAttemptStore, machines: Machin
   const report = updates.report(attempts.read(), machines);
   expect(report.map((m) => m.state)).toEqual(['done', 'away']);
   expect(report[0].programs.map((p) => p.state)).toEqual(['failed', 'updated']);
+  expect(report[0].programs.map((p) => p.step)).toEqual([undefined, 'The terminal copy is old.']);
   expect(JSON.stringify(report)).not.toContain('private output');
   const id = machines[0].machine_id;
   expect(refreshed).toEqual([id + 'second']);

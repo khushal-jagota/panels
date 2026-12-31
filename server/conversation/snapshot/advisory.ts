@@ -38,6 +38,28 @@ export async function update_advisory(
     managed_root(environment.user_local_npm_prefix(), recipe.executable_name) + '/',
   );
   if (!has_update_recipe(recipe) && !(managed && account_install)) return null;
+  const lookup = (registry_package: string) =>
+    environment.latest_released_version(registry_package, {
+      timeout_seconds: REGISTRY_LOOKUP_TIMEOUT_SECONDS,
+    });
+  const published = (latest_version: string | null) => {
+    const update_available =
+      latest_version !== null && version !== null && version_is_newer(latest_version, version);
+    const detail =
+      latest_version === null || version === null
+        ? 'Run the updater on this machine to check for a new version.'
+        : update_available
+          ? `Version ${latest_version} is available.`
+          : 'This is the newest published version.';
+    return { latest_version, update_available, detail };
+  };
+  const copy_advisory = async (source: AccountInstall): Promise<BackendUpdateAdvisory> => {
+    const advisory = managed_advisory(source);
+    if (source.kind !== 'npm') return advisory;
+    const latest_version = await lookup(source.package);
+    if (latest_version === null) registry_unavailable?.();
+    return { ...advisory, ...published(latest_version) };
+  };
   const installation = classify_install_method(
     recipe,
     executable_path,
@@ -48,18 +70,19 @@ export async function update_advisory(
   if (managed && environment.install_bundled && account_install) {
     const from = installation?.registry_package;
     const ended = account_install.kind === 'npm' ? account_install.ended_packages : undefined;
-    return managed_advisory(
+    return copy_advisory(
       from && !ended?.includes(from) ? npm_source(from, account_install) : account_install,
     );
   }
   const read_only =
     installation?.npm_prefix && !environment.prefix_is_owned_and_writable(installation.npm_prefix);
+  // A package manager replaces the files that open agents still read. A copy leaves them alone.
   if (
     environment.install_bundled &&
     recipe.registry_package_name &&
-    (is_release_copy(executable_path) || managed || read_only)
+    (is_release_copy(executable_path) || managed || installation?.registry_package)
   )
-    return managed_advisory(
+    return copy_advisory(
       npm_source(installation?.registry_package ?? recipe.registry_package_name, account_install),
     );
   if (!installation || read_only) {
@@ -83,28 +106,14 @@ export async function update_advisory(
     runner && !runner.includes('/')
       ? [environment.executable_path(runner) ?? runner, ...args]
       : command;
-  const latest_version = registry_package
-    ? await environment.latest_released_version(registry_package, {
-        timeout_seconds: REGISTRY_LOOKUP_TIMEOUT_SECONDS,
-      })
-    : null;
+  const latest_version = registry_package ? await lookup(registry_package) : null;
   if (registry_package && latest_version === null) registry_unavailable?.();
-  const update_available =
-    latest_version !== null && version !== null && version_is_newer(latest_version, version);
-  const detail =
-    latest_version === null || version === null
-      ? 'Run the updater on this machine to check for a new version.'
-      : update_available
-        ? `Version ${latest_version} is available.`
-        : 'This is the newest published version.';
   return {
     ...(install_method === 'native' && recipe.native_update_beside_active_files
       ? { [local_action]: { beside: true as const } }
       : {}),
     install_method,
     update_command,
-    latest_version,
-    update_available,
-    detail,
+    ...published(latest_version),
   };
 }
