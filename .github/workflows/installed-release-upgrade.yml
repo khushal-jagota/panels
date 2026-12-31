@@ -59,7 +59,7 @@ jobs:
         id: packages
         env:
           GH_TOKEN: ${{ github.token }}
-          REPLAY_FROM: ${{ inputs.replay_from }}
+          REPLAY_FROM: server-e43fbfd7d0495f624578a3a1c3d469ab94cfb420-52411881175-2
           REPLAY_TO: ${{ inputs.replay_to }}
           HOME_ARTIFACT_ID: ${{ inputs.home_artifact_id }}
           HOME_BUILD_ARTIFACT_ID: ${{ inputs.home_build_artifact_id }}
