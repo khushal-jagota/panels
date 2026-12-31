@@ -17,7 +17,7 @@ import type {
 import { CONVERSATION_VIEW_LENSES } from '../contracts.ts';
 import { read_status, type LiveOutputFacts } from '../status.ts';
 
-export const PHONE_WIRE_FIXTURE_PATH = 'ios/PanelsTests/Fixtures/conversation-wire.json';
+export const PHONE_WIRE_FIXTURE_PATH = 'ios/RegularStaffTests/Fixtures/conversation-wire.json';
 
 const owner = { kind: 'owner', id: 'owner' };
 const chief = { kind: 'chief', id: 'chief' };

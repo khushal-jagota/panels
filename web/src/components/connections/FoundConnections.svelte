@@ -109,7 +109,7 @@
 {#if uncopyable.length}
   <div class="part">
     <h3>Connections that we cannot copy</h3>
-    <p>We recommend ours in their place, because every agent on every machine then has the same tools. These still work where they are, without the permissions on this page.</p>
+    <p>We recommend ours in their place, because every agent on every machine then has the same tools. One that is not connected here still works for your staff where it is, without the permissions on this page. One that is connected here works only for you, unless its row above says "Old copy on".</p>
     {#each uncopyable.slice(0, otherShown.value) as item (keyOf(item))}{@render row(item)}{/each}
     {#if uncopyable.length > otherShown.value}
       <button type="button" class="disclosure-row more" onclick={() => { otherShown.value += 12; }}>Show more</button>

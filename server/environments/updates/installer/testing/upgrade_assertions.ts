@@ -2251,6 +2251,14 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270305_old_copies() {
+    // Nobody turned an old copy on before the update.
+    return {
+      read: (sql) =>
+        sql.get('SELECT count(*) AS on_again FROM connection_accounts WHERE old_copies_on'),
+      expected: { on_again: 0 },
+    };
+  },
   ts_20270304_skill_index(tx) {
     const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='personal_skills'");
     const text = '---\nname: pear\ndescription: Check fruit\n---\nWeigh it.';

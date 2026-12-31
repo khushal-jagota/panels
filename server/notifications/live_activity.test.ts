@@ -219,7 +219,7 @@ test('empty Review ends, aging ends before replacement, and an unreported phone 
 test('payloads share native content, require one soundless start alert, and dismiss ends immediately', () => {
   const shared = JSON.parse(
     readFileSync(
-      new URL('../../ios/PanelsTests/Fixtures/review-live-activity.json', import.meta.url),
+      new URL('../../ios/RegularStaffTests/Fixtures/review-live-activity.json', import.meta.url),
       'utf8',
     ),
   );

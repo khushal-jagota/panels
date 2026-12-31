@@ -20,6 +20,19 @@ export const kilo_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Kilo Code',
+      old_copy: 'off',
+      project_dir_files: {
+        files: [
+          'kilo.json',
+          'kilo.jsonc',
+          '.kilo/kilo.json',
+          '.kilo/kilo.jsonc',
+          'opencode.json',
+          'opencode.jsonc',
+        ],
+        format: 'jsonc',
+        server_paths: ['mcp'],
+      },
       files: ['kilo.json', 'kilo.jsonc', 'config.json', 'opencode.json', 'opencode.jsonc'],
       format: 'jsonc',
       server_paths: ['mcp'],

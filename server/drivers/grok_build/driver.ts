@@ -21,6 +21,17 @@ export const grok_build_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'Grok Build',
+      old_copy: 'tools_refused',
+      project_dir_files: {
+        files: ['.grok/config.toml'],
+        format: 'toml',
+        server_paths: ['mcp_servers'],
+      },
+      borrowed_files: {
+        files: ['.claude.json', '.cursor/mcp.json'],
+        format: 'json',
+        server_paths: ['mcpServers'],
+      },
       files: ['config.toml'],
       format: 'toml',
       server_paths: ['mcp_servers'],

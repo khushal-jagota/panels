@@ -22,6 +22,7 @@ export const copilot_driver: AgentDriver<null> = {
     },
     mcp_config: {
       program_name: 'GitHub Copilot',
+      old_copy: 'off',
       files: ['mcp-config.json'],
       format: 'json',
       server_paths: ['mcpServers'],

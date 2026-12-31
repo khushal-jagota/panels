@@ -13,7 +13,7 @@
   import LearnFromAccount from "./LearnFromAccount.svelte";
   import ToolChoices from "./ToolChoices.svelte";
 
-  let { account, start }: { account: ConnectionAccount; /** Stands across from Disconnect. */ start?: Snippet } = $props();
+  let { account, start, old }: { account: ConnectionAccount; /** Stands across from Disconnect. */ start?: Snippet; /** The old copy of this service, above Disconnect. */ old?: Snippet } = $props();
   const CHOICES: ReadonlyArray<{ value: ConnectionPermission; tip: string }> = [
     { value: "none", tip: "Agents use every tool without asking" },
     { value: "changes", tip: "Reading runs. Changes and deletes ask." },
@@ -64,6 +64,7 @@
 <Fold open={shown === "custom"}><ToolChoices {account} /></Fold>
 <Fold open={account.scripts.length > 0}><ApprovedScripts {account} /></Fold>
 {#if $selfImprovingStaffIsShown}<LearnFromAccount {account} />{/if}
+{@render old?.()}
 {#if error}<p class="permission-error" role="alert">{error}</p>{/if}
 <div class="permission-foot">
   <span>{@render start?.()}</span>

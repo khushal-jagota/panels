@@ -1,4 +1,4 @@
-/** The iPhone app opens this form. ios/PanelsTests/Fixtures/locked-alerts.json holds examples. */
+/** The iPhone app opens this form. ios/RegularStaffTests/Fixtures/locked-alerts.json holds examples. */
 import { createCipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 
 const VERSION = 1;

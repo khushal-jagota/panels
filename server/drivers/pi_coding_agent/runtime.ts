@@ -28,7 +28,7 @@ import { with_home_sign_in } from '../core/home_sign_in.ts';
 import type { DriverHost } from '../core/host.ts';
 import type { DriverStatus } from '../core/status.ts';
 import { pi_driver as driver } from './driver.ts';
-import { PiChild, pi_command, pi_environment } from './child.ts';
+import { keeps_old_copies, PiChild, pi_command, pi_environment } from './child.ts';
 import { PiRpc, type PiModel } from './rpc.ts';
 
 type Host = Omit<ExecutorDriverHost, 'home'>;
@@ -156,7 +156,7 @@ function child_factory(host: Host, root?: string): BackendChildFactory {
   return (options) => new PiChild(host, options, root);
 }
 
-export const executor: ExecutorDriver = { child_factory, catalog };
+export const executor: ExecutorDriver = { child_factory, catalog, keeps_old_copies };
 
 export function create_instance(input: DriverCreateInput<null>, host: DriverHost): DriverInstance {
   const { manifest, driver_kind, capabilities, plan_selection_transition } = driver;

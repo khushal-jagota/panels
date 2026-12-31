@@ -1,3 +1,4 @@
+import { inPlainWords } from "./api";
 import { clientFetch } from "./clientIdentity";
 type SharedRead = {
   body: Promise<string>;
@@ -42,7 +43,7 @@ function startRead(href: string, key: string, options: ManagedFileReadOptions): 
   }).then((response) => {
     if (!response.ok) throw new Error(`file fetch failed: ${response.status}`);
     return response.text();
-  });
+  }).catch((error) => { throw inPlainWords(error); });
   const shared: SharedRead = { body, request, listeners: new AbortController(), readers: 0 };
   running.set(key, shared);
   const done = (): void => {

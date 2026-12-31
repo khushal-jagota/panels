@@ -1,6 +1,7 @@
 import { readable, type Readable } from "svelte/store";
 import { connectionStatus, type ConnectionStatus } from "./liveSocket";
 import { startedFromSaved } from "./phone/savedStart";
+import { noteConnection } from "./repeatedReads";
 import { errorCode } from "./ui";
 
 export const CONNECTION_SIGN_DELAY_MS = 5_000;
@@ -29,6 +30,7 @@ function publish(next: ShownConnection): void {
 }
 
 connectionStatus.subscribe(status => {
+  noteConnection(status === "connected");
   if (status === "connecting" && startedFromSaved) return;
   const wasDown = isDown(latest);
   latest = status;
