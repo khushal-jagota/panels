@@ -91,6 +91,7 @@ export async function start_native_server(
         changes: current.changes,
         media_signal: current.media_signal,
         application_revision: current.config.app_sha ?? 'unknown',
+        program_wait: current.program_wait,
       });
       return registry;
     },

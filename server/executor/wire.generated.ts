@@ -863,7 +863,7 @@ export type WorkerCleanupUncertainty = {
 };
 export type WorkerSetupReport = {
   child: ChildReference;
-  step: 'preparing_workspace' | 'waiting_for_skills' | 'starting_worker';
+  step: 'preparing_workspace' | 'waiting_for_skills' | 'waiting_for_program' | 'starting_worker';
 };
 export type WorkingTurn = { child: ChildReference; tool_running: boolean; turn: TurnToken };
 export type WorkspaceIdentity = { machine_id: string; workspace_id: string };

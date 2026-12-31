@@ -35,6 +35,7 @@ interface LiveOutput {
   status(conversation_id: string): readonly [number, number | null, number];
   latest_tool_id(conversation_id: string): string | null;
   progress(conversation_id: string): ViewBodyReference | null;
+  waiting_for_program(conversation_id: string): boolean;
 }
 /** What only the memory of the server knows, as plain values that can go to a reader thread. */
 export interface LiveOutputFacts {
@@ -45,6 +46,7 @@ export interface LiveOutputFacts {
   readonly text: string | null;
   readonly latest_tool_id: string | null;
   readonly progress: ViewBodyReference | null;
+  readonly waiting_for_program?: boolean;
 }
 /** Take these before the database read. A later event then has a higher revision than the answer,
  * so the client accepts the update that follows. */
@@ -61,6 +63,7 @@ export function live_output_facts(
     text: output?.byte_count ? live.read_chunk(conversation_id, output.reference, 0).text : null,
     latest_tool_id: live.latest_tool_id(conversation_id),
     progress: live.progress(conversation_id),
+    waiting_for_program: live.waiting_for_program(conversation_id),
   };
 }
 function rest_event(sql: ReadSql, conversation_id: string, row: RowRecord): ViewRestEvent | null {
@@ -331,6 +334,7 @@ export function read_status(
     stopped_without_ending: stopped,
     background_tasks,
     waiting_for_checks,
+    ...(live.waiting_for_program ? { waiting_for_program: true as const } : {}),
     pending_permission: permission,
     pending_user_input: user_input,
     plan: plan_reference,
