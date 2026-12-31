@@ -305,18 +305,41 @@ try {
       home.environment.REGULAR_STAFF_TEST_DESKTOP_BRIDGE = String(releases.c.bridge);
       await fixture!.restartServer(home);
       log(`The home now needs an app with ${releases.c.bridge}. A has ${releases.a.bridge}.`);
-      const restartButton = (then: string) => script(`tell application "System Events" to tell (first process whose unix id is ${app.pid})
-        repeat with shown in (get windows)
-          if exists button "Restart Regular Staff" of shown then
-            ${then}
-            return "found"
-          end if
-        end repeat
-      end tell`) === 'found';
-      await until(() => restartButton(''), 'the question of the old app to restart', 60_000);
-      screenshot('old-app-asks');
-      // The app can close before it answers the press.
-      restartButton('ignoring application responses\nclick button "Restart Regular Staff" of shown\nend ignoring');
+      const restartButton = (then = '') => {
+        try {
+          return script(`tell application "System Events" to tell (first process whose unix id is ${app.pid})
+            repeat with shown in (get windows)
+              if exists button "Restart Regular Staff" of shown then
+                ${then}
+                return "found"
+              end if
+            end repeat
+          end tell`) === 'found';
+        } catch (error) {
+          // The app can close while it answers.
+          log(`The window of the old app did not answer: ${String((error as { stderr?: string }).stderr ?? error).trim()}`);
+          return false;
+        }
+      };
+      await until(() => restartButton(), 'the question of the old app to restart', 60_000);
+      let open = true;
+      for (let press = 1; open && press <= 3; press++) {
+        // The window fades in. A press before it is complete can get lost.
+        await delay(2_000);
+        screenshot(`old-app-asks-${press}`);
+        log(`press ${press} on Restart Regular Staff`);
+        restartButton('click button "Restart Regular Staff" of shown');
+        for (let look = 0; open && look < 10; look++) {
+          await delay(500);
+          open = processIds().includes(app.pid!) && restartButton();
+        }
+        log(`after press ${press} the question is ${open ? 'still open' : 'gone'}`);
+      }
+      if (open) {
+        screenshot('old-app-still-asks');
+        log(`in front: ${script('tell application "System Events" to get {name, unix id} of first process whose frontmost is true')}`);
+        throw new Error('No press on Restart Regular Staff reached the old app.');
+      }
     } else {
       const dialog = (await openOffer(page, evidence, log)).getByRole('dialog', { name: 'Update Regular Staff?' });
       await dialog.getByRole('button', { name: 'Update', exact: true }).click();
@@ -349,6 +372,14 @@ try {
     checkKeychain('after the first start under the new ID');
     const moved = processIds();
     assert.equal(moved.length, 1);
+    if (home) {
+      assert.equal(script(`tell application "System Events" to tell (first process whose unix id is ${moved[0]})
+        repeat with shown in (get windows)
+          if exists button "Later" of shown then return "question"
+        end repeat
+        return "none"
+      end tell`), 'none', 'No native question may stand in front of the page.');
+    }
     assert.match(execFileSync('/bin/ps', ['-p', String(moved[0]), '-o', 'command='], { encoding: 'utf8' }), /MacOS\/Regular Staff/);
     assert.equal(execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist')],
       { encoding: 'utf8' }).trim(), 'com.regularstaff.desktop');
