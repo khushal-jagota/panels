@@ -2,7 +2,8 @@
  * The names that an install, a join or an update writes on a person's computer, and that other code
  * must find again. A home keeps the names that it was made with, so a writer takes `newest` and a
  * reader accepts `earlier` too.
- * An update moves the service, the program and the app of a joined machine to `newest`.
+ * An update moves the service, the program and the app of a joined machine to `newest`. On Linux, one
+ * that works for a home in a folder of a person's choice waits for the move of that home.
  *
  * `desktop/src/installation_names.ts` and `scripts/regular_staff_install.py` hold copies of the names that
  * they use, `scripts/regular_staff_server_setup.sh` holds the server names, and `scripts/regular_staff_keep_running.sh` holds two.
