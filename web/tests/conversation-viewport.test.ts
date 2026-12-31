@@ -5,8 +5,8 @@ import { transcriptHidden } from "../src/components/conversation/viewport/placem
 describe("where a placed thread belongs", () => {
   const rest = { atEnd: false, inPage: false, rowsLeft: false };
   const end = { ...rest, atEnd: true };
-  it("holds a view that a person moved up, and follows again from the end", () => {
-    const thread = new ThreadController(() => false);
+  it("holds a view that a person moved or works in, and not one that the browser lowered", () => {
+    let thread = new ThreadController(() => false);
     const saved = thread.captureIntent();
     thread.wrote(599, 599);
     // New text and the person's scroll arrive in one read.
@@ -20,15 +20,15 @@ describe("where a placed thread belongs", () => {
     thread.read(480, 500, rest);
     thread.read(500, 500, end);
     expect(thread.layout(false)).toBe("newest");
-  });
-  it("adds up a scroll of less than half a pixel at a time", () => {
-    const thread = new ThreadController(() => false);
+
+    // A slow scroll adds up.
+    thread = new ThreadController(() => false);
     thread.wrote(599, 599);
     for (const top of [598.7, 598.4]) thread.read(top, 599, rest);
     expect(thread.layout(false)).toBe("stay");
-  });
-  it("follows when the browser lowers the view because rows left", () => {
-    const thread = new ThreadController(() => false);
+
+    // The browser lowers the view when rows leave.
+    thread = new ThreadController(() => false);
     thread.wrote(2964, 2964);
     // The status row leaves at the end of a turn. Then the gap of the last row returns.
     thread.read(2924, 2940, { ...rest, rowsLeft: true });
@@ -36,9 +36,9 @@ describe("where a placed thread belongs", () => {
     // The thread gets shorter and stays so.
     thread.read(2900, 2900, end);
     expect(thread.layout(false)).toBe("newest");
-  });
-  it("holds while a person works in a page, also at the end", () => {
-    const thread = new ThreadController(() => false);
+
+    // A page in use holds the view, also at the end.
+    thread = new ThreadController(() => false);
     thread.wrote(599, 599);
     thread.read(599, 599, { ...end, inPage: true });
     expect(thread.layout(false)).toBe("stay");
