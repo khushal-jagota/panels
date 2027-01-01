@@ -270,7 +270,7 @@ The shared tools, history and draft checks live in `server/connections/messages`
 
 ## iMessage
 
-Choose a joined Mac in Connections, or on the page of self-improving staff. It is one connection, and both pages show the same state. Keep the Mac awake, and to send also keep Messages open and signed in. Choose **Allow reading**, **Allow names** or **Allow sending** first. Return to **Mac permissions** to add access later. Regular Staff Messages Helper checks each permission on that Mac.
+Choose a joined Mac in Connections, or on the page of self-improving staff. It is one connection, and both pages show the same state. Keep the Mac awake, and to send also keep Messages open and signed in. Choose **Allow reading**, **Allow names** or **Allow sending** first. Return to **Mac permissions** to add access later. Regular Staff Messages Helper checks each permission on that Mac. On the first Mac of a new home, the setup [gets this helper](deployment.md) first. If the download or its check fails, the page says why and offers another try. If the Mac still gives Full Disk Access to another entry for iMessage, the setup asks the person to turn it off.
 
 - **Allow sending** asks for Automation to control Messages. This alone lets an agent send text to an exact iMessage address. Agents can send only after this press, also if macOS allowed it before.
 - **Allow reading** uses Full Disk Access for history, chat recipients and files. This permission also covers other files. Without Automation the connection reads the Mac’s local history and cannot send.

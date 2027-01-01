@@ -8,7 +8,7 @@
 
   let { request, close, connected }: { request: ConnectRequest; close: () => void; connected: (id: string) => void } = $props();
   const account = $derived(request.account);
-  type Mac = { machine_id: string; name: string; is_away: boolean; sending?: boolean };
+  type Mac = { machine_id: string; name: string; is_away: boolean; sending?: boolean; needs_helper?: boolean };
   type Permission = "disk" | "contacts" | "automation";
   type Access = Record<Permission, boolean>;
   const root = "/api/connections/imessage";
@@ -25,10 +25,13 @@
   /** macOS can allow sending before the person allows it here. */
   const allowed = (choice: Permission) => !!access?.[choice] && (choice !== "automation" || !!mac?.sending);
   let opened = $state<Permission>();
+  /** The name of the other entry under Full Disk Access on the Mac, while it is on. */
+  let turnOff = $state<string>();
   let busy = $state(true);
   let error = $state("");
   let live = true;
-  onMount(() => { void list(); return () => { live = false; }; });
+  let looking: ReturnType<typeof setInterval> | undefined;
+  onMount(() => { void list(); return () => { live = false; clearInterval(looking); }; });
   async function list(auto = true) {
     busy = true;
     mac = undefined;
@@ -49,6 +52,15 @@
     if (sending) mac = { ...machine, sending };
     connected(linked);
   }
+  const ask = (machine: Mac, action: string) =>
+    fetchJson<{ access: Access; helper: string; turn_off_full_disk_access?: string }>(root + "/setup", { method:"POST", body:{machine_id: machine.machine_id, action}, limitMs:60000 });
+  /** The line goes away by itself after the person turns the entry off on the Mac. */
+  async function showFullDiskAccess(machine: Mac, action = "full_disk_access") {
+    clearInterval(looking);
+    try { turnOff = (await ask(machine, action)).turn_off_full_disk_access; }
+    catch (e) { error = connectionProblem(e); return; }
+    if (live && turnOff) looking = setInterval(() => { if (!busy) void showFullDiskAccess(machine, "status"); }, 5000);
+  }
   async function check(machine: Mac, choice?: Permission | "connect") {
     mac = machine;
     error = "";
@@ -56,10 +68,11 @@
     try {
       if (choice === "connect") return await link(machine, false);
       const action = choice && opened !== choice ? choice : "status";
-      const result = await fetchJson<{access: Access; helper: string}>(root + "/setup", { method:"POST", body:{machine_id: machine.machine_id, action}, limitMs:60000 });
+      const result = await ask(machine, action);
       if (!live) return;
       helper = result.helper;
       access = result.access;
+      turnOff = result.turn_off_full_disk_access;
       opened = choice && !access[choice] ? choice : undefined;
       if (choice && access[choice] && (!linked || choice === "automation")) await link(machine, choice === "automation");
     } catch (e) { error = connectionProblem(e); }
@@ -70,7 +83,11 @@
 <div class="setup">
   {#if error}<p role="alert">{error}</p>{/if}
   {#if !mac || !access}
-    {#if busy}<RowSkeletons rows={1} label="Checking Mac permissions…" />
+    {#if busy}
+      {#if mac?.needs_helper}<p role="status">Getting {helper} for {mac.name}…</p>{/if}
+      <RowSkeletons rows={1} label="Checking Mac permissions…" />
+    {:else if mac && error}<Button class="wide" onclick={() => mac && check(mac)}>Try again</Button>
+      {#if macs.length > 1}<Button class="wide" onclick={() => list(false)}>Choose another Mac</Button>{/if}
     {:else}
       <p>Choose an awake Mac. You allow each access once, on the Mac.</p>
       {#each macs as item (item.machine_id)}
@@ -96,6 +113,10 @@
         </section>
       {/each}
     </div>
+    {#if turnOff}
+      <p class="note">iMessage no longer needs Full Disk Access for "{turnOff}". Turn it off there. Only "{helper}" needs it.</p>
+      <Button class="wide" disabled={busy} onclick={() => mac && showFullDiskAccess(mac)}>Open Full Disk Access</Button>
+    {/if}
     {#if allowed("automation") && access.disk}<p class="note">Replies use the chat’s service, including SMS and RCS. Your tool permissions decide when agents ask.</p>{/if}
     {#if !linked && (access.disk || access.contacts)}
       <Button class="wide" variant="primary" disabled={busy} onclick={() => mac && check(mac, "connect")}>Connect iMessage</Button>

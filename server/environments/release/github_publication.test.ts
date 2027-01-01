@@ -47,6 +47,7 @@ async function fixture(historical = false, internal = false) {
       digest: 'sha256:' + createHash('sha256').update(name).digest('hex'),
     });
   }
+  await writeFile(join(root, 'receipt/messages-helper.tar.gz'), 'helper');
   const receipt = {
     publication_run_id: 10,
     artifact_id: 1,
@@ -65,6 +66,10 @@ async function fixture(historical = false, internal = false) {
     mac: { artifact_id: 2 },
     linux_executor: { artifact_id: 3 },
     mac_home: { artifact_id: 4 },
+    messages_helper: {
+      archive_sha256: createHash('sha256').update('helper').digest('hex'),
+      archive_size: 6,
+    },
     expires_at: '2000-01-01T00:00:00Z',
   };
   await writeFile(join(root, 'receipt/publication.json'), JSON.stringify(receipt));
@@ -173,6 +178,12 @@ async function permanentAssets(historical: boolean) {
         artifact_id: uploaded.get(name!)!.id,
         artifact_size: name!.length,
       });
+    expect(durable.messages_helper).toEqual({
+      ...receipt.messages_helper,
+      artifact_source: 'github-release',
+      artifact_id: uploaded.get('messages-helper.tar.gz')!.id,
+      artifact_size: 6,
+    });
     return [...uploaded.keys()];
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -253,6 +264,7 @@ test('historical checks add only their evidence, desktop stays latest and first 
     'mac.zip',
     'linux-executor.zip',
     'mac-home.zip',
+    'messages-helper.tar.gz',
     'build.zip',
     'mac-home-build.zip',
   ];

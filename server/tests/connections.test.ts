@@ -1,4 +1,5 @@
 import { invented_mac } from '../connections/testing/messages_mac.ts';
+import { check_helper_on_a_new_mac } from '../connections/testing/new_mac.ts';
 import type { Macs } from '../executor/imessage/channel.ts';
 import { card_words } from '../connections/cards/logic/card_words.ts';
 import { OlderMessages } from '../connections/messages/older.ts';
@@ -280,6 +281,7 @@ test('an action reaches the service only as the permissions of its account say',
     expect(connector.calls).toEqual([]);
     expect(connector.logins.size).toBe(0);
   }
+  await check_helper_on_a_new_mac(f.database, mac);
   await check_imessage(fixture, mac);
   await check_personal_replies(fixture, phone);
   sent.mockClear();

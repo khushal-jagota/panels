@@ -29,6 +29,9 @@ export function create_test_environment_operations(
     create_machine: (mac_context) => ({
       service: mac_context.signal.aborted
         ? {
+            platform: 'linux',
+            current_app_sha: null,
+            messages_helper: async () => unavailable(),
             machine_states: () => [],
             retry_machine: unavailable,
             for_machine: unavailable,
