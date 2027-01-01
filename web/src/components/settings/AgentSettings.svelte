@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { FileSet } from "../../../../server/starting_files/contracts";
   import { CHIEF_LABEL } from "../../../../server/shared/identity";
   import { createQuery } from "../../lib/createQuery";
   import AgentProgramList from "./AgentProgramList.svelte";
@@ -11,6 +12,7 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
   import SettingsSkillSections from "./SettingsSkillSections.svelte";
+  import SettingsStartingFiles from "./SettingsStartingFiles.svelte";
   import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
   import { fetchJson } from "../../lib/api";
   import { mutateJson } from "../../lib/mutate";
@@ -23,9 +25,9 @@
   import { saveSkillField } from "../../lib/skills";
   import type { ChiefManagementSettings, EmployeeConfigurationSnapshot } from "../../lib/types";
 
-  /* Staff: The Boss, the Manager role and the skill every Worker shares. The list shows each
-     one's model; a detail page holds the model picker, then the skill. The
-     Manager and Staff skill rows appear only while their skill rows exist. */
+  /* Staff: The Boss, the Manager role and what every Worker shares. The list shows each
+     one's model. A detail page holds the model picker, the starting files, then the skill of
+     the agents that have no starting files. */
   let { detail }: { detail: string | null } = $props();
   let id = $derived(detail as SettingsAgentId | null);
 
@@ -44,7 +46,7 @@
       bodyPlaceholder: "Write the complete Manager skill body..."
     },
     "worker-skill": {
-      name: "Staff skill", skill: "panels-worker",
+      name: "All staff", skill: "panels-worker",
       descriptionAriaLabel: "Staff skill description",
       bodyAriaLabel: "Staff skill Markdown body",
       bodyPlaceholder: "Write the complete shared Staff skill body..."
@@ -53,6 +55,10 @@
 
   let skills = $derived(new Map((skillsHome.data?.skills ?? []).map((skill) => [skill.name, skill])));
   let chief = $derived(boss.data);
+  const startingFiles = createQuery(() => ({ ...queries.startingFiles(), enabled: id !== null }));
+  function skillNote(fileSet: FileSet): string | undefined {
+    return startingFiles.data?.starting_files.some((file) => file.file_set === fileSet) ? "Only for agents that began without starting files." : undefined;
+  }
   let title = $derived(id === null ? "Managers and staff" : id === "chief-of-staff" ? (chief?.label ?? CHIEF_LABEL) : profiles[id].name);
 
   function model(value: EmployeeConfigurationSnapshot | undefined): { text: string; quiet?: string } {
@@ -91,7 +97,7 @@
             </SettingsRow>
           {/if}
           {#if skills.has("panels-worker")}
-            <SettingsRow label="Staff skill" href={settingsHref("agents", "worker-skill")} value={{ quiet: "Shared by all staff" }} rowId="agents:worker-skill">
+            <SettingsRow label="All staff" href={settingsHref("agents", "worker-skill")} rowId="agents:worker-skill">
               {#snippet lead()}<SettingsSectionIcon section="workers" />{/snippet}
             </SettingsRow>
           {/if}
@@ -115,7 +121,8 @@
         <SettingsSection first>
           <SettingsModelRow rowId="agents:chief-of-staff:model" value={chief.launch_defaults} door={bossModel} />
         </SettingsSection>
-        <SettingsSkillSections skill={chief.skill} rowIdPrefix="agents:chief-of-staff"
+        <SettingsStartingFiles fileSet="chief" empty="No files yet. The Boss uses the skill." />
+        <SettingsSkillSections skill={chief.skill} note={skillNote("chief")} rowIdPrefix="agents:chief-of-staff"
           descriptionAriaLabel="The Boss’s skill description" bodyAriaLabel="The Boss’s skill Markdown body"
           bodyPlaceholder="Write the complete skill body for the Boss..."
           onSave={(field, raw, original) => saveSkillField(chief.skill.name, field, raw, original)} />
@@ -136,10 +143,12 @@
           </SettingsSection>
         </SettingsRead>
       {/if}
-      <SettingsRead first={id !== "manager"} error={skillsHome.error} hasData={skillsHome.data !== undefined} onRetry={() => skillsHome.refetch()}
+      {@const fileSet = id === "manager" ? "manager" : "worker"}
+      <SettingsStartingFiles {fileSet} first={id !== "manager"} empty={id === "manager" ? "No files yet. New Managers use the skill." : "No files yet. New staff use the skill."} />
+      <SettingsRead first={false} error={skillsHome.error} hasData={skillsHome.data !== undefined} onRetry={() => skillsHome.refetch()}
         loadingText="Loading skill…" failure="Could not read the skill.">
         {#if skill}
-          <SettingsSkillSections {skill} first={id !== "manager"} rowIdPrefix={`agents:${id}`}
+          <SettingsSkillSections {skill} note={skillNote(fileSet)} rowIdPrefix={`agents:${id}`}
             descriptionAriaLabel={profile.descriptionAriaLabel} bodyAriaLabel={profile.bodyAriaLabel}
             bodyPlaceholder={profile.bodyPlaceholder}
             onSave={(field, raw, original) => saveSkillField(skill.name, field, raw, original)} />

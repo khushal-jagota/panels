@@ -12,6 +12,7 @@
   import SettingsReadFailure from "./SettingsReadFailure.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
+  import SettingsStartingFiles from "./SettingsStartingFiles.svelte";
   import WorkerTypeModel from "./workerType/WorkerTypeModel.svelte";
   import WorkerTypeSkeleton from "./workerType/WorkerTypeSkeleton.svelte";
   import WorkerTypeWorkflow from "./workerType/WorkerTypeWorkflow.svelte";
@@ -24,7 +25,8 @@
 
   /* Workers: one row per Worker type with its stage count and model. A Worker type's page
      holds its model beside the title, the path of its stages with one open stage, and the
-     specialist skill that Regular Staff generates from them. */
+     extra starting files of the type, and the specialist skill that Regular Staff generates
+     from the stages. */
   let { detail }: { detail: string | null } = $props();
 
   const workers = createQuery(() => queries.workers());
@@ -110,6 +112,7 @@
           {@const settings = workerDetail.settings}
           {@const skill = settings.candidate_specialist_skill || settings.specialist_skill}
           <WorkerTypeWorkflow record={workflow} />
+          <SettingsStartingFiles fileSet={`worker-type:${settings.worker_type}`} empty="No extra files." />
           <div class="worker-skill">
             <SettingsSection>
               <SettingsRow label="Generated specialist skill">
