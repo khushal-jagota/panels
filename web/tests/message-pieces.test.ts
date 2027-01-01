@@ -146,6 +146,7 @@ describe("the boxes of a strip", () => {
     for (let from = 0; from < shapes.length; from += 1) for (let clip = 240; clip <= 1000; clip += 1) {
       const sizes = [...shapes.slice(from), ...shapes.slice(0, from)];
       const boxes = pictureBoxes(sizes, clip, clip);
+      expect(new Set(boxes.map(box => box.height)).size).toBe(1);
       let start = 0;
       const cut = boxes.some(({ width }) => {
         const seen = clip - start;
@@ -155,6 +156,12 @@ describe("the boxes of a strip", () => {
       expect(cut || start - STRIP_GAP <= clip, `${from} at ${clip}`).toBe(true);
       boxes.forEach((box, at) => expect(Math.abs(box.width / box.height - sizes[at]!.width / sizes[at]!.height)).toBeLessThan(.12));
     }
+    const phone = { width: 540, height: 960 };
+    const wide = { width: 960, height: 540 };
+    expect(pictureBoxes([phone, phone], 700, 700).map(box => box.height)).toEqual([240, 240]);
+    expect(pictureBoxes([phone, null], 700, 700).map(box => box.height)).toEqual([160, 160]);
+    expect(pictureBoxes([wide, phone], 250, 250, true).map(box => box.height)).toEqual([141, 141]);
+    expect(pictureBoxes([wide, { width: 64, height: 64 }], 700, 700).map(box => box.height)).toEqual([160, 64]);
     expect(pictureBoxes([{ width: 1000, height: 5000 }], 700, 700)).toEqual([{ width: 101, height: 240, cut: true }]);
     expect(pictureBoxes([{ width: 64, height: 64 }], 700, 700)).toEqual([{ width: 64, height: 64, cut: false }]);
   });

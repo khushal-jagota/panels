@@ -41,24 +41,35 @@ struct PictureBox: Equatable, Sendable {
         return "max-height: \(Int(size.map { $0.width < $0.height } == true ? uprightHeight : height))px"
     }
 
+    private static func original(_ size: CGSize?) -> CGSize {
+        size.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? usual
+    }
+
+    private static func fittingHeight(_ size: CGSize, column: CGFloat) -> CGFloat {
+        let shape = max(tallestShape, size.width / size.height)
+        return min(shape < 1 ? uprightHeight : height, column / shape)
+    }
+
     /// `column` is the room that the text has.
-    init(_ size: CGSize?, column: CGFloat = .infinity, scale: CGFloat = 1) {
-        let own = size.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? Self.usual
+    init(_ size: CGSize?, column: CGFloat = .infinity, rowHeight: CGFloat? = nil) {
+        let own = Self.original(size)
         let shape = max(Self.tallestShape, own.width / own.height)
-        let limit = (shape < 1 ? Self.uprightHeight : Self.height) * scale
-        let drawn = max(1, min(column, limit * shape, own.width))
-        width = drawn.rounded(); height = max(1, (drawn / shape).rounded())
+        let limit = rowHeight ?? Self.fittingHeight(own, column: column)
+        let drawn = min(limit, own.width / shape)
+        width = max(1, (drawn * shape).rounded()); height = max(1, drawn.rounded())
         cut = own.width / own.height < Self.tallestShape
     }
 
     /// Each picture whole and in its own shape, a little smaller if the edge then cuts one, so that the
     /// reader sees that there is more. `clip` is where the strip ends: a card lets it run to its own edge.
-    static func strip(_ sizes: [CGSize?], column: CGFloat, clip: CGFloat) -> [Self] {
+    static func strip(_ sizes: [CGSize?], column: CGFloat, clip: CGFloat, wraps: Bool = false) -> [Self] {
         if sizes.count == 1 { return [Self(sizes[0], column: column)] }
-        let widest = column - gap - peek
-        func at(_ scale: CGFloat) -> [Self] { sizes.map { Self($0, column: widest * scale, scale: scale) } }
+        let widest = wraps ? column : max(1, column - gap - peek)
+        let limit = sizes.reduce(CGFloat.infinity) { min($0, fittingHeight(original($1), column: widest)) }
+        func at(_ scale: CGFloat) -> [Self] { sizes.map { Self($0, column: widest * scale, rowHeight: limit * scale) } }
+        if wraps { return at(1) }
         var good: [Self]?
-        for step in 0...7 {
+        for step in 0...8 {
             let boxes = at(1 - 0.02 * CGFloat(step)), seen = peeks(boxes, clip)
             if seen.all { return boxes }
             if seen.first, good == nil { good = boxes }

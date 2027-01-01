@@ -438,6 +438,7 @@ final class ArtifactLogicTests: XCTestCase {
         let shapes = [(1600, 1000), (1170, 2532), (1200, 800), (1000, 1000), (2400, 600)].map { CGSize(width: $0.0, height: $0.1) }
         for from in shapes.indices { for clip in stride(from: CGFloat(240), through: 1000, by: 1) {
             let sizes = Array(shapes[from...] + shapes[..<from]), boxes = PictureBox.strip(sizes, column: clip, clip: clip)
+            XCTAssertEqual(Set(boxes.map(\.height)).count, 1)
             var start: CGFloat = 0, isCut = false, inView = 0
             for box in boxes {
                 if start < clip { inView += 1 }
@@ -447,6 +448,11 @@ final class ArtifactLogicTests: XCTestCase {
             XCTAssertTrue(isCut || start - PictureBox.gap <= clip, "\(from) at \(clip)")
             XCTAssertEqual(PictureBox.loads(boxes, from: 0, clip: clip), 0..<min(inView + 1, boxes.count), "\(from) at \(clip)")
         } }
+        let phone = CGSize(width: 540, height: 960), wide = CGSize(width: 960, height: 540)
+        XCTAssertEqual(PictureBox.strip([phone, phone], column: 700, clip: 700).map(\.height), [240, 240])
+        XCTAssertEqual(PictureBox.strip([phone, nil], column: 700, clip: 700).map(\.height), [160, 160])
+        XCTAssertEqual(PictureBox.strip([wide, phone], column: 250, clip: 250, wraps: true).map(\.height), [141, 141])
+        XCTAssertEqual(PictureBox.strip([wide, CGSize(width: 64, height: 64)], column: 700, clip: 700).map(\.height), [160, 64])
         let long = PictureBox(CGSize(width: 1000, height: 5000), column: 700)
         XCTAssertEqual([long.width, long.height], [101, 240]); XCTAssertTrue(long.cut)
         XCTAssertEqual(PictureBox(CGSize(width: 64, height: 64), column: 700).size, CGSize(width: 64, height: 64))

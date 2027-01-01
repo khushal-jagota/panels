@@ -78,8 +78,7 @@
 }} />
 
 {#if backdrop}<img bind:this={picture} class="backdrop" src={backdrop} alt="" aria-hidden="true" />{/if}
-<UpdateConfirm bind:this={confirmation} mac={native?.phase === "offer" && native.mac === "available"}
-  checkWarning={native?.phase === "offer" ? native.warning : null}
+<UpdateConfirm bind:this={confirmation}
   onconfirm={() => void action("confirm")} oncancel={() => void action("dismiss")} />
 <UpdateCover boot={restored} view={cover} {error} onretry={() => void action("retry")} oncontinue={() => void action("dismiss")} />
 

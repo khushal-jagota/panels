@@ -31,6 +31,16 @@ import XCTest
         XCTFail("The controlled update request did not reach its transport boundary")
     }
 
+    func testConfirmationCountsAgentsWithoutRepeatingNamesFromOlderHomes() throws {
+        XCTAssertNil(try status().confirmationMessage)
+        for names in [["Build"], ["Build", "Build", "Manager", "Conversation", "Review"]] {
+            let offer = try status(["interruption": ["stops_agents": true, "agents": names],
+                                    "detail": names.joined(separator: ", ")])
+            XCTAssertEqual(offer.confirmationMessage, names.count == 1
+                           ? "You have 1 agent working." : "You have 5 agents working.")
+        }
+    }
+
     func testCardFromTheServerDrivesTheWordsAndAnOlderServerKeepsTheButtons() throws {
         let card: [String: Any] = [
             "title": "Machine update needs attention", "tone": "wrong", "detail": "Couldn’t confirm the latest version.",
