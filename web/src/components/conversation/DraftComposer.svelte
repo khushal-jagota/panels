@@ -151,6 +151,7 @@
   attachmentsDisabled={attachmentDisabled || attachmentsHidden}
   addHidden={Boolean(attachmentUnavailable) || attachmentsHidden}
   deferCapture={!!send?.allowWhileIntake} onFiles={intake}
+  onFilesRefused={(reason) => { intakeError = reason; }}
   onRemoveAttachment={remove}
   onRetryAttachment={(attachment) => void attachmentTransfersFor(registryKey, attachmentUploadAdapter).start(attachment)}
   {voice}
