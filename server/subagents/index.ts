@@ -1,3 +1,4 @@
+import { initial_account } from '../agent_accounts/index.ts';
 /**
  * The sub-agents that Regular Staff starts for an agent. Each one has its own conversation, process
  * and identity, as an agent that reviews has. Its row is a background task in the conversation of
@@ -153,7 +154,8 @@ export class Subagents {
         subagent_key(asker.conversation_id, subagent_id),
         {
           backend_key: program,
-          account_id: order.account_id,
+          account_id:
+            order.account_id ?? database.read((sql) => initial_account(sql, program, machine_id)),
           model: order.model,
           reasoning_effort: order.reasoning_effort,
           role_materials: new ConversationRoleMaterials({

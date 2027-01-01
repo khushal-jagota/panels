@@ -977,7 +977,7 @@ test('model checks reject disabled models and display names, and only a default 
     db,
     'manager_synthetic',
     text_message_content('agent opener'),
-    manager,
+    { ...manager, account_id: backend },
     { conversation_id: null, sender_label: 'test' },
   );
   expect(system.backend_model(result.conversation_id!)).toBe(alias);

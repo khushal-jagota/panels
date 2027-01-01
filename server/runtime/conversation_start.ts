@@ -26,7 +26,7 @@ import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id, conversation_machine_id } from '../machines/conversation_machine.ts';
 import { read_start_failure } from '../ticket_workspaces/start_failures.ts';
-import { account_for_start } from '../agent_accounts/index.ts';
+import { initial_account } from '../agent_accounts/index.ts';
 import { require_usable_model, stored_default_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
 /** No SQL capability survives an await. */
@@ -84,6 +84,7 @@ import {
 } from './logic/conversation_start_resolution.ts';
 import type { ConversationStartValues } from './logic/conversation_start_resolution.ts';
 export type { ConversationStartValues } from './logic/conversation_start_resolution.ts';
+type CompleteStart = ConversationStartValues & { account_id: string };
 export class ConversationLinkLock {
   private release(unlock: () => void): void {
     unlock();
@@ -251,7 +252,7 @@ export function worker_resolve(
   ticket: Ticket,
   pick: RunChoice | null = null,
   options: ResolveOptions = {},
-): ConversationStartValues {
+): CompleteStart {
   const [project_workspace, workspace_path_policy] = worker_workspace(database, {
     ...options,
     explicit: options.workspace_folder,
@@ -302,13 +303,13 @@ export function worker_resolve(
         values.account_id,
       ),
     );
-  return values;
+  return database.read((sql) => complete_choice(sql, values));
 }
 export function reviewer_resolve(
   database: Database,
   ticket: Ticket,
   agent: Principal,
-): ConversationStartValues {
+): CompleteStart {
   const choice = agentReviewerChoice(agent.id)!;
   const [workspace_folder, workspace_path_policy] = worker_workspace(database);
   const values = resolve_reviewer_conversation_start({
@@ -329,13 +330,13 @@ export function reviewer_resolve(
       values.role_materials.role_text +
       database.read((sql) => ticket_repositories_text(sql, ticket, true)),
   });
-  return values;
+  return database.read((sql) => complete_choice(sql, values));
 }
 export function agent_resolve_from_sql(
   sql: ReadSql,
   pick: RunChoice | null,
   options: WorkspaceContext,
-): ConversationStartValues {
+): CompleteStart {
   const db_path = assert_test_database_path(options.db_path);
   const values = resolve_agent_conversation_start({
     choice: pick ?? chief_run_choice(sql),
@@ -344,7 +345,7 @@ export function agent_resolve_from_sql(
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
   });
   require_usable_model(sql, values.backend_key, values.model, values.machine_id, values.account_id);
-  return values;
+  return complete_choice(sql, values);
 }
 export function chief_run_choice(sql: ReadSql): RunChoice {
   const launch = read_chief_settings(sql).launch_defaults;
@@ -359,7 +360,7 @@ export function agent_resolve(
   database: Database,
   pick: RunChoice | null = null,
   options: ResolveOptions = {},
-): ConversationStartValues {
+): CompleteStart {
   const values = database.read((sql) =>
     agent_resolve_from_sql(sql, pick, context(database, options)),
   );
@@ -371,14 +372,15 @@ export function manager_resolve(
   item: Manager,
   pick: RunChoice | null = null,
   options: ResolveOptions = {},
-): ConversationStartValues {
-  return resolve_manager_conversation_start({
+): CompleteStart {
+  const values = resolve_manager_conversation_start({
     manager_id: item.id,
     choice: pick ?? manager_run_choice(item),
     workspace_folder: options.workspace_folder ?? manager_home_folder(database, item.id),
     shared_workspace_folder: '',
     machine_id: database.read((sql) => agent_machine_id(sql, { kind: 'manager', id: item.id })),
   });
+  return database.read((sql) => complete_choice(sql, values));
 }
 export function manager_run_choice(item: Manager): RunChoice {
   const launch = item.manager_launch_configuration;
@@ -430,30 +432,30 @@ async function bring_moved_messages(
       await conversation_message_files(database).copy(moved_from, conversation_id, stored_file_ids);
   return messages;
 }
+function complete_choice(sql: ReadSql, values: ConversationStartValues) {
+  return {
+    ...values,
+    account_id: values.account_id ?? initial_account(sql, values.backend_key, values.machine_id),
+  };
+}
 function start_request(
   database: Database,
   id: string,
-  values: ConversationStartValues,
+  values: CompleteStart,
 ): ConversationStartRequest {
   return database.read((sql) => {
     const { backend_key, machine_id } = values;
-    // A refused account stays in the record, so the start of the agent says why.
-    const account = account_for_start(sql, {
-      program: backend_key,
-      account_id: values.account_id,
-      runs_on: machine_id,
-    });
-    const account_id = 'account_id' in account ? account.account_id : values.account_id;
+    const { account_id } = values;
     const model = values.model || stored_default_model(sql, machine_id, backend_key, account_id);
     require_usable_model(sql, backend_key, model, machine_id, account_id);
-    return new ConversationStartRequest({ conversation_id: id, ...values, account_id, model });
+    return new ConversationStartRequest({ conversation_id: id, ...values, model });
   });
 }
 export async function start_ticket_conversation(
   system: ConversationSystem,
   database: Database,
   ticket: Ticket,
-  values: ConversationStartValues,
+  values: CompleteStart,
   options: {
     conversation_id: string;
     signal?: AbortSignal;
@@ -752,7 +754,7 @@ export async function start_agent_conversation(
   system: ConversationSystem,
   database: Database,
   agent_key: string,
-  values: ConversationStartValues,
+  values: CompleteStart,
   options: {
     conversation_id: string;
     signal?: AbortSignal;
@@ -846,7 +848,7 @@ export async function send_to_agent_conversation(
   database: Database,
   agent_key: string,
   content: ConversationMessageContent,
-  values: ConversationStartValues | null,
+  values: CompleteStart | null,
   options: AgentMessageOptions,
 ): Promise<DeliveredMessage> {
   let in_now = read_agent_conversation(database, agent_key);

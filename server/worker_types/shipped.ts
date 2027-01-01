@@ -36,7 +36,7 @@ export function seed_shipped_worker_types(tx: TransactionSql): void {
 export function seed_the_boss(tx: TransactionSql): void {
   if (tx.get('SELECT 1 FROM managers WHERE id=?', [CHIEF_ID]) !== undefined) return;
   tx.run(
-    'INSERT INTO managers(id,title,manager_backend,manager_model,manager_reasoning_effort,created_at,updated_at,launch_configuration_is_explicit,avatar_default_character,avatar_default_eyes,colour_default) VALUES (?,?,?,?,?,0,0,1,?,?,?)',
+    'INSERT INTO managers(id,title,manager_backend,manager_model,manager_reasoning_effort,created_at,updated_at,launch_configuration_is_explicit,avatar_default_character,avatar_default_eyes,colour_default,manager_account_id) VALUES (?,?,?,?,?,0,0,1,?,?,?,?)',
     [
       CHIEF_ID,
       CHIEF_LABEL,
@@ -46,6 +46,7 @@ export function seed_the_boss(tx: TransactionSql): void {
       CHIEF_DEFAULT_AVATAR.character,
       CHIEF_DEFAULT_AVATAR.eyes,
       'colour-steel',
+      DEFAULT_LAUNCH.employee_backend,
     ],
   );
 }

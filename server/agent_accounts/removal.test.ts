@@ -240,7 +240,7 @@ test('home removes only an added account, names a new default and tells how it e
     database.read((sql) =>
       account_for_start(sql, {
         program: choice.backend_key,
-        account_id: choice.account_id ?? null,
+        account_id: choice.account_id!,
       }),
     ),
   ).toEqual({ refusal: 'The account "Work" was removed.' });

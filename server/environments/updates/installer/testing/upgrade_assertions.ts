@@ -971,6 +971,34 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
+  ts_20270308_saved_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
+      return {
+        read: (sql) =>
+          sql.get('SELECT count(*) AS missing FROM tickets WHERE employee_account_id IS NULL'),
+        expected: { missing: 0 },
+      };
+    tx.run(`INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at)
+      VALUES ('garden','garden','Home','person','test',0,1),('other','garden','Work','person','test',1,2)`);
+    tx.run(`INSERT INTO tickets(id,title,employee_backend,employee_account_id,stage,ceiling,field_values,created_at,updated_at,workflow_json)
+      VALUES ('t_tree','Tree','garden',NULL,'done','none','{}',1,1,'{"stages":[{"id":"done"}]}'),
+             ('t_bush','Bush','garden','garden','done','none','{}',1,1,'{"stages":[{"id":"done"}]}')`);
+    tx.run(`INSERT INTO managers(id,title,manager_backend,manager_model,created_at,updated_at)
+      VALUES ('flowers','Flowers','garden','small',1,1)`);
+    tx.run(
+      "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('box','Box','computer','blue',0)",
+    );
+    tx.run("INSERT INTO agent_sign_in_machines(machine_id) VALUES('box')");
+    tx.run("UPDATE tickets SET machine_id='box' WHERE id='t_tree'");
+    return {
+      read: (sql) =>
+        sql.get(`SELECT
+        (SELECT manager_account_id FROM managers WHERE id='flowers') AS local,
+        (SELECT employee_account_id FROM tickets WHERE id='t_tree') AS cloud,
+        (SELECT employee_account_id FROM tickets WHERE id='t_bush') AS named`),
+      expected: { local: 'other', cloud: 'garden', named: 'garden' },
+    };
+  },
   ts_20270307_boss_chat_places() {
     // The Boss talks with the User only in the app until the User links a place.
     return {
@@ -2422,7 +2450,11 @@ export function prepare_assertions(tx: TransactionSql, revision: string) {
   // These checks take a snapshot of all attempts or Tickets after the other fixtures insert theirs.
   const snapshot = (step: { revision: string }) =>
     Number(
-      ['ts_20270112_command_runs', 'ts_20270217_ticket_machine_index'].includes(step.revision),
+      [
+        'ts_20270112_command_runs',
+        'ts_20270217_ticket_machine_index',
+        'ts_20270224_ticket_reviewers_index',
+      ].includes(step.revision),
     );
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))

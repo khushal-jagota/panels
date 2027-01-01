@@ -1,5 +1,5 @@
 import { offline_page, wants_offline_page } from '../files/offline_page.ts';
-import { account_for_start } from '../agent_accounts/index.ts';
+import { account_for_start, initial_account } from '../agent_accounts/index.ts';
 import { DEFAULT_BACKEND_INSTANCE_ID } from '../drivers/built_in.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { attachment_size } from './views/linked_media.ts';
@@ -80,7 +80,7 @@ interface RecordedConversationHttpRuntime {
 export interface ConversationHttpRuntime extends RecordedConversationHttpRuntime {
   readonly core: SqliteProcessConversationSystem;
 }
-function start_request(raw: unknown): ConversationStartRequest {
+function start_request(raw: unknown, runtime: ConversationHttpRuntime): ConversationStartRequest {
   const fields = body_fields(raw);
   const conversation_id = fields.text('conversation_id');
   const model = fields.text('model');
@@ -123,7 +123,11 @@ function start_request(raw: unknown): ConversationStartRequest {
     conversation_id: conversation_id!,
     model: model!,
     backend_key: backend_key as BackendInstanceId | null,
-    account_id,
+    account_id:
+      account_id ??
+      runtime.record.database.read((sql) =>
+        initial_account(sql, backend_key ?? DEFAULT_BACKEND_INSTANCE_ID, machine_id ?? undefined),
+      ),
     reasoning_effort,
     role_materials:
       role_text === null
@@ -447,7 +451,7 @@ export function createConversationRoutes(
       };
     });
     app.post('/conversations', async (request, reply) => {
-      const requested = start_request(request.body);
+      const requested = start_request(request.body, runtime);
       const { machine_id } = requested;
       if (machine_id !== null) runtime.record.database.read((sql) => read_machine(sql, machine_id));
       const program = requested.backend_key ?? DEFAULT_BACKEND_INSTANCE_ID;
