@@ -92,7 +92,7 @@ The previous release makes and restores the copy. The first update into a releas
 
 **Service files.** One description in the code says how the operating system starts and stops the home. While the home is stopped, the new release writes its own version over the installed files. It keeps the environment of each file, which holds the ports, paths and keys of that home. It does not touch systemd drop-in files. The old files are saved first, and they come back if the new home does not start. A machine update does the same for the service of its machine. The previous release runs the installer, so a change to this process works from the update after it.
 
-The home can restart while agents work on their computers. Each [machine](executor.md#updates-and-health) then updates on its own. The confirmation names the work that a machine restart interrupts. Regular Staff resumes interrupted turns after the restart. [Conversations](conversations.md) describes how each type of work recovers.
+The home can restart while agents work on their computers. Each [machine](executor.md#updates-and-health) then updates on its own. The confirmation shows how many agents a restart interrupts. It omits the line when the count is zero. Regular Staff resumes interrupted turns after the restart. [Conversations](conversations.md) describes how each type of work recovers.
 
 A busy computer can restart without a gap between turns. A program write can delay the restart for up to ten minutes. At the limit, the computer stays on its current code and reports a failure. The write can finish. The User can then retry that computer.
 

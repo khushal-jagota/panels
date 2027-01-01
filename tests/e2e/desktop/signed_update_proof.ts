@@ -134,6 +134,7 @@ const peer = createServer((request, response) => {
         break;
       }
       const offered = combined && stage === 'offered';
+      const agents = offered ? ['Build the report', 'Design Manager', 'Planning conversation'] : [];
       const finished = stage === 'machine' || stage === 'done';
       const reply = () => send({
         app_sha: finished ? to : from,
@@ -143,8 +144,9 @@ const peer = createServer((request, response) => {
         machines: finished ? [{ ...machine, attempt_id: receipt.attempt_id, state: stage === 'done' ? 'current' : 'updating',
           build_id: stage === 'done' ? machine.target_build_id : 'old' }] : [],
         available_machines: offered ? [{ ...machine, state: 'available' }] : [],
-        writes_admitted: stage !== 'server', interruption: { stops_agents: offered },
-        card: offered ? { title: 'Update available', tone: 'settled', warnings: [], machines: [],
+        writes_admitted: stage !== 'server', interruption: { stops_agents: offered, agents },
+        detail: offered ? agents.join(', ') : null,
+        card: offered ? { title: 'Update available', tone: 'settled', warnings: ['Check this device'], machines: [],
           action: { label: 'Update', does: 'install' } } : undefined,
       });
       if (heldChecks) heldChecks.push(reply);
@@ -553,9 +555,9 @@ try {
     const dialog = page.getByRole('dialog', { name: 'Update Regular Staff?' });
     await dialog.waitFor();
     if (combined) assert.equal(await page.locator('img.backdrop').count(), 1, 'the confirm must stand over the pressed screen');
-    const restart = dialog.getByText('The Mac app restarts after the update.', { exact: false });
-    if (late) assert.equal(await restart.count(), 0);
-    else await restart.waitFor();
+    // Older homes can send work titles in detail as well as in the list of agents.
+    assert.equal((await dialog.innerText()).replace(/\s+/g, ' ').trim(),
+      combined ? 'Update Regular Staff? You have 3 agents working. Cancel Update' : 'Update Regular Staff? Cancel Update');
     await page.screenshot({ path: join(evidence, 'confirmation.png') });
     await dialog.getByRole('button', { name: 'Update', exact: true }).click();
     if (combined) {

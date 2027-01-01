@@ -128,14 +128,17 @@ test('an offer describes each finished machine by the offer, and keeps an unfini
   );
 });
 
-test('the impact names stopped agents for an offer, a running update, and a retry', () => {
+test('an offer and retry count current agents, a running update counts its original agents', () => {
   const interruption = { stops_agents: true, agents: ['Release proof'], machine_ids: ['desk'] };
-  const stops = { sentence: 'This update stops active work', agents: ['Release proof'] };
+  const stops = { sentence: 'You have 1 agent working.', agents: [] };
   expect(at('available', { interruption }).impact).toEqual(stops);
-  expect(at('available').impact).toEqual({ sentence: 'Work continues', agents: [] });
+  expect(at('available').impact).toBeNull();
   const running = { ...attempt, state: 'failed' as const, interruption };
   expect(at('updating', { attempt: running }).impact).toEqual(stops);
-  expect(at('failed', { attempt: running, allowed_actions: ['retry'] }).impact).toEqual(stops);
+  const current = { ...interruption, agents: ['Build', 'Manager', 'Conversation'] };
+  expect(
+    at('failed', { attempt: running, interruption: current, allowed_actions: ['retry'] }).impact,
+  ).toEqual({ sentence: 'You have 3 agents working.', agents: [] });
   expect(at('failed', { attempt: running, allowed_actions: [] }).impact).toBeNull();
   expect(at('up_to_date', { attempt: running, interruption }).impact).toBeNull();
 });
