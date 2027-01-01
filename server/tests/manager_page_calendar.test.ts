@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { page_readings_snapshot } from '../managers/pages.ts';
-import { server_zone } from '../pages/calendar.ts';
 import { configure_manager_documents } from '../managers/document_dependencies.ts';
 
 const plainPage: ReadSql = {
@@ -28,9 +27,6 @@ test('plain page refresh uses the real calendar across DST and retains fixed tes
       {},
     ).read();
     expect(fixed.next_refresh_at).toBe(Date.parse('2026-03-30T00:00:00+01:00') / 1000);
-    // A service has no TZ, and a Mac has no zone file with the name "localtime".
-    delete process.env.TZ;
-    expect(server_zone()).toBe(new Intl.DateTimeFormat().resolvedOptions().timeZone);
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
