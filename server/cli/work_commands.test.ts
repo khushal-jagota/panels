@@ -455,10 +455,18 @@ async function memory_commands_send_only_what_changes() {
       { suggests_claims: false },
     ]);
     const every_choice = {
-      '--notes-model claude': { notes_model: { backend_key: 'claude', model_id: null } },
-      '--memory-model codex/a/b': { memory_model: { backend_key: 'codex', model_id: 'a/b' } },
-      '--writing-model claude/c': { deep_model: { backend_key: 'claude', model_id: 'c' } },
-      '--helpers-model codex': { subagent_model: { backend_key: 'codex', model_id: null } },
+      '--notes-model claude': {
+        notes_model: { backend_key: 'claude', account_id: null, model_id: null },
+      },
+      '--memory-model codex/a/b': {
+        memory_model: { backend_key: 'codex', account_id: null, model_id: 'a/b' },
+      },
+      '--writing-model claude/c': {
+        deep_model: { backend_key: 'claude', account_id: null, model_id: 'c' },
+      },
+      '--helpers-model codex': {
+        subagent_model: { backend_key: 'codex', account_id: null, model_id: null },
+      },
       '--only-my-taste true': { only_my_taste: true },
       '--save-during-chats true': { saves_during_chat: true },
       '--pages-at-start false': { brings_at_start: false },
@@ -477,6 +485,25 @@ async function memory_commands_send_only_what_changes() {
     expect(['enabled', 'setup_step', ...Object.keys(sent as object)].sort()).toEqual(
       Object.keys(CHOICES_SCHEMA.properties).sort(),
     );
+    const accounts = [
+      { account_id: 'claude', program: 'claude', name: 'Personal', is_default: true, models: [] },
+      { account_id: 'acc_work', program: 'claude', name: 'Work', is_default: false, models: [] },
+    ];
+    const notes_model = { backend_key: 'claude', account_id: 'acc_work', model_id: 'c' };
+    const memory_model = { ...notes_model, account_id: null };
+    request.mockResolvedValue({
+      ...page,
+      choices: { notes_model, memory_model },
+      agents: [{ backend_key: 'claude', label: 'Claude', models: [], accounts }],
+      accounts,
+      machines: [{ machine_id: 'home', is_home: true }],
+      backends: [],
+    });
+    const named = await run('memory choices --notes-model claude@Work/c'.split(' '), SERVER);
+    expect(request.mock.lastCall![3]).toEqual({ json_body: { notes_model } });
+    expect(named.stdout).toContain('notes_model: claude@Work/c\n');
+    expect(named.stdout).toContain('memory_model: claude/c (the default account, now Personal)');
+    request.mockResolvedValue(page);
     for (const [args, method, path] of [
       ['try-again', 'POST', 'memory/try-again'],
       ['try-again --only-lessons', 'POST', 'memory/learning/try-again'],
