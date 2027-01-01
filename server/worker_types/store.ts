@@ -29,6 +29,7 @@ import {
   with_versions,
   type GuidanceChange,
 } from './versions.ts';
+import { remove_starting_files_of_type } from '../starting_files/data.ts';
 import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
@@ -373,6 +374,7 @@ export function write_definition(
 export function delete_definition(tx: TransactionSql, worker_type: string): void {
   read_definition(tx, worker_type);
   tx.run('DELETE FROM worker_types WHERE worker_type = ?', [worker_type]);
+  remove_starting_files_of_type(tx, worker_type);
 }
 export function workflow_from_preset(definition: WorkerTypeDefinition): TicketWorkflowDefinition {
   return {

@@ -15,6 +15,7 @@ import { conversation_machine_id } from '../../../machines/conversation_machine.
 import { write_bindings } from '../../start_admission/index.ts';
 import type { AdmissionDatabase, StartRequest } from '../../start_admission/contracts.ts';
 import { AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS } from '../../runtime/configuration.ts';
+import { read_stages_in_files } from '../../../starting_files/homes.ts';
 import { read_known_stages, read_ticket, stages_for_worker } from '../../../tickets/data/index.ts';
 import { stage_change_note } from '../../../runtime/logic/stage_change_note.ts';
 import { has_current_filed_text } from '../../../tickets/data/filed_texts.ts';
@@ -975,6 +976,7 @@ export class ConversationStore
             ticket,
             has_current_filed_text(sql, ticket),
             ticket_repositories_text(sql, ticket),
+            read_stages_in_files(sql, ticket_id),
           ),
           told_stages: { ticket_id, told: stages_for_worker(ticket.workflow) },
         };

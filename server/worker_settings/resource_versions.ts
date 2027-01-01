@@ -7,6 +7,7 @@ import { agent_resolve_from_sql } from '../runtime/conversation_start.ts';
 import { read_chief_settings, read_worker_roster } from './service.ts';
 import { content_snapshot } from '../resource_versions/content.ts';
 import { read_skills_home } from '../skills/service.ts';
+import { read_starting_files } from '../starting_files/data.ts';
 import { agent_machine_id, chosen_agent_machine_id } from '../machines/conversation_machine.ts';
 import { runs_on_first_account } from '../agent_accounts/index.ts';
 let context: Pick<Config, 'db_path' | 'workspace_root'>;
@@ -27,6 +28,8 @@ export class ChiefResources implements ResourceProvider {
   capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
     if (key === '/api/workers') return content_snapshot(read_worker_roster(sql));
     if (key === '/api/skills') return content_snapshot(read_skills_home(sql));
+    if (key === '/api/starting-files')
+      return content_snapshot({ starting_files: read_starting_files(sql) });
     if (key === '/api/managers/chief/settings') {
       return {
         revision:
