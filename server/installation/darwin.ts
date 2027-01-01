@@ -36,6 +36,7 @@ import {
   home_update_label,
   login_link,
   mac_job_start,
+  MAC_RUNTIME_LAUNCHER_APP,
   MACHINE_SUFFIX,
 } from './service_definition.ts';
 import type {
@@ -71,6 +72,7 @@ export function darwin_home_jobs(
           join(root, 'machine/runtime'),
           first_machine_arguments(request, host),
           names_app,
+          MAC_RUNTIME_LAUNCHER_APP,
         ),
         machine_environment,
       ),

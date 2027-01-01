@@ -63,10 +63,6 @@ export function node_knows_zone(name: string): boolean {
 export function timezone(value: string): string {
   const known = zones.get(value);
   if (known !== undefined) return known;
-  if (node_knows_zone(value)) {
-    zones.set(value, value);
-    return value;
-  }
   // Only a file tells what these are: "localtime", "Factory", and names under right/ or posix/.
   try {
     if (
