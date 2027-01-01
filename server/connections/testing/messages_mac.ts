@@ -61,9 +61,12 @@ export async function invented_mac() {
     new MachineRelay(socket, async (stream) => {
       void answer_messages(stream, async (request, bytes) => {
         if (request.action === INSTALL_HELPER) {
-          helpers.push(String(bytes));
+          helpers.push(String(bytes).trim());
           return {
-            body: String(bytes) === 'signed' ? {} : { error: 'The signature is not right.' },
+            body:
+              helpers.at(-1) === 'signed' && bytes.length === 1_000_000
+                ? {}
+                : { error: 'The signature is not right.' },
           };
         }
         for (const key of ['automation', 'disk', 'contacts'] as const)

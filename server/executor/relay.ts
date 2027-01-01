@@ -112,7 +112,8 @@ class RelayStream extends Duplex {
     this.on('error', () => {});
   }
   override _read(): void {
-    this.peer.resume();
+    // Node asks for more before it takes out the bytes that it has. They would keep the socket paused.
+    process.nextTick(() => this.peer.resume());
   }
   override _write(
     chunk: Buffer,

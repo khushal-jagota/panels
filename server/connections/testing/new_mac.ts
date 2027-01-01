@@ -7,7 +7,8 @@ import { list_machines } from '../../machines/data.ts';
 import type { invented_mac } from './messages_mac.ts';
 
 // Risk: a new Mac has no helper, and the person reads no reason when its download fails or its
-// signature is wrong. Two questions at once bring it two times.
+// signature is wrong. Two questions at once bring it two times. A file larger than the buffers of
+// the channel never arrives.
 export async function check_helper_on_a_new_mac(
   database: Database,
   mac: Awaited<ReturnType<typeof invented_mac>>,
@@ -36,7 +37,7 @@ export async function check_helper_on_a_new_mac(
   expect((await look()).error).toBe('The signature is not right.');
   expect(macs.list()).toEqual(waits);
 
-  download.mockResolvedValue(Buffer.from('signed'));
+  download.mockResolvedValue(Buffer.from('signed'.padEnd(1_000_000)));
   for (const { access, error } of await Promise.all([look(), look()]))
     expect([access?.disk, error]).toEqual([mac.access.disk, undefined]);
   expect(mac.helpers).toEqual(['changed', 'signed']);
