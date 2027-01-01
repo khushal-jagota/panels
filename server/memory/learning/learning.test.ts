@@ -56,6 +56,7 @@ import { json_answer } from './json_question.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
+import { home_with_two_accounts } from './testing/two_accounts.ts';
 import {
   add_invented_day,
   add_invented_talk,
@@ -664,6 +665,7 @@ test('the reader gets whole messages, and work that failed is done later', async
   expect(alerts!.text).toMatch(/BEGIN (\w{16})\n[^]+\nEND \1\n[^]+starts with \{"things":$/);
   await close();
   await a_message_that_is_not_saved();
+  await another_account_wakes_the_work();
 
   // A very long message comes whole, in more than one question.
   const long = `Plant the beds.\n${'<'.repeat(150_000)}\nI like it.`;
@@ -681,6 +683,66 @@ test('the reader gets whole messages, and work that failed is done later', async
   // A failed match would print the whole page.
   expect(/^> Plant the beds\.$[^]*^> I like it\.$/m.test(last!)).toBe(true);
 });
+
+/**
+ * Risk: the memory asks another account than the chosen one, or work that waited for a used-up
+ * account waits on after the person chose another one.
+ */
+async function another_account_wakes_the_work() {
+  let home: Awaited<ReturnType<typeof home_with_two_accounts>>;
+  const { database, learning, work_after, state } = learning_with(async (work) => {
+    const { text } = await home.service.run_agent(work);
+    return work.size === 'small' ? READING : text;
+  });
+  home = await home_with_two_accounts(database, learning);
+  const { service, accounts, asked, ask_all, choose, change_accounts } = home;
+  const all = (account: string) =>
+    ['helper', 'large', 'middle', 'small'].map((m) => `${account} ${m}`);
+  try {
+    // Saved before the choice had an account.
+    expect(await ask_all()).toEqual(all('first'));
+    await choose('work');
+    expect(await ask_all()).toEqual(all('work'));
+    // The iPhone app sends no account. Another model keeps the one that was chosen.
+    await service.change({ notes_model: { backend_key: 'claude', model_id: 'middle' } });
+    expect((await service.view()).choices?.notes_model?.account_id).toBe(accounts.work);
+    await expect(
+      service.change({
+        notes_model: { backend_key: 'claude', account_id: 'acc_other', model_id: null },
+      }),
+    ).rejects.toThrow('does not have this account');
+    await choose('work');
+
+    const id = add_invented_ticket(
+      database,
+      ticket({ talk: [{ by: 'user', text: 'Pick orchard 0.' }] }),
+    );
+    const work = async (seconds: number) => {
+      await work_after(seconds);
+      await learning.drain();
+      return asked();
+    };
+    home.use_up('work');
+    expect(new Set(await work(0))).toEqual(new Set(['work small']));
+    expect(await work(60)).toEqual([]);
+    expect(state(id)).not.toMatchObject({ state: 'done' });
+    await choose('first');
+    await learning.drain();
+    expect(state(id)).toMatchObject({ state: 'done' });
+    expect(asked().filter((line) => !line.startsWith('first '))).toEqual([]);
+
+    await choose(null);
+    change_accounts('work is the default');
+    expect(await ask_all()).toEqual(all('work'));
+    await choose('work');
+    change_accounts('work is removed');
+    expect((await service.view()).choices?.memory_model?.account_id).toBeNull();
+    expect(await ask_all()).toEqual(all('first'));
+  } finally {
+    await home.close();
+    await close();
+  }
+}
 
 /** Risk: a message that the User does not want saved comes into the memory by another way. */
 async function a_message_that_is_not_saved() {

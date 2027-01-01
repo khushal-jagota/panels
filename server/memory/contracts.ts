@@ -20,6 +20,8 @@ export interface SearchKey {
 /** The agent of one model. A null model is the newest one of the family that the agent names. */
 export interface ModelChoice {
   readonly backend_key: BackendInstanceId;
+  /** Absent or null is the default account of the agent. */
+  readonly account_id?: string | null;
   readonly model_id: string | null;
 }
 
@@ -154,14 +156,24 @@ export interface MemoryModelOption {
   readonly model_id: string;
   readonly display_name: string;
 }
-export interface MemoryAgentOption {
-  readonly backend_key: BackendInstanceId;
-  readonly label: string;
+export interface MemoryAccountModels {
   readonly signed_out: boolean;
   readonly models: readonly MemoryModelOption[];
   readonly newest_small_model: string | null;
   readonly newest_middle_model: string | null;
   readonly newest_deep_model?: string | null;
+}
+export interface MemoryAccountOption extends MemoryAccountModels {
+  readonly account_id: string;
+  readonly name: string;
+  readonly is_default: boolean;
+}
+/** Its own models are those of the default account. */
+export interface MemoryAgentOption extends MemoryAccountModels {
+  readonly backend_key: BackendInstanceId;
+  readonly label: string;
+  /** Absent from an older server. */
+  readonly accounts?: readonly MemoryAccountOption[];
 }
 export interface MemoryTokens {
   readonly day: number;

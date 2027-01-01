@@ -64,7 +64,7 @@ export function find_writer_with(
     });
     const silent: string[] = [];
     for (const { key, known, label } of able) {
-      const found = await snapshot(key);
+      const found = await snapshot(key, key);
       if (!found) {
         // Another agent must not get the words because the first one is not known yet.
         if (!is_silent_for_long(key)) return { writer: null, looking: true, silent, able };
@@ -95,7 +95,13 @@ export function find_writer_with(
         },
         async ask(text, signal) {
           mkdirSync(folder, { recursive: true, mode: 0o700 });
-          return ask_agent(await machine(), key, { model: chosen.model_id, text, folder, signal });
+          const first_account = { backend_key: key, account_id: key };
+          return ask_agent(await machine(), first_account, {
+            model: chosen.model_id,
+            text,
+            folder,
+            signal,
+          });
         },
       };
       return { writer, looking: false, silent, able };
