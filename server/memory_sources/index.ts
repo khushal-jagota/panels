@@ -101,6 +101,7 @@ export class MemorySources {
   private readonly unsaved = new Map<string, ReadPart>();
   /** A service said "slow down" for this account until then. */
   private readonly quiet_until = new Map<string, number>();
+  private agent_changes = 0;
   private reading: () => MemoryReading | null = () => null;
   private timer: ReturnType<typeof setInterval> | undefined;
   constructor(runtime: MemorySourcesRuntime) {
@@ -114,10 +115,19 @@ export class MemorySources {
     void adopt?.catch((error) => console.error('The Macs of the memory were not connected', error));
     this.timer = setInterval(() => {
       void this.runtime.connections.imessage.look(LOOK_SECONDS);
-      const open = reading();
-      if (open) this.read_what_is_due(open, () => reading() === null);
+      this.look();
     }, CHECK_SECONDS * 1000);
     this.timer.unref();
+  }
+  private look(): void {
+    const open = this.reading();
+    if (open) this.read_what_is_due(open, () => this.reading() === null);
+  }
+  /** A meeting can wait because the agent that files it had no use left. */
+  agents_changed(): void {
+    this.agent_changes++;
+    for (const id of this.failures.keys()) this.read_at.delete(id);
+    this.look();
   }
   /** The memory ends its own processes, so a reading stops with it. */
   async close(): Promise<void> {
@@ -313,6 +323,7 @@ export class MemorySources {
       .sort((a, b) => (this.read_at.get(a.id) ?? 0) - (this.read_at.get(b.id) ?? 0));
     for (const place of due.slice(0, READINGS_AT_ONCE - this.running.size)) {
       const { id } = place;
+      const changes = this.agent_changes;
       const work = place
         .read(reading)
         .then(
@@ -326,7 +337,7 @@ export class MemorySources {
         )
         .finally(() => {
           this.running.delete(id);
-          this.read_at.set(id, now());
+          if (changes === this.agent_changes || !this.failures.has(id)) this.read_at.set(id, now());
         });
       this.running.set(id, work);
     }
