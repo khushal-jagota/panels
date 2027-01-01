@@ -1,12 +1,4 @@
-import {
-  appendFileSync,
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
@@ -21,6 +13,7 @@ import type { Config } from '../../../core/config.ts';
 import { OWNER } from '../../../core/contracts.ts';
 import type { Database } from '../../../core/database/index.ts';
 import { claude_manifest } from '../../../drivers/claude/manifest.ts';
+import { codex_manifest } from '../../../drivers/codex/manifest.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
@@ -34,7 +27,6 @@ import { MemoryService, type MemoryServiceOptions } from '../../service.ts';
 import type { WorkingTextStore } from '../../working_text/store.ts';
 import type { Learning } from '../learning.ts';
 
-const claude = parse_backend_instance_id('claude');
 const SIZES = {
   notes_model: 'small',
   memory_model: 'middle',
@@ -44,40 +36,58 @@ const SIZES = {
 type Account = 'first' | 'work';
 
 /** A home with two accounts of a stand-in program, which writes down whose folder each question had. */
-export async function home_with_two_accounts(database: Database, learning: Learning) {
+export async function home_with_two_accounts(
+  database: Database,
+  learning: Learning,
+  tool: 'claude' | 'codex' = 'claude',
+) {
+  const backend_key = parse_backend_instance_id(tool);
+  const label = tool === 'claude' ? 'Claude' : 'Codex';
+  const folder_name = tool === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME';
   const root = mkdtempSync(join(tmpdir(), 'memory-accounts-'));
   const log = join(root, 'asked');
-  const program = join(root, 'claude');
+  const program = join(root, tool);
   writeFileSync(
     program,
     `#!/bin/sh
 cat > /dev/null
-echo "$CLAUDE_CONFIG_DIR $3" >> '${log}'
-if [ -e "$CLAUDE_CONFIG_DIR/used-up" ]
-then echo '{"is_error":true,"result":"You have reached your usage limit."}'
-else echo '{"result":"DONE"}'
-fi
+while [ "$1" != --model ] && [ "$1" != -m ]; do shift; done
+echo "$${folder_name} $2" >> '${log}'
+if [ -e "$${folder_name}/used-up" ]; then cat "$${folder_name}/used-up"; exit 1; fi
+echo '${
+      tool === 'claude'
+        ? '{"result":"DONE"}'
+        : '{"item":{"type":"agent_message","text":"DONE"}}\n{"type":"turn.completed","usage":{}}'
+    }'
 `,
   );
   chmodSync(program, 0o755);
   const work = database.write((tx) => {
     add_first_accounts(tx, 0);
-    const { account_id } = add_account(tx, { program: claude, name: 'Work', now: 0 });
+    const { account_id } = add_account(tx, { program: backend_key, name: 'Work', now: 0 });
     const available_models = Object.values(SIZES).map((model_id) => ({ model_id }));
-    for (const id of [claude, account_id])
-      seed_card(tx, HOME_MACHINE_ID, claude, { installed: true, available_models }, undefined, id);
+    for (const id of [backend_key, account_id])
+      seed_card(
+        tx,
+        HOME_MACHINE_ID,
+        backend_key,
+        { installed: true, available_models },
+        undefined,
+        id,
+      );
     return account_id;
   });
-  const accounts = { first: claude as string, work };
+  const accounts = { first: backend_key as string, work };
   const folders = {
     first: join(root, 'first'),
-    work: join(root, 'executor/agent-accounts/claude', work),
+    work: join(root, 'executor/agent-accounts', tool, work),
   };
   for (const folder of [join(root, 'home'), ...Object.values(folders)])
     mkdirSync(folder, { recursive: true });
   writeFileSync(log, '');
   vi.stubEnv('HOME', join(root, 'home'));
-  vi.stubEnv('CLAUDE_CONFIG_DIR', folders.first);
+  vi.stubEnv(folder_name, folders.first);
+  vi.stubEnv('PATH', `${root}:${process.env.PATH}`);
   vi.stubEnv('REGULAR_STAFF_EXECUTOR_ROOT', join(root, 'executor'));
   vi.stubEnv('REGULAR_STAFF_CLAUDE_EXECUTABLE', program);
   const child_processes = new ChildProcesses();
@@ -92,15 +102,18 @@ fi
       backends: {
         machine_catalog: () => null,
         backend_snapshots: {
-          retained: (backend_key: string, account_id: string) =>
+          retained: (_: string, account_id: string) =>
             database.read((sql) =>
-              read_account(sql, { machine_id: HOME_MACHINE_ID, backend_key: claude, account_id }),
+              read_account(sql, { machine_id: HOME_MACHINE_ID, backend_key, account_id }),
             ).snapshot,
         },
       } as unknown as BackendHttpRuntime,
     }),
-    backend_ids: [claude],
-    driver_of: () => ({ client: { label: 'Claude' }, manifest: claude_manifest }),
+    backend_ids: [backend_key],
+    driver_of: () => ({
+      client: { label },
+      manifest: tool === 'claude' ? claude_manifest : codex_manifest,
+    }),
     question_folder: join(root, 'questions'),
     tools: { commands: async () => [], use: async () => ({}), skills_folder: null },
   } as unknown as MemoryAgentsOptions);
@@ -117,10 +130,10 @@ fi
     publish_skills: true,
     publish_advisor: true,
     saves_during_chat: false,
-    notes_model: { backend_key: claude, model_id: 'small' },
-    memory_model: { backend_key: claude, model_id: 'middle' },
-    deep_model: { backend_key: claude, model_id: 'large' },
-    subagent_model: { backend_key: claude, model_id: 'helper' },
+    notes_model: { backend_key, model_id: 'small' },
+    memory_model: { backend_key, model_id: 'middle' },
+    deep_model: { backend_key, model_id: 'large' },
+    subagent_model: { backend_key, model_id: 'helper' },
   });
   const service = new MemoryService({
     folder,
@@ -175,12 +188,19 @@ fi
     service,
     accounts,
     asked,
-    use_up: (account: Account) => appendFileSync(join(folders[account], 'used-up'), ''),
+    use_up(account: Account, words: string) {
+      const line =
+        tool === 'claude'
+          ? { type: 'result', is_error: true, result: words }
+          : { type: 'turn.failed', error: { message: words } };
+      writeFileSync(join(folders[account], 'used-up'), JSON.stringify(line));
+    },
+    give_room: (account: Account) => rmSync(join(folders[account], 'used-up')),
     async choose(account: Account | null) {
       const account_id = account && accounts[account];
       const choices = Object.entries(SIZES).map(([name, model_id]) => [
         name,
-        { backend_key: claude, account_id, model_id },
+        { backend_key, account_id, model_id },
       ]);
       await service.change(Object.fromEntries(choices));
       await service.settled();
@@ -223,7 +243,7 @@ fi
             database,
             conversations: { force_stop: async () => {} } as unknown as ConversationSystem,
           },
-          { account_id: work, new_default: claude, principal: OWNER, now: 5 },
+          { account_id: work, new_default: backend_key, principal: OWNER, now: 5 },
         );
       announce();
     },

@@ -995,6 +995,38 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
+  ts_20270310_learning_tries(tx) {
+    // All work that lost tries goes on by itself. Work that is done or waits for its day stays.
+    const rows = [
+      ['unread', 'set_aside', 4, 9, null],
+      ['noted', 'set_aside', 4, 9, 'sources/notes/orchard'],
+      ['trying', 'file', 2, 9, 'sources/notes/pears'],
+      ['planned', 'read', 0, 9, null],
+      ['done', 'done', 0, 0, null],
+    ] as const;
+    for (const [id, state, attempts, next_try_at, note] of rows)
+      tx.run(
+        `INSERT INTO learning_work(kind,subject_id,moment,state,attempts,next_try_at,note,created_at,updated_at)
+         VALUES('ticket',?,'1',?,?,?,?,1,1)`,
+        [id, state, attempts, next_try_at, note],
+      );
+    return {
+      read: (sql) =>
+        sql
+          .all<{ row: string }>(
+            `SELECT subject_id||' '||state||' '||attempts||' '||next_try_at AS row
+             FROM learning_work WHERE updated_at=1 ORDER BY subject_id`,
+          )
+          .map(({ row }) => row),
+      expected: [
+        'done done 0 0',
+        'noted file 0 0',
+        'planned read 0 9',
+        'trying file 0 0',
+        'unread read 0 0',
+      ],
+    };
+  },
   ts_20270216_learning(tx) {
     // A finished Ticket and a Worker type from before the update stay as they were.
     tx.run(

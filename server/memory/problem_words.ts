@@ -32,6 +32,12 @@ export function problem_words(problem: MemoryProblem, choices: MemoryChoices): P
         '',
         `${problem.agent_label} did not answer on the home machine. Nothing was read.`,
       );
+    case 'usage_limit':
+      return words(
+        'Learning waits for an account with room.',
+        `${problem.said} The work goes on by itself when there is room again. Nothing is lost.`,
+        `${problem.said} Nothing was read.`,
+      );
     case 'no_model':
       return words(
         'Learning has stopped: its agent has no model for this.',

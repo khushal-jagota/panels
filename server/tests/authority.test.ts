@@ -270,6 +270,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       check: async () => null,
       did_not_answer: () => ({ kind: 'did_not_answer', agent_label: 'First' }),
       in_use: () => '',
+      times_used_up: 0,
+      waits_for_room: async () => false,
       without_removed_accounts: (choices) => choices,
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},

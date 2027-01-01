@@ -8,9 +8,12 @@ import {
   type AgentAnswer,
   type AgentQuestion,
 } from '../../core/question.ts';
+import { is_record } from '../../../core/records.ts';
+import { claude_used_up } from './account_limit.ts';
 import type { ExecutorDriverHost } from '../../core/executor.ts';
 
 interface ClaudeResult {
+  readonly api_error_status?: number | null;
   readonly is_error?: boolean;
   readonly result?: string;
   readonly usage?: Readonly<Record<string, unknown>>;
@@ -32,8 +35,10 @@ export async function answer_claude_question(
       '--setting-sources',
       '',
       '--no-session-persistence',
+      // Only the stream has all fields of a usage limit, and it needs `--verbose`.
       '--output-format',
-      'json',
+      'stream-json',
+      '--verbose',
       '--tools',
       web ? 'WebFetch,WebSearch' : '',
       ...(tools
@@ -55,10 +60,22 @@ export async function answer_claude_question(
     plain_text(question.text),
     question,
   );
-  const answer = json_lines(out).at(-1) as ClaudeResult | undefined;
+  const lines = json_lines(out);
+  const answer = lines.findLast(({ type }) => type === undefined || type === 'result') as
+    ClaudeResult | undefined;
   if (answer === undefined || answer.is_error || typeof answer.result !== 'string') {
     const words = answer?.result || err.trim().slice(-1000) || 'Claude gave no answer';
-    throw new AgentAnswerRefused(refusal_from_words(words), words);
+    const info = lines.findLast(({ type }) => type === 'rate_limit_event')?.rate_limit_info;
+    const cause = lines.findLast(({ type }) => type === 'assistant')?.error;
+    const limit =
+      claude_used_up(is_record(info) ? info : null, words, new Date()) ??
+      (cause === 'billing_error' ? { resets_at: null, this_model_only: false } : null);
+    const is_limit = limit !== null || answer?.api_error_status === 429 || cause === 'rate_limit';
+    throw new AgentAnswerRefused(
+      is_limit ? 'usage_limit' : refusal_from_words(words),
+      words,
+      limit,
+    );
   }
   const count = (name: string) => Number(answer.usage?.[name] ?? 0);
   return {

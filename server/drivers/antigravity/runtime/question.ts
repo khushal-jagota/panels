@@ -3,6 +3,7 @@ import {
   ask_program,
   json_lines,
   refusal_from_words,
+  used_up_from_words,
   type AgentAnswer,
   type AgentQuestion,
 } from '../../core/question.ts';
@@ -60,6 +61,7 @@ export async function answer_antigravity_question(
     throw new AgentAnswerRefused(
       /RESOURCE_EXHAUSTED|"error_code":429/.test(words) ? 'usage_limit' : refusal_from_words(words),
       words || 'Antigravity gave no answer',
+      used_up_from_words(words),
     );
   }
   return {
