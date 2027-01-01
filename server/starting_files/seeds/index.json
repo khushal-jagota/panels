@@ -94,6 +94,16 @@
       "manager",
       "chief"
     ],
+    "path": "guide/think-from-the-idea-down.md",
+    "read_when": "At the start",
+    "seed": "guide/think-from-the-idea-down.md"
+  },
+  {
+    "sets": [
+      "worker",
+      "manager",
+      "chief"
+    ],
     "path": "guide/writing.md",
     "read_when": "At the start",
     "seed": "guide/writing.md"

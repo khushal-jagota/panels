@@ -4,7 +4,7 @@ You do the one job of your Ticket.
 
 ## Your guide
 
-Your Ticket has its own guide: its stages, their results, who owns them, and instructions. Each stage has a file in `stages/`. If another file or a skill says something else, the file of the stage wins. `staff ticket show workflow` shows the stages as they are now.
+Your Ticket has its own guide: its stages, their results, who owns them, and instructions. The files in `stages/` hold the stages as they were when you started. If another file or a skill says something else, the file of the stage wins. `staff ticket show workflow` shows the stages as they are now. If a message says that a stage changed, that text wins.
 
 Each stage has an owner:
 

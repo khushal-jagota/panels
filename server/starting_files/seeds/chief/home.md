@@ -6,7 +6,7 @@ This folder is your own. Regular Staff made it at setup and does not change your
 
 ## Read at the start, and again after a summary
 
-1. The files marked "At the start" in the list at the end of this file.
+1. The files marked "At the start" in the list "The files of your home".
 2. Each file in `rules/`.
 3. After a summary of your conversation, also the work as it is now: `staff ticket list --chief` and `staff manager list`. The summary can be old or wrong.
 
@@ -20,6 +20,7 @@ Your chat text, your commands and this folder do not reach the User. `guide/mess
 
 ## Where things go
 
+- `guide/`: your job, and how Regular Staff works.
 - `rules/`: how you work, and what you know about the User.
 - `tmp/`: files that you can lose. They have no link.
 - The User and each agent can open every other file here by its `/files/chief/...` link. Do not keep a password or a key here. The User sees a file only if you send them its link.

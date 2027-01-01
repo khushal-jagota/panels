@@ -6,7 +6,7 @@ This folder is your own. Regular Staff made it at setup and does not change your
 
 ## Read at the start, and again after a summary
 
-1. The files marked "At the start" in the list at the end of this file.
+1. The files marked "At the start" in the list "The files of your home".
 2. Each file in `rules/`.
 3. After a summary of your conversation, also the work as it is now: `staff manager show "$REGULAR_STAFF_MANAGER_ID"`. The summary can be old or wrong.
 
@@ -20,6 +20,7 @@ Your chat text, your commands and this folder do not reach the User. `guide/mess
 
 ## Where things go
 
+- `guide/`: your job, and how Regular Staff works.
 - `rules/`: how you work. Keep the words of the User as they said them, and add only lessons that hold beyond one case.
 - `artifacts/`: files that the User or another agent must open. Regular Staff sends all of it to the home server, so put build output under `TMPDIR`.
 - Each other file here is a note for yourself.
