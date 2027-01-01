@@ -47,7 +47,7 @@ final class UpdateFlowTests: XCTestCase {
         update.tap()
         let alert = app.alerts["Update Regular Staff?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Active work stops, then resumes.")).firstMatch.exists)
+        XCTAssertTrue(alert.staticTexts["You have 1 agent working."].exists)
         capture("updates-native-confirm")
         alert.buttons["Cancel"].tap()
         let before = try await writes()

@@ -285,7 +285,7 @@ After the Manager ID cutover, a machine must advertise workspace handoff support
 
 After the home updates, each machine checks the build ID of its package. If the ID matches, the machine keeps its current code. Older machines use the release revision. A machine can download a new package while its agents work. A newer offer can replace a download.
 
-The machine can restart even if it always has active turns, background tasks or commands. The home names the affected work before the update and resumes interrupted turns after the restart.
+The machine can restart even if it always has active turns, background tasks or commands. The home counts the affected agents before the update and resumes interrupted turns after the restart.
 
 Before the machine asks for restart permission, it blocks new program writes. A program update that still waits for an agent does not delay the restart. If a write already started, the machine waits up to ten minutes, the time limit for an update command. If the write still runs, the machine reports failure and keeps its current code. The restart does not cancel the write. The User can retry that machine after the write ends.
 

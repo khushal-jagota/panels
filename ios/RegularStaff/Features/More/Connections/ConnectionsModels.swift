@@ -73,10 +73,12 @@ struct MessagesMac: Decodable, Sendable, Identifiable {
     let name: String
     let isAway: Bool
     var sending: Bool?
+    /// The first step on this Mac brings the helper to it.
+    var needsHelper: Bool?
     var id: String { machineId }
 }
 struct MessagesAccess: Decodable, Sendable { let disk: Bool; let contacts: Bool; let automation: Bool }
-struct MessagesSetupAnswer: Decodable, Sendable { let access: MessagesAccess; let helper: String }
+struct MessagesSetupAnswer: Decodable, Sendable { let access: MessagesAccess; let helper: String; var turnOffFullDiskAccess: String? }
 /// The words of web/src/components/connections/MessagesSetup.svelte. The raw value is the step that the home knows.
 enum MessagesRight: String, CaseIterable, Identifiable {
     case disk, contacts, automation

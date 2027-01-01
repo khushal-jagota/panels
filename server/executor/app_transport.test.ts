@@ -163,6 +163,9 @@ test('the first requests of the version before change no credential, and its sav
     throw new Error('No archive or preparation belongs to this proof');
   };
   const service: MachineUpdateServiceContract = {
+    platform: 'linux',
+    current_app_sha: null,
+    messages_helper: async () => unexpected(),
     machine_states: () => [],
     home_may_stop: unexpected,
     retry_machine: unexpected,

@@ -23,7 +23,10 @@ import {
 } from '../../../environments/release/build.ts';
 import type { ReleaseExecution } from '../../../environments/release/contracts.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
-import { mac_launcher_program } from '../../../installation/service_definition.ts';
+import {
+  mac_launcher_program,
+  MAC_RUNTIME_MESSAGES_HELPER,
+} from '../../../installation/service_definition.ts';
 import { mac_launcher_bundle, MAC_APP_NAME, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
@@ -90,10 +93,12 @@ export async function complete_mac_runtime(
   await mkdir(join(runtime, 'node/bin'), { recursive: true });
   await cp(join(node, 'bin/node'), join(runtime, 'node/bin/node'));
   await cp(join(node, 'LICENSE'), join(runtime, 'node/LICENSE'));
-  await cp(launcher, join(runtime, MAC_RUNTIME_LAUNCHER_APP), {
-    recursive: true,
-    verbatimSymlinks: true,
-  });
+  const helper = join(dirname(launcher), basename(MAC_RUNTIME_MESSAGES_HELPER));
+  for (const [app, place] of [
+    [launcher, MAC_RUNTIME_LAUNCHER_APP],
+    [helper, MAC_RUNTIME_MESSAGES_HELPER],
+  ] as const)
+    await cp(app, join(runtime, place), { recursive: true, verbatimSymlinks: true });
   await mkdir(join(runtime, 'bin'));
   await writeFile(join(runtime, 'bin/staff'), STAFF_LAUNCHER, { mode: 0o755 });
   await writeFile(join(runtime, 'bin/panels'), MAC_RUNTIME_CONSOLE, { mode: 0o755 });

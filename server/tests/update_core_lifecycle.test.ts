@@ -435,8 +435,8 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       route_handle: true,
       live: true,
     });
-    // The card names the running work, and the press carries no confirmation.
-    expect((await owned.status()).detail).toContain('Regular Staff resumes it afterwards');
+    // The offer shows only the count, even when the home knows the work title.
+    expect((await owned.status()).detail).toBe('You have 1 agent working.');
     // Risk: a press from another device reaches no Mac app. The route records the device that
     // pressed, and the status carries that confirmation to every Mac app.
     const iphone = { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816', build: 999_999 };

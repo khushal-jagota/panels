@@ -15,6 +15,7 @@ import { stage_matches } from '../backup/stopped_check.ts';
 import { is_staged_copy, remove_staged_copies } from '../backup/capture.ts';
 import { with_installer_lock } from '../write_admission.ts';
 import { selected_release } from './installer/selection.ts';
+import { working_agents_message } from './logic/card.ts';
 import { next_recovery_action } from './logic/recovery.ts';
 import { read_recovery_facts } from './recovery.ts';
 import { request_control } from '../../lifecycle/control.ts';
@@ -542,9 +543,7 @@ export class UpdateService {
     const refused = this.discovery === 'check_unavailable' ? this.refused_release : null;
     if (refused !== null && available === null && (state === 'up_to_date' || state === 'failed'))
       detail = detail === null ? refused : `${detail} ${refused}`;
-    const interrupted = state === 'available' ? interruption.agents : [];
-    if (interrupted.length)
-      detail = `The update interrupts this work, and Regular Staff resumes it afterwards: ${interrupted.join(', ')}.`;
+    if (state === 'available') detail = working_agents_message(interruption.agents.length);
     return {
       writes_admitted: this.options.write_admission?.writes_admitted ?? true,
       write_pause_reason: this.options.write_admission?.reason ?? null,

@@ -1,4 +1,9 @@
-import { clean_message_files, messages_app, serve_messages } from '../../imessage/machine.ts';
+import {
+  answer_home,
+  clean_message_files,
+  messages_app,
+  serve_messages,
+} from '../../imessage/machine.ts';
 import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
@@ -131,7 +136,6 @@ export class MachineHostService {
   readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
-  readonly messages = messages_app();
   readonly lease: MachineLeaseLoop;
   private readonly stay_awake: StayAwake;
   readonly sender: MachineOutboxSender;
@@ -481,12 +485,17 @@ export class MachineHostService {
       },
       mac_sources: {
         answer: async (request) => {
-          if (!request.messages || !this.messages || !request.channel)
+          if (!request.messages || process.platform !== 'darwin' || !request.channel)
             return { error: 'Update Regular Staff.' };
           serve_messages(
             await this.client.channel(request.channel),
-            this.messages,
             this.one_shot_children,
+            async (asked, bytes) => {
+              const had_helper = messages_app() !== null;
+              const answer = await answer_home(asked, bytes, this.one_shot_children);
+              if (!had_helper && messages_app()) this.lease.wake();
+              return answer;
+            },
           );
           return { error: null };
         },
@@ -655,7 +664,7 @@ export class MachineHostService {
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
       staff_command: bindings.staff_command,
-      messages: this.messages !== null,
+      messages: () => messages_app() !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||
         usual_server_roots(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()).some(
@@ -776,6 +785,15 @@ export class MachineHostService {
     this.ticket_file_sync.start();
     this.manager_file_sync.start();
   }
+  /** The version before reads with these helpers, so they stay until it cannot come back. */
+  private clean_after_earlier_helpers(): void {
+    void clean_message_files(this.one_shot_children);
+    const messages = messages_app();
+    if (messages)
+      void remove_gbrain_helper(messages, homedir(), this.one_shot_children).catch(
+        (error: unknown) => console.warn('GBrain Helper could not be removed', String(error)),
+      );
+  }
   private failed(error: unknown): void {
     this.failures.add(error);
     this.request_exit(1);
@@ -839,17 +857,14 @@ export class MachineHostService {
       this.controller.signal.throwIfAborted();
       await this.mailbox.start(() => {
         this.controller.signal.throwIfAborted();
-        this.updates.start(() => this.lease.wake());
+        this.updates.start(() => {
+          this.lease.wake();
+          this.clean_after_earlier_helpers();
+        });
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
         this.cleanup_loop.start();
-        if (this.messages) {
-          void clean_message_files(this.messages, this.one_shot_children);
-          void remove_gbrain_helper(this.messages, homedir(), this.one_shot_children).catch(
-            (error: unknown) => console.warn('GBrain Helper could not be removed', String(error)),
-          );
-        }
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();

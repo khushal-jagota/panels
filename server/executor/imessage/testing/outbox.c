@@ -76,5 +76,16 @@ int main(int argc, char **argv) {
     cleanOutbox(home,BUNDLE,NULL,time(NULL));
     assert(access(RECORD(FIFTH),F_OK) && errno == ENOENT);
     assert(!access("moved-root/" BUNDLE "/" FIFTH "/" FILE_NAME,F_OK));
+
+    // The folder of an earlier identifier goes, but not while it holds a receipt.
+    assert(!rename("moved-root","Library/Messages/Attachments"));
+    assert(stageFile(home,BUNDLE,"12345678-1234-1234-1234-1234567890B0",FILE_NAME,"x",1));
+    int index = open(RECORD("index.json"),O_WRONLY | O_CREAT,0600);
+    assert(index >= 0 && !close(index));
+    forgetOutbox(home,BUNDLE,"index.json");
+    assert(!access(RECORD("index.json"),F_OK));
+    assert(!unlink(RECORD("12345678-1234-1234-1234-1234567890B0")));
+    forgetOutbox(home,BUNDLE,"index.json");
+    assert(access("Library/Application Support/" BUNDLE,F_OK) && errno == ENOENT);
     return 0;
 }

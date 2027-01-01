@@ -92,7 +92,7 @@ The previous release makes and restores the copy. The first update into a releas
 
 **Service files.** One description in the code says how the operating system starts and stops the home. While the home is stopped, the new release writes its own version over the installed files. It keeps the environment of each file, which holds the ports, paths and keys of that home. It does not touch systemd drop-in files. The old files are saved first, and they come back if the new home does not start. A machine update does the same for the service of its machine. The previous release runs the installer, so a change to this process works from the update after it.
 
-The home can restart while agents work on their computers. Each [machine](executor.md#updates-and-health) then updates on its own. The confirmation names the work that a machine restart interrupts. Regular Staff resumes interrupted turns after the restart. [Conversations](conversations.md) describes how each type of work recovers.
+The home can restart while agents work on their computers. Each [machine](executor.md#updates-and-health) then updates on its own. The confirmation shows how many agents a restart interrupts. It omits the line when the count is zero. Regular Staff resumes interrupted turns after the restart. [Conversations](conversations.md) describes how each type of work recovers.
 
 A busy computer can restart without a gap between turns. A program write can delay the restart for up to ten minutes. At the limit, the computer stays on its current code and reports a failure. The write can finish. The User can then retry that computer.
 
@@ -138,7 +138,9 @@ Publication never changes Tailscale Serve. If the private route is lost, run the
 
 ### Mac Messages helper
 
-The Mac launcher contains Regular Staff Messages Helper with its own bundle identifier and Automation entitlement. The Mac build signs it before signing the launcher. Promotion verifies the helper and signs it with the same team as the launcher. The comparison reads both programs and requires equal bytes before the signature, except the sizes that signing changes. It also compares the entitlements, and the resources byte for byte. The `mac-signature` release check runs the same promotion with a certificate that the job makes and deletes. The clean Mac check uses ad hoc signatures only. It checks initial access without granting any permissions.
+Regular Staff Messages Helper stands beside the Mac launcher in `launcher/` of the machine package, with its own bundle identifier and the entitlements for Automation and Contacts. It has its own place, so macOS can ask for its permissions. The Mac build signs both apps. Promotion verifies the helper and signs it with the same team as the launcher, and sends both to Apple for notarization. The comparison reads both programs and requires equal bytes before the signature, except the sizes that signing changes. It also compares the entitlements, and the resources byte for byte. The `mac-signature` release check runs the same promotion with a certificate that the job makes and deletes. The clean Mac check uses ad hoc signatures only. It checks initial access without granting any permissions.
+
+The program that starts a new Mac home comes from an earlier release and has no Messages helper beside it. So a release also holds the signed helper alone, as `messages-helper.tar.gz`, and `publication.json` names it under `messages_helper`. Installed versions skip this file. The home downloads it from its own release when the person opens the iMessage setup for that Mac, and checks the digest. The Mac checks the signature for our team and the identifier of the helper before the helper gets its place. The next update brings a machine package with its own helper.
 
 ## Return to the format before tool result compression
 

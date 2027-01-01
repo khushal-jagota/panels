@@ -1,12 +1,12 @@
 {
   "oldest_supported_build": 36,
   "decision": "compatible",
-  "contract_sha256": "267b69cbb0f78723d15e1b51fc30ad98ff3598e18cee92803681c9f88242cbf4",
+  "contract_sha256": "0580e751a9a2da67643ee668e7d7cb4982536c42d647b0df56a64c935aff3714",
   "internal_testflight": {
     "group": "Team",
-    "build": 40,
-    "expires_at": "2027-03-29T07:30:29Z",
-    "read_at": "2026-12-30T15:22:52Z",
+    "build": 41,
+    "expires_at": "2027-03-31T17:09:05Z",
+    "read_at": "2027-01-01T15:41:09Z",
     "external_groups": [
       {
         "name": "External Testers",
@@ -14,5 +14,5 @@
       }
     ]
   },
-  "evidence": "Fresh private homes at 1588c3940c4e77e56374d3cd80100ef3d63543ac and f8cc303a61780256af8cb0ad701dafc2c64c2a71 (identical server and iOS files at e3bea7e1cb67b3aba5dc9cec2e53f8d6f941c2e0) accepted simulated iPhone builds 36 through 41. They read Review and a workspace, applied approvals, delivered messages and sent snapshots on connection and reconnect. Build 35 got 426 with no recorded writes or stream frames. The request probe matched earlier staging. Review adds an optional message timestamp and metadata advertises memory settings. Update status added the optional release_page field. Existing sends can omit account choice. No signed device or Apple delivery test."
+  "evidence": "Fresh private homes at 65ddd69ed7e09fd3996baa812f81712751504eb7 and d2d3378819939587694d27dd22763839ba5f690b accepted simulated iPhone builds 36 through 42. Each read Review and a workspace, approved work, sent a message and received navigation and conversation snapshots on connect and reconnect. Build 35 got 426, no writes and no stream frames. Review adds optional working_text. Build 42 sends both header names. The sign-in callback test covers panels and regularstaff. Home level 3 still accepts build 36. No signed device, storage or push delivery proof."
 }

@@ -1001,7 +1001,10 @@
       attachmentsDisabled={questionForbidsAttachments}
       addHidden={questionForbidsAttachments}
       deferCapture onFiles={(chosen, local) => void intakeFiles(chosen, local)}
-      onFilesRefused={() => { filesRefusedBy = shownQuestion; }}
+      onFilesRefused={(reason) => {
+        if (questionForbidsAttachments) filesRefusedBy = shownQuestion;
+        else intakeError = reason;
+      }}
       onRemoveAttachment={removeUpload}
       onRetryAttachment={(upload) => void transfers.start(upload)}
       {voice}

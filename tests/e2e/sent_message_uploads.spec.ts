@@ -172,7 +172,9 @@ test('a Review reply whose file is gone can be tried and edited from the thread'
   await page.route(BYTES, route => route.abort('connectionreset'));
   await page.goto(`${signalServer.base}/#/review`);
   const chief = page.locator('[data-review-staff-message]');
+  await expect(chief.locator('[data-conversation-add]')).toBeEnabled();
   await chief.locator('input[type=file]').setInputFiles({ name: 'gone.png', mimeType: 'image/png', buffer: Buffer.alloc(40_000, 3) });
+  await expect(chief.locator('.chat-att')).toHaveCount(1);
   await chief.locator('[data-review-reply]').fill('V1 from Review with a file');
   await reviewTakesPresses(page);
   await chief.locator('[data-review-send]').click();

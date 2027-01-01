@@ -181,3 +181,21 @@ static void cleanOutbox(const char *home, const char *bundle, sqlite3 *db, time_
     if (root >= 0) close(root);
     closedir(list);
 }
+
+/* Takes the folder of an earlier identifier away when it holds no receipt, only this one file or nothing. */
+static void forgetOutbox(const char *home, const char *bundle, const char *file) {
+    int records = privateFolder(home,bundle,false,false);
+    if (records < 0) return;
+    DIR *list = fdopendir(records);
+    if (!list) { close(records); return; }
+    bool other = false;
+    struct dirent *entry;
+    while ((entry = readdir(list)))
+        if (strcmp(entry->d_name,".") && strcmp(entry->d_name,"..") && strcmp(entry->d_name,file)) other = true;
+    if (!other) {
+        unlinkat(records,file,0);
+        int parent = openat(records,"..",O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (parent >= 0) { unlinkat(parent,bundle,AT_REMOVEDIR); close(parent); }
+    }
+    closedir(list);
+}
