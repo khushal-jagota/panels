@@ -146,22 +146,16 @@ private struct ShareDock: View {
                 if model.phase == .ready {
                     Text("Could not read the link. Nothing was sent.")
                         .font(.subheadline).foregroundStyle(Palette.errorText)
-                }
-                HStack(spacing: 24) {
-                    Button("Cancel", role: .cancel, action: cancel)
-                    if model.phase == .ready {
-                        Button("Retry") { Task { await model.retryLinks() } }
-                            .disabled(model.preparingKind != nil)
-                    }
-                }
-                .frame(minHeight: 44)
-                if model.hasNote {
-                    Button("Send note without link") {
+                    Button("Retry") {
                         focus.end()
-                        Task { await model.send(withoutUnreadableLinks: true) }
+                        Task { await model.retryLinks() }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!model.canSendWithoutLink)
+                    .buttonStyle(ShareActionStyle())
+                    .disabled(model.preparingKind != nil)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 24) { linkChoices.fixedSize() }
+                    VStack(spacing: 0) { linkChoices }
                 }
             } else {
                 ShareSendButton(model: model, focus: focus)
@@ -170,6 +164,19 @@ private struct ShareDock: View {
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
         .background(Palette.surface)
         .overlay(alignment: .top) { Palette.border.frame(height: 1) }
+    }
+
+    @ViewBuilder private var linkChoices: some View {
+        Button("Cancel", role: .cancel, action: cancel)
+            .frame(minHeight: 44)
+        if model.hasNote {
+            Button("Send note without link") {
+                focus.end()
+                Task { await model.send(withoutUnreadableLinks: true) }
+            }
+            .disabled(!model.canSendWithoutLink)
+            .frame(minHeight: 44)
+        }
     }
 }
 
@@ -216,12 +223,8 @@ private struct ShareSendButton: View {
                 if model.isBusy { ShareRing(track: RegularStaffTheme.ink.opacity(0.25), head: RegularStaffTheme.ink) }
                 Text(sendTitle).lineLimit(1)
             }
-            .font(.system(size: 16.5, weight: .semibold)).foregroundStyle(RegularStaffTheme.ink)
-            .frame(maxWidth: .infinity).frame(height: 54)
-            .background(Palette.accent, in: RoundedRectangle(cornerRadius: 12))
-            .opacity(model.canSend || model.isBusy ? 1 : 0.5)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(ShareActionStyle(busy: model.isBusy))
         .disabled(!model.canSend)
         .accessibilityIdentifier("share.send")
         .onChange(of: model.undelivered) { _, failure in
@@ -247,8 +250,16 @@ private struct ShareRing: View {
     }
 }
 
-private struct PressStyle: ButtonStyle {
+private struct ShareActionStyle: ButtonStyle {
+    var busy = false
+    @Environment(\.isEnabled) private var enabled
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.98 : 1)
+        configuration.label
+            .font(.system(size: 16.5, weight: .semibold)).foregroundStyle(RegularStaffTheme.ink)
+            .frame(maxWidth: .infinity).frame(height: 54)
+            .background(Palette.accent, in: RoundedRectangle(cornerRadius: 12))
+            .opacity(enabled || busy ? 1 : 0.5)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
 }
