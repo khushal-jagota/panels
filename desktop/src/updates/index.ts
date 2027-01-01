@@ -189,7 +189,7 @@ export function startShellUpdates(
       const result = await dialog.showMessageBox({
         type: canRestart ? 'info' : 'warning',
         title: canRestart ? 'Restart Regular Staff' : 'Update Regular Staff',
-        message: canRestart ? 'Update Regular Staff?' : issue?.message ?? `No ${words.computer} update for this server is ready yet.`,
+        message: canRestart ? 'Restart Regular Staff?' : issue?.message ?? `No ${words.computer} update for this server is ready yet.`,
         buttons: [canRestart ? 'Restart Regular Staff' : 'Try Again', 'Later'],
         defaultId: 0,
         cancelId: 1,
