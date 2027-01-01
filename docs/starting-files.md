@@ -21,7 +21,7 @@ If a set is empty, its agents start as they did before: with the skills `panels`
 
 ## Edit
 
-`staff starting-file list`, `show`, `save`, `rename` and `delete`. Every agent can read the files. Only the User and The Boss can change them.
+In Settings, "Managers and staff" has the files of The Boss, of Managers and of all staff. The page of each task type has the extra files of that type. In a terminal: `staff starting-file list`, `show`, `save`, `rename` and `delete`. Every agent can read the files. Only the User and The Boss can change them.
 
 ## A new home
 
@@ -32,3 +32,4 @@ Setup fills the sets of a new Regular Staff from `server/starting_files/seeds/`.
 - `server/starting_files/`: the rows, the rules for a path, the routes and the seeds. `homes.ts` puts one home together, and `stage_files.ts` makes the files of the stages.
 - `server/agent_homes/agent_home.ts`: the machine writes the home.
 - `ticket_stage_files`: the stages that stand in the files of a Ticket. A Ticket without a row has its guide in its messages.
+- `web/src/components/settings/SettingsStartingFiles.svelte`: the editor in Settings.
