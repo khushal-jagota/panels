@@ -48,6 +48,15 @@ export const INSTALLED_NAMES = {
     newest: 'com.regularstaff.machine',
     earlier: ['com.panels.executor.typescript'],
   },
+  /** The bundle identifier of that app, and of the Messages helper in it. macOS keeps a person's permissions under them. */
+  mac_joined_machine_app_identifier: {
+    newest: 'com.regularstaff.machine.app',
+    earlier: ['com.panels.executor.typescript.app'],
+  },
+  mac_messages_helper_identifier: {
+    newest: 'com.regularstaff.messages-helper',
+    earlier: ['com.panels.messages-helper'],
+  },
   /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
   mac_app_identifier: {
     newest: 'com.regularstaff.desktop',

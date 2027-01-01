@@ -1,11 +1,12 @@
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { INSTALLED_NAMES } from '../../installation/names.ts';
 import { PINNED, folder_sha256, read_gbrain_source } from '../../memory/release_files.ts';
 import { macho_arm64 } from '../machine/packaging/native_files.ts';
 
 export const helperName = 'Regular Staff Messages Helper';
-export const helperId = 'com.panels.messages-helper';
+export const helperId = INSTALLED_NAMES.mac_messages_helper_identifier.newest;
 const source = fileURLToPath(new URL('.', import.meta.url));
 const target = 'arm64-apple-macos13.0';
 

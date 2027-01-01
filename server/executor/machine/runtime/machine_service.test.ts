@@ -170,7 +170,7 @@ test('an update keeps every name of a home in a chosen folder and of its machine
   home = base;
   const app = '/Applications/Panels.app/Contents/MacOS/Panels';
   for (const [names_app, identifiers] of [
-    [undefined, ['com.panels.executor.typescript.app']],
+    [undefined, ['com.regularstaff.machine.app', 'com.panels.executor.typescript.app']],
     [true, ['com.regularstaff.desktop', 'com.khushaljagota.panels.desktop']],
   ] as const) {
     await start_machine_coordinator(

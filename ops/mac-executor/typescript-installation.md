@@ -21,7 +21,7 @@ It writes these fixed paths:
 | Manual console | `~/Library/Application Support/RegularStaffMachineProgram/bin/panels` |
 | Signed app | `~/Applications/Regular Staff Computer.app` |
 | App executable | `~/Applications/Regular Staff Computer.app/Contents/MacOS/Regular Staff Computer` |
-| Bundle identity | `com.panels.executor.typescript.app` |
+| Bundle identity | `com.regularstaff.machine.app` |
 | LaunchAgent | `~/Library/LaunchAgents/com.regularstaff.machine.plist` |
 | Job label | `com.regularstaff.machine` |
 | State | `~/Library/Application Support/RegularStaffMachine` |

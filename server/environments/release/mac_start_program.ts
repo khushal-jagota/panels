@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { probe_signed_launcher } from '../../executor/machine/runtime/launcher_trial.ts';
+import { INSTALLED_NAMES } from '../../installation/names.ts';
 import { MAC_HOME_LAUNCHER_APP } from '../../installation/service_definition.ts';
 import { MAC_START_PROGRAM_FILE } from './configuration.ts';
 import type { ReleaseExecution } from './contracts.ts';
@@ -15,7 +16,7 @@ import { run_release_command } from './process.ts';
  */
 const SHA256 = '9d97c99b4f5f2202e0d2ed24a4a02f55793c0ebecef8fdb5b74b22a78067dc80';
 const OUR_SIGNATURE =
-  '=identifier "com.panels.executor.typescript.app" and anchor apple generic' +
+  `=identifier "${INSTALLED_NAMES.mac_joined_machine_app_identifier.earlier[0]}" and anchor apple generic` +
   ' and certificate 1[field.1.2.840.113635.100.6.2.6] exists' +
   ' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' +
   ' and certificate leaf[subject.OU] = "FB99BBDJBA"';

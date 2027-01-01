@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type WebSocket from 'ws';
 import { applicationRootFromEnvironment } from '../../core/config.ts';
 import { MachineRelay } from '../relay.ts';
+import { INSTALLED_NAMES } from '../../installation/names.ts';
 import { MAC_RUNTIME_LAUNCHER_APP } from '../../installation/service_definition.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import {
@@ -81,26 +82,33 @@ export async function call_helper(
   }
 }
 
+/** The folder that the helper had under its earlier identifier counts until the helper takes it away. */
+async function has_receipts(): Promise<boolean> {
+  const { newest, earlier } = INSTALLED_NAMES.mac_messages_helper_identifier;
+  const support = join(homedir(), 'Library/Application Support');
+  const folder = async (name: string) => {
+    const found = await lstat(join(support, name)).catch(() => null);
+    return found?.isDirectory() ?? false;
+  };
+  for (const name of earlier) if (await folder(name)) return true;
+  if (!(await folder(newest))) return false;
+  for (const id of await readdir(join(support, newest))) {
+    if (!/^[0-9A-F-]{36}$/.test(id)) continue;
+    const receipt = await lstat(join(support, newest, id));
+    if (receipt.isFile() && receipt.nlink === 1 && receipt.uid === process.getuid?.()) return true;
+  }
+  return false;
+}
+
 // Only the signed helper can inspect Attachments. Its receipts survive a restart.
 export async function clean_message_files(app: string, children: OwnedOneShotChildren) {
   const { signal } = children;
   while (!signal.aborted) {
     try {
-      let path = homedir();
-      for (const part of ['Library', 'Application Support', 'com.panels.messages-helper']) {
-        path = join(path, part);
-        if (!(await lstat(path)).isDirectory()) return;
-      }
-      for (const id of await readdir(path)) {
-        if (!/^[0-9A-F-]{36}$/.test(id)) continue;
-        const receipt = await lstat(join(path, id));
-        if (receipt.isFile() && receipt.nlink === 1 && receipt.uid === process.getuid?.()) {
-          await call_helper(app, children, { action: 'cleanup' }, Buffer.alloc(0));
-          break;
-        }
-      }
+      if (await has_receipts())
+        await call_helper(app, children, { action: 'cleanup' }, Buffer.alloc(0));
     } catch {
-      // No receipts yet, or the helper cannot check them now.
+      // The helper cannot check them now.
     }
     await sleep(3600000, undefined, { signal, ref: false }).catch(() => {});
   }
