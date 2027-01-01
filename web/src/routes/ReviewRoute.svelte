@@ -649,9 +649,12 @@
     if (phonePlace.on || address && !queueLoaded) return;
     untrack(() => {
       if (!address || !file) { if (heldFile) hold(null); return; }
-      const card = cardsByKey.get(file.card);
-      if (!card) { leaveFile("#/review", false); return; }
-      if (shownNow.kind !== 'card' || shownNow.key !== card.key) showCard(card);
+      // The card on the screen can be finished elsewhere, and its files still open.
+      if (currentCard?.key !== file.card) {
+        const card = cardsByKey.get(file.card);
+        if (!card) { leaveFile("#/review", false); return; }
+        showCard(card);
+      }
       hold(file.openFile);
     });
   });

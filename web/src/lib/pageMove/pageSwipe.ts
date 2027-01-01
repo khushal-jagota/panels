@@ -43,6 +43,8 @@ export function stepOfKey(key: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey"
 function stepKey(event: KeyboardEvent): void {
   const direction = stepOfKey(event, isTextBox(event.target));
   if (direction === null || layerIsOpen()) return;
+  // In a browser, the page before the first one of the app can be another site.
+  if (!desktopBridge() && !stepAt(direction)) return;
   event.preventDefault();
   if (!event.repeat) goBy(direction);
 }
@@ -104,9 +106,9 @@ export function startPageReturns(parts: {
   let turning = false;
   /** The copy that stands over the live page until that page has drawn. */
   let cover: PageCopy | null = null;
-  /** The page that a slide is on its way to, or null for a step that has no page of its own. A change to
-   *  any other page is the reader's, and it ends the slide. */
-  let bound: string | null = null;
+  /** The step that a slide takes. A change to any other page is the reader's, and it ends the slide. */
+  let bound: Step | null = null;
+  const isBound = (to: string, key?: string) => bound !== null && (bound.key === null ? bound.hash === null || bound.hash === to : bound.key === key);
   let trip = 0;
   /** The step of the window's history that the page stands on. */
   let here = entryKey();
@@ -216,7 +218,7 @@ export function startPageReturns(parts: {
       end(goes) {
         const end = goes ? 1 : 0;
         turning = goes;
-        bound = step.key;
+        bound = step;
         // The page that leaves goes on as a copy, so the live page can change behind both. A page
         // that has no copy leaves itself, and changes once it is away.
         let leaving = live;
@@ -344,7 +346,7 @@ export function startPageReturns(parts: {
   const stopChanges = beforePageChange((from, to, back, key) => {
     const left = here;
     here = key;
-    if (phonePlace.on || turning && (bound === null || bound === key)) return;
+    if (phonePlace.on || turning && isBound(to, key)) return;
     trip += 1;
     turning = false;
     if (swipe) { swipe = null; gesture.drop(); }
@@ -420,8 +422,7 @@ export function startPageReturns(parts: {
   // Anywhere in the window, also over the sidebar. Only the page moves.
   window.addEventListener("wheel", wheel, { passive: true });
   const stopSlides = slidesPages(slideTo);
-  // A browser has these keys itself.
-  if (bridge) window.addEventListener("keydown", stepKey);
+  window.addEventListener("keydown", stepKey);
   const ahead = (event: Event) => {
     const leads = event.type === "pointerdown" || (event.type === "keydown" ? !isTextBox(event.target) : event.target instanceof Element && event.target.closest(PRESSABLE));
     if (leads) void pictureFrames(page, PICTURE_FRESH_MS);

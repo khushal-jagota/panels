@@ -52,6 +52,14 @@
   const shiftOf = getter(KeyboardEvent, "shiftKey");
   const repeatOf = getter(KeyboardEvent, "repeat");
   const composingOf = getter(KeyboardEvent, "isComposing");
+  // Not every browser has each of these.
+  const wheelOf = (name) => (name in WheelEvent.prototype ? getter(WheelEvent, name) : () => undefined);
+  const deltaXOf = wheelOf("deltaX");
+  const deltaYOf = wheelOf("deltaY");
+  const momentumOf = wheelOf("momentum");
+  const wheelDeltaXOf = wheelOf("wheelDeltaX");
+  const ctrlAtWheel = getter(MouseEvent, "ctrlKey");
+  const shiftAtWheel = getter(MouseEvent, "shiftKey");
   const now = performance.now.bind(performance);
   // True only after a press in this document or in a frame in it, and not after one on the page.
   const activation = navigator.userActivation;
@@ -151,7 +159,8 @@
   /** ⌘[ and ⌘← go back, and ⌘] and ⌘→ go forward. In a field, the arrows move the caret. */
   const isStep = (event) => {
     if (parent === window || !metaOf(event) || ctrlOf(event) || altOf(event) || shiftOf(event)) return false;
-    return "[]".includes(keyOf(event)) || ((keyOf(event) === "ArrowLeft" || keyOf(event) === "ArrowRight") &&
+    const key = keyOf(event);
+    return key === "[" || key === "]" || ((key === "ArrowLeft" || key === "ArrowRight") &&
       !closestTo(apply(targetOf, event, [])[0], "input, textarea, select, [contenteditable]"));
   };
   /** A key that the card has no use for goes to the page: a click in a card must not turn the keys off. */
@@ -203,9 +212,9 @@
     return room;
   };
   addEventListener("wheel", (event) => {
-    if (parent === window || !event.isTrusted || event.defaultPrevented || event.ctrlKey || event.shiftKey) return;
-    const { deltaX, deltaY, wheelDeltaX = 0 } = event;
-    sayPressed({ scroll: { deltaX, deltaY, age: now() - timeOf(event), momentum: event.momentum === true,
+    if (parent === window || !event.isTrusted || event.defaultPrevented || ctrlAtWheel(event) || shiftAtWheel(event)) return;
+    const wheelDeltaX = wheelDeltaXOf(event) ?? 0;
+    sayPressed({ scroll: { deltaX: deltaXOf(event), deltaY: deltaYOf(event), age: now() - timeOf(event), momentum: momentumOf(event) === true,
       wheelSteps: wheelDeltaX !== 0 && wheelDeltaX % 120 === 0, room: sideways(apply(targetOf, event, [])[0]) } });
   }, { passive: true });
   if (home !== null) {
