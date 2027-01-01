@@ -1,0 +1,87 @@
+name: First install check
+
+on:
+  pull_request:
+    branches: [staging]
+    types: [opened, synchronize, reopened, edited, closed]
+
+# A new push stops the old run. An edit of the text alone gets its own group, so it stops nothing.
+concurrency:
+  group: first-install-check-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    name: Select the first install
+    if: github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.compare.outputs.needed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: compare
+        name: Compare the merged files with the target
+        run: |
+          status=0
+          git diff --quiet HEAD^1 HEAD -- \
+            server/installation server/environments/release \
+            server/executor/machine/runtime server/platform_runtime \
+            desktop/src/installation_names.ts scripts/regular_staff_install.py \
+            .github/workflows/first-install-check.yml .github/workflows/typescript-first-install.yml || status=$?
+          case "$status" in
+            0) needed=false; echo 'This change does not touch the first install, so nothing is installed.' >> "$GITHUB_STEP_SUMMARY" ;;
+            1) needed=true ;;
+            *) exit "$status" ;;
+          esac
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: select
+    if: needs.select.outputs.needed == 'true'
+    permissions: {contents: read, actions: read}
+    uses: ./.github/workflows/typescript-first-install.yml
+    with:
+      system: linux
+
+  mac:
+    needs: select
+    if: needs.select.outputs.needed == 'true'
+    permissions: {contents: read, actions: read}
+    # GitHub gives us five Macs and cannot put a release first, so these checks use one at a time.
+    # Without "queue: max", a newer pull request cancels the one that waits.
+    concurrency:
+      group: first-install-check-mac
+      queue: max
+    uses: ./.github/workflows/typescript-first-install.yml
+    with:
+      system: darwin
+
+  result:
+    # The name is a required check. GitHub accepts a skipped required check, so a run that checks
+    # nothing must not use the name, and a cancelled run must still fail here.
+    name: ${{ github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base) && 'first install (Linux and Mac)' || 'No first install to check' }}
+    needs: [select, linux, mac]
+    if: always() && github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          SELECT: ${{ needs.select.result }}
+          NEEDED: ${{ needs.select.outputs.needed }}
+          LINUX: ${{ needs.linux.result }}
+          MAC: ${{ needs.mac.result }}
+        run: |
+          echo "Selection: $SELECT. First install needed: $NEEDED. Linux: $LINUX. Mac: $MAC." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$SELECT" = success ] && [ "$NEEDED" = false ]; then exit 0; fi
+          if [ "$LINUX" = success ] && [ "$MAC" = success ]; then exit 0; fi
+          if [ "$LINUX" = cancelled ] || [ "$MAC" = cancelled ]; then
+            echo '::error::GitHub stopped a first install before its end, for example because no Mac was free for 45 minutes. Choose "Re-run failed jobs".'
+          fi
+          exit 1

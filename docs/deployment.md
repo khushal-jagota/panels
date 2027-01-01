@@ -33,6 +33,14 @@ For all three suites on the same pull request revision, open **TypeScript backen
 
 Nightly checks run the server on both supported test runtimes, the web and browser suites, and the native Linux and Mac checks. GitHub reads schedules from the default branch. The native jobs use one staging commit. A successful scheduled run for the same staging and main commits covers both platforms until its record expires in 30 days. Manual checks always run.
 
+## The first install before a merge
+
+[First install check](../.github/workflows/first-install-check.yml) does the complete first install on a clean Mac and a clean Linux computer, for each pull request into staging that changes the files in its list. For each other pull request it passes at once and uses no Mac. The result is the check `first install (Linux and Mac)`.
+
+These checks use one Mac at a time, so a release finds free Macs. Up to 100 pull requests can wait, and a new push stops the old run of the same pull request. While a pull request waits, its result is not there yet. GitHub discards a job that gets no Mac within 45 minutes, and the result then turns red. Choose **Re-run failed jobs**, or run `gh run rerun RUN_ID --failed`.
+
+The Linux install uses the time zone Asia/Kolkata without its old name, as Debian 13 has it.
+
 ## What a release is
 
 The archives and a manifest hold the server, the built screens, the Node runtime and the machine code for each system. Installation runs no package installer and no source build. They also hold the programs of [the memory](memory.md#how-a-release-gets-the-programs).
