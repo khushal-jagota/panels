@@ -13,7 +13,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
+import { read_records } from '../core/record_stream.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import {
@@ -65,12 +65,12 @@ let machine_root = '';
 let agent_environment: NodeJS.ProcessEnv = {};
 let peer_error = '';
 let serial = 0;
-const pending = new Map<number, { resolve(value: JsonObject): void; reject(error: Error): void }>();
+const pending = new Map<string, { resolve(value: JsonObject): void; reject(error: Error): void }>();
 let chief_conversation = '';
 let worker = { ticket_id: '', conversation_id: '' };
 
 function command(operation: string, values: JsonObject = {}): Promise<JsonObject> {
-  const id = ++serial;
+  const id = String(++serial) + '\u2028\u2029';
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     peer!.stdin!.write(JSON.stringify({ id, operation, ...values }) + '\n');
@@ -251,10 +251,10 @@ async function join_machine(): Promise<void> {
   });
   let ready!: () => void;
   const readiness = new Promise<void>((resolve) => (ready = resolve));
-  createInterface({ input: peer.stdout! }).on('line', (line) => {
+  read_records(peer.stdout!).on('data', (line) => {
     const response = JSON.parse(line) as {
       ready?: boolean;
-      id: number;
+      id: string;
       result: JsonObject;
       error?: string;
     };

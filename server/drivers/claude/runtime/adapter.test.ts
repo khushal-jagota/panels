@@ -524,6 +524,67 @@ it('applies a live effort change and refuses a change only a fresh child can car
   await child.stop();
 });
 
+it('refuses malformed, ambiguous or changing history before switching accounts', async () => {
+  const { first, cursor, for_account } = session_machine('claude', claude_manifest);
+  const prepare = for_account('acc_work', 'claude');
+  const source = join(first, 'projects', '-workspace', cursor + '.jsonl');
+  const second = join(first, 'projects', '-other', cursor + '.jsonl');
+  for (const path of [source, second]) mkdirSync(dirname(path), { recursive: true });
+  const format = session_format(cursor);
+  const data = lines({ sessionId: cursor, value: 'a\u2028b\u2029c' });
+  writeFileSync(source, data + '{');
+  await expect(prepare(cursor, format)).rejects.toBeInstanceOf(SessionContinuityFailed);
+  writeFileSync(source, data);
+  writeFileSync(second, data);
+  await expect(prepare(cursor, format)).rejects.toBeInstanceOf(SessionContinuityFailed);
+  rmSync(second);
+  let changed = false;
+  await expect(
+    prepare(cursor, {
+      ...format,
+      portable_history(line, first_copy) {
+        if (!changed) {
+          changed = true;
+          writeFileSync(source, data, { flag: 'a' });
+        }
+        return format.portable_history(line, first_copy);
+      },
+    }),
+  ).rejects.toBeInstanceOf(SessionContinuityFailed);
+  expect(read(source)).toBe(data + data);
+});
+
+it('Claude resumes both ways after a rejected switch and leaves the original intact', async () => {
+  const { first, cursor, for_account } = session_machine('claude', claude_manifest);
+  const source = join(first, 'projects', '-workspace', cursor + '.jsonl');
+  mkdirSync(dirname(source), { recursive: true });
+  const first_record = JSON.stringify({ sessionId: cursor, value: 'a\u2028b\u2029c' });
+  const next = JSON.stringify({ sessionId: cursor, value: '\\u2028\\u2029' });
+  const original = first_record + '\r\n\n' + next;
+  writeFileSync(source, original);
+  const rejected = (await for_account('acc_work', 'claude')(cursor, session_format(cursor)))!;
+  await rejected.discard!();
+  expect(existsSync(rejected.path)).toBe(false);
+  let expected = first_record + '\n' + next + '\n';
+  for (const [prior, account] of [
+    ['claude', 'acc_work'],
+    ['acc_work', 'claude'],
+  ] as const) {
+    const { child, sdk_options } = await live_child('resume-' + account, {
+      vendor_session_cursor: cursor,
+      prepare_session: for_account(account, prior),
+    });
+    const resumed = (await for_account(account)(cursor, session_format(cursor)))!;
+    expect(sdk_options.resume).toBe(resumed.path);
+    expect(read(resumed.path)).toBe(expected);
+    await child.stop();
+    const update = lines({ sessionId: cursor, account });
+    writeFileSync(resumed.path, update, { flag: 'a' });
+    expected += update;
+    expect(read(source)).toBe(original);
+  }
+});
+
 it('Claude resumes the verified chat after account removal and stops on a different session ID', async () => {
   const { root, first, added, cursor, for_account } = session_machine('claude', claude_manifest);
   const prepare = (account: string, previous?: string) =>
@@ -532,7 +593,7 @@ it('Claude resumes the verified chat after account removal and stops on a differ
   const kept = join(root, KEPT_FOLDERS, 'claude/acc_work.2');
   const source = join(kept, project, cursor + '.jsonl');
   mkdirSync(dirname(source), { recursive: true });
-  const inline = { type: 'tool_result', content: 'blue' };
+  const inline = { type: 'tool_result', content: 'blue\u2028\u2029\\u2028' };
   const record = {
     type: 'assistant',
     sessionId: cursor,

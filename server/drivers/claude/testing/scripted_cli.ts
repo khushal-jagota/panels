@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../../core/record_stream.ts';
 
 if (process.argv.includes('--version') || process.argv.includes('-v')) {
   process.stdout.write('2.1.326 (Claude Code)\n');
@@ -266,8 +266,8 @@ function answer(request: Record<string, unknown>, payload: unknown) {
     response: { subtype: 'success', request_id: request.request_id, response: payload },
   });
 }
-const input = createInterface({ input: process.stdin });
-input.on('line', (line) => {
+const input = read_records(process.stdin);
+input.on('data', (line) => {
   const message = JSON.parse(line) as Record<string, any>;
   log({ kind: 'wire-in', message });
   if (message.type === 'control_request') {
