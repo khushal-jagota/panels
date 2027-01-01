@@ -1,8 +1,8 @@
 import Foundation
 
 private let identity: Void = HelperIdentity.use(
-    appName: Bundle.main.bundleIdentifier ?? "com.panels.messages-helper",
-    bundleId: Bundle.main.bundleIdentifier ?? "com.panels.messages-helper",
+    appName: Bundle.main.bundleIdentifier ?? "com.regularstaff.messages-helper",
+    bundleId: Bundle.main.bundleIdentifier ?? "com.regularstaff.messages-helper",
     executable: "MessagesHelper")
 
 /// Answers one read of the memory with the code of GBrain Helper. This file is compiled together with GBrain's HelperCore.

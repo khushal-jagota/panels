@@ -210,7 +210,14 @@ static NSDictionary *handle(NSDictionary *request, NSData *bytes, NSData **outpu
     sqlite3 *db = directText ? NULL : openHistory(database);
     @try {
         if ([action isEqual:@"cleanup"]) {
-            cleanOutbox(NSHomeDirectory().fileSystemRepresentation,NSBundle.mainBundle.bundleIdentifier.UTF8String,db,time(NULL));
+            const char *home = NSHomeDirectory().fileSystemRepresentation;
+            NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
+            cleanOutbox(home,bundle.UTF8String,db,time(NULL));
+            // The helper sent files under this identifier before. A new contacts index replaces the old one.
+            if ([bundle isEqual:@"com.regularstaff.messages-helper"]) {
+                cleanOutbox(home,"com.panels.messages-helper",db,time(NULL));
+                forgetOutbox(home,"com.panels.messages-helper","contacts-index.json");
+            }
             return @{@"result":@{}};
         }
         if (!directText && !db)

@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>Regular Staff Messages Helper</string>
-  <key>CFBundleIdentifier</key><string>com.panels.messages-helper</string>
+  <key>CFBundleIdentifier</key><string>com.regularstaff.messages-helper</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>MessagesHelper</string>
   <key>CFBundleVersion</key><string>1</string>

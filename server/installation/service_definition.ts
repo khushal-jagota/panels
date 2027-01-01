@@ -320,6 +320,8 @@ export interface LaunchJob {
 }
 /** In a package of the machine code. Our team signed it, and it only starts programs. */
 export const MAC_RUNTIME_LAUNCHER_APP = `launcher/${INSTALLED_NAMES.mac_joined_machine_app.newest}`;
+/** The Messages helper has its own place, so macOS can ask for its permissions. */
+export const MAC_RUNTIME_MESSAGES_HELPER = 'launcher/Regular Staff Messages Helper.app';
 /**
  * The same in a package of the home. It comes signed from an earlier release (`mac_start_program.zip`),
  * and an installed home checks that its jobs start this file, so it keeps the name of that release.
