@@ -1,3 +1,5 @@
+import PictureWorker from "./picture.worker.ts?worker&inline";
+import type { PictureRequest } from "./picture.worker";
 import { base64ToBytes } from "../encoding";
 
 export type Point = { x: number; y: number };
@@ -112,27 +114,25 @@ export function holds(region: Box, box: Box, slack: number): boolean {
 
 /** The review thumbnail and the outgoing file share this one encoding. */
 export async function renderPicture(image: HTMLImageElement, box: Box, crop: boolean, region?: Box): Promise<string> {
-  const canvas = document.createElement("canvas");
-  const out = crop ? box : region ?? { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight };
-  canvas.width = out.w;
-  canvas.height = out.h;
-  const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(image, out.x, out.y, out.w, out.h, 0, 0, out.w, out.h);
-  if (!crop) {
-    const scale = Math.max(1, image.naturalWidth / image.clientWidth);
-    ctx.translate(-out.x, -out.y);
-    ctx.beginPath();
-    ctx.roundRect(box.x, box.y, box.w, box.h, 5*scale);
-    ctx.strokeStyle = "white"; ctx.lineWidth = 5*scale; ctx.stroke();
-    ctx.strokeStyle = "#2059e9"; ctx.lineWidth = 2.5*scale; ctx.stroke();
-  }
-  return new Promise((resolve, reject) => canvas.toBlob(blob => {
-    if (!blob) return reject(new Error("Cannot prepare the picture."));
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => resolve(String(reader.result));
-    reader.readAsDataURL(blob);
-  }, "image/png"));
+  const scale = Math.max(1, image.naturalWidth / image.clientWidth);
+  // Paint the handles and the note before copying the full-resolution bitmap.
+  await new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+  const worker = new PictureWorker();
+  try {
+    const bitmap = await createImageBitmap(image);
+    return await new Promise<string>((resolve, reject) => {
+      const fail = () => reject(new Error("Cannot prepare the picture."));
+      worker.onerror = fail;
+      worker.onmessage = ({ data }: MessageEvent<Blob | null>) => {
+        if (!data) return fail();
+        const reader = new FileReader();
+        reader.onerror = fail;
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsDataURL(data);
+      };
+      worker.postMessage({ image: bitmap, scale, box: { ...box }, crop, region: region && { ...region } } satisfies PictureRequest, [bitmap]);
+    });
+  } finally { worker.terminate(); }
 }
 
 export function pictureFile(png: string) {

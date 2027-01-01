@@ -36,6 +36,7 @@
   let drag = $state<{ id: number; anchor: Point; handle: ReturnType<typeof grip> }>();
   let search: ReturnType<typeof detector> | undefined;
   let revision = 0;
+  let gesture = 0;
   const outline = $derived(draft ?? selection);
   // Never larger than the window itself.
   const scale = $derived(natural.w ? Math.min(room.w / natural.w, (room.h - 8) / natural.h, from ? from.w / natural.w : 1 / devicePixelRatio) : 0);
@@ -102,6 +103,7 @@
     if (locked || leaving || drag || event.button !== 0 || !natural.w) return;
     image.setPointerCapture(event.pointerId);
     const anchor = point(event);
+    gesture++;
     drag = { id: event.pointerId, anchor, handle: handleAt(anchor) };
     move(event);
   }
@@ -138,9 +140,9 @@
     drag = draft = undefined;
     if (box) selection = box;
     else if (handle === "new") {
-      const current = revision;
+      const current = gesture;
       const suggest = await (search ??= detector(image));
-      if (current !== revision || drag || leaving || locked) return;
+      if (current !== gesture || drag || leaving || locked) return;
       selection = suggest(anchor);
     }
     publish();
