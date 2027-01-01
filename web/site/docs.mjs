@@ -17,7 +17,9 @@ import { with_services } from "./services.mjs";
 const folder = resolve(dirname(fileURLToPath(import.meta.url)), "docs");
 const pictures = resolve(folder, "../../../site/pictures/docs");
 const LINK = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
-export const slug = (/** @type {string} */ title) => title.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+/** This page keeps its earlier address, so links to it work. */
+const KEPT = /** @type {Record<string, string>} */ ({ WhatsApp: "whatsapp-and-imessage" });
+export const slug = (/** @type {string} */ title) => KEPT[title] ?? title.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /** @typedef {{ title: string, slug: string, group: string, under?: string, menu: string, address: string, description: string, intro: string, sections: { id: string, title: string, html: string }[], text: string, links: string[] }} Page */
 /** @param {import("hast").Nodes} node @returns {string} */

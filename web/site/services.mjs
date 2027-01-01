@@ -8,7 +8,7 @@ import { service_is_shown } from "../../server/connections/catalog/shown.ts";
 /** @typedef {import("../../server/shared/connections.ts").CatalogService} Service */
 /** @type {{ categories: string[], services: Service[] }} */
 const { categories, services } = JSON.parse(readFileSync(new URL("../../server/connections/catalog/services.json", import.meta.url), "utf8"));
-const shown = services.filter(({ service }) => service_is_shown(service, new Set()));
+const shown = services.filter(({ service }) => service !== "imessage" && service_is_shown(service, new Set()));
 
 /** The pages say "more than 1,700 services". */
 const PROMISED = 1700;
@@ -17,7 +17,7 @@ const KNOWN = {
   "Mail": "gmail outlook zoho_mail generic_imap",
   "Calendar": "googlecalendar outlook_calendar",
   "Bookings": "calendly cal acuity_scheduling lodgify",
-  "Chat and calls": "slack microsoft_teams imessage whatsapp_personal whatsapp telegram discord zoom",
+  "Chat and calls": "slack microsoft_teams whatsapp_personal whatsapp telegram discord zoom",
   "Files": "googledrive dropbox one_drive box",
   "Notes, tables": "notion airtable googledocs googlesheets excel",
   "Tasks": "asana trello clickup monday todoist",
