@@ -127,7 +127,8 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   const child_processes = new ChildProcesses();
   let connector!: InventedConnector;
   const runtime = {
-    macs,
+    // The real list comes from the database too, and a read inside a read fails.
+    macs: macs && { ...macs, list: () => f.database.read(() => macs.list()) },
     database: f.database,
     core: f.core,
     config,
@@ -2493,9 +2494,13 @@ async function check_imessage(
     const lost = () => shown()?.rights.map(({ right, state }) => `${right} ${state}`);
     const program = 'com.regularstaff.messages-helper';
     Object.assign(mac.access, { automation: true, disk: true, contacts: false });
-    // The update waits until the home knows what this Mac allows.
+    // The update waits until the home knows what this Mac allows, also if the first question fails.
+    mac.sleep();
     expect(imessage.ready_for_update('mac')).toBe(false);
-    await vi.waitFor(() => expect(imessage.ready_for_update('mac')).toBe(true));
+    await new Promise(setImmediate);
+    expect(imessage.ready_for_update('mac')).toBe(false);
+    mac.wake();
+    await vi.waitFor(() => expect(imessage.ready_for_update('mac')).toBe(true), 5_000);
     expect(await waits()).toBeNull();
     Object.assign(mac.renamed, { program, sending: 'not allowed yet' });
     Object.assign(mac.access, { automation: false, disk: false });
