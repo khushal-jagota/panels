@@ -699,7 +699,7 @@ it('an update corrects the installed service files, keeps the settings of the VP
       for (const name of ['PLAN_KEPT', 'REGULAR_STAFF_KEPT'])
         assert(corrected.includes(`<key>${name}</key><string>yes</string>`));
       // The home keeps the form that it was installed with.
-      assert.equal(corrected.includes('com.khushaljagota.panels.desktop'), names_app);
+      assert.equal(corrected.includes('com.regularstaff.desktop'), names_app);
       assert.equal(corrected.includes('--panels-worker-spawn-v2'), names_app);
       restore_service_files(request.data_directory, request.attempt_id);
       assert.equal(readFileSync(job, 'utf8'), 'the old job');

@@ -212,4 +212,46 @@ it('keeps an unread draft file and a refused reply, and brings both back when th
     await (await import('../src/lib/review/lateDrafts')).gatherLateDrafts(owner, []);
     expect((await import('../src/lib/conversation/composerDraft')).textDraft(main).text).toBe('');
   }
+  await comparesWithTheField();
 });
+
+// Risk: a second copy covers words that are back, or the only copy of words that are not back goes away.
+async function comparesWithTheField(): Promise<void> {
+  const { flushSync, mount, unmount } = await import("svelte");
+  const { default: UpdatePause } = await import("../src/components/UpdatePause.svelte");
+  const { recoveredDrafts } = await import("../src/lib/updates/handoff");
+  const words = "Order the ferns.\nAsk Alex ☕";
+  // The public app saved the entry like this. The picture stands before the field only after the restart.
+  const saved = { id: "#/chat:#app > div:nth-child(1) > textarea:nth-child(1)", route: "#/chat",
+    selector: "#app > div:nth-child(1) > textarea:nth-child(1)", label: "Write a message", value: words };
+  const box = () => document.querySelector<HTMLTextAreaElement>("[data-update-recovered-drafts] textarea")?.value;
+  vi.useFakeTimers();
+  try {
+    for (const [field, route, copy] of [[words, "#/chat", undefined], ["", "#/chat", words], [words + ".", "#/chat", words],
+      [words + " ", "#/chat", words], [words, "#/other", words]] as const) {
+      location.hash = route;
+      document.body.innerHTML = `<div id="app"><div><img alt=""><textarea placeholder="Write a message"></textarea></div></div>`;
+      recoveredDrafts.set([saved]);
+      const page = mount(UpdatePause, { target: document.body });
+      flushSync();
+      // The words come back after the first look.
+      vi.advanceTimersByTime(400);
+      document.querySelector<HTMLTextAreaElement>("#app textarea")!.value = field;
+      vi.advanceTimersByTime(2_000);
+      flushSync();
+      expect(box(), "no copy flashes before the words can be back").toBeUndefined();
+      vi.advanceTimersByTime(1_000);
+      flushSync();
+      expect(box()).toBe(copy);
+      let kept: unknown[] = [];
+      recoveredDrafts.subscribe(drafts => { kept = drafts; })();
+      expect(kept).toEqual(copy === undefined ? [] : [saved]);
+      await unmount(page);
+    }
+  } finally {
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+    location.hash = "";
+    vi.resetModules();
+  }
+}

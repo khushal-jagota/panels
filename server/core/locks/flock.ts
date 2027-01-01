@@ -4,6 +4,7 @@ import koffi from 'koffi';
 export const libc = koffi.load(
   process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6',
 );
+export const native_library = (path: string) => koffi.load(path);
 /** The error number of the last call of `libc` on this thread. */
 export const native_errno = (): number => koffi.errno();
 const native_flock = libc.func('int flock(int fd, int operation)');

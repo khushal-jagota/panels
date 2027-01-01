@@ -1,4 +1,5 @@
 import { invented_mac } from '../connections/testing/messages_mac.ts';
+import { check_helper_on_a_new_mac } from '../connections/testing/new_mac.ts';
 import type { Macs } from '../executor/imessage/channel.ts';
 import { card_words } from '../connections/cards/logic/card_words.ts';
 import { OlderMessages } from '../connections/messages/older.ts';
@@ -127,7 +128,8 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   const child_processes = new ChildProcesses();
   let connector!: InventedConnector;
   const runtime = {
-    macs,
+    // The real list comes from the database too, and a read inside a read fails.
+    macs: macs && { ...macs, list: () => f.database.read(() => macs.list()) },
     database: f.database,
     core: f.core,
     config,
@@ -279,6 +281,7 @@ test('an action reaches the service only as the permissions of its account say',
     expect(connector.calls).toEqual([]);
     expect(connector.logins.size).toBe(0);
   }
+  await check_helper_on_a_new_mac(f.database, mac);
   await check_imessage(fixture, mac);
   await check_personal_replies(fixture, phone);
   sent.mockClear();
@@ -2363,6 +2366,13 @@ async function check_imessage(
   const linked = (await call('POST', '/keys', fields)).json();
   let account = linked.account_id;
   expect(account, linked.error?.message).toBeTruthy();
+  const stopped = async () =>
+    (await call('GET', ''))
+      .json()
+      .accounts.find((row: { account_id: string }) => row.account_id === account).mac
+      .reading_stopped;
+  // Nothing stops for a person who allowed only sending.
+  expect(await stopped()).toBeUndefined();
   const run = async (tool: string, input: object) =>
     (await agent('/run', { account, tool, input })).json();
   const chat = 'any;+;2';
@@ -2392,6 +2402,11 @@ async function check_imessage(
   expect(mac.sent.splice(0)).toEqual(['iMessage']);
   expect((await run('list_chats', {})).state).toBe('failed');
   expect(await permit('disk')).toEqual({ automation: true, disk: true, contacts: false });
+  mac.access.disk = false;
+  await permit('status');
+  expect(await stopped()).toBe(true);
+  await permit('disk');
+  expect(await stopped()).toBeUndefined();
   mac.access.automation = false;
   expect((await run('list_chats', {})).result.chats).toContainEqual(
     expect.objectContaining({ name: '+12025550101' }),

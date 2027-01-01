@@ -13,7 +13,7 @@ const { mkdtempSync, readFileSync, readdirSync, existsSync, mkdirSync, rmdirSync
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
-const userData = mkdtempSync(join(tmpdir(), 'panels-last-session-'));
+const userData = mkdtempSync(join(tmpdir(), 'regular-staff-last-session-'));
 const powerMonitor = new EventEmitter();
 const cleared = [];
 const electron = {

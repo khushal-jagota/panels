@@ -4,7 +4,19 @@ The desktop app workflow (`.github/workflows/desktop.yml`) signs the macOS app w
 
 Only the Account Holder can create a Developer ID certificate. Do the steps on a Mac.
 
-The bundle identifier is `com.khushaljagota.panels.desktop`. macOS ties notification permissions and saved app data to it. Do not change it.
+The bundle identifier is `com.regularstaff.desktop`. macOS ties notification, microphone and Screen Recording permissions to it. Do not change it.
+
+## Never delete the last `desktop-v` release
+
+Apps from before 2027 have the ID `com.khushaljagota.panels.desktop`. They accept only a package with that ID, and they look only at releases with a `desktop-v` tag. The newest `desktop-v` release holds that package, with the complete new app inside. It brings such an app to the new ID, also after years.
+
+- Keep that release and its files on GitHub for good. Never delete it, make it a draft or mark it as a prerelease.
+- Do not make another `desktop-v` release. The workflow makes one only until a `mac-v` release and that package are both public. It publishes the first `mac-v` release only after GitHub shows the package as public with both files.
+- If a publication stops with an error, run the failed job again. It makes a draft that stayed from the failed try new (`desktop/scripts/publish_mac.mjs`).
+- All later releases have a `mac-v` tag and only the new ID.
+- Keep the project under 1,000 releases of all kinds. GitHub lists only the first 1,000 and answers page 11 with an error. Older installed copies ask for that page as soon as page 10 is full, and then find no update. They cannot learn another way. Newer copies stop after page 10. Deleting a release needs a yes of Khushal.
+
+If Apple or a new certificate changes the team ID, an old app also refuses this package.
 
 ## 1. Make the Developer ID Application certificate
 

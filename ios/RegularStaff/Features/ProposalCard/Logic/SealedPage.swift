@@ -268,6 +268,8 @@ struct SealedPage: Sendable {
             if (about !== "start" || presses || !ports[0]) return;
             presses = ports[0];
             presses.onmessage = ({ data: press }) => {
+              if (press.voiceFields) return say({ kind: "voiceFields" });
+              if (press.voiceBoxes) return say({ kind: "voiceBoxes", boxes: press.voiceBoxes });
               if (press.edited || typeof press.age === "number") {
                 next = 0;
                 say({ kind: "interaction", edited: press.edited === true });
@@ -288,6 +290,7 @@ struct SealedPage: Sendable {
               try { say({ kind: "link", whole: new URL(press.href, \(base)).href, direct: press.direct === true }); } catch {}
             };
           });
+          globalThis.regularStaffVoice = data => presses?.postMessage(data);
           globalThis.regularStaffTheme = (css, scheme) => {
             document.documentElement.style.colorScheme = scheme;
             frame()?.contentWindow.postMessage({ regularStaff: "theme", panels: "theme", css }, "*");
@@ -427,6 +430,47 @@ struct SealedPage: Sendable {
         passedOn = performance.now();
         const frame = [...document.querySelectorAll("iframe")].find((one) => one.contentWindow === source);
         if (frame) answer(data.regularStaffTouch || takesDrag(frame));
+      });
+    })();
+    """
+
+    /// Tells the app where the field with the focus is. A frame inside the page tells the page around it.
+    static let fields = """
+    (() => {
+      if (parent === window) return;
+      const say = (field) => {
+        if (parent.parent === parent) webkit.messageHandlers.sealedField.postMessage(field);
+        else parent.postMessage({ regularStaffField: field }, "*");
+      };
+      const focused = () => {
+        let one = document.activeElement;
+        while (one?.shadowRoot?.activeElement) one = one.shadowRoot.activeElement;
+        return one === document.body || one === document.documentElement ? null : one;
+      };
+      const tell = () => {
+        const one = focused();
+        if (one instanceof HTMLIFrameElement) return;
+        if (!one) return say(null);
+        const { left, top, width, height } = one.getBoundingClientRect();
+        say({ left, top, width, height });
+      };
+      const tellNext = () => requestAnimationFrame(tell);
+      addEventListener("focusin", tell, true);
+      addEventListener("focusout", tellNext, true);
+      addEventListener("input", tellNext, true);
+      addEventListener("resize", () => {
+        // On the full screen the page scrolls itself. In a card all of the page is in its window.
+        if (document.hasFocus()) focused()?.scrollIntoView({ block: "nearest" });
+        tell();
+      });
+      addEventListener("message", ({ source, data }) => {
+        const field = data?.regularStaffField;
+        if (field === undefined) return;
+        const frame = [...document.querySelectorAll("iframe")].find((one) => one.contentWindow === source);
+        if (!frame) return;
+        if (!field) return say(null);
+        const { left, top, width, height } = field, box = frame.getBoundingClientRect();
+        if ([left, top, width, height].every(Number.isFinite)) say({ left: box.left + left, top: box.top + top, width, height });
       });
     })();
     """

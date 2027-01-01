@@ -43,7 +43,12 @@ import WebKit
     var lockedAnswers: [PageAnswers.Field]? {
         didSet {
             guard oldValue != lockedAnswers else { return }
-            if lockedAnswers != nil { lock() }
+            if lockedAnswers != nil {
+                #if os(iOS)
+                (webView as? SealedWebView)?.showMicrophones([], api: APIClient(baseURL: home))
+                #endif
+                lock()
+            }
             else { webView?.callAsyncJavaScript("regularStaffLock(null, false)", in: nil, in: Self.world) }
         }
     }
@@ -91,6 +96,7 @@ import WebKit
     private static let world = WKContentWorld.world(name: "regular-staff-card")
     private static let pageDoor = "sealedPage"
     fileprivate static let touchDoor = "sealedTouch"
+    fileprivate static let fieldDoor = "sealedField"
 
     /// A part gives its address, and then it loads in its turn. A design gives the pictures that a press in it opens.
     init(page: SealedPage, home: URL, address: String? = nil, windowHeight: Double? = nil, firstHeight: Double = partHeight, pictures: PictureSet? = nil) {
@@ -160,6 +166,9 @@ import WebKit
 
     func sleep() {
         guard !isAsleep, isFull?.wrappedValue != true else { return }
+        #if os(iOS)
+        (webView as? SealedWebView)?.cancelDictation()
+        #endif
         isAsleep = true
         // A page that still loads keeps the turn from the others.
         if isShown { webView?.removeFromSuperview() } else { close() }
@@ -262,14 +271,21 @@ import WebKit
         if hasPictures {
             content.addUserScript(WKUserScript(source: SealedPage.picturesInWindow, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: Self.world))
         }
+        content.add(door, contentWorld: Self.world, name: Self.fieldDoor)
+        content.addUserScript(WKUserScript(source: SealedPage.fields, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
         configuration.allowsInlineMediaPlayback = true
-        #endif
+        let view = SealedWebView(frame: CGRect(x: 0, y: 0, width: 340, height: 120), configuration: configuration)
+        #else
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 340, height: 120), configuration: configuration)
+        #endif
         // A long press on a link would load it for a preview.
         view.allowsLinkPreview = false
         view.navigationDelegate = door
         view.uiDelegate = door
         #if os(iOS)
+        view.returnWords = { [weak self] field, words in
+            self?.sendVoice(["field": field, "words": words])
+        }
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
@@ -279,7 +295,31 @@ import WebKit
         return view
     }
 
+    func sendVoice(_ data: [String: Any]) {
+        webView?.callAsyncJavaScript("regularStaffVoice(data)", arguments: ["data": data], in: nil, in: Self.world)
+    }
+
+    #if os(iOS)
+    fileprivate func hearVoice(_ body: [String: Any], in view: SealedWebView) {
+        guard view === webView else { return }
+        let api = APIClient(baseURL: home)
+        if let boxes = body["boxes"] as? [[String: Double]] {
+            if lockedAnswers == nil { view.showMicrophones(boxes, api: api) }
+        } else {
+            Task { [weak self, weak view] in
+                struct Setup: Decodable, Sendable { let configured: Bool }
+                let setup: Setup? = try? await api.get("/api/conversation/voice-transcriptions")
+                guard let self, let view, view === webView, setup?.configured == true else { return }
+                sendVoice(["voiceEnabled": true])
+            }
+        }
+    }
+    #endif
+
     private func stop(_ reason: String) {
+        #if os(iOS)
+        (webView as? SealedWebView)?.cancelDictation()
+        #endif
         webView = nil; height = nil; takesDrag = nil; turn = nil
         isTall = false; isShown = !isPart
         pendingHeight = nil; pressing = false; grown = nil; settling?.cancel()
@@ -348,6 +388,15 @@ import WebKit
     }
 
     fileprivate func hearTouch(_ takes: Bool) { takesDrag = takes }
+    #if os(iOS)
+    fileprivate func hearField(_ body: Any) {
+        let place = body as? [String: Double]
+        (webView as? SealedWebView)?.fieldMoved(to: place.flatMap { place in
+            guard let left = place["left"], let top = place["top"], let width = place["width"], let height = place["height"] else { return nil }
+            return CGRect(x: left, y: top, width: width, height: height)
+        })
+    }
+    #endif
 
     private func fit(_ height: Double) {
         var animation: Animation?
@@ -377,6 +426,15 @@ import WebKit
     weak var frame: SealedFrame?
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        #if os(iOS)
+        if message.frameInfo.isMainFrame, let view = message.webView as? SealedWebView,
+           let body = message.body as? [String: Any], let kind = body["kind"] as? String,
+           kind == "voiceFields" || kind == "voiceBoxes" {
+            frame?.hearVoice(body, in: view)
+            return
+        }
+        if message.name == SealedFrame.fieldDoor { frame?.hearField(message.body); return }
+        #endif
         if message.name == SealedFrame.touchDoor { if let takes = message.body as? Bool { frame?.hearTouch(takes) } }
         else if message.frameInfo.isMainFrame, let heard = SealedPage.Message(message.body) { frame?.hear(heard) }
     }

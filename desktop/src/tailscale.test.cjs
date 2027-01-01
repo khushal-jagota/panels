@@ -25,7 +25,7 @@ test('any interface with a Tailscale address counts as on', () => {
 });
 
 test("Tailscale's own tool decides, and an address counts only when no tool answers", async (t) => {
-  const folder = mkdtempSync(join(tmpdir(), 'panels-tailscale-tools-'));
+  const folder = mkdtempSync(join(tmpdir(), 'regular-staff-tailscale-tools-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const tool = (name, output) => {
     const path = join(folder, name);

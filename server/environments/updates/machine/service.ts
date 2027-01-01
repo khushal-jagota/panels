@@ -482,6 +482,14 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       };
     });
   }
+  async messages_helper(signal: AbortSignal): Promise<Buffer> {
+    if (!this.provider?.messages_helper || this.current_app_sha === null)
+      throw new UpdateConflict('This home knows no release of its own.');
+    return await this.provider.messages_helper(
+      this.current_app_sha,
+      AbortSignal.any([this.signal, signal]),
+    );
+  }
   private artifact(release: PublishedUpdate) {
     return this.platform === 'linux' ? (release.linux_executor ?? null) : release.mac;
   }

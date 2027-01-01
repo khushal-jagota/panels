@@ -13,7 +13,7 @@ import type {
 import { pair_key } from '../contracts.ts';
 import { combine_coverage, observation_coverage, validate_coverage } from './coverage.ts';
 import { dependencies, parse_formula, validate_graph } from './formulas.ts';
-import { local_date } from './dates.ts';
+import { local_date, system_zone } from './dates.ts';
 import {
   Evaluation,
   demanded_pairs,
@@ -405,6 +405,26 @@ describe('ported Python measure rules', () => {
       '/usr/share/zoneinfo/'.length,
     );
     expect(local_date(nearMidnight, 'localtime')).toBe(local_date(nearMidnight, localZone));
+    // Node gives some zones an old name, and Debian has no file with such a name.
+    const kept = process.env.TZ;
+    try {
+      for (const zone of [...Intl.supportedValuesOf('timeZone'), 'Etc/GMT+5', 'UTC']) {
+        process.env.TZ = zone;
+        const named = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+        expect([zone, system_zone()]).toEqual([zone, named]);
+        expect(local_date(nearMidnight, zone)).toBe(local_date(nearMidnight, named));
+      }
+      // Node gives no name for these, or one that it does not know.
+      for (const zone of [':/etc/localtime', 'Asia/Nowhere', '']) {
+        process.env.TZ = zone;
+        expect(local_date(nearMidnight, system_zone())).toMatch(/^2026-01-0[12]$/);
+      }
+    } finally {
+      if (kept === undefined) delete process.env.TZ;
+      else process.env.TZ = kept;
+    }
+    for (const zone of ['Asia/Nowhere', '+01:00', '-0100', '', '/etc/passwd', '../zoneinfo/UTC'])
+      expect(() => local_date(nearMidnight, zone)).toThrow('invalid measure timezone');
     for (const [first, last] of [
       ['2026-03-28', '2026-03-30'],
       ['2026-10-24', '2026-10-26'],

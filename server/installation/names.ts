@@ -2,7 +2,8 @@
  * The names that an install, a join or an update writes on a person's computer, and that other code
  * must find again. A home keeps the names that it was made with, so a writer takes `newest` and a
  * reader accepts `earlier` too.
- * An update moves the service, the program and the app of a joined machine to `newest`.
+ * An update moves the service, the program and the app of a joined machine to `newest`. On Linux, one
+ * that works for a home in a folder of a person's choice waits for the move of that home.
  *
  * `desktop/src/installation_names.ts` and `scripts/regular_staff_install.py` hold copies of the names that
  * they use, `scripts/regular_staff_server_setup.sh` holds the server names, and `scripts/regular_staff_keep_running.sh` holds two.
@@ -45,8 +46,20 @@ export const INSTALLED_NAMES = {
     newest: 'com.regularstaff.machine',
     earlier: ['com.panels.executor.typescript'],
   },
+  /** The bundle identifier of the Messages helper. macOS keeps a person's permissions under it. */
+  mac_messages_helper_identifier: {
+    newest: 'com.regularstaff.messages-helper',
+    earlier: ['com.panels.messages-helper'],
+  },
   /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
-  mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
+  mac_app_identifier: {
+    newest: 'com.regularstaff.desktop',
+    earlier: ['com.khushaljagota.panels.desktop'],
+  },
+  mac_app_data: {
+    newest: 'Library/Application Support/Regular Staff',
+    earlier: ['Library/Application Support/Panels'],
+  },
   linux_app_data: { newest: '.local/share/regular-staff', earlier: [] },
   linux_app_versions: { newest: 'versions', earlier: [] },
   linux_app_link: { newest: 'current', earlier: [] },
@@ -92,7 +105,10 @@ export const INSTALLED_NAMES = {
   /** In the memory's folder of the home. An update writes it, and a later version reads it. */
   memory_packed_programs_folder: { newest: 'packed-programs', earlier: [] },
   // In the temporary folder of the system.
-  app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
+  app_temporary_folder_prefix: {
+    newest: 'regular-staff-this-mac-',
+    earlier: ['panels-this-mac-'],
+  },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },
 } satisfies Record<string, InstalledName>;
 /** Every form that a reader must find, with the newest first. */

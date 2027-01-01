@@ -25,8 +25,17 @@ if (compatibilityBuilds.length) {
 const utcDay = (timestamp) => new Date(timestamp).toISOString().slice(0, 10);
 const now = Date.now();
 const device = randomUUID();
-const identity = (build) => ({ kind: 'ios', device_id: device, version: String(build), build });
+// Build 42 sends both header names to reach earlier homes and names its sign-in return scheme.
+const identity = (build) => ({
+  kind: 'ios', device_id: device, version: String(build), build,
+  ...(build >= 41 ? { name: 'Test phone', closed_pages: 1 } : {}),
+  ...(build >= 42 ? { address_scheme: 'regularstaff' } : {}),
+});
 const native = (build) => ({
+  ...(build >= 42 ? {
+    'X-Regular-Staff-iOS-Build': String(build),
+    'X-Regular-Staff-Client': JSON.stringify(identity(build)),
+  } : {}),
   'X-Panels-iOS-Build': String(build),
   'X-Panels-Client': JSON.stringify(identity(build)),
 });

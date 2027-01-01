@@ -25,7 +25,7 @@ const settings = Object.keys(process.env).filter((name) => /^(PLAN|PANELS|REGULA
 if (settings.length) throw new Error('Settings from outside: ' + settings);
 writeFileSync(folder + '/folder-names-installer', String(existsSync('installer-' + process.pid)));
 writeFileSync(folder + '/request.json', JSON.stringify(request));
-console.log('Starting Regular Staff.');
+console.log('Unpacking.\\nStarting Regular Staff.\\nA step of a newer home.\\nGetting ready for agents.');
 if (existsSync(folder + '/staff-taken')) console.log('Regular Staff cannot add staff at this path, so use panels instead.');
 const refusal = readFileSync(folder + '/refusal', 'utf8');
 if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode = 1; }
@@ -53,7 +53,7 @@ function fixture(t, system = 'darwin') {
 
   const root = join(folder, 'PanelsHome');
   const changed = {
-    PANELS_THIS_MAC_TEST_ROOT: root, PANELS_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
+    REGULAR_STAFF_THIS_MAC_TEST_ROOT: root, REGULAR_STAFF_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
     TEST_SETUP_FOLDER: folder, SHELL: '',
     PLAN_PORT: '1', PANELS_SERVER_URL: 'http://wrong.example', REGULAR_STAFF_DB_PATH: join(folder, 'wrong/planner.db'),
   };
@@ -144,6 +144,9 @@ test('setup hands the checked release to its installer, and shows what the insta
   assert.deepEqual(await mac.setup.start(), {
     ...mac.setup.view(), phase: 'done', address: 'http://127.0.0.1:45678', detail: 'Starting Regular Staff.', problem: null,
   });
+  // The lines after "Starting" are unknown and late, so the step stays.
+  assert.deepEqual([...new Set(mac.views.map(({ detail }) => detail))], [null, 'Unpacking.', 'Starting Regular Staff.']);
+  assert.equal(mac.views.at(-1).detail, 'Starting Regular Staff.');
   const request = mac.installed();
   assert.equal(request.root, mac.root);
   assert.equal(request.revision, mac.sha);
@@ -296,8 +299,8 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.equal(mac.setup.view().homeOff, true);
   mac.servers['http://127.0.0.1:48123'] = 'here';
   assert.equal((await start()).address, 'http://127.0.0.1:48123');
-  delete process.env.PANELS_THIS_MAC_TEST_ROOT;
-  delete process.env.PANELS_THIS_MAC_TEST_SERVICE;
+  delete process.env.REGULAR_STAFF_THIS_MAC_TEST_ROOT;
+  delete process.env.REGULAR_STAFF_THIS_MAC_TEST_SERVICE;
   for (const system of [linux, require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD,'this_computer/mac.js')).mac]) {
     const isMac = system !== linux;
     const directory = join(mac.folder,isMac ? 'Library/Application Support' : '.local/share');
@@ -333,6 +336,13 @@ test('setup opens the server that is active in any folder, or offers the address
     const problem = (await start()).problem;
     assert(problem.includes(old) && problem.includes(root));
     mac.servers['http://127.0.0.1:48123'] = 'here';
+    // The home moved out of the earlier folder and kept its service.
+    const services = isMac ? agents : units, end = isMac ? '.plist' : '.service';
+    const kept = readFileSync(join(services, 'com.regularstaff.home' + end), 'utf8');
+    rmSync(join(services, 'com.regularstaff.home' + end));
+    rmSync(old, { recursive: true });
+    writeFileSync(join(services, 'com.panels.home' + end), kept);
+    assert.equal((await start()).address, 'http://127.0.0.1:48123');
   }
   assert.equal(mac.requests(), 0);
 });
@@ -562,6 +572,8 @@ test('the app removes the folders of stopped installs at its start, and none tha
   folder(temporary, `panels-this-mac-${gone}-AbC123`, { installer: gone });
   folder(temporary, `panels-this-mac-${gone}-InUse1`, { installer: process.pid, beforeStart: true });
   folder(temporary, `panels-this-mac-${process.pid}-AbC123`);
+  folder(temporary, `regular-staff-this-mac-${gone}-AbC123`, { installer: gone });
+  folder(temporary, `regular-staff-this-mac-${process.pid}-AbC123`);
   folder(temporary, 'panels-this-mac-AbC123');
   folder(temporary, 'panels-this-mac-old123', { beforeStart: true });
   folder(temporary, 'of-another-program', { beforeStart: true });
@@ -570,13 +582,14 @@ test('the app removes the folders of stopped installs at its start, and none tha
   await removeSetupLeftovers();
   assert.deepEqual(readdirSync(temporary).sort(), [
     'of-another-program', `panels-this-mac-${gone}-InUse1`, `panels-this-mac-${process.pid}-AbC123`, 'panels-this-mac-AbC123',
+    `regular-staff-this-mac-${process.pid}-AbC123`,
   ].sort());
   assert.deepEqual(readdirSync(mac.folder).filter((name) => name.startsWith('.')), [`.panels-home-admission-${process.pid}-AbC123`]);
 
   // A real run names its two processes before the installer does its work.
   assert.equal((await mac.setup.start()).phase, 'done');
   const { archive } = mac.installed();
-  assert.match(archive, new RegExp(`/panels-this-mac-${process.pid}-\\w{6}/runtime.tar.gz$`));
+  assert.match(archive, new RegExp(`/regular-staff-this-mac-${process.pid}-\\w{6}/runtime.tar.gz$`));
   assert.equal(readFileSync(join(mac.folder, 'folder-names-installer'), 'utf8'), 'true');
   assert(!existsSync(join(archive, '..')), 'the folder goes with the run');
 });
@@ -698,6 +711,8 @@ function earlyFixture(t) {
   return { ...mac, left, ready, downloads, inTwoParts, until };
 }
 
+const noTimers = () => !process.getActiveResourcesInfo().includes('Timeout');
+
 test('the choice takes the early download at its start, in the middle or at its end, and shows nothing before', async (t) => {
   for (const point of ['start', 'middle', 'end']) await t.test(point, async (t) => {
     const mac = earlyFixture(t);
@@ -751,6 +766,24 @@ test('an early download that failed, is damaged, is old or has too little space 
     assert.deepEqual(mac.left(), []);
     if (name === 'old') Date.now.mock.restore();
   });
+  // Risk: a timer that outlives its download says "No connection" in the next one, and the app cannot end.
+  await t.test('its file cannot open', async (t) => {
+    const mac = earlyFixture(t);
+    const files = require('node:fs/promises');
+    const real = files.open;
+    let code = 'EACCES';
+    t.mock.method(files, 'open', (path, ...rest) => code && path.endsWith('release.zip')
+      ? Promise.reject(Object.assign(new Error(`${code}: open '${path}'`), { code })) : real(path, ...rest));
+    await mac.setup.startEarlyDownload();
+    await mac.until(() => mac.downloads() === 1 && mac.left().length === 0);
+    await mac.until(noTimers);
+    assert.equal((await mac.setup.start()).problem, 'Regular Staff could not save the download on this Mac. Try again.');
+    code = 'ENOSPC';
+    assert.equal((await mac.setup.start()).problem, 'This Mac does not have enough free disk space. Free some space, then try again.');
+    await mac.until(noTimers);
+    code = null;
+    assert.equal((await mac.setup.start()).phase, 'done');
+  });
   await t.test('the disk is full now, or a server answers now', async (t) => {
     const mac = earlyFixture(t);
     await mac.setup.startEarlyDownload();
@@ -771,6 +804,7 @@ test('another choice, a join or a quit throws the early download away', async (t
     'another choice': (mac) => mac.setup.dropEarlyDownload(),
     'a join': (mac) => mac.setup.join({}),
     'a quit': (mac) => { mac.setup.leaveEarlyDownload(); },
+    'a stop': async (mac) => { const choice = mac.setup.start(); await mac.setup.stop(); await choice; },
   })) for (const point of ['middle', 'end']) await t.test(`${name}, ${point}`, async (t) => {
     const mac = earlyFixture(t);
     const parts = point === 'middle' ? await mac.inTwoParts() : null;
@@ -778,6 +812,7 @@ test('another choice, a join or a quit throws the early download away', async (t
     if (parts) await parts.started(); else await mac.ready();
     await leave(mac);
     await mac.until(() => mac.left().length === 0);
+    await mac.until(noTimers);
     await mac.setup.startEarlyDownload();
     assert.equal(mac.downloads(), 1, 'it starts once');
   });

@@ -59,6 +59,83 @@
     ? Object.getOwnPropertyDescriptor(UserActivation.prototype, "isActive").get.bind(activation)
     : () => false;
 
+  // Only the app draws and operates microphones. A number identifies the same element
+  // across scrolls, reordering and edits, even when several fields share a name.
+  const editable = (field) => field.isConnected && !field.closest("[inert]") && !field.matches(":disabled, [readonly]") &&
+    (field.type === "textarea" || (field.tagName === "INPUT" && ["text", "search"].includes(field.type)) ||
+      (field.isContentEditable && !field.parentElement?.isContentEditable));
+  const fields = new Map();
+  let nextField = 0;
+  let enabled = false;
+  let askedForVoice = false;
+  let pending = 0;
+  let previous = "";
+  const scheduleFields = () => { pending ||= requestAnimationFrame(measureFields); };
+  const resized = new ResizeObserver(scheduleFields);
+  function measureFields() {
+    pending = 0;
+    const boxes = [];
+    if (askedForVoice && !enabled) return;
+    for (const [field, info] of fields) {
+      if (editable(field)) continue;
+      resized.unobserve(field);
+      field.style.paddingRight = info.padding;
+      fields.delete(field);
+    }
+    for (const field of document.querySelectorAll("input,textarea,[contenteditable]")) {
+      if (!editable(field)) continue;
+      if (!enabled) {
+        sayPressed({ voiceFields: true });
+        askedForVoice = true;
+        return;
+      }
+      if (!fields.has(field)) {
+        fields.set(field, { id: ++nextField, padding: field.style.paddingRight });
+        resized.observe(field);
+        if (parseFloat(getComputedStyle(field).paddingRight) < 44) field.style.paddingRight = "44px";
+      }
+      const { right, top, width, height } = field.getBoundingClientRect();
+      if (!width || !height || getComputedStyle(field).visibility !== "visible") continue;
+      const x = right - Math.min(22, width / 2), y = top + Math.min(22, height / 2);
+      if (x >= 0 && x < innerWidth && y >= 0 && y < innerHeight && !field.contains(document.elementFromPoint(x, y))) continue;
+      boxes.push({ id: fields.get(field).id, x, y, height: Math.min(44, height) });
+    }
+    const layout = JSON.stringify(boxes);
+    if (layout !== previous && enabled) sayPressed({ voiceBoxes: boxes });
+    previous = layout;
+  }
+  addEventListener("DOMContentLoaded", () => {
+    new MutationObserver(scheduleFields).observe(root, { subtree: true, childList: true, attributes: true,
+      attributeFilter: ["type", "contenteditable", "disabled", "readonly", "inert", "hidden", "class", "style"] });
+    scheduleFields();
+  });
+  // A page must never receive the event itself. Its target is the private port.
+  const messageData = getter(MessageEvent, "data");
+  presses.port1.addEventListener("message", (event) => {
+    const data = messageData(event);
+    if (data.voiceEnabled && !enabled) {
+      enabled = true;
+      resized.observe(root);
+      addEventListener("scroll", scheduleFields, true);
+      addEventListener("resize", scheduleFields);
+      addEventListener("load", scheduleFields, true);
+      measureFields();
+    }
+    if (typeof data.words !== "string" || !data.words) return;
+    for (const [field, info] of fields) {
+      if (info.id !== data.field || !editable(field)) continue;
+      const text = field.isContentEditable ? field.innerText : field.value;
+      const words = (text && !/\s$/.test(text) ? " " : "") + data.words;
+      if (field.isContentEditable) field.append(words);
+      else field.value += words;
+      sayPressed({ edited: true });
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      break;
+    }
+  });
+  presses.port1.start();
+
   // A press on a button that names an action: <button data-regular-staff="name">. This only says what was
   // pressed. The page finds the name in its saved actions and decides.
   const targetOf = Event.prototype.composedPath;
@@ -133,7 +210,9 @@
   // The same picture can stand in more than one place. Enlarge all copies with one read.
   if (isDesign) {
     const requested = new Set();
-    presses.port1.onmessage = ({ data }) => {
+    presses.port1.onmessage = (event) => {
+      const data = messageData(event);
+      if (data.index === undefined) return;
       for (const image of document.querySelectorAll(`img:is(${marked("-preview")}):is(${marked("-picture", `="${data.index}"`)})`)) {
         for (const name of ["data-regular-staff-preview", "data-panels-preview"]) image.removeAttribute(name);
         image.src = data.src;

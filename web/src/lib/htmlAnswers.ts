@@ -12,6 +12,8 @@ export type PageAnswers = {
   hidden: string[];
   /** The words that were last sent from this page in a chat. */
   sent?: string;
+  /** The message box that these answers go with. A page of one message also names that message. */
+  to?: { conversationId: string; sequence?: number };
 };
 /** The button of a question that a person pressed. Only our own script in the frame says it. */
 export type AnswerPress = { name: string; value: string; words: string };

@@ -4,15 +4,14 @@ import { app } from 'electron';
 import { existsSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { INSTALLED_NAMES } from './installation_names';
-import { linuxDesktop } from './this_computer/platform';
 import { jsonNames, removeJson, writeJson } from './stored_json';
 
 const FILE = INSTALLED_NAMES.app_no_address_yet_file.newest;
 
-/** Chromium can create the Linux profile before the app writes its first record. */
+/** Chromium can create the data folder before the app writes its first record. */
 export function noteFirstStart(): void {
   try {
-    if (!lstatSync(app.getPath('userData'), { throwIfNoEntry: false }) || (linuxDesktop && jsonNames().length === 0)) writeJson(FILE, {});
+    if (!lstatSync(app.getPath('userData'), { throwIfNoEntry: false }) || jsonNames().length === 0) writeJson(FILE, {});
   } catch { /* Then the home downloads after the choice. */ }
 }
 

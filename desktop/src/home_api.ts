@@ -55,7 +55,7 @@ export type ServerIdentity =
 /** The server that an answer names in its header, whatever its body says. */
 export function namedServer(response: Response): { server_id?: unknown; move_number?: unknown; state?: unknown } | null {
   try {
-    const value: unknown = JSON.parse(Buffer.from(response.headers.get('x-panels-server-location') ?? '', 'base64url').toString('utf8'));
+    const value: unknown = JSON.parse(Buffer.from(response.headers.get('x-regular-staff-server-location') ?? response.headers.get('x-panels-server-location') ?? '', 'base64url').toString('utf8'));
     return typeof value === 'object' ? value : null;
   } catch { return null; }
 }

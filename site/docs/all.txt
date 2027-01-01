@@ -947,9 +947,9 @@ Download the app, press **Set up**, and say what you want done. Your agents star
 
 **On Linux?** Choose the one for your computer:
 
-[Ubuntu, Debian, Mint](https://github.com/regularstaff/regular-staff/releases/download/linux-v0.0.0/Regular-Staff.deb)
+[Ubuntu, Debian, Mint](https://github.com/regularstaff/regular-staff/releases/download/linux-v0.0.11466/Regular-Staff.deb)
 
-[Fedora](https://github.com/regularstaff/regular-staff/releases/download/linux-v0.0.0/Regular-Staff.rpm)
+[Fedora](https://github.com/regularstaff/regular-staff/releases/download/linux-v0.0.11466/Regular-Staff.rpm)
 
 On Linux, open the file, press **Install**, and open Regular Staff from the menu.
 

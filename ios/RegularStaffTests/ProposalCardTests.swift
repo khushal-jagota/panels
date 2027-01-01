@@ -222,6 +222,24 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertNil(said.text(after: .init(name: "Size", value: "S", words: "Small"), named: "Pick"))
         KeptAnswers.shared.forget(page.scope)
 
+        // A transcript belongs to the third box. Only a separate press can offer the answers.
+        let film = SealedFrame(page: SealedPage(baseCSS: "", script: ours), home: URL(string: "https://home.test")!)
+        film.answersScope = scope; film.onAnswers = {}
+        let boxes = (1...15).map { "<input name='Idea \($0)'>" }.joined()
+        let filmRun = Task { try? await film.run(title: "Film", holds: .page, theme: .init(isDark: false, colors: [:])) {
+            .init(text: "<form data-answers>\(boxes)<button>Review answers</button></form>")
+        } }
+        defer { filmRun.cancel(); KeptAnswers.shared.forget(scope) }
+        func notes() -> [PageAnswers.Field] { KeptAnswers.shared.answers(scope, page: "design")?.fields ?? [] }
+        for _ in 0..<200 where notes().count != 15 { try await Task.sleep(for: .milliseconds(25)) }
+        film.sendVoice(["voiceEnabled": true])
+        film.sendVoice(["field": 3, "words": "Open with the screen."])
+        for _ in 0..<200 where !notes().contains(where: { $0.values == ["Open with the screen."] }) {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(notes().filter { $0.values.contains("Open with the screen.") }, [.init(name: "Idea 3", values: ["Open with the screen."])])
+        XCTAssertFalse(film.offersForm)
+
         // The last step creates all five fields. A script cannot offer the draft or send it.
         let home = URL(string: "https://home.test")!
         let steps = ChatPages()

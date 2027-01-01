@@ -64,12 +64,8 @@ describe("the update cover and sidebar", () => {
     expect(updatePresentation({ ...base, status: at("not_checked") }).state).toBeNull();
     expect(updatePresentation({ ...base, pageIsBehind: true }).state).toBe("refresh_needed");
     expect(updatePresentation({ ...base, covered: true }).state).toBeNull();
-    // An app too old for its home needs the update card, even with no server update and newer screens waiting.
+    // An app too old for its home needs the update page, even with no server update and newer screens waiting.
     expect(updatePresentation({ ...base, status: at("up_to_date"), pageIsBehind: true, appTooOld: true }).state).toBe("app_too_old");
-    const linux = updateCard("app_too_old", undefined, null, false, false);
-    expect(linux.action).toBeUndefined();
-    expect(linux.statusAction).toBeUndefined();
-    expect(updateCard("app_too_old", undefined)).toMatchObject({ title: "Update Regular Staff", action: "Update", statusAction: "install" });
     expect(updatePresentation({ ...base, connection: "unreachable" })).toEqual({ state: "unreachable" });
     // Risk: a card appears although nothing failed, or a closed card hides a new failure.
     const programs = (...states: string[]) => agentProgramCard({ agent_programs: [{ machine_id: "desk", name: "Desk", state: "done",
@@ -135,6 +131,16 @@ describe("the update cover and sidebar", () => {
     expect(stopped()?.title).toBe("Notion stopped");
     showStoppedCard([account("gmail", "Gmail", 9), account("notion", "Notion", 7)]);
     expect(stopped()).toMatchObject({ title: "2 services stopped", line: "Gmail and Notion", action: "See them" });
+    // iMessage: the Mac stopped the reading. A closed card comes again only after the reading worked.
+    const messages = (reading: boolean | null) => ({ ...account("imessage", "iMessage", null), mac: { machine_id: "mac", name: "Mac", is_away: false, sending: false,
+      access: reading === null ? null : { disk: reading, contacts: false }, ...(reading === false && { reading_stopped: true }) } });
+    showStoppedCard([messages(false)]);
+    expect(stopped()).toMatchObject({ title: "iMessage stopped", line: "Your agents cannot read messages", action: "Allow", picture: "connection-stopped" });
+    stopped()!.close!();
+    for (const [reading, comes] of [[null, false], [false, false], [true, false], [false, true], [true, false]] as const) {
+      showStoppedCard([messages(reading)]);
+      expect(!!stopped()).toBe(comes);
+    }
     showStoppedCard([]);
     expect(stopped()).toBeUndefined();
 

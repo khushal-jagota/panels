@@ -66,7 +66,7 @@ export function updateModal(window: BrowserWindow, dismiss: (failed: boolean) =>
           document.documentElement.inert = false;
           globalThis.updateFocus?.focus({ preventScroll: true });
           delete globalThis.updateFocus;
-          ${failed ? "window.dispatchEvent(new Event('panels-update-open-failed'));" : ''}
+          ${failed ? "for (const name of ['regular-staff', 'panels']) window.dispatchEvent(new Event(name + '-update-open-failed'));" : ''}
         `).catch(error => console.warn('Restore workspace focus:', error));
       }
       if (!contents.isDestroyed()) contents.close();

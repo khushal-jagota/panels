@@ -1,9 +1,9 @@
-"""Compare two signed desktop app ZIPs (Panels-mac-arm64.zip): a build that a check tested (for
+"""Compare two signed desktop app ZIPs (Regular-Staff-arm64.zip): a build that a check tested (for
 example a staging push run) and the build that a main run published. Lists every file that differs.
 Inside app.asar it compares each packed file by its bytes, so the result names the files that differ
 (expected: only package.json, which holds the version). Info.plist differences are printed as lines.
 Differences in Mach-O binaries and CodeResources of equal size are code signatures.
-Get the ZIPs with: gh run download <run> -n panels-desktop-mac-release, or gh release download desktop-v<version>.
+Get the ZIPs with: gh run download <run> -n regular-staff-mac-release, or gh release download mac-v<version>.
 Usage: python3 -I desktop_compare.py TESTED_ZIP PUBLISHED_ZIP OUT_JSON"""
 import difflib, json, struct, sys, zipfile
 

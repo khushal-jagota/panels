@@ -477,6 +477,20 @@ test('Latest goes down to the newest line in one move, draining the answer room'
       return Math.round(typed.y + typed.height - view.y - view.height);
     }, { message: what }).toBeLessThanOrEqual(0);
   };
+  // A page that gets shorter lowers the view. Chromium goes back to the old place when a message makes
+  // the thread longer again.
+  const planHeight = async () => Math.round((await plan.boundingBox())!.height);
+  const short = await planHeight();
+  for (const more of [50, 0]) {
+    await lastPart.evaluate((node, more) => { node.style.height = `${64 + more}px`; }, more);
+    await expect.poll(planHeight).toBe(short + more);
+    await settleAnimations(page);
+    await atBottom();
+  }
+  await lastPart.click();
+  await staysWhile(0);
+  await page.locator('[data-conversation-jump]').click();
+  await atBottom();
   const low = (await box.boundingBox())!.height;
   await lastPart.click();
   await page.keyboard.type('Mint and moss');

@@ -1,3 +1,4 @@
+import { appTooOld } from "./appTooOld";
 import { serverError } from "./serverError";
 import { clientFetch, type RequestTransport } from "./clientIdentity";
 import { utf8ByteLength } from "./encoding";
@@ -108,6 +109,7 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
   const { message, error } = serverError(raw);
   if (["GET", "HEAD"].includes(method) && message === null && !error && isProxyAnswer(response.status)) throw noAnswer(method, "network");
   if (error && "code" in error) {
+    if (error.code === "desktop_update_required") appTooOld.set(true);
     throw new PlannerFetchError(message ?? "request failed", String(error.code), {
       detail: error.detail, status: response.status, isPlannerError: true
     });

@@ -36,7 +36,7 @@ import {
   backwards,
   move_folders,
   move_folders_back,
-  rewrite_file,
+  rewrite_command,
   with_new_names,
   type NameChange,
 } from './installation_move.ts';
@@ -167,6 +167,17 @@ export async function bridge_machine_service(
   throw new Error('The old machine service did not stop for its replacement.');
 }
 
+/**
+ * Without this, System Settings lists the helper of the version before, too. It needs the old app on
+ * the disk, and the version before needs the permissions until the update holds.
+ */
+async function forget_earlier_messages_helper() {
+  for (const name of INSTALLED_NAMES.mac_messages_helper_identifier.earlier)
+    await machine_service_command(['/usr/bin/tccutil', 'reset', 'All', name], true).catch(
+      (error: unknown) => console.warn('The earlier Messages helper is still listed', error),
+    );
+}
+
 export async function supervise_machine_service(
   updates: string,
   request_id: string,
@@ -206,8 +217,8 @@ async function apply_machine_service(updates: string, path: string, request_id: 
     previous_runtime_path:
       selection.previous_runtime_path && with_new_names(selection.previous_runtime_path, changes),
   });
-  const console_script = (names: readonly NameChange[]) => {
-    for (const { to } of move?.folders ?? []) rewrite_file(join(to, 'bin/panels'), names);
+  const console_script = ({ folders, app }: MachineMove, way: 'new' | 'back') => {
+    for (const { to } of folders) rewrite_command(join(to, 'bin/panels'), folders, app, way);
   };
 
   async function move_to_new_names(move: MachineMove) {
@@ -217,7 +228,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
         await cp(additions(service.path), additions(move.path), { recursive: true });
     }
     move_folders(move.folders);
-    console_script(changes);
+    console_script(move, 'new');
     if (move.app && !existsSync(move.app.to)) {
       await rename(launcher!.staged, move.app.to);
       await fsync_path(dirname(move.app.to));
@@ -238,7 +249,7 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       if (existsSync(move.path)) await machine_unit_at_login(move.label, false);
       await rm(additions(move.path), { force: true, recursive: true });
     }
-    console_script(backwards(changes));
+    console_script(move, 'back');
     move_folders_back(move.folders);
     if (move.app) await rm(move.app.to, { force: true, recursive: true });
     replace_existing_text(service.path, service.previous);
@@ -329,7 +340,9 @@ async function apply_machine_service(updates: string, path: string, request_id: 
       await start_machine_service(service);
     }
   }
-  if (move && (await selected())) await finish_move(move);
+  const holds = await selected();
+  if (holds && process.platform === 'darwin') await forget_earlier_messages_helper();
+  if (holds && move) await finish_move(move);
   if (launcher) await rm(launcher.staged, { force: true, recursive: true });
   await remove_record(path);
   await remove_machine_coordinator(service, trial.helper);

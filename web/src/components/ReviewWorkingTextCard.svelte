@@ -58,7 +58,7 @@
   {/if}
   {#if error}<ErrorLine {error} />{/if}
   {#if waiting}
-    <div class="answers">
+    <div class="answers" data-deck-still>
       {#if words === null}
         <Button variant="ghost" disabled={busy} onclick={() => { words = waiting.text; }}>Change it</Button>
         <Button variant="primary" disabled={busy} onclick={() => void yes()}>Yes</Button>

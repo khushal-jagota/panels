@@ -4,6 +4,8 @@
 // their requests to that server. It also shows the server's notifications through macOS.
 // The pages run in the sandbox with context isolation and no Node. They reach the native
 // side only through the bridge in bridge.ts.
+import { moveSavedData, noteSavedData } from './saved_data_move';
+import { APP_PROTOCOL } from './app_address';
 import { linuxDesktop as linux } from './this_computer/platform';
 import { TAILSCALE_APP } from './this_computer/mac';
 import { words } from './this_computer/system';
@@ -61,10 +63,13 @@ import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersS
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady, withOpeningPage, type EarlyWindow } from './window_activation';
 import { neverHadAddress, noteFirstStart } from './first_start';
+import { moveDataFolder } from './data_folder';
+import { askForNotificationsAgain, explainMicrophone, insideEarlierApp, removeEarlierApp } from './earlier_app';
 import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
+import { enclosedPackage } from './updates/enclosed_package';
 import { LinuxVersions } from './updates/linux_versions';
 import { linuxPackage, linuxWindowShown } from './updates/linux_package';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
@@ -84,24 +89,27 @@ import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
 import { captureMenuItems, installCapture } from './capture';
-import { isScreensDocument, observeScreenStart } from './screens/observer';
+import { isScreensDocument, observeScreenStart, screensAskForNewerApp } from './screens/observer';
 import { reporter, startWorkspace, workspace } from './failures/report';
 import { endNetLog, selectFailureLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
-// The package supplies the visible name. Keep the original data folder across renames.
 const packagedLinux = app.isPackaged && linux;
 const packagedMac = app.isPackaged && process.platform === 'darwin';
-if (packagedMac) app.setPath('userData', join(app.getPath('appData'), 'Panels'));
-
+let folderProblem: unknown = null;
 // Tests give each run its own data folder, so runs share no stored address or window place.
-if (process.env.PANELS_DESKTOP_USER_DATA) app.setPath('userData', process.env.PANELS_DESKTOP_USER_DATA);
-noteFirstStart();
+if (process.env.REGULAR_STAFF_DESKTOP_USER_DATA) app.setPath('userData', process.env.REGULAR_STAFF_DESKTOP_USER_DATA);
+else if (packagedMac) try {
+  if (!moveDataFolder()) app.exit(0);
+} catch (error) { folderProblem = error; }
+if (!folderProblem) {
+  noteFirstStart();
+  noteSavedData();
+}
 
 // The lock and the confirmation belong to the same user data directory.
 // Direct launches can bypass macOS's normal single-instance behavior.
 if (packagedMac && !app.requestSingleInstanceLock()) app.exit(0);
 
-let folderProblem: unknown = null;
 if (linux) try {
   if (!claimLinuxDataFolder()) app.exit(0);
 } catch (error) { folderProblem = error; }
@@ -116,6 +124,7 @@ const TRAFFIC_LIGHT_POSITION = { x: 22, y: 23 };
 
 let mainWindow: BrowserWindow | null = null;
 let startingFirstWindow = true;
+let savedDataMoved = false;
 let showRestoredWindow: (() => void) | undefined;
 let preparingScreens = 0;
 let shellUpdates: ShellUpdates | undefined;
@@ -136,7 +145,10 @@ function setupRunning(): boolean {
   return thisMacRun !== null || serverSetup.busy || sharingRun !== null;
 }
 
+const packages = packagedLinux ? linuxPackage() : insideEarlierApp ? enclosedPackage() : undefined;
+
 const updateRun = desktopUpdateRun({
+  needs: packages?.needs,
   wasRefused: packagedLinux ? LinuxVersions.wasRefused : undefined,
   computer: words.computer, updateApp: words.updateApp,
   address: serverAddress,
@@ -456,7 +468,7 @@ async function prepareScreenReplacement(update?: { mac: boolean }): Promise<bool
   if (!window || !isScreensDocument(window.webContents.getURL())) return !modal;
   try {
     const options = update ? '{ restart: true }' : '';
-    const save = () => window.webContents.executeJavaScript(`window.__panelsPrepareScreenReplacement?.(${options})`);
+    const save = () => window.webContents.executeJavaScript(`(window.__regularStaffPrepareScreenReplacement ?? window.__panelsPrepareScreenReplacement)?.(${options})`);
     if (!update) return (await save()) !== false;
     const page = workspace;
     return await confirmedSave.protect(save, reporter(), update.mac, () =>
@@ -467,11 +479,26 @@ async function prepareScreenReplacement(update?: { mac: boolean }): Promise<bool
   }
 }
 
+/** The page of the screens for a home that answers only a newer app. */
+async function updateForHome(): Promise<string | null> {
+  if (!shellUpdates || modal || protecting || updateRun.current()) return 'Another update runs now.';
+  protecting = true;
+  try {
+    if (!await prepareScreenReplacement({ mac: true })) {
+      void cancelScreenReplacement();
+      return 'Regular Staff could not save your work for the update.';
+    }
+  } finally { protecting = false; }
+  const refused = await shellUpdates.installForHome();
+  if (refused !== null) void cancelScreenReplacement();
+  return refused;
+}
+
 async function cancelScreenReplacement(): Promise<void> {
   const window = mainWindow;
   if (!window || !isScreensDocument(window.webContents.getURL())) return;
   try {
-    await window.webContents.executeJavaScript('window.__panelsCancelScreenReplacement?.()');
+    await window.webContents.executeJavaScript('(window.__regularStaffCancelScreenReplacement ?? window.__panelsCancelScreenReplacement)?.()');
   } catch (error) { console.warn('Desktop screen handoff cancellation:', error); }
 }
 
@@ -564,7 +591,7 @@ async function eraseIfRemoved(): Promise<boolean> {
 
 async function openRoute(route: string): Promise<void> {
   const url = new URL(route, SCREENS_URL);
-  if (url.protocol !== 'panels:' || url.host !== SCREENS_HOST) return;
+  if (url.protocol !== APP_PROTOCOL || url.host !== SCREENS_HOST) return;
   const window = await openScreensWindow(() => url.href);
   if (window) focusWindow(app, window);
 }
@@ -648,7 +675,7 @@ function sendLinksToTheBrowser(window: BrowserWindow): void {
       void openUpdatePage();
       return;
     }
-    if (target.protocol === 'panels:' && (target.host !== SCREENS_HOST || isScreenEntryPath(target.pathname))) return;
+    if (target.protocol === APP_PROTOCOL && (target.host !== SCREENS_HOST || isScreenEntryPath(target.pathname))) return;
     event.preventDefault();
     openLink(window, url);
   });
@@ -703,14 +730,18 @@ function answerPermissionRequests(): void {
   const justActed = (contents: WebContents | null) =>
     contents !== null && userJustActed(lastUserAction.get(contents) ?? 0, Date.now());
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    if (permission !== 'openExternal')
-      return callback(pageMayUse({
+    if (permission !== 'openExternal') {
+      const allowed = pageMayUse({
         permission,
         mainFrame: details.isMainFrame,
         url: details.requestingUrl,
         mediaTypes: ('mediaTypes' in details ? details.mediaTypes : undefined) ?? [],
         userJustActed: justActed(contents),
-      }));
+      });
+      if (allowed && permission === 'media') void explainMicrophone(BrowserWindow.fromWebContents(contents)!).finally(() => callback(true));
+      else callback(allowed);
+      return;
+    }
     const link = 'externalURL' in details ? details.externalURL : undefined;
     const route = link ? linkRoute(contents, link) : null;
     callback(route?.kind === 'browser' || route?.kind === 'app');
@@ -737,7 +768,7 @@ function fromAddressPage(event: IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame;
   if (!frame || frame !== event.sender.mainFrame) return false;
   const url = new URL(frame.url);
-  return url.protocol === 'panels:' && url.host === ADDRESS_PAGE_HOST;
+  return url.protocol === APP_PROTOCOL && url.host === ADDRESS_PAGE_HOST;
 }
 
 // Read-only calls answer the main frame of the app and setup. A frame check alone does not
@@ -746,7 +777,7 @@ function fromAppOrAddressPage(event: IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame;
   if (!frame || frame !== event.sender.mainFrame) return false;
   const url = new URL(frame.url);
-  return url.protocol === 'panels:' && [ADDRESS_PAGE_HOST, SCREENS_HOST].includes(url.host);
+  return url.protocol === APP_PROTOCOL && [ADDRESS_PAGE_HOST, SCREENS_HOST].includes(url.host);
 }
 
 function assertUpdatePage(event: IpcMainInvokeEvent): void {
@@ -763,6 +794,10 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('supportsDesktopUpdate'), (event) =>
     fromAppOrAddressPage(event) && shellUpdates !== undefined);
+  ipcMain.handle(bridgeChannel('updateForHome'), async (event, install: unknown) => {
+    if (!fromAppOrAddressPage(event)) throw new Error('Only the app can ask for its update.');
+    return { needs: packages?.needs ?? null, problem: install === true ? await updateForHome() : null };
+  });
   ipcMain.handle(bridgeChannel('desktopUpdateResult'), (event) =>
     fromAppOrAddressPage(event) ? updateRun.result() : null);
   ipcMain.handle(bridgeChannel('desktopUpdatePage'), (event) => {
@@ -792,7 +827,7 @@ function answerBridgeCalls(): void {
   ipcMain.handle(bridgeChannel('retryScreens'), async (event) => {
     const frame = event.senderFrame;
     if (!frame || frame !== event.sender.mainFrame || new URL(frame.url).host !== SCREEN_RECOVERY_HOST
-      || new URL(frame.url).protocol !== 'panels:') throw new Error('Only recovery can retry screens.');
+      || new URL(frame.url).protocol !== APP_PROTOCOL) throw new Error('Only recovery can retry screens.');
     await screens.retry();
     return !screens.recovery;
   });
@@ -1101,6 +1136,8 @@ const started = app.whenReady().then(async () => {
   if (folderProblem) throw folderProblem;
   if (!await prepareApplicationLocation()) return;
   handleAppScheme({ compare: () => compareServer(serverChangeHost), lost: serverLost });
+  await moveSavedData();
+  savedDataMoved = true;
   answerPermissionRequests();
   savePagePicturesToDownloads();
   powerMonitor.on('resume', () => {
@@ -1119,7 +1156,8 @@ const started = app.whenReady().then(async () => {
     updateRun.restore(app.getVersion());
     // The app reopened on the version it installed: it opens on Updated.
     reopenedUpdated = updateRun.result()?.completedAt != null;
-    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packagedLinux ? linuxPackage() : undefined);
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packages,
+      () => screensAskForNewerApp(() => mainWindow?.webContents ?? null, () => startingFirstWindow));
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
@@ -1188,11 +1226,17 @@ const started = app.whenReady().then(async () => {
   onDeviceRemoved(() => void eraseIfRemoved());
   holdNotificationStream(openRoute);
   followActivation?.();
+  if (packagedMac) {
+    if (mainWindow) void askForNotificationsAgain(mainWindow);
+    // The installer of macOS can still hold its cache when it opens the app.
+    setTimeout(() => void removeEarlierApp().catch(error => console.warn('Could not remove the earlier app', error)), 60_000).unref();
+  }
 });
 started.catch(sayStartFailed);
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // The move of the saved data closes its own windows before the first one opens.
+  if (process.platform !== 'darwin' && savedDataMoved) app.quit();
 });
 
 let setupStopped = false;

@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const temporary = await mkdtemp(join(tmpdir(), 'panels-desktop-updates-'));
+const temporary = await mkdtemp(join(tmpdir(), 'regular-staff-desktop-updates-'));
 const compiled = join(temporary, 'build');
 let status = 1;
 try {

@@ -17,7 +17,9 @@
   import { readMarks } from "./lib/review/readMarks.svelte";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
-  import { appTooOld, connectionStatus } from "./lib/liveSocket";
+  import { appTooOld } from "./lib/appTooOld";
+  import { connectionStatus } from "./lib/liveSocket";
+  import NewerAppPage from "./components/NewerAppPage.svelte";
   import { shownConnection } from "./lib/connectionSign";
   import { movedAddress, openMovedServer } from "./lib/serverMove";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
@@ -100,7 +102,7 @@
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
     if (!shellBlocked) return;
-    if (!(event.target instanceof Element && event.target.closest("[data-update-cover]"))) event.preventDefault();
+    if (!(event.target instanceof Element && event.target.closest("[data-update-cover], [data-newer-app]"))) event.preventDefault();
     event.stopImmediatePropagation();
   };
   onMount(() => {
@@ -210,9 +212,9 @@
     accepted: $updateAccepted, pause: $updatePause.reason, behind: $releaseState.pageBehindServer,
     session: updateSession, now: updateClock, pressedAt: $updatePressedAt,
   }));
-  // Writes stay paused, but a page that waits for screens it can never open must still show its card.
-  const waitsForNewerApp = $derived($appTooOld && $updatePause.reason === "screens");
-  const shellBlocked = $derived(($updatePause.blocked && !waitsForNewerApp) || coverOnScreen || !!cover);
+  // An update that runs has its own page.
+  const needsNewerApp = $derived($appTooOld && !!desktopBridge() && !coverOnScreen && !cover);
+  const shellBlocked = $derived($updatePause.blocked || coverOnScreen || !!cover || needsNewerApp);
   $effect(() => {
     const view = cover;
     const status = updates.data;
@@ -244,7 +246,8 @@
   $effect(() => saveUpdateSession(updateSession));
   let confirmDialog: UpdateConfirm;
   let macAvailable = $state(false);
-  let canUpdateApp = $state(!linuxDesktop);
+  /** Null until a Linux app says it. */
+  let canUpdateApp = $state(linuxDesktop ? null : true);
   /** A shell from this version on keeps a picture of the screen for the confirm, and its update
    *  page can retry a failed update. Older shells lack the call. */
   const shellKeepsPicture = () =>
@@ -397,7 +400,7 @@
     if (programs && !(route.name === "settings" && route.params.section === "backends")) cards.push(programs);
     const news = releasePageCard(updates.data, state);
     if (news) cards.push(news);
-    else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, canUpdateApp));
+    else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));
     if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
     sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
@@ -474,7 +477,7 @@
   onMount(() => {
     const stopHandoff = startUpdateHandoff();
     const bridge = desktopBridge();
-    if (linuxDesktop) void bridge?.supportsDesktopUpdate?.().then(value => { canUpdateApp = value; }).catch(() => {});
+    if (linuxDesktop) void bridge?.supportsDesktopUpdate?.().catch(() => false).then(value => { canUpdateApp = value; });
     let macOfferTimer: number | undefined;
     if (isAppProtocol(location.protocol) && location.host === "app" && bridge?.macUpdateAvailable) {
       const readMacOffer = () => { void bridge.macUpdateAvailable().then(value => { macAvailable = value; }).catch(() => {}); };
@@ -528,7 +531,8 @@
 {#if setupOpen && HomeSetup}<HomeSetup unfinishedStep={setupStep} joinedMachine={setupMachine} onjoined={() => { setupMachine = null; }} />{/if}
 {#if officeLater.step !== null}{#await import("./components/homeSetup/OfficeLater.svelte") then later}<later.default />{/await}{/if}
 <AgentInstallCard />
-<UpdatePause covered={!!cover || coverOnScreen || waitsForNewerApp} />
+<UpdatePause covered={!!cover || coverOnScreen || needsNewerApp} />
+{#if needsNewerApp && canUpdateApp !== null}<NewerAppPage canUpdate={canUpdateApp} openUpdatePage={openUpdate} error={updateError?.text} />{/if}
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
 {#if openMonth.month !== null}{#key openMonth.month}{#await import("./components/WrappedMonth.svelte") then page}<page.default month={openMonth.month} />{/await}{/key}{/if}

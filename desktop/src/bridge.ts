@@ -1,18 +1,19 @@
 import type { ServerSetupStep } from './server_setup_lines';
 import type { ServerSetupResult, ShownServerKey } from './server_setup_results';
+import type { HomeInstallStep } from './this_computer/install_steps';
 import type { DesktopUpdateResult, DesktopUpdateView } from './updates/contracts';
 
 /**
  * The bridge: every call a page in the app can make to the native side.
  *
- * This file is the one definition. The preload script exposes it as `window.panels`, and
+ * This file is the one definition. The preload script exposes it as `window.regularStaff`, and
  * the native side answers each call. A later change adds its call here.
  *
  * Artifact HTML runs at the app's own origin and can reach this object through `parent`.
  * Calls that act answer only shell-owned origins.
- * An artifact can call parent.panels as the top app frame. Only the address read is
- * available there. Server changes answer `panels://setup` alone. Screen retry answers
- * `panels://recovery` alone.
+ * An artifact can call parent.regularStaff as the top app frame. Only the address read is
+ * available there. Server changes answer `regularstaff://setup` alone. Screen retry answers
+ * `regularstaff://recovery` alone.
  */
 
 /** The home at `home` on this Mac still has the address `from`, but Tailscale gives this Mac `to`. */
@@ -81,8 +82,8 @@ export interface ThisMacSetupView {
   /** Bytes downloaded so far, and the size of the download once it is known. */
   downloaded: number;
   size: number | null;
-  /** The installer's latest step, in plain words. */
-  detail: string | null;
+  /** The step that the installer of a home is at. */
+  detail: HomeInstallStep | null;
   problem: string | null;
   address: string | null;
   /** The sentence that the person's own panels command stays, or null when there is none. */
@@ -131,12 +132,14 @@ export interface DesktopClientIdentity {
   bridge_version: number;
   failure_records_version: 1;
   closed_pages?: 1;
+  /** The home writes addresses of the app with this scheme. */
+  address_scheme: 'regularstaff';
 }
 
 /** What the page needs to open its own WebSocket: the server and who the app is. */
 export interface LiveConnection {
   address: string;
-  /** Send it in the socket's first frame. The server reads it as it reads `X-Panels-Client`. */
+  /** Send it in the socket's first frame. The server reads it as it reads `X-Regular-Staff-Client`. */
   identity: DesktopClientIdentity;
 }
 
@@ -190,6 +193,11 @@ export interface RegularStaffBridge {
   macUpdateAvailable(): Promise<boolean>;
   /** The shell supports a fresh Mac release check when Update opens. */
   supportsDesktopUpdate(): Promise<boolean>;
+  /**
+   * For a home that answers only a newer app. `install` takes the newest app and restarts, and only a `problem` comes back.
+   * `needs` says what the person must do for it. Bridge 11 has it, but the first screens of a home can open in an older app.
+   */
+  updateForHome?(install: boolean): Promise<{ needs: string | null; problem: string | null }>;
   /** Read-only outcome for the workspace after the native page closes. */
   desktopUpdateResult(): Promise<DesktopUpdateResult | null>;
   /** Bundled update page only: a picture of the screen behind it, and the Mac app's version. */
@@ -206,7 +214,7 @@ export interface RegularStaffBridge {
   storedServerAddress(): Promise<string | null>;
   /**
    * The server address and the app's identity, read together, or null before the first address.
-   * The page opens its own WebSocket with them: a socket cannot pass through the `panels://` relay.
+   * The page opens its own WebSocket with them: a socket cannot pass through the `regularstaff://` relay.
    */
   liveConnection(): Promise<LiveConnection | null>;
   /** Whether macOS lets two fingers swipe between pages (System Settings, Trackpad). */
@@ -318,21 +326,21 @@ export interface DesktopWindowState {
 }
 
 /** The channel that carries `DesktopWindowState` from the main process to the page. */
-export const WINDOW_STATE_CHANNEL = 'panels:window-state';
+export const WINDOW_STATE_CHANNEL = 'regular-staff:window-state';
 
 /** The channel that carries `ThisMacSetupView` from the main process to setup. */
-export const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
+export const THIS_MAC_SETUP_CHANNEL = 'regular-staff:this-mac-setup';
 
 /** The channel that carries `ServerSetupView` from the main process to setup. */
-export const SERVER_SETUP_CHANNEL = 'panels:server-setup';
+export const SERVER_SETUP_CHANNEL = 'regular-staff:server-setup';
 
 /** The channel that carries the native resume time to the workspace. */
-export const RESUME_CHANNEL = 'panels:resume';
+export const RESUME_CHANNEL = 'regular-staff:resume';
 
 /** The channel that tells the page that a scroll ended. */
-export const SCROLL_END_CHANNEL = 'panels:scroll-end';
+export const SCROLL_END_CHANNEL = 'regular-staff:scroll-end';
 
-/** Each call travels on the channel `panels:<method name>`. */
+/** Each call travels on the channel `regular-staff:<method name>`. */
 export function bridgeChannel(method: keyof RegularStaffBridge): string {
-  return `panels:${method}`;
+  return `regular-staff:${method}`;
 }

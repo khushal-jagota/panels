@@ -19,7 +19,6 @@ import {
   ReleaseCommandTimedOut,
 } from '../environments/release/process.ts';
 import { path_is_within } from '../core/path_containment.ts';
-import { mac_installation_paths } from '../executor/machine/platform.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import { service_answer } from './service_answer.ts';
 import {
@@ -37,7 +36,6 @@ import {
   home_update_label,
   login_link,
   mac_job_start,
-  MAC_RUNTIME_LAUNCHER_APP,
   MACHINE_SUFFIX,
 } from './service_definition.ts';
 import type {
@@ -68,11 +66,11 @@ export function darwin_home_jobs(
       [service + MACHINE_SUFFIX]: home_machine_job(
         root,
         service + MACHINE_SUFFIX,
+        // Until its first update, this folder is a copy of the home package.
         mac_job_start(
           join(root, 'machine/runtime'),
           first_machine_arguments(request, host),
           names_app,
-          MAC_RUNTIME_LAUNCHER_APP,
         ),
         machine_environment,
       ),
@@ -434,9 +432,12 @@ function darwin_machine_jobs(
   const login_folder = dirname(login_link(account_home, ''));
   const found: { role: HomePartRole; job: LoginJob }[] = [];
   if (machine.installed_with === null) {
-    const { job: label, plist: login } = mac_installation_paths(account_home, machine.root);
-    const job = { label, login, stored: stored_here(label), linked: false, folder: null };
-    if (present(login) || present(job.stored)) found.push({ role: 'machine', job });
+    // The start file of a home that is off is only in the folder of the home.
+    for (const label of every_form(INSTALLED_NAMES.mac_joined_machine_job)) {
+      const login = login_link(account_home, label);
+      const job = { label, login, stored: stored_here(label), linked: false, folder: null };
+      if (present(login) || present(job.stored)) found.push({ role: 'machine', job });
+    }
   } else {
     const { root, service } = machine.installed_with;
     const label = service + MACHINE_SUFFIX,
