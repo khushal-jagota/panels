@@ -6,20 +6,18 @@
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { targetFromHref, isManagedFile, previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
+  import { managedFileTargetFromLinkHref } from "../lib/artifactStrip";
   import { appPageHash, appPreview, regularStaffOrigin } from "../lib/appPreview";
   import { parseShellDestination } from "../lib/shellDestination";
   import { connectDesktopPreview } from "../lib/desktopPreview";
   import { isDesktopWindow, toggleStageSidebar, wideLayout } from "../lib/stage/frame.svelte";
   import { untrack } from "svelte";
   import {
-    viewerFades,
     showFileBody,
     frameBack,
     frameForward,
     hearFileLinks,
     framePageLabel,
-    isEditableTarget,
-    viewerKeyAction,
     watchArtifactFrame,
     EMPTY_FRAME_STATE,
     type FrameState
@@ -31,7 +29,7 @@
   import type { SendOwner } from "../lib/conversation/ownerSend";
   import { conversationOf, fileOwner, type AnsweredMessage } from "../lib/sendAnswers";
   import { linkAnswers, watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
-  import { sendCardKey } from "../lib/keyboard/pageBox";
+  import { goBy, offerFileSteps } from "../lib/pageMove/steps";
   import PageReply from "./PageReply.svelte";
 
   let {
@@ -52,9 +50,10 @@
     reloadSignal?: number;
     registerArtifactFrame?: RegisterManagedArtifactFrame;
     element?: HTMLElement | null;
-    history?: { canGoBack: boolean; canGoForward: boolean; back(): void; forward(): void; follow(file: ViewerTarget): void };
+    history?: { canGoBack: boolean; canGoForward: boolean; follow(file: ViewerTarget): void };
     onRefresh: () => void;
-    onClose: () => void;
+    /** `moves`: the reader closes it, and the page slides back. */
+    onClose: (moves?: boolean) => void;
     bar?: Snippet;
     /** Where the answers in a page go: with a proposal, named by its scope, or to an agent. Without
      *  one they go to the agent that owns the file. Empty while the proposal still loads. */
@@ -62,7 +61,7 @@
     /** The message that opened the file. Its answers end it. */
     answersMessage?: AnsweredMessage;
     revealed?: boolean;
-    /** The file is ready or, for an HTML page, asked for, or the viewer has waited long enough: bring it on screen. */
+    /** The viewer is on the page: bring it on screen. */
     onReveal?: () => void;
   } = $props();
   let resolved = $derived(target.kind === "app-preview"
@@ -71,7 +70,7 @@
   /** The page stands in a proposal, on a page or in a chat, and shows over the viewer. */
   const live = $derived(openPage(target));
   // Without its place, a page that has no file is gone.
-  $effect(() => { if (target.kind === "live-page" && !live) untrack(onClose); });
+  $effect(() => { if (target.kind === "live-page" && !live) untrack(() => onClose(false)); });
   const desktop = isDesktopWindow();
 
   let containedHref = $state<string | null>(null);
@@ -120,17 +119,17 @@
   let page = $derived(frameState.outside && target.kind !== "conversation-file" ? "outside page"
     : framePageLabel(new URL(resolved.href, window.location.href), frameState.url));
 
-  function back(): void {
-    if (remote && frameState.canGoBack) remote.move("back");
-    else if (frame && frameState.canGoBack) frameBack(frame, frameState);
-    else if (containedHref) containedHref = null;
-    else history?.back();
-  }
-  function forward(): void {
-    if (remote && frameState.canGoForward) remote.move("forward");
-    else if (frame && frameState.canGoForward) frameForward(frame);
-    else history?.forward();
-  }
+  // A page in the frame that moves by itself, such as an app preview, has steps of its own. They come before the steps of the window.
+  $effect(() => {
+    if (revealed) return offerFileSteps((direction) => {
+      const shown = frame, state = frameState, connection = remote;
+      if (direction < 0 ? state.canGoBack : state.canGoForward) {
+        if (connection) return () => connection.move(direction < 0 ? "back" : "forward");
+        if (shown) return () => { if (direction < 0) frameBack(shown, state); else frameForward(shown); };
+      }
+      return direction < 0 && containedHref ? () => { containedHref = null; } : null;
+    });
+  });
   /**
    * A cross-origin frame's address is unreadable to the viewer, so it opens the last address it
    * could read.
@@ -146,8 +145,16 @@
     const file = targetFromPreviewHref(hash);
     if (file && history) history.follow(file);
     // A link to the page under the viewer moves nothing, so the viewer only goes away.
-    else if (parseShellDestination(hash).hash === window.location.hash) onClose();
+    else if (parseShellDestination(hash).hash === window.location.hash) onClose(false);
     else visit(hash);
+  }
+
+  /** Each file is a step of its own, as for a link outside the frame, so Back slides from it with its picture.
+   *  A link to another place in the same file stays in the frame. */
+  function linkedFile(url: URL, shown: URL | null): ViewerTarget | null {
+    const file = managedFileTargetFromLinkHref(url.href);
+    if (!file || resolvePreview(file).kind === "download") return null;
+    return shown && url.pathname === shown.pathname && url.search === shown.search ? null : file;
   }
 
   function registerFrame(element: HTMLIFrameElement): () => void {
@@ -155,7 +162,7 @@
     frame = element;
     function changed(state: FrameState) { if (frame === element) frameState = state; }
     const connection = target.kind === "app-preview" && isAppProtocol(location.protocol)
-      ? connectDesktopPreview(element, target.href, { changed, page: (page) => previewReports.get(element)?.(page), back, forward, close: onClose, sidebar: toggleStageSidebar })
+      ? connectDesktopPreview(element, target.href, { changed, page: (page) => previewReports.get(element)?.(page), back: () => goBy(-1), forward: () => goBy(1), close: () => onClose(), sidebar: toggleStageSidebar })
       : null;
     remote = connection;
     const stopWatching = connection?.destroy ?? watchArtifactFrame(element, {
@@ -163,9 +170,9 @@
       changed,
       openPreview(url) {
         if (!wideLayout.current || !history || target.kind === "app-preview") return false;
-        const preview = appPreview(url.href, regularStaffOrigin());
-        if (!preview) return false;
-        history.follow(preview);
+        const next = appPreview(url.href, regularStaffOrigin()) ?? linkedFile(url, frameState.url);
+        if (!next) return false;
+        history.follow(next);
         return true;
       },
       link: (action, url) => {
@@ -173,16 +180,6 @@
         // A previewed app's links are its own.
         else if (action === "app" && target.kind !== "app-preview") openInApp(url);
         else element.contentWindow?.location.assign(url.href);
-      },
-      key: (action, event) => {
-        // Escape and the app's ⌘ keys belong to the page under the viewer, which knows whether
-        // the conversation is open over it. A key pressed inside the frame never reaches it.
-        if (action === "page") sendCardKey(() => window.dispatchEvent(new KeyboardEvent("keydown", {
-          key: event.key, code: event.code, repeat: event.repeat, metaKey: event.metaKey, ctrlKey: event.ctrlKey,
-          altKey: event.altKey, shiftKey: event.shiftKey, bubbles: true, cancelable: true
-        })));
-        else if (action === "back") back();
-        else forward();
       }
     });
     const watch = target.kind === "app-preview" ? null
@@ -222,7 +219,7 @@
       const current = bodies.at(-1);
       const kind = containedHref ? "html" : resolved.kind;
       if (current?.key === key) { if (current.target !== next) current.target = next; return; }
-      if (current && !viewerFades()) { Object.assign(current, { key, target: next, reloadSignal, containedHref, kind }); return; }
+      if (current && !wideLayout.current) { Object.assign(current, { key, target: next, reloadSignal, containedHref, kind }); return; }
       const body: FileBody = { id: nextBodyId++, key, target: next, reloadSignal, containedHref, kind, first: !current };
       bodies = current ? [...bodies, body] : [body];
     });
@@ -261,16 +258,7 @@
     containedHref = url.href;
   }
 
-  function onKeydown(event: KeyboardEvent): void {
-    const action = viewerKeyAction(event, isEditableTarget(event.target), desktop);
-    if (action !== "back" && action !== "forward") return;
-    event.preventDefault();
-    if (action === "back") back();
-    else forward();
-  }
 </script>
-
-<svelte:window onkeydown={onKeydown} />
 
 <aside
   class="ticket-artifact"
@@ -282,14 +270,14 @@
   data-artifact-waiting={revealed ? undefined : ""}
   inert={!revealed}
 >
-  <FileBar file={downloadFile} {onClose}>
+  <FileBar file={downloadFile} onClose={() => onClose()}>
     <div class="ticket-artifact-history">
       <button type="button" class="ticket-artifact-step" aria-label="Back" title="Back" disabled={!canGoBack}
-        data-ticket-artifact-back onclick={back}>
+        data-ticket-artifact-back onclick={() => goBy(-1)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
       </button>
       <button type="button" class="ticket-artifact-step" aria-label="Forward" title="Forward" disabled={!canGoForward}
-        data-ticket-artifact-forward onclick={forward}>
+        data-ticket-artifact-forward onclick={() => goBy(1)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" /></svg>
       </button>
     </div>

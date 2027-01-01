@@ -2,6 +2,8 @@
  *  conversation, a sheet, and a file that is not in the address. Each has its own entry, so Back closes it.
  *  Every entry keeps a stamp, which says where it stands. An entry without one is a new page. */
 
+import { hasFile } from "../pageSwipe/pageAddress";
+
 export type PhoneLayer = "sidebar" | "conversation" | "file" | "sheet";
 export type PhonePlace = {
   /** How many entries of the app stand before this one. */
@@ -154,7 +156,9 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
     end(): void {
       if (step) clearTimeout(step.timer);
       waiting = [];
-      if (at.layer) history.back();
+      // In the wide layout an open file has an address. Review puts it on this entry.
+      if (at.layer === "file" && !hasFile(at.hash)) write({ ...at, layer: null }, "replaceState");
+      else if (at.layer) history.back();
     },
   };
 }

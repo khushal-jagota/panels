@@ -1,3 +1,4 @@
+import { goBackTo } from "./steps";
 import { visit } from "./visit";
 import { replacePage } from "./travel.svelte";
 import { parseWorkspaceAddress, workspaceAddress } from "../workspaceAddress";
@@ -86,6 +87,6 @@ export function goBack(): boolean {
   const to = escapeTo;
   escapeTo = null;
   if (!to || to === location.hash) return false;
-  walkTo(to);
+  if (!goBackTo(to)) walkTo(to);
   return true;
 }

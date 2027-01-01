@@ -13,3 +13,6 @@ export function viewAt(hash: string): string {
   const query = hash.indexOf("?");
   return pageAt(hash) + (query < 0 ? "" : hash.slice(query));
 }
+
+/** Every address of an open file says where the file is from. */
+export const hasFile = (hash: string): boolean => /[?&]source=/.test(hash);

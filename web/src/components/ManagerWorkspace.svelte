@@ -34,6 +34,7 @@
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import ResourceState from "./ResourceState.svelte";
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
+  import type { ViewerTarget } from "../lib/filePreview";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
   import PackageDraft from "./packages/PackageDraft.svelte";
@@ -51,11 +52,15 @@
     itemId,
     requestedConversationId = null,
     page,
+    openedFile = null,
+    onOpenFile,
     workspaceResource = null
   }: {
     itemId: string;
     requestedConversationId?: string | null;
     page?: ManagerPage;
+    openedFile?: ViewerTarget | null;
+    onOpenFile: (file: ViewerTarget | null, moves: boolean) => void;
     workspaceResource?: ManagerWorkspaceResource | null;
   } = $props();
 
@@ -148,6 +153,8 @@
   owner={{ kind: "manager", id: itemId }}
   class="manager-resource-workspace"
   bind:conversationState
+  {openedFile}
+  {onOpenFile}
   data-manager-workspace={itemId}
   data-manager-view={itemId}
   data-page-body-waiting={body.waiting}

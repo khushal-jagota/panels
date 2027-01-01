@@ -30,7 +30,9 @@ test('the guide names the button of the window that macOS shows', () => {
   const answers = [null, { asked: true }, { asked: 'com.khushaljagota.panels.desktop' }, { asked: 'com.regularstaff.desktop' }];
   assert.deepEqual(answers.map(macOSAsked), [false, false, false, true], 'an answer for the earlier ID leaves this app out of the list');
   const long = walk('settings', Array(30).fill(inSettings));
-  assert.ok(long.includes('Press + and choose Regular Staff') && long.at(-1) === 'Turn on Regular Staff');
+  assert.ok(long.every(title => title === 'Turn on Regular Staff'));
+  const first = permissionGuide('settings', 0)(inSettings, false, 0);
+  assert.match(first.notice.text, /press [ +]+and choose Regular Staff in Applications/);
 });
 
 test('the guide never covers the window of macOS while there is room', () => {

@@ -23,7 +23,7 @@
   import { shownConnection } from "./lib/connectionSign";
   import { movedAddress, openMovedServer } from "./lib/serverMove";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
-  import { workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
+  import { parseReviewAddress, workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
   import AddIPhone from "./components/AddIPhone.svelte";
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
@@ -565,7 +565,7 @@
     <div class="destination-pane" class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
-          {#await reviewView() then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
+          {#await reviewView() then view}<view.default selection={reviewSelection} file={parseReviewAddress(route.hash)} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings" && !(route.params.section === "self-improving" && !$selfImprovingStaffIsShown)}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />

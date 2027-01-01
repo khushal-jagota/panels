@@ -497,8 +497,6 @@ test('the screens reach the server through the app, and links leave it', async (
       }, ticketId);
       const player = page.locator('[data-ticket-artifact]:not([data-artifact-waiting]) video');
       await expect(player).toBeVisible({ timeout: WAIT_MS });
-      // The viewer fades in over the window. Its controls take presses once it is in place.
-      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-artifact-viewer-fade'), undefined, { timeout: WAIT_MS });
       // Give the shared 160px fixture enough room for the native timeline and controls.
       await player.evaluate((video: HTMLVideoElement) => { video.style.width = '640px'; });
       let box = (await player.boundingBox())!;

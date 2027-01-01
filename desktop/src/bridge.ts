@@ -161,7 +161,7 @@ export type CaptureKeysView = { keys: CaptureKeys; taken: boolean };
 /** A small window of ours over another app. */
 export type CaptureNotice =
   | { kind: 'sheet'; title: string; text: string; yes: string; no?: string; window?: boolean }
-  | { kind: 'guide'; title: string; text: string; demo?: 'switch' | 'plus'; action?: string; stop?: boolean }
+  | { kind: 'guide'; title: string; text: string; action?: string; stop?: boolean }
   | { kind: 'pill'; text: string; busy?: boolean }
   | { kind: 'keys'; over: boolean };
 export type CapturePicture = {
@@ -221,6 +221,9 @@ export interface RegularStaffBridge {
   swipeBetweenPages?(): Promise<boolean>;
   /** Subscribe to the end of each scroll, which tells the page that resting fingers lifted. */
   onScrollEnd?(listener: () => void): () => void;
+  /** Gives the way to take a picture of the page as the person sees it, with the HTML on it. It is given once
+   *  for each load of the screens. */
+  pagePictures?(): (bounds: { x: number; y: number; width: number; height: number }) => Promise<string>;
   /** Subscribe to native resume events and return a function that removes the listener. */
   onResume?(listener: (resumedAt: number) => void): () => void;
   /**
