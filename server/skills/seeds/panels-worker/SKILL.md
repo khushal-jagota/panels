@@ -71,7 +71,7 @@ If the repository is public, everything that you push is public: branch names, c
 
 A test that starts an agent program, such as Claude or Codex, runs with an empty settings folder and stand-in servers, and stops if the program lists a tool that the test did not give it. Never open, copy or print a real sign-in file.
 
-You can read the live home and its database with short queries. Never change them. If a test writes data, use a separate test home with invented data. Nothing goes into `main`.
+You can read the live home and its database with short queries. Never change them. If a test writes data, use a separate test home with invented data.
 
 **On a Mac that the User works on**
 
