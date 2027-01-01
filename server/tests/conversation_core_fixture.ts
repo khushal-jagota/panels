@@ -90,7 +90,7 @@ export function setup(
   const start = () =>
     core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: 'core',
         model: 'model',
         workspace_folder: '/workspace',

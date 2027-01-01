@@ -231,7 +231,7 @@ test('Manager configuration updates choices, pins existing backends, and applies
     expect((await save('sample-primary', { employee_account_id: 'acc_none' })).status).toBe(400);
     const default_account = { employee_account_id: null };
     expect(await save('sample-secondary', default_account)).toEqual(
-      saved('sample-secondary', null),
+      saved('sample-secondary', 'codex'),
     );
 
     // A cloud computer runs only the first account. Its menu shows none, so a choice there means it.

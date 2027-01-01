@@ -34,11 +34,12 @@ export function bootstrap_application(
     [epoch],
   );
   tx.run(
-    'INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,?,?,?)',
+    'INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort,employee_account_id) VALUES(1,?,?,?,?)',
     [
       DEFAULT_LAUNCH.employee_backend,
       DEFAULT_LAUNCH.employee_launch_model,
       DEFAULT_LAUNCH.employee_launch_reasoning_effort,
+      DEFAULT_LAUNCH.employee_backend,
     ],
   );
   tx.run(

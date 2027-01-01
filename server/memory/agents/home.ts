@@ -1,5 +1,5 @@
 /** The agents on the home machine, for one question outside a conversation. */
-import { account_for_start, list_accounts } from '../../agent_accounts/index.ts';
+import { account_for_start, initial_account, list_accounts } from '../../agent_accounts/index.ts';
 import { read_account } from '../../conversation/account_readings/index.ts';
 import { disabled_models } from '../../conversation/backend_state.ts';
 import { backend_executable_path } from '../../conversation/snapshot/environment.ts';
@@ -62,7 +62,7 @@ export function home_agents(context: HomeAgentsContext): HomeAgents {
     account_of: (key, named) =>
       database.read((sql) => {
         const is_there = list_accounts(sql, key).some(({ account_id }) => account_id === named);
-        const account_id = is_there ? named! : null;
+        const account_id = is_there ? named! : initial_account(sql, key);
         const start = account_for_start(sql, { program: key, account_id });
         return 'refusal' in start ? key : start.account_id;
       }),

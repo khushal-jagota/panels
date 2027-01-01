@@ -169,7 +169,7 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
   const restart = async (id: string) => {
     await f.core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: id,
         model: 'model',
         workspace_folder: '/workspace',
@@ -763,7 +763,7 @@ async function first_start_after(absences: number): Promise<string[]> {
     for (const id of ids) {
       await f.core.start_conversation(
         new ConversationStartRequest({
-          account_id: null,
+          account_id: 'codex',
           conversation_id: id,
           model: 'model',
           workspace_folder: '/w',
@@ -1080,7 +1080,7 @@ test('an unusable database fails the conversation at once and refuses new work',
   await expect(
     f.core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: 'other',
         model: 'model',
         workspace_folder: '/workspace',

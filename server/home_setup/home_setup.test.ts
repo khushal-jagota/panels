@@ -91,7 +91,7 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
       employee_launch_model: 'free-model',
       employee_launch_reasoning_effort: null,
     };
-    const saved = { ...chosen, employee_account_id: null };
+    const saved = { ...chosen, employee_account_id: 'opencode' };
     expect(database.read(read_chief_settings).launch_defaults).toEqual(saved);
     expect(database.read(read_launch_defaults)).toEqual(saved);
     const agents = () =>

@@ -390,7 +390,7 @@ test('a send-back without guidance stops the turn once across retries', async ()
   const conversation_id = 'c_' + ticket.id;
   await system.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: 'codex',
       conversation_id,
       model: 'fixture',
       workspace_folder: '/workspace',

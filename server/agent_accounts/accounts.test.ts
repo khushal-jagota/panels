@@ -8,6 +8,7 @@ import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { drivers_json } from '../drivers/http/presentation.ts';
 import {
   account_for_start,
+  initial_account,
   account_name_to_show,
   accounts_on_machine,
   add_account,
@@ -24,7 +25,9 @@ test('each program has one default account, and only a program that keeps logins
   const add = (program: string, name: string) =>
     database.write((tx) => add_account(tx, { program, name, now }));
   const runs = (program: string, account_id: string | null = null) =>
-    database.read((sql) => account_for_start(sql, { program, account_id }));
+    database.read((sql) =>
+      account_for_start(sql, { program, account_id: account_id ?? initial_account(sql, program) }),
+    );
 
   // Before the first start of the new server there is no row, and the login of today still runs.
   database.write((tx) => tx.run('DELETE FROM agent_accounts'));
@@ -92,7 +95,11 @@ test('each program has one default account, and only a program that keeps logins
   for (const machine_id of [box, 'cloud']) {
     const there = (account_id: string | null) =>
       database.read((sql) =>
-        account_for_start(sql, { program: 'claude', account_id, runs_on: machine_id }),
+        account_for_start(sql, {
+          program: 'claude',
+          account_id: account_id ?? initial_account(sql, 'claude', machine_id),
+          runs_on: machine_id,
+        }),
       );
     expect(there(null)).toEqual({ account_id: 'claude' });
     expect(there('claude')).toEqual({ account_id: 'claude' });

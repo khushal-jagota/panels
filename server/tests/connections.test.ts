@@ -99,7 +99,7 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   await f.core.start_conversation(
     new ConversationStartRequest({
       conversation_id,
-      account_id: null,
+      account_id: 'codex',
       model: 'model',
       workspace_folder: '/workspace',
       role_materials: new ConversationRoleMaterials({
@@ -351,7 +351,7 @@ test('an action reaches the service only as the permissions of its account say',
   await f.core.start_conversation(
     new ConversationStartRequest({
       conversation_id: sub_conversation,
-      account_id: null,
+      account_id: 'codex',
       model: 'model',
       workspace_folder: '/workspace',
     }),

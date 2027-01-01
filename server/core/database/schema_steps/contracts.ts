@@ -1,3 +1,4 @@
+import { saved_accounts_step } from './ts_20270310_saved_accounts.ts';
 import { skill_index_step } from './ts_20270304_skill_index.ts';
 import { chief_changes_step } from './ts_20270306_chief_changes.ts';
 import { old_copies_step } from './ts_20270305_old_copies.ts';
@@ -317,6 +318,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   boss_chat_places_step,
   starting_files_step,
   ticket_stage_files_step,
+  saved_accounts_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */
