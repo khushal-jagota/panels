@@ -72,17 +72,15 @@
 
   let {
     id,
-    // The artifact this screen is showing, when the host keeps that in its address, and
-    // the way to write it there. The Workspace supplies both; without them, the screen
-    // holds the value itself.
+    // The artifact this screen is showing. The Workspace keeps it in the address.
     requestedConversationId = null,
     openFile = null,
-    onOpenFile = null
+    onOpenFile
   }: {
     id: string;
     requestedConversationId?: string | null;
     openFile?: ViewerTarget | null;
-    onOpenFile?: ((file: ViewerTarget | null) => void) | null;
+    onOpenFile: (file: ViewerTarget | null, moves: boolean) => void;
   } = $props();
   const stableId = untrack(() => id);
   keepsPage(`ticket:${stableId}`);
@@ -219,13 +217,11 @@
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
   const dismissOutsideConversation = dismissal.surface;
 
-  /** The artifact this screen is showing, kept in the address when the host keeps one. */
-  let heldFile = $state<ViewerTarget | null>(null);
   const artifact = createArtifactOnThePage({
-    shown: () => (onOpenFile ? openFile : heldFile),
-    keep: (file) => { if (onOpenFile) onOpenFile(file); else heldFile = file; },
+    shown: () => openFile,
+    keep: (file, moves) => onOpenFile(file, moves),
     conversationState: () => conversationState,
-    dismissConversation: () => { conversationState = "rest"; },
+    setConversation: (state) => { conversationState = state; },
     root: () => screenElement
   });
   /** The current stage's proposal, when one waits. A link inside it opens its artifact with
@@ -495,7 +491,7 @@
           bind:element={artifact.element}
           history={artifact.history}
           onRefresh={artifact.refresh}
-          onClose={() => void artifact.close()}
+          onClose={artifact.close}
           revealed={artifact.revealed}
           onReveal={artifact.reveal}
           answersTo={artifact.origin === "proposal" ? pageProposal ? proposalAnswers(stableId, pageProposal) : section && !oldCopy ? null : ""
@@ -508,8 +504,8 @@
           {#key pageProposalKey}
             <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly briefDetail={section.detail} ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
               ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={canSendBack(section.detail)}
-              onAccept={async () => { if (routeMounted) artifact.close(); }}
-              onReturn={async () => { if (routeMounted) artifact.close(); }} />
+              onAccept={async () => { if (routeMounted) artifact.close(false); }}
+              onReturn={async () => { if (routeMounted) artifact.close(false); }} />
           {/key}
         {/if}
       {/snippet}

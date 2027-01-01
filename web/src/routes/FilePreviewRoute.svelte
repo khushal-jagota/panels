@@ -1,5 +1,6 @@
 <script lang="ts">
   import { visit } from "../lib/pageMove/visit";
+  import { goBackTo } from "../lib/pageMove/steps";
   import FileBar from "../components/FileBar.svelte";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
@@ -14,7 +15,6 @@
   import { queries } from "../lib/queryCatalogue";
   import type { ViewerFile, ViewerTarget } from "../lib/filePreview";
   import FileDocument from "../components/FileDocument.svelte";
-  import { hearFileLinks } from "../lib/pageMove/artifactViewer.svelte";
   import { resolvePreview, targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
@@ -65,12 +65,11 @@
   $effect(() => { identity; shownFile = target; conversationState = "rest"; });
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 
-  function close(): void {
-    if (onClose) onClose();
-    else visit("#/workspace");
-  }
   function changeFile(file: ViewerTarget | null): void {
-    if (!file) close();
+    if (!file) {
+      if (onClose) onClose();
+      else if (!goBackTo("#/workspace")) visit("#/workspace");
+    } else if (!suppliedTarget && file.kind !== "app-preview" && file.kind !== "live-page") visit(previewHashHref(file));
     else shownFile = file;
   }
   async function sendMessage(body: OwnerSendBody): Promise<DeliveredMessage> {
@@ -82,8 +81,8 @@
 <section class="file-preview-route" data-file-preview-route>
   {#if target?.kind === "conversation-file"}
     {@const file = resolvePreview(target)}
-    <FileBar {file} onClose={close}><span class="ticket-artifact-name">{file.label}</span></FileBar>
-    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, visit, visit)} />
+    <FileBar {file} onClose={() => changeFile(null)}><span class="ticket-artifact-name">{file.label}</span></FileBar>
+    <FileDocument {target} />
   {:else if target}
     <ManagerFrame owner={owner ? { kind: owner.kind, id: owner.id } : undefined} openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
       <p>{linkLabels(owner?.title ?? "Artifact")}</p>

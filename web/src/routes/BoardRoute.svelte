@@ -61,6 +61,7 @@
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
   import { userGroupsSinceLeft } from "../lib/groupsLeft";
   import { startPageReturns } from "../lib/pageMove/pageSwipe";
+  import { leaveFile } from "../lib/pageMove/steps";
   import { takeFromReview } from "../lib/review/ownActs";
   import { reviewCopyStands } from "../lib/review/returnPlace";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
@@ -249,7 +250,7 @@
   const sidebarMotion = createSidebarMotion(() => shellElement, () => pageFrame);
   /** Whether a page still opens as its copy shows it. */
   const copyStands = (hash: string): boolean => {
-    if (hash.startsWith("#/review")) return reviewCopyStands();
+    if (hash.startsWith("#/review")) return reviewCopyStands(hash);
     const selection = parseWorkspaceAddress(hash)?.selection;
     if (selection?.kind !== "manager" && selection?.kind !== "chief") return true;
     const owner = selection.kind === "chief" ? { kind: "chief" as const, id: "chief" } : { kind: "manager" as const, id: selection.id };
@@ -461,10 +462,11 @@
     if (next !== null) { event.preventDefault(); setWidth(next); }
     if (event.key === "Home") { event.preventDefault(); setWidth(null); }
   }
-  function openFileOnTicket(file: ViewerTarget | null): void {
+  function openFile(file: ViewerTarget | null, moves: boolean): void {
+    if (file) visit(workspaceAddress(address.selection, file, address.selectedConversationId));
     // On a phone the file has its own entry, so to close it is to go back.
-    if (!file && phonePlace.on && !phonePlace.layer) goOut();
-    else visit(workspaceAddress(address.selection, file, address.selectedConversationId));
+    else if (phonePlace.on && !phonePlace.layer) goOut();
+    else leaveFile(workspaceAddress(address.selection, null, address.selectedConversationId), moves);
   }
   const chiefHref = workspaceAddress({ kind: "chief" });
   function ticketHref(id: string, insideItemId: string | null): string {
@@ -621,7 +623,7 @@
           {#if externalPane}
             {@render externalPane()}
           {:else if opening.chiefMarked && !managerId}
-            <ChiefConversation requestedConversationId={address.selectedConversationId ?? null} openedFile={address.openFile} onOpenFile={openFileOnTicket} />
+            <ChiefConversation requestedConversationId={address.selectedConversationId ?? null} openedFile={address.openFile} onOpenFile={openFile} />
           {:else if selectedPaneModule}
           <LazyRegion promise={selectedPaneModule} shape="document" layout="fill">
           {#if opening.markedTicketId}
@@ -631,7 +633,7 @@
                 id={opening.markedTicketId}
                 requestedConversationId={address.selectedConversationId ?? null}
                 openFile={address.openFile}
-                onOpenFile={openFileOnTicket}
+                onOpenFile={openFile}
               />
 {:catch error}
 <ErrorLine {error} />
@@ -643,6 +645,8 @@
 <view.default
                 itemId={managerId}
                 page={address.selection.kind === "manager" ? address.selection.page : undefined}
+                openedFile={address.openFile}
+                onOpenFile={openFile}
                 requestedConversationId={address.selectedConversationId ?? null}
                 workspaceResource={{
                   data: selectedItemWorkspace.data,
@@ -690,8 +694,7 @@
   .page-frame > :global(.media-viewer) { position:absolute; }
   .page-copies { position:absolute; inset:0; z-index:1; contain:strict; pointer-events:none; }
   .page-copies:empty { display:none; }
-  .page-frame:global(:is([data-page-swipe="back"], [data-page-swipe-plain])) .board-workspace-right { z-index:2; }
-  .page-frame:global([data-page-swipe-plain]) { background:var(--surface-1); }
+  .page-frame:global([data-page-swipe="back"]) .board-workspace-right { z-index:2; }
   .page-frame:global([data-page-swipe="back"]) > .board-workspace-right, .page-copies > :global([data-page-copy]) { box-shadow:var(--page-swipe-shadow); }
   .page-copies > :global([data-page-copy]) { position:absolute; inset:0; }
   /* A copy is still: an entrance must not play again in it. */

@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { createRawSnippet, flushSync, mount, unmount } from "svelte";
+import { createSubscriber } from "svelte/reactivity";
 import { expect, it, vi } from "vitest";
+import type { ViewerTarget } from "../src/lib/filePreview";
 import ManagerFrame from "../src/components/ManagerFrame.svelte";
 import LivePage from "../src/components/proposalCard/LivePage.svelte";
 
@@ -16,7 +18,14 @@ it("opens HTML in the file viewer as the same page, and gives it back", async ()
       return () => void unmount(page);
     }
   }));
-  const screen = mount(ManagerFrame, { target: document.body, props: { children: text, conversation: createRawSnippet(() => ({ render: () => "<div></div>" })) } });
+  // The page around it holds the open file, as its address does in the app.
+  let openedFile: ViewerTarget | null = null, changed = () => {};
+  const follow = createSubscriber((update) => { changed = update; });
+  const screen = mount(ManagerFrame, { target: document.body, props: {
+    children: text, conversation: createRawSnippet(() => ({ render: () => "<div></div>" })),
+    get openedFile() { follow(); return openedFile; },
+    onOpenFile: (file: ViewerTarget | null) => { openedFile = file; changed(); }
+  } });
   try {
     const frame = await vi.waitFor(() => {
       const found = document.querySelector<HTMLIFrameElement>("[data-live-page] iframe");
