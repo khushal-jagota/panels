@@ -53,7 +53,8 @@ export async function contours({ width, height, data }: ImageData): Promise<Box[
     if (i % width === 0 && due()) await others();
     if (i % width && (differs(i*4, i*4-4) || differs(i*4, (i-width)*4))) mask[i] = 1;
   }
-  const found: Box[] = [];
+  const parts: Box[] = [];
+  const controls: Box[] = [];
   for (let i = 0; i < mask.length; i++) {
     if (i % width === 0 && due()) await others();
     if (!mask[i]) continue;
@@ -75,17 +76,62 @@ export async function contours({ width, height, data }: ImageData): Promise<Box[
       }
     }
     const w = right-left, h = bottom-top;
-    if (count < 9 || h < 4 || w > Math.min(width*.75, 560) || h > height*.7) continue;
-    // Search only recent runs in reading order. Busy photographs must stay inexpensive.
-    const run = h <= 41 && found.slice(-80).reverse().find(b => b.h <= 41 &&
-      Math.max(h, b.h) <= 2 * Math.min(h, b.h) &&
-      Math.abs(top+h/2-b.y-b.h/2) < Math.min(h, b.h)*.45 &&
-      Math.max(left, b.x) - Math.min(right, b.x+b.w) <= Math.min(11, h*.72));
-    if (run) Object.assign(run, between({ x: Math.min(left, run.x), y: Math.min(top, run.y) },
-      { x: Math.max(right, run.x+run.w), y: Math.max(bottom, run.y+run.h) }, width, height));
-    else found.push({ x: left, y: top, w, h });
+    if (count < 5 || h < 2 || w > Math.min(width*.9, 900) || h > height*.7) continue;
+    const part = { x: left, y: top, w, h };
+    // A button has long straight edges. Keep its label inside one target.
+    if (h >= 20 && h <= 72 && w >= h && w <= 360) {
+      let horizontal = 0, vertical = 0;
+      for (let k = 0; k < count; k++) {
+        const x = queue[k] % width, y = Math.floor(queue[k] / width);
+        if (x === left || x === right) vertical++;
+        if (y === top || y === bottom) horizontal++;
+      }
+      if (horizontal >= w && vertical >= h) {
+        controls.push(part);
+        continue;
+      }
+    }
+    parts.push(part);
   }
-  return found.filter(b => b.w > 3).sort((a,b) => a.w*a.h - b.w*b.h);
+
+  // Capitals and ascenders arrive before shorter letters in a top-down scan.
+  // Join in horizontal order so that a late letter can bridge two words.
+  parts.sort((a,b) => a.x - b.x);
+  const rows = new Map<number, Box[]>();
+  const found: Box[] = [];
+  for (const part of parts) {
+    if (due()) await others();
+    const band = Math.floor((part.y + part.h/2) / 24);
+    let run: Box | undefined, bestOverlap = 0;
+    for (let n = band-1; n <= band+1; n++) {
+      const row = rows.get(n);
+      if (!row) continue;
+      for (let k = row.length-1; k >= 0; k--) {
+        const b = row[k];
+        const gap = part.x - b.x - b.w;
+        if (gap > 32) { row.splice(k, 1); continue; }
+        const overlap = Math.min(b.y+b.h, part.y+part.h) - Math.max(b.y, part.y);
+        const small = Math.min(b.h, part.h), large = Math.max(b.h, part.h);
+        if (gap < -Math.max(2, small*.25) || large > 90 || overlap < small*.55 || gap > Math.min(32, large*.8)) continue;
+        if (large > small*2.5 && (gap > large*.4 || small > 6)) continue;
+        // A detached dot above an i or j must not take the next word from its line.
+        if (overlap > bestOverlap) { run = b; bestOverlap = overlap; }
+      }
+    }
+    if (run) {
+      const bottom = Math.max(run.y+run.h, part.y+part.h);
+      run.y = Math.min(run.y, part.y);
+      run.h = bottom-run.y;
+      run.w = Math.max(run.w, part.x+part.w-run.x);
+    } else {
+      found.push(part);
+      if (!rows.has(band)) rows.set(band, []);
+      rows.get(band)!.push(part);
+    }
+  }
+  const area = (b: Box) => b.w*b.h;
+  return [...controls.sort((a,b) => area(a)-area(b)),
+    ...found.filter(b => b.w > 3 && b.h >= 4).sort((a,b) => area(a)-area(b))];
 }
 
 export async function detector(image: HTMLImageElement) {
@@ -99,10 +145,12 @@ export async function detector(image: HTMLImageElement) {
   const targets = await contours(ctx.getImageData(0, 0, scan.width, scan.height));
   return (p: Point) => {
     const x = p.x * scale, y = p.y * scale;
-    const r = targets.find(b => x >= b.x-4 && y >= b.y-4 && x <= b.x+b.w+4 && y <= b.y+b.h+4)
+    const r = targets.find(b => x >= b.x && y >= b.y && x <= b.x+b.w && y <= b.y+b.h)
+      ?? targets.find(b => x >= b.x-4 && y >= b.y-4 && x <= b.x+b.w+4 && y <= b.y+b.h+4)
       ?? { x: x-43, y: y-19, w: 86, h: 38 };
-    return between({ x: (r.x-6)/scale, y: (r.y-6)/scale },
-      { x: (r.x+r.w+6)/scale, y: (r.y+r.h+6)/scale }, image.naturalWidth, image.naturalHeight);
+    const pad = Math.max(2, Math.min(6, Math.round(r.h*.2)));
+    return between({ x: (r.x-pad)/scale, y: (r.y-pad)/scale },
+      { x: (r.x+r.w+pad)/scale, y: (r.y+r.h+pad)/scale }, image.naturalWidth, image.naturalHeight);
   };
 }
 

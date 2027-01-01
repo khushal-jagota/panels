@@ -27,6 +27,19 @@ it("isolates a label above a bar and keeps moved and resized marks inside the pi
   expect(between({ x: 100.1, y: 201 }, { x: -3, y: 7.7 }, width, height)).toEqual({ x: 0, y: 7, w: 100, h: 73 });
   expect(between({ x: width, y: height }, { x: width, y: height }, width, height)).toEqual({ x: 99, y: 79, w: 1, h: 1 });
 
+  // A short word can bridge two taller words that the scan met first.
+  data.fill(0);
+  for (const [x, y, w, h] of [[3, 4, 12, 14], [21, 8, 8, 10], [35, 4, 12, 14],
+    [65, 4, 15, 14], [3, 23, 28, 12], [6, 44, 66, 26]]) {
+    for (let row = y; row < y+h; row++) for (let col = x; col < x+w; col++) data[4*(row*width+col)] = 255;
+  }
+  for (let row = 52; row < 62; row++) for (let col = 25; col < 49; col++) data[4*(row*width+col)] = 0;
+  const targets = await contours({ width, height, data } as ImageData);
+  expect(targets[0]).toEqual({ x: 6, y: 44, w: 66, h: 26 });
+  expect(targets).toContainEqual({ x: 3, y: 4, w: 44, h: 14 });
+  expect(targets).toContainEqual({ x: 65, y: 4, w: 15, h: 14 });
+  expect(targets).toContainEqual({ x: 3, y: 23, w: 28, h: 12 });
+
   // A drag inside preserves the mark, even against the edge of the window.
   const box = { x: 10, y: 20, w: 40, h: 30 };
   const start = { x: 30, y: 35 };
