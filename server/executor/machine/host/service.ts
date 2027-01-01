@@ -1,6 +1,7 @@
 import {
   answer_home,
   clean_message_files,
+  forget_earlier_helper,
   messages_app,
   serve_messages,
 } from '../../imessage/machine.ts';
@@ -856,6 +857,9 @@ export class MachineHostService {
         void clean_message_files(this.one_shot_children);
         const messages = messages_app();
         if (messages) {
+          void forget_earlier_helper(this.one_shot_children).catch((error: unknown) =>
+            console.warn('The earlier Messages helper is still in the list', String(error)),
+          );
           void remove_gbrain_helper(messages, homedir(), this.one_shot_children).catch(
             (error: unknown) => console.warn('GBrain Helper could not be removed', String(error)),
           );

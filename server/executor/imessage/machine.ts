@@ -174,6 +174,15 @@ async function has_receipts(): Promise<boolean> {
   return false;
 }
 
+/** Without this, System Settings lists the helper of the version before, too. macOS never used those permissions. */
+export async function forget_earlier_helper(children: OwnedOneShotChildren) {
+  for (const name of INSTALLED_NAMES.mac_messages_helper_identifier.earlier)
+    await run_command(children, ['/usr/bin/tccutil', 'reset', 'All', name], SYSTEM, {
+      limit_seconds: 10,
+      signal: children.signal,
+    });
+}
+
 // Only the signed helper can inspect Attachments. Its receipts survive a restart.
 export async function clean_message_files(children: OwnedOneShotChildren) {
   const { signal } = children;
