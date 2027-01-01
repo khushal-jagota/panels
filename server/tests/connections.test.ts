@@ -2366,6 +2366,13 @@ async function check_imessage(
   const linked = (await call('POST', '/keys', fields)).json();
   let account = linked.account_id;
   expect(account, linked.error?.message).toBeTruthy();
+  const stopped = async () =>
+    (await call('GET', ''))
+      .json()
+      .accounts.find((row: { account_id: string }) => row.account_id === account).mac
+      .reading_stopped;
+  // Nothing stops for a person who allowed only sending.
+  expect(await stopped()).toBeUndefined();
   const run = async (tool: string, input: object) =>
     (await agent('/run', { account, tool, input })).json();
   const chat = 'any;+;2';
@@ -2395,6 +2402,11 @@ async function check_imessage(
   expect(mac.sent.splice(0)).toEqual(['iMessage']);
   expect((await run('list_chats', {})).state).toBe('failed');
   expect(await permit('disk')).toEqual({ automation: true, disk: true, contacts: false });
+  mac.access.disk = false;
+  await permit('status');
+  expect(await stopped()).toBe(true);
+  await permit('disk');
+  expect(await stopped()).toBeUndefined();
   mac.access.automation = false;
   expect((await run('list_chats', {})).result.chats).toContainEqual(
     expect.objectContaining({ name: '+12025550101' }),

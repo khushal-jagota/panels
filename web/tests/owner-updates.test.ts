@@ -131,6 +131,16 @@ describe("the update cover and sidebar", () => {
     expect(stopped()?.title).toBe("Notion stopped");
     showStoppedCard([account("gmail", "Gmail", 9), account("notion", "Notion", 7)]);
     expect(stopped()).toMatchObject({ title: "2 services stopped", line: "Gmail and Notion", action: "See them" });
+    // iMessage: the Mac stopped the reading. A closed card comes again only after the reading worked.
+    const messages = (reading: boolean | null) => ({ ...account("imessage", "iMessage", null), mac: { machine_id: "mac", name: "Mac", is_away: false, sending: false,
+      access: reading === null ? null : { disk: reading, contacts: false }, ...(reading === false && { reading_stopped: true }) } });
+    showStoppedCard([messages(false)]);
+    expect(stopped()).toMatchObject({ title: "iMessage stopped", line: "Your agents cannot read messages", action: "Allow", picture: "connection-stopped" });
+    stopped()!.close!();
+    for (const [reading, comes] of [[null, false], [false, false], [true, false], [false, true], [true, false]] as const) {
+      showStoppedCard([messages(reading)]);
+      expect(!!stopped()).toBe(comes);
+    }
     showStoppedCard([]);
     expect(stopped()).toBeUndefined();
 

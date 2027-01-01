@@ -29,6 +29,14 @@ import { read_canonical_body } from '../mailbox/poll.ts';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 import { credential_path } from '../../credential_file.ts';
 import { ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
+import { remove_gbrain_helper } from '../../imessage/gbrain_helper.ts';
+
+vi.mock('../../imessage/gbrain_helper.ts', () => ({ remove_gbrain_helper: vi.fn(async () => {}) }));
+vi.mock('../../imessage/machine.ts', async (original) => ({
+  ...(await original<typeof import('../../imessage/machine.ts')>()),
+  messages_app: () => 'Helper.app',
+  clean_message_files: async () => {},
+}));
 
 async function check_probe_isolation(service: MachineHostService, root: string) {
   const reference = {
@@ -341,7 +349,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     const native_probe = vi.spyOn(service.child_processes, 'spawn');
     const gateway_start = vi.spyOn(service.gateway, 'start'),
       mailbox_start = vi.spyOn(service.mailbox, 'start'),
-      update_start = vi.spyOn(service.updates, 'start'),
+      update_start = vi.spyOn(service.updates, 'start').mockImplementationOnce(() => {}),
       sender_start = vi.spyOn(service.sender, 'start'),
       lease_start = vi.spyOn(service.lease, 'start');
     const starting = service.start();
@@ -355,6 +363,10 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     ]).toEqual([0, 0, 0, 0, 0]);
     credential_release.resolve();
     await starting;
+    // The version before reads with GBrain Helper. Until the update holds, that version can come back.
+    expect(remove_gbrain_helper).not.toHaveBeenCalled();
+    update_start.mock.calls[0]![0]!();
+    expect(remove_gbrain_helper).toHaveBeenCalledOnce();
     await observe_shutdown(
       catalog_entered.promise,
       options(),

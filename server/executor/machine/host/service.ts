@@ -1,7 +1,6 @@
 import {
   answer_home,
   clean_message_files,
-  forget_earlier_helper,
   messages_app,
   serve_messages,
 } from '../../imessage/machine.ts';
@@ -786,6 +785,15 @@ export class MachineHostService {
     this.ticket_file_sync.start();
     this.manager_file_sync.start();
   }
+  /** The version before reads with these helpers, so they stay until it cannot come back. */
+  private clean_after_earlier_helpers(): void {
+    void clean_message_files(this.one_shot_children);
+    const messages = messages_app();
+    if (messages)
+      void remove_gbrain_helper(messages, homedir(), this.one_shot_children).catch(
+        (error: unknown) => console.warn('GBrain Helper could not be removed', String(error)),
+      );
+  }
   private failed(error: unknown): void {
     this.failures.add(error);
     this.request_exit(1);
@@ -849,21 +857,14 @@ export class MachineHostService {
       this.controller.signal.throwIfAborted();
       await this.mailbox.start(() => {
         this.controller.signal.throwIfAborted();
-        this.updates.start(() => this.lease.wake());
+        this.updates.start(() => {
+          this.lease.wake();
+          this.clean_after_earlier_helpers();
+        });
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
         this.cleanup_loop.start();
-        void clean_message_files(this.one_shot_children);
-        const messages = messages_app();
-        if (messages) {
-          void forget_earlier_helper(this.one_shot_children).catch((error: unknown) =>
-            console.warn('The earlier Messages helper is still in the list', String(error)),
-          );
-          void remove_gbrain_helper(messages, homedir(), this.one_shot_children).catch(
-            (error: unknown) => console.warn('GBrain Helper could not be removed', String(error)),
-          );
-        }
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();

@@ -268,7 +268,7 @@ Before, the memory read with an app of its own, GBrain Helper. At the first star
 3. Press **Allow reading**. On the Mac, turn on Regular Staff Messages Helper under Full Disk Access.
 4. For Apple Contacts, press **Allow names** and answer the question on the Mac.
 
-If iMessage was already connected in Connections with **Allow reading**, steps 2 and 3 are done. The Mac removes GBrain Helper, its data and its access by itself after the update, but only the copy that Regular Staff installed. If GBrain Helper also serves another program, it stays.
+If iMessage was already connected in Connections with **Allow reading**, steps 2 and 3 are done. When the update of that Mac holds and cannot go back any more, the Mac removes GBrain Helper, its data and its access by itself, but only the copy that Regular Staff installed. If GBrain Helper also serves another program, it stays.
 
 ## Pictures and documents
 

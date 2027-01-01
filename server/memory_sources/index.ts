@@ -139,7 +139,7 @@ export class MemorySources {
     for (const source of MAC_SOURCES) {
       const choice = choices[source];
       if (!choice?.on) continue;
-      const login = imessage.login_of(choice.machine_id);
+      const login = imessage.login_of(choice.machine_id, source === 'imessage');
       const { account_id } = await accounts.take_over('imessage', login);
       this.learn_from_mac(account_id, source, true);
     }
