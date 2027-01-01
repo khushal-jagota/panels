@@ -363,7 +363,7 @@ try {
   if (iphone) {
     await until(() => output().includes(`Update for version ${releases.a.version} is not available`), 'startup check with no update');
     await page.reload();
-    await page.locator('html[data-panels-ready]').waitFor();
+    await page.locator('html[data-regular-staff-ready]').waitFor();
     await seedIPhoneDraft(page);
     await checkIPhoneDraft(page, 'before restart');
     log('Exact iPhone draft verified before restart.');
@@ -393,7 +393,7 @@ try {
     log(`offered ${feed.version} while A remained open`);
     await page.reload();
     if (combined) {
-      await page.locator('html[data-panels-ready]').waitFor();
+      await page.locator('html[data-regular-staff-ready]').waitFor();
       const cachedOffer = await page.evaluate(() =>
         (window as unknown as { regularStaff: { macUpdateAvailable(): Promise<boolean> } }).regularStaff.macUpdateAvailable());
       assert.equal(cachedOffer, false);

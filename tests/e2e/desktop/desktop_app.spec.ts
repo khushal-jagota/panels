@@ -548,7 +548,7 @@ test('the screens reach the server through the app, and links leave it', async (
         return JSON.parse(request.identity!);
       });
       const nativeIdentity = identities[0];
-      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 11, address_scheme: 'regularstaff', device_id: expect.any(String) });
+      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 13, address_scheme: 'regularstaff', device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
       expect(await page.evaluate(() => (window as unknown as { regularStaff: { liveConnection(): Promise<unknown> } }).regularStaff.liveConnection()))
         .toEqual({ address: server.base, identity: nativeIdentity });

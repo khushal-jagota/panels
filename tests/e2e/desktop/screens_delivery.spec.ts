@@ -13,7 +13,7 @@ import { connectThisMac, launchDesktopApp } from '../support/desktop.ts';
 function snapshot(label: string, ready = true): { digest: string; payload: ScreenPayload } {
   const source: Record<string, string> = {
     'web/dist/index.html': `<!doctype html><html><head><meta charset="utf-8"><title>Screen ${label}</title></head><body style="margin:4rem;background:${label === 'A' ? '#e9f3fa' : '#eaf7ed'};font:24px system-ui"><h1>Screen ${label}</h1><p id="script">Script has not started</p><script src="/static/screen-marker.js"></script></body></html>`,
-    'static/screen-marker.js': `document.getElementById('script').textContent='Script ${label}';${ready ? "document.documentElement.dataset.regularStaffReady='true';" : ''}`,
+    'static/screen-marker.js': `document.getElementById('script').textContent='Script ${label}';${ready ? "document.documentElement.dataset.regularStaffReady='true';" : "// It stops before regularStaffReady."}`,
   };
   const manifest: ScreenPayload['manifest'] = {
     version: 1,
@@ -75,7 +75,7 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     await expect.poll(() => downloads.some((entry) => entry.digest === copies.B.digest), { timeout: 30_000 }).toBe(true);
     await expect(page.locator('h1')).toHaveText('Screen A');
     for (const entry of downloads) {
-      expect(JSON.parse(entry.identity ?? '{}')).toMatchObject({ kind: 'desktop', bridge_version: 11 });
+      expect(JSON.parse(entry.identity ?? '{}')).toMatchObject({ kind: 'desktop', bridge_version: 13 });
       expect(entry.origin).toBeUndefined();
     }
 
