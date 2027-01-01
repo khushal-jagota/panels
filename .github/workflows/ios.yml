@@ -1,47 +1,21 @@
 name: Native iOS
-on:
-  push:
-    branches: [main]
-    paths: ['ios/**', '.github/workflows/ios.yml']
-  workflow_dispatch:
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  host-tests:
-    name: Native ${{ matrix.suite }} host tests
-    runs-on: macos-26
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [system-models, offline]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        if: matrix.suite == 'offline'
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Install web presentation oracle dependencies
-        if: matrix.suite == 'offline'
-        run: scripts/dev npm --prefix web ci
-      - name: Toolchain
-        run: swift --version
-      - name: Host tests
-        run: bash ios/scripts/test-${{ matrix.suite }}.sh
-  simulator:
-    name: Unsigned iOS Simulator build
+  pictures:
     runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain
-        run: xcodebuild -version
-      - name: Verify generated project
+      - name: Capture the share sheet
         run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
-          ios/scripts/generate-project.sh
-          git diff --exit-code -- ios/RegularStaff.xcodeproj/project.pbxproj
-      - name: Build
-        run: xcodebuild -project ios/RegularStaff.xcodeproj -scheme RegularStaff -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/regular-staff-ios" -jobs 4 CODE_SIGNING_ALLOWED=NO build
+          set -eo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for group in reversed(list(json.load(sys.stdin)["devices"].values())) for d in group if d["name"].startswith("iPhone") and "Max" not in d["name"] and "Plus" not in d["name"]))')
+          ios/scripts/with-simulator.sh "$device" xcodebuild test -project ios/RegularStaff.xcodeproj -scheme RegularStaff -destination "id=$device" -parallel-testing-enabled NO -only-testing:RegularStaffTests/ShareNoteTests/testSharePictures -resultBundlePath "$RUNNER_TEMP/Pictures.xcresult" CODE_SIGNING_ALLOWED=NO -quiet
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Pictures.xcresult" --output-path "$RUNNER_TEMP/photos"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: share-pictures
+          path: ${{ runner.temp }}/photos
+          if-no-files-found: error

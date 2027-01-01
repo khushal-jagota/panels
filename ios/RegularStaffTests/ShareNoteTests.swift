@@ -4,6 +4,39 @@ import XCTest
 
 /// Risk: the note box asks for a size at each letter, and the whole sheet is laid out again.
 @MainActor final class ShareNoteTests: XCTestCase {
+    func testSharePictures() async throws {
+        for name in ["normal", "unreadable", "three-lines"] {
+            let model = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.invalid")!),
+                                   saved: SavedShareManagers(read: { nil }, store: { _ in }), failedShares: nil) { }
+            let item = ShareItem(kind: .link, name: "Garden plans")
+            item.title = "Garden plans"
+            if name == "normal" { item.text = "https://example.org/garden" }
+            else { item.fail(CocoaError(.fileReadUnknown)) }
+            model.items = [item]
+            let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+            window.rootViewController = UIHostingController(rootView: ShareSheetView(model: model) {})
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(500))
+            if name == "three-lines" {
+                let note = try XCTUnwrap(Self.find(ShareNoteTextView.self, in: window))
+                note.becomeFirstResponder()
+                note.insertText("Check the garden plan.\nCount the new trees.\nMark the shady spots.")
+                note.resignFirstResponder()
+                try await Task.sleep(for: .seconds(1))
+            }
+            window.layoutIfNeeded()
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let picture = XCTAttachment(image: image)
+            picture.name = name
+            picture.lifetime = .keepAlways
+            add(picture)
+        }
+    }
+
     func testTheNoteAsksForANewHeightOnlyWhenItsLinesChange() async throws {
         let model = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.invalid")!),
                                saved: SavedShareManagers(read: { nil }, store: { _ in }), failedShares: nil) { }
