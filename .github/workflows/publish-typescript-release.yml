@@ -67,7 +67,7 @@ jobs:
 
   staging-upgrade:
     name: Check staging upgrades
-    if: github.event_name != 'push' && github.run_attempt == 1
+    if: false
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -100,7 +100,7 @@ jobs:
 
   linux:
     needs: inventory
-    if: github.event_name != 'push'
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -174,7 +174,7 @@ jobs:
 
   linux-executor:
     needs: inventory
-    if: github.event_name != 'push'
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:

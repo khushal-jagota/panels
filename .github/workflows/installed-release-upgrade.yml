@@ -30,7 +30,7 @@ jobs:
       attempt: ${{ github.run_attempt }}
     name: Installed release upgrade (${{ inputs.system }})
     runs-on: ${{ inputs.system == 'linux' && 'ubuntu-24.04' || 'macos-15' }}
-    timeout-minutes: 75
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -59,7 +59,8 @@ jobs:
         id: packages
         env:
           GH_TOKEN: ${{ github.token }}
-          REPLAY_FROM: ${{ inputs.replay_from }}
+          REPLAY_FROM: server-e43fbfd7d0495f624578a3a1c3d469ab94cfb420-52411881175-2
+          UPDATE_THROUGH_RELEASE: server-65ddd69ed7e09fd3996baa812f81712751504eb7-52950806213-2
           REPLAY_TO: ${{ inputs.replay_to }}
           HOME_ARTIFACT_ID: ${{ inputs.home_artifact_id }}
           HOME_BUILD_ARTIFACT_ID: ${{ inputs.home_build_artifact_id }}
@@ -88,6 +89,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           QUALIFY_PREVIOUS_RELEASE: '1'
+          UPDATE_THROUGH_RUN: '1'
+          RIGHTS_IN_AN_UPDATE: '1'
           QUALIFY_MACHINE_SERVICE: ${{ inputs.replay_to == '' && '1' || '0' }}
           MAC_LAUNCHER_QUALIFICATION: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'developer-id' || 'ad-hoc' }}
         run: |

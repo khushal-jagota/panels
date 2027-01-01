@@ -234,6 +234,29 @@ def main():
                       "artifact_ids": ids, "home_sha256": home_digest, "machine_sha256": machine["archive_sha256"]}
     }, indent=2))
     print(f"Predecessor {old_sha}, candidate {sha}, home {home_digest}, machine {machine['archive_sha256']}")
+    through = os.environ.get("UPDATE_THROUGH_RELEASE")
+    if through:
+        # The public release itself, as GitHub has it. Only the asset numbers are those of this feed.
+        via = ROOT / "via"
+        via.mkdir()
+        release = github(f"releases/tags/{through}")
+        ids = {item["name"]: item["id"] for item in release["assets"]}
+        for name, file in [("mac-home.zip", "mac-home.zip"), ("mac.zip", "machine.zip"), ("publication.json", "public.json")]:
+            github(f"releases/assets/{ids[name]}", via / file)
+        target = json.loads((via / "public.json").read_bytes())
+        (via / "public.json").unlink()
+        # This feed has no Linux file, as the one of the candidate.
+        for key in ("publishing_run", "linux_executor"):
+            target.pop(key, None)
+        for part, number in [(target, 2), (target["mac"], 3), (target["mac_home"], 4)]:
+            part["artifact_id"] = number
+            part.pop("artifact_size", None)
+        via_sha = target["manifest"]["app_sha"]
+        (via / "releases.json").write_text(json.dumps([{"tag_name": through, "target_commitish": via_sha,
+            "html_url": release["html_url"], "published_at": "2025-12-31T00:00:00Z",
+            "draft": False, "prerelease": False, "assets": assets}]))
+        (via / "publication.json").write_text(json.dumps(target))
+        (ROOT / "via.sha").write_text(via_sha)
 
 
 if __name__ == "__main__":
