@@ -15,7 +15,8 @@ import { mac_launcher_program } from '../../../installation/service_definition.t
 import { digest_machine_build } from '../machine_identity.ts';
 
 const execute = promisify(execFile);
-const run = (file: string, argv: string[]) => execute(file, argv, { timeout: 30_000 });
+// The first call of otool on a fresh Mac looks for the developer tools and can take a minute.
+const run = (file: string, argv: string[]) => execute(file, argv, { timeout: 180_000 });
 const developer_id = (app: string) =>
   run('/usr/bin/codesign', [
     '--verify',
