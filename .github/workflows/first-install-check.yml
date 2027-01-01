@@ -2,7 +2,7 @@ name: First install check
 
 on:
   pull_request:
-    branches: [staging]
+    branches: [staging, test/first-install-base]
     types: [opened, synchronize, reopened, edited, closed]
 
 # A new push stops the old run. An edit of the text alone gets its own group, so it stops nothing.
