@@ -106,7 +106,11 @@ private struct ShareItemCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .regularStaffCard(Palette.surface2, radius: 12)
-        case .link where item.error == nil:
+        case .link where item.unreadableLink:
+            row(title: item.title ?? "Link", detail: "Unreadable link", failed: true) {
+                Image(systemName: "link").foregroundStyle(Palette.errorText)
+            }
+        case .link:
             let address = item.text ?? "", host = Self.host(item.text)
             row(title: item.title.map(InlineMarkdown.label) ?? host, detail: item.title == nil ? address : host, failed: false) {
                 Text(host.prefix(1).uppercased()).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.tertiary)
