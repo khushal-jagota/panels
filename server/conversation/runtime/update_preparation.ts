@@ -18,20 +18,16 @@ export function update_interrupted_work(
   );
   const metadata = host.options.store.update_work_metadata(working.map(([identity]) => identity));
   const affected = machine_ids === undefined ? null : new Set(machine_ids);
-  return [
-    ...new Set(
-      working
-        .filter(
-          // Work that no record places on a machine counts as interrupted.
-          ([identity]) => {
-            const machine_id = metadata.get(identity)?.[1];
-            return affected === null || machine_id === undefined || affected.has(machine_id);
-          },
-        )
-        .map(
-          ([identity, state]) =>
-            metadata.get(identity)?.[0] ?? `${state.record.backend_key} conversation`,
-        ),
-    ),
-  ];
+  return working
+    .filter(
+      // Work that no record places on a machine counts as interrupted.
+      ([identity]) => {
+        const machine_id = metadata.get(identity)?.[1];
+        return affected === null || machine_id === undefined || affected.has(machine_id);
+      },
+    )
+    .map(
+      ([identity, state]) =>
+        metadata.get(identity)?.[0] ?? `${state.record.backend_key} conversation`,
+    );
 }

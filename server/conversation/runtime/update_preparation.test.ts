@@ -59,7 +59,7 @@ test('interruption filters active and background work by the stored destination'
             ['changed', ['Changed agent', 'linux']],
             ['unchanged', ['Unchanged agent', 'darwin']],
             ['background', ['Background agent', 'linux']],
-            ['queued', ['Queued agent', 'linux']],
+            ['queued', ['Changed agent', 'linux']],
             ['steered', ['Steered agent', 'darwin']],
           ]),
       },
@@ -68,13 +68,13 @@ test('interruption filters active and background work by the stored destination'
   expect(update_interrupted_work(host, ['linux'])).toEqual([
     'Changed agent',
     'Background agent',
-    'Queued agent',
+    'Changed agent',
   ]);
   expect(update_interrupted_work(host)).toEqual([
     'Changed agent',
     'Unchanged agent',
     'Background agent',
-    'Queued agent',
+    'Changed agent',
     'Steered agent',
   ]);
   expect(read_queue).not.toHaveBeenCalled();
