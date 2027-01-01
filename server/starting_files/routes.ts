@@ -9,6 +9,7 @@ interface FileAddress {
 }
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, { database, clock }) => {
+  // Short read: a person writes these files by hand, so there are only some tens of rows.
   app.get('/starting-files', () => ({ starting_files: database.read(read_starting_files) }));
   app.post('/starting-files', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
