@@ -1,3 +1,4 @@
+import { scripted_launcher } from './scripted_launcher.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -30,7 +31,7 @@ export async function prepare_machine_providers(input: {
   ] as const)
     await writeFile(
       join(bin, name),
-      `#!${node}\nObject.assign(process.env, ${JSON.stringify(extra)});\nawait import(${JSON.stringify(join(source, 'server/drivers', script))});\n`,
+      scripted_launcher(node, join(source, 'server/drivers', script), extra),
       { mode: 0o755 },
     );
   await writeFile(join(root, label + '-claude-launch.json'), '{}');
