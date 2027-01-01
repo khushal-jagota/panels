@@ -165,6 +165,7 @@ async function localize_ticket_folder(
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
         staff_command: options.staff_command,
         memory_enabled: input.memory_enabled,
+        starting_home: input.starting_home,
         on_fresh_copy: options.on_fresh_copy,
         tell_worker: options.tell_worker,
         after_move: input.bring_ticket_files === true,
@@ -252,6 +253,7 @@ async function supervisor_home(
       undefined,
       options.staff_command,
       input.memory_enabled,
+      input.starting_home,
     );
     if (input.manager_frame !== undefined)
       // The home keeps the frame and sends it with the next start.

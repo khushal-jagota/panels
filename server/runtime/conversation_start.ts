@@ -64,6 +64,8 @@ import { conversation_execution_refusal } from '../tickets/execution_admission.t
 import type { TicketExecutionRefusal } from '../tickets/execution_admission.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import { has_skill, read_skill_source } from '../skills/data.ts';
+import { read_starting_files } from '../starting_files/data.ts';
+import { choose_ticket_instructions, read_stages_in_files } from '../starting_files/homes.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';
 import { ticket_repositories_text } from '../ticket_workspaces/repository_text.ts';
 import { new_stage_request } from './logic/worker_step_prompt.ts';
@@ -257,12 +259,14 @@ export function worker_resolve(
     ...options,
     explicit: options.workspace_folder,
   });
+  const in_files = database.read((sql) => read_stages_in_files(sql, ticket.id)) !== null;
   const values = resolve_worker_conversation_start({
     ticket_id: ticket.id,
     choice: pick ?? tickets.ticket_run_choice(ticket),
     workspace_folder: project_workspace,
     workspace_path_policy,
     machine_id: ticket.machine_id,
+    instructions_in_files: in_files,
   });
   values.role_materials = new ConversationRoleMaterials({
     ...values.role_materials,
@@ -278,9 +282,13 @@ export function worker_resolve(
           name && has_skill(sql, name) ? read_skill_source(sql, name) : '';
         return [
           '',
-          skill('panels'),
-          skill('panels-worker'),
-          render_worker_guide(ticket.workflow, skill(ticket.workflow.specialist_skill)),
+          ...(in_files
+            ? []
+            : [
+                skill('panels'),
+                skill('panels-worker'),
+                render_worker_guide(ticket.workflow, skill(ticket.workflow.specialist_skill)),
+              ]),
           new_stage_request(ticket),
         ].join('\n\n');
       }) +
@@ -343,6 +351,7 @@ export function agent_resolve_from_sql(
     workspace_folder: chief_home_folder(dirname(resolve(db_path))),
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
+    instructions_in_files: read_starting_files(sql, 'chief').length > 0,
   });
   require_usable_model(sql, values.backend_key, values.model, values.machine_id, values.account_id);
   return complete_choice(sql, values);
@@ -379,6 +388,7 @@ export function manager_resolve(
     workspace_folder: options.workspace_folder ?? manager_home_folder(database, item.id),
     shared_workspace_folder: '',
     machine_id: database.read((sql) => agent_machine_id(sql, { kind: 'manager', id: item.id })),
+    instructions_in_files: database.read((sql) => read_starting_files(sql, 'manager')).length > 0,
   });
   return database.read((sql) => complete_choice(sql, values));
 }
@@ -680,6 +690,7 @@ export async function send_to_ticket_conversation(
   const ticket = database.read((sql) => tickets.read_ticket(sql, ticket_id));
   if (options.conversation_id === null && ticket.conversation_id === null) {
     const making = options.created_conversation_id ?? new_conversation_id();
+    choose_ticket_instructions(database, ticket, options.now);
     const values = worker_resolve(database, ticket, options.pick ?? null, {
       worker_type_registry: options.worker_type_registry,
     });

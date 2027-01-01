@@ -1,3 +1,4 @@
+import { choose_ticket_instructions } from '../starting_files/homes.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { keep_waiting_messages } from '../message_delivery/data/messages.ts';
 import {
@@ -381,6 +382,7 @@ export async function move_work(
         const first = first_message(database, owner);
         if (owner.kind === 'ticket') {
           const ticket = database.read((sql) => read_ticket(sql, owner.id));
+          if (ticket.conversation_id === null) choose_ticket_instructions(database, ticket, now());
           const conversation_id =
             ticket.conversation_id ??
             (

@@ -120,6 +120,8 @@ const refused: Record<string, readonly RouteCase[]> = {
     ['PATCH', '/api/skills/panels', { text: 'sample' }],
     ['PUT', '/api/skills/panels/files', {}],
     ['DELETE', '/api/skills/panels'],
+    ['POST', '/api/starting-files', {}],
+    ['DELETE', '/api/starting-files/worker/guide/writing.md'],
     ['POST', '/api/worker-types', {}],
   ],
   'Worker and agent execution, including message and recap delivery': [

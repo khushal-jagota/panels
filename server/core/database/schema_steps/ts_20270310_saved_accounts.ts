@@ -2,7 +2,7 @@ import type { SchemaStepBody } from './contracts.ts';
 
 /** Freeze the choice that an unnamed start made before this update. */
 export const saved_accounts_step: SchemaStepBody = {
-  revision: 'ts_20270308_saved_accounts',
+  revision: 'ts_20270310_saved_accounts',
   apply(tx) {
     for (const [table, prefix, machine] of [
       ['tickets', 'employee', 'machine_id'],

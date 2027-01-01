@@ -971,7 +971,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
-  ts_20270308_saved_accounts(tx) {
+  ts_20270310_saved_accounts(tx) {
     if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
       return {
         read: (sql) =>
@@ -1007,6 +1007,20 @@ const assertions: Record<string, UpgradeAssertion> = {
           'SELECT (SELECT count(*) FROM boss_chat_places) AS places,(SELECT count(*) FROM boss_chat_cards) AS cards',
         ),
       expected: { places: 0, cards: 0 },
+    };
+  },
+  ts_20270308_starting_files() {
+    // An updated home has no sets yet, so its agents start as before.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS files FROM starting_files'),
+      expected: { files: 0 },
+    };
+  },
+  ts_20270309_ticket_stage_files() {
+    // A Ticket from before the update keeps its guide in its messages.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS tickets FROM ticket_stage_files'),
+      expected: { tickets: 0 },
     };
   },
   ts_20270216_learning(tx) {
