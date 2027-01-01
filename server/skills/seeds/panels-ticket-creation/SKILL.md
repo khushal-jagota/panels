@@ -34,17 +34,17 @@ Give the Ticket a clear title of 3 to 6 words that names the outcome. Do not use
 
 Use the scope check in `panels`. **A Brief holds what the User asked for and what the Worker cannot find itself**: their words, their picture or recording, an earlier decision that still counts, an agreed exception, a dependency. If it helps this Ticket, one line says what the User must see or feel when it is right. Most Briefs fit on one phone screen.
 
-**Communicate what the User communicated, and nothing more.** Give their words. Where the words are unclear, for example from dictation, say the same thing in plain words beside them. The plain words add no wish, place or case.
+**Take on the frame of the User: what they want, and why.** Give their words first. Where the words are unclear, for example from dictation, say the same thing in plain words beside them. Then add what you know that serves what they want: a problem that keeps coming back, a preference of theirs, or the same fault in another place.
 
 Leave these out:
 
 - Places in the code. The Worker finds them.
 - Rules for writing and rules for working. The skills hold them. An instruction that the User gave for this Ticket goes in.
-- Lists of tests to run and pictures to make.
-- Other apps, screens or cases that the User did not name.
+- Tests to run and pictures to make.
+- Other apps or screens that you add by habit, with no reason from what the User wants.
 - The method, unless the User chose it.
 
-Before you create the Ticket, read the Brief again and cut each line that the User did not ask for and the Worker does not need from you.
+Before you create the Ticket, read the Brief again and cut each line that does not help the Worker reach what the User wants.
 
 When a Ticket must figure something out, keep your guess out of it: no expected cause and no reading of yours, in the Brief, in a later message or in a note. Give the User's words, the facts and the sources. Only a strong idea goes in, with the evidence for it, marked as an idea to test.
 
