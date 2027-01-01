@@ -1,5 +1,5 @@
 /**
- * `panels file get` for a Worker, through machine code and with a direct call.
+ * `staff file get` for a Worker, through machine code and with a direct call.
  * Risk: a copy differs from the served file, opens more than the Worker can read, or lets a page
  * that another agent wrote choose where the command writes or connects.
  */
@@ -9,6 +9,11 @@ import { mkdir, readFile, readdir, stat, symlink, utimes, writeFile } from 'node
 import { createServer, type AddressInfo } from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
+import { ConversationMessageFiles } from '../../conversation/record/message_files.ts';
+import { ConversationStore } from '../../conversation/record/data/store.ts';
+import { AgentMessageEventPayload } from '../../conversation/events.ts';
+import { MessageFile, text_message_content } from '../../conversation/message_content.ts';
+import { handover } from '../../conversation/runtime/handover.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { create_commands } from '../../cli/commands.ts';
 import { run as run_cli } from '../../cli/main.ts';
@@ -49,8 +54,8 @@ export async function prove_file_copies(
     return conversation_id;
   });
   const direct = {
-    PLAN_SERVER_URL: worker.server_url,
-    PLAN_LAUNCH_TOKEN: issue_launch_token(database, conversation),
+    REGULAR_STAFF_SERVER_URL: worker.server_url,
+    REGULAR_STAFF_LAUNCH_TOKEN: issue_launch_token(database, conversation),
   };
   const files = join(dirname(db_path), 'files');
   const machine = join(dirname(db_path), 'file-machine');
@@ -88,7 +93,7 @@ export async function prove_file_copies(
   ) => {
     const TMPDIR = join(machine, `scratch-${++copies}`);
     await mkdir(TMPDIR, { recursive: true });
-    const env = { ...environment, TMPDIR, PLAN_TICKET_ID: worker.ticket_id };
+    const env = { ...environment, TMPDIR, REGULAR_STAFF_TICKET_ID: worker.ticket_id };
     const args = ['file', 'get', link, '--json'];
     const stdin = async () => Buffer.alloc(0);
     const result = limits
@@ -105,9 +110,9 @@ export async function prove_file_copies(
     return { ...result, TMPDIR, written };
   };
   const through_machine = {
-    PLAN_EXECUTOR_ROOT: machine,
-    PLAN_EXECUTOR_CHILD_ID: worker.child.child_id,
-    PLAN_EXECUTOR_CAPABILITY: 'fixture-capability',
+    REGULAR_STAFF_EXECUTOR_ROOT: machine,
+    REGULAR_STAFF_EXECUTOR_CHILD_ID: worker.child.child_id,
+    REGULAR_STAFF_EXECUTOR_CAPABILITY: 'fixture-capability',
   };
   const refused = async (link: string) => {
     const messages = [];
@@ -122,7 +127,7 @@ export async function prove_file_copies(
     expect(messages[0]).toEqual(messages[1]);
     // Each refusal names the agent that can help and the command that it needs.
     expect(messages[0].detail.help).toContain(
-      `panels send-message --ticket ${worker.ticket_id} --file PATH`,
+      `staff send-message --ticket ${worker.ticket_id} --file PATH`,
     );
     return messages[0].message as string;
   };
@@ -145,6 +150,35 @@ export async function prove_file_copies(
         );
       sql.run("UPDATE tickets SET manager_id='m_current' WHERE id=?", [worker.ticket_id]);
     });
+    // A handover gives the agent a reference, so exercise its exact commands with both transports.
+    const chatFiles = new ConversationMessageFiles(db_path);
+    const saved = await chatFiles.keep(conversation, Buffer.from('Invented attachment'), {
+      media_type: 'text/plain',
+    });
+    new ConversationStore(database, { integer_now: () => 100 }).append_events(conversation, [
+      new AgentMessageEventPayload({
+        content: [
+          ...text_message_content('Invented chat detail'),
+          new MessageFile({
+            stored_file_id: saved.stored_file_id,
+            media_type: 'text/plain',
+            file_name: 'Outline.txt',
+            byte_count: 19,
+          }),
+        ],
+      }),
+    ]);
+    const note = database.read((sql) => handover(sql, conversation));
+    const history = note.match(/staff api GET '([^']+)'/)![1];
+    const link = note.match(/Outline\.txt\]\(([^)]+)\)/)![1];
+    for (const source of [through_machine, direct]) {
+      const read = await run_cli(['api', 'GET', history], source);
+      expect(read.exit_code, read.stderr).toBe(0);
+      expect(read.stdout).toContain('Invented chat detail');
+      const file = await get(link, source);
+      expect(file.exit_code, file.stderr).toBe(0);
+      expect(await readFile(JSON.parse(file.stdout).path, 'utf8')).toBe('Invented attachment');
+    }
     const other = create(database, { title: 'Reel design' });
     const site = `tickets/${other.id}/artifacts/site`;
     const page = Buffer.from(
@@ -307,7 +341,7 @@ export async function prove_file_copies(
     const call = (method: string, path: string, headers: Record<string, string> = {}) =>
       fetch(worker.server_url + path, {
         method,
-        headers: { authorization: `Bearer ${direct.PLAN_LAUNCH_TOKEN}`, ...headers },
+        headers: { authorization: `Bearer ${direct.REGULAR_STAFF_LAUNCH_TOKEN}`, ...headers },
         ...(method === 'PUT' ? { body: '{"content":"changed"}' } : {}),
       });
     for (const id of ['m_current', 'si_old'])

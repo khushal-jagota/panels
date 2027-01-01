@@ -13,7 +13,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 const ask = (number: number, ...commands: string[]) =>
-  '```panels\n' +
+  '```staff\n' +
   JSON.stringify({
     reply_to: number,
     calls: commands.map((command) => ({ command, text: 'Words.' })),
@@ -95,7 +95,7 @@ function world(answers: Record<number, string>) {
           signal.throwIfAborted();
         },
         async run(_program, args, { environment } = {}) {
-          const id = environment!.PANELS_WRITE_ID!;
+          const id = environment!.REGULAR_STAFF_WRITE_ID!;
           if (!seen.has(id)) state.writes.push(args[0]!);
           seen.add(id);
           state.on_write();
@@ -360,15 +360,15 @@ test('three wrong forms in a row end the turn', async () => {
   expect(cut.state.sent[1]![1]).toMatch(/wrong form, so nothing ran[^]*Go on\.$/);
 });
 
-// Risk: a start that a person did not allow counts as an unknown start.
-test('without the yes of a person nothing starts, and a very late answer is asked for', async () => {
+// Risk: a start that never ran counts as an unknown start.
+test('a maker that cannot start starts nothing, and a very late answer is asked for', async () => {
   const answers: Record<number, string> = {};
   const { state, maker, turn } = world(answers);
-  let reason: string | null = 'You did not agree.';
+  let reason: string | null = 'GitHub is signed out.';
   maker.cannot_start = async () => reason;
-  await expect(turn('Count.')).rejects.toThrow('You did not agree.');
-  await expect(turn('Again.')).rejects.toThrow('You did not agree.');
-  await expect(turn('Again.')).rejects.toThrow('You did not agree.');
+  await expect(turn('Count.')).rejects.toThrow('GitHub is signed out.');
+  await expect(turn('Again.')).rejects.toThrow('GitHub is signed out.');
+  await expect(turn('Again.')).rejects.toThrow('GitHub is signed out.');
   expect(state.starts).toEqual([]);
   reason = null;
   state.on_read = () => {

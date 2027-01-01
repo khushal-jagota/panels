@@ -186,10 +186,10 @@ async function owned_server(
     HOME: 'homes/user',
     CODEX_HOME: 'homes/codex',
     CLAUDE_CONFIG_DIR: 'homes/claude',
-    PLAN_APP_ROOT: 'app',
-    PLAN_WORKSPACE_ROOT: 'workspace',
-    PLAN_LOGS_DIR: 'logs',
-    PLAN_BACKUP_DIR: 'backups',
+    REGULAR_STAFF_APP_ROOT: 'app',
+    REGULAR_STAFF_WORKSPACE_ROOT: 'workspace',
+    REGULAR_STAFF_LOGS_DIR: 'logs',
+    REGULAR_STAFF_BACKUP_DIR: 'backups',
   })) {
     const target = join(root, suffix);
     mkdirSync(target, { recursive: true });
@@ -197,24 +197,24 @@ async function owned_server(
     expect(relative(root, target).startsWith('..')).toBe(false);
   }
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: path,
-    PLAN_CONFIG_PATH: join(root, 'absent-config.yaml'),
-    PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
-    PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
-    PLAN_CREDENTIAL_KEY_PATH: join(root, 'credential.key'),
-    PLAN_TEST_MODE: '0',
-    PLAN_DISPATCH_ENABLED: 'true',
-    PLAN_TICK_SECONDS: '1',
-    PLAN_PORT: '0',
-    PLAN_APP_SHA: 'a'.repeat(40),
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_CONFIG_PATH: join(root, 'absent-config.yaml'),
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: join(root, 'credential.key'),
+    REGULAR_STAFF_TEST_MODE: '0',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'true',
+    REGULAR_STAFF_TICK_SECONDS: '1',
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_APP_SHA: 'a'.repeat(40),
   }))
     vi.stubEnv(key, value);
   if (startup?.reader_threads === false)
-    for (const key of ['PLAN_READ_THREADS_LISTS', 'PLAN_READ_THREADS_VERSIONS'])
+    for (const key of ['REGULAR_STAFF_READ_THREADS_LISTS', 'REGULAR_STAFF_READ_THREADS_VERSIONS'])
       vi.stubEnv(key, 'false');
-  vi.stubEnv('PLAN_SERVER_LISTENER_FD', undefined);
-  vi.stubEnv('PLAN_TICKET_SCRATCH_ROOT', undefined);
-  vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
+  vi.stubEnv('REGULAR_STAFF_SERVER_LISTENER_FD', undefined);
+  vi.stubEnv('REGULAR_STAFF_TICKET_SCRATCH_ROOT', undefined);
+  vi.stubEnv('REGULAR_STAFF_TICKET_SCRATCH_DATABASE', undefined);
   expect(process.env.VITEST).toBe('true');
   const provider = {
     available: async () => published,
@@ -433,7 +433,10 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     const iphone = { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816', build: 999_999 };
     const install = await fetch(owned.server.address + '/api/updates/install', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-panels-client': JSON.stringify(iphone) },
+      headers: {
+        'content-type': 'application/json',
+        'x-regular-staff-client': JSON.stringify(iphone),
+      },
       body: JSON.stringify({ app_sha: 'b'.repeat(40) }),
     });
     expect(install.status).toBe(200);
@@ -720,7 +723,7 @@ test.each(['candidate', 'retained'] as const)(
     let lock: number | undefined, client: MachineHttpClient | undefined;
     const owned = await owned_server(undefined, {
       before_start(root) {
-        vi.stubEnv('PLAN_SERVER_CONTROL_SOCKET', socket);
+        vi.stubEnv('REGULAR_STAFF_SERVER_CONTROL_SOCKET', socket);
         mkdirSync(join(root, 'app'), { recursive: true });
         writeFileSync(join(root, 'app/manifest.json'), JSON.stringify({ app_sha: current }));
         pin_existing(root, current);

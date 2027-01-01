@@ -49,7 +49,7 @@ alarm all ask it. `read_phones` and `PHONE_COLUMNS` in `server/notifications/apn
 and reply. The service has no message key. It sees which phone, when, one of three sizes, and if the alert is urgent.
 For a refused reply it also sees the random ID of the message. A Lock Screen card cannot be locked, so the service sees
 its two numbers. The title of the newest item is not sent, and the Dynamic Island shows the numbers.
-`server/notifications/logic/locked_alert.ts` holds the form, and `ios/PanelsTests/Fixtures/locked-alerts.json` holds examples that the home
+`server/notifications/logic/locked_alert.ts` holds the form, and `ios/RegularStaffTests/Fixtures/locked-alerts.json` holds examples that the home
 and the app both test. A text that is too long is cut at a complete character.
 
 **The answers of the service.**
@@ -68,7 +68,7 @@ their own clock. After a report with such a number, the home starts no card unti
 would end each new card at once.
 
 **Turn it off.** Set `push_service_url: ''` in `data/config.yaml` of the home, or leave its value empty, and restart the server. Use this file and
-not only the variable `PLAN_PUSH_SERVICE_URL` of the server. The stall watchdog and the backup run as jobs of their own,
+not only the variable `REGULAR_STAFF_PUSH_SERVICE_URL` of the server. The stall watchdog and the backup run as jobs of their own,
 and a variable of the server does not reach them. They all read the file. From then on the home sends nothing to the
 service. It keeps the rows of its phones and makes no card attempts for them. If the setting comes back, their cards
 continue. Browsers, the web app on the Home Screen and the Mac app do not use the service.

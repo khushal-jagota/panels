@@ -1,3 +1,4 @@
+import { has_user_rights } from '../core/authority/user_rights.ts';
 import { schedule_name_key } from './logic/names.ts';
 export { list_schedules, settings } from './read.ts';
 import { randomUUID } from 'node:crypto';
@@ -39,6 +40,7 @@ export function save(
   if (!edit && find(tx, actor, name)) fail('That schedule name is in use.');
   if (
     !edit &&
+    !has_user_rights(actor) &&
     tx
       .all<{ name: string }>(
         "SELECT name FROM manager_schedules WHERE actor_kind=? AND actor_id=? AND paused_by='owner'",
@@ -46,7 +48,7 @@ export function save(
       )
       .some((row) => schedule_name_key(row.name) === schedule_name_key(name))
   )
-    throw new PlannerError('agent_forbidden', 'Only the User can end this pause.');
+    throw new PlannerError('agent_forbidden', 'Only the User or The Boss can end this pause.');
   for (const k of Object.keys(body))
     if (!['note', 'ticket', 'times', 'zone', 'once', 'daily', 'weekly'].includes(k))
       fail('Unknown schedule field: ' + k);
@@ -91,8 +93,8 @@ export function save(
 }
 export function stop(tx: TransactionSql, actor: Principal, name: string) {
   const row = schedule(tx, actor, name);
-  if (row.paused_by === 'owner')
-    throw new PlannerError('agent_forbidden', 'Only the User can end this pause.');
+  if (row.paused_by === 'owner' && !has_user_rights(actor))
+    throw new PlannerError('agent_forbidden', 'Only the User or The Boss can end this pause.');
   withdraw_schedule_wake(tx, row.id);
   tx.run('DELETE FROM manager_schedules WHERE id=?', [row.id]);
   return { name };

@@ -20,7 +20,7 @@ async function ask(settings: Record<string, string>, address: string, pass?: str
   });
   if (socket === null) return 'no way out';
   const ca = readFileSync(settings.NODE_EXTRA_CA_CERTS!);
-  const headers = { authorization: `Bearer ${pass ?? settings.PANELS_PASS}` };
+  const headers = { authorization: `Bearer ${pass ?? settings.REGULAR_STAFF_PASS}` };
   return await new Promise<number | undefined>((resolve, reject) => {
     secure_request({
       ...{ host, path: pathname + search, headers, defaultPort: 443 },

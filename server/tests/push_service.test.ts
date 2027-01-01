@@ -1393,6 +1393,7 @@ test('the sender of a home and this service understand each other', async () => 
     registration_version: 1,
     updated_at: seconds,
     message_key,
+    address_scheme: null,
   };
   const edge = {
     subject_kind: 'ticket',
@@ -1430,7 +1431,7 @@ test('the sender of a home and this service understand each other', async () => 
   expect(apple.pushes.at(-1)!.headers['apns-collapse-id']).toBe(tag);
 
   // The examples that the home and the app share, one for each size.
-  const file = new URL('../../ios/PanelsTests/Fixtures/locked-alerts.json', import.meta.url);
+  const file = new URL('../../ios/RegularStaffTests/Fixtures/locked-alerts.json', import.meta.url);
   const examples = Array.from(
     readFileSync(file, 'utf8').matchAll(/"sealed": ?"([^"]+)"/g),
     ([, example]) => example,

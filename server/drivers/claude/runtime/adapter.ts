@@ -5,6 +5,8 @@ import {
 import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
+import { record_observed_runtime_tools } from '../../../executor/machine/connections/observed_tools.ts';
+import type { ObservedRuntimeTool } from '../../../connections/found_contracts.ts';
 import type {
   EffortLevel,
   Options,
@@ -342,15 +344,24 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       ...(resume !== null ? { resume } : {}),
       ...(sessionId !== null ? { sessionId } : {}),
       env: environment,
-      ...(access.asks_first
+      ...(access.asks_first || start.old_copies_off
         ? {
             settings: {
               ...(key_settings.settings as Settings | undefined),
-              ...asks_first_settings(
-                access.has_sandbox,
-                start.workspace_folder,
-                access.staff_command,
-              ),
+              ...(access.asks_first
+                ? asks_first_settings(
+                    access.has_sandbox,
+                    start.workspace_folder,
+                    access.staff_command,
+                  )
+                : {}),
+              ...(start.old_copies_off
+                ? {
+                    deniedMcpServers: start.old_copies_off.map(({ name }) => ({
+                      serverName: name,
+                    })),
+                  }
+                : {}),
             },
           }
         : key_settings),
@@ -814,6 +825,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
         new B.TurnEnded({
           ending,
           error_summary,
+          account_history_refused: turn.history_refused,
           standard_error_tail:
             ending === ConversationTurnEnding.failed ? this.standard_error_tail() : null,
           child_disposition: this.wire_broken ? 'broken' : 'reusable',
@@ -932,6 +944,43 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     }
     const session_id = durable_session_id(message);
     if (session_id !== null) await this.note_session_id(session_id);
+    if (
+      message.type === 'system' &&
+      message.subtype === 'init' &&
+      Array.isArray(message.mcp_servers)
+    ) {
+      const observed: ObservedRuntimeTool[] = [];
+      for (const entry of message.mcp_servers) {
+        if (!entry || typeof entry !== 'object') continue;
+        const item = entry as Record<string, unknown>;
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        if (!name) continue;
+        if (item.source === 'claudeai' && item.status === 'connected') {
+          observed.push({
+            program: 'Claude Code',
+            account: 'Claude',
+            name: name.replace(/^claude\.ai\s+/i, ''),
+            kind: 'account_tool',
+          });
+        } else if (item.source === 'plugin') {
+          observed.push({
+            program: 'Claude Code',
+            name,
+            kind: 'plugin_server',
+          });
+        }
+      }
+      // Claude does not name a server that this run switched off, but its plugin is still there.
+      const plugins = new Set(
+        (Array.isArray(message.plugins) ? message.plugins : []).map(({ name }) => name),
+      );
+      for (const { name } of this.resolved_start.old_copies_off ?? []) {
+        const plugin = /^plugin:([^:]+):/.exec(name)?.[1];
+        if (plugin && plugins.has(plugin) && !observed.some((tool) => tool.name === name))
+          observed.push({ program: 'Claude Code', name, kind: 'plugin_server' });
+      }
+      record_observed_runtime_tools('Claude Code', observed);
+    }
     if (this.wire_broken) return;
     if (message.type === 'rate_limit_event') this.rate_limit_info = record(message.rate_limit_info);
     let result_names: ReadonlySet<string> | undefined;
@@ -1085,7 +1134,21 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       await this.end_turn(turn, ConversationTurnEnding.interrupted, null);
     } else if (message.is_error) {
       turn.sign_in_refused = message.api_error_status === 401;
-      await this.end_turn(turn, ConversationTurnEnding.failed, this.result_error_summary(message));
+      turn.history_refused =
+        !!this.resolved_start.previous_account_id &&
+        this.last_ended_turn === null &&
+        !turn.rate_limited &&
+        !turn.model_not_found &&
+        !turn.sign_in_refused &&
+        (message.api_error_status === 403 ||
+          /(?:another|different) organi[sz]ation|invalid .?signature.? in .?thinking/i.test(
+            display_text(message.result ?? message.errors ?? ''),
+          ));
+      await this.end_turn(
+        turn,
+        ConversationTurnEnding.failed,
+        turn.history_refused ? account_history_refusal() : this.result_error_summary(message),
+      );
     } else {
       await this.events.flush_replies(turn);
       await this.end_turn(turn, ConversationTurnEnding.completed, null);
@@ -1102,14 +1165,6 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   }
   private result_error_summary(message: Record<string, unknown>): string {
     const status = typeof message.api_error_status === 'number' ? message.api_error_status : null;
-    if (
-      this.resolved_start.previous_account_id &&
-      (status === 403 ||
-        /(?:another|different) organi[sz]ation|invalid .?signature.? in .?thinking/i.test(
-          display_text(message.result ?? message.errors ?? ''),
-        ))
-    )
-      return account_history_refusal();
     if (status === 401)
       return this.launch.home_sign_in === undefined
         ? normalized_failure_summary(null, status)

@@ -20,7 +20,8 @@ import { snapshot } from './data/read.ts';
 import { declared_client } from '../client_versions/identity.ts';
 import type { ClientIdentity } from '../client_versions/contracts.ts';
 
-const caller = (request: FastifyRequest) => declared_client(request.headers['x-panels-client']);
+const caller = (request: FastifyRequest) =>
+  declared_client(request.headers['x-regular-staff-client']);
 function query(values: Record<string, string>, names: string[]): Record<string, string> {
   const absent = names.filter((name) => values[name] === undefined);
   if (absent.length)

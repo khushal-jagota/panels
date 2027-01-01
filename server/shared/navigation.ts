@@ -671,4 +671,13 @@ export interface NavigationReviewClaimsItem {
   newest: number;
 }
 
-export type NavigationReviewItem = NavigationReviewPageItem | NavigationReviewClaimsItem;
+/** The first text on how The Boss and all Managers work with the User. */
+export interface NavigationReviewWorkingTextItem {
+  review_item_type: 'working_text';
+  title: string;
+  waiting_since: number;
+  text: string;
+}
+
+export type NavigationReviewItem =
+  NavigationReviewPageItem | NavigationReviewWorkingTextItem | NavigationReviewClaimsItem;

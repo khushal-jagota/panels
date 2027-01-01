@@ -64,6 +64,8 @@ import {
   CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
 } from './configuration.ts';
 import { claude_account_limit } from './account_limit.ts';
+import * as questions from '../../core/question.ts';
+import { answer_claude_question } from './question.ts';
 
 it('clears a failed reader and disconnects once across repeated stop calls', async () => {
   const next = new Deferred<IteratorResult<ClaudeSdkMessage>>();
@@ -235,6 +237,7 @@ async function live_child(
   conversation_id: string,
   options: {
     model?: string;
+    previous_account_id?: string;
     vendor_session_cursor?: string | null;
     prepare_session?: import('../../../conversation/backends/contracts.ts').PrepareSession;
     client?: Partial<ClaudeSdkClient>;
@@ -288,6 +291,7 @@ async function live_child(
     conversation_id,
     backend_key: parse_backend_instance_id('claude'),
     model: options.model ?? 'sample-small',
+    previous_account_id: options.previous_account_id,
     reasoning_effort: 'low',
     role_materials: options.worker
       ? {
@@ -435,6 +439,50 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
   expect(full.sdk_options).toMatchObject({ permissionMode: 'bypassPermissions' });
   expect(full.sdk_options).not.toHaveProperty('settings');
   await full.child.stop();
+
+  const ask_program = vi.spyOn(questions, 'ask_program').mockResolvedValue({
+    code: 0,
+    out: '{"result":"ok","usage":{"input_tokens":1,"output_tokens":1}}',
+    err: '',
+  });
+  try {
+    const tools = { address: 'http://memory.invalid', pass: 'test' };
+    await answer_claude_question({ executable: '/never/run/claude', environment: {} } as never, {
+      model: 'claude-sonnet',
+      text: 'Read.',
+      folder: '/empty',
+      signal: new AbortController().signal,
+      tools,
+    });
+    let args = ask_program.mock.calls.at(-1)![1];
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('mcp__memory');
+
+    await answer_claude_question({ executable: '/never/run/claude', environment: {} } as never, {
+      model: 'claude-sonnet',
+      text: 'File.',
+      folder: '/empty',
+      signal: new AbortController().signal,
+      tools,
+      web: true,
+    });
+    args = ask_program.mock.calls.at(-1)![1];
+    expect(args[args.indexOf('--tools') + 1]).toBe('WebFetch,WebSearch');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('mcp__memory,WebFetch,WebSearch');
+
+    await answer_claude_question({ executable: '/never/run/claude', environment: {} } as never, {
+      model: 'claude-sonnet',
+      text: 'Web only.',
+      folder: '/empty',
+      signal: new AbortController().signal,
+      web: true,
+    });
+    args = ask_program.mock.calls.at(-1)![1];
+    expect(args[args.indexOf('--tools') + 1]).toBe('WebFetch,WebSearch');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('WebFetch,WebSearch');
+  } finally {
+    ask_program.mockRestore();
+  }
 });
 
 // Risk: a caller that writes without the core's selection check (the Mac runner, a replayed
@@ -608,10 +656,12 @@ async function child_with_named_results(
   conversation_id: string,
   client: Partial<ClaudeSdkClient> = {},
   worker = false,
+  previous_account_id?: string,
 ) {
   const prompt_uuids: string[] = [];
   const named_by_result = new Map<string, ReadonlySet<string>>();
   const live = await live_child(conversation_id, {
+    previous_account_id,
     worker,
     home_sign_in,
     client: {
@@ -639,6 +689,26 @@ async function child_with_named_results(
     });
   };
   return { ...live, prompt_uuids, result };
+}
+
+// A refused transfer needs one handover. Later failures must never repeat the prompt.
+async function check_transferred_history_refusal() {
+  const { child, prompt, prompt_uuids, result, turn_endings } = await child_with_named_results(
+    'account-handover',
+    {},
+    false,
+    'first',
+  );
+  try {
+    for (const n of [1, 2]) {
+      await prompt(n, 'low');
+      result('denied-' + n, [prompt_uuids[n - 1]!], { is_error: true, api_error_status: 403 });
+      await vi.waitFor(() => expect(turn_endings).toHaveLength(n));
+    }
+    expect(turn_endings.map((end) => end.account_history_refused)).toEqual([true, undefined]);
+  } finally {
+    await child.stop();
+  }
 }
 
 // The old mapper test could not see a new turn or a stop that Claude accepted without
@@ -791,6 +861,7 @@ function check_account_limits(): void {
 // and the real answer then ran with no turn open, so Regular Staff dropped it.
 it('ends a resumed turn on the result for its prompt, not on the CLI result before it', async () => {
   check_account_limits();
+  await check_transferred_history_refusal();
   const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
     await child_with_named_results('resume-own-turn');
   await prompt(1, 'low');

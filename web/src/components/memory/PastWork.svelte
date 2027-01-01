@@ -11,8 +11,7 @@
   const busy = $derived(loads.some(s => s.state === "adding" || s.state === "removing"));
   const day = (date: string) => new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
   function details(s: PastLoad) {
-    const checked = new Date(s.checked_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-    const text = [s.checked_by + " checked for private words on " + checked + "."];
+    const text: string[] = [];
     if (s.already) text.push(s.already === 1 ? "One piece was left out because the memory already has it." : s.already + " pieces were left out because the memory already has them.");
     if (s.deferred) text.push(s.deferred + " left out because work is newer or a page is gone.");
     if (s.failed) text.push(busy ? "The work stopped. The memory is open for reading only. Try again to finish." : "The backup or check failed. Nothing changed.");

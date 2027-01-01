@@ -17,7 +17,7 @@ export interface Ran {
 }
 /** Starts a program with a list of words, never through a shell. */
 export type RunProgram = (
-  program: 'panels' | 'git' | 'gh',
+  program: 'staff' | 'git' | 'gh',
   args: readonly string[],
   options?: {
     input?: string;
@@ -41,7 +41,7 @@ export interface RequestsOptions {
   readonly folder: string;
   readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
 }
-/** The exit code of `panels` while the home did not confirm a write. */
+/** The exit code of `staff` while the home did not confirm a write. */
 const UNCONFIRMED = 3;
 const ASK_AGAIN_MS = 5_000;
 const NOT_KNOWN = 'It is not known if this ran. Look at the state before you ask for it again.';
@@ -114,7 +114,7 @@ export function create_requests(options: RequestsOptions) {
       case 'file get': {
         const link = words[0]!;
         if (!link.startsWith('/files/')) return 'Refused: a link starts with /files/.';
-        const got = await run('panels', ['file', 'get', link, '--json']);
+        const got = await run('staff', ['file', 'get', link, '--json']);
         if (got.code) return words_of(got);
         const { path } = JSON.parse(got.stdout) as { path: string };
         return isAbsolute(path) ? read_text_file(path) : words_of(got);
@@ -189,20 +189,20 @@ export function create_requests(options: RequestsOptions) {
           await options.wait(ASK_AGAIN_MS, signal);
           continue;
         }
-        // `panels` itself refused it, for example for a wrong option.
+        // `staff` itself refused it, for example for a wrong option.
         if (told !== null) return told;
       }
       const ready = await prepared();
       if (typeof ready === 'string') return ready;
       const { args, input } = ready;
-      const environment = { PANELS_WRITE_ID: write_id };
+      const environment = { REGULAR_STAFF_WRITE_ID: write_id };
       try {
         await before_change();
       } catch (error) {
         if (error instanceof Skipped) return error.message;
         throw error;
       }
-      ran = await run('panels', args, { input, environment, signal });
+      ran = await run('staff', args, { input, environment, signal });
       if (ran.code === 0) return { did: words_of(ran) };
       signal.throwIfAborted();
       if (ran.code === null || ran.code === UNCONFIRMED) await options.wait(ASK_AGAIN_MS, signal);
@@ -282,7 +282,7 @@ export function create_requests(options: RequestsOptions) {
     } else if (Object.hasOwn(OWN_COMMANDS, checked.name))
       outcome = await own(checked.name, checked, text, before_change).catch(failed);
     else {
-      const ran = await run('panels', [...checked.name.split(' '), ...checked.given], { signal });
+      const ran = await run('staff', [...checked.name.split(' '), ...checked.given], { signal });
       if (ran.code !== 0) signal.throwIfAborted();
       outcome = words_of(ran);
     }

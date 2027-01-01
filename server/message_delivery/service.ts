@@ -1,3 +1,4 @@
+import { has_user_rights } from '../core/authority/user_rights.ts';
 import { account_switch_refusal } from '../agent_accounts/index.ts';
 import { account_choice } from '../agent_accounts/choice.ts';
 import { SUBAGENT_KEY_PREFIX } from '../agent_identity/subagents.ts';
@@ -123,6 +124,8 @@ export interface SendMessageOptions {
   reconciles_sequence?: number | null;
   retain_created_conversation?: boolean;
   system_message?: boolean;
+  /** Where outside the app the User wrote this, such as Slack. */
+  from_place?: string;
   /** Only a message to the User can be urgent. */
   urgent?: boolean;
   admission?: MessageAdmission | null;
@@ -169,6 +172,7 @@ async function send_message_owned(
     : recipient.kind === 'owner'
       ? sender_label(ctx)
       : database.read((sql) => sender_label(ctx, sql));
+  const shown_label = options.from_place ? `${label}, from ${options.from_place}` : label;
   const content = typeof message === 'string' ? text_message_content(message) : message;
   const named = options.named_choice ?? {};
   const pick_against = async (
@@ -180,15 +184,22 @@ async function send_message_owned(
     const base =
       (target === null ? null : database.read((sql) => read_next_run_choice(sql, target))) ??
       saved();
+    const switching =
+      target !== null &&
+      named.backend_key != null &&
+      named.backend_key !== base.backend_key &&
+      has_user_rights(caller) &&
+      !system_message &&
+      named.account_id != null;
     const pick = whole_pick(named, base, {
-      backend_fixed: target !== null,
-      can_change_account: caller.kind === 'owner' && !system_message,
+      backend_fixed: target !== null && !switching,
+      can_change_account: has_user_rights(caller) && !system_message,
     });
     const destination = pick?.account_id;
     if (target !== null && destination && destination !== base.account_id) {
       const machine_id = machine();
       const refusal = database.read((sql) =>
-        account_switch_refusal(sql, base.backend_key, destination, machine_id),
+        account_switch_refusal(sql, pick.backend_key, destination, machine_id, switching),
       );
       if (refusal) throw new PlannerError('validation', refusal);
     }
@@ -253,9 +264,13 @@ async function send_message_owned(
       .run(record);
   }
   const metadata = {
+    named_program:
+      has_user_rights(caller) && !system_message && named.account_id != null
+        ? (named.backend_key ?? undefined)
+        : undefined,
     named_account_id:
-      caller.kind === 'owner' && !system_message ? (named.account_id ?? undefined) : undefined,
-    sender_label: label,
+      has_user_rights(caller) && !system_message ? (named.account_id ?? undefined) : undefined,
+    sender_label: shown_label,
     mode,
     owner_read_through_sequence: options.owner_read_through_sequence ?? null,
     sender_message_id: options.sender_message_id ?? null,
@@ -375,7 +390,8 @@ async function send_message_owned(
               employee_launch_reasoning_effort: resolved.reasoning_effort,
               // An in-chat switch does not change the default for later conversations.
               employee_account_id:
-                target === null
+                target === null ||
+                resolved.backend_key !== item.manager_launch_configuration.employee_backend
                   ? resolved.account_id
                   : item.manager_launch_configuration.employee_account_id,
             };

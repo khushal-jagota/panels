@@ -6,6 +6,7 @@ import {
   expect,
   openReviewPass,
   proposeAsWorker,
+  settleAnimations,
   test,
   WAIT_MS,
   type ServerHandle,
@@ -64,6 +65,7 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     const question = shown.locator('[data-deck-part]:not([data-deck-leaving]) [data-review-ask="question"]');
     await expect(question).toBeVisible();
     await expect(shown.locator('[data-accept]')).toBeVisible();
+    await settleAnimations(page);
     await shown.locator('[data-review-ask-choice="Composer"]').click();
     await shown.locator('[data-review-ask-choice="Transcript"]').click();
     const words = question.locator('[data-review-ask-own-words]').last();
@@ -165,6 +167,8 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
   const answerPermission = async () => {
     const shown = card(permissionTicket);
     await expect(shown.locator('[data-review-ask="permission"]')).toBeVisible();
+    // A press in the first moment of a card does nothing.
+    await settleAnimations(page);
     await shown.locator('[data-review-ask-option="once"]').click();
   };
   const first = await page.locator('[data-review-ticket-card]').first().getAttribute('data-ticket-id');

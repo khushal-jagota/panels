@@ -3,6 +3,7 @@
  * effects up to one point, says so in `<root>/stopped`, and blocks there until the parent
  * SIGKILLs it. No handler, catch or finally runs after that point.
  */
+import '../../../../core/take_settings.ts';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join } from 'node:path';

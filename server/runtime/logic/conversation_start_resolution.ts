@@ -12,7 +12,7 @@ const DISPLAY_TERMS =
 const role_directive = (role_skill: string): string =>
   `Read the \`panels\` skill first, then \`${role_skill}\`. They explain the system and your job.`;
 const SUBAGENTS =
-  ' `panels subagent start` gives a part of your work to a sub-agent of any program and model. Give each one its own files.';
+  ' `staff subagent start` gives a part of your work to a sub-agent of any program and model. Give each one its own files.';
 export const WORKER_ROLE_TEXT =
   'You are the Ticket Worker. The full skills, workflow and Brief supplied here count as their kickoff reads. ' +
   'Follow all instructions. The saved guide wins conflicts. Read any missing skills and Ticket fields in full. ' +
@@ -20,7 +20,7 @@ export const WORKER_ROLE_TEXT =
   'Every call resends context. Batch independent work, limit command output and wait for checks. Inspect results before reporting. ' +
   'For slow commands request a long initial wait. Avoid polling. If a check fails, separate the task from unrelated failures before investigating them. ' +
   'Preserve every check and gate. Keep proposals concise with specific evidence. ' +
-  `Run panels ticket propose --stage <stage> and panels recap (max ${RECAP_MAX_CHARS} characters) together. Do not repeat proposals in chat.` +
+  `Run staff ticket propose --stage <stage> and staff recap (max ${RECAP_MAX_CHARS} characters) together. Do not repeat proposals in chat.` +
   SUBAGENTS +
   DISPLAY_TERMS;
 function repositories_text(shared_workspace_folder: string): string {

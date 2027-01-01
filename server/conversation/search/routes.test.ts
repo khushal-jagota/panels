@@ -121,7 +121,10 @@ function indexed_fixture() {
 async function fixture(deadline_ms?: number) {
   const indexed = indexed_fixture();
   const { path, database } = indexed;
-  const config = loadConfig(undefined, { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+  });
   const children = new OneShotChildren();
   const app = Fastify();
   installCompatibility(app);

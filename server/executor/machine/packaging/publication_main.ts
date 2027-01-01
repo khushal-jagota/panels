@@ -1,3 +1,4 @@
+import '../../../core/take_settings.ts';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -14,6 +15,7 @@ import { publication_id } from '../../../environments/release/publication_identi
 import type { MacRuntimePublication } from '../../../environments/release/mac_publication_contracts.ts';
 import { assemble_mac_runtime, build_mac_package } from './build.ts';
 import { MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
+import { MAC_RUNTIME_MESSAGES_HELPER } from '../../../installation/service_definition.ts';
 import { PUBLICATION_MAC_VALIDATION_SECONDS } from '../../../environments/release/publication_configuration.ts';
 
 export async function extract_publication_archive(archive: string, output: string): Promise<void> {
@@ -90,8 +92,8 @@ export function publication_main(args: string[]): Promise<0 | 1> {
       PATH: dirname(node) + ':/usr/bin:/bin',
       HOME: process.env.HOME,
       TMPDIR: process.env.TMPDIR,
-      PLAN_SERVER_URL: 'https://127.0.0.1:9',
-      PLAN_TEST_MODE: '0',
+      REGULAR_STAFF_SERVER_URL: 'https://127.0.0.1:9',
+      REGULAR_STAFF_TEST_MODE: '0',
     };
     const cli = await run_release_command(
       [join(relocated, 'bin/panels'), 'executor', '--help'],
@@ -111,6 +113,7 @@ export function publication_main(args: string[]): Promise<0 | 1> {
         '--strict',
         '--verbose=2',
         join(relocated, MAC_RUNTIME_LAUNCHER_APP),
+        join(relocated, MAC_RUNTIME_MESSAGES_HELPER),
       ],
       {
         timeout_seconds: PUBLICATION_MAC_VALIDATION_SECONDS,

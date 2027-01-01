@@ -299,6 +299,21 @@ export type ConversationRoleMaterials = {
   role_text: string;
 };
 export type ConversationTurnEnding = 'completed' | 'failed' | 'interrupted';
+export type DiscoveredConnection = {
+  account?: string;
+  borrowed?: boolean;
+  host: string | null;
+  id: string;
+  in_a_run?: boolean;
+  key_hash?: string;
+  key_state: 'in_file' | 'in_env' | 'in_address' | 'elsewhere' | 'none' | 'stays';
+  kind: 'remote' | 'local' | 'account_tool' | 'plugin_server';
+  name: string;
+  old_copy?: 'off' | 'refused' | 'tools_refused' | 'not_loaded' | 'stays';
+  program: string;
+  projects?: string[];
+  revision: string;
+};
 export type DiscoveredSkill = {
   agents: string[];
   description: string;
@@ -309,17 +324,26 @@ export type DiscoveredSkill = {
   revision: string;
 };
 export type DiscoveryRequest = {
+  copy_token?: string;
   id?: string;
-  operation: 'list' | 'preview' | 'copy' | 'issues';
+  include_runtime_tools?: boolean;
+  operation: 'list' | 'preview' | 'copy' | 'issues' | 'list_connections' | 'copy_connection';
   revision?: string;
   transfer_id?: string;
 };
 export type DiscoveryResult = {
+  connections?: DiscoveredConnection[];
   error?: string;
+  error_code?: string;
   files?: SkillFile[];
+  header_name?: string;
+  mcp_address?: string;
   shared_folder?: string;
   skills?: DiscoveredSkill[];
   text?: string;
+  unreadable_programs?: string[];
+  waiting_folder?: string;
+  waiting_program?: string;
 };
 export type DurableAnswer = {
   accepted_at_vps_ms: number;
@@ -475,6 +499,7 @@ export type LeaseRequest = {
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
+  found_connections?: boolean;
   github?: boolean;
   github_relay?: boolean;
   going_to_sleep?: boolean;
@@ -620,6 +645,8 @@ export type MessageText = { text: string };
 export type ModelListRequest = { account_id?: string; backend_key: string; refresh: boolean };
 export type ModelThinkingHappened = object;
 export type NativeTimersReported = { timers_can_fire: boolean };
+export type OldCopyAccount = { copied_from: string[]; service: string };
+export type OldCopyAccounts = { accounts: OldCopyAccount[]; machine_id: string };
 export type PermissionAskOption = { label: string; option_id: string; option_kind: string };
 export type PermissionAskRaised = { ask: BackendPermissionAsk };
 export type PlanEntry = { status: PlanEntryStatus; text: string };
@@ -699,6 +726,7 @@ export type StartRun = {
   memory_enabled?: boolean;
   move_id?: string;
   move_note?: string;
+  old_copies?: OldCopyAccounts;
   previous_manager_id?: string;
   resolved_start: ResolvedConversationStart;
   supervision_protocol?: number;
@@ -759,6 +787,7 @@ export type ToolCallStarted = {
 };
 export type ToolCallStatus = 'completed' | 'failed';
 export type TurnEnded = {
+  account_history_refused?: boolean;
   account_limit?: AccountLimit | null;
   ending: ConversationTurnEnding;
   error_summary?: string | null;
@@ -834,7 +863,7 @@ export type WorkerCleanupUncertainty = {
 };
 export type WorkerSetupReport = {
   child: ChildReference;
-  step: 'preparing_workspace' | 'waiting_for_skills' | 'starting_worker';
+  step: 'preparing_workspace' | 'waiting_for_skills' | 'waiting_for_program' | 'starting_worker';
 };
 export type WorkingTurn = { child: ChildReference; tool_running: boolean; turn: TurnToken };
 export type WorkspaceIdentity = { machine_id: string; workspace_id: string };

@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto';
-import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -52,7 +62,7 @@ async function release_fixture(root: string) {
 test('a release that lacks this version’s files and constants still validates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'panels-identity-'));
   try {
-    const { contract } = await release_fixture(root);
+    const { contract, file } = await release_fixture(root);
     const validate = () =>
       validate_app_manifest(join(root, 'manifest.json'), {
         require_runtime: true,
@@ -94,7 +104,16 @@ test('a release that lacks this version’s files and constants still validates'
     ]);
     expect(admitted(old_contract)).toEqual(['ubuntu', 'debian', 'fedora']);
     await rm(join(root, 'bin/panels-launcher'));
-    await expect(validate()).rejects.toThrow('runtime file is missing: bin/panels-launcher');
+    await expect(validate()).rejects.toThrow('runtime file is missing: bin/regular-staff-launcher');
+    // A later release has only the new names.
+    await rename(join(root, 'bin/panels'), join(root, 'bin/staff'));
+    await file('bin/regular-staff-launcher', '#!/bin/sh\n', 0o755);
+    const manifest = join(root, 'manifest.json');
+    await writeFile(
+      manifest,
+      (await readFile(manifest, 'utf8')).replace('panels-app-v1', 'regular-staff-app-v1'),
+    );
+    expect((await validate()).app_sha).toBe('a'.repeat(40));
 
     // During an update, the old and the new version hash the same package and compare.
     const app = join(root, 'other');

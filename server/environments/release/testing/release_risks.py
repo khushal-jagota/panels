@@ -8,7 +8,7 @@ ENV = "server/environments/"
 RELEASE = ENV + "release/"
 PACKAGING = "server/executor/machine/packaging/"
 SHARED = ("scripts/dev", "server/core/http/", "server/client_versions/")
-INSTALL = ("server/installation/", "scripts/panels_install.py", ENV + "linux_executor/", ENV + "mac_executor/",
+INSTALL = ("server/installation/", "scripts/regular_staff_install.py", ENV + "linux_executor/", ENV + "mac_executor/",
            PACKAGING, RELEASE + "mac_home_", RELEASE + "build.", RELEASE + "archive", RELEASE + "native/",
            RELEASE + "entrypoints.", RELEASE + "launcher_main.", RELEASE + "logic/archive", "server/package")
 UPGRADE = INSTALL + (
@@ -24,7 +24,7 @@ RISKS = {
                                 ".github/workflows/typescript-first-install.yml"),
     "mac-join": (ENV + "mac_executor/", PACKAGING + "launcher", "server/executor/machine/runtime/launcher",
                  "server/installation/join", "server/installation/refusal", ".github/workflows/typescript-mac-executor.yml"),
-    "mac-signature": (PACKAGING, RELEASE + "promote_mac.", RELEASE + "mac_publication"),
+    "mac-signature": (PACKAGING, "server/executor/imessage/", RELEASE + "promote_mac.", RELEASE + "mac_publication"),
     "machine-compatibility": ("server/executor/protocol", "server/executor/wire", "server/executor/workspace_wire",
                               "server/client_versions/policy.", "server/execution_configuration.", ENV + "updates/machine/",
                               ENV + "updates/recovery.", RELEASE + "machine_", "server/executor/machine/runtime/",

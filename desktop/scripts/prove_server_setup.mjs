@@ -59,7 +59,7 @@ execFileSync(process.execPath, [join(desktop, 'node_modules/typescript/bin/tsc')
 process.env.NODE_PATH = join(desktop, 'node_modules');
 createRequire(import.meta.url)('node:module').Module._initPaths();
 const { setUpServer } = createRequire(import.meta.url)(join(build, 'server_setup.js'));
-const script = readFileSync(join(desktop, '../scripts/panels_server_setup.sh'), 'utf8');
+const script = readFileSync(join(desktop, '../scripts/regular_staff_server_setup.sh'), 'utf8');
 
 // A private Tailscale control server with two fictional people.
 const headscaleProgram = await download(
@@ -222,7 +222,7 @@ await setUp('still-running', { timeZone: 'Europe/Paris', cancelInUpload: new Abo
 assert.equal(jobState(), 'active', "a cancel leaves another request's setup alone");
 await setUp('still-running', { signal: AbortSignal.abort() });
 assert.equal(jobState(), 'active');
-const beside = spawnSync('sudo', ['sh', join(desktop, '../scripts/panels_server_setup.sh')], { encoding: 'utf8' });
+const beside = spawnSync('sudo', ['sh', join(desktop, '../scripts/regular_staff_server_setup.sh')], { encoding: 'utf8' });
 assert.match(beside.stderr, /refused: Another setup is running/);
 assert.equal(jobState(), 'active', 'a setup in a terminal leaves the job alone');
 
@@ -268,7 +268,7 @@ const asService = (...command) => {
   return root('runuser', '-u', 'regularstaff', '--', 'env', '-i', '-C', '/home/regularstaff', 'HOME=/home/regularstaff', path, ...command);
 };
 const APT_SLEEP = '/etc/apt/apt.conf.d/99-server-setup-proof';
-root('install', '-m', '644', join(desktop, '../scripts/panels_server_setup.sh'), '/srv/setup.sh');
+root('install', '-m', '644', join(desktop, '../scripts/regular_staff_server_setup.sh'), '/srv/setup.sh');
 const dropped = spawn('ssh', ['-tt', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
   '-o', 'IdentitiesOnly=yes', '-i', join(sshFolder, 'id_ed25519'), 'debian@127.0.0.1', "sudo -p 'sudo asks' sh /srv/setup.sh"]);
 let droppedOutput = '';
@@ -464,7 +464,7 @@ root('tailscale', 'serve', 'reset');
 root('tailscale', 'logout');
 
 say('A Mac setup leaves a setup in a terminal alone');
-const terminal = spawn('sudo', ['sh', join(desktop, '../scripts/panels_server_setup.sh'), '--login-server', HEADSCALE],
+const terminal = spawn('sudo', ['sh', join(desktop, '../scripts/regular_staff_server_setup.sh'), '--login-server', HEADSCALE],
   { stdio: ['ignore', 'pipe', 'inherit'] });
 let typedOutput = '';
 terminal.stdout.on('data', (text) => { typedOutput += text; });
@@ -500,7 +500,7 @@ say('A finished home is not changed again');
 const finished = homeState();
 assert.equal((await setUp('done')).result.origin, result.origin);
 assert.equal((await setUp('home-exists', { timeZone: 'Europe/Paris' })).result.origin, result.origin);
-const typed = spawnSync('sudo', ['sh', join(desktop, '../scripts/panels_server_setup.sh')], { encoding: 'utf8' });
+const typed = spawnSync('sudo', ['sh', join(desktop, '../scripts/regular_staff_server_setup.sh')], { encoding: 'utf8' });
 assert.equal(typed.status, 1);
 assert.match(typed.stderr, /^Regular Staff setup refused: Regular Staff is already on this server/m);
 // No note gives permission for a finished home: an old one, one for another folder, one that

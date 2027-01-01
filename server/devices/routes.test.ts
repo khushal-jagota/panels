@@ -29,7 +29,10 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   const path = join(root, 'test.sqlite');
   const database = createDatabaseFromSeed(path, application_schema_seed, () => {});
   database.write(seed_home_machine_row);
-  const config = loadConfig(undefined, { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '1',
+  });
   const clock = buildClock(config);
   const app = Fastify();
   app.setErrorHandler((error, _request, reply) => {
@@ -55,7 +58,7 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   const phone = identity('ios', 'fern-phone', 'iPhone 15');
   const mac = identity('desktop', 'oak-mac', 'Oak');
   const call = (client: string, method: 'GET' | 'DELETE' = 'GET', url = '/api/devices') =>
-    app.inject({ method, url, headers: { 'x-panels-client': client } });
+    app.inject({ method, url, headers: { 'x-regular-staff-client': client } });
   for (const client of [
     phone,
     mac,

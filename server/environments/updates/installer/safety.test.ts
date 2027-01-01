@@ -146,7 +146,7 @@ it('refuses non-loopback health URLs despite a supplied normal-mode environment'
   const execution = {
     child_processes: owner,
     signal: controller.signal,
-    environment: { PLAN_TEST_MODE: '0' },
+    environment: { REGULAR_STAFF_TEST_MODE: '0' },
   };
   try {
     assert.throws(() => create_installer_effects(value, execution), /loopback host in tests/);

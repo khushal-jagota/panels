@@ -25,8 +25,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOp
 
 ROOT = Path(__file__).resolve().parents[2]
 MASTERS = Path(__file__).resolve().parent
-APP_ICON_SET = ROOT / "ios/Panels/Assets.xcassets/AppIcon.appiconset"
-UPDATE_ICON = ROOT / "ios/Panels/Assets.xcassets/update-app-icon.imageset/icon-192.png"
+APP_ICON_SET = ROOT / "ios/RegularStaff/Assets.xcassets/AppIcon.appiconset"
+UPDATE_ICON = ROOT / "ios/RegularStaff/Assets.xcassets/update-app-icon.imageset/icon-192.png"
 DESKTOP = ROOT / "desktop/resources"
 STATIC = ROOT / "static"
 SITE = ROOT / "site/index.html"
@@ -121,7 +121,7 @@ def write_mac_icon(art, folder):
     for earlier macOS, and actool writes a fallback icns.
     """
     with tempfile.TemporaryDirectory() as scratch:
-        source = Path(scratch) / "Panels.icon"
+        source = Path(scratch) / "RegularStaff.icon"
         (source / "Assets").mkdir(parents=True)
         save(art, source / "Assets/art.png")
         # Translucency lets the system fill show through, which paled the art in light mode.
@@ -138,12 +138,12 @@ def write_mac_icon(art, folder):
             "xcrun", "actool", str(source), "--compile", str(compiled),
             "--output-format", "human-readable-text", "--errors", "--warnings",
             "--output-partial-info-plist", str(compiled / "partial.plist"),
-            "--app-icon", "Panels", "--enable-on-demand-resources", "NO",
+            "--app-icon", "RegularStaff", "--enable-on-demand-resources", "NO",
             "--development-region", "en", "--target-device", "mac",
             "--minimum-deployment-target", "12.0", "--platform", "macosx",
         ], check=True, stdout=subprocess.DEVNULL)
         (folder / "Assets.car").write_bytes((compiled / "Assets.car").read_bytes())
-        (folder / "icon.icns").write_bytes((compiled / "Panels.icns").read_bytes())
+        (folder / "icon.icns").write_bytes((compiled / "RegularStaff.icns").read_bytes())
 
 
 def small(art, size):

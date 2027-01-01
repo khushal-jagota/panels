@@ -70,8 +70,8 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     byte_count: 12,
   });
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(original),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(original),
   });
   const voice_calls: unknown[] = [];
   // Each test database is a file in one shared folder, so its saved keys get their own.
@@ -166,18 +166,17 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     // The real silence step behind that route. It is here to stay inside the server test limit.
     await prove_silence_step();
     expect(voice_key(saved_keys, config)).toBe('synthetic-voice-key');
-    // Under another name it is not the voice key, and the old setting does not come back.
-    const { metadata } = saved_keys.resolve({ scheme: 'local', name: 'Voice transcription' });
-    saved_keys.rename(metadata.id, 'Another name', metadata.revision);
+    // After the User removes it, the old setting does not come back.
+    saved_keys.set('Voice transcription', null);
     move_voice_key(saved_keys, config);
     expect(voice_key(saved_keys, config)).toBeNull();
-    const renamed = await app.inject({
+    const removed = await app.inject({
       method: 'POST',
       url: '/api/conversation/voice-transcriptions',
       payload: { audio: 'aGVsbG8=', media_type: 'audio/webm' },
     });
-    expect(renamed.statusCode).toBe(501);
-    expect(renamed.json()).toEqual(voice.json());
+    expect(removed.statusCode).toBe(501);
+    expect(removed.json()).toEqual(voice.json());
     expect(
       original.read((sql) =>
         sql.get<{ count: number }>('SELECT count(*) AS count FROM conversations'),

@@ -31,6 +31,7 @@ export class TurnInFlight {
   rate_limited = false;
   /** Claude ended this turn because the service refused its sign-in. */
   sign_in_refused = false;
+  history_refused = false;
   command_replies: string[] = [];
   readonly owned_steer_uuids = new Set<string>();
   prompt_uuid: string | null = null;

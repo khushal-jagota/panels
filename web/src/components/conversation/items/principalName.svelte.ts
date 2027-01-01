@@ -6,7 +6,7 @@
  *  (a deleted Ticket), the name comes from the label Regular Staff wrote on the message. */
 import { CHIEF_LABEL } from "../../../../../server/shared/identity";
 import { senderOnScreen } from "../../../lib/senderOnScreen";
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery } from "../../../lib/createQuery";
 import { queries } from "../../../lib/queryCatalogue";
 import type { ViewPrincipal } from "../../../lib/conversation/view/contracts";
 

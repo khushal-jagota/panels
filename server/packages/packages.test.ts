@@ -82,7 +82,10 @@ test('a Manager becomes a package, and another person gets it beside their own t
   });
   const app = Fastify();
   installCompatibility(app);
-  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: db_path });
+  const config = loadConfig(undefined, {
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: db_path,
+  });
   for (const area of [routes, worker_settings, managers])
     registerArea(app, { prefix: '/api', routes: area }, { database, config, clock });
   const call = async (method: InjectOptions['method'], url: string, payload?: object, as = {}) => {
@@ -111,7 +114,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
     expect(service.online.reads).toBe(0);
     expect((await call('GET', own)).body.list_enabled).toBe(false);
     config.package_list_url = loadConfig(undefined, {
-      PLAN_PACKAGE_LIST_URL: LIST,
+      REGULAR_STAFF_PACKAGE_LIST_URL: LIST,
     }).package_list_url;
     const coding = (await call('GET', '/worker-types/coding')).body;
     const research = (await call('GET', '/worker-types/research')).body;
@@ -254,9 +257,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
     await call('PUT', own, { ...text, line: 'Plans a whole trip.' }, manager);
     const publish = (draft_revision: number, as = {}) =>
       call('POST', `${own}/publish`, { draft_revision }, as);
-    expect((await publish(2, agent('manager_chief', 'c_chief'))).body.error.code).toBe(
-      'agent_forbidden',
-    );
+    expect((await publish(1, agent('manager_chief', 'c_chief'))).status).toBe(409);
     expect((await publish(2, manager)).body.error.code).toBe('agent_forbidden');
     expect((await publish(1)).status).toBe(409);
     const others = async () => {

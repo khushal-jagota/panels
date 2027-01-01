@@ -2,6 +2,7 @@
  * Makes the file that homes of this system download, and prints its facts for `release.json`. It
  * publishes nothing. Use: node server/memory/make_programs_main.ts <new folder>
  */
+import '../core/take_settings.ts';
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { LINUX_HOME, MAC_HOME } from '../environments/release/contracts.ts';

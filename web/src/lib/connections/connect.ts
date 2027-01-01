@@ -1,4 +1,5 @@
 import type { ConnectAttempt, ConnectionAccount, ConnectionPermission, ConnectStarted, ServiceSetup, ToolChoice } from "../../../../server/shared/connections";
+import type { CardAnswer } from "../../../../server/shared/connection_answers";
 import type { ConnectionCardRowBody } from "../../../../server/shared/conversationView";
 import type { Snippet } from "svelte";
 import { fetchJson } from "../api";
@@ -17,6 +18,21 @@ export type ConnectRequest = {
   account?: Pick<ConnectionAccount, "account_id" | "name" | "auth_type"> & { state?: ConnectionAccount["state"] };
   /** The caller cannot use an account that is connected with a pasted key. */
   withoutKey?: boolean;
+  /** Pre-filled MCP address when opening from a discovered connection. */
+  mcpAddress?: string;
+  /** Preferred starting way when opening from a discovered connection. */
+  initialWay?: "sign_in" | "key";
+  /** The header that takes the key, if it is not the usual one. */
+  headerName?: string;
+  /** The row on a computer that this finishes. Its account then belongs to that row. */
+  found?: { machine_id: string; id: string };
+  /** The address can hold the key itself. */
+  keyOptional?: boolean;
+  onconnected?: () => void;
+  /** Says why the person must do something here. */
+  note?: string;
+  /** The right on the Mac that `connected` waits for. Only for iMessage. */
+  right?: "disk" | "contacts";
   /** Stands above Done when the service is connected, and gets the ID of its account. */
   connected?: Snippet<[string]>;
 };
@@ -36,7 +52,7 @@ export function connectGitHub(accounts: readonly ConnectionAccount[]): void {
 export type ConnectTarget = { service: string } | { mcp_address: string };
 export const readSetup = (service: string): Promise<ServiceSetup> =>
   fetchJson(`${ROOT}/services/${encodeURIComponent(service)}/setup`, { limitMs: CONNECT_LIMIT_MS });
-export const startSignIn = (body: ConnectTarget & { account_id?: string; client?: Record<string, string>; setup_of?: string }): Promise<ConnectStarted> =>
+export const startSignIn = (body: ConnectTarget & { found?: ConnectRequest["found"]; account_id?: string; client?: Record<string, string>; setup_of?: string }): Promise<ConnectStarted> =>
   fetchJson(`${ROOT}/sign-ins`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
 export const readAttempt = (attemptId: string): Promise<ConnectAttempt> => fetchJson(`${ROOT}/sign-ins/${attemptId}`);
 /** Null while it waits, and after it worked. */
@@ -48,7 +64,7 @@ export function attemptProblem({ state, message }: Pick<ConnectAttempt, "state" 
     default: return null;
   }
 }
-export const connectWithKey = (body: ConnectTarget & { account_id?: string; auth_type: string; fields: Record<string, string> }): Promise<ConnectionAccount> =>
+export const connectWithKey = (body: ConnectTarget & { found?: ConnectRequest["found"]; account_id?: string; auth_type: string; fields: Record<string, string>; header_name?: string }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/keys`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
 /** `ended` is false when the service did not confirm that the login ended there too. */
 export const disconnect = (accountId: string): Promise<{ ended: boolean | null }> =>
@@ -67,7 +83,7 @@ export const takeBackScript = (accountId: string, approvalId: string): Promise<C
   mutateJson(`${ROOT}/accounts/${accountId}/scripts/${approvalId}`, { method: "DELETE" });
 export const saveConnectionDangerousMode = (enabled: boolean): Promise<unknown> =>
   mutateJson(`${ROOT}/dangerous-mode`, { method: "PUT", body: { enabled } });
-export type CardAnswer = "once" | "always" | "everything" | "allow_command" | "decline";
+export type { CardAnswer };
 export const answerCard = (cardId: string, answer: CardAnswer): Promise<ConnectionCardRowBody> =>
   mutateJson(`${ROOT}/cards/${cardId}/answer`, { method: "POST", body: { answer } });
 export const undoChange = (cardId: string): Promise<ConnectionCardRowBody> => mutateJson(`${ROOT}/cards/${cardId}/undo`, { method: "POST", body: {} });

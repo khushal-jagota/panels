@@ -1,3 +1,4 @@
+import { isProxyAnswer } from "../repeatedReads";
 import { AVATAR_COLOURS, AVATAR_CHARACTERS, AVATAR_EYES, type Avatar, type AvatarCharacter } from "../../../../server/managers/logic/avatar";
 import { toner, tonePixels, type FeltTone } from "./oklab";
 
@@ -31,7 +32,7 @@ let moon: Uint32Array | null = null;
 function slab(n: number): HTMLCanvasElement { const c = document.createElement("canvas"); c.width = c.height = n; return c; }
 async function fetchArtwork(name: string): Promise<Uint32Array> {
   const response = await fetch(sources[`./felt/${name}.felt`]);
-  if (!response.ok || !response.body) throw new Error(`Avatar artwork ${name} did not load`);
+  if (!response.ok || !response.body) throw Object.assign(new Error(`Avatar artwork ${name} did not load`), isProxyAnswer(response.status) && { code: "network" });
   const data = new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
   if (data.length !== 4 * AREA) throw new Error(`Avatar artwork ${name} is incomplete`);
   const pixels = new Uint32Array(AREA);
@@ -191,6 +192,20 @@ export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, l
   felt(ctx, px, role, look, pose, px <= 28);
   ctx.restore();
   return true;
+}
+
+const TURN_MS = 8;
+/** Paint many tiles without a pause for the pointer: a new color takes longer than a frame for all
+ *  of them, and a known one is done at once. Returns what stops the rest. */
+export function paintInTurn(tiles: (() => void)[]): () => void {
+  let next = 0, frame = 0;
+  const paint = () => {
+    const end = performance.now() + TURN_MS;
+    while (next < tiles.length) { tiles[next++](); if (performance.now() > end) break; }
+    if (next < tiles.length) frame = requestAnimationFrame(paint);
+  };
+  paint();
+  return () => cancelAnimationFrame(frame);
 }
 
 const SOCKET = [

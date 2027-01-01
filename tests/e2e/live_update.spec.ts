@@ -3,7 +3,8 @@ import type { MachineUpdateState, UpdateCardFacts } from '../../server/environme
 import type { Page, WebSocketRoute } from '@playwright/test';
 import { keepHttpRequests } from './support/live_socket.ts';
 import {
-  WAIT_MS, api, captureSuccess, cli, decide, expect, openPage, openReviewPass, proposeAsWorker, test, type ServerHandle,
+  WAIT_MS, api, captureSuccess, cli, decide, expect, openPage, openReviewPass, proposeAsWorker, settleAnimations, test,
+  type ServerHandle,
 } from './support/fixtures.ts';
 
 const RECAP_SEED = 'Recap as it stood before anyone started typing.';
@@ -177,6 +178,8 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
       await review.locator('[data-send-back]').click();
       // The card leaves with no answer, and the next one can be decided too.
       await expect(review.locator('.review-ticket-title')).not.toHaveText(title, { timeout: WAIT_MS });
+      // The next card slides in, and a press on a moving button can land on the one beside it.
+      await settleAnimations(page);
       decided.push(title);
     }
     await expect(card).toContainText("2 decisions go when you're back.");
@@ -187,7 +190,7 @@ test('test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_ag
     reconnect.resolve();
   }
   await expect(card).toContainText('2 decisions went through.', { timeout: WAIT_MS });
-  await expect(card).toBeHidden({ timeout: WAIT_MS });
+  await expect(page.locator('.status-card[data-status-state="unreachable"]:visible')).toHaveCount(0, { timeout: WAIT_MS });
   expect(sockets).toHaveLength(2);
   expect(sent).toHaveLength(2);
   let ticketId = '';

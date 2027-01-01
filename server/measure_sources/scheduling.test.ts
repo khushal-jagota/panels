@@ -3,7 +3,7 @@ import { SourceScheduleParticipant } from './scheduling.ts';
 import { control } from '../schedules/control.ts';
 import { run_due } from '../schedules/clock.ts';
 import { settings, save, schedule, stop } from '../schedules/data.ts';
-import { CHIEF } from '../core/contracts.ts';
+import { CHIEF, type Principal } from '../core/contracts.ts';
 import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -53,6 +53,16 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
     const now = new Date('2026-10-27T09:06:00+01:00');
     const actor = { principal: OWNER, now: Date.parse('2026-10-27T09:00:00+01:00') / 1000 };
     const source = scripted_source(database, 'daily', actor.now);
+    const AGENT: Principal = { kind: 'manager', id: 'm' };
+    database.write((tx) => {
+      tx.run(
+        "INSERT INTO managers(id,title,manager_backend,manager_model,settled,sidebar_position,created_at,updated_at) VALUES('m','Garden','codex','sample-primary',0,0,1,1)",
+      );
+      tx.run(
+        "UPDATE measure_sources SET responsible_kind='manager',responsible_manager_id=? WHERE id=?",
+        [AGENT.id, source.id],
+      );
+    });
     const save_chart = (local_time: string) =>
       database.write((sql) =>
         set_schedule(
@@ -73,12 +83,12 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
       on: true,
       local_time: '09:05',
     });
-    const listed = (actor: typeof CHIEF, charts_only: boolean) =>
+    const listed = (actor: Principal, charts_only: boolean) =>
       JSON.parse(Buffer.from(answer(database, 'schedules', { actor, charts_only })).toString());
     expect(listed(OWNER, false)).toEqual(database.read(settings));
-    expect(listed(CHIEF, true)).toEqual([chart()]);
+    expect(listed(AGENT, true)).toEqual([chart()]);
     expect(listed({ kind: 'manager', id: 'elsewhere' }, true)).toEqual([]);
-    const edit = (principal: typeof CHIEF | typeof OWNER, fields: Record<string, unknown>) => {
+    const edit = (principal: Principal, fields: Record<string, unknown>) => {
       const revision = chart().revision;
       database.write((tx) =>
         control(
@@ -89,13 +99,13 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
         ),
       );
     };
-    edit(CHIEF, { on: false });
+    edit(AGENT, { on: false });
     edit(OWNER, { times: ['09:10'] });
     expect(chart()).toMatchObject({ on: false, local_time: '09:10' });
-    edit(CHIEF, { on: true });
+    edit(AGENT, { on: true });
     edit(OWNER, { on: false });
     expect(() =>
-      database.write((tx) => delete_source(tx, source.id, { principal: CHIEF })),
+      database.write((tx) => delete_source(tx, source.id, { principal: AGENT })),
     ).toThrow('Only the User');
     expect(() =>
       database.write((tx) =>
@@ -104,17 +114,21 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
           {
             name: 'Daily',
             scope: { project_id: 'project_other', account: 'daily' },
-            responsible: CHIEF,
+            responsible: AGENT,
           },
-          { ...actor, principal: CHIEF },
+          { ...actor, principal: AGENT },
         ),
       ),
     ).toThrow('Only the User');
-    edit(CHIEF, { times: ['08:30'] });
+    edit(AGENT, { times: ['08:30'] });
     expect(chart()).toMatchObject({ on: false, local_time: '08:30' });
-    expect(() => edit(CHIEF, { on: true })).toThrow('Only the User');
+    expect(() => edit(AGENT, { on: true })).toThrow('Only the User');
     expect(() => edit(OWNER, { on: true, revision: saved.source_revision })).toThrow();
-    edit(OWNER, { on: true });
+    // The Boss can end the pause of the User, and its own pause does not lock out the Manager.
+    edit(CHIEF, { on: true });
+    expect(chart().on).toBe(true);
+    edit(CHIEF, { on: false });
+    edit(AGENT, { on: true });
     expect(chart().on).toBe(true);
     expect(
       database.read((sql) =>
@@ -126,7 +140,7 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
     const wake = database.write((tx) =>
       save(
         tx,
-        CHIEF,
+        AGENT,
         'daily',
         { daily: true, zone: 'Europe/Berlin', times: ['09:05'], note: 'Check harvest' },
         actor.now,
@@ -135,11 +149,11 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
     );
     const key = { kind: 'wake', id: wake.id };
     database.write((tx) => control(tx, OWNER, { ...key, on: false }, actor.now));
-    expect(() => database.write((tx) => stop(tx, CHIEF, 'daily'))).toThrow('Only the User');
-    expect(() => database.write((tx) => save(tx, CHIEF, 'Daily', {}, actor.now, false))).toThrow(
+    expect(() => database.write((tx) => stop(tx, AGENT, 'daily'))).toThrow('Only the User');
+    expect(() => database.write((tx) => save(tx, AGENT, 'Daily', {}, actor.now, false))).toThrow(
       'Only the User',
     );
-    database.write((tx) => control(tx, CHIEF, { ...key, times: ['09:06'] }, actor.now));
+    database.write((tx) => control(tx, AGENT, { ...key, times: ['09:06'] }, actor.now));
     database.write((tx) => run_due(tx, wake.id!, actor.now + 600));
     expect(database.read(settings)[0]!.schedules[0]).toMatchObject({
       paused: true,
@@ -147,9 +161,9 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
       last_at: null,
     });
     expect(() =>
-      database.write((tx) => control(tx, CHIEF, { ...key, on: true }, actor.now + 600)),
+      database.write((tx) => control(tx, AGENT, { ...key, on: true }, actor.now + 600)),
     ).toThrow('Only the User');
-    database.write((tx) => control(tx, OWNER, { ...key, on: true }, actor.now + 600));
+    database.write((tx) => control(tx, CHIEF, { ...key, on: true }, actor.now + 600));
     expect(database.read(settings)[0]!.schedules[0]).toMatchObject({
       paused: false,
       next_at: actor.now + 86400 + 360,
@@ -160,7 +174,7 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
     const once = database.write((tx) =>
       save(
         tx,
-        CHIEF,
+        AGENT,
         'once',
         { once: '2026-10-27', zone: 'Europe/Berlin', times: ['09:10'], note: 'Check harvest' },
         actor.now,
@@ -173,19 +187,19 @@ test('daily schedules reject non-ASCII digits and respect DST and the 24-hour bo
     database.write((tx) =>
       control(tx, OWNER, { ...onceKey, times: ['09:30'], once: '2026-10-28' }, tomorrow),
     );
-    expect(database.read((sql) => schedule(sql, CHIEF, 'once'))).toMatchObject({
+    expect(database.read((sql) => schedule(sql, AGENT, 'once'))).toMatchObject({
       paused_by: 'owner',
       next_at: tomorrow + 1800,
       last_at: null,
     });
     database.write((tx) => control(tx, OWNER, { ...onceKey, on: true }, tomorrow + 3600));
-    expect(database.read((sql) => schedule(sql, CHIEF, 'once'))).toMatchObject({
+    expect(database.read((sql) => schedule(sql, AGENT, 'once'))).toMatchObject({
       paused_by: null,
       next_at: null,
       last_at: tomorrow + 1800,
       result: 'skipped',
     });
-    database.write((tx) => stop(tx, CHIEF, 'once'));
+    database.write((tx) => stop(tx, AGENT, 'once'));
 
     // A Manager names its own zone. A gap advances the time, a fold uses only its first instant.
     const rule = { zone: 'Europe/London', times: ['01:30'], repeat: { daily: true as const } };
@@ -228,7 +242,10 @@ test('two source executions retain per-source exclusion and drain cancellation b
     database,
     changes,
     clock,
-    config: loadConfig('/missing-unit13-config', { PLAN_DB_PATH: path, PLAN_TEST_MODE: '1' }),
+    config: loadConfig('/missing-unit13-config', {
+      REGULAR_STAFF_DB_PATH: path,
+      REGULAR_STAFF_TEST_MODE: '1',
+    }),
     saved_keys: saved_keys_at(database, fixture_path(database)),
     assert_database_owned() {
       if (!owned) throw new Error('ownership ended');
@@ -339,8 +356,8 @@ test('a new dispatcher interrupts an abandoned run before it admits another exec
       clock,
       changes: new ChangeSignal(),
       config: loadConfig('/missing-unit13-config', {
-        PLAN_DB_PATH: fixture_path(database),
-        PLAN_TEST_MODE: '1',
+        REGULAR_STAFF_DB_PATH: fixture_path(database),
+        REGULAR_STAFF_TEST_MODE: '1',
       }),
       saved_keys: saved_keys_at(database, fixture_path(database)),
       assert_database_owned() {},
@@ -364,9 +381,9 @@ test('source clock is off by default and shares dispatcher ownership and the sto
     changes: new ChangeSignal(),
     clock: new TestClock('2027-01-01T08:30:00+14:00'),
     config: loadConfig('/missing-unit13-config', {
-      PLAN_DB_PATH: fixture_path(database),
-      PLAN_TEST_MODE: '0',
-      PLAN_DISPATCH_ENABLED: 'true',
+      REGULAR_STAFF_DB_PATH: fixture_path(database),
+      REGULAR_STAFF_TEST_MODE: '0',
+      REGULAR_STAFF_DISPATCH_ENABLED: 'true',
     }),
     saved_keys: saved_keys_at(database, fixture_path(database)),
     assert_database_owned() {},

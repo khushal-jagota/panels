@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { isAbsolute, join } from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { remove_owned_tree } from '../release/archive.ts';

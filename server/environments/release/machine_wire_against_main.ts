@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { check_machine_wire } from './machine_wire_compatibility.ts';

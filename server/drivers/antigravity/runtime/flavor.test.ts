@@ -2,12 +2,14 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
-import { afterAll, expect, test } from 'vitest';
+import { afterAll, expect, test, vi } from 'vitest';
 import { OneShotChildren } from '../../../lifecycle/owned_processes.ts';
 import { ConversationAccess, ResolvedConversationStart } from '../../../conversation/contracts.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
+import * as questions from '../../core/question.ts';
 import { acp_child_environment } from '../../acp/environment.ts';
 import { ANTIGRAVITY_SIGN_IN_REQUIRED, create_antigravity_flavor } from './flavor.ts';
+import { answer_antigravity_question } from './question.ts';
 
 const scratch = mkdtempSync(join(tmpdir(), 'antigravity-flavor-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -82,4 +84,38 @@ test('only ACP auth_required means agy needs a sign-in', () => {
 test('launch uses the installed executable even with unfamiliar version output', async () => {
   const local = agy_reporting('custom');
   expect((await flavor_for(local).launch(start)).argv[0]).toBe(local);
+  const ask_program = vi
+    .spyOn(questions, 'ask_program')
+    .mockImplementation(async (_host, args) => ({
+      code: 0,
+      out:
+        args[0] === 'models'
+          ? 'sample-model\n'
+          : '{"event":"result","result":{"response":"ok","usage":{"input_tokens":1,"output_tokens":1}}}\n',
+      err: '',
+    }));
+  try {
+    await answer_antigravity_question({ executable: '/never/run/agy', home: null } as never, {
+      model: 'sample-model',
+      text: 'Read.',
+      folder: '/empty',
+      signal: new AbortController().signal,
+    });
+    let args = ask_program.mock.calls.at(-1)![1];
+    expect(JSON.parse(args[args.indexOf('--settings') + 1]!).permissions.deny).toContain('web(*)');
+
+    await answer_antigravity_question({ executable: '/never/run/agy', home: null } as never, {
+      model: 'sample-model',
+      text: 'File.',
+      folder: '/empty',
+      signal: new AbortController().signal,
+      web: true,
+    });
+    args = ask_program.mock.calls.at(-1)![1];
+    const deny = JSON.parse(args[args.indexOf('--settings') + 1]!).permissions.deny as string[];
+    expect(deny).not.toContain('web(*)');
+    expect(deny).toEqual(['command(*)', 'read_file(*)', 'write_file(*)', 'mcp(*)']);
+  } finally {
+    ask_program.mockRestore();
+  }
 });

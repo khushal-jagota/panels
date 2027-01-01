@@ -7,7 +7,7 @@ At the start of a month, a card in the sidebar offers a page about the month tha
 1. **The home counts.** `server/wrapped/data.ts` reads the month with fixed queries and makes a list of facts. Each fact is a true sentence, its values by name, and the scenes that can show it. A fact with too little behind it is not in the list.
 2. **An agent judges**, and then the home counts again, with only the harmless lines. See [What stays out](#what-stays-out).
 3. **An agent writes.** `server/wrapped/recipe.ts` is the whole question: the voice, the scenes, the facts and some words of the User. The agent answers with JSON, and it uses no tools. It names a value, for example `{at_once.most}`, and never writes a number.
-4. **An editor reads.** The same agent gets the draft again, as a sharp editor who sees it for the first time.
+4. **An editor reads.** The same agent gets the draft again, as a sharp editor who sees it for the first time. No step of the writing gets a private name: the draft, the faults and the repair say other words, such as “one project”, and the home fills in the name at the end.
 5. **The home checks.** `server/wrapped/logic/story.ts` refuses a number that the agent wrote, a quotation that is not in the facts, and a line that is too long. One repair is possible. A screen that still has a fault goes. If too little stays, the page is not shown.
 
 The home fills in the values and saves the finished page in `wrapped_months`. The row starts without a page. If the home stops during the work, the row stays so, and the card says that a restart stopped it. An update does not wait for a page, because an update waits for no work. A page stays the same when its Tickets go.

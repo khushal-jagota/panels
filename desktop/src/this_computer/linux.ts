@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { every_form, INSTALLED_NAMES } from '../installation_names';
 import type { System } from './system';
 
-/** A home in its usual place, as `scripts/panels_install.py` makes it. */
+/** A home in its usual place, as `scripts/regular_staff_install.py` makes it. */
 export const linux: System = {
   root: join(homedir(), INSTALLED_NAMES.linux_home_folder.newest),
   service: INSTALLED_NAMES.home_service.newest,

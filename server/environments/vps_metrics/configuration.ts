@@ -93,7 +93,7 @@ export function metrics_config(overrides: Partial<MetricsConfig> = {}): MetricsC
 export function load_metrics_config(environment: NodeJS.ProcessEnv = process.env): MetricsConfig {
   const overrides: Record<string, string | number> = {};
   for (const [key, fallback] of Object.entries(DEFAULT_METRICS_CONFIG)) {
-    const raw = environment['PLAN_VPS_METRICS_' + key.toUpperCase()];
+    const raw = environment['REGULAR_STAFF_VPS_METRICS_' + key.toUpperCase()];
     if (raw === undefined) continue;
     if (typeof fallback === 'string') overrides[key] = raw;
     else {

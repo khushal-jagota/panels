@@ -1,6 +1,7 @@
 <script lang="ts">
   import "./reviewMessage.css";
   import { isPastUnreachable, shownConnection } from "../lib/connectionSign";
+  import { repeatOnReturn } from "../lib/repeatedReads";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import { onMount, setContext, untrack, type Snippet } from 'svelte';
@@ -141,7 +142,11 @@
       gone = new Set([...gone, ...missing]);
       cardLoaded = true;
       onShown?.(wanted.filter(({ sequence }) => texts.has(sequence)).map((each) => each.id));
-    } catch (problem) { if (!destroyed) error = problem; }
+    } catch (problem) {
+      if (destroyed) return;
+      error = problem;
+      repeatOnReturn(problem, () => { if (!destroyed && unread) void load(); });
+    }
   }
   // A message can join the card after it opened.
   $effect(() => { if (!replyOnly && unread) untrack(() => void load()); });
@@ -176,7 +181,7 @@
 <!-- A discarded render takes its hold with it, even if its read never finishes. -->
 {#if pending && !replyOnly}
   <SkeletonRegion shape="block" loadingText="Loading messages..." />
-  <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div></div>
+  <div class="review-read-row" data-deck-still><div class="review-card-utilities">{@render ownActions()}</div></div>
 {/if}
 <div bind:this={root} hidden={pending} data-review-card data-review-item-type="message" data-artifact-origin={item.id} data-conversation-id={conversationId} data-review-leaving={leaving} data-review-loaded={loaded}>
     {#if loaded}
@@ -188,17 +193,17 @@
           </div>{/if}
         {/if}
         <ReviewSentLine {composer} sequences={ownBox ? [] : items.map(({ sequence }) => sequence)} />
-        <div style:visibility={replyStays ? undefined : 'hidden'}>
+        <div data-deck-still style:visibility={replyStays ? undefined : 'hidden'}>
         <ReviewReplyInput {answers} bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:text={composer.text}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive={composer.recording} attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(readsThrough(sendsTo), sendsTo, answers)} onError={problem => composer.error = problem}/></div>
         {#if ended}<ReviewEndedLine words={answeredHere ? "You answered this." : "You read this on another device."} {ended} />{:else}
-        <div class="review-read-row" data-decision-row><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read {...shortcutAttributes("approve", "Mark read")} disabled={busy || intakeBusy || hasDraft} onclick={markRead}>Mark read</Button></div>{/if}
+        <div class="review-read-row" data-deck-still data-decision-row><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read {...shortcutAttributes("approve", "Mark read")} disabled={busy || intakeBusy || hasDraft} onclick={markRead}>Mark read</Button></div>{/if}
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
-    {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
+    {:else if error}<ErrorLine {error}/><div class="review-read-row" data-deck-still><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
 </div>
 
 <style>

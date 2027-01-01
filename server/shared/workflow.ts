@@ -133,22 +133,34 @@ export interface WaitingGuidance {
   readonly review_questions: readonly string[];
   readonly reason: string;
   readonly problem: string | null;
-  /** What stays of the text of today, word for word, when the User says yes. */
+  /** The rules that stay: each line of today word for word, or its shorter rule. */
   readonly hard_facts?: string;
+  /** The rules of the text of today that the new text says in fewer words, with their old lines. */
+  readonly shorter?: readonly { readonly rule: string; readonly lines: readonly string[] }[];
+  /** The lines of the text of today that the new text says in its own words, as the writer claims. */
+  readonly in_paragraph?: readonly string[];
+  /** The lines of the text of today that go away, word for word. */
+  readonly left_out?: readonly string[];
 }
 export interface StageLearning {
   /** The memory does not change what is locked. */
   readonly guidance_locked: boolean;
   readonly locked_questions: readonly string[];
-  /** The text of the memory that waits for the yes of the User, or that a lock keeps out. */
+  /** The text of the memory that a lock keeps out, or that waits for the yes of the User. */
   readonly waiting: WaitingGuidance | null;
   readonly versions: readonly SavedStageVersion[];
 }
-/** The version that the User went back to, until they let the stage use a text of the memory again. */
-export function back_at_version(versions: readonly SavedStageVersion[]): number | null {
+export const LEAVES_OUT = 'It leaves out what you wrote yourself';
+export const BRINGS_BACK = 'It brings back what you removed';
+type VersionOrigin = Pick<SavedStageVersion, 'version' | 'saved_by' | 'went_back_to'>;
+/** Else a text of the memory goes into use by itself, when no lock keeps it out. */
+export const needs_a_yes = (reason: string, versions: readonly VersionOrigin[]): boolean =>
+  reason.includes(LEAVES_OUT) || reason.includes(BRINGS_BACK) || back_at_version(versions) !== null;
+/** The version that the User went back to, until they use a text of the memory again. */
+export function back_at_version(versions: readonly VersionOrigin[]): number | null {
   const last = versions
     .filter(({ went_back_to, saved_by }) => went_back_to !== undefined || saved_by === 'memory')
-    .reduce<SavedStageVersion | null>(
+    .reduce<VersionOrigin | null>(
       (newest, one) => (newest && newest.version > one.version ? newest : one),
       null,
     );

@@ -18,6 +18,9 @@ export function managerReorder(
   report: (error: string) => void,
 ) {
   let preview = $state.raw<{ item: WorkspaceRailItem; index: number } | null>(null);
+  // Where the held card goes. The page keeps its order until the drop: a new order lays out every card.
+  let place = -1;
+  const shifts = new Map<HTMLElement, number>();
   let announcement = $state("");
   let press: Press | null = null;
   let surface: HTMLElement;
@@ -147,18 +150,29 @@ export function managerReorder(
     const top = pointerY - box.top + surface.scrollTop - grab;
     // Compare with the centers of the other groups with the open gap removed.
     const gap = parseFloat(getComputedStyle(surface).getPropertyValue("--rail-block-gap"));
-    const rows = slots().filter(node => node !== slot);
+    const all = slots();
+    const from = all.indexOf(slot);
+    const rows = all.filter(node => node !== slot);
     let index = 0;
     for (const row of rows) {
       const y = row.offsetTop - (row.offsetTop > slot.offsetTop ? height + gap : 0);
       if (top >= y + (row.offsetHeight + gap) / 2) index++;
     }
-    if (inside && preview?.index !== index) {
-      arrange({ item, index }, slot);
+    if (inside && place !== index) {
+      place = index;
       position(item, index);
     }
+    rows.forEach((row, i) => {
+      const y = i < from && i >= place ? height + gap : i >= from && i < place ? -height - gap : 0;
+      if ((shifts.get(row) ?? 0) === y) return;
+      shifts.set(row, y);
+      move(row, { y }, "move", { hold: y !== 0 });
+    });
     // A translated last card must never extend the scroll range.
-    const limit = preview?.index === rows.length ? slot.offsetTop : surface.scrollTop + box.height - grab;
+    const end = rows.at(-1);
+    const limit = place === rows.length && end
+      ? Math.max(slot.offsetTop, end.offsetTop + end.offsetHeight - height)
+      : surface.scrollTop + box.height - grab;
     const y = Math.max(surface.scrollTop - grab, Math.min(top, limit));
     slot.style.transform = `translateY(${y - slot.offsetTop}px)`;
     slot.toggleAttribute("data-outside", !inside);
@@ -202,6 +216,7 @@ export function managerReorder(
       release(press.slot);
       press.slot.setAttribute("data-lifted", "");
       preview = { item: press.item, index };
+      place = index;
       last = performance.now();
       remainder = 0;
       frame = requestAnimationFrame(scroll);
@@ -226,14 +241,17 @@ export function managerReorder(
     slot.removeAttribute("data-outside");
     slot.style.transform = "";
     surface.removeAttribute("data-reordering");
-    const index = preview?.index;
-    if (commit && index !== undefined && origin !== page().start + index) {
+    const index = place;
+    if (commit && origin !== page().start + index) {
+      arrange({ item, index }, slot);
       move(slot, { y: 0 }, "move", { from: { y: y - slot.getBoundingClientRect().top } });
       void save(item, index);
     } else {
+      for (const row of shifts.keys()) move(row, { y: 0 }, "move");
       preview = null;
       announcement = "Move canceled.";
     }
+    shifts.clear();
     freeze(false);
   }
 

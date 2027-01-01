@@ -1,6 +1,7 @@
-import { stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import {
   AgentMessageCompleted,
   AgentMessageDelta,
@@ -53,12 +54,44 @@ import { AcpMessages } from '../acp/messages.ts';
 import type { ExecutorDriverHost } from '../core/executor.ts';
 import { home_sign_in_environment } from '../core/home_sign_in.ts';
 import { pi_driver } from './driver.ts';
+import { OLD_COPIES_ENVIRONMENT_NAME, type OldCopiesForPi } from './old_copies_environment.ts';
 import { name_chatgpt_limit } from '../core/chatgpt_limit.ts';
 import { PiRpc, PiRefusal, type PiEvent } from './rpc.ts';
 
 type Options = Parameters<BackendChildFactory>[0];
 type Host = Omit<ExecutorDriverHost, 'home'>;
 const HOME_SIGN_IN_ADDON = fileURLToPath(new URL('./home_sign_in_addon.ts', import.meta.url));
+
+const OLD_COPIES_ADDON = fileURLToPath(new URL('./old_copies_addon.ts', import.meta.url));
+
+/** Our add-on reads the files of the person with this part of Pi, so it reads them as Pi does. */
+async function settings_reader(executable: string): Promise<string | null> {
+  try {
+    const path = resolve(await realpath(executable), '../../extensions/mcp/config.js');
+    await access(path);
+    return path;
+  } catch {
+    return null;
+  }
+}
+/**
+ * Another add-on for MCP takes the place of the one of Pi, and it loads the servers itself. Then
+ * ours can do nothing.
+ */
+export async function keeps_old_copies({
+  environment,
+  executable,
+}: Pick<ExecutorDriverHost, 'environment' | 'executable'>): Promise<boolean> {
+  if ((await settings_reader(executable)) === null) return true;
+  const { PI_CODING_AGENT_DIR: own, HOME } = environment;
+  const settings = join(own || join(HOME || homedir(), '.pi', 'agent'), 'settings.json');
+  try {
+    const { extensions } = JSON.parse(await readFile(settings, 'utf8'));
+    return Array.isArray(extensions) && extensions.some((name) => /^[-!]builtin:mcp$/.test(name));
+  } catch {
+    return false;
+  }
+}
 
 export const pi_command = ({ executable, home_sign_in }: Host): string[] => [
   ...[executable, '--mode', 'rpc'],
@@ -103,7 +136,7 @@ export class PiChild implements BackendChild {
     this.host = host;
     this.options = options;
     this.environment = pi_environment(host, options.resolved_start.role_materials);
-    this.environment.PLAN_SERVER_URL = host.panels_server_url;
+    this.environment.REGULAR_STAFF_SERVER_URL = host.panels_server_url;
     const records = root ?? host.environment[RECORD_ROOT_ENV];
     if (records) this.environment[RECORD_ROOT_ENV] = records;
   }
@@ -118,6 +151,14 @@ export class PiChild implements BackendChild {
     const { executable, child_processes, worker_supervision, one_shot_children } = this.host;
     const sink = this.options.event_sink;
     const args = pi_command(this.host);
+    const reader = start.old_copies_off && (await settings_reader(executable));
+    if (reader && !(await keeps_old_copies(this.host))) {
+      args.push('-e', OLD_COPIES_ADDON);
+      this.environment[OLD_COPIES_ENVIRONMENT_NAME] = JSON.stringify({
+        settings_reader: reader,
+        names: start.old_copies_off.map(({ name }) => name),
+      } satisfies OldCopiesForPi);
+    }
     if (cursor !== null) {
       try {
         const { file } = JSON.parse(cursor);

@@ -11,7 +11,7 @@ const { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync 
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
-const folder = mkdtempSync(join(tmpdir(), 'panels-home-sharing-'));
+const folder = mkdtempSync(join(tmpdir(), 'regular-staff-home-sharing-'));
 const SHARED = 'https://mira-air.tail3f9c2.ts.net';
 const LOGIN = 'mira@example.com';
 /** Which local server answers at a Tailscale address. Tailscale adds the login there. */
@@ -42,7 +42,7 @@ const electron = {
   session: { defaultSession: {
     clearCache: () => clearFiles(),
     clearStorageData: async (options) => { cleared.push(options); },
-    webRequest: { onBeforeRequest() {}, onCompleted() {}, onErrorOccurred() {} },
+    webRequest: { onBeforeRequest() {}, onBeforeSendHeaders() {}, onCompleted() {}, onErrorOccurred() {} },
   } },
 };
 const load = Module._load;
@@ -77,7 +77,7 @@ if (args === 'status --json') console.log(JSON.stringify(state.status));
 else if (args === 'serve status --json') { process.stdout.write(state.serve); process.exitCode = state.serveCode ?? 0; }
 else if (!args.startsWith('serve --bg --https=443 http://127.0.0.1:')) process.exitCode = 9;
 `, { mode: 0o700 });
-process.env.PANELS_TAILSCALE_CLI = tool;
+process.env.REGULAR_STAFF_TAILSCALE_CLI = tool;
 
 const { shareHome } = built('home_sharing.js');
 const { macSharingSteps } = built('home_sharing_mac.js');
@@ -185,7 +185,7 @@ test('a screen request carries the Mac name through HTTP with the last emoji int
   const mac = await home({ id: 'home' });
   handleAppScheme({ compare: () => compareServer(host), lost: serverLost });
   await switchServer(mac.address, host);
-  const url = new URL('panels://app/api/devices');
+  const url = new URL('regularstaff://app/api/devices');
   const response = await forward(new Request(url), url);
   assert.equal((await response.json()).name, macName);
 });
@@ -409,7 +409,7 @@ test('a new home that takes over the address gets no session, and a home that is
 
 test('a message never goes to a server that took over the address or did not say who it is', async () => {
   handleAppScheme({ compare: () => compareServer(host), lost: serverLost });
-  const url = new URL('panels://app/api/messages');
+  const url = new URL('regularstaff://app/api/messages');
   const read = () => forward(new Request(url), url);
   const send = (body) => forward(new Request(url, { method: 'POST', body, duplex: 'half' }), url);
   // Tailscale still answers for a home that is down, so no request fails.
@@ -479,7 +479,7 @@ test('a message never goes to a server that took over the address or did not say
   // A server that answers without its identity can be another one. Reads still show its answer.
   // One that needs a newer app (426) refuses the live connection itself, which shows the update
   // prompt, and it decides on each update action. The stand-in home has none, so it answers 404.
-  const update = new URL('panels://app/api/updates/attempts/one/machines/two/retry');
+  const update = new URL('regularstaff://app/api/updates/attempts/one/machines/two/retry');
   const silent = await home({ id: 'another home' });
   tailnet.set(SHARED, silent.address);
   for (const [status, live, action] of [[500, null, 0], [426, SHARED, 404]]) {
@@ -525,7 +525,7 @@ test('a message never goes to a server that took over the address or did not say
 test('only a file of a home that says who it is may come from a copy', async () => {
   handleAppScheme({ compare: () => compareServer(host), lost: serverLost });
   const read = async (path, init) => {
-    const url = new URL(`panels://app${path}`);
+    const url = new URL(`regularstaff://app${path}`);
     await forward(new Request(url, init), url);
     return copies.at(-1);
   };
@@ -644,12 +644,12 @@ test('a renamed Mac keeps its home and its drafts, and only proof of the same ho
   rename(mac, { serve: 'null' });
   assert.equal(await renamedHome(), null, 'nothing answers at the usual address');
   assert.deepEqual((await switchServer(mac.address, host)).rename, question);
-  process.env.PANELS_LOCAL_SERVER_ADDRESS = mac.address;
+  process.env.REGULAR_STAFF_LOCAL_SERVER_ADDRESS = mac.address;
   assert.deepEqual(await renamedHome(), question);
   // A tunnel to the home of another device, which is away.
   rename(mac, { serve: 'null', status: { ...studio, Peer: { a: { DNSName: 'mira-air.tail3f9c2.ts.net.' } } } });
   assert.equal(await renamedHome(), null);
-  delete process.env.PANELS_LOCAL_SERVER_ADDRESS;
+  delete process.env.REGULAR_STAFF_LOCAL_SERVER_ADDRESS;
 
   // Another Mac with its own home took the old name. The app compares first, as at each start and
   // for each live connection, and must not clear the drafts before it asks.

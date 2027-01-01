@@ -1,6 +1,6 @@
 <script lang="ts">
   import { kept } from "../../lib/keptPage.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { tick } from "svelte";
   import type { Package, PackageWorkerType } from "../../../../server/packages/contracts";
   import { resolveModelPicker } from "../../lib/conversation/modelPicker";

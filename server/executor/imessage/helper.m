@@ -9,6 +9,9 @@
 #import <errno.h>
 #import <CoreServices/CoreServices.h>
 
+// In memory.swift.
+extern NSDictionary *answerMemory(NSString *path);
+
 static NSString *resource(NSString *name) {
     return [NSString stringWithContentsOfFile:[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:name]
                                     encoding:NSUTF8StringEncoding error:nil];
@@ -187,6 +190,11 @@ static NSDictionary *handle(NSDictionary *request, NSData *bytes, NSData **outpu
     NSString *database = [base stringByAppendingPathComponent:@"chat.db"];
     if ([action isEqual:@"preflight"]) return preflight(database);
     if ([@[@"disk",@"contacts",@"automation",@"status"] containsObject:action]) return setupAccess(database,action);
+    if ([action isEqual:@"memory"]) {
+        NSDictionary *answer = answerMemory(request[@"path"]);
+        *output = answer[@"body"];
+        return @{@"result":@{@"status":answer[@"status"]}};
+    }
 
     BOOL writing = [action isEqual:@"target"] || [action isEqual:@"send"];
     if (writing) {
@@ -202,7 +210,14 @@ static NSDictionary *handle(NSDictionary *request, NSData *bytes, NSData **outpu
     sqlite3 *db = directText ? NULL : openHistory(database);
     @try {
         if ([action isEqual:@"cleanup"]) {
-            cleanOutbox(NSHomeDirectory().fileSystemRepresentation,NSBundle.mainBundle.bundleIdentifier.UTF8String,db,time(NULL));
+            const char *home = NSHomeDirectory().fileSystemRepresentation;
+            NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
+            cleanOutbox(home,bundle.UTF8String,db,time(NULL));
+            // The helper sent files under this identifier before. A new contacts index replaces the old one.
+            if ([bundle isEqual:@"com.regularstaff.messages-helper"]) {
+                cleanOutbox(home,"com.panels.messages-helper",db,time(NULL));
+                forgetOutbox(home,"com.panels.messages-helper","contacts-index.json");
+            }
             return @{@"result":@{}};
         }
         if (!directText && !db)

@@ -3,26 +3,26 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ios/scripts/check-test-files.sh
-build=$(mktemp -d "${TMPDIR:-/tmp}/panels-system-tests.XXXXXX")
+build=$(mktemp -d "${TMPDIR:-/tmp}/regular-staff-system-tests.XXXXXX")
 trap 'rm -rf "$build"' EXIT
 touch "$build/.metadata_never_index"
-mkdir -p "$build/Sources/Panels" "$build/Tests/PanelsTests"
-cp ios/Panels/Core/Navigation/NavigationViewContracts.swift ios/Panels/Core/Networking/ResourceRead.swift ios/Panels/Core/Networking/ResourceDemand.swift ios/Panels/Core/Networking/ResourceOwner.swift ios/Panels/Core/Networking/ResourceVersions.swift ios/Panels/Core/Networking/LiveSocket.swift ios/Panels/Core/Persistence/LocalStore.swift ios/Panels/Core/Persistence/ResponseCacheWriter.swift ios/Panels/Core/Networking/APIClient.swift ios/Panels/Core/Networking/ServerConnection.swift ios/Panels/Models/*.swift ios/Panels/Features/Conversation/Models/ConversationContracts.swift ios/Panels/Features/Conversation/Models/ConnectionCard.swift ios/Panels/Features/Conversation/Logic/WorkedLine.swift ios/Panels/Features/More/Connections/ConnectionsModels.swift ios/Panels/Features/Conversation/Networking/ConversationMedia.swift ios/Panels/Features/Artifacts/Logic/FileWait.swift ios/MessageSending/ConversationSend.swift ios/MessageSending/Undelivered.swift ios/MessageSending/FailedShares.swift ios/MessageSending/MessageTransport.swift ios/MessageSending/RequestLimits.swift ios/MessageSending/DeviceRemoval.swift ios/MessageSending/SharedServerAddress.swift ios/MessageSending/VideoContracts.swift ios/MessageSending/FileAttachments.swift ios/Panels/Features/Conversation/Video/VideoImport.swift ios/MessageSending/VideoAttachments.swift ios/Panels/Core/Persistence/OutgoingStorage.swift ios/Panels/Core/Persistence/PendingWork.swift ios/Panels/Core/Persistence/SavedDecisions.swift ios/Panels/Core/Persistence/MessageState.swift ios/Panels/Features/Conversation/Models/QueuedMessageEdit.swift ios/Panels/Features/Review/ReviewAPI.swift \
-  ios/Panels/Features/Pages/Models/PageContracts.swift ios/Panels/Features/Ticket/Models/TicketLifecycle.swift ios/Panels/Features/More/Usage/UsageModels.swift \
-  ios/Panels/Features/More/VPS/VPSModels.swift \
-  ios/Panels/Features/More/Settings/SettingsModels.swift ios/Panels/Features/More/Settings/AgentPrograms.swift ios/Panels/Features/More/Settings/SkillEdit.swift ios/Panels/Features/More/Devices/DevicesModels.swift ios/Panels/Core/AgeText.swift \
-  ios/Panels/Features/More/Schedules/ScheduleModels.swift ios/Panels/Features/More/Machines/MachineModels.swift ios/Panels/Features/More/Updates/UpdateModels.swift ios/Panels/Features/More/Backends/BackendModels.swift ios/Panels/Features/More/Backends/BackendsModel.swift ios/Panels/Features/More/Backends/BackendSignInRun.swift "$build/Sources/Panels/"
-cp ios/Panels/Features/Orchestrator/Logic/WorkerGroups.swift "$build/Sources/Panels/"
-cp ios/Panels/Features/More/WorkerTypes/WorkerTypeRecord.swift ios/Panels/Features/More/WorkerTypes/WorkerTypeEditor.swift ios/Panels/Features/Pages/Models/PageContracts.swift "$build/Sources/Panels/"
-cp ios/Panels/Core/FormattedText/FormattedTextSource.swift ios/Panels/Core/FormattedText/FormattedTextDocument.swift "$build/Sources/Panels/"
-cp ios/PanelsTests/CurrentHomeStub.swift ios/PanelsTests/SyncMainTests.swift ios/PanelsTests/SystemScreenTests.swift ios/PanelsTests/SettingsPagesTests.swift ios/PanelsTests/LaunchModelTests.swift ios/PanelsTests/FormattedTextTests.swift "$build/Tests/PanelsTests/"
+mkdir -p "$build/Sources/RegularStaff" "$build/Tests/RegularStaffTests"
+cp ios/RegularStaff/Core/Navigation/NavigationViewContracts.swift ios/RegularStaff/Core/Networking/ResourceRead.swift ios/RegularStaff/Core/Networking/ResourceDemand.swift ios/RegularStaff/Core/Networking/ResourceOwner.swift ios/RegularStaff/Core/Networking/ResourceVersions.swift ios/RegularStaff/Core/Networking/LiveSocket.swift ios/RegularStaff/Core/Persistence/LocalStore.swift ios/RegularStaff/Core/Persistence/ResponseCacheWriter.swift ios/RegularStaff/Core/Networking/APIClient.swift ios/RegularStaff/Core/Networking/ServerConnection.swift ios/RegularStaff/Models/*.swift ios/RegularStaff/Features/Conversation/Models/ConversationContracts.swift ios/RegularStaff/Features/Conversation/Models/ConnectionCard.swift ios/RegularStaff/Features/Conversation/Logic/WorkedLine.swift ios/RegularStaff/Features/More/Connections/ConnectionsModels.swift ios/RegularStaff/Features/Conversation/Networking/ConversationMedia.swift ios/RegularStaff/Features/Artifacts/Logic/FileWait.swift ios/MessageSending/ConversationSend.swift ios/MessageSending/Undelivered.swift ios/MessageSending/EarlierNames.swift ios/MessageSending/FailedShares.swift ios/MessageSending/MessageTransport.swift ios/MessageSending/RequestLimits.swift ios/MessageSending/DeviceRemoval.swift ios/MessageSending/SharedServerAddress.swift ios/MessageSending/VideoContracts.swift ios/MessageSending/FileAttachments.swift ios/RegularStaff/Features/Conversation/Video/VideoImport.swift ios/MessageSending/VideoAttachments.swift ios/RegularStaff/Core/Persistence/OutgoingStorage.swift ios/RegularStaff/Core/Persistence/PendingWork.swift ios/RegularStaff/Core/Persistence/SavedDecisions.swift ios/RegularStaff/Core/Persistence/MessageState.swift ios/RegularStaff/Features/Conversation/Models/QueuedMessageEdit.swift ios/RegularStaff/Features/Review/ReviewAPI.swift \
+  ios/RegularStaff/Features/Pages/Models/PageContracts.swift ios/RegularStaff/Features/Ticket/Models/TicketLifecycle.swift ios/RegularStaff/Features/More/Usage/UsageModels.swift \
+  ios/RegularStaff/Features/More/VPS/VPSModels.swift \
+  ios/RegularStaff/Features/More/Settings/SettingsModels.swift ios/RegularStaff/Features/More/Settings/AgentPrograms.swift ios/RegularStaff/Features/More/Settings/SkillEdit.swift ios/RegularStaff/Features/More/Devices/DevicesModels.swift ios/RegularStaff/Core/AgeText.swift \
+  ios/RegularStaff/Features/More/Schedules/ScheduleModels.swift ios/RegularStaff/Features/More/Machines/MachineModels.swift ios/RegularStaff/Features/More/Updates/UpdateModels.swift ios/RegularStaff/Features/More/Backends/BackendModels.swift ios/RegularStaff/Features/More/Backends/BackendsModel.swift ios/RegularStaff/Features/More/Backends/BackendSignInRun.swift "$build/Sources/RegularStaff/"
+cp ios/RegularStaff/Features/Orchestrator/Logic/WorkerGroups.swift "$build/Sources/RegularStaff/"
+cp ios/RegularStaff/Features/More/WorkerTypes/WorkerTypeRecord.swift ios/RegularStaff/Features/More/WorkerTypes/WorkerTypeEditor.swift ios/RegularStaff/Features/Pages/Models/PageContracts.swift "$build/Sources/RegularStaff/"
+cp ios/RegularStaff/Core/FormattedText/FormattedTextSource.swift ios/RegularStaff/Core/FormattedText/FormattedTextDocument.swift "$build/Sources/RegularStaff/"
+cp ios/RegularStaffTests/CurrentHomeStub.swift ios/RegularStaffTests/SyncMainTests.swift ios/RegularStaffTests/SystemScreenTests.swift ios/RegularStaffTests/SettingsPagesTests.swift ios/RegularStaffTests/LaunchModelTests.swift ios/RegularStaffTests/FormattedTextTests.swift "$build/Tests/RegularStaffTests/"
 cat > "$build/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0
 import PackageDescription
 let package = Package(
-    name: "PanelsSystemTests", platforms: [.macOS(.v15)],
-    products: [.library(name: "Panels", targets: ["Panels"])],
-    targets: [.target(name: "Panels"), .testTarget(name: "PanelsTests", dependencies: ["Panels"])]
+    name: "RegularStaffSystemTests", platforms: [.macOS(.v15)],
+    products: [.library(name: "RegularStaff", targets: ["RegularStaff"])],
+    targets: [.target(name: "RegularStaff"), .testTarget(name: "RegularStaffTests", dependencies: ["RegularStaff"])]
 )
 SWIFT
-PANELS_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"
+REGULAR_STAFF_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"

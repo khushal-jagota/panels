@@ -3,6 +3,8 @@ description: The keys, so that you can work without the mouse.
 ---
 Press **⌘K** and type where you want to go: Review, [[The Boss]], Settings, or the name of a Manager or an open [[Workers|Worker]]. The same menu can run what the screen in front of you can do. It is the one key to learn first.
 
+For the rest, do what your hands expect: the arrows move, Return does the main thing, and Esc goes back. If you start to type, your words go into the message box.
+
 ## Keys for Review
 
 With these you can clear your morning's cards without the mouse. **⌘I** takes you to [[Review]], and back.
@@ -10,13 +12,13 @@ With these you can clear your morning's cards without the mouse. **⌘I** takes 
 | Key | What it does |
 | --- | --- |
 | **⌘ Return** | Approve. On a message, send your reply. |
-| **⇧⌘ Return** | Send back. If your note is empty, the cursor goes there first. |
-| **S** | Skip the card. |
-| **O** | Open the Worker or the conversation behind the card. |
-| **N** | Review the new cards, when that button shows. |
-| **⇧S** | Review the skipped cards, when that button shows. |
+| **⇧⌘ Return** | Send back. |
+| **→** | Go to the next card. |
+| **←** | Go to the card before. |
+| **Return** | Show the choice. Press it again to do it. |
+| **⌘O** | Open the Worker behind the card. |
 
-After **⌘ Return**, a list can open that asks about the [[Choose what to review|next review]]. Choose with the arrow keys and Return.
+If you wrote a note, **⌘ Return** first shows **Approve**, and approves when you press it again.
 
 ## All other keys
 
@@ -25,19 +27,19 @@ After **⌘ Return**, a list can open that asks about the [[Choose what to revie
 | **⌘K** | Find a place or an action |
 | **⌘U** | Usage |
 | **⌘,** | Settings, and back |
-| **⌃⌘S** | Show or hide the sidebar |
-| **⇧F** | Change what the sidebar lists: Managers only, Focus or All |
-| **/** | Type in the box on the page |
-| **Esc** | Leave a box, or close what is open |
-| **?** or **⌘/** | Show all keys |
-| **⌘J** | Open or close the conversation |
-| **F** | Change the conversation between [[Talk to an agent\|Focus and Full]] |
-| **Return** | Send your message |
+| **⌘B** | Show or hide the sidebar |
+| **←** and **→** | Go to the sidebar, and into the page |
+| **↑** and **↓** | Move on the side where you are |
+| **Tab** | Go to the message box |
+| **Esc** | Close what is open, or go back |
+| **Return** | Open the conversation, or send your message |
 | **⇧ Return** | Start a new line in your message |
+| **⌥⇧S** | Point at something. See [[Show a Worker your screen]]. |
+| **?** or **⌘/** | Show all keys |
 
 ## Good to know
 
-- **A key only types a letter?** Your cursor is in a text box. The ⌘ keys still work there. For a single-letter key, press Esc first.
-- **You do not need this page open.** Review shows keys under each card, a button shows its key when you point at it, and **?** shows the list.
-- **On other computers,** use Ctrl for ⌘. For the sidebar, press Ctrl+Shift+S.
+- **Hold ⌘,** and each button that has such a key shows it.
+- **You do not need this page open.** A line under each card in Review says what the keys do there, and **?** shows the list.
+- **On other computers,** use Ctrl for ⌘.
 - **The keys work in the Mac app and in the browser.** The [[iPhone|iPhone app]] has none.

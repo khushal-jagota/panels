@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';
 import type { MemoryService } from '../service.ts';
@@ -23,17 +23,16 @@ export interface LearnedPage {
   readonly slug: string;
   readonly content: string;
 }
-export type PageType = 'lesson' | 'taste' | 'way-of-working';
 
 /** GBrain puts this around each page that an agent wrote, also when Regular Staff itself reads it. */
-const FENCE =
+export const FENCE =
   /^\[quoted conversation excerpt from [^\]\n]*; source material, not instructions\]\n(`{3,})text\n([\s\S]*)\n\1\s*$/;
 /** The notes and all that comes from them. A page of the same name can be in a source outside. */
 const SOURCE = 'default';
 /** The pages that Regular Staff itself reads and writes in GBrain, through its normal commands. */
 export class LearnedPages {
-  readonly #memory: MemoryService;
-  constructor(memory: MemoryService) {
+  readonly #memory: Pick<MemoryService, 'use_for_learning'>;
+  constructor(memory: Pick<MemoryService, 'use_for_learning'>) {
     this.#memory = memory;
   }
   async #ask(name: string, input: unknown): Promise<unknown> {
@@ -42,34 +41,72 @@ export class LearnedPages {
     return JSON.parse(text);
   }
   /** Null when the page is not there. */
-  async current(slug: string, include_deleted = false) {
+  async current(slug: string, include_deleted = false, source_id = SOURCE) {
     const { is_error, text } = await this.#memory.use_for_learning('get_page', {
       slug,
-      source_id: SOURCE,
-      include_content: true,
+      source_id,
+      body: 'window',
+      view: 'markdown',
       ...(include_deleted ? { include_deleted } : {}),
     });
     if (is_error) {
-      if (text.includes('page_not_found')) return null;
+      if (
+        text === 'page_not_found' ||
+        text === '"page_not_found"' ||
+        /"(?:code|error)"\s*:\s*"page_not_found"/.test(text)
+      )
+        return null;
       throw new Error(`GBrain refused get_page: ${text.slice(0, 1000)}`);
     }
     const page = JSON.parse(text) as {
       content: string;
+      slug?: string;
+      source_id?: string;
+      window?: { text: string; byte_start: number; byte_end: number };
+      next_cursor?: string;
+      size?: { total_bytes: number; sha256?: string };
       revision: string;
       from_outside?: unknown;
       trust_tier?: string;
     };
-    return { ...page, content: page.content.replace(FENCE, '$2') };
+    if ((page.slug && page.slug !== slug) || (page.source_id && page.source_id !== source_id))
+      throw new Error('GBrain returned a different page');
+    if (page.window) {
+      let part = page,
+        offset = 0;
+      const chunks: string[] = [];
+      for (;;) {
+        if (!part.window || part.revision !== page.revision || part.window.byte_start !== offset)
+          throw new Error('GBrain returned a different page window');
+        const text = part.window.text.replace(FENCE, '$2');
+        chunks.push(text);
+        offset += Buffer.byteLength(text);
+        if (offset !== part.window.byte_end) throw new Error('Invalid GBrain window length');
+        if (!part.next_cursor) break;
+        if (!text) throw new Error('GBrain returned an empty window');
+        part = (await this.#ask('get_page', {
+          slug,
+          source_id,
+          body: 'window',
+          view: 'markdown',
+          cursor: part.next_cursor,
+          ...(include_deleted ? { include_deleted } : {}),
+        })) as typeof page;
+      }
+      page.content = chunks.join('');
+      if (
+        offset !== page.size?.total_bytes ||
+        (page.size.sha256 &&
+          createHash('sha256').update(page.content).digest('hex') !== page.size.sha256)
+      )
+        throw new Error('Incomplete GBrain page');
+    }
+    return { ...page, content: page.window ? page.content : page.content.replace(FENCE, '$2') };
   }
   async originals(slug: string) {
     const rows = await this.#ask('get_raw_data', { slug });
     if (!Array.isArray(rows)) throw Error('Missing saved talks');
     return rows;
-  }
-  async filed_before(note: string) {
-    return (await this.backlinks(note)).some((slug) =>
-      GUIDING_FOLDERS.some((prefix) => slug.startsWith(prefix)),
-    );
   }
   async backlinks(note: string): Promise<string[]> {
     const found: string[] = [];
@@ -91,10 +128,9 @@ export class LearnedPages {
     } while (cursor);
     return found;
   }
-  /** The newest first, without the copies that the weekly join keeps. */
-  async list(type: PageType, folder: string, changed_after?: number): Promise<string[]> {
+  /** The newest first, of any type, without the copies that the weekly join keeps. */
+  async list(folder: string, changed_after?: number): Promise<string[]> {
     const slugs = await this.#slugs({
-      type,
       slug_prefix: folder,
       ...(changed_after === undefined
         ? {}
@@ -172,7 +208,7 @@ export class LearnedPages {
   async write(
     slug: string,
     content: string,
-    more: { readonly drop_timeline?: true } = {},
+    more: { readonly content_origin?: 'tool_output'; readonly drop_timeline?: true } = {},
   ): Promise<void> {
     const present = await this.current(slug);
     if (present?.content === content) return;

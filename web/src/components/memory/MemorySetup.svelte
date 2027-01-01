@@ -1,7 +1,8 @@
 <script lang="ts">
   import { replaceAddress } from "../../lib/pageMove/visit";
   /** The first setup of self-improving staff, in the right pane. The server keeps the step and the choices, so the person can leave. */
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { untrack } from "svelte";
   import { askForSignIn } from "../../lib/conversation/signInRequest";
   import { modelDisplayName } from "../../lib/conversation/composer";
@@ -23,7 +24,7 @@
 
   const memory = createQuery(() => queries.memory());
   const sources = createQuery(() => queries.memorySources());
-  const accounts = $derived(learnsFrom(sources.data, memory.data?.mac_sources));
+  const accounts = $derived(learnsFrom(sources.data));
   const client = useQueryClient();
   /** What the person chose here. It shows at once, before the server has it. */
   let edits = $state<Pick<Partial<MemoryChoices>, "only_my_taste" | "notes_model" | "memory_model">>({});
@@ -142,7 +143,7 @@
         {#snippet buttons()}<Button variant={accounts ? "primary" : "secondary"} disabled={saving} onclick={() => void next()}>{accounts ? "Continue" : "Skip"}</Button>{@render failure()}{/snippet}
       </OfficeStep>
     {:else if step === "search"}
-      <OfficeStep name="search" title="Help your staff find things." lead="Your staff searches its memory by exact words. With a key from one of these services, it also finds things that mean the same. With Voyage, the first 200 million tokens are free." wide>
+      <OfficeStep name="search" title="Help your staff find things." lead="Your staff searches its memory by exact words. With a key from one of these services, it also finds things that mean the same. Voyage also receives saved pictures and pictures used for visual search. The service can charge for both." wide>
         <SearchKeySteps bind:id={service} bind:key problem={keyProblem} onenter={() => void saveKey()} />
         {#snippet buttons()}<Button variant={key.trim() ? "primary" : "secondary"} disabled={saving} onclick={() => void saveKey()}>{key.trim() ? (saving ? "Checking" : "Continue") : "Skip"}</Button>{@render failure()}{/snippet}
       </OfficeStep>

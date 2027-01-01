@@ -8,6 +8,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. The Boss runs them, and only what needs you comes to you.
 - Connections (https://regularstaff.com/docs/connections): One place for all your accounts. Connect each one once, choose how it is used, and every agent has it.
 - What you can connect (https://regularstaff.com/docs/what-you-can-connect): More than 1,700 services that your staff can use, from Gmail and WhatsApp to Shopify, and what you need to connect each one.
+- WhatsApp and iMessage (https://regularstaff.com/docs/whatsapp-and-imessage): Your agents find a chat, read what was said and write the reply. You see it before it goes out.
 - You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out and ask when only you know, or you tell them exactly how.
 - How Regular Staff reduces cognitive load (https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load): Your attention goes to the right place, at the right level, for the right problem.
 - How Regular Staff writes to you (https://regularstaff.com/docs/how-regular-staff-writes-to-you): An agent first answers you and says what it recommends. How it got there comes later.
@@ -24,6 +25,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Reviewers (https://regularstaff.com/docs/reviewers): Choose which results come to you, and who takes care of the rest.
 - Review (https://regularstaff.com/docs/review): What matters comes to you here, when you are needed. All else goes on without you.
 - See the change running (https://regularstaff.com/docs/see-the-change-running): Open the changed app from a link and use it yourself, before the change goes into your code.
+- Show a Worker your screen (https://regularstaff.com/docs/show-a-worker-your-screen): Click on what you mean, write one line, and your staff get the picture.
 - Talk to an agent (https://regularstaff.com/docs/talk-to-an-agent): Write to any agent at any time, also while it works.
 - Speak your messages (https://regularstaff.com/docs/speak-your-messages): Talk, and your words stand in the message box as text, ready to send.
 - Answer with a press (https://regularstaff.com/docs/answer-with-a-press): You see the choices and press the one you want, and the agent goes on with it.
@@ -436,12 +438,12 @@ The list has 1,773 services today. To find yours, search this page. In the app, 
 
 Press **Connect**, and the app shows you what the service needs. Often it is a sign-in or a key, and you do it once for all your agents.
 
-- **A sign-in.** You can sign in to 16 services, including Airtable, Cloudflare, Confluence, iMessage, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow, WhatsApp. For iMessage, choose a Mac that has joined Regular Staff and is signed in to Messages. Start with **Allow sending** for text to an exact iMessage address or **Allow reading** for history. Add **Allow names** to use Contacts. For personal WhatsApp, choose **Scan a code** and scan it from Linked devices on your phone. WhatsApp Business Cloud API uses a key. For GitHub, you type a short code on its page.
+- **A sign-in.** You can sign in to 16 services, including Airtable, Cloudflare, Confluence, iMessage, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow, WhatsApp. For your own WhatsApp, you scan a code with your phone, and for iMessage, you choose your Mac: see WhatsApp and iMessage. For GitHub, you type a short code on its page.
 - **A sign-in at Google.** The first time, you make a small project at Google, in four steps that the app shows. After that, you only sign in. This is for Gmail, Google Ads, Google Analytics, Google BigQuery, Google Calendar, Google Chat, Google Docs, Google Drive, Google Forms, Google Meet, Google Photos, Google Search Console, Google Sheets, Google Slides, Google Tasks, YouTube.
 - **A key from the service.** A key is a long password that a service makes for a program. You make it in your account there and paste it into the app. 1,676 services work this way: all those that the other lines here do not name. Some also ask for one more thing, such as the address of your shop, and some give a key only to a business account or on a paid plan.
 - **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. At work, your administrator can do this for you. It is for 64 services: Amazon Selling Partner API, apaleo, Baidu Netdisk, Bilibili, Bitbucket, Bling, Box, Cal.com, Canva, Canva China, ClickUp MCP, ClosedLoop AI, Conta Azul, Dida365, Discord, Dropbox, eBay, Etsy, Excel, Feishu, Futunn, Helium 10, Help Scout, HubSpot, Indeed, Lark, Lazada, Linear MCP, LinkedIn, LinkedIn Community Management, Linkhut, Longbridge, Mendeley, Microsoft Teams, Microsoft To Do, Miro, Notion MCP, Nuvemshop, Olist Tiny, OneDrive, OpenAlex MCP, ORCID, Oura, Outlook, Outlook Calendar, QuickBooks Online, Reddit, Salesforce, Shopee, Slack Bot, Spotify, Strava, Sunsama MCP, Tencent Docs, TikTok for Business MCP, TikTok Shop, Vimeo, Webex, Withings, Workday, Xero, Zeplin, Zoho Mail, Zoom.
 
-WhatsApp is an example. With a WhatsApp Business account at Meta and a key from there, your staff sends messages from your business number. What comes in, and the chats on your phone, you read in WhatsApp yourself.
+WhatsApp is there two times. With your own account, your staff reads your chats and writes the replies. With WhatsApp Business Cloud API and a key from Meta, it sends messages from your business number.
 
 Each service decides what a program can do with it. Telegram Bot, for example, writes as a bot. To send messages on Discord, choose Discord Bot. When an account is connected, choose **Custom** to see each thing that an agent can do with it.
 
@@ -516,6 +518,58 @@ Many services have an MCP server, which is a door for AI agents. Look for "MCP" 
 If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar.
 
 For your calendar, connect Google Calendar or Outlook Calendar. The iCloud calendar is not in the list.
+
+---
+
+# WhatsApp and iMessage
+
+Address: https://regularstaff.com/docs/whatsapp-and-imessage
+
+Your agents can work in your own WhatsApp and iMessage. They find a chat, read what was said and write the reply. At first, every message waits for your yes, and you see who gets it and the exact words.
+
+Say you plan a dinner for ten people, and the answers are in five different chats. You tell The Boss:
+
+> Who has said yes to Friday? Ask everybody who has not answered yet if they can come.
+
+An agent reads the five chats and tells you who comes. For the others, it writes each message, and you allow them one by one.
+
+## Connect WhatsApp
+
+1. Open **Settings**, then **Skills and connections**, and find WhatsApp.
+2. Press **Scan a code**.
+3. On your phone, open WhatsApp, then **Linked devices**, then **Link a device**, and scan the code.
+
+This links your whole account, with its chats and groups. WhatsApp decides how much of your older history comes along. WhatsApp can restrict an account that uses other apps than its own, so use it as you would yourself: for real answers to people that you know.
+
+For messages from a business number, connect WhatsApp Business Cloud API with a key from Meta.
+
+## Connect iMessage
+
+You need a Mac that is linked to Regular Staff. Keep it awake, with Messages open and signed in.
+
+1. Open **Settings**, then **Skills and connections**, and find iMessage.
+2. Choose the Mac.
+3. Choose what your agents can do there:
+
+| You press | Your agents can |
+| --- | --- |
+| **Allow sending** | Send a message to an exact number or email address. |
+| **Allow reading** | Read your chats, and send files. macOS calls this Full Disk Access, and it covers the other files on that Mac too. |
+| **Allow names** | See the names from your Contacts next to the numbers. |
+
+With sending and reading together, an agent can reply in a chat that you have already, also when that chat uses SMS or RCS.
+
+## What your agents can do there
+
+- **Find a chat,** or search for a word in all of them.
+- **Read both sides,** with photos and documents.
+- **Reply,** also with a file. In WhatsApp, an agent can quote the message that it answers.
+
+## You choose what asks
+
+Both follow the same rules as your other accounts. Reading goes ahead, and each message asks you first, in the chat and in Review. You can also let your agents send by themselves, or turn sending off. Connections shows how.
+
+If you disconnect WhatsApp, Regular Staff deletes the history that it kept for it. For iMessage, it keeps no history of its own.
 
 ---
 
@@ -891,7 +945,7 @@ Download the app, press **Set up**, and say what you want done. Your agents star
 
 [Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg)
 
-The app downloads about 150 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
+The app downloads about 160 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
 
 It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. The file is called Panels.
 
@@ -915,14 +969,14 @@ Choose a new server with a current Linux, for example Ubuntu 24.04 or Debian 13,
 From Windows, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/regular_staff_server_setup.sh | sudo sh
 ```
 
 It prints a sign-in address. Open it and sign in to Tailscale, or make a free account. At the end, the command prints the address of your Regular Staff. Open that address on a device that uses the same Tailscale account. See Your other devices.
 
 ## Updates
 
-When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it.
+When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it. The same press updates your agents, such as Claude Code and Codex, on all your computers. A few agents you update yourself.
 
 After an update, a card at the bottom left says **What has changed**. Press it to see what is new. You find the same page later in **Settings**, **Devices**.
 
@@ -1356,7 +1410,7 @@ When you open Review, you see how many cards are new and how many you skipped. *
 - **One card for each Worker.** If a Worker has a result and a message for you, they are on the same card. The iPhone app shows them as separate cards.
 - **Skipped cards still count.** They stay in the number in the sidebar. **Review skipped** shows them. A skipped card is new again when something on it changes.
 - **The same on each device.** A card that you decide or skip on your phone is also gone on your computer.
-- **Keys.** On a Mac, ⌘ Return approves, ⇧⌘ Return sends back, S skips and O opens the Worker. On other computers, use Ctrl for ⌘. Shortcuts has all the keys.
+- **Keys.** On a Mac, ⌘ Return approves, ⇧⌘ Return sends back, → goes to the next card and ⌘O opens the Worker. On other computers, use Ctrl for ⌘. Shortcuts has all the keys.
 
 ## When you want fewer cards
 
@@ -1395,6 +1449,8 @@ You see things in use that no plan shows. On your phone, the keyboard covers the
 
 > On my phone, the keyboard covers the Pay button when I type my address. Keep the button in view, and give me a link to try it again.
 
+You can also mark the place in a picture: see Show a Worker your screen.
+
 The Worker repairs it, and the next result has a link too. You try the same steps again.
 
 ## When it is right
@@ -1416,6 +1472,43 @@ If you always want to try what your customers will see, say it one time:
 > For every change that customers can see, give me a link to try it before I approve.
 
 The Boss writes it down and tells each new Worker. For the faults that a computer can find, let your tests run first: see Tests that run and get repaired.
+
+---
+
+# Show a Worker your screen
+
+Address: https://regularstaff.com/docs/show-a-worker-your-screen
+
+Click on what you mean, write one line, and send it. A Worker, a Manager or The Boss gets a picture with your mark on it, so you do not have to describe where the problem is.
+
+Say a Worker built a new checkout, and the **Pay** button is too close to the price. In words, that takes a paragraph. With a picture, you mark the button and write: "More room here."
+
+## In Regular Staff
+
+1. Press **⌥⇧S** (Option, Shift and S) on any page. The window stands still.
+2. Click a detail, or drag around an area.
+3. Look at **To**. The page that you had open is chosen. To send it to someone else, press **Tab** and type a name.
+4. Write what you want, and send it.
+
+You can also press **+** in a message box and choose **Point at something**. Then the picture goes into that message box when you press **Attach**.
+
+Your staff see the whole window with your mark. To send only the part that you marked, choose **Selection only**. If a preview is open and your mark is on it, only the preview goes out. See the change running shows how to open one.
+
+In Chrome and Edge, you first choose the tab to share, and the sharing ends after one picture. Other browsers cannot do this. There, take a screenshot and paste it into the message box. The Mac app always can.
+
+## In any other app on your Mac
+
+With the Mac app, press **⌥⇧S** in any other app, for example in a design program or on a website. Mark what you mean, choose who gets it, write your line and send it.
+
+The first time, macOS must allow it. Press **Continue**, and a small guide stands beside each window of macOS and says what to press. macOS asks for the password of your Mac, and then opens Regular Staff again. After that, your window comes back to the front and its picture is ready.
+
+Regular Staff takes one picture of the window in front, only when you press the keys. Nothing goes out before you send it.
+
+If you said no, or turned it off later, press the keys again. Regular Staff opens the right page of System Settings.
+
+## Other keys
+
+If another app needs **⌥⇧S**, open the Regular Staff menu at the top of the screen. **Change Keys…** sets the keys that you want. To use the keys in Regular Staff only, turn off **Use ⌥⇧S in Other Apps**.
 
 ---
 
@@ -2852,7 +2945,7 @@ Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. You can 
 
 ## What you need
 
-Your code is on GitHub, and GitHub is connected in Regular Staff. Projects and code shows how. Then, for the one that you use:
+Your code is on GitHub, and GitHub is connected in Regular Staff. Projects and code shows how. For a task without code, Codex Cloud needs no project on GitHub. Then, for the one that you use:
 
 | | Claude's cloud | Codex Cloud |
 | --- | --- | --- |
@@ -3024,6 +3117,8 @@ Address: https://regularstaff.com/docs/shortcuts
 
 Press **⌘K** and type where you want to go: Review, The Boss, Settings, or the name of a Manager or an open Worker. The same menu can run what the screen in front of you can do. It is the one key to learn first.
 
+For the rest, do what your hands expect: the arrows move, Return does the main thing, and Esc goes back. If you start to type, your words go into the message box.
+
 ## Keys for Review
 
 With these you can clear your morning's cards without the mouse. **⌘I** takes you to Review, and back.
@@ -3031,13 +3126,13 @@ With these you can clear your morning's cards without the mouse. **⌘I** takes 
 | Key | What it does |
 | --- | --- |
 | **⌘ Return** | Approve. On a message, send your reply. |
-| **⇧⌘ Return** | Send back. If your note is empty, the cursor goes there first. |
-| **S** | Skip the card. |
-| **O** | Open the Worker or the conversation behind the card. |
-| **N** | Review the new cards, when that button shows. |
-| **⇧S** | Review the skipped cards, when that button shows. |
+| **⇧⌘ Return** | Send back. |
+| **→** | Go to the next card. |
+| **←** | Go to the card before. |
+| **Return** | Show the choice. Press it again to do it. |
+| **⌘O** | Open the Worker behind the card. |
 
-After **⌘ Return**, a list can open that asks about the next review. Choose with the arrow keys and Return.
+If you wrote a note, **⌘ Return** first shows **Approve**, and approves when you press it again.
 
 ## All other keys
 
@@ -3046,21 +3141,21 @@ After **⌘ Return**, a list can open that asks about the next review. Choose wi
 | **⌘K** | Find a place or an action |
 | **⌘U** | Usage |
 | **⌘,** | Settings, and back |
-| **⌃⌘S** | Show or hide the sidebar |
-| **⇧F** | Change what the sidebar lists: Managers only, Focus or All |
-| **/** | Type in the box on the page |
-| **Esc** | Leave a box, or close what is open |
-| **?** or **⌘/** | Show all keys |
-| **⌘J** | Open or close the conversation |
-| **F** | Change the conversation between Focus and Full |
-| **Return** | Send your message |
+| **⌘B** | Show or hide the sidebar |
+| **←** and **→** | Go to the sidebar, and into the page |
+| **↑** and **↓** | Move on the side where you are |
+| **Tab** | Go to the message box |
+| **Esc** | Close what is open, or go back |
+| **Return** | Open the conversation, or send your message |
 | **⇧ Return** | Start a new line in your message |
+| **⌥⇧S** | Point at something. See Show a Worker your screen. |
+| **?** or **⌘/** | Show all keys |
 
 ## Good to know
 
-- **A key only types a letter?** Your cursor is in a text box. The ⌘ keys still work there. For a single-letter key, press Esc first.
-- **You do not need this page open.** Review shows keys under each card, a button shows its key when you point at it, and **?** shows the list.
-- **On other computers,** use Ctrl for ⌘. For the sidebar, press Ctrl+Shift+S.
+- **Hold ⌘,** and each button that has such a key shows it.
+- **You do not need this page open.** A line under each card in Review says what the keys do there, and **?** shows the list.
+- **On other computers,** use Ctrl for ⌘.
 - **The keys work in the Mac app and in the browser.** The iPhone app has none.
 
 ---
@@ -3138,7 +3233,7 @@ Self-improving staff keeps what you said, and passes it on.
 1. **You work as usual.** You tell a Worker to put the result first.
 2. **It takes a note.** When the Ticket is Done, a small AI model reads it once and writes down what you want, with your exact words. It does the same once a day for your talks with The Boss and your Managers. It learns from your words, and not from what agents say.
 3. **It writes guidance.** From the notes, a second model writes short guidance for each kind of work, such as "Start with the result. Keep it short."
-4. **You read the first one.** The first guidance for each kind of work goes to the Workers after your yes. Later it keeps getting better by itself. In Settings, you can change a text, lock it, or go back to an older version. After you go back, the next new text waits for your yes.
+4. **The guidance changes by itself.** The new text takes the place of the old one, and later changes come by themselves too. Open Settings, **Task types**, to read it. You can change a text, lock it, or go back to an older version. A new text waits for you, with the button **Use it**, only if it goes against your own edit or if you went back to an older version. Your staff also writes one short text on how The Boss and your Managers work with you. The first one waits for your yes in Review.
 5. **The next Worker starts with it.** It knows from the first moment that you want the result first.
 
 You can also turn on some of your accounts, so that your staff learns your people, promises and plans. It only reads them.
@@ -3491,13 +3586,45 @@ If it shows `panels`, you set up the server with an earlier version, and it keep
 NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
 ```
 
-Then, in the same window, run these commands. They stop Regular Staff, make the file `regular-staff.tar`, and start Regular Staff again. Only your account on the server can open the file. Your agents do not work while it is stopped.
+Then, in the same window, paste all of these lines at once. Do not do this during an update. Your agents do not work until the copy is ready.
 
 ```sh
-sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
-sudo install -m 600 -o "$(id -un)" /dev/null regular-staff.tar
-sudo tar -C $FOLDER -cf regular-staff.tar .
-sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
+(
+set -eu
+: "$NAME" "$FOLDER" "$SERVICE"
+units() { sudo systemctl --user -M "$NAME@" "$@"; }
+new=$(mktemp ./regular-staff-backup.XXXXXX)
+stopped=
+finish() {
+  rm -f "$new"
+  if [ -n "$stopped" ]; then units start $stopped; fi
+}
+trap finish EXIT
+for unit in $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer; do
+  state=$(units show --property=ActiveState --value $unit)
+  case $state in inactive|failed) ;; *) stopped="$stopped $unit" ;; esac
+done
+units stop "$SERVICE.*.timer"
+units stop "$SERVICE.*.service" $SERVICE.service
+sudo test -s "$FOLDER/data/planner.db"
+if sudo test -e "$FOLDER/data/unfinished-restore.json"; then
+  echo "A restore of this home did not finish. Run that restore again first."
+  exit 1
+fi
+sudo tar -C "$FOLDER" -czf - . > "$new"
+sudo tar -C "$FOLDER" -dzf - < "$new"
+sync "$new"
+mv -T "$new" regular-staff-backup.tar.gz
+echo "The copy is complete."
+)
+```
+
+The commands stop Regular Staff and its nightly jobs, also a backup that runs at that moment. They write a new file and compare it with the folder. Only then does it replace the last `regular-staff-backup.tar.gz`. If a step fails, you do not see **The copy is complete.**, and your last copy stays as it was. In both cases, the commands start again only what they stopped. If Regular Staff was already stopped, it stays stopped. Only your account on the server can open the file.
+
+If your connection breaks in the middle, Regular Staff can stay stopped. Sign in again and run the line with your names. If you are not in the middle of [a move](#move-to-a-new-server), start it with this command:
+
+```sh
+sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
 ```
 
 Keep the copy as safe as the computer itself, because it holds your keys and sign-ins. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a Ticket seven days after it ends, so save the ones that you want to keep.
@@ -3506,40 +3633,143 @@ Keep the copy as safe as the computer itself, because it holds your keys and sig
 
 These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. The copy goes back under the same names that it had on the old server. These steps are for Linux.
 
+If this restored home will replace the old one, stop all other copies and follow the [`take-over-machines`](#take-over-machines) instructions before reconnecting.
+
 1. Make sure that you have your copy, and that the old server is off.
 2. In Tailscale, remove the old server.
 3. Take a new server that has no Regular Staff yet, and give it the same name as the old one. The address then stays the same.
 4. If the old server showed `panels` in `/home`, run these two commands on the new server before you install. The setup then uses the same names again. If it showed `regularstaff`, go on with step 5.
 
-```sh
-sudo useradd --create-home --shell /bin/bash panels
-sudo -u panels mkdir -p /home/panels/.local/share/panels-home
-```
+   ```sh
+   sudo useradd --create-home --shell /bin/bash panels
+   sudo -u panels mkdir -p /home/panels/.local/share/panels-home
+   ```
 
 5. Install Regular Staff on the new server.
-6. Copy `regular-staff.tar` to the new server.
-7. On the new server, run the line with your names from [the part above](#keep-a-copy-for-a-new-computer). Then, in the same window, put your folder in the place of the new one:
+6. Copy your file to the new server. It is `regular-staff-backup.tar.gz`, or `regular-staff.tar` if you made it with an earlier version of this page.
+7. On the new server, run the line with your names from [the part above](#keep-a-copy-for-a-new-computer). Then, in the same window, name the one file that you want to use. For `regular-staff-backup.tar.gz`, run this line:
 
-```sh
-sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
-sudo mv $FOLDER $FOLDER.new
-sudo mkdir -m 700 $FOLDER
-sudo tar -C $FOLDER -xpf regular-staff.tar
-sudo chown -R $NAME:$NAME $FOLDER
-sudo systemctl --user -M $NAME@ daemon-reload
-sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
-```
+   ```sh
+   COPY=regular-staff-backup.tar.gz
+   ```
 
-After a minute, open your address. Your joined machines connect by themselves.
+   For `regular-staff.tar`, run this line instead. That older file has no check of its own, so the next step can miss damage in it.
+
+   ```sh
+   COPY=regular-staff.tar
+   ```
+
+8. In the same window, paste all of these lines at once. They use only the file that you named, and do not change it.
+
+   ```sh
+   (
+   set -eu
+   : "$NAME" "$FOLDER" "$SERVICE" "$COPY"
+   units() { sudo systemctl --user -M "$NAME@" "$@"; }
+   if ! test -f "$COPY"; then echo "There is no file $COPY here. Nothing was changed."; exit 1; fi
+   case $COPY in *.gz) unzip=-z ;; *) unzip= ;; esac
+   echo "This uses the file $COPY."
+   now=$(date +%Y%m%d-%H%M%S)
+   new=$FOLDER.new-$now
+   old=$FOLDER.before-$now
+   in_place=
+   stopped=
+   finish() {
+     if sudo test -e "$old" && ! sudo test -e "$FOLDER"; then sudo mv -T "$old" "$FOLDER"; fi
+     sudo rm -rf "$new"
+     if [ -z "$in_place" ] && sudo test -e "$FOLDER"; then
+       echo "The copy was not put in place. The folder from before is still there."
+       if [ -n "$stopped" ]; then units start $stopped; fi
+     fi
+   }
+   sudo test ! -e "$old"
+   sudo mkdir -m 700 "$new"
+   trap finish EXIT
+   sudo tar -C "$new" $unzip -xpf - < "$COPY"
+   sudo tar -C "$new" $unzip -df - < "$COPY"
+   sudo test -s "$new/data/planner.db"
+   sudo test -x "$new/app/bin/panels-launcher"
+   if sudo test -e "$new/data/unfinished-restore.json"; then
+     echo "This copy holds a restore that did not finish. Use another copy."
+     exit 1
+   fi
+   sudo chown -R "$NAME:$NAME" "$new"
+   sudo sync
+   for unit in $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer; do
+     state=$(units show --property=ActiveState --value $unit)
+     case $state in inactive|failed) ;; *) stopped="$stopped $unit" ;; esac
+   done
+   units stop "$SERVICE.*.timer"
+   units stop "$SERVICE.*.service" $SERVICE.service
+   sudo mv -T "$FOLDER" "$old"
+   sudo mv -T "$new" "$FOLDER"
+   in_place=yes
+   units daemon-reload
+   echo "Your folder is in place, and Regular Staff is still stopped."
+   echo "The folder from before is $old."
+   )
+   ```
+
+9. If you see **Your folder is in place**, go on with [the machines](#take-over-machines). That part also starts Regular Staff.
+
+The commands unpack and check the copy beside the present folder. A damaged copy changes nothing. If the change of the two folders fails, the folder from before comes back. After a failure, the commands start again only what they stopped. So a home that waits for its takeover stays stopped, also when you try again. An older folder from an earlier try stays too, because each one has the time in its name.
 
 ### If the new server has another name
 
-The setup prints a new address. Put it in Regular Staff before you open it, in the same window as before:
+The setup prints a new address. Put it in Regular Staff while it is still stopped, in the same window as before. Run `sudo nano $FOLDER/data/config.yaml`. Change the address after `trusted_ingress_canonical_origin` to the new one, and save.
 
-1. Run `sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service`.
-2. Run `sudo nano $FOLDER/data/config.yaml`. Change the address after `trusted_ingress_canonical_origin` to the new one, and save.
-3. Run `sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service`.
-4. In Settings, open **Machines**. For each joined machine, copy the line that it shows and run it on that machine.
+## Take over machines
+
+A restore brings back your files. A takeover brings back no files. It tells your machines that this server is their home from now on, so they refuse each older copy. You need it when this server replaces another one. On the same server, if the whole folder comes from before the last move or takeover, follow all four steps. If it comes from after the last move or takeover, or the home has never moved or changed hands, go straight to step 4.
+
+1. Stop every other copy of this home, also on another computer. A copy that still runs loses each machine that changes over.
+2. Keep Regular Staff stopped on this server. In the same window as before, run this command. It changes nothing, and says what a takeover does:
+
+   ```sh
+   sudo -H -u $NAME env -C / $FOLDER/app/bin/panels-launcher environment take-over-machines --database $FOLDER/data/planner.db --live-stopped
+   ```
+
+3. If that is what you want, confirm it with `--yes`:
+
+   ```sh
+   sudo -H -u $NAME env -C / $FOLDER/app/bin/panels-launcher environment take-over-machines --database $FOLDER/data/planner.db --live-stopped --yes
+   ```
+
+4. If no takeover is needed, or if the command says **This is the home now**, start Regular Staff:
+
+   ```sh
+   sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
+   ```
+
+After a minute, open your address. At the same address, your joined machines connect by themselves. At a new address, open **Machines** in Settings. For each joined machine, copy the line that it shows and run it on that machine.
+
+## Go back to the folder from before
+
+Use this if the restored folder does not work, or if the server stopped in the middle of step 8. If it stopped between the two changes, there is no folder in the usual place. Regular Staff then cannot start, because its program is in that folder too. So it does not start an empty home. Run the line with your names again, and then paste all of these lines at once. Run them only once, because they take the newest folder from before.
+
+```sh
+(
+set -eu
+: "$NAME" "$FOLDER" "$SERVICE"
+units() { sudo systemctl --user -M "$NAME@" "$@"; }
+old=$(sudo sh -c 'ls -d "$1".before-*' sh "$FOLDER" | tail -n 1)
+test -n "$old"
+units stop "$SERVICE.*.timer"
+units stop "$SERVICE.*.service" $SERVICE.service
+if sudo test -e "$FOLDER"; then sudo mv -T "$FOLDER" "$FOLDER.failed-$(date +%Y%m%d-%H%M%S)"; fi
+sudo mv -T "$old" "$FOLDER"
+units start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
+echo "The folder from before is back."
+)
+```
+
+If you did a takeover with the restored folder, your joined machines do not accept this older one yet. Stop Regular Staff again with this command, and then follow all four steps of [Take over machines](#take-over-machines):
+
+```sh
+sudo systemctl --user -M $NAME@ stop "$SERVICE.*.timer" "$SERVICE.*.service" $SERVICE.service
+```
+
+When all is well, delete the folders beside it that have `.before-`, `.new-` or `.failed-` in their names. They hold your keys and sign-ins too.
 
 ---
 
@@ -4811,13 +5041,17 @@ Address: https://regularstaff.com/docs/what-is-new
 
 What you can do now, with the newest first.
 
-## 30 December 2026
+## 31 December 2026
 
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See Cloud computers.
 - **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See Claude's cloud and Codex Cloud.
 - **Give every agent your skills.** Add a skill once, from your computer, a file or GitHub, and every agent on every computer has it. See Your skills.
+- **Let your agents answer on WhatsApp and iMessage.** They read the chat and write the reply, and you see it before it goes out. See WhatsApp and iMessage.
+- **Show a Worker your screen.** Click on what you mean, write one line and send it. See Show a Worker your screen.
 - **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See Answer with a press.
 - **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See Talk to an agent.
+- **Update everything with one press.** **Update** now also updates your agents, such as Claude Code and Codex, on all your computers. See Install it.
+- **Work with fewer keys to learn.** The arrows move, Return does the main thing, and if you type, your words go into the message box. See Shortcuts.
 - **See what is new after each update.** A card at the bottom left opens **What has changed**. See Install it.
 
 ## 27 December 2026

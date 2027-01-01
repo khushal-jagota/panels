@@ -533,7 +533,7 @@ export function set_manager_settled(
   if (manager.archived_at !== null)
     throw new PlannerError(
       'validation',
-      `Manager "${manager.title}" is archived. Restore it with panels manager restore ${id}.`,
+      `Manager "${manager.title}" is archived. Restore it with staff manager restore ${id}.`,
       { manager_id: id },
     );
   const now = options.clock.nowUnix();

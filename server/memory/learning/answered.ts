@@ -1,6 +1,6 @@
 /**
  * Finds what a message of the User answers, and says it in words of Regular Staff. All that read the User's
- * words get this one text: who wrote which piece, the note, and the filing agent.
+ * words get this one text: the note and the filing agent.
  */
 import type { Answered, Line, Speaker } from './contracts.ts';
 import { cut } from './json_question.ts';

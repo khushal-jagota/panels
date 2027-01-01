@@ -1,6 +1,6 @@
 import { createContext } from "svelte";
 import type { Action } from "svelte/action";
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery } from "../../createQuery";
 import { staffWorking } from "../../crew/words";
 import type { workingCrews } from "../../crew/workingCrews.svelte";
 import type { PreviewHolder } from "../../linkPreview/describe";

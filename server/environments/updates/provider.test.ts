@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -102,8 +103,8 @@ async function setup(
   if (!anonymous) await writeFile(token, 'secret');
   const repository = update_repository_configuration(
     {
-      PLAN_UPDATE_REPOSITORY: repository_name,
-      ...(anonymous ? {} : { PLAN_UPDATE_TOKEN_FILE: token }),
+      REGULAR_STAFF_UPDATE_REPOSITORY: repository_name,
+      ...(anonymous ? {} : { REGULAR_STAFF_UPDATE_TOKEN_FILE: token }),
     },
     root,
   )!;
@@ -125,6 +126,7 @@ async function setup(
         expect(options?.headers).toHaveProperty('Accept', 'application/octet-stream');
         return Response.json(receipts.get(Number(proof[1])));
       }
+      if (path.endsWith('/releases/assets/23')) return new Response('helper');
       if (path.endsWith('/actions/artifacts/7')) return Response.json({ expired: false });
       if (path.endsWith('/releases/assets/21') || path.endsWith('/actions/artifacts/7/zip'))
         return new Response('zip');
@@ -151,6 +153,19 @@ test.each([false, true])(
     await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'), undefined);
     expect(await readFile(join(root, 'asset.zip'), 'utf8')).toBe('zip');
     expect(calls.every((path) => !path.includes('/actions/'))).toBe(true);
+    // Risk: a changed file reaches a Mac as the Messages helper.
+    const with_helper = async (content: string) => {
+      const archive_sha256 = createHash('sha256').update(content).digest('hex');
+      const payload = { ...publication(), messages_helper: { artifact_id: 23, archive_sha256 } };
+      return (await setup({ anonymous }, payload)).provider;
+    };
+    const signal = AbortSignal.timeout(10_000);
+    const offered = await with_helper('helper');
+    expect(await offered.available()).toEqual(release);
+    expect(String(await offered.messages_helper(sha, signal))).toBe('helper');
+    await expect((await with_helper('other')).messages_helper(sha, signal)).rejects.toThrow(
+      'differs from its release',
+    );
   },
 );
 test('a home with the old repository name saved finds and downloads a new release', async () => {

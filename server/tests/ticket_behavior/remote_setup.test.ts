@@ -58,6 +58,7 @@ test('a finished remote start leaves no "Setting up" on the rail', async () => {
   const database = home();
   const db_path = fixture_path(database);
   configure_conversation_start(database, { db_path, workspace_root: dirname(db_path) });
+  const program_waits: [string, boolean][] = [];
   const registry = new HomeExecutorRegistry(
     database,
     new TestClock(new Date(now * 1000).toISOString()),
@@ -65,6 +66,7 @@ test('a finished remote start leaves no "Setting up" on the rail', async () => {
       db_path,
       changes: new ChangeSignal(),
       media_signal: new AbortController().signal,
+      program_wait: (...wait) => program_waits.push(wait),
     },
   );
   database.read((sql) => registry.load(sql));
@@ -121,7 +123,12 @@ test('a finished remote start leaves no "Setting up" on the rail', async () => {
   expect(rail_setup(database, ticket.id)).toMatchObject({ step: 'preparing_workspace' });
   await machine.report_worker_setup(identity, { child: reference, step: 'waiting_for_skills' });
   expect(rail_setup(database, ticket.id)).toMatchObject({ step: 'waiting_for_skills' });
+  // The conversation says it, so the Ticket and a Manager's chat read it from one place.
+  await machine.report_worker_setup(identity, { child: reference, step: 'waiting_for_program' });
+  expect(rail_setup(database, ticket.id)).toMatchObject({ step: 'waiting_for_skills' });
+  expect(program_waits.at(-1)).toEqual(['conv_remote', true]);
   await machine.report_worker_setup(identity, { child: reference, step: 'starting_worker' });
+  expect(program_waits.at(-1)).toEqual(['conv_remote', false]);
   expect(rail_setup(database, ticket.id)).toMatchObject({ step: 'starting_worker' });
   expect(await agent_state(database, ticket.id)).toBe('setting_up');
 

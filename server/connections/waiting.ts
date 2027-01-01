@@ -139,3 +139,13 @@ export function key_request_asker(
     [request_id],
   );
 }
+/** Null if there is no such card. */
+export const connection_card = (sql: ReadSql, card_id: string): ConnectionCardRowBody | null =>
+  sql.get('SELECT 1 FROM connection_cards WHERE card_id=?', [card_id])
+    ? connection_cards.read(sql, card_id)
+    : null;
+/** Null if there is no such request. */
+export const key_request = (sql: ReadSql, request_id: string): CredentialRequestRowBody | null =>
+  sql.get('SELECT 1 FROM connection_key_requests WHERE request_id=?', [request_id])
+    ? connection_key_requests.read(sql, request_id)
+    : null;

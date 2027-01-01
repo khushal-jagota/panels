@@ -1,6 +1,6 @@
 <script lang="ts">
   import { visit } from "../lib/pageMove/visit";
-  import { FIRST_COPY } from "../lib/conversation/dockPresentation";
+  import { FIRST_COPY, WAITING_FOR_PROGRAM } from "../lib/conversation/dockPresentation";
   import { linkLabels } from "../lib/markdownLinks";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
   import type { AvatarOwner } from "../lib/avatars/avatars.svelte";
@@ -19,7 +19,7 @@
   import { machineName as resolveMachineName, unknownActivityText, machineActivityKnown, machinePresenceLabel, machineTicketActivityLabel, EXTERNAL_LOCALE } from "../lib/ticketMachines";
   import type { ConversationSignal } from "../lib/conversationSignal";
   import { tick, untrack } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
   import { RAIL_HOVER_RECAP_MAX_LINES } from "../lib/workspaceRailInteraction";
   import { previewWorkLabel, workspaceWorkerStage } from "../lib/workspaceRail";
@@ -63,7 +63,7 @@
   const runningCommand = $derived(!holdsWork && previewSignal?.running_command === true);
   const showWorkClock = $derived(preview.activity === "Working");
   let activity = $derived(!recapTarget ? null : showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
-    : runningCommand ? "Running command" : workerSetup ? (workerSetup.step === "waiting_for_skills" ? "Waiting for skills" : workerSetup.first_copy ? FIRST_COPY : "Setting up") : preview.activity);
+    : runningCommand ? "Running command" : workerSetup ? (preview.waitingForProgram ? WAITING_FOR_PROGRAM : workerSetup.step === "waiting_for_skills" ? "Waiting for skills" : workerSetup.first_copy ? FIRST_COPY : "Setting up") : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id ?? ""),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));

@@ -11,7 +11,7 @@ Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. You can 
 
 ## What you need
 
-Your code is on GitHub, and GitHub is connected in Regular Staff. [[Projects and code]] shows how. Then, for the one that you use:
+Your code is on GitHub, and GitHub is connected in Regular Staff. [[Projects and code]] shows how. For a task without code, Codex Cloud needs no project on GitHub. Then, for the one that you use:
 
 | | Claude's cloud | Codex Cloud |
 | --- | --- | --- |

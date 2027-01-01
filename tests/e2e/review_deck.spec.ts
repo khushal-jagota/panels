@@ -13,6 +13,7 @@ import {
   openReviewPass,
   proposeAsWorker,
   reviewFront,
+  reviewTakesPresses,
   settleAnimations,
   startReviewNew,
   test,
@@ -57,7 +58,7 @@ declare global {
 
 interface Frame {
   leaving: { left: number; top: number; width: number; height: number; opacity: number; titleTop: number; titleLeft: number } | null;
-  arriving: { left: number; top: number; opacity: number; lastTitle: boolean } | null;
+  arriving: { left: number; top: number; opacity: number; lastTitle: boolean; approveLeft: number | null } | null;
 }
 
 /** A busy page draws no frame at the end of a move, so the move itself says when it has ended. */
@@ -148,6 +149,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
         opacity: title?.height && getComputedStyle(node).visibility === 'visible' ? Number(getComputedStyle(node).opacity) : 0,
         titleTop: title?.top ?? 0, titleLeft: title?.left ?? 0,
         lastTitle: node.querySelector('.page-line-name--shown') !== null,
+        approveLeft: node.querySelector('[data-accept]')?.getBoundingClientRect().left ?? null,
       };
     };
     const look = () => {
@@ -199,6 +201,10 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     expect(frame.left).toBeLessThanOrEqual(resting.left + before.width + 0.01);
     expect(frame.lastTitle, 'the title of the scrolled card stays with it').toBe(false);
   }
+  // Risk: Approve slides under a pointer that aims at Send back.
+  const approve = arriving.filter((frame) => frame.approveLeft !== null);
+  expect(approve.some((frame) => frame.left > resting.left + 2), 'Approve is there while the card slides').toBe(true);
+  for (const frame of approve) expect(frame.approveLeft, 'Approve keeps still').toBeCloseTo(approve.at(-1)!.approveLeft!, 0);
   expect(await scroller.evaluate((node) => node.scrollTop)).toBe(0);
   for (const frame of frames)
     expect(Math.max(frame.leaving?.opacity ?? 0, frame.arriving?.opacity ?? 0)).toBeGreaterThan(0);
@@ -419,6 +425,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
   await page.locator('[data-scope-holder="owner"]:visible').click();
   await front.locator('[data-review-reply]').fill('Please go ahead.');
+  await reviewTakesPresses(page);
   await front.locator('[data-review-send]').click();
   await expect(front.locator('[data-review-empty]')).toBeVisible();
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);

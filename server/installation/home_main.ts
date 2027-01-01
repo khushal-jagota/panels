@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';

@@ -1,6 +1,6 @@
 // Set up Regular Staff on this computer with no terminal.
 //
-// This does what scripts/panels_install.py does for `home`: find the newest trusted
+// This does what scripts/regular_staff_install.py does for `home`: find the newest trusted
 // release, download it, check its checksum and unpack it. Then the release's own Node runs its
 // own installer, server/installation/home_main.ts, which does the real install and starts the
 // home under the system service manager. The home keeps running when the app quits.
@@ -11,6 +11,7 @@ import { homedir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ThisMacSetupView } from '../bridge';
 import { every_form, INSTALLED_NAMES } from '../installation_names';
+import { laterStep } from './install_steps';
 import { macIsTooOld, present } from './mac';
 import { NotGiven, processRuns, ReleasePackage, removeLeftovers } from './package';
 import { installerEnvironment, REFUSAL, ReleaseRun } from './release_run';
@@ -68,8 +69,8 @@ export interface ThisMacSetupHost {
 
 /** Tests install a disposable home: their own root and label, private provider folders and no command link. */
 function installTarget(): { root: string; service: string; test: boolean } {
-  const root = process.env.PANELS_THIS_MAC_TEST_ROOT;
-  const service = process.env.PANELS_THIS_MAC_TEST_SERVICE;
+  const root = process.env.REGULAR_STAFF_THIS_MAC_TEST_ROOT;
+  const service = process.env.REGULAR_STAFF_THIS_MAC_TEST_SERVICE;
   if (root && service) return { root, service, test: true };
   return { root: system.root, service: system.service, test: false };
 }
@@ -264,15 +265,16 @@ export class ThisMacSetup {
         revision: unpacked.release.revision,
         // The installer checks the folder again, and keeps one that holds work.
         ...(unfinished && { remove_unfinished: true }),
-      }, unpacked, environment, (detail) => {
-        if (detail.startsWith('Regular Staff cannot add staff at ')) this.set({ detail, kept_command_note: detail });
-        else this.set({ detail });
+      }, unpacked, environment, (line) => {
+        if (line.startsWith('Regular Staff cannot add staff at ')) this.set({ kept_command_note: line });
+        const detail = laterStep(this.state.detail, line);
+        if (detail !== this.state.detail) this.set({ detail });
       });
       return { phase: 'done', address };
     });
   }
 
-  /** What scripts/panels_install.py does for `join` on a Mac. The release's own code does the join. */
+  /** What scripts/regular_staff_install.py does for `join` on a Mac. The release's own code does the join. */
   private async joinHome(home: HomeToJoin): Promise<Partial<ThisMacSetupView>> {
     system.check();
     if (!canJoinHome()) throw new Error(`This ${words.computer} already has Regular Staff. One ${words.account} account can serve one home.`);
@@ -293,7 +295,7 @@ export class ThisMacSetup {
         archive_size: (await stat(archive)).size,
         revision: release.revision,
         home: homedir(),
-      }, unpacked, environment, (detail) => this.set({ detail }));
+      }, unpacked, environment, () => { /* A join reports no steps. */ });
       return { phase: 'done', address: grant.home_url };
     });
   }
@@ -302,7 +304,7 @@ export class ThisMacSetup {
 /**
  * The numbers of the folders that a server got when it moved back to this Mac, such as PanelsHome-2,
  * the newest first. The real server can be there while PanelsHome is gone.
- * `scripts/panels_install.py` has the same rule.
+ * `scripts/regular_staff_install.py` has the same rule.
  */
 function serverNumbers(root: string): number[] {
   let names: string[];
@@ -323,11 +325,11 @@ function serverNumbers(root: string): number[] {
 function installedAddresses(target: { root: string; service: string }): string[] {
   const addresses: string[] = [];
   for (const suffix of [...serverNumbers(target.root).map((number) => `-${number}`), '']) {
-    // A long Mac account name can pair the earlier folder with the new service.
+    // A home can move to the new folder with its service, and a long Mac account name can pair the
+    // earlier folder with the new service. The start file says which folder it belongs to.
     const folder = basename(target.root) + suffix;
-    const port = system.port(target.service + suffix, folder)
-      ?? (system.homePackage === 'mac_home' && target.service !== system.service
-        ? system.port(system.service + suffix, folder) : null);
+    const port = [target.service, ...every_form(INSTALLED_NAMES.home_service)]
+      .map(service => system.port(service + suffix, folder)).find(Boolean);
     if (port) addresses.push(`http://127.0.0.1:${port}`);
   }
   return addresses;

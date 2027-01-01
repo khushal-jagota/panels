@@ -1,5 +1,5 @@
 /** Version identity is diagnostic data, never an authentication credential. */
-export const CLIENT_IDENTITY_HEADER = 'X-Panels-Client';
+export const CLIENT_IDENTITY_HEADER = 'X-Regular-Staff-Client';
 export type {
   ClientKind,
   ClientIdentity,

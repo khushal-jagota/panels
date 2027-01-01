@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { automationGroups, scheduleTime } from "../../lib/settings/automation";
   import { outcome, when, schedule_status } from "../../../../server/schedules/logic/display";

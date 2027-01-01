@@ -26,13 +26,20 @@ import { initialize_notifications } from './data.ts';
 import { register_live_activity } from './live_activity_data.ts';
 import { push_refused_reply } from './refused_replies.ts';
 
-const stand_in = vi.hoisted(() => ({ port: 0, ids: 0 }));
+const stand_in = vi.hoisted(() => ({ port: 0, ids: 0, headers_arrived: () => {} }));
 // The address and the headers stay those of Apple. Only the socket goes to this machine.
 vi.mock('node:http2', async (original) => {
   const http2 = await original<typeof import('node:http2')>();
   const net = await import('node:net');
-  const connect = (authority: string) =>
-    http2.connect(authority, { createConnection: () => net.connect(stand_in.port, '127.0.0.1') });
+  const connect = (authority: string) => {
+    const session = http2.connect(authority, {
+      createConnection: () => net.connect(stand_in.port, '127.0.0.1'),
+    });
+    const request = session.request.bind(session);
+    session.request = (...options) =>
+      request(...options).once('response', () => stand_in.headers_arrived());
+    return session;
+  };
   return { ...http2, connect };
 });
 // The alarms refuse to open a sender in a test. This one reaches only the stand-in.
@@ -62,14 +69,14 @@ test('a home with an Apple key sends each alert, card and alarm byte for byte as
   const key_path = join(folder, 'throwaway.p8');
   writeFileSync(key_path, privateKey.export({ type: 'pkcs8', format: 'pem' }));
   const env = {
-    PLAN_CONFIG_PATH: join(folder, 'config.yaml'),
-    PLAN_APNS_KEY_PATH: key_path,
-    PLAN_APNS_KEY_ID: 'TESTKEY',
-    PLAN_APNS_TEAM_ID: 'TESTTEAM',
-    PLAN_APNS_BUNDLE_IDS: 'app.example',
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.invalid',
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://home.example.invalid',
+    REGULAR_STAFF_CONFIG_PATH: join(folder, 'config.yaml'),
+    REGULAR_STAFF_APNS_KEY_PATH: key_path,
+    REGULAR_STAFF_APNS_KEY_ID: 'TESTKEY',
+    REGULAR_STAFF_APNS_TEAM_ID: 'TESTTEAM',
+    REGULAR_STAFF_APNS_BUNDLE_IDS: 'app.example',
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: 'owner@example.invalid',
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: 'https://home.example.invalid',
   };
   const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no other service'));
   const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -84,7 +91,11 @@ test('a home with an Apple key sends each alert, card and alarm byte for byte as
     const read = (part: string) => Buffer.from(part, 'base64url').toString();
     return `bearer ${read(head!)} ${read(claims!)}`;
   };
-  type Answer = { status: number; reason?: string; timestamp?: number } | 'lost';
+  type Answer =
+    | { status: number; reason?: string; timestamp?: number }
+    /** The connection breaks when the home has these headers. */
+    | { cut: number }
+    | 'lost';
   let answers: Answer[] = [];
   let requests: object[] = [];
   const sessions: ServerHttp2Session[] = [];
@@ -106,6 +117,13 @@ test('a home with an Apple key sends each alert, card and alarm byte for byte as
       const answer = answers.shift() ?? { status: 200 };
       requests.push({ connection, headers, body: Buffer.concat(parts).toString(), answer });
       if (answer === 'lost') return stream.session!.destroy();
+      if ('cut' in answer) {
+        stand_in.headers_arrived = () => {
+          stand_in.headers_arrived = () => {};
+          stream.session!.destroy();
+        };
+        return stream.respond({ ':status': answer.cut });
+      }
       const { status, ...detail } = answer;
       stream.respond({ ':status': status });
       stream.end(status === 200 ? '' : JSON.stringify(detail));
@@ -203,6 +221,98 @@ test('a home with an Apple key sends each alert, card and alarm byte for byte as
         now + seconds,
       ),
     );
+
+  /** Explicit checks, so a new recording cannot accept a lost alert. */
+  const check_interrupted_alerts = async (start: number) => {
+    type Request = { headers: string[]; body: string };
+    type Row = { status: string; attempts: number; next_attempt_at: number };
+    const at = async (seconds: number, ...next: Answer[]) => {
+      answers = next;
+      requests = [];
+      clock.set(new Date((now + seconds) * 1000).toISOString());
+      vi.setSystemTime((now + seconds) * 1000);
+      changes.attention.emit();
+      await delivery.settled();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(answers).toEqual([]);
+      return requests as Request[];
+    };
+    const row = (id: string, token = TWO) =>
+      database.read((sql) =>
+        sql.get<Row>(
+          'SELECT status,attempts,next_attempt_at FROM notification_apns_deliveries WHERE subject_id=? AND device_id=?',
+          [id, token],
+        ),
+      );
+    const alert = async (title: string, seconds: number, ...next: Answer[]) => {
+      const id = plan(title, seconds).id;
+      return { id, sent: await at(seconds, ...next) };
+    };
+    /** The headers that must not change, whatever the sign-in is. */
+    const lasting = ({ headers, body }: Request) => [
+      ...headers.filter((line) => !line.startsWith('authorization: ')),
+      body,
+    ];
+
+    const saved = await alert('Fennel', start, { status: 200 }, 'lost');
+    expect(row(saved.id, ONE)).toMatchObject({ status: 'delivered', attempts: 1 });
+    expect(row(saved.id)).toEqual({
+      status: 'retry',
+      attempts: 1,
+      next_attempt_at: now + start + 30,
+    });
+    expect(await at(start + 29)).toEqual([]);
+    const again = await at(start + 30, { status: 200 });
+    expect(again.map(lasting)).toEqual([lasting(saved.sent[1]!)]);
+    expect(lasting(again[0]!)).toContain(`apns-expiration: ${now + start + 300}`);
+    expect(lasting(again[0]!).filter((l) => l.startsWith('apns-collapse-id: '))).toHaveLength(1);
+    expect(row(saved.id)).toMatchObject({ status: 'delivered', attempts: 2 });
+    expect(await at(start + 90)).toEqual([]);
+
+    const bounded = await alert('Borage', start + 400, { status: 200 }, 'lost');
+    expect(await at(start + 430, 'lost')).toHaveLength(1);
+    expect(await at(start + 490, 'lost')).toHaveLength(1);
+    expect(await at(start + 610, 'lost')).toHaveLength(1);
+    expect(row(bounded.id)).toMatchObject({ status: 'failed', attempts: 4 });
+    expect(await at(start + 699)).toEqual([]);
+
+    const limited = await alert('Chervil', start + 800, { status: 200 }, 'lost');
+    database.write((sql) =>
+      sql.run(
+        'UPDATE notification_apns_deliveries SET attempts=4 WHERE subject_id=? AND device_id=?',
+        [limited.id, TWO],
+      ),
+    );
+    expect(await at(start + 830, 'lost')).toHaveLength(1);
+    expect(row(limited.id)).toMatchObject({ status: 'failed', attempts: 5 });
+
+    const refused = await alert('Dill', start + 1200, { status: 200 }, 'lost');
+    await at(start + 1230, { status: 403, reason: 'InvalidProviderToken' });
+    expect(row(refused.id)).toMatchObject({ status: 'failed', attempts: 2 });
+    expect(await at(start + 1290)).toEqual([]);
+
+    const late = await alert('Lovage', start + 1600, { status: 200 }, 'lost');
+    expect(await at(start + 1901)).toEqual([]);
+    expect(row(late.id)).toMatchObject({ status: 'expired', attempts: 1 });
+
+    const cut = await alert('Savory', start + 2000, { cut: 200 }, { cut: 403 });
+    expect(row(cut.id, ONE)).toMatchObject({ status: 'delivered', attempts: 1 });
+    expect(row(cut.id)).toMatchObject({ status: 'failed', attempts: 1 });
+
+    const settled_at = (now + start + 2400) * 1000;
+    database.write((sql) => {
+      sql.run(
+        `INSERT INTO messages(message_order,message_id,conversation_id,recipient_kind,recipient_id,target,state,attempt_id,payload,settled_at)
+        VALUES(10,'reply-two','c_one','chief','chief','{}','refused','two',?,?)`,
+        [JSON.stringify({ notification_reply: { name: 'Marigold', device_id: ONE } }), settled_at],
+      );
+      push_refused_reply(sql, 10);
+    });
+    const [reply_lost] = await at(start + 2400, 'lost');
+    const [reply_again] = await at(start + 2401, { status: 200 });
+    expect(lasting(reply_again!)).toEqual(lasting(reply_lost!));
+    expect(await at(start + 2402)).toEqual([]);
+  };
 
   try {
     delivery.start();
@@ -332,6 +442,7 @@ test('a home with an Apple key sends each alert, card and alarm byte for byte as
     recorded.warnings = warnings.mock.calls
       .map((call) => call.map(String).join(' '))
       .filter((line) => !line.startsWith('slow_task {"kind":"db.commit",'));
+    await check_interrupted_alerts(old + 600);
     expect(request).not.toHaveBeenCalled();
     await expect(JSON.stringify(recorded, null, 2) + '\n').toMatchFileSnapshot(
       './testing/direct_requests.json',

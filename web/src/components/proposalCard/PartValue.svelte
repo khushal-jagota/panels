@@ -22,8 +22,11 @@
   const rows = $derived(value as readonly (readonly string[])[]);
   const source = (address: string) => card.still?.picture(address) ?? address;
 
+  /** Words and numbers alone hold no Markdown. A large table then opens without a pause. */
+  const PLAIN = /^(?!\d+\.(?: |$))[\p{L}\p{N}]+(?:[,:-][\p{L}\p{N}]+)*[,:.%]?(?: [\p{L}\p{N}]+(?:[,:-][\p{L}\p{N}]+)*[,:.%]?)*$/u;
   /** Markdown of one line, without the paragraph around it. */
   function inline(markdown: string): string {
+    if (PLAIN.test(markdown)) return markdown;
     const root = renderMarkdownToElement(markdown);
     return (root.children.length === 1 && root.firstElementChild?.tagName === "P" ? root.firstElementChild : root).innerHTML;
   }
@@ -121,7 +124,7 @@
 {:else if part.kind === "html"}
   {@const address = (value as { address: string }).address}
   {#if card.still}
-    <iframe data-panels-frame title={part.label} sandbox={FRAME_SEAL} srcdoc={card.still.page(address)}></iframe>
+    <iframe data-regular-staff-frame title={part.label} sandbox={FRAME_SEAL} srcdoc={card.still.page(address)}></iframe>
   {:else}
     {#key address}<SealedFrame bind:this={frame} id={address} title={part.label} part />{/key}
   {/if}

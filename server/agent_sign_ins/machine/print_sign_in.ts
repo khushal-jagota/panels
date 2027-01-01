@@ -1,4 +1,5 @@
 /** An agent runs this when it needs its sign-in. The machine code answers, and waits for the home. */
+import '../../core/take_settings.ts';
 import { connect } from 'node:net';
 import { text } from 'node:stream/consumers';
 

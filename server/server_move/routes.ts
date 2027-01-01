@@ -1,3 +1,4 @@
+import { bothNames } from '../shared/renamedHeaders.ts';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -100,7 +101,7 @@ async function send_state_file(
     reply
       .header('content-type', 'application/octet-stream')
       .header('content-length', String(info.size))
-      .header('x-panels-file-sha256', sha256);
+      .headers(bothNames({ 'x-regular-staff-file-sha256': sha256 }));
     if (info.size === 0) return reply.send(Buffer.alloc(0));
     streaming = true;
     return reply.send(handle.createReadStream({ start: 0, end: info.size - 1 }));

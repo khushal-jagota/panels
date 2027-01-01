@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { create as tar } from 'tar';
@@ -23,6 +23,11 @@ import {
   mac_designated_requirement,
   stage_signed_launcher,
 } from '../../executor/machine/runtime/launcher_trial.ts';
+import { INSTALLED_NAMES } from '../../installation/names.ts';
+import {
+  mac_launcher_program,
+  MAC_RUNTIME_MESSAGES_HELPER as helper,
+} from '../../installation/service_definition.ts';
 import { WORKER_LAUNCHER_MODE } from '../../platform_runtime/darwin/launchd/configuration.ts';
 import { hash_archive, write_hardlinks_as_files } from './archive.ts';
 import { ARCHIVE_GZIP_LEVEL } from './configuration.ts';
@@ -31,9 +36,8 @@ import { digest_machine_build } from './machine_identity.ts';
 import type { MacRuntimePublication } from './mac_publication_contracts.ts';
 
 const run = promisify(execFile);
-const binary = MAC_RUNTIME_LAUNCHER_APP + '/Contents/MacOS/Panels';
+const binary = mac_launcher_program(MAC_RUNTIME_LAUNCHER_APP);
 const seal = MAC_RUNTIME_LAUNCHER_APP + '/Contents/_CodeSignature';
-const helper = MAC_RUNTIME_LAUNCHER_APP + '/Contents/Helpers/Regular Staff Messages Helper.app';
 const helperBinary = helper + '/Contents/MacOS/MessagesHelper';
 const helperSeal = helper + '/Contents/_CodeSignature';
 const marker = 'mac-runtime.json';
@@ -163,7 +167,7 @@ async function promote(input: string, output: string, identity: string, previous
     const identifier = 'identifier "com.panels.executor.typescript.app"';
     await verify(app, identifier);
     assert.equal(await digest_machine_build(app), qualified.launcher_sha256);
-    const helperId = 'identifier "com.panels.messages-helper"';
+    const helperId = `identifier "${INSTALLED_NAMES.mac_messages_helper_identifier.newest}"`;
     await verify(join(signed, helper), helperId);
     await run('/usr/bin/codesign', [
       '--force',
@@ -204,7 +208,7 @@ async function promote(input: string, output: string, identity: string, previous
       const details = await run('/usr/bin/codesign', ['-dv', '--verbose=4', app]);
       assert.equal(/^TeamIdentifier=(.+)$/m.exec(details.stderr)?.[1], team);
       const zip = join(work, 'launcher.zip');
-      await run('/usr/bin/ditto', ['-c', '-k', '--keepParent', app, zip]);
+      await run('/usr/bin/ditto', ['-c', '-k', '--keepParent', dirname(app), zip]);
       const ticket = await run('/usr/bin/xcrun', [
         'notarytool',
         'submit',
@@ -261,7 +265,7 @@ async function promote(input: string, output: string, identity: string, previous
     exchange_names(installed, staged);
     assert.equal(await digest_machine_build(installed), launcherHash);
     const probe = await run(
-      join(installed, 'Contents/MacOS/Panels'),
+      mac_launcher_program(installed),
       [WORKER_LAUNCHER_MODE, join(final, 'node/bin/node'), '-p', '"panels-worker-ready"'],
       { timeout: 30_000 },
     );

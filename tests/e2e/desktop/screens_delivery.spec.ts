@@ -68,19 +68,19 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     desktop = await launchDesktopApp({ localServerAddress: `http://127.0.0.1:${port}` });
     const page = desktop.window;
     await connectThisMac(page);
-    await page.waitForURL('panels://app/**');
+    await page.waitForURL('regularstaff://app/**');
     await expect(page.locator('h1')).toHaveText('Screen A', { timeout: 30_000 });
     await expect(page.locator('#script')).toHaveText('Script A');
     await expect.poll(() => downloads.some((entry) => entry.digest === copies.B.digest), { timeout: 30_000 }).toBe(true);
     await expect(page.locator('h1')).toHaveText('Screen A');
     for (const entry of downloads) {
-      expect(JSON.parse(entry.identity ?? '{}')).toMatchObject({ kind: 'desktop', bridge_version: 9 });
+      expect(JSON.parse(entry.identity ?? '{}')).toMatchObject({ kind: 'desktop', bridge_version: 11 });
       expect(entry.origin).toBeUndefined();
     }
 
     // The real screens route in the hash. A swap must still load a new document there.
     await page.evaluate(() => { location.hash = '#/review'; });
-    await expect.poll(() => page.evaluate(() => location.href)).toBe('panels://app/#/review');
+    await expect.poll(() => page.evaluate(() => location.href)).toBe('regularstaff://app/#/review');
 
     current = 'B';
     waiting = null;
@@ -99,14 +99,14 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     await expect(page.locator('h1')).toHaveText('Screen C', { timeout: 35_000 });
     await expect(page.locator('#script')).toHaveText('Script C');
     await expect(page.locator('h1')).toHaveText('Regular Staff could not open the update', { timeout: 30_000 });
-    await expect(page).toHaveURL('panels://recovery/');
+    await expect(page).toHaveURL('regularstaff://recovery/');
     await expect(page.locator('#script')).toHaveCount(0);
     const statePath = join(desktop.userData, 'screens/state.json');
     await expect.poll(async () => JSON.parse(await readFile(statePath, 'utf8')).rejected).toBe(copies.C.digest);
     await captureSuccess(page, 'screens-rollback.png');
     await page.reload();
     await expect(page.locator('h1')).toHaveText('Regular Staff could not open the update');
-    await expect(page).toHaveURL('panels://recovery/');
+    await expect(page).toHaveURL('regularstaff://recovery/');
     current = 'D';
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await expect(page.locator('h1')).toHaveText('Screen D', { timeout: 35_000 });

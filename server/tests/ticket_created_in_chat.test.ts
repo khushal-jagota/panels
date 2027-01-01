@@ -48,7 +48,7 @@ test('an agent creation records the real Manager or Ticket in the chat that aske
     ]),
   );
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
+    loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1', REGULAR_STAFF_DB_PATH: f.database_path }),
     {
       database: f.database,
       conversationSystem: f.core,

@@ -5,8 +5,7 @@ import { is_record } from '../../core/records.ts';
 import { clean_record, clean_text } from '../secrets.ts';
 import type { LessonNotUsed } from '../contracts.ts';
 import type { OwnWords } from './contracts.ts';
-import { entries, read_remark } from './page_check.ts';
-import { are_words_of } from './exact_words.ts';
+import { entries, native_page, read_remark } from './page_check.ts';
 
 export interface Item {
   kind: 'ticket' | 'day';
@@ -28,7 +27,10 @@ interface Link {
 export const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 function check(value: unknown): asserts value {
   if (!value)
-    throw new PlannerError('validation', 'Check the files, counts, links and private words again.');
+    throw new PlannerError(
+      'validation',
+      'Check the files, counts, links and keys and passwords again.',
+    );
 }
 function parse(text: string) {
   const value: unknown = JSON.parse(text);
@@ -36,13 +38,8 @@ function parse(text: string) {
   return value;
 }
 const unique = (values: string[]) => new Set(values).size === values.length;
-const types: Record<string, string> = {
-  sources: 'source',
-  taste: 'taste',
-  lessons: 'lesson',
-  'how-we-work': 'way-of-working',
-  'in-projects': 'project-lesson',
-};
+const NOTES = 'sources/notes/';
+const LEARNED_FOLDERS = ['taste/', 'lessons/', 'how-we-work/', 'in-projects/'];
 export function checked_set(input: unknown) {
   check(is_record(input));
   function bytes(name: string) {
@@ -77,21 +74,21 @@ export function checked_set(input: unknown) {
     check(b.length === file.bytes && hash(b) === file.sha256);
     const content = text(b, /\.jsonl?$/.test(path));
     const lines = () => (content.trim() ? content.trimEnd().split('\n').map(parse) : []);
-    if (
-      /^pages\/(?:sources\/notes|lessons|taste|in-projects|how-we-work)\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.md$/.test(
-        path,
-      )
-    ) {
+    if (/^pages\/(?:[a-z0-9_-]+\/)+[a-z0-9_-]+\.md$/.test(path)) {
       const slug = path.slice(6, -3);
+      const type = /^type: ["']?([\w-]+)["']?\s*$/m.exec(content.split('\n---')[0]!)?.[1];
       check(
         !slug.includes('/_merged/') &&
           content.startsWith('---\n') &&
-          /^type: ["']?([\w-]+)["']?\s*$/m.exec(content.split('\n---')[0]!)?.[1] ===
-            types[slug.split('/')[0]!],
+          type &&
+          (native_page(slug) ||
+            (slug.startsWith(NOTES)
+              ? type === 'source'
+              : LEARNED_FOLDERS.some((folder) => slug.startsWith(folder)))),
       );
       if (file.base_sha256 !== undefined) {
         check(
-          !slug.startsWith('sources/') &&
+          !slug.startsWith('sources/notes/') &&
             typeof file.base_sha256 === 'string' &&
             /^[a-f0-9]{64}$/.test(file.base_sha256),
         );
@@ -180,18 +177,19 @@ export function checked_set(input: unknown) {
       links.every((l) => pages.has(l.from_page) && pages.has(l.to_page)),
   );
   for (const [slug, content] of pages) {
-    if (slug.startsWith('sources/')) {
+    if (slug.startsWith('sources/notes/')) {
       check(notes.has(slug));
       continue;
     }
     for (const line of entries(content)) {
       const remark = read_remark(line);
-      if (remark) {
-        check(links.some((l) => l.from_page === slug && l.to_page === remark.note));
+      if (remark)
         check(
-          are_words_of(notes.get(remark.note)?.own_words.map((w) => w.text) ?? [], remark.words),
+          notes.has(remark.note) &&
+            links.some((l) => l.from_page === slug && l.to_page === remark.note),
         );
-      } else check(!/\[Source: User\b/i.test(line));
+      // A line of the User without its note.
+      else check(!/\[Source: User\b/i.test(line));
     }
   }
   return { digest: hash(manifest), bases, pages, items, talks, links };

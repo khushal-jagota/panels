@@ -7,6 +7,7 @@ import { MachineRelay } from '../../executor/relay.ts';
 import {
   AWAY,
   exchange,
+  INSTALL_HELPER,
   type Answer,
   type Macs,
   type Request,
@@ -52,15 +53,34 @@ export async function invented_mac() {
   let expire = false;
   const access = { automation: false, disk: false, contacts: false };
   let sender = 'mac@example.test';
+  /** The helpers that the home sent. A wrong signature is not installed. */
+  const helpers: string[] = [];
+  /** What the memory asked, in the words of GBrain's helper. */
+  const asked: string[] = [];
   server.on('connection', (socket) => {
     new MachineRelay(socket, async (stream) => {
       void answer_messages(stream, async (request, bytes) => {
+        if (request.action === INSTALL_HELPER) {
+          helpers.push(String(bytes).trim());
+          return {
+            body:
+              helpers.at(-1) === 'signed' && bytes.length === 1_000_000
+                ? {}
+                : { error: 'The signature is not right.' },
+          };
+        }
         for (const key of ['automation', 'disk', 'contacts'] as const)
           if (request.action === key) access[key] = true;
         if (['status', 'automation', 'disk', 'contacts'].includes(request.action))
           return {
             body: { access, helper: 'Test helper', account: access.automation ? sender : '' },
           };
+        if (request.action === 'memory') {
+          asked.push(request.path!);
+          const right = request.path!.startsWith('/v1/contacts/') ? 'contacts' : 'disk';
+          const [status, data] = access[right] ? [200, { data: [] }] : [403, { code: 'no_access' }];
+          return { body: { result: { status } }, bytes: Buffer.from(JSON.stringify(data)) };
+        }
         if (
           ['target', 'send'].includes(request.action) &&
           (!access.automation || request.account !== sender)
@@ -92,23 +112,29 @@ export async function invented_mac() {
       });
     });
   });
+  const relay = async () => {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error();
+    const socket = new WebSocket('ws://127.0.0.1:' + address.port);
+    await once(socket, 'open');
+    return new MachineRelay(socket);
+  };
   const macs: Macs = {
     list: () => [{ machine_id: 'mac', name: 'Mac', is_away: away }],
     async ask(_id: string, request: Request, bytes?: Buffer) {
       if (away) return { body: { error: AWAY } };
-      const address = server.address();
-      if (!address || typeof address === 'string') throw Error();
-      const socket = new WebSocket('ws://127.0.0.1:' + address.port);
-      await once(socket, 'open');
-      return exchange(new MachineRelay(socket), request, bytes);
+      return exchange(await relay(), request, bytes);
     },
   };
   return {
     macs,
+    relay,
+    helpers,
     sent,
     token,
     db,
     access,
+    asked,
     switchAccount(value: string) {
       sender = value;
     },
@@ -117,6 +143,9 @@ export async function invented_mac() {
     },
     sleep() {
       away = true;
+    },
+    wake() {
+      away = false;
     },
     close() {
       db.close();

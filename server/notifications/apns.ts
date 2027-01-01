@@ -58,7 +58,7 @@ export class TokenAPNsAdapter implements APNsAdapter {
     if (!origin || !this.config.bundle_ids.includes(device.bundle_id))
       return { delivered: false, error: 'Native delivery configuration does not match' };
     const intent = delivery.intent;
-    const payload = notification_payload(intent, origin);
+    const payload = notification_payload(intent, origin, device.address_scheme);
     if (payload.length > APNS_PAYLOAD_MAX_BYTES)
       return { delivered: false, error: 'Native notification payload exceeds the size limit' };
     return this.deliver(
@@ -152,7 +152,11 @@ export class TokenAPNsAdapter implements APNsAdapter {
         request.setTimeout(APNS_TIMEOUT_SECONDS * 1000, () =>
           request.destroy(new Error('APNs request timeout')),
         );
-        request.on('end', () => resolve({ status, body: Buffer.concat(chunks).toString('utf8') }));
+        request.on('end', () => {
+          // A connection that breaks before the headers can end the stream without an error.
+          if (status === 0) reject(new Error('APNs stream ended without an answer'));
+          else resolve({ status, body: Buffer.concat(chunks).toString('utf8') });
+        });
         request.end(payload);
       });
     } catch (error) {

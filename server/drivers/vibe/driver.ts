@@ -16,16 +16,34 @@ export const vibe_driver: AgentDriver<null> = {
     accent_color: '#ef6415',
   },
   manifest: {
-    executable: { name: 'vibe-acp', override_environment_name: 'PLAN_VIBE_EXECUTABLE' },
+    executable: { name: 'vibe-acp', override_environment_name: 'REGULAR_STAFF_VIBE_EXECUTABLE' },
     home: {
       environment_name: 'VIBE_HOME',
       default_path: '~/.vibe',
       isolated_directory_name: 'vibe',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Mistral Vibe',
+      old_copy: 'off',
+      // Vibe changes other characters, and then two servers have one name.
+      switchable_names: /^[\w-]+$/,
+      project_dir_files: {
+        files: ['.vibe/config.toml'],
+        format: 'toml',
+        server_paths: ['mcp_servers'],
+      },
+      files: ['config.toml'],
+      extra_file_globs: [{ base: 'home', pattern: 'config.d/*.toml' }],
+      format: 'toml',
+      server_paths: ['mcp_servers'],
+      bearer_env_field: 'api_key_env',
+      env_syntax: 'literal',
+      list_entries: true,
+    },
     // Vibe can keep its login in one keychain entry.
     accounts: 'one',
-    launcher_environment_names: ['PLAN_VIBE_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_VIBE_EXECUTABLE'],
     reserved_environment_prefixes: ['VIBE_'],
     // No account_install: its installer, uv, takes a package whose checksum is wrong.
     status_recipe: {

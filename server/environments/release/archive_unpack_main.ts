@@ -1,3 +1,4 @@
+import '../../core/take_settings.ts';
 import {
   mac_inspection_failure,
   unpack_archive_child,

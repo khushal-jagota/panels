@@ -14,7 +14,7 @@ export const cline_driver: AgentDriver<null> = {
     accent_color: '#2863b8',
   },
   manifest: {
-    executable: { name: 'cline', override_environment_name: 'PLAN_CLINE_EXECUTABLE' },
+    executable: { name: 'cline', override_environment_name: 'REGULAR_STAFF_CLINE_EXECUTABLE' },
     home: {
       environment_name: 'CLINE_DIR',
       default_path: '~/.cline',
@@ -22,9 +22,19 @@ export const cline_driver: AgentDriver<null> = {
       skills: { directory: 'skills', form: 'links' },
       driver_folders: ['panels-local-models'],
     },
+    mcp_config: {
+      program_name: 'Cline',
+      old_copy: 'stays',
+      files: ['data/settings/cline_mcp_settings.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      env_syntax: 'unproven',
+      strip_login_keys: ['oauth'],
+      nested_transport: true,
+    },
     // Cline ends its own accounts on 15 January 2027.
     accounts: 'one',
-    launcher_environment_names: ['PLAN_CLINE_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_CLINE_EXECUTABLE'],
     reserved_environment_prefixes: ['CLINE_'],
     // Cline runs in the process that starts it, not in a background process that outlives it.
     conversation_environment: { CLINE_SESSION_BACKEND_MODE: 'local' },

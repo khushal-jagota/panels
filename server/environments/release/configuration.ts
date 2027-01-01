@@ -31,9 +31,20 @@ export const PRODUCTION_PACKAGE_EXCLUDED_PATHS: readonly string[] = [
 ];
 /** In node_modules. Node refuses TypeScript there, and reads source maps only with a flag that we do not set. */
 export const NEVER_LOADED_PACKAGE_FILE = /\.(?:[cm]?ts|map)$/;
+/**
+ * A package and the files of a release have these names until each installed copy knows the later
+ * ones. The readers accept both, so that a later release can use only the later names.
+ */
 export const APP_FORMAT = 'panels-app-v1' as const;
+export const APP_FORMATS: readonly unknown[] = [APP_FORMAT, 'regular-staff-app-v1'];
 export const APP_ARCHIVE_NAME = 'panels-app.tar.gz';
+export const APP_ARCHIVE_NAMES = [APP_ARCHIVE_NAME, 'regular-staff-app.tar.gz'] as const;
 export const PUBLICATION_RECEIPT_NAME = 'publication.json';
+/** An installed copy that knows only the first name does not see a release with the other one. */
+export const PUBLICATION_RECEIPT_NAMES: readonly unknown[] = [
+  PUBLICATION_RECEIPT_NAME,
+  'release.json',
+];
 export const RUNTIME_CONTRACT_PATH = 'runtime/contract.json';
 export const RUNTIME_INVENTORY_PATH = 'runtime/inventory.json';
 export const BUNDLED_NODE_PATH = 'node/bin/node';
@@ -44,7 +55,12 @@ export const DIGEST_WHOLE_FILE_BYTES = 256 * 1024;
 /** Each one is an open file, and a Mac can allow only 256 of them. */
 export const FOLDERS_READ_AT_ONCE = 16;
 export const ARCHIVE_GZIP_LEVEL = 1;
-export const NODE_RUNTIME_EXECUTABLES = ['bin/panels', 'bin/panels-launcher'] as const;
+export const COMMAND_PROGRAMS = ['bin/staff', 'bin/panels'] as const;
+/** Each one can have either name. */
+export const NODE_RUNTIME_EXECUTABLES = [
+  COMMAND_PROGRAMS,
+  ['bin/regular-staff-launcher', 'bin/panels-launcher'],
+] as const;
 /** Files the Mac home build checks for in its own tree. An update never checks a new release against this list. */
 export const NODE_RUNTIME_FILES = [
   'server/lifecycle/foreground_main.ts',
@@ -62,6 +78,7 @@ export const NODE_RUNTIME_FILES = [
   'server/environments/updates/service_files_main.ts',
   'server/environments/backup/stopped_check.ts',
   'server/server_move/state_copy_main.ts',
+  'server/executor/machine/connections/read_main.ts',
   'server/environments/updates/snapshot_main.ts',
   'server/environments/updates/snapshot_stage_main.ts',
   'server/environments/updates/snapshot_verify_main.ts',

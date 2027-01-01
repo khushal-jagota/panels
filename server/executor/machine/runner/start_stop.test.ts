@@ -151,7 +151,6 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
         }),
         event_sink: () => ({ async report() {} }),
         async report_worker_setup(child, step) {
-          expect(child).toEqual(reference);
           setup_reports.push(step);
         },
       });
@@ -203,7 +202,9 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           writing.resolve();
           await finish.promise;
         });
-        const during_wait = await guard.begin_launch('claude', signal);
+        const during_wait = await guard.begin_launch('claude', signal, () => {
+          throw new Error('A waiting update held a start');
+        });
         await expect(guard.write_when_idle('claude', signal, write)).rejects.toThrow(
           'already has an update',
         );
@@ -214,16 +215,35 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
         // The moment comes when the last of them ends, the ones that started meanwhile too.
         during_wait();
         await writing.promise;
-        const resumed = vi.fn();
-        const blocked = guard.begin_launch('claude', signal).then((release) => {
-          resumed();
-          release();
-        });
-        await new Promise((resolve) => setImmediate(resolve));
-        expect(resumed).not.toHaveBeenCalled();
+        const blocked = {
+          ...reference,
+          child_id: 'blocked',
+          conversation_id: 'blocked',
+        };
+        setup_reports.length = 0;
+        const held = owner.start(
+          blocked,
+          {
+            ...input,
+            resolved_start: {
+              ...input.resolved_start,
+              conversation_id: 'blocked',
+              role_materials: {
+                role_text: '',
+                identity_environment_variables: [['PLAN_TICKET_ID', 't_two']],
+              },
+            },
+          },
+          () => {},
+        );
+        await vi.waitFor(() =>
+          expect(setup_reports).toEqual(['preparing_workspace', 'waiting_for_program']),
+        );
+        expect(launches).toHaveLength(attempts);
         finish.resolve();
-        await Promise.all([update, blocked]);
-        expect(resumed).toHaveBeenCalledOnce();
+        await Promise.all([update, held]);
+        expect(setup_reports.slice(2)).toEqual(['preparing_workspace', 'starting_worker']);
+        recovered_process.emit('close', 0);
         const active = await guard.begin_launch('claude', signal);
         const stale = guard.write_when_idle('claude', signal, write);
         guard.register('claude', () => '/another/installation');
@@ -249,7 +269,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
   const failures: Error[] = [];
   const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'child' };
   const scratch = await WorkerScratch.create(
-    { PLAN_TICKET_ID: 't_one' },
+    { REGULAR_STAFF_TICKET_ID: 't_one' },
     { home: root, processes },
   );
   const locked = join(scratch.directory, 'build');
@@ -975,7 +995,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     expect((await stat(join(home, 'artifacts'))).isDirectory()).toBe(true);
     expect(existsSync(join(home, 'logs'))).toBe(true);
     expect(await readFile(join(home, 'CLAUDE.md'), 'utf8')).toMatch(
-      /^# Your home\n\n## What this Manager is for\n[\s\S]*\nGrow ferns\.\n\nYou are a Manager/,
+      /^# Your home\n\n## The frame\n[\s\S]*\nGrow ferns\.\n\nYou are a Manager/,
     );
     // A home that got its frame in the first start still gets the starter rules.
     expect(existsSync(join(home, 'rules', 'start-rules.md'))).toBe(true);

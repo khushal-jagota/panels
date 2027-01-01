@@ -1,9 +1,11 @@
-// The app's own scheme. `panels://app` holds the screens, `panels://setup` the address page.
+// The app's own scheme. `${APP_SCHEME}://app` holds the screens, `${APP_SCHEME}://setup` the address page.
 //
 // The screens use relative paths, as they do when the server serves them. This handler
 // serves the bundle that ships inside the app and forwards `/api` and `/files` to the one
 // server address. The screens never need that address. Requests reach the server from the
 // native side with no Origin header.
+import { APP_PROTOCOL, APP_SCHEME, EARLIER_APP_SCHEME } from './app_address';
+import { SAVED_DATA_PATH, savedDataPage } from './saved_data_move';
 import { words } from './this_computer/system';
 import { app, net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
@@ -22,12 +24,12 @@ import type { ScreenPresentation } from './screens/contracts';
 export { SCREENS_HOST };
 export const ADDRESS_PAGE_HOST = 'setup';
 export const SCREEN_RECOVERY_HOST = 'recovery';
-export const SCREEN_RECOVERY_URL = `panels://${SCREEN_RECOVERY_HOST}/`;
+export const SCREEN_RECOVERY_URL = `${APP_SCHEME}://${SCREEN_RECOVERY_HOST}/`;
 /** Fills the first Linux window while the app prepares, and says so when that is slow. */
 export const OPENING_HOST = 'opening';
-export const OPENING_URL = `panels://${OPENING_HOST}/`;
-export const SCREENS_URL = `panels://${SCREENS_HOST}/`;
-export const ADDRESS_PAGE_URL = `panels://${ADDRESS_PAGE_HOST}/`;
+export const OPENING_URL = `${APP_SCHEME}://${OPENING_HOST}/`;
+export const SCREENS_URL = `${APP_SCHEME}://${SCREENS_HOST}/`;
+export const ADDRESS_PAGE_URL = `${APP_SCHEME}://${ADDRESS_PAGE_HOST}/`;
 
 export const PACKED = join(__dirname, 'packed');
 let presentation: ScreenPresentation = { root: PACKED, appSha: null, serverUpdate: false, screenRecovery: null };
@@ -61,12 +63,10 @@ const KEPT_FILES_BYTES = 500 * 1024 * 1024;
 /** Call before the app is ready. */
 export function registerAppScheme(): void {
   app.commandLine.appendSwitch('disk-cache-size', String(KEPT_FILES_BYTES));
-  protocol.registerSchemesAsPrivileged([
-    {
-      scheme: 'panels',
-      privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
-    },
-  ]);
+  protocol.registerSchemesAsPrivileged([APP_SCHEME, EARLIER_APP_SCHEME].map(scheme => ({
+    scheme,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+  })));
 }
 
 /**
@@ -85,9 +85,17 @@ let server: ServerComparison = { compare: async () => 'same', lost: () => {} };
 /** Call once the app is ready. */
 export function handleAppScheme(comparison: ServerComparison): void {
   server = comparison;
-  protocol.handle('panels', (request) => {
+  // An older home writes the films and pictures of a page with the earlier scheme.
+  protocol.handle(EARLIER_APP_SCHEME, (request) => {
+    const url = new URL(request.url);
+    if (url.host !== SCREENS_HOST) return notFound();
+    if (url.pathname === SAVED_DATA_PATH) return savedDataPage(url.protocol);
+    return /^\/files\/page-(films|pictures)\//.test(url.pathname) ? forward(request, url) : notFound();
+  });
+  protocol.handle(APP_SCHEME, (request) => {
     const url = new URL(request.url);
     if (url.host === SCREENS_HOST) {
+      if (url.pathname === SAVED_DATA_PATH) return savedDataPage(url.protocol);
       if (isForwarded(url)) return forward(request, url);
       if (presentation.serverUpdate) return packedFile(url.pathname, serverUpdateFile);
       return packedFile(url.pathname, screensFile, presentation.root, presentation.appSha);
@@ -99,6 +107,7 @@ export function handleAppScheme(comparison: ServerComparison): void {
     return notFound();
   });
   refuseWritesFromOtherSites();
+  connectToOlderHomes();
 }
 
 function isForwarded(url: URL): boolean {
@@ -106,25 +115,37 @@ function isForwarded(url: URL): boolean {
 }
 
 /**
+ * An older home refuses a live connection from an address that it does not know, and no home answers
+ * requests on a connection with no address. Every home knows the earlier one. A sealed frame keeps
+ * its own address, `null`.
+ */
+function connectToOlderHomes(): void {
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://*/*', 'wss://*/*'] }, ({ requestHeaders }, callback) => {
+    if (requestHeaders.Origin === `${APP_SCHEME}://${SCREENS_HOST}`) requestHeaders.Origin = `${EARLIER_APP_SCHEME}://${SCREENS_HOST}`;
+    callback({ requestHeaders });
+  });
+}
+
+/**
  * Requests from artifact frames carry no Origin header, so writes from frames outside
- * panels://app must be cancelled here.
+ * regularstaff://app must be cancelled here.
  */
 function refuseWritesFromOtherSites(): void {
-  session.defaultSession.webRequest.onBeforeRequest({ urls: [`panels://${SCREENS_HOST}/*`] }, (details, callback) => {
+  session.defaultSession.webRequest.onBeforeRequest({ urls: [APP_SCHEME, EARLIER_APP_SCHEME].map(scheme => `${scheme}://${SCREENS_HOST}/*`) }, (details, callback) => {
     const path = new URL(details.url).pathname;
     if (path.startsWith('/files/page-pictures/'))
       return callback({ cancel: details.method !== 'GET' || details.resourceType !== 'image' });
     if (path.startsWith('/files/page-films/'))
       return callback({ cancel: details.method !== 'GET' || details.resourceType !== 'media' });
     const write = details.method !== 'GET' && details.method !== 'HEAD';
-    const fromTheApp = details.frame?.origin === `panels://${SCREENS_HOST}`;
+    const fromTheApp = details.frame?.origin === `${APP_SCHEME}://${SCREENS_HOST}`;
     if (fromTheApp && details.frame?.parent === null && new URL(details.url).pathname.startsWith('/api/'))
       workspace?.request(details.id);
     callback({ cancel: write && !fromTheApp && isForwarded(new URL(details.url)) });
   });
   // Only completed requests from this navigation count. A native probe, headers
   // alone or a reply from a previous document cannot prove workspace contact.
-  const api = { urls: [`panels://${SCREENS_HOST}/api/*`] };
+  const api = { urls: [`${APP_SCHEME}://${SCREENS_HOST}/api/*`] };
   session.defaultSession.webRequest.onCompleted(api, details => {
     workspace?.complete(details.id, details.statusCode >= 200 && details.statusCode < 300);
   });
@@ -190,11 +211,16 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
   if (!file.startsWith(root + sep)) return notFound();
   try {
     let body = await readFile(file);
+    // The screens of an older home know only the earlier scheme.
+    if (root !== PACKED && /\.(js|html)$/.test(file))
+      body = Buffer.from(body.toString('utf8').replaceAll(`"${EARLIER_APP_SCHEME}:"`, `"${APP_PROTOCOL}"`)
+        .replaceAll(`"${EARLIER_APP_SCHEME}://`, `"${APP_SCHEME}://`));
     if (relative === 'web/dist/index.html' && appSha) {
       const escaped = appSha.replace(/[&<>"']/g, value => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[value]!);
       // The screens use it only to name what they save for this server.
       const address = (serverScope() ?? "").replace(/[&<>"']/g, value => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[value]!);
-      body = Buffer.from(body.toString('utf8').replace('</head>', `<meta name="panels-app-sha" content="${escaped}"><meta name="panels-server-address" content="${address}"></head>`));
+      body = Buffer.from(body.toString('utf8').replace('</head>', ['regular-staff', 'panels'].map(name =>
+        `<meta name="${name}-app-sha" content="${escaped}"><meta name="${name}-server-address" content="${address}">`).join('') + '</head>'));
     }
     return new Response(body, {
       headers: {
@@ -218,7 +244,7 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   if (compared === 'away' || compared === 'replaced') return Response.error();
   const address = serverAddress();
   if (address === null) return Response.error();
-  // An `http:` address reads a path differently from a `panels:` one, for example `\` as `/`.
+  // An `http:` address reads a path differently from a `regularstaff:` one, for example `\` as `/`.
   // So check the address that goes out, not the one that came in.
   const target = new URL(`${address}${url.pathname}${url.search}`);
   if (write && isForTheAppAlone(target.pathname))

@@ -26,7 +26,11 @@ export class GBrainClient {
       const response = await fetch(`${this.#address}/token`, {
         method: 'POST',
         signal,
-        body: new URLSearchParams({ grant_type: 'client_credentials', ...this.#login }),
+        body: new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: this.#login.client_id,
+          client_secret: this.#login.client_secret,
+        }),
       });
       if (!response.ok) throw new Error(`GBrain gave no pass: ${await response.text()}`);
       const pass = (await response.json()) as { access_token: string; expires_in: number };
@@ -58,14 +62,28 @@ export class GBrainClient {
       throw new Error(answer.error?.message ?? `GBrain answered with ${response.status}`);
     return answer.result;
   }
-  async commands(signal?: AbortSignal): Promise<readonly MemoryCommandDescription[]> {
+  // A settings change that restarts GBrain creates a new client for each login.
+  #commands?: Promise<readonly MemoryCommandDescription[]>;
+  commands(signal?: AbortSignal): Promise<readonly MemoryCommandDescription[]> {
+    return (this.#commands ??= this.#list(signal).catch((error) => {
+      this.#commands = undefined;
+      throw error;
+    }));
+  }
+  async #list(signal?: AbortSignal): Promise<readonly MemoryCommandDescription[]> {
     const { tools } = await this.#call<{
-      tools: { name: string; description?: string; inputSchema: unknown }[];
+      tools: {
+        name: string;
+        description?: string;
+        inputSchema: unknown;
+        annotations?: { readOnlyHint?: boolean };
+      }[];
     }>('tools/list', {}, signal);
     return tools.map((tool) => ({
       name: tool.name,
       description: tool.description ?? '',
       input_schema: tool.inputSchema,
+      only_reads: tool.annotations?.readOnlyHint === true,
     }));
   }
   async use(name: string, input: unknown, signal?: AbortSignal): Promise<MemoryCommandAnswer> {

@@ -11,7 +11,7 @@ retry.addEventListener('click', async () => {
   retry.disabled = true;
   result.textContent = workspace ? 'Reopening the workspace…' : 'Opening the updated Regular Staff…';
   try {
-    if (await window.panels.retryScreens()) return;
+    if (await window.regularStaff.retryScreens()) return;
     result.textContent = workspace ? 'Workspace is not ready. Try again.' : 'The updated screens are not ready. Try again.';
   } catch {
     result.textContent = workspace ? 'Regular Staff could not reopen the workspace. Try again.' : 'Regular Staff could not check the updated screens. Try again.';

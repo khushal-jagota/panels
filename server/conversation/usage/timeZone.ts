@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join, relative } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
+import { node_knows_zone } from '../../measures/logic/dates.ts';
 
 const STANDARD_ROOTS = [
   '/usr/share/zoneinfo',
@@ -25,6 +26,7 @@ function validFile(path: string): boolean {
   }
 }
 export function timezone(key: string): string {
+  if (node_knows_zone(key)) return key;
   if (
     typeof key !== 'string' ||
     isAbsolute(key) ||

@@ -9,7 +9,7 @@ import { local_time } from '../night.ts';
 import { checked_set, hash, type CheckedSet } from './checked_set.ts';
 import { each, finish, page_title, plan_import, unchanged, type Plan } from './import_plan.ts';
 import { LearnedPages } from './pages.ts';
-import { entries, read_remark } from './page_check.ts';
+import { entries, native_page, read_remark } from './page_check.ts';
 import type { Learning } from './learning.ts';
 
 interface Options {
@@ -96,12 +96,11 @@ export class PastWork {
       ),
     );
     require_that(row, 'No such load.');
-    const { items, changes, report, digest, skipped, summaries, source, repaired } = JSON.parse(
+    const { items, changes, digest, skipped, summaries, source, repaired } = JSON.parse(
       row.plan,
     ) as Plan;
     return {
       summary: JSON.parse(row.summary),
-      report,
       digest,
       skipped,
       'summary to look at': summaries,
@@ -115,34 +114,18 @@ export class PastWork {
     const { database } = this.#o;
     return plan_import(set, this.#pages, { database, limit, zone, signal: this.#stop.signal });
   }
-  async preview(actor: Principal, input: unknown) {
+  async preview(input: unknown) {
     const { database, memory } = this.#o;
     require_that(is_record(input) && memory.ready && !memory.importing && memory.import_limit);
-    const confirm = input.digest !== undefined || input.report !== undefined;
-    if (confirm && actor.kind !== 'manager' && actor.kind !== 'chief')
-      throw new PlannerError(
-        'agent_forbidden',
-        'Only a Manager or The Boss can confirm the check.',
-      );
     let set;
     try {
       set = checked_set(input.files);
     } catch {
       throw new PlannerError(
         'validation',
-        'Check the files, counts, links and private words again.',
+        'Check the files, counts, links and keys and passwords again.',
       );
     }
-    if (confirm)
-      require_that(
-        input.digest === set.digest &&
-          typeof input.report === 'string' &&
-          /^\/files\/(?:chief|(?:tickets|managers)\/[\w-]+\/artifacts)\/[\w./-]+$/.test(
-            input.report,
-          ) &&
-          !input.report.includes('..'),
-        'Give the checked SHA-256 and a link to the private check report.',
-      );
     const { time_zone } = memory.ready;
     const plan = await this.#plan(set, memory.import_limit, time_zone);
     const summary: PastLoad = {
@@ -150,21 +133,11 @@ export class PastWork {
       state: 'ready',
       ...totals(set, plan, time_zone),
       kept: [],
-      checked_by:
-        actor.kind === 'chief'
-          ? 'The Boss'
-          : (database.read(
-              (sql) =>
-                sql.get<{ name: string }>('SELECT title AS name FROM managers WHERE id=?', [
-                  actor.id,
-                ])?.name,
-            ) ?? 'Manager'),
-      checked_at: Date.now(),
     };
     const useful = plan.changes.length > 0 || summary.deferred > 0;
     if (!plan.changes.length) summary.state = 'empty';
-    if (confirm && useful) {
-      const report = String(input.report);
+    const offered = input.offer === true && useful;
+    if (offered) {
       database.write((tx) =>
         save(tx, summary, {
           ...plan,
@@ -173,7 +146,6 @@ export class PastWork {
           talks: [],
           links: [],
           source: { ...set, pages: [...set.pages], bases: [...set.bases] },
-          report,
           digest: set.digest,
           since: 0,
         }),
@@ -181,7 +153,7 @@ export class PastWork {
       this.#o.announce();
     }
     return {
-      id: confirm && useful ? summary.id : null,
+      id: offered ? summary.id : null,
       digest: set.digest,
       pages: summary.pages,
       items: summary.items,
@@ -190,7 +162,6 @@ export class PastWork {
       until: summary.until,
       skipped: plan.skipped,
       'summary to look at': plan.summaries,
-      confirmed: confirm,
     };
   }
   resume() {
@@ -389,7 +360,7 @@ export class PastWork {
         if (current && current.revision !== c.revision)
           await this.#pages.write(c.slug, c.before, { drop_timeline: true });
       } else if (await this.#pages.current(c.slug)) {
-        if (c.slug.startsWith('sources/')) await this.#pages.clear_original(c.slug);
+        if (c.slug.startsWith('sources/notes/')) await this.#pages.clear_original(c.slug);
         await this.#pages.remove(c.slug);
       }
     });
@@ -443,7 +414,7 @@ export class PastWork {
           lines.splice(n, 1);
         }
       c.saved = page.revision;
-      if (c.slug.startsWith('sources/')) {
+      if (c.slug.startsWith('sources/notes/')) {
         const rows = await this.#pages.originals(c.slug);
         require_that(
           p.talks
@@ -483,6 +454,9 @@ export class PastWork {
       ) {
         kept.add(c.slug);
         retain_sources(current.content);
+        if (native_page(c.slug))
+          for (const note of c.added ?? [])
+            if (current.content.includes('[[' + note + ']]')) kept.add(note);
       }
     });
     // The weekly join can move a remark to a page outside this load.

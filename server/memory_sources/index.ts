@@ -8,7 +8,13 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { ActionAnswer, BuiltInScript } from '../connections/contracts.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
-import type { MemoryReading } from '../memory/contracts.ts';
+import {
+  MAC_SOURCE_IDS,
+  MAC_SOURCES,
+  type MacSource,
+  type MacSourceChoices,
+  type MemoryReading,
+} from '../memory/contracts.ts';
 import type { ConnectionAccount } from '../shared/connections.ts';
 import { has_channels, MEMORY_SERVICES } from './contracts.ts';
 import type {
@@ -36,6 +42,11 @@ import { list_of, text_of } from './readers/records.ts';
 
 /** The name that Connections approves. */
 const MEMORY: BuiltInScript = { built_in: 'memory', name: 'Self-improving staff' };
+/** A Mac gives two sources. Each has its own approval, and its own right in macOS. */
+const MAC: Readonly<Record<MacSource, { script: BuiltInScript; right: 'disk' | 'contacts' }>> = {
+  imessage: { script: MEMORY, right: 'disk' },
+  contacts: { script: { ...MEMORY, built_in: 'memory_contacts' }, right: 'contacts' },
+};
 const is_source = (service: string): service is MemoryService =>
   (MEMORY_SERVICES as readonly string[]).includes(service);
 /**
@@ -46,10 +57,20 @@ const needs_sign_in = ({ service, auth_type }: ConnectionAccount): boolean =>
   (has_channels(service) || service === 'twitter') && auth_type !== 'oauth2';
 
 const CHECK_SECONDS = 60;
+/** How old the state of a Mac can be while no page shows it. */
+const LOOK_SECONDS = 15 * 60;
 /** GBrain starts one process for each reading, and a first reading can take long. */
 const READINGS_AT_ONCE = 3;
 /** The answers of a service that GBrain follows: the next page, and "slow down". */
 const HANDED_ON = ['link', 'retry-after', 'x-ratelimit-remaining', 'x-ratelimit-reset'];
+
+/** What a home saved when it read a Mac with GBrain Helper. */
+export interface OldMacs {
+  read(): MacSourceChoices;
+  forget(): void;
+}
+/** The Mac went away or took its access back. The page says so, and the place has no fault. */
+class MacCannotAnswer extends Error {}
 
 /** Something that the memory reads on its own times. */
 interface Place {
@@ -61,7 +82,7 @@ interface Place {
 }
 export interface MemorySourcesRuntime {
   readonly database: Database;
-  readonly connections: Pick<ConnectionOperations, 'run' | 'accounts' | 'permissions'>;
+  readonly connections: Pick<ConnectionOperations, 'run' | 'accounts' | 'permissions' | 'imessage'>;
   now(): number;
 }
 export class MemorySources {
@@ -80,14 +101,19 @@ export class MemorySources {
   private readonly unsaved = new Map<string, ReadPart>();
   /** A service said "slow down" for this account until then. */
   private readonly quiet_until = new Map<string, number>();
+  private reading: () => MemoryReading | null = () => null;
   private timer: ReturnType<typeof setInterval> | undefined;
   constructor(runtime: MemorySourcesRuntime) {
     this.runtime = runtime;
   }
 
   /** `reading` gives null while the memory is off. */
-  start(reading: () => MemoryReading | null): void {
+  start(reading: () => MemoryReading | null, old?: OldMacs): void {
+    this.reading = reading;
+    const adopt = old && this.adopt_macs(old);
+    void adopt?.catch((error) => console.error('The Macs of the memory were not connected', error));
     this.timer = setInterval(() => {
+      void this.runtime.connections.imessage.look(LOOK_SECONDS);
       const open = reading();
       if (open) this.read_what_is_due(open, () => reading() === null);
     }, CHECK_SECONDS * 1000);
@@ -101,6 +127,23 @@ export class MemorySources {
   }
   async settled(): Promise<void> {
     await Promise.all(this.running.values());
+  }
+
+  look_at_macs(): void {
+    void this.runtime.connections.imessage.look();
+  }
+  /** The same Mac becomes a connection. What learned goes on, and nothing can send. */
+  async adopt_macs(old: OldMacs): Promise<void> {
+    const { accounts, imessage } = this.runtime.connections;
+    const choices = old.read();
+    for (const source of MAC_SOURCES) {
+      const choice = choices[source];
+      if (!choice?.on) continue;
+      const login = imessage.login_of(choice.machine_id, source === 'imessage');
+      const { account_id } = await accounts.take_over('imessage', login);
+      this.learn_from_mac(account_id, source, true);
+    }
+    old.forget();
   }
 
   view(): MemorySourcesView {
@@ -119,6 +162,61 @@ export class MemorySources {
         unreadable: this.failures.has(source_id('link', link.url)),
       })),
     }));
+  }
+  /** One switch can cover several GBrain sources, including calendars no longer shared. */
+  async archive(key: string, action?: 'archive' | 'restore') {
+    const archive = this.reading()?.archive;
+    if (!archive)
+      throw new PlannerError('validation', 'Turn memory on to manage archived sources.');
+    const { database } = this.runtime;
+    const ids = new Set<string>();
+    const link = database
+      .read((sql) => data.list_links(sql))
+      .find((item) => 'link-' + item.link_id === key);
+    const mac = MAC_SOURCES.find((source) => MAC_SOURCE_IDS[source] === key);
+    const account = link || mac ? undefined : this.account(key);
+    const person = account ? this.person(key) : null;
+    if (link) ids.add(source_id('link', link.url));
+    else if (mac) ids.add(key);
+    else if (account && person && is_source(account.service)) {
+      const { service } = account;
+      ids.add(service === 'imessage' ? MAC_SOURCE_IDS.imessage : account_source(service, person));
+      if (service === 'fireflies') ids.add(source_id(service, person));
+      const saved = database.read((sql) => data.read_source(sql, key));
+      if (saved.person === person && (has_channels(service) || service === 'googlecalendar')) {
+        for (const channel of saved.channels) ids.add(source_id(service, person, channel));
+        for (const id of list_of(saved.last_read, 'sources'))
+          if (typeof id === 'string') ids.add(id);
+      }
+    } else throw new PlannerError('validation', 'This source is no longer connected.');
+    const list = async () => (await archive.list()).filter(({ id }) => ids.has(id));
+    let known = await list();
+    if (action) {
+      if (account && person !== this.person(key))
+        throw new PlannerError('validation', 'The account changed.');
+      if (account && action === 'archive' && known.length) await this.learn(account, false);
+      if (mac && action === 'archive')
+        for (const row of this.view().accounts)
+          if (row.mac) this.learn_from_mac(row.account_id, mac, false);
+      for (const source of known)
+        if (source.archived !== (action === 'archive'))
+          await archive.change(source.id, action === 'archive');
+      known = await list();
+    }
+    const archived = known.filter((source) => source.archived).length;
+    return { archived, active: known.length - archived };
+  }
+  private remember_sources(account_id: string, person: string, ids: string[]) {
+    const { database } = this.runtime;
+    database.write((tx) => {
+      const saved = data.read_source(tx, account_id);
+      if (saved.person !== person) return;
+      const known = new Set(list_of(saved.last_read, 'sources'));
+      const before = known.size;
+      for (const id of ids) known.add(id);
+      if (known.size !== before)
+        data.save_source(tx, account_id, { ...saved, last_read: { sources: [...known] } });
+    });
   }
   /** The channels of a Slack account that it can read, with the ones that the person chose. */
   channels(account_id: string): Promise<readonly MemoryChannel[]> {
@@ -173,7 +271,20 @@ export class MemorySources {
     if ('remove_link' in change)
       return database.write((tx) => data.remove_link(tx, change.remove_link));
     const account = this.account(change.account_id);
-    if ('learns' in change) return await this.learn(account, change.learns);
+    if ('learns' in change || 'learns_contacts' in change) {
+      const [source, learns] =
+        'learns' in change
+          ? (['imessage', change.learns] as const)
+          : (['contacts', change.learns_contacts] as const);
+      const is_mac = account.service === 'imessage';
+      if (source === 'contacts' && !is_mac)
+        throw new PlannerError('validation', `${account.service_name} has no Apple Contacts.`);
+      const key = is_mac ? MAC_SOURCE_IDS[source] : account.account_id;
+      if (learns && this.reading()?.archive && (await this.archive(key)).archived)
+        throw new PlannerError('validation', 'Restore the archived source before reading it.');
+      if (is_mac) return this.learn_from_mac(account.account_id, source, learns);
+      return await this.learn(account, learns);
+    }
     if ('calendars' in change) {
       const { account_id, calendars } = change;
       const person = this.person(account_id);
@@ -194,6 +305,7 @@ export class MemorySources {
       .filter(
         ({ id, kind, account_id }) =>
           !this.running.has(id) &&
+          !reading.archive?.hidden(id) &&
           (this.quiet_until.get(account_id ?? '') ?? 0) <= now() &&
           is_due(kind, this.read_at.get(id), now(), reading.time_zone, this.failures.get(id) ?? 0),
       )
@@ -207,7 +319,7 @@ export class MemorySources {
           () => void this.failures.delete(id),
           (error: unknown) => {
             // A memory that is turned off ends its readings, and the place has no fault.
-            if (stopped()) return;
+            if (stopped() || error instanceof MacCannotAnswer) return;
             this.failures.set(id, (this.failures.get(id) ?? 0) + 1);
             console.warn(`The memory could not read ${id}`, String(error));
           },
@@ -224,19 +336,27 @@ export class MemorySources {
     return [
       ...accounts
         .filter(
-          ({ learns, state, needs_sign_in }) => learns && state === 'active' && !needs_sign_in,
+          ({ learns, mac, state, needs_sign_in }) =>
+            (learns || mac?.learns_contacts) && state === 'active' && !needs_sign_in,
         )
         .flatMap((account) => this.places_of(account, time_zone)),
       ...links.map((link): Place => {
         const id = source_id('link', link.url);
         // GBrain refuses a public link in a process that has the door.
         const from = { options: link_options(link), environment: {} };
-        return { ...{ id, kind: 'link', account_id: null }, read: (r) => r.read({ id, from }) };
+        return {
+          ...{ id, kind: 'link', account_id: null },
+          read: async (r) => {
+            await r.read({ id, from });
+          },
+        };
       }),
     ];
   }
   /** A reading goes on only for the person who was signed in when it began. */
-  private places_of({ account_id, service }: MemoryAccount, time_zone: string): Place[] {
+  private places_of(account: MemoryAccount, time_zone: string): Place[] {
+    if (account.mac) return this.places_of_mac(account);
+    const { account_id, service } = account;
     const { connections, database } = this.runtime;
     const login = connections.accounts.read(account_id);
     const person = connections.accounts.person(login);
@@ -246,8 +366,29 @@ export class MemorySources {
     });
     const by_gbrain = (id: string, options: readonly string[]): Place =>
       place(id, async (reading) => {
+        if (has_channels(service)) this.remember_sources(account_id, person, [id]);
         const environment = await this.door.settings({ login, service, person });
-        await reading.read({ id, from: { options, environment } });
+        if (service !== 'fireflies') {
+          await reading.read({ id, from: { options, environment } });
+          return;
+        }
+        const fallback = await reading.read({
+          id,
+          from: { options, environment, summary_id: source_id(service, person) },
+          still_learns: () => this.still_learns(account_id, person),
+        });
+        database.write((tx) => {
+          const saved = data.read_source(tx, account_id);
+          if (
+            saved.person !== person ||
+            text_of(saved.last_read, 'summary_fallback') === (fallback ?? '')
+          )
+            return;
+          data.save_source(tx, account_id, {
+            ...saved,
+            last_read: fallback ? { summary_fallback: fallback } : null,
+          });
+        });
       });
     if (has_channels(service))
       return database
@@ -255,7 +396,7 @@ export class MemorySources {
         .channels.map((channel) =>
           by_gbrain(source_id(service, person, channel), channel_options(channel, time_zone)),
         );
-    const id = source_id(service, person);
+    const id = account_source(service, person);
     const options = account_options(service, person);
     if (service === 'googlecalendar' && options) {
       return [
@@ -264,6 +405,13 @@ export class MemorySources {
           const ids = channels.length
             ? channels
             : (await list_calendars(this.ask(account_id, login), channels)).map((c) => c.id);
+          this.remember_sources(
+            account_id,
+            person,
+            ids.map((calendar) =>
+              calendar === 'primary' ? id : source_id(service, person, calendar),
+            ),
+          );
           const failures =
             this.calendar_failures.get(id) ?? new Map<string, { at: number; count: number }>();
           this.calendar_failures.set(id, failures);
@@ -280,6 +428,8 @@ export class MemorySources {
               );
             });
             if (!active || (this.quiet_until.get(account_id) ?? 0) > this.runtime.now()) break;
+            const calendar_id = calendar === 'primary' ? id : source_id(service, person, calendar);
+            if (reading.archive?.hidden(calendar_id)) continue;
             const last = failures.get(calendar);
             if (last && !is_due(service, last.at, this.runtime.now(), time_zone, last.count))
               continue;
@@ -300,7 +450,7 @@ export class MemorySources {
             });
             try {
               await reading.read({
-                id: calendar === 'primary' ? id : source_id(service, person, calendar),
+                id: calendar_id,
                 from: {
                   environment,
                   options:
@@ -327,6 +477,48 @@ export class MemorySources {
         : place(id, (reading) => this.read_ourselves(login, id, reading)),
     ];
   }
+  /** GBrain reads a Mac as it reads its own helper, and the connection answers. */
+  private places_of_mac({ account_id, learns, mac }: MemoryAccount): Place[] {
+    const { accounts, imessage } = this.runtime.connections;
+    const login = accounts.read(account_id);
+    const can_answer = (source: MacSource): boolean => {
+      const now = imessage.mac(login);
+      return now?.is_away === false && now.access?.[MAC[source].right] === true;
+    };
+    return MAC_SOURCES.filter(
+      (source) => (source === 'imessage' ? learns : mac!.learns_contacts) && can_answer(source),
+    ).map((source) => ({
+      ...{ id: MAC_SOURCE_IDS[source], kind: 'imessage', account_id },
+      read: async (reading) => {
+        try {
+          await reading.read_mac(source, async (endpoint, query) => {
+            const input = { method: 'GET', endpoint, query };
+            const answer = await this.run(account_id, null, input, login, MAC[source].script);
+            return result_of(answer) as { status: number; data: unknown };
+          });
+        } catch (error) {
+          await imessage.look(0);
+          throw can_answer(source) ? error : new MacCannotAnswer('The Mac cannot answer now.');
+        }
+      },
+    }));
+  }
+  /** GBrain has one source for messages and one for contacts, so each comes from one Mac. */
+  private learn_from_mac(account_id: string, source: MacSource, learns: boolean): void {
+    const { database, connections } = this.runtime;
+    const { permissions } = connections;
+    const { script } = MAC[source];
+    const accounts = connections.accounts.list();
+    database.write((tx) => {
+      if (!learns) return permissions.take_back_built_in(tx, account_id, script);
+      for (const other of accounts)
+        if (other.service === 'imessage' && other.account_id !== account_id)
+          permissions.take_back_built_in(tx, other.account_id, script);
+      if (!this.learns(tx, account_id, script))
+        permissions.approve_built_in(tx, account_id, script, 'reading');
+    });
+    this.read_at.delete(MAC_SOURCE_IDS[source]);
+  }
   private async read_ourselves(login: Login, id: string, reading: MemoryReading): Promise<void> {
     const { database, now } = this.runtime;
     const { account_id, service } = login;
@@ -335,8 +527,10 @@ export class MemorySources {
     const save = async (part: ReadPart): Promise<boolean> => {
       const { pages, last_read } = part;
       this.unsaved.set(id, part);
-      if (pages.length) {
-        await reading.read({ id, from: { pages } });
+      // Without a new meeting, an earlier one can still wait to be filed.
+      if (pages.length || service === 'circleback') {
+        const still_learns = () => this.still_learns(account_id, person);
+        await reading.read({ id, from: { pages }, still_learns });
         // A long reading that is cut again and again still gets on.
         this.failures.delete(id);
       }
@@ -396,9 +590,10 @@ export class MemorySources {
     tool: string | null,
     input: Record<string, unknown>,
     login?: Login,
+    script = MEMORY,
   ): Promise<ActionAnswer> {
     const { connections, now } = this.runtime;
-    const answer = await connections.run(MEMORY, { account, tool, input }, login);
+    const answer = await connections.run(script, { account, tool, input }, login);
     if (answer.state === 'failed' && answer.status === 429) {
       const seconds = Number(answer.headers['retry-after']);
       if (seconds > 0) this.quiet_until.set(account, now() + seconds);
@@ -415,8 +610,13 @@ export class MemorySources {
     const { accounts } = this.runtime.connections;
     return accounts.person(accounts.read(account_id));
   }
-  private learns(sql: ReadSql, account_id: string): boolean {
-    return this.runtime.connections.permissions.built_in_is_approved(sql, account_id, MEMORY);
+  private learns(sql: ReadSql, account_id: string, script = MEMORY): boolean {
+    return this.runtime.connections.permissions.built_in_is_approved(sql, account_id, script);
+  }
+  private still_learns(account_id: string, person: string | null): boolean {
+    return this.runtime.database.read(
+      (sql) => this.learns(sql, account_id) && data.read_source(sql, account_id).person === person,
+    );
   }
   private shown(
     sql: ReadSql,
@@ -427,18 +627,34 @@ export class MemorySources {
     const { account_id, service_name, name, state } = account;
     const learns = this.learns(sql, account_id);
     const { channels, last_read } = data.read_source(sql, account_id);
-    const places = has_channels(service)
-      ? channels.map((channel) => source_id(service, person, channel))
-      : [source_id(service, person)];
+    const fallback = text_of(last_read, 'summary_fallback');
+    const mac = account.mac && {
+      ...account.mac,
+      learns_contacts: this.learns(sql, account_id, MAC.contacts.script),
+    };
+    const places = mac
+      ? [
+          ...(learns ? [MAC_SOURCE_IDS.imessage] : []),
+          ...(mac.learns_contacts ? [MAC_SOURCE_IDS.contacts] : []),
+        ]
+      : has_channels(service)
+        ? channels.map((channel) => source_id(service, person, channel))
+        : [account_source(service, person)];
     return {
       ...{ account_id, service, service_name, name, state, learns },
       needs_sign_in: needs_sign_in(account),
       unreadable:
-        learns &&
+        (learns || mac?.learns_contacts === true) &&
         places.some((id) => this.failures.has(id) || this.calendar_failures.get(id)?.size),
+      ...(learns &&
+      service === 'fireflies' &&
+      (fallback === 'access_denied' || fallback === 'unavailable')
+        ? { summary_fallback: fallback }
+        : {}),
       failed_items: learns ? failed_items(last_read) : null,
       channels: has_channels(service) ? channels.length : null,
       calendars: service === 'googlecalendar' ? channels.length || 'all' : null,
+      ...(mac && { mac }),
     };
   }
   private async learn(account: ConnectionAccount, learns: boolean): Promise<void> {
@@ -541,4 +757,9 @@ function google_words(status: number, reason: string, message: string): DoorAnsw
     // Not the body of the service, but a sentence.
   }
   return { status, headers: {}, body };
+}
+
+// Transcript mode belongs to the GBrain registration. Keep the old summary source intact.
+function account_source(service: MemoryService, person: string) {
+  return service === 'fireflies' ? source_id(service, person, 'full') : source_id(service, person);
 }

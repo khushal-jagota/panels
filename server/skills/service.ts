@@ -218,7 +218,7 @@ export function write_skill_file(
   )
     throw new PlannerError('validation', 'path must be relative and inside the skill folder');
   if (parts.length === 1 && parts[0] === 'SKILL.md')
-    throw new PlannerError('validation', 'edit SKILL.md through panels skill edit', { path });
+    throw new PlannerError('validation', 'edit SKILL.md through staff skill edit', { path });
   const content = raw.content;
   with_skill_publication_lock(options.database_parent, (root) => {
     database.read((sql) => read_skill_source(sql, name));

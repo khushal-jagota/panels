@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { queries } from "../../lib/queryCatalogue";
   import { machineName, machineActivityKnown, machineTicketActivityLabel, EXTERNAL_LOCALE, type TicketLocale } from "../../lib/ticketMachines";
   import { readKnownMachines } from "../../lib/machines/knownMachines.svelte";

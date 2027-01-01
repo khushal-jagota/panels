@@ -6,7 +6,7 @@ const SDK = 'server/node_modules/@anthropic-ai/claude-agent-sdk';
 export const claude_manifest: DriverManifest = {
   executable: {
     name: 'claude',
-    override_environment_name: 'PLAN_CLAUDE_EXECUTABLE',
+    override_environment_name: 'REGULAR_STAFF_CLAUDE_EXECUTABLE',
     ignored_override_path: 'agent_backends/node_modules/@anthropic-ai/claude-code/bin/claude.exe',
   },
   home: {
@@ -16,6 +16,24 @@ export const claude_manifest: DriverManifest = {
     skills: { directory: 'skills', form: 'links' },
     // With CLAUDE_CONFIG_DIR set, Claude reads its account from another file than a terminal does.
     leave_default_unset: true,
+  },
+  mcp_config: {
+    program_name: 'Claude Code',
+    old_copy: 'off',
+    files: ['.claude.json'],
+    account_home_files: ['.claude.json'],
+    format: 'json',
+    server_paths: ['mcpServers'],
+    project_servers: { root: 'projects', nested_key: 'mcpServers' },
+    project_dir_files: {
+      dirs_root: 'projects',
+      files: ['.mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+    },
+    headers_helper_field: 'headersHelper',
+    env_syntax: 'dollar_brace',
+    strip_login_keys: ['oauth'],
   },
   // The login is in `.credentials.json`. On a Mac, a keychain entry that is named for the folder.
   accounts: 'several',
@@ -54,7 +72,7 @@ export const claude_manifest: DriverManifest = {
     ],
     starts_with: 'bypassPermissions',
   },
-  launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
+  launcher_environment_names: ['REGULAR_STAFF_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
   shared_service_arguments: ['daemon', 'run', '--origin'],
   install: {
     release_check: true,
@@ -74,6 +92,7 @@ export const claude_manifest: DriverManifest = {
   memory: {
     small_model_family: 'haiku',
     middle_model_family: 'sonnet',
+    deep_model_family: 'opus',
     works_without_other_tools: true,
     small_model_takes_facts: true,
     one_question_arguments: ['--no-session-persistence'],

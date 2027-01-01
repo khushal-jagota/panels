@@ -2,6 +2,7 @@
  * The pause's child process: the database copy, its integrity check, and the complete checksum
  * list. The first two block their thread, so the server can end them only with their process.
  */
+import '../core/take_settings.ts';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CONNECTIONS_DATABASE_FILE } from '../connections/configuration.ts';

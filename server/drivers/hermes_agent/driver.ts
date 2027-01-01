@@ -16,12 +16,20 @@ export const hermes_agent_driver: AgentDriver<null> = {
     accent_color: '#aa6026',
   },
   manifest: {
-    executable: { name: 'hermes', override_environment_name: 'PLAN_HERMES_EXECUTABLE' },
+    executable: { name: 'hermes', override_environment_name: 'REGULAR_STAFF_HERMES_EXECUTABLE' },
     home: {
       environment_name: 'HERMES_HOME',
       default_path: '~/.hermes',
       isolated_directory_name: 'hermes',
       skills: { directory: 'skills', form: 'links' },
+    },
+    mcp_config: {
+      program_name: 'Hermes Agent',
+      old_copy: 'off',
+      files: ['config.yaml'],
+      format: 'yaml',
+      server_paths: ['mcp_servers'],
+      env_syntax: 'dollar_or_env_brace',
     },
     // The login is in `auth.json`.
     accounts: 'several',
@@ -49,7 +57,7 @@ export const hermes_agent_driver: AgentDriver<null> = {
       ],
       starts_with: 'default',
     },
-    launcher_environment_names: ['PLAN_HERMES_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_HERMES_EXECUTABLE'],
     reserved_environment_prefixes: ['HERMES_'],
     // No account_install: it keeps its Python environment in its home, beside the person's own data.
     status_recipe: {

@@ -1,3 +1,4 @@
+import { eitherName } from "../../../server/shared/renamedHeaders";
 import { mediaSizeOf } from "./mediaFrame";
 import type { LinkedMedia } from "./conversation/view/contracts";
 import { clientFetch } from "./clientIdentity";
@@ -86,9 +87,9 @@ export async function readChatMediaPreview(href: string, signal: AbortSignal, vi
   while (!signal.aborted) {
     if (!visible || visible()) {
       const response = await fetch(href, { signal: signalWithLimit(REQUEST_LIMIT_MS, signal), redirect: "error", priority });
-      const preview = response.headers.get("x-panels-chat-preview");
+      const preview = eitherName(name => response.headers.get(name), "x-regular-staff-chat-preview");
       if (response.ok && preview === "ready") {
-        const duration = Number(response.headers.get("x-panels-video-duration"));
+        const duration = Number(eitherName(name => response.headers.get(name), "x-regular-staff-video-duration"));
         return { blob: await response.blob(), duration };
       }
       void response.body?.cancel().catch(() => undefined);

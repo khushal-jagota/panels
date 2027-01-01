@@ -244,7 +244,7 @@ export async function run_npm_ci(
   const run_real = () =>
     spawnSync(real_npm, argv, { stdio: 'inherit', cwd, env: environment }).status ?? 1;
   const request =
-    environment.PANELS_NPM_DEPENDENCY_CACHE === 'off' ? null : npm_ci_request(argv, cwd);
+    environment.REGULAR_STAFF_NPM_DEPENDENCY_CACHE === 'off' ? null : npm_ci_request(argv, cwd);
   if (request === null) return run_real();
   let key: string | null = null;
   try {

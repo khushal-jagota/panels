@@ -2,13 +2,16 @@
   import { visit } from "../../lib/pageMove/visit";
   /** The setup that a new home opens in. docs/home-setup.md says how a home knows that it is new. */
   import { onDestroy, onMount, untrack } from "svelte";
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { HomeSetup, HomeSetupStep } from "../../../../server/home_setup/contracts";
   import { desktopBridge } from "../../desktop/bridge";
   import { bossLooksDifferent, clearDraft } from "../../lib/avatars/avatars.svelte";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
   import { setupJustFinished } from "../../lib/homeSetup/justFinished.svelte";
   import { mutateJson } from "../../lib/mutate";
+  import type { WaitingReadNotice } from "../../../../server/connections/found_contracts";
+  import { ConnectionChoice, foundNames, readFoundConnections } from "../../lib/connections/found.svelte";
   import { readSkills, skillChoices, type SkillChoice } from "../../lib/personalSkills.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
@@ -57,7 +60,7 @@
   onMount(async () => {
     if (step === "bring") {
       await scanSkills();
-      if (!choices.length) step = "task";
+      if (!choices.length && !connectionChoices.length) step = "task";
     }
     const address = await bridge?.storedServerAddress?.();
     if (address) home = ["127.0.0.1", "localhost", "[::1]"].includes(new URL(address).hostname) ? "this-mac" : "server";
@@ -104,7 +107,10 @@
 
   // Keep the choices until the person leaves setup. Back must keep the version they read.
   let choices = $state.raw<SkillChoice[]>([]);
+  let connectionChoices = $state.raw<ConnectionChoice[]>([]);
   let away = $state<string[]>([]);
+  let waitingReads = $state.raw<readonly WaitingReadNotice[]>([]);
+  let unreadable = $state<{ program: string; computer: string }[]>([]);
   let brought = $state(false);
   const beforeSkills = $derived<HomeSetupStep>(joinedMachine ? "agents" : hasCoding ? "github" : "packages");
 
@@ -114,15 +120,23 @@
   }
   async function scanSkills() {
     // A computer that cannot answer must not block setup. Settings can look again.
-    const scan = await readSkills(joinedMachine).catch(() => null);
-    if (scan) {
-      choices = skillChoices(scan);
-      away = scan.away;
+    const [skillScan, connScan] = await Promise.all([
+      readSkills(joinedMachine).catch(() => null),
+      readFoundConnections(joinedMachine, { setup: true }).catch(() => null),
+    ]);
+    if (skillScan) choices = skillChoices(skillScan);
+    if (connScan) {
+      unreadable = [...connScan.unreadable];
+      waitingReads = connScan.waiting;
+      const nameOf = foundNames(connScan.items);
+      const found = connScan.items.map(item => new ConnectionChoice(item, nameOf(item))).filter(choice => choice.selectable || choice.item.connected);
+      connectionChoices = found.some(choice => !choice.item.connected) ? found : [];
     }
+    away = [...new Set([...(skillScan?.away ?? []), ...(connScan?.away ?? [])])];
   }
   async function offerSkills() {
-    if (!choices.length) await scanSkills();
-    if (!choices.length) await afterSkills();
+    if (!choices.length && !connectionChoices.length) await scanSkills();
+    if (!choices.length && !connectionChoices.length) await afterSkills();
     else if (joinedMachine) step = "bring";
     else await goTo("bring");
   }
@@ -162,15 +176,15 @@
   {:else if step === "github"}
     <ConnectGitHub onback={() => { step = "packages"; }} ondone={offerSkills} />
   {:else if step === "bring"}
-    {#if choices.length}
-      <BringAlong {choices} {away} bind:brought onback={() => { step = beforeSkills; }} ondone={afterSkills} />
+    {#if choices.length || connectionChoices.length}
+      <BringAlong {choices} {connectionChoices} {away} {unreadable} {waitingReads} bind:brought onback={() => { step = beforeSkills; }} ondone={afterSkills} />
     {:else}
-      <OfficeStep name="bring" title="Looking for skills." wide>
-        <RowSkeletons rows={4} icon label="Looking for skills…" />
+      <OfficeStep name="bring" title="Looking on your computers." wide>
+        <RowSkeletons rows={4} icon label="Looking on your computers…" />
       </OfficeStep>
     {/if}
   {:else}
-    <GiveFirstTask {hasPackage} onback={() => { step = choices.length ? "bring" : beforeSkills; }} ondone={finish} />
+    <GiveFirstTask {hasPackage} onback={() => { step = choices.length || connectionChoices.length ? "bring" : beforeSkills; }} ondone={finish} />
   {/if}
 </Office>
 <AgentDidNotInstall bind:this={why} onother={() => { step = "agents"; }} />

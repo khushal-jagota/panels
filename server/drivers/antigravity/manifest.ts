@@ -3,13 +3,23 @@ import type { DriverManifest } from '../core/manifest.ts';
 import { antigravity_offered_models } from './models.ts';
 
 export const antigravity_manifest: DriverManifest = {
-  executable: { name: 'agy', override_environment_name: 'PLAN_ANTIGRAVITY_EXECUTABLE' },
+  executable: { name: 'agy', override_environment_name: 'REGULAR_STAFF_ANTIGRAVITY_EXECUTABLE' },
   home: {
     environment_name: 'GEMINI_HOME',
     default_path: '~/.gemini',
     isolated_directory_name: 'antigravity',
     skills: { directory: 'config/skills', form: 'links' },
     // agy reads global skills from <home>/config/skills/<name>/SKILL.md.
+  },
+  mcp_config: {
+    program_name: 'Antigravity',
+    old_copy: 'stays',
+    files: ['config/mcp_config.json'],
+    format: 'json',
+    server_paths: ['mcpServers'],
+    url_fields: ['serverUrl', 'url'],
+    env_syntax: 'unproven',
+    managed_gateway_field: 'authProviderType',
   },
   // Antigravity can keep its login in one keychain entry.
   accounts: 'one',
@@ -37,7 +47,7 @@ export const antigravity_manifest: DriverManifest = {
     ],
     starts_with: 'skip_permissions',
   },
-  launcher_environment_names: ['PLAN_ANTIGRAVITY_EXECUTABLE'],
+  launcher_environment_names: ['REGULAR_STAFF_ANTIGRAVITY_EXECUTABLE'],
   account_install: {
     kind: 'script',
     address: 'https://antigravity.google/cli/install.sh',

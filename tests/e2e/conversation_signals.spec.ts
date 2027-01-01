@@ -14,6 +14,7 @@ import {
   expect,
   openPage,
   openReviewPass,
+  reviewTakesPresses,
   reviewFront,
   settleAnimations,
   proposeAsWorker,
@@ -437,6 +438,8 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     },
     { times: 1 },
   );
+  // A press in the first moment of a card does nothing.
+  await settleAnimations(page);
   const readResponse = page.waitForResponse((response) =>
     response.url().endsWith(`/conversations/${conversation}/owner-read`),
   );
@@ -447,6 +450,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(displayedBound);
   await expect(reviewFront(page).locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await reviewTakesPresses(page);
   await reviewFront(page).locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-deck-leaving]')).toHaveCount(0);
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);

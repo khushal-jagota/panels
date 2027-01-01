@@ -8,7 +8,8 @@
 <script lang="ts">
   /* The menu stays mounted after it closes, so a machine move it started keeps its dialog and the
    * action's outcome stays shown. */
-  import { createQuery } from "@tanstack/svelte-query";
+  import { isAppProtocol } from "../../../server/shared/appAddress";
+  import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
   import { copyToClipboard } from "../lib/clipboard";
   import { regularStaffOrigin } from "../lib/appPreview";
@@ -29,7 +30,8 @@
   const ticket = createQuery(() => ({ ...queries.workspaceTicket(target.kind === "ticket" ? target.id : ""), enabled: target.kind === "ticket" }));
   const manager = createQuery(() => ({ ...queries.managerWorkspaceContent(target.kind === "manager" ? target.id : ""), enabled: target.kind === "manager" }));
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: target.kind === "chief" }));
-  $effect(() => { if (ticket.error || manager.error || chief.error) { error = ticket.error ?? manager.error ?? chief.error; onclose(false); } });
+  const readError = $derived(ticket.error ?? manager.error ?? chief.error);
+  $effect(() => { if (readError) onclose(false); });
 
   async function copyLink(href: string): Promise<void> {
     error = null;
@@ -38,7 +40,7 @@
     }
   }
   const lead = $derived<PageMenuEntry[]>([
-    ...(location.protocol === "panels:" ? [] : [{ id: "open-new-tab", label: "Open in new tab", run: () => void window.open(target.href, "_blank", "noopener") }]),
+    ...(isAppProtocol(location.protocol) ? [] : [{ id: "open-new-tab", label: "Open in new tab", run: () => void window.open(target.href, "_blank", "noopener") }]),
     { id: "copy-link", label: "Copy link", run: () => void copyLink(target.href) }
   ]);
 </script>
@@ -53,7 +55,7 @@
   <HolderActions owner={{ kind: "chief" }} machineId={chief.data.machine_id} bind:error {at} {onclose} {lead} />
 {/if}
 </div>
-{#if error}<ErrorLine {error} />{:else if note}<p class="rail-row-menu-note" role="status">{note}</p>{/if}
+{#if error ?? readError}<ErrorLine error={error ?? readError} />{:else if note}<p class="rail-row-menu-note" role="status">{note}</p>{/if}
 
 <style>
   .rail-row-menu-actions { position:absolute; width:0; height:0; overflow:hidden; }

@@ -1,5 +1,6 @@
 import type { QueryClient, Query } from '@tanstack/svelte-query';
 import { fetchJson } from '../api';
+import { gotNoAnswer } from '../repeatedReads';
 import type { ResourceVersionsResponse } from './contracts';
 import type { ResourceQueryData } from './query';
 import { RESOURCE_VERSION_BATCH_SIZE } from './config';
@@ -47,7 +48,7 @@ export function createResourceCoordinator(client: QueryClient, checking: (going:
 
   async function reconcile(expectedGeneration: number): Promise<void> {
     const observed = client.getQueryCache().getAll().filter(query =>
-      query.isActive() && query.meta?.followsChangeStream !== false);
+      query.isActive() && (query.meta?.followsChangeStream !== false || gotNoAnswer(query.state.error)));
     const keys = [...new Set(observed.flatMap(query =>
       typeof query.meta?.resourceKey === 'string' ? [query.meta.resourceKey] : []))];
     const versions = new Map<string, Version>();

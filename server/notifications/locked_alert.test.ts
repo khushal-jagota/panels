@@ -5,7 +5,7 @@ import { open_alert } from './testing/open_alert.ts';
 
 const shared = JSON.parse(
   readFileSync(
-    new URL('../../ios/PanelsTests/Fixtures/locked-alerts.json', import.meta.url),
+    new URL('../../ios/RegularStaffTests/Fixtures/locked-alerts.json', import.meta.url),
     'utf8',
   ),
 ) as {

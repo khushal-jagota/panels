@@ -27,6 +27,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { healthy } from '../environments/updates/installer/health.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { MAC_START_PROGRAM_FILE } from '../environments/release/configuration.ts';
 import { PREVIOUS_RELEASE_REPOSITORY } from '../environments/release/source.ts';
 import { install_home, check_home_port } from './home.ts';
 import { UNFINISHED_FILE } from './unfinished.ts';
@@ -60,6 +61,10 @@ vi.mock('../executor/machine/platform.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../executor/machine/platform.ts')>()),
   sync_volume: () => disk.forced(),
 }));
+vi.mock('../environments/updates/darwin/configuration.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../environments/updates/darwin/configuration.ts')>()),
+  DARWIN_HOME_POLL_MILLISECONDS: 5,
+}));
 
 let inherited_mask: number;
 beforeEach(() => {
@@ -68,6 +73,23 @@ beforeEach(() => {
 afterEach(() => {
   process.umask(inherited_mask);
 });
+
+/** The build unpacks this archive into `launcher/` of the home package. */
+function start_program_in_mac_home_package(): string {
+  const archive = readFileSync(join(import.meta.dirname, '../..', MAC_START_PROGRAM_FILE));
+  const programs: string[] = [];
+  // Each entry in the list of a zip file starts with this mark.
+  for (
+    let at = archive.indexOf('PK\x01\x02');
+    at >= 0;
+    at = archive.indexOf('PK\x01\x02', at + 4)
+  ) {
+    const name = archive.toString('utf8', at + 46, at + 46 + archive.readUInt16LE(at + 28));
+    if (/\/Contents\/MacOS\/[^/]+$/.test(name)) programs.push(join('launcher', name));
+  }
+  assert.equal(programs.length, 1);
+  return programs[0]!;
+}
 
 test('Mac job conversion refuses pre-existing and late hard links before either file write', async () => {
   const f = await fixture(),
@@ -142,7 +164,7 @@ test('Mac rollback boots out the authenticated failed candidate while launchd ha
       const target = `gui/${f.deps.uid}/${label}`;
       const plist = join(root, 'agents', label + '.plist');
       const command: string[] = JSON.parse(plan.files[0]!.content).ProgramArguments;
-      const launcher = join(root, 'app/launcher/Panels TypeScript.app/Contents/MacOS/Panels');
+      const launcher = join(root, 'app', start_program_in_mac_home_package());
       assert.deepEqual(command, [
         ...(names_app ? [launcher, '--panels-worker-spawn-v2'] : []),
         join(root, 'app/bin/panels'),
@@ -221,7 +243,7 @@ test('Mac rollback boots out the authenticated failed candidate while launchd ha
 });
 
 // Distinct gap: a scheduled job's own process churn during stop failed release PR #1326's update.
-test('Mac stop captures again when the stall watchdog starts during it, but not when the home changes', async () => {
+test('Mac stop captures again when the stall watchdog starts during it, and refuses a changed home only before the update stopped it', async () => {
   const f = await fixture();
   try {
     const { root, service: label } = f.request;
@@ -265,7 +287,9 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
       tearing_down = new Set<string>();
     let snapshots = 0,
       watchdog_reads = 0,
-      start_watchdog_on_read = 0;
+      start_watchdog_on_read = 0,
+      home_reads = 0,
+      restart_home_on_reads: number[] = [];
     const ok = { code: 0, stdout: '', stderr: '' };
     const overrides = {
       processes: () => (snapshots++ === 0 ? new Map([[100, home_process]]) : new Map(running)),
@@ -278,6 +302,12 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
           if (job_label === watchdog && ++watchdog_reads === start_watchdog_on_read) {
             running.set(201, { ...watchdog_process, pid: 201, birth: 'second watchdog' });
             pids.set(watchdog, 201);
+          }
+          if (job_label === label && restart_home_on_reads.includes(++home_reads)) {
+            const pid = 1000 + home_reads;
+            running.delete(pids.get(label)!);
+            running.set(pid, { ...home_process, pid, birth: `home ${pid}` });
+            pids.set(label, pid);
           }
           if (tearing_down.delete(job_label)) loaded.delete(job_label);
           else if (!loaded.has(job_label))
@@ -349,6 +379,48 @@ test('Mac stop captures again when the stall watchdog starts during it, but not 
     assert.deepEqual(bootouts, [maintenance, watchdog, label]);
     assert.equal(snapshots, 3);
     assert.equal(loaded.size, 0);
+    // The home job is read once for the capture and once more before its bootout.
+    const load_home = (restarts: number[]) => {
+      bootouts.length = 0;
+      home_reads = 0;
+      restart_home_on_reads = restarts;
+      loaded.add(label);
+      running.clear();
+      running.set(100, home_process);
+      pids.set(label, 100);
+    };
+    for (const [restarts, refusal] of [
+      [[1], /process identity is unavailable/],
+      [[2], /changed before stop/],
+    ] as const) {
+      load_home([...restarts]);
+      await assert.rejects(new DarwinHomeService(root, `${domain}/${label}`, io).stop(), refusal);
+      assert.deepEqual(bootouts, []);
+    }
+    // A failed new version restarts at both reads, and more often than a helper job is allowed to.
+    load_home([1, 2, 3, 4, 5, 7]);
+    const failed_update = new DarwinHomeService(root, `${domain}/${label}`, io);
+    failed_update.phase = 'started';
+    await failed_update.stop();
+    assert.equal(home_reads, 10);
+    assert.deepEqual(bootouts, [label]);
+    assert.equal(failed_update.phase, 'stopped');
+    // A process of another user is never stopped, also when the stop can look again.
+    load_home([]);
+    running.set(100, { ...home_process, uid: uid + 1 });
+    const foreign = new DarwinHomeService(
+      root,
+      `${domain}/${label}`,
+      create_darwin_home_io(
+        { ...f.deps.execution, deadline: performance.now() / 1000 + 0.3 },
+        f.deps.environment,
+        overrides,
+      ),
+    );
+    foreign.phase = 'started';
+    await assert.rejects(foreign.stop());
+    assert(home_reads > 1);
+    assert.deepEqual(bootouts, []);
   } finally {
     await f.close();
   }
@@ -568,12 +640,13 @@ test('replacement root and changed service files retain their trees before any u
     for (const { path, format, content } of plan!.files)
       if (format) {
         const job = JSON.parse(content);
-        assert.deepEqual(job.AssociatedBundleIdentifiers, ['com.khushaljagota.panels.desktop']);
+        assert.deepEqual(job.AssociatedBundleIdentifiers, [
+          'com.regularstaff.desktop',
+          'com.khushaljagota.panels.desktop',
+        ]);
         const folder = path.endsWith('.machine.plist') ? 'machine/runtime' : 'app';
-        assert.equal(
-          job.ProgramArguments[0],
-          join(darwin.request.root, folder, 'launcher/Panels TypeScript.app/Contents/MacOS/Panels'),
-        );
+        const program = join(folder, start_program_in_mac_home_package());
+        assert.equal(job.ProgramArguments[0], join(darwin.request.root, program));
       }
     const assert_owned = async (current: string) => {
       assert.equal(current, path);
@@ -676,7 +749,14 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert.deepEqual(steps, []);
     may_linger = true;
     assert.equal(await install_home(f.request, deps), `http://127.0.0.1:${f.request.port}`);
-    assert.match(steps[0]!, /^Turned on a setting of this computer \(lingering\)/);
+    // The app shows only the steps that it knows by name.
+    const { HOME_INSTALL_STEPS } = (await import(
+      new URL('../../desktop/src/this_computer/install_steps.ts', import.meta.url).href
+    )) as { HOME_INSTALL_STEPS: readonly string[] };
+    assert.deepEqual(steps, [
+      'Regular Staff keeps running after you log out.',
+      ...HOME_INSTALL_STEPS,
+    ]);
     const units = Object.fromEntries(
       readdirSync(unit_directory).map((name) => [
         name,
@@ -709,7 +789,7 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     assert(start_files.every((file) => !file.inside_home));
     // The first installer check runs before the download, with its own copy of the names.
     const bootstrap = readFileSync(
-      new URL('../../scripts/panels_install.py', import.meta.url),
+      new URL('../../scripts/regular_staff_install.py', import.meta.url),
       'utf8',
     );
     const suffixes = (name: string) =>
@@ -743,17 +823,19 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const token_file = join(root, 'data/secrets/update-token');
     for (const [name, content] of Object.entries(units)) {
       if (name === 'com.panels.test.machine.service') {
-        assert(!content.includes('PLAN_UPDATE_TOKEN_FILE'));
-        assert(content.includes(`PLAN_EXECUTOR_ROOT=${join(root, 'machine/data')}`));
+        assert(!content.includes('REGULAR_STAFF_UPDATE_TOKEN_FILE'));
+        assert(content.includes(`REGULAR_STAFF_EXECUTOR_ROOT=${join(root, 'machine/data')}`));
         assert(content.includes(join(root, 'machine/providers')));
         assert(!content.includes(join(root, 'app/agent_backends')));
       } else if (name.endsWith('.service')) {
         assert(!content.includes('CODEX_HOME'));
         assert(!content.includes('CLAUDE_CONFIG_DIR'));
         assert(
-          content.includes(`Environment="PLAN_UPDATE_REPOSITORY=${PREVIOUS_RELEASE_REPOSITORY}"`),
+          content.includes(
+            `Environment="REGULAR_STAFF_UPDATE_REPOSITORY=${PREVIOUS_RELEASE_REPOSITORY}"`,
+          ),
         );
-        assert(content.includes(`Environment="PLAN_UPDATE_TOKEN_FILE=${token_file}"`));
+        assert(content.includes(`Environment="REGULAR_STAFF_UPDATE_TOKEN_FILE=${token_file}"`));
       }
     }
     assert(!existsSync(token_file));

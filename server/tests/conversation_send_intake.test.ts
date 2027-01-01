@@ -8,7 +8,10 @@ test('send intake rejects declared and streamed overflow before parsing or dispa
   const database = fixture();
   let dispatched = 0;
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
+    loadConfig(undefined, {
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: fixture_path(database),
+    }),
     {
       database,
       areas: [

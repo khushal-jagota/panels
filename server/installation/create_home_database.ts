@@ -13,7 +13,7 @@ export async function create_home_database(path: string, machine_root?: string):
   const seed = JSON.parse(
     readFileSync(new URL('../core/database/application_schema.json', import.meta.url), 'utf8'),
   ) as ApplicationSchemaSeed;
-  const zone = process.env.PLAN_INSTALL_OWNER_TIME_ZONE;
+  const zone = process.env.REGULAR_STAFF_INSTALL_OWNER_TIME_ZONE;
   const owner_time_zone = zone === undefined ? undefined : timezone(zone);
   const database = createDatabaseFromSeed(path, seed, (tx) =>
     bootstrap_application(tx, Math.floor(Date.now() / 1000), owner_time_zone),

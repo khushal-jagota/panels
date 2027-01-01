@@ -6,6 +6,7 @@ import { check_testflight } from '../../ios_compatibility/check.ts';
 import { sha256_file } from '../backup/evidence.ts';
 import type { PublicationSourceRun } from './publication_contracts.ts';
 import type { GitHubPublicationOptions } from './github_publication_contracts.ts';
+import { MESSAGES_HELPER_FILE } from './messages_helper.ts';
 import { require_publication_run } from './publication_identity.ts';
 
 function record(value: unknown): Record<string, unknown> {
@@ -120,6 +121,18 @@ export async function publish_github_release(options: GitHubPublicationOptions):
       ...part,
       artifact_source: 'github-release',
       ...(await checked_zip(name, part.artifact_id)),
+    };
+  }
+  if (receipt.messages_helper !== undefined) {
+    const helper = record(receipt.messages_helper);
+    const path = join(root, 'receipt', MESSAGES_HELPER_FILE);
+    const sha256 = await sha256_file(path);
+    if (sha256 !== helper.archive_sha256)
+      throw new Error('The Messages helper differs from the publication receipt');
+    permanent.messages_helper = {
+      ...helper,
+      artifact_source: 'github-release',
+      ...(await upload(MESSAGES_HELPER_FILE, await openAsBlob(path), sha256)),
     };
   }
   const reports = ['build', 'mac-home-build'];

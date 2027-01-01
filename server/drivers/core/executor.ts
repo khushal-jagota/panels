@@ -83,6 +83,13 @@ export interface ExecutorDriver {
     host: Pick<ExecutorDriverHost, 'environment' | 'executable' | 'child_processes'>,
     chat_folder: string,
   ) => Promise<void>;
+  /**
+   * True if this computer has something that stops the driver from switching off an old copy,
+   * such as an add-on of the person or the settings of a company.
+   */
+  readonly keeps_old_copies?: (
+    host: Pick<ExecutorDriverHost, 'environment' | 'executable' | 'home'>,
+  ) => Promise<boolean>;
   child_factory(host: ExecutorDriverHost): BackendChildFactory;
   /** Answers with none of the agent's own tools. Absent: the memory asks in a conversation. */
   answer_question?(host: ExecutorDriverHost, question: AgentQuestion): Promise<AgentAnswer>;

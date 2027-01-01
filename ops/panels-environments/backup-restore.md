@@ -55,7 +55,7 @@ or service, and never stop production for this check.
 Restore the copied snapshot into that stopped scratch destination:
 
 ```sh
-panels environment restore \
+staff environment restore \
   --snapshot "$COPIED_SNAPSHOT" \
   --destination-db "$SCRATCH_ROOT/planner.db" \
   --live-stopped
@@ -72,21 +72,29 @@ uploads are expected, but application startup and record reads must still succee
 ## Operator production restore
 
 Use this separate procedure only for an intended production recovery.
-Stop live and confirm no Regular Staff process is using the database. Select a verified
-snapshot, then run:
+Select a verified snapshot. The commands stop the timers first, then a backup or a cleanup that
+runs, then live. They start live and the timers only after a complete restore. Confirm that no other
+Regular Staff process uses the database.
 
 ```sh
-systemctl --user stop panels-live.service
+systemctl --user stop panels-db-backup.timer panels-maintenance.timer &&
+systemctl --user stop panels-db-backup.service panels-maintenance.service panels-live.service &&
 "$HOME/Deployments/Panels/current/app/bin/panels-launcher" environment restore \
   --snapshot "$SNAPSHOT" \
   --destination-db "$HOME/Deployments/Panels/current/data/planner.db" \
-  --live-stopped
-systemctl --user start panels-live.service
+  --live-stopped &&
+systemctl --user start panels-live.service panels-db-backup.timer panels-maintenance.timer
 ```
+
+If the restore fails, it puts the earlier files back, and live and the timers stay stopped. Read the
+message. If it says that the earlier files are not back in place, or if the computer stopped during
+the restore, run the same command again. Until then live refuses to start, and a backup or a takeover
+changes nothing. If the message does not say that, the home from before is complete. You can start it
+again with the last command.
 
 Check the local health endpoint and a known record. A new snapshot leaves the live
 `files/` tree untouched. A legacy snapshot that captured it restores that content.
-If verification fails, keep live stopped and select another snapshot.
+If the check fails, stop live again and select another snapshot.
 
 The snapshot can be from before a move of the home. The command keeps the present move number,
 address and home machine, so machines connect again with no extra step. A home that moved away stays
@@ -100,10 +108,11 @@ be your home from now on.
 
 1. Stop every other copy of this home, also on another computer. A copy that still runs loses each
    machine that changes over.
-2. Stop this home and its own machine code. Run the command in the account that runs Regular Staff:
+2. Stop this home, its own machine code and its timers. Run the command in the account that runs Regular Staff:
 
    ```sh
-   systemctl --user stop panels-live.service
+   systemctl --user stop panels-db-backup.timer panels-maintenance.timer &&
+   systemctl --user stop panels-db-backup.service panels-maintenance.service panels-live.service &&
    "$HOME/Deployments/Panels/current/app/bin/panels-launcher" environment take-over-machines \
      --database "$HOME/Deployments/Panels/current/data/planner.db" \
      --live-stopped --yes
@@ -111,7 +120,7 @@ be your home from now on.
 
    Without `--yes`, the command only says what it does. If it does not find the machine code of this
    home, it changes nothing and says so.
-3. Start this home and its machine code. At the same address, the joined machines connect with no
+3. Start this home, its machine code and its timers. At the same address, the joined machines connect with no
    step on them.
 4. At a new address, copy the line from Settings → Machines for each joined machine, and run it on
    that machine.
@@ -132,12 +141,12 @@ refuses the machine. Messages to its agents wait. The machine needs a new creden
 ID, its Tickets and its folders. Do not join it again: a join refuses an existing installation.
 
 1. Ask The Boss to run these commands. On a home with trusted sign-in, a terminal without an agent
-   identity is refused, also over Tailscale, and the apps have no button for it. `panels machine
+   identity is refused, also over Tailscale, and the apps have no button for it. `staff machine
    list` shows the machine ID.
 
    ```sh
    umask 077
-   panels machine replace-credential MACHINE_ID --json > replacement-credential.json
+   staff machine replace-credential MACHINE_ID --json > replacement-credential.json
    ```
 
    The command replaces the credential each time, and it shows the new one only once.
@@ -146,7 +155,7 @@ ID, its Tickets and its folders. Do not join it again: a join refuses an existin
 3. Save the credential and start the machine code again. On a Mac:
 
    ```sh
-   ~/Deployments/PanelsExecutorTypeScript/bin/panels executor credential --file replacement-credential.json
+   "$HOME/Library/Application Support/RegularStaffMachineProgram/bin/panels" executor credential --file replacement-credential.json
    launchctl kickstart -k "gui/$(id -u)/com.panels.executor.typescript"
    ```
 

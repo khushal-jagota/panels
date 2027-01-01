@@ -235,7 +235,7 @@ export class ReleasePackage {
     let verified = false;
     for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
       const response = await this.host.fetch(url, {
-        headers: { Accept: accept, 'User-Agent': 'panels-install', ...(from > 0 && { Range: `bytes=${from}-` }) },
+        headers: { Accept: accept, 'User-Agent': 'regular-staff-install', ...(from > 0 && { Range: `bytes=${from}-` }) },
         redirect: 'manual',
         signal,
       }).catch((error: unknown) => {
@@ -303,13 +303,19 @@ export class ReleasePackage {
     this.changed({ size, downloaded: 0 });
     let downloaded = 0;
     let shown = 0;
+    const file = await open(destination, 'wx').catch(async (error: NodeJS.ErrnoException) => {
+      await first.body?.cancel().catch(() => undefined);
+      signal.throwIfAborted();
+      if (error.code === 'ENOSPC') throw error;
+      throw new Error(`Regular Staff could not save the download on this ${words.computer}. Try again.`, { cause: error });
+    });
+    // Only an open file starts the timer, because the `finally` below stops it.
     // Timers stand still while the computer sleeps, and a clock does not. So this counts the time awake.
     let silence = 0;
     const quiet = setInterval(() => {
       silence += SILENCE_STEP_MS;
       this.noConnection(silence >= SAY_NO_CONNECTION_MS);
     }, SILENCE_STEP_MS);
-    const file = await open(destination, 'wx');
     try {
       for (let response: Response | null = first; ; response = null) {
         try {

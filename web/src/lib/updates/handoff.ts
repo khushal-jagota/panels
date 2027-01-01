@@ -1,3 +1,5 @@
+import { pageMeta } from "../pageMeta";
+import { bothNames } from "../../../../server/shared/renamedHeaders";
 import { PRIVATE_PLACES } from '../privatePlaces';
 import { get, writable } from 'svelte/store';
 import { clientIdentityHeaders, isSignInWrite, randomClientId } from '../clientIdentity';
@@ -8,6 +10,7 @@ import { refreshScreen } from '../resourceVersions/refresh';
 import { stageMessages, moveStagedMessages } from '../outbox/move';
 import { messagesReady, startMessageStorage, waitingForMessageHome } from '../outbox/storage';
 import { flushDrafts, pendingDrafts } from '../outbox/drafts';
+import { databasesBack } from '../savedEntries';
 import { keepField, discardRestartCopy, indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
 
 export interface RecoveredDraft { id: string; label: string; value: string }
@@ -18,7 +21,7 @@ interface SavedWrite {
   order: number; body: BodyInit | null; form?: [string, FormDataEntryValue][];
 }
 function serverScope(): string {
-  return document.querySelector<HTMLMetaElement>('meta[name="panels-server-address"]')?.content || location.origin;
+  return pageMeta('server-address')?.content || location.origin;
 }
 function fieldsKey(): string { return 'panels.update-fields:' + serverScope(); }
 function recoveryKey(): string { return 'panels.update-recovery:' + serverScope(); }
@@ -45,6 +48,7 @@ function sessionId(): string {
   return session;
 }
 async function database(): Promise<IDBDatabase> {
+  await databasesBack();
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('panels-update-handoff', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('writes', { keyPath: 'id' });
@@ -99,6 +103,25 @@ export function dismissRecoveredDraft(id: string): void {
     return next;
   });
 }
+/** The field of a saved entry on the open page. The place in the page can shift with an update, so the label counts first. */
+function fieldOf({ route, selector, label }: SavedField): HTMLElement | null {
+  if (route !== location.hash) return null;
+  const fields = [...document.querySelectorAll<HTMLElement>('input, textarea, select, [contenteditable]')]
+    .filter(field => !field.closest('[data-update-recovered-drafts]'));
+  const place = fields.find(field => locator(field) === selector);
+  const named = fields.filter(field => labelOf(field) === label);
+  if (place && (named.includes(place) || !named.length)) return place;
+  return named.length === 1 ? named[0]! : null;
+}
+/** An entry goes by itself only when its field holds exactly the same words. An earlier version saved it for these screens too. */
+export function dropReturnedDrafts(): void {
+  for (const draft of get(recoveredDrafts)) {
+    if (!isField(draft)) continue;
+    const field = fieldOf(draft);
+    if (field && valueOf(field).value === draft.value) dismissRecoveredDraft(draft.id);
+  }
+}
+export const isField = (draft: RecoveredDraft): draft is SavedField => 'selector' in draft && 'route' in draft;
 export function recoverUpdateWrites(appSha: string): Promise<void> {
   if (isUpdateScreenReplacement()) return Promise.resolve();
   if (recovering) return recovering;
@@ -121,7 +144,7 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
       if (!entry.id.startsWith(sessionId() + ':') || live.has(entry.id)) continue;
       await settleRefusedWrite(entry.id);
       const headers = new Headers(entry.headers);
-      headers.set('X-Panels-App-SHA', appSha);
+      for (const [name, value] of Object.entries(bothNames({ 'X-Regular-Staff-App-SHA': appSha }))) headers.set(name, value);
       const body = entry.form ? new FormData() : entry.body;
       if (entry.form && body instanceof FormData) for (const [key, value] of entry.form) body.append(key, value);
       if (entry.form) headers.delete('content-type');
@@ -167,6 +190,13 @@ function locator(element: HTMLElement): string {
   }
   return `${current?.id === 'app' ? '#app' : 'body'} > ${segments.join(' > ')}`;
 }
+const labelOf = (element: HTMLElement): string =>
+  element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Recent edit';
+function valueOf(element: HTMLElement): { empty: boolean; value: string } {
+  const value = 'value' in element ? String(element.value) : element.innerText;
+  const box = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type);
+  return { empty: !value, value: box ? `${element.checked ? 'Selected' : 'Not selected'}: ${value}` : value };
+}
 /** Never synthesize input or change events: some fields save on change. */
 export function startUpdateHandoff(): () => void {
   const edits = new Map<HTMLElement, { id: string; route: string; selector: string; label: string }>();
@@ -177,11 +207,8 @@ export function startUpdateHandoff(): () => void {
     const fields = new Map(readFields().map(field => [field.id, field]));
     for (const [element, identity] of edits) {
       if (!element.isConnected) continue;
-      const value = 'value' in element ? String(element.value) : element.innerText;
-      if (!value) continue;
-      const checked = element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)
-        ? element.checked : undefined;
-      fields.set(identity.id, { ...identity, value: checked === undefined ? value : `${checked ? 'Selected' : 'Not selected'}: ${value}` });
+      const { empty, value } = valueOf(element);
+      if (!empty) fields.set(identity.id, { ...identity, value });
     }
     keepField(fieldsKey(), JSON.stringify([...fields.values()]));
   };
@@ -191,17 +218,17 @@ export function startUpdateHandoff(): () => void {
     if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element.isContentEditable)) return;
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);
-    edits.set(element, { id: `${location.hash}:${selector}`, route: location.hash, selector,
-      label: element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Recent edit' });
+    edits.set(element, { id: `${location.hash}:${selector}`, route: location.hash, selector, label: labelOf(element) });
   };
   document.addEventListener('input', save, true);
   document.addEventListener('change', save, true);
   capture = snapshot;
-  window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
-  window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
+  // The Mac app of an earlier version calls the old names.
+  window.__regularStaffCancelScreenReplacement = window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
+  window.__regularStaffPrepareScreenReplacement = window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
     try { await prepareUpdateScreenReplacement(options?.restart === true); return true; } catch { return false; }
   };
-  return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; delete window.__panelsPrepareScreenReplacement; delete window.__panelsCancelScreenReplacement; };
+  return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; for (const owner of ["regularStaff", "panels"] as const) { delete window[`__${owner}PrepareScreenReplacement`]; delete window[`__${owner}CancelScreenReplacement`]; } };
 }
 /** The Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
@@ -248,4 +275,5 @@ export function restoreUpdateHandoff(): void {
     for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value);
   });
 }
-declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: (options?: { restart?: boolean }) => Promise<boolean> } }
+type ScreenReplacement<Owner extends string> = { [Name in `__${Owner}CancelScreenReplacement`]?: () => void } & { [Name in `__${Owner}PrepareScreenReplacement`]?: (options?: { restart?: boolean }) => Promise<boolean> };
+declare global { interface Window extends ScreenReplacement<"regularStaff" | "panels"> {} }

@@ -1,3 +1,4 @@
+import { scripted_launcher } from '../../../drivers/testing/scripted_launcher.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import assert from 'node:assert/strict';
 import { lstat, mkdir, readFile, writeFile, cp } from 'node:fs/promises';
@@ -135,15 +136,15 @@ try {
   const address = proxy.address();
   assert.ok(address && typeof address !== 'string');
   const origin = `https://127.0.0.1:${address.port}`;
-  process.env.PLAN_TRUSTED_INGRESS_PROVIDER = 'tailscale';
-  process.env.PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN = 'rehearsal@example.invalid';
-  process.env.PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN = origin;
+  process.env.REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER = 'tailscale';
+  process.env.REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN = 'rehearsal@example.invalid';
+  process.env.REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN = origin;
   const { start_native_server, NATIVE_CODEX_MODEL } = await import('./native_server.ts');
   server = await start_native_server();
   proxy_target = server.address;
   steps.local_server = 'passed';
 
-  const launcher_app = join(root, 'launcher/Panels TypeScript.app');
+  const launcher_app = join(root, 'launcher/Regular Staff Computer.app');
   await mkdir(dirname(launcher_app));
   await build_mac_launcher(launcher_app, '-');
   await run([
@@ -216,7 +217,11 @@ try {
       },
     ],
   ] as const) {
-    const text = `#!${paths.node}\nObject.assign(process.env, ${JSON.stringify(extra)});\nawait import(${JSON.stringify(new URL(`../../../drivers/${script}`, import.meta.url).href)});\n`;
+    const text = scripted_launcher(
+      paths.node,
+      fileURLToPath(new URL(`../../../drivers/${script}`, import.meta.url)),
+      extra,
+    );
     await writeFile(join(bin, name), text, { mode: 0o755 });
   }
   const environment: NodeJS.ProcessEnv = {
@@ -224,10 +229,10 @@ try {
     HOME: home,
     TMPDIR: process.env.TMPDIR,
     LANG: 'en_US.UTF-8',
-    PLAN_TEST_MODE: '0',
-    PLAN_EXECUTOR_ROOT: paths.state,
-    PLAN_CLAUDE_EXECUTABLE: join(bin, 'claude'),
-    PLAN_SERVER_URL: origin,
+    REGULAR_STAFF_TEST_MODE: '0',
+    REGULAR_STAFF_EXECUTOR_ROOT: paths.state,
+    REGULAR_STAFF_CLAUDE_EXECUTABLE: join(bin, 'claude'),
+    REGULAR_STAFF_SERVER_URL: origin,
     NODE_EXTRA_CA_CERTS: join(root, 'tls/cert.pem'),
     CODEX_HOME: join(home, '.codex'),
     CLAUDE_CONFIG_DIR: join(home, '.claude'),
@@ -300,10 +305,11 @@ try {
     .split('\n')
     .map((line) => JSON.parse(line))
     .findLast(
-      (row) => row.kind === 'launch' && row.environment.PLAN_TICKET_ID === claude.ticket_id,
+      (row) =>
+        row.kind === 'launch' && row.environment.REGULAR_STAFF_TICKET_ID === claude.ticket_id,
     );
-  assert.ok(launch?.environment.PLAN_EXECUTOR_CHILD_ID);
-  assert.ok(launch.environment.PLAN_EXECUTOR_CAPABILITY);
+  assert.ok(launch?.environment.REGULAR_STAFF_EXECUTOR_CHILD_ID);
+  assert.ok(launch.environment.REGULAR_STAFF_EXECUTOR_CAPABILITY);
   const attachment_name = 'packaged-cli-attachment.txt';
   const attachment_path = join(root, attachment_name);
   const attachment_bytes = Buffer.from('Message attachment from the relocated Mac CLI.\n');
@@ -322,8 +328,8 @@ try {
     ],
     {
       ...environment,
-      PLAN_EXECUTOR_CHILD_ID: launch.environment.PLAN_EXECUTOR_CHILD_ID,
-      PLAN_EXECUTOR_CAPABILITY: launch.environment.PLAN_EXECUTOR_CAPABILITY,
+      REGULAR_STAFF_EXECUTOR_CHILD_ID: launch.environment.REGULAR_STAFF_EXECUTOR_CHILD_ID,
+      REGULAR_STAFF_EXECUTOR_CAPABILITY: launch.environment.REGULAR_STAFF_EXECUTOR_CAPABILITY,
     },
   );
   const send_result = JSON.parse(sent.stdout);

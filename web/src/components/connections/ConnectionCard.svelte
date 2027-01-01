@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import { getContext, untrack } from "svelte";
   import type { ConnectionCardRowBody } from "../../../../server/shared/conversationView";
   import { FILE_ACCEPTED } from "../../../../server/shared/message_replies";
@@ -153,7 +153,7 @@
       {#if words.line}<p class="line">{words.line}</p>{/if}
       <div class="request"><ConnectionRequest {body} /></div>
       {#if error}<p class="problem" role="alert">{error}</p>{/if}
-      <div class="actions">{#each answers as { value, label } (value)}<Button data-review-ask-option={value} disabled={busy} onclick={() => answer(value)}>{label}</Button>{/each}</div>
+      <div class="actions" data-deck-still>{#each answers as { value, label } (value)}<Button data-review-ask-option={value} disabled={busy} onclick={() => answer(value)}>{label}</Button>{/each}</div>
     </section>
   {:else if inChat}
     <ConversationItem icon="shield" status="waiting" label={USER_PERMISSION} preview={words.title} details={question} />

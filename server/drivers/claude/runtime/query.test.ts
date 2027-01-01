@@ -253,7 +253,7 @@ it('supervises a Chief launch by its conversation, never by an inherited Ticket'
   const { client, pumping } = setup_client(
     {},
     () => {},
-    { PLAN_ACTOR: 'chief', PLAN_WORKER_PROCESS_ROOT: join(folder, 'records') },
+    { REGULAR_STAFF_ACTOR: 'chief', REGULAR_STAFF_WORKER_PROCESS_ROOT: join(folder, 'records') },
     undefined,
     {
       report: async () => {},
@@ -458,7 +458,7 @@ it('joins supervision stop when EOF and disconnect overlap and retains scratch u
   vi.mocked(WorkerSupervisor.create).mockResolvedValue(unit as never);
   vi.mocked(WorkerScratch.create).mockResolvedValue(scratch as never);
   const { client, child, finish_reader, pumping } = setup(
-    { PLAN_TICKET_ID: 'synthetic-worker' },
+    { REGULAR_STAFF_TICKET_ID: 'synthetic-worker' },
     undefined,
     {
       report: async () => {},
@@ -717,7 +717,7 @@ it('revokes an unspawned Worker when its supervision reporter fails and closes s
   const reporting = Promise.withResolvers<void>();
   const finish_report = Promise.withResolvers<void>();
   const { client } = setup(
-    { PLAN_TICKET_ID: 'synthetic-worker' },
+    { REGULAR_STAFF_TICKET_ID: 'synthetic-worker' },
     undefined,
     {
       report: async () => {},

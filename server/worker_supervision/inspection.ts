@@ -34,7 +34,7 @@ import { cleanup_transport } from '../platform_runtime/darwin/launchd/transport.
 export const failure_message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 export const CLEANUP_SCOPE =
-  'Linux cleanup requires empty delegated cgroup custody for all inherited descendants. Legacy or unsupported Linux custody retains a cleanup fence. Processes launched through external brokers are outside descendant custody. Mac Worker liveness depends only on the exact launchd job. After job absence, same-user processes with the exact PANELS_WORKER_JOB marker receive a best-effort sweep. Processes without that marker can survive and never fence restart. Legacy Mac records use exact process birth checks.';
+  'Linux cleanup requires empty delegated cgroup custody for all inherited descendants. Legacy or unsupported Linux custody retains a cleanup fence. Processes launched through external brokers are outside descendant custody. Mac Worker liveness depends only on the exact launchd job. After job absence, same-user processes with the exact REGULAR_STAFF_WORKER_JOB marker receive a best-effort sweep. Processes without that marker can survive and never fence restart. Legacy Mac records use exact process birth checks.';
 export function cleanup_result(complete: boolean, reason: string): CleanupResult {
   return { complete, reason, scope: CLEANUP_SCOPE };
 }

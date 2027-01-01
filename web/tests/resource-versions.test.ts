@@ -78,15 +78,20 @@ describe('resource version reconciliation', () => {
     }));
     const observer = new QueryObserver(qc, resourceQuery(['a'], '/api/a', true));
     const stop = observer.subscribe(() => {});
-    await observer.refetch();
-    reachable = false; await observer.refetch();
-    expect(observer.getCurrentResult().isError).toBe(true);
+    // A read that does not follow the change stream runs again only after it got no answer.
+    const still = new QueryObserver(qc, { queryKey: ['still'], queryFn: async () => (await fetch('/api/still')).json(), meta: { followsChangeStream: false } });
+    const stopStill = still.subscribe(() => {});
+    await Promise.all([observer.refetch(), still.refetch()]);
+    reachable = false; await Promise.all([observer.refetch(), still.refetch()]);
+    expect([observer, still].map(item => item.getCurrentResult().isError)).toEqual([true, true]);
     reachable = true; calls.length = 0;
     const coordinator = createResourceCoordinator(qc);
     await coordinator.refresh();
-    await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(false));
-    expect(calls).toEqual(['/api/resource-versions', '/api/resource-body']);
-    stop(); coordinator.stop();
+    await vi.waitFor(() => expect([observer, still].map(item => item.getCurrentResult().isError)).toEqual([false, false]));
+    expect([...calls].sort()).toEqual(['/api/resource-body', '/api/resource-versions', '/api/still']);
+    calls.length = 0; await coordinator.refresh();
+    expect(calls).toEqual(['/api/resource-versions']);
+    stop(); stopStill(); coordinator.stop();
   });
 
   it('bounds bursts to one pending probe and stops obsolete callbacks', async () => {

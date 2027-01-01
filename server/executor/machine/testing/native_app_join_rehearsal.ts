@@ -2,6 +2,7 @@
  * Join a clean hosted Mac with the code of the Mac app. native_join_rehearsal.ts does the same
  * with the terminal command. The argument names one case of app_join.ts.
  */
+import { scripted_launcher } from '../../../drivers/testing/scripted_launcher.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
@@ -115,7 +116,7 @@ try {
   for (const path of [paths.install, paths.app, paths.plist, paths.state])
     await assert.rejects(lstat(path), { code: 'ENOENT' });
   await run(['launchctl', 'print', domain]);
-  const launcher_app = join(root, 'launcher/Panels TypeScript.app');
+  const launcher_app = join(root, 'launcher/Regular Staff Computer.app');
   await mkdir(join(root, 'launcher'));
   await build_mac_launcher(launcher_app, '-');
   await run([
@@ -148,10 +149,10 @@ try {
   assert.ok(address && typeof address !== 'string');
   const origin = `https://127.0.0.1:${address.port}`;
   Object.assign(process.env, {
-    PLAN_APP_SHA: revision,
-    PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
-    PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
-    PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
+    REGULAR_STAFF_APP_SHA: revision,
+    REGULAR_STAFF_TRUSTED_INGRESS_PROVIDER: 'tailscale',
+    REGULAR_STAFF_TRUSTED_INGRESS_ALLOWED_LOGIN: login,
+    REGULAR_STAFF_TRUSTED_INGRESS_CANONICAL_ORIGIN: origin,
   });
   const { start_native_server, NATIVE_CODEX_MODEL } = await import('./native_server.ts');
   const home = await start_native_server();
@@ -170,11 +171,10 @@ try {
     UNIT17_CATALOG_MODEL: NATIVE_CODEX_MODEL,
   };
   const script = new URL('../../../drivers/codex/testing/scripted_app_server.ts', import.meta.url);
-  await writeFile(
-    join(bin, 'codex'),
-    `#!${paths.node}\nObject.assign(process.env, ${JSON.stringify(trace)});\nawait import(${JSON.stringify(script.href)});\n`,
-    { flag: 'wx', mode: 0o755 },
-  );
+  await writeFile(join(bin, 'codex'), scripted_launcher(paths.node, fileURLToPath(script), trace), {
+    flag: 'wx',
+    mode: 0o755,
+  });
 
   const data = join(root, 'app-data');
   await mkdir(data);

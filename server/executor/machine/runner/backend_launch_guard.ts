@@ -69,11 +69,16 @@ export class BackendLaunchGuard {
     };
   }
 
-  async begin_launch(backend: string, cancelled: AbortSignal): Promise<LaunchLease> {
+  async begin_launch(
+    backend: string,
+    cancelled: AbortSignal,
+    held?: () => void,
+  ): Promise<LaunchLease> {
     for (;;) {
       cancelled.throwIfAborted();
       const writing = this.writes.get(backend);
       if (!writing) break;
+      held?.();
       await observe_promise(writing, cancelled);
     }
     const finish = this.retain(backend);

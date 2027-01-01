@@ -1,9 +1,10 @@
 /**
- * The one server check that trusts and chooses a published release. `scripts/panels_install.py`
+ * The one server check that trusts and chooses a published release. `scripts/regular_staff_install.py`
  * and `desktop/src/this_computer/release.ts` cannot import it. `testing/published_releases.json` holds
  * the cases that all of them must answer alike.
  */
 import { is_record } from '../../core/records.ts';
+import { PUBLICATION_RECEIPT_NAMES } from './configuration.ts';
 import {
   PREVIOUS_RELEASE_REPOSITORY,
   RELEASE_REPOSITORY,
@@ -35,6 +36,9 @@ export interface PublishedReleaseQuery {
   readonly read_proof: (artifact_id: number) => Promise<unknown>;
 }
 
+/** GitHub lists only the first 1,000 releases, 100 on a page. It refuses each page after them. */
+export const RELEASE_LIST_PAGES = 10;
+
 const PACKAGE_FILES = [
   [null, 'app.zip'],
   ['mac_home', 'mac-home.zip'],
@@ -56,7 +60,7 @@ function records(value: unknown): Json[] {
 /** Published server releases, newest first. GitHub's own list order is not the publication order. */
 async function candidates(query: PublishedReleaseQuery): Promise<Json[]> {
   const releases: Json[] = [];
-  for (let page = 1; ; page++) {
+  for (let page = 1; page <= RELEASE_LIST_PAGES; page++) {
     const listed = records(await query.read_page(page));
     releases.push(...listed);
     if (listed.length < 100) break;
@@ -180,7 +184,7 @@ export async function find_trusted_publication(
 ): Promise<TrustedPublication | null> {
   for (const release of await candidates(query)) {
     const assets = records(release.assets);
-    const proof = assets.find((asset) => asset.name === 'publication.json');
+    const proof = assets.find((asset) => PUBLICATION_RECEIPT_NAMES.includes(asset.name));
     if (
       proof === undefined ||
       (query.proof_artifact_id !== undefined && proof.id !== query.proof_artifact_id)

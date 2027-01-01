@@ -12,7 +12,7 @@ import * as http from './http.ts';
 
 test('CLI authentication never substitutes role claims for a missing launch token', () => {
   expect(http.authentication_headers({})).toEqual({});
-  expect(http.authentication_headers({ PLAN_ACTOR: 'chief' })).toEqual({
+  expect(http.authentication_headers({ REGULAR_STAFF_ACTOR: 'chief' })).toEqual({
     Authorization: 'Bearer unidentified',
   });
   expect(http.authentication_headers({ PLAN_LAUNCH_TOKEN: ' ' })).toEqual({
@@ -21,8 +21,8 @@ test('CLI authentication never substitutes role claims for a missing launch toke
   expect(
     http.authentication_headers({
       PLAN_LAUNCH_TOKEN: ' private-token ',
-      PLAN_ACTOR: 'worker',
-      PLAN_TICKET_ID: 't_fake',
+      REGULAR_STAFF_ACTOR: 'worker',
+      REGULAR_STAFF_TICKET_ID: 't_fake',
     }),
   ).toEqual({ Authorization: 'Bearer private-token' });
 
@@ -33,7 +33,11 @@ test('CLI authentication never substitutes role claims for a missing launch toke
   const helper = { HOME: '/nowhere', AGENT_HOME: home };
   const headers = (env: NodeJS.ProcessEnv) => http.authentication_headers(with_kept_identity(env));
   expect(headers(helper)).toEqual({});
-  keep_identity(home, { PLAN_LAUNCH_TOKEN: 'kept-token', PLAN_TICKET_ID: 't_kept', PATH: 'other' });
+  keep_identity(home, {
+    PLAN_LAUNCH_TOKEN: 'kept-token',
+    REGULAR_STAFF_TICKET_ID: 't_kept',
+    PATH: 'other',
+  });
   expect(statSync(file).mode & 0o777).toBe(0o600);
   const blocked = join(home, 'blocked');
   mkdirSync(blocked, { mode: 0 });
@@ -45,13 +49,15 @@ test('CLI authentication never substitutes role claims for a missing launch toke
         ...first,
         ...helper,
         PLAN_LAUNCH_TOKEN: 'kept-token',
-        PLAN_TICKET_ID: 't_kept',
+        REGULAR_STAFF_TICKET_ID: 't_kept',
       });
     }
   } finally {
     chmodSync(blocked, 0o700);
   }
-  expect(headers({ ...helper, PLAN_LAUNCH_TOKEN: 'own' })).toEqual({ Authorization: 'Bearer own' });
+  expect(headers({ ...helper, PLAN_LAUNCH_TOKEN: 'own' })).toEqual({
+    Authorization: 'Bearer own',
+  });
   for (const damaged of ['{', 'null', '{}']) {
     writeFileSync(file, damaged);
     expect(headers(helper), damaged).toEqual({ Authorization: 'Bearer unidentified' });
@@ -69,7 +75,7 @@ test('api sends parsed stdin JSON through shared transport and rejects malformed
     );
     expect(reply).toEqual({ exit_code: 0, stdout: '{"recap":"Ready"}\n', stderr: '' });
     expect(request).toHaveBeenCalledWith(
-      expect.objectContaining({ environment }),
+      expect.objectContaining({ environment: expect.objectContaining(environment) }),
       'PATCH',
       '/api/managers/chief',
       { json_body: { recap: 'Ready' } },

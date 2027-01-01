@@ -95,7 +95,7 @@ async function setup() {
   roots.push(root);
   const jobs = new Jobs();
   const owner = runtime(jobs);
-  const environment = { PLAN_TICKET_ID: 'test-ticket', [RECORD_ROOT_ENV]: root };
+  const environment = { REGULAR_STAFF_TICKET_ID: 'test-ticket', [RECORD_ROOT_ENV]: root };
   const supervisor = await WorkerSupervisor.create(environment, root, {
     runtime: owner,
     ...worker_launch,
@@ -294,7 +294,7 @@ test('the executor waits past the old five seconds, and never reports the placeh
     clock: () => now,
   });
   runtimes.push(owner);
-  const environment = { PLAN_TICKET_ID: 'test-ticket', [RECORD_ROOT_ENV]: root };
+  const environment = { REGULAR_STAFF_TICKET_ID: 'test-ticket', [RECORD_ROOT_ENV]: root };
   const slow = await WorkerSupervisor.create(environment, root, {
     runtime: owner,
     ...worker_launch,

@@ -1,5 +1,5 @@
 /**
- * The `panels` commands that an agent that asks first runs without a question. They only talk to
+ * The `staff` commands that an agent that asks first runs without a question. They only talk to
  * the home, or write a new folder in the temporary folder. A rule matches the start of a command,
  * so a command with an option that writes elsewhere cannot be here. Every other command asks.
  */

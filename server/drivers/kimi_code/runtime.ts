@@ -61,11 +61,15 @@ function child_factory(host: Host, root?: string) {
         const overrides = [
           ...(await command.environment(host.environment, start.workspace_folder)),
         ];
-        overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
+        overrides.push(['REGULAR_STAFF_SERVER_URL', host.panels_server_url]);
         if (root) overrides.push(worker_process_root_environment(root));
         return {
           argv: acp_command(command, host),
           environment_overrides: overrides,
+          // A server of the session replaces the one with the same name. This one ends at once.
+          mcp_servers: start.old_copies_off?.map(({ name }) => ({
+            ...{ name, command: 'true', args: [], env: [] },
+          })),
           inherited_environment: host.environment,
         };
       },

@@ -12,16 +12,30 @@ export const kimi_code_driver: AgentDriver<null> = {
     accent_color: '#3979fb',
   },
   manifest: {
-    executable: { name: 'kimi', override_environment_name: 'PLAN_KIMI_EXECUTABLE' },
+    executable: { name: 'kimi', override_environment_name: 'REGULAR_STAFF_KIMI_EXECUTABLE' },
     home: {
       environment_name: 'KIMI_CODE_HOME',
       default_path: '~/.kimi-code',
       isolated_directory_name: 'kimi-code',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Kimi Code',
+      old_copy: 'off',
+      project_dir_files: {
+        files: ['.kimi-code/mcp.json'],
+        format: 'json',
+        server_paths: ['mcpServers'],
+      },
+      files: ['mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      bearer_env_field: 'bearerTokenEnvVar',
+      env_syntax: 'literal',
+    },
     // The login is in `credentials/`.
     accounts: 'several',
-    launcher_environment_names: ['PLAN_KIMI_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_KIMI_EXECUTABLE'],
     reserved_environment_prefixes: ['KIMI_'],
     cli_floor: {
       minimum_version: '2.9.0',
@@ -41,7 +55,7 @@ export const kimi_code_driver: AgentDriver<null> = {
     status_recipe: {
       executable_name: 'kimi',
       missing_binary_diagnosis:
-        'Install Kimi Code CLI 2.9.0 or later and put `kimi` on PATH or set PLAN_KIMI_EXECUTABLE.',
+        'Install Kimi Code CLI 2.9.0 or later and put `kimi` on PATH or set REGULAR_STAFF_KIMI_EXECUTABLE.',
       identity_arguments: null,
       login_command: 'kimi login',
       registry_package_name: '@moonshot-ai/kimi-code',

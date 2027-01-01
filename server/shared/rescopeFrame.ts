@@ -1,7 +1,7 @@
 import type { CurrentViewSnapshot, ViewRescope } from './navigation.ts';
 
 /**
- * `panels page preview` answers the live socket from HTTP snapshots, and the page accepts only a
+ * `staff page preview` answers the live socket from HTTP snapshots, and the page accepts only a
  * `rescope` frame for a scope change.
  */
 export function rescopeFromSnapshots(

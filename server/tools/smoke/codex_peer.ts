@@ -28,7 +28,7 @@ if (process.argv.includes('app-server')) {
       { encoding: 'utf8', timeout: 2000 }).trim();
     const match = /^(\\d+)\\s+(.+)$/.exec(row);
     if (!match) break;
-    if (match[2].endsWith('.app/Contents/MacOS/Panels')) {
+    if (/\\.app\\/Contents\\/MacOS\\/(?:Panels|Regular Staff Computer)$/.test(match[2])) {
       appendFileSync(${JSON.stringify(join(root, 'evidence/mac-worker-requesters.jsonl'))},
         JSON.stringify({ pid, executable: match[2] }) + '\\n');
       break;

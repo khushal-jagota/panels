@@ -22,7 +22,7 @@ export const VOICE_LEAVE_WAIT_MS = 2_000;
 const RECALL_WAIT_MS = 500;
 
 /** A box that shows a draft. One with its own rules for the text gives its own `text`. */
-type VoiceBox = { draft?: { text: string } };
+type VoiceBox = { draft?: { text: string; recorded?: (words: string, recording: VoiceRecording) => void } };
 
 class VoiceNote {
   state = $state.raw<VoiceCaptureState>({ phase: "idle" });
@@ -56,7 +56,7 @@ class VoiceNote {
         this.#owned = key;
         this.#store(async () => unsaved?.resolve(await saveVoiceRecording(key, recording) ? null : recording));
       },
-      onTranscript: words => this.#land(words)
+      onTranscript: (words, recording) => this.#land(words, recording)
     }, overrides);
     this.recall([key]);
   }
@@ -112,8 +112,10 @@ class VoiceNote {
     }
   }
 
-  #land(words: string): void {
-    const draft = [...this.#boxes].findLast(box => box.draft)?.draft ?? textDraft(this.#wordsTo);
+  #land(words: string, recording: VoiceRecording): void {
+    const box = [...this.#boxes].findLast(box => box.draft);
+    box?.draft?.recorded?.(words, recording);
+    const draft = box?.draft ?? textDraft(this.#wordsTo);
     draft.text = joinSpokenWords(draft.text, words);
   }
 
@@ -136,6 +138,16 @@ class VoiceNote {
   }
 
   /** A new recording must not replace one that a reload left behind. */
+  async transcribeFile(file: File): Promise<void> {
+    await this.#recalled;
+    if (this.state.phase !== "idle") return;
+    const recording = { blob: file, mediaType: file.type === "audio/x-m4a" ? "audio/mp4" : file.type, keptMs: 0 };
+    this.#owned = this.#key;
+    this.#store(() => saveVoiceRecording(this.#key, recording));
+    this.capture.restore(recording, "Ready to transcribe.");
+    this.capture.retry();
+  }
+
   async start(): Promise<void> {
     await this.#recalled;
     await this.capture.startRecording();
@@ -184,7 +196,7 @@ export async function keepVoiceNotesForReload(): Promise<void> {
 }
 
 /** Connect a message box to the voice note of its draft, for as long as the box is on screen. */
-export function voiceNoteInBox(key: () => string | null, draft?: { text: string }) {
+export function voiceNoteInBox(key: () => string | null, draft?: VoiceBox["draft"]) {
   const note = $derived.by(() => { const now = key(); return now === null ? null : noteInBox(now); });
   $effect(() => {
     const shown = note;
@@ -195,6 +207,7 @@ export function voiceNoteInBox(key: () => string | null, draft?: { text: string 
     get state(): VoiceCaptureState { return note?.state ?? { phase: "idle" }; },
     available,
     start: () => void note?.start(),
+    transcribeFile: (file: File) => void note?.transcribeFile(file),
     cancel: () => note?.capture.cancel(),
     stop: () => note?.capture.stopRecording(),
     retry: () => note?.capture.retry()

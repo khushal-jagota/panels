@@ -19,7 +19,7 @@ import type { ConnectionAccount, ConnectionTool } from '../shared/connections.ts
 import { act, action_result } from './act.ts';
 import { Accounts } from './accounts/index.ts';
 import type { AccountsRuntime } from './accounts/index.ts';
-import type { AccountRow } from './accounts/data.ts';
+import { list_accounts, save_renewed_login, type AccountRow } from './accounts/data.ts';
 import type { MadeFor } from './accounts/logic/made_for.ts';
 import { Logins } from './accounts/logins.ts';
 import { connector_ways } from './accounts/ways/connector.ts';
@@ -130,7 +130,19 @@ export class ConnectionOperations {
         program_ways(for_ways, program),
       ]),
     );
-    this.imessage = new IMessages(runtime.macs, this.files, runtime.unseal);
+    this.imessage = new IMessages({
+      macs: runtime.macs,
+      files: this.files,
+      unseal: runtime.unseal,
+      rows: () =>
+        runtime.database.read(list_accounts).filter(({ service }) => service === IMESSAGE),
+      save_login: (row, login) => {
+        const sealed = runtime.seal(login);
+        runtime.database.write((tx) => save_renewed_login(tx, row, sealed, runtime.now()));
+      },
+      now: runtime.now,
+      changed: () => runtime.availabilityChanged?.(),
+    });
     by_service.set(IMESSAGE, this.imessage);
     by_service.set(PERSONAL_WHATSAPP, this.messages);
     this.accounts = new Accounts({ ...shared, logins, ways });
@@ -185,7 +197,7 @@ export class ConnectionOperations {
     if (!tool)
       throw new PlannerError(
         'not_found',
-        `${row.service_name} has no tool ${name}. See \`panels service tools ${row.service}\`.`,
+        `${row.service_name} has no tool ${name}. See \`staff service tools ${row.service}\`.`,
       );
     return tool;
   }
@@ -216,7 +228,8 @@ export class ConnectionOperations {
     const row = this.accounts.find(request.account);
     const tool = request.tool === null ? null : await this.find_tool(row, request.tool);
     const messaging = message_service(row.service);
-    if (messaging && !tool) throw new PlannerError('validation', 'Choose a listed message tool.');
+    if (messaging && !tool && 'principal' in ctx)
+      throw new PlannerError('validation', 'Choose a listed message tool.');
     const program = this.program(row);
     if (tool && program?.tools.some((own) => own.tool === tool.tool))
       throw new PlannerError('validation', program.use_instead);

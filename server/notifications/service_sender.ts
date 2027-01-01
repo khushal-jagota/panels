@@ -18,11 +18,19 @@ import { LOCKED_ALERT_MAX_BYTES, lock_alert, locked_replace_id } from './logic/l
 import { bounded_text } from './logic/preview.ts';
 
 /** An alarm can hold text of any length. */
-function fitting_payload(intent: NotificationIntent, origin: string): Buffer {
-  const whole = notification_payload(intent, origin);
+function fitting_payload(
+  intent: NotificationIntent,
+  origin: string,
+  scheme: PendingAPNsDelivery['device']['address_scheme'],
+): Buffer {
+  const whole = notification_payload(intent, origin, scheme);
   if (whole.length <= LOCKED_ALERT_MAX_BYTES) return whole;
   const cut = (characters: number) =>
-    notification_payload({ ...intent, body: bounded_text(intent.body, characters) }, origin);
+    notification_payload(
+      { ...intent, body: bounded_text(intent.body, characters) },
+      origin,
+      scheme,
+    );
   let fits = 1;
   let too_long = LOCKED_ALERT_MAX_BYTES;
   while (too_long - fits > 1) {
@@ -50,7 +58,7 @@ export class ServiceSender implements APNsAdapter {
     const origin = canonical_server_origin(options.server_url);
     if (!origin || device.message_key === null)
       return { delivered: false, error: 'Native delivery configuration does not match' };
-    const payload = fitting_payload(intent, origin);
+    const payload = fitting_payload(intent, origin, delivery.device.address_scheme);
     if (payload.length > LOCKED_ALERT_MAX_BYTES)
       return { delivered: false, error: 'Native notification payload exceeds the size limit' };
     return this.request(device.device_token, {

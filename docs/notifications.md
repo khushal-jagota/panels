@@ -51,7 +51,7 @@ Regular Staff can be installed from the browser. Pushes need HTTPS outside local
 
 ## Urgent messages
 
-An agent marks a message to the User with `panels send-message --owner --urgent`. The rule is strict: use it only when something breaks or is lost while it waits for the User. The server refuses it for any other recipient, and the message event stores it.
+An agent marks a message to the User with `staff send-message --owner --urgent`. The rule is strict: use it only when something breaks or is lost while it waits for the User. The server refuses it for any other recipient, and the message event stores it.
 
 One switch, Urgent messages, covers Tickets, Managers and the Chief. It works when the Message switches are off. Each urgent message raises its own edge, also while an older message is unread. The edge is a new generation of the same message flag, so one message makes one notification when both switches are on. If the switch is off, an urgent message acts as a normal message. An urgent message that arrives then does not notify later when the switch is turned on.
 
@@ -69,7 +69,7 @@ One switch, Urgent messages, covers Tickets, Managers and the Chief. It works wh
 ## Code
 
 - `server/notifications/`: flags and edges (`attention.ts`), the policy (`logic/policy.ts`), deliveries, preferences, Web Push, APNs, the Live Activity (`live_activity.ts`), and the desktop streams (`desktop_streams.ts`).
-- `ios/PanelsLiveActivity/`: the widget extension that draws the Lock Screen card and the Island.
+- `ios/RegularStaffLiveActivity/`: the widget extension that draws the Lock Screen card and the Island.
 - `server/notifications/service-worker.js`: the browser service worker.
 - `web/src/components/settings/NotificationSettings.svelte`: the settings section.
 
@@ -116,10 +116,10 @@ Blue Door Labs. Release signing requests production APNs.
 The publisher’s live service reads these settings from `~/.config/panels/panels-live.env`.
 Its launcher passes them to the server:
 
-- `PLAN_APNS_KEY_PATH`: the private `.p8` key file, outside source control.
-- `PLAN_APNS_KEY_ID`: the Apple key ID.
-- `PLAN_APNS_TEAM_ID`: the Apple developer team ID.
-- `PLAN_APNS_BUNDLE_IDS`: the allowed bundle IDs, separated by commas.
+- `REGULAR_STAFF_APNS_KEY_PATH`: the private `.p8` key file, outside source control.
+- `REGULAR_STAFF_APNS_KEY_ID`: the Apple key ID.
+- `REGULAR_STAFF_APNS_TEAM_ID`: the Apple developer team ID.
+- `REGULAR_STAFF_APNS_BUNDLE_IDS`: the allowed bundle IDs, separated by commas.
 
 A [server move](executor.md#moving-the-server) takes the key and these settings to the new server. Its settings file
 holds them as `apns_key_id`, `apns_team_id` and `apns_bundle_ids`, and the key is `secrets/apns-key.p8` in its data

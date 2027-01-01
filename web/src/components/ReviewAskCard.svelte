@@ -3,6 +3,7 @@
   import LinkedText from "./LinkedText.svelte";
   import { linkLabels } from "../lib/markdownLinks";
   import { NOT_DONE_UNREACHABLE, reachRegularStaff } from "../lib/connectionSign";
+  import { repeatOnReturn } from "../lib/repeatedReads";
   /** A question, permission ask or key request that waits on the owner, answered from Review.
    *
    * The ask itself is read from the conversation, as the conversation page reads it, and the
@@ -25,7 +26,7 @@
   import { recallDraftUploads } from "../lib/conversation/attachmentUploads/localSends";
   import ConnectionCard from "./connections/ConnectionCard.svelte";
   import KeyRequestCard from "./connections/KeyRequestCard.svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
   import { machineName } from "../lib/ticketMachines";
@@ -144,7 +145,9 @@
       error = null;
       loaded = true;
     } catch (problem) {
-      if (!destroyed) error = problem;
+      if (destroyed) return;
+      error = problem;
+      repeatOnReturn(problem, () => { if (!destroyed && !loaded) void load(); });
     }
   }
   onMount(() => {
@@ -266,7 +269,7 @@
           <p class="ask-lead"><LinkedText text={permission.title} /></p>
           {#if commandNote}<p class="ask-from-app" data-review-ask-from-app><strong>Regular Staff:</strong> {commandNote}</p>{/if}
           {#if detail}<pre class="ask-detail" data-review-ask-detail>{detail}</pre>{/if}
-          <div class="ask-actions">
+          <div class="ask-actions" data-deck-still>
             {#each permission.options as option (option.option_id)}
               <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available || !!ended} onclick={() => void answerPermission(option.option_id)}>{linkLabels(option.label)}</Button>
             {/each}
@@ -292,7 +295,7 @@
               {#if question.allow_other || question.options.length === 0}
                 {@const attachmentDraft = attachmentDrafts[question.question_id]}
                 {#if attachmentDraft}
-                <div class="ask-own-words">
+                <div class="ask-own-words" data-deck-still>
                   <DraftComposer
                     draftKey={reviewUploadDraftKey(conversationId, draftRequestId, question.question_id)}
                     uploadDestination={{ kind: "conversation", id: conversationId, expected_conversation_id: conversationId }}
@@ -313,7 +316,7 @@
             </div>
           {/each}
           {#if filesNote}<p class="ask-note" role="alert" data-review-ask-files-refused>{filesNote}</p>{/if}
-          <div class="ask-actions" style:visibility={ended ? "hidden" : undefined}>
+          <div class="ask-actions" data-deck-still style:visibility={ended ? "hidden" : undefined}>
             <Button variant="secondary" data-review-ask-send disabled={busy || attachmentReadBusy || !available || !answers} onclick={() => void submitUserInput()}>Send answer</Button>
             {#if userInput.can_decline}
               <Button variant="secondary" data-review-ask-decline disabled={busy || attachmentReadBusy || !available} onclick={() => void declineQuestion()}>Decline</Button>
@@ -334,7 +337,7 @@
       </div>
     {:else if error}
       <ErrorLine {error} />
-      <div class="ask-actions"><Button variant="secondary" onclick={() => void load()}>Retry</Button></div>
+      <div class="ask-actions" data-deck-still><Button variant="secondary" onclick={() => void load()}>Retry</Button></div>
     {:else}
       <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} needs your input. Open the conversation to see what it asks.</p>
     {/if}
