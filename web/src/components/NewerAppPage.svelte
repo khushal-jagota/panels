@@ -54,7 +54,7 @@
   <div class="drag" aria-hidden="true"></div>
   <div class="sheet"><div class="column">
     {#if canUpdate}
-      <h1 id="newer-app-title">One more update</h1>
+      <h1 id="newer-app-title">One more small update</h1>
       <p id="newer-app-line">Your work is safe. Update once more to open it.{#if needs} {needs}{/if}</p>
       {#if shownProblem && !updating}<p class="problem" role="alert">{shownProblem}</p>{/if}
       <Button variant="primary" class="button--main" disabled={updating} aria-busy={updating} onclick={() => void update()}>
