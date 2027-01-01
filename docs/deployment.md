@@ -37,7 +37,7 @@ Nightly checks run the server on both supported test runtimes, the web and brows
 
 [First install check](../.github/workflows/first-install-check.yml) does the complete first install on a clean Mac and a clean Linux computer, for each pull request into staging that changes the files in its list. For each other pull request it passes at once and uses no Mac. The result is the check `first install (Linux and Mac)`.
 
-These checks use one Mac at a time, so a release finds free Macs. Up to 100 pull requests can wait, and a new push stops the old run of the same pull request. While a pull request waits, its result is not there yet. GitHub discards a job that gets no Mac within 45 minutes, and the result then turns red. Choose **Re-run failed jobs**, or run `gh run rerun RUN_ID --failed`.
+These checks use one Mac at a time, so a release finds free Macs. Up to 100 pull requests can wait, and a new push stops the old run of the same pull request. While a pull request waits, its result is not there yet. GitHub cancels a job that gets no Mac in about 15 minutes. The check then asks again, three times in all, and after that the result turns red. Choose **Re-run failed jobs**, or run `gh run rerun RUN_ID --failed`.
 
 The Linux install uses the time zone Asia/Kolkata without its old name, as Debian 13 has it.
 

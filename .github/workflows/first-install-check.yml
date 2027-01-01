@@ -51,11 +51,35 @@ jobs:
       system: linux
 
   mac:
+    # GitHub gives us five Macs and cannot put a release first, so these checks use one at a time.
+    # Without "queue: max", a newer pull request cancels the one that waits.
     needs: select
     if: needs.select.outputs.needed == 'true'
     permissions: {contents: read, actions: read}
-    # GitHub gives us five Macs and cannot put a release first, so these checks use one at a time.
-    # Without "queue: max", a newer pull request cancels the one that waits.
+    concurrency:
+      group: first-install-check-mac
+      queue: max
+    uses: ./.github/workflows/typescript-first-install.yml
+    with:
+      system: darwin
+
+  mac-second-try:
+    # GitHub ends a job that gets no Mac in about 15 minutes, with the undocumented result
+    # "abandoned". The pull request must wait then, not fail.
+    needs: mac
+    if: ${{ !cancelled() && needs.mac.result == 'abandoned' }}
+    permissions: {contents: read, actions: read}
+    concurrency:
+      group: first-install-check-mac
+      queue: max
+    uses: ./.github/workflows/typescript-first-install.yml
+    with:
+      system: darwin
+
+  mac-third-try:
+    needs: mac-second-try
+    if: ${{ !cancelled() && needs.mac-second-try.result == 'abandoned' }}
+    permissions: {contents: read, actions: read}
     concurrency:
       group: first-install-check-mac
       queue: max
@@ -67,7 +91,7 @@ jobs:
     # This job always runs. GitHub accepts a skipped required check, and it shows the name of a
     # skipped job as code. A run that checks nothing must not use the required name.
     name: ${{ github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base) && 'first install (Linux and Mac)' || 'No new first install to check' }}
-    needs: [select, linux, mac]
+    needs: [select, linux, mac, mac-second-try, mac-third-try]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -77,12 +101,12 @@ jobs:
           SELECT: ${{ needs.select.result }}
           NEEDED: ${{ needs.select.outputs.needed }}
           LINUX: ${{ needs.linux.result }}
-          MAC: ${{ needs.mac.result }}
+          MAC: ${{ needs.mac-third-try.result != 'skipped' && needs.mac-third-try.result || needs.mac-second-try.result != 'skipped' && needs.mac-second-try.result || needs.mac.result }}
         run: |
           echo "Selection: $SELECT. First install needed: $NEEDED. Linux: $LINUX. Mac: $MAC." | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$SELECT" = success ] && [ "$NEEDED" = false ]; then exit 0; fi
           if [ "$LINUX" = success ] && [ "$MAC" = success ]; then exit 0; fi
-          if [ "$LINUX" = cancelled ] || [ "$MAC" = cancelled ]; then
-            echo '::error::GitHub stopped a first install before its end, for example because no Mac was free for 45 minutes. Choose "Re-run failed jobs".'
+          if [ "$LINUX" = abandoned ] || [ "$MAC" = abandoned ]; then
+            echo '::error::GitHub had no free computer for the first install. The change itself did not fail. Choose "Re-run failed jobs".'
           fi
           exit 1
