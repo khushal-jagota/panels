@@ -1509,7 +1509,6 @@ try {
     await Promise.all([rm(archive), rm(machine_archive)]);
     const current_candidate =
       (await readFile(join(base, 'candidate.sha'), 'utf8')).trim() === process.env.GITHUB_SHA;
-    const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac_now) : undefined;
     let app_before: string | undefined;
     if (through) {
       await update_inside_the_app({
@@ -1523,10 +1522,12 @@ try {
       assert.equal(joined_job_now(), newest_joined_job, 'The first update gives the new service');
       await absent(new_place);
       await absent(new_place + '.move');
-      if (system === 'darwin') app_before = await digest_machine_build(mac_now().app);
       if (system === 'darwin') report.mac_jobs_before = await mac_jobs();
       report.updated_in_the_app_before = { to: through, joined_service: joined_job_now() };
     }
+    // The public update checks the real signature, so the one of the test comes after it.
+    const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac_now) : undefined;
+    if (through && system === 'darwin') app_before = await digest_machine_build(mac_now().app);
     const old_names =
       current_candidate &&
       !chosen &&

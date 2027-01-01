@@ -72,10 +72,15 @@ export async function installed_mac_launcher(
   const inputs = JSON.parse(
     await readFile(join(base, 'evidence/qualification-inputs.json'), 'utf8'),
   );
+  // After an update the program comes from the selected package.
+  const package_root = await readFile(join(paths.state, 'updates/selection.json'), 'utf8').then(
+    (text) => JSON.parse(text).runtime_path as string,
+    () => paths.supervisor,
+  );
   const original = await inspect(paths.app);
   assert.equal(
     original.bundle_sha256,
-    await digest_machine_build(join(paths.supervisor, 'launcher', basename(paths.app))),
+    await digest_machine_build(join(package_root, 'launcher', basename(paths.app))),
   );
   if (mode === 'developer-id' || inputs.mode === 'public predecessor release gate') {
     await developer_id(paths.app);
