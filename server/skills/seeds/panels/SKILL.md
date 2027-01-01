@@ -143,11 +143,17 @@ Start with the question. Keep prose short. Give the design room. Show items for 
 
 Start a line with plain HTML. Fragments inherit styles. Doctypes opt out. One answer per page.
 
+Use a plain `<input type="text">` or `<textarea>` with a name. When dictation is set up, the app adds a microphone automatically. The page gets only the words.
+
+If a page asks about several things, give each its own choices. Where there are more than two realistic options, offer all that fit the question. For example, a visit can be on Monday, on Tuesday or on another day.
+
 ```html
 <form data-answers>
   <p>Visit day?</p>
   <label><input type="radio" name="Day" value="Monday" required> Monday</label>
   <label><input type="radio" name="Day" value="Tuesday"> Tuesday</label>
+  <label><input type="radio" name="Day" value="Another day"> Another day</label>
+  <label>Details <input type="text" name="Details"></label>
   <p><button class="main">Review answers</button></p>
 </form>
 ```

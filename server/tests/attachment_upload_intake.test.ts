@@ -124,6 +124,9 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     expect(full.json()).toMatchObject({ detail: message, error: { message } });
 
     // Voice needs no core. An absent key must reach its ordinary unconfigured answer.
+    const setup = async () =>
+      (await app.inject({ method: 'GET', url: '/api/conversation/voice-transcriptions' })).json();
+    expect(await setup()).toEqual({ configured: false });
     const voice = await app.inject({
       method: 'POST',
       url: '/api/conversation/voice-transcriptions',
@@ -140,6 +143,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     move_voice_key(saved_keys, config);
     config.voice_transcription_api_key = 'an-old-setting';
     move_voice_key(saved_keys, config);
+    expect(await setup()).toEqual({ configured: true });
     const transcribed = await app.inject({
       method: 'POST',
       url: '/api/conversation/voice-transcriptions',
