@@ -8,13 +8,13 @@ Say a Worker built a new checkout, and the **Pay** button is too close to the pr
 ## In Regular Staff
 
 1. Press **⌥⇧S** (Option, Shift and S) on any page. The window stands still.
-2. Click a detail, or drag around an area.
+2. Click a detail, or drag around an area. Drag inside the mark to move it. Drag an edge or corner to resize it. Start outside to make a new mark.
 3. Look at **To**. The page that you had open is chosen. To send it to someone else, press **Tab** and type a name.
 4. Write what you want, and send it.
 
 You can also press **+** in a message box and choose **Point at something**. Then the picture goes into that message box when you press **Attach**.
 
-Your staff see the whole window with your mark. To send only the part that you marked, choose **Selection only**. If a preview is open and your mark is on it, only the preview goes out. [[See the change running]] shows how to open one.
+Your staff see the whole window with your mark. To send only the part that you marked, choose **Selection only**. The rest of the picture goes dark. If a preview is open and your mark is on it, only the preview goes out. [[See the change running]] shows how to open one.
 
 In Chrome and Edge, you first choose the tab to share, and the sharing ends after one picture. Other browsers cannot do this. There, take a screenshot and paste it into the message box. The Mac app always can.
 

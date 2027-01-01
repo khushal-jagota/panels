@@ -39,11 +39,7 @@
     </div>
   {:else if view.kind === "guide"}
     <section class="guide">
-      <span class="tile" class:demo={view.demo} aria-hidden="true">
-        {#if view.demo === "plus"}<span class="plus">+</span>{/if}
-        <img class:comes={view.demo === "plus"} src={ICON} alt="" />
-        {#if view.demo === "switch"}<span class="switch"><i></i></span>{/if}
-      </span>
+      <span class="tile" aria-hidden="true"><img src={ICON} alt="" /></span>
       <div class="words" role="status"><b>{view.title}</b><span>{view.text}</span></div>
       {#if view.action}<Button variant="primary" onclick={() => panel.answer(true)}>{view.action}</Button>{/if}
       {#if view.stop}<button class="stop" type="button" aria-label="Stop" title="Stop" onclick={() => panel.answer(false)}>×</button>{/if}
@@ -75,8 +71,6 @@
   .guide { box-sizing:border-box; display:flex; align-items:center; gap:var(--space-3); width:430px; padding:var(--space-3); border-radius:16px; background:var(--surface-rail); box-shadow:0 0 0 1px var(--border-raised); }
   .tile { flex:none; display:flex; align-items:center; justify-content:center; gap:10px; min-width:44px; height:44px; border-radius:10px; }
   .tile img { width:44px; height:44px; border-radius:10px; }
-  .tile.demo { width:104px; background:var(--surface-recessed); }
-  .tile.demo img { width:26px; height:26px; border-radius:6px; }
   .words { flex:1; min-width:0; }
   .words b, .words span { display:block; }
   .words b { font-weight:600; color:var(--tone-strong); }
@@ -84,16 +78,8 @@
   .stop { flex:none; width:28px; height:28px; padding:0; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-tertiary); font-size:18px; line-height:1; cursor:pointer; }
   .stop:hover { color:var(--tone-strong); }
   .stop:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
-  /* The colors of the switch of macOS. */
-  .switch { flex:none; box-sizing:border-box; width:38px; height:22px; padding:2px; border-radius:11px; background:#0a72ea; animation:turn-on 2.8s linear infinite; }
-  .switch i { display:block; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px #0004; transform:translateX(16px); animation:slide 2.8s linear infinite; }
-  @keyframes turn-on { 0%, 38% { background:#8c8c8c; } 45%, 92% { background:#0a72ea; } 100% { background:#8c8c8c; } }
-  @keyframes slide { 0%, 38% { transform:none; } 45%, 92% { transform:translateX(16px); } 100% { transform:none; } }
-  .plus { display:grid; place-items:center; width:26px; height:26px; border-radius:7px; background:var(--surface-selected); color:var(--tone-strong); font-size:18px; }
-  .comes { animation:show 2.8s linear infinite; }
-  @keyframes show { 0%, 38% { opacity:.15; } 45%, 92% { opacity:1; } 100% { opacity:.15; } }
   .pill { display:flex; align-items:center; gap:10px; padding:10px 18px; border-radius:20px; background:var(--surface-rail); box-shadow:0 0 0 1px var(--border-raised); font-size:var(--type-row); white-space:nowrap; }
   .spin { width:14px; height:14px; box-sizing:border-box; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .scrim.over { position:fixed; inset:0; display:grid; place-items:center; border-radius:10px; background:var(--scrim); }
-  @media (prefers-reduced-motion:reduce) { .notice, .switch, .switch i, .comes, .spin { animation:none; } }
+  @media (prefers-reduced-motion:reduce) { .notice, .spin { animation:none; } }
 </style>
