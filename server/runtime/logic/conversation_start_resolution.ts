@@ -1,3 +1,4 @@
+import { instruction_files } from '../../agent_homes/agent_home.ts';
 import { CHIEF_LABEL, NO_FURTHER_REVIEW } from '../../shared/identity.ts';
 import type { RunChoice } from '../../conversation/logic/run_choice.ts';
 import { ConversationRoleMaterials, FLOOR_DEFAULT_ACCESS } from '../../conversation/contracts.ts';
@@ -9,13 +10,15 @@ const DISPLAY_TERMS =
   'Use User instead of Owner or You. Call a Ticket a Worker, such as 12 Workers running. Commands, skills and stored data say Ticket for the same thing. Say Worker owned or Paired for stages. ' +
   `Use Reviewer, Needs User review, Needs Manager review, Review at [stage], ${NO_FURTHER_REVIEW}, Approve and Send back. ` +
   'Distinguish User permission for tools from review of a proposal. Keep commands, identifiers and quotations exact.';
-const role_directive = (role_skill: string): string =>
-  `Read the \`panels\` skill first, then \`${role_skill}\`. They explain the system and your job.`;
+/** Null: the home of the agent names its instructions. */
+const role_directive = (role_skill: string | null): string =>
+  role_skill === null
+    ? `Read the files first that ${instruction_files()} in your start folder names for the start. They explain the system and your job.`
+    : `Read the \`panels\` skill first, then \`${role_skill}\`. They explain the system and your job.`;
 const SUBAGENTS =
   ' `staff subagent start` gives a part of your work to a sub-agent of any program and model. Give each one its own files.';
-export const WORKER_ROLE_TEXT =
-  'You are the Ticket Worker. The full skills, workflow and Brief supplied here count as their kickoff reads. ' +
-  'Follow all instructions. The saved guide wins conflicts. Read any missing skills and Ticket fields in full. ' +
+const worker_role_text = (instructions: string): string =>
+  `You are the Ticket Worker. ${instructions} ` +
   'Inspect relevant docs, source and tests together. Reuse findings across stages. ' +
   'Every call resends context. Batch independent work, limit command output and wait for checks. Inspect results before reporting. ' +
   'For slow commands request a long initial wait. Avoid polling. If a check fails, separate the task from unrelated failures before investigating them. ' +
@@ -23,6 +26,14 @@ export const WORKER_ROLE_TEXT =
   `Run staff ticket propose --stage <stage> and staff recap (max ${RECAP_MAX_CHARS} characters) together. Do not repeat proposals in chat.` +
   SUBAGENTS +
   DISPLAY_TERMS;
+export const WORKER_ROLE_TEXT = worker_role_text(
+  'The full skills, workflow and Brief supplied here count as their kickoff reads. ' +
+    'Follow all instructions. The saved guide wins conflicts. Read any missing skills and Ticket fields in full.',
+);
+export const WORKER_WITH_FILES_ROLE_TEXT = worker_role_text(
+  `Your instructions stand in your home folder, and ${instruction_files()} there says which file to read when. ` +
+    'Follow all instructions. The file of the stage wins conflicts. Read any missing Ticket fields in full.',
+);
 function repositories_text(shared_workspace_folder: string): string {
   return shared_workspace_folder ? ` The repositories are under ${shared_workspace_folder}.` : '';
 }
@@ -32,14 +43,20 @@ function home_folder_text(shared_workspace_folder: string): string {
     repositories_text(shared_workspace_folder)
   );
 }
-export function chief_role_text(shared_workspace_folder: string): string {
+export function chief_role_text(
+  shared_workspace_folder: string,
+  instructions_in_files = false,
+): string {
   return (
-    `${role_directive('panels-chief-of-staff')} You are The Boss.${SUBAGENTS}${DISPLAY_TERMS}` +
+    `${role_directive(instructions_in_files ? null : 'panels-chief-of-staff')} You are The Boss.${SUBAGENTS}${DISPLAY_TERMS}` +
     home_folder_text(shared_workspace_folder)
   );
 }
-export function manager_role_text(shared_workspace_folder: string): string {
-  return `${role_directive('panels-manager')} You are a Manager.${SUBAGENTS}${DISPLAY_TERMS}${repositories_text(shared_workspace_folder)}`;
+export function manager_role_text(
+  shared_workspace_folder: string,
+  instructions_in_files = false,
+): string {
+  return `${role_directive(instructions_in_files ? null : 'panels-manager')} You are a Manager.${SUBAGENTS}${DISPLAY_TERMS}${repositories_text(shared_workspace_folder)}`;
 }
 export const REVIEWER_ROLE_TEXT =
   'You review one proposal of a Ticket. You are not its Worker, and you did not do this work. ' +
@@ -57,9 +74,12 @@ export interface ConversationStartValues extends RunChoice {
   workspace_path_policy: WorkspacePathPolicy;
   machine_id: string;
 }
-export function worker_conversation_role_materials(ticket_id: string): ConversationRoleMaterials {
+export function worker_conversation_role_materials(
+  ticket_id: string,
+  instructions_in_files = false,
+): ConversationRoleMaterials {
   return new ConversationRoleMaterials({
-    role_text: WORKER_ROLE_TEXT,
+    role_text: instructions_in_files ? WORKER_WITH_FILES_ROLE_TEXT : WORKER_ROLE_TEXT,
     identity_environment_variables: [
       ['PLAN_ACTOR', 'worker'],
       ['PLAN_TICKET_ID', ticket_id],
@@ -68,18 +88,20 @@ export function worker_conversation_role_materials(ticket_id: string): Conversat
 }
 export function chief_conversation_role_materials(
   shared_workspace_folder: string,
+  instructions_in_files = false,
 ): ConversationRoleMaterials {
   return new ConversationRoleMaterials({
-    role_text: chief_role_text(shared_workspace_folder),
+    role_text: chief_role_text(shared_workspace_folder, instructions_in_files),
     identity_environment_variables: [['PLAN_ACTOR', 'chief']],
   });
 }
 export function manager_role_materials(
   manager_id: string,
   shared_workspace_folder: string,
+  instructions_in_files = false,
 ): ConversationRoleMaterials {
   return new ConversationRoleMaterials({
-    role_text: manager_role_text(shared_workspace_folder),
+    role_text: manager_role_text(shared_workspace_folder, instructions_in_files),
     identity_environment_variables: [
       ['PLAN_ACTOR', 'manager'],
       ['PLAN_MANAGER_ID', manager_id],
@@ -92,10 +114,15 @@ export function resolve_manager_conversation_start(o: {
   workspace_folder: string;
   shared_workspace_folder: string;
   machine_id: string;
+  instructions_in_files?: boolean;
 }): ConversationStartValues {
   return {
     ...o.choice,
-    role_materials: manager_role_materials(o.manager_id, o.shared_workspace_folder),
+    role_materials: manager_role_materials(
+      o.manager_id,
+      o.shared_workspace_folder,
+      o.instructions_in_files,
+    ),
     workspace_folder: o.workspace_folder,
     access: FLOOR_DEFAULT_ACCESS,
     workspace_path_policy: 'home_relative',
@@ -108,10 +135,11 @@ export function resolve_worker_conversation_start(o: {
   workspace_folder: string;
   workspace_path_policy?: WorkspacePathPolicy;
   machine_id: string;
+  instructions_in_files?: boolean;
 }): ConversationStartValues {
   return {
     ...o.choice,
-    role_materials: worker_conversation_role_materials(o.ticket_id),
+    role_materials: worker_conversation_role_materials(o.ticket_id, o.instructions_in_files),
     workspace_folder: o.workspace_folder,
     workspace_path_policy: o.workspace_path_policy ?? 'home_relative',
     access: FLOOR_DEFAULT_ACCESS,
@@ -149,10 +177,14 @@ export function resolve_agent_conversation_start(o: {
   workspace_folder: string;
   shared_workspace_folder: string;
   machine_id: string;
+  instructions_in_files?: boolean;
 }): ConversationStartValues {
   return {
     ...o.choice,
-    role_materials: chief_conversation_role_materials(o.shared_workspace_folder),
+    role_materials: chief_conversation_role_materials(
+      o.shared_workspace_folder,
+      o.instructions_in_files,
+    ),
     workspace_folder: o.workspace_folder,
     access: FLOOR_DEFAULT_ACCESS,
     workspace_path_policy: 'home_relative',

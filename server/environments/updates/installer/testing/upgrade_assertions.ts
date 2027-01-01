@@ -988,6 +988,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { files: 0 },
     };
   },
+  ts_20270309_ticket_stage_files() {
+    // A Ticket from before the update keeps its guide in its messages.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS tickets FROM ticket_stage_files'),
+      expected: { tickets: 0 },
+    };
+  },
   ts_20270216_learning(tx) {
     // A finished Ticket and a Worker type from before the update stay as they were.
     tx.run(

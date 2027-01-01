@@ -1540,6 +1540,20 @@ export function record_told_stages(
     id,
   ]);
 }
+/** The folder of this Ticket gets its stages as files, or its Worker gets them in a message. */
+export function put_stages_in_files(
+  tx: TransactionSql,
+  id: string,
+  o: { in_files: boolean; now: number },
+): void {
+  const { workflow } = load_ticket_for_write(tx, id);
+  tx.run('DELETE FROM ticket_stage_files WHERE ticket_id=?', [id]);
+  if (o.in_files)
+    tx.run('INSERT INTO ticket_stage_files(ticket_id,stages) VALUES(?,?)', [
+      id,
+      stages_for_worker(workflow),
+    ]);
+}
 export function write_ticket_conversation_start(
   tx: TransactionSql,
   id: string,

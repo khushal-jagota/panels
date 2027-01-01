@@ -1,6 +1,7 @@
 import { agent_commands } from '../skills/agent_text.ts';
 import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, normalize } from 'node:path';
+import type { StartingHome } from '../executor/wire.generated.ts';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
 import { starter_rules } from './starter_files.ts';
 
@@ -74,6 +75,8 @@ You can make the page that the User sees when nothing waits for them: \`staff re
   },
 };
 
+const MAC_SHELL = `The shell on this Mac is zsh. Quote globs and patterns, for example \`--include='*.swift'\`.`;
+
 function supervisor_home_text(parts: SupervisorParts, memory_enabled: boolean): string {
   return `# Your home
 
@@ -102,11 +105,7 @@ ${parts.more}${memory_enabled ? '' : '\n' + retired_manager_section}`;
 }
 
 function worker_home_text(mac = process.platform === 'darwin', memory_enabled: boolean): string {
-  const zsh = mac
-    ? `
-
-The shell on this Mac is zsh. Quote globs and patterns, for example \`--include='*.swift'\`.`
-    : '';
+  const zsh = mac ? `\n\n${MAC_SHELL}` : '';
   return `# Your Ticket folder
 
 You are the Worker for one Ticket in Regular Staff. This folder is not a Git checkout. Run git and the commands of the repository inside \`worktree/\`. Put files for the User or another agent in \`artifacts/\`. The rest of this folder, your chat text and your commands reach nobody.
@@ -178,6 +177,30 @@ ${frame.trim()}
   for (const file of changed) await rename(`${file}.new`, file);
 }
 
+/** The saved instructions, and the notes that depend on this machine and its memory. */
+function starting_home_text(
+  { instructions }: StartingHome,
+  role: AgentHomeRole,
+  mac: boolean,
+  memory_enabled: boolean,
+): string {
+  const logs = role === 'worker' ? worker_section('Regular Staff') : retired_manager_section;
+  return [
+    instructions.trim() + '\n',
+    ...(role === 'worker' && mac ? [MAC_SHELL + '\n'] : []),
+    ...(memory_enabled ? [] : [logs]),
+  ].join('\n');
+}
+async function write_starting_files(folder: string, { files }: StartingHome): Promise<void> {
+  for (const { path, text } of files) {
+    const inside = normalize(path);
+    if (inside.startsWith('/') || inside.split('/')[0] === '..')
+      throw new Error(`A starting file leads out of the home: ${path}`);
+    await mkdir(dirname(join(folder, inside)), { recursive: true });
+    await write_when_missing(join(folder, inside), text);
+  }
+}
+
 /** Says whether it wrote the file. A link counts as a file, also when its target is missing. */
 async function write_when_missing(path: string, text: string): Promise<boolean> {
   try {
@@ -201,20 +224,24 @@ export async function prepare_agent_home(
   mac?: boolean,
   staff = false,
   memory_enabled = false,
+  starting_home?: StartingHome,
 ): Promise<void> {
   // Regular Staff writes its record of the checkouts of a Ticket in `logs/`.
   if (role === 'worker' || !memory_enabled)
     await mkdir(join(folder, LOGS_DIRECTORY), { recursive: true });
-  if (role !== 'worker') {
-    const rules = join(folder, RULES_DIRECTORY);
-    await mkdir(rules, { recursive: true });
-    // The instruction files come last, so a home without one is new. A later start does not
-    // bring back a rule that the agent took out.
-    if (await is_new_home(folder))
+  const rules = join(folder, RULES_DIRECTORY);
+  if (role !== 'worker') await mkdir(rules, { recursive: true });
+  // The instruction files come last, so a home without one is new. A later start does not
+  // bring back a file that the agent took out.
+  if (await is_new_home(folder)) {
+    if (starting_home) await write_starting_files(folder, starting_home);
+    else if (role !== 'worker')
       for (const [name, rule] of Object.entries(starter_rules(role)))
         await write_when_missing(join(rules, name), rule);
   }
-  const text = agent_home_text(role, mac, staff, memory_enabled);
+  const text = starting_home
+    ? starting_home_text(starting_home, role, mac ?? process.platform === 'darwin', memory_enabled)
+    : agent_home_text(role, mac, staff, memory_enabled);
   for (const name of instruction_file_names()) {
     const file = join(folder, name);
     if (!(await write_when_missing(file, text)) && memory_enabled)

@@ -528,6 +528,7 @@ export type LeaseRequest = {
   waiting_conversations: WaitingConversation[];
   waiting_conversations_truncated: boolean;
   working_turns: WorkingTurn[];
+  writes_starting_files?: boolean;
 };
 export type LiveEventBatch = { events: BackendEvent[] };
 export type LiveReadRequest = { child: ChildReference; params: JsonObject; path: string };
@@ -729,11 +730,14 @@ export type StartRun = {
   old_copies?: OldCopyAccounts;
   previous_manager_id?: string;
   resolved_start: ResolvedConversationStart;
+  starting_home?: StartingHome;
   supervision_protocol?: number;
   vendor_session_cursor?: string | null;
   workspace_home_relative?: string | null;
   workspace_repository?: WorkspaceRepository | null;
 };
+export type StartingFile = { path: string; text: string };
+export type StartingHome = { files: StartingFile[]; instructions: string };
 export type Steer = {
   content: MessageContent;
   kind?: 'steer';

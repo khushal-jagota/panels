@@ -174,6 +174,7 @@
     "CREATE TABLE ticket_repositories (ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,name TEXT NOT NULL COLLATE NOCASE,repository_url TEXT NOT NULL,default_branch TEXT,published_branch TEXT,published_revision TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(ticket_id,name))",
     "CREATE VIRTUAL TABLE ticket_search USING fts5(body, content='', contentless_delete=1, tokenize='trigram')",
     "CREATE TABLE ticket_search_documents (id INTEGER PRIMARY KEY, ticket_id TEXT NOT NULL UNIQUE)",
+    "CREATE TABLE ticket_stage_files (\n      ticket_id TEXT PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,\n      stages TEXT NOT NULL CHECK(json_valid(stages)))",
     "CREATE TABLE ticket_step_attempts (attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,stage TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('queued','active','waiting','errored','closed')),error_reason TEXT,opener_message_id TEXT UNIQUE,opener_dispatch TEXT CHECK(opener_dispatch IN ('prepared','dispatch_started')),opened_at INTEGER NOT NULL,updated_at INTEGER NOT NULL, decision_notes TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(decision_notes)), turn_number INTEGER, resume_count INTEGER NOT NULL DEFAULT 0, resume_reason TEXT, compacted_through_sequence INTEGER, rerun_by_worker INTEGER NOT NULL DEFAULT 0)",
     "CREATE TABLE ticket_worker_setups (\n      ticket_id TEXT PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,\n      conversation_id TEXT NOT NULL,machine_id TEXT NOT NULL,\n      step TEXT NOT NULL CHECK(step IN ('preparing_workspace','waiting_for_skills','starting_worker')),\n      began_at INTEGER NOT NULL)",
     "CREATE TABLE ticket_workspace_conversations (conversation_id TEXT PRIMARY KEY REFERENCES conversations(conversation_id), ticket_id TEXT NOT NULL, machine_id TEXT NOT NULL, workspace_id TEXT NOT NULL)",
@@ -404,5 +405,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270308_starting_files"
+  "alembicRevision": "ts_20270309_ticket_stage_files"
 }
