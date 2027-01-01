@@ -44,6 +44,12 @@ You can leave the Brief empty. Then the Worker writes it.
 
 Choose the Worker type that fits: `staff worker-type list`. If none fits, or the User names their own stages, give the Ticket its own `workflow`. You then also name its backend and model. `staff machine models <machine-id>` lists them.
 
+**Not each Ticket needs an Idea stage.** If the User asks you to get a thing made, the Worker makes it. Do not add an Idea stage only because the idea is open. Add one when they ask what the idea is, ask for the best way to do something, or want to agree on the idea before the work.
+
+When a Ticket has an Idea stage, the User is its Reviewer, and nothing gets made before their yes. A preset keeps its own instruction for that stage. For a stage of your own, use this one: "Bring the User one idea and argue for it, as 'Think from the idea down' in the `panels` skill says. Make nothing yet." Ask for no designs, scenes or list of next steps in that stage.
+
+If you have an idea of your own, do not write it into the Brief as settled.
+
 - The first stage is always the Brief, and the last one is Done.
 - Make each other stage a real step with a result that somebody will check. Give it a name, an owner, a result field and instructions.
 - If a program gives the result, such as a test run, make it a command stage. Set `safe_to_rerun` to `true` only if a second run does no harm. Never do so for a command that sends, publishes or deploys. `secret_names` takes the names of saved keys, never their values.
