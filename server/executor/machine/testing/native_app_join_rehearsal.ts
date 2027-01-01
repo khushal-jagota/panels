@@ -2,6 +2,7 @@
  * Join a clean hosted Mac with the code of the Mac app. native_join_rehearsal.ts does the same
  * with the terminal command. The argument names one case of app_join.ts.
  */
+import { scripted_launcher } from '../../../drivers/testing/scripted_launcher.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
@@ -170,11 +171,10 @@ try {
     UNIT17_CATALOG_MODEL: NATIVE_CODEX_MODEL,
   };
   const script = new URL('../../../drivers/codex/testing/scripted_app_server.ts', import.meta.url);
-  await writeFile(
-    join(bin, 'codex'),
-    `#!${paths.node}\nObject.assign(process.env, ${JSON.stringify(trace)});\nawait import(${JSON.stringify(script.href)});\n`,
-    { flag: 'wx', mode: 0o755 },
-  );
+  await writeFile(join(bin, 'codex'), scripted_launcher(paths.node, fileURLToPath(script), trace), {
+    flag: 'wx',
+    mode: 0o755,
+  });
 
   const data = join(root, 'app-data');
   await mkdir(data);
