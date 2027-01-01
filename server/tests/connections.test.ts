@@ -127,7 +127,8 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   const child_processes = new ChildProcesses();
   let connector!: InventedConnector;
   const runtime = {
-    macs,
+    // The real list comes from the database too, and a read inside a read fails.
+    macs: macs && { ...macs, list: () => f.database.read(() => macs.list()) },
     database: f.database,
     core: f.core,
     config,
