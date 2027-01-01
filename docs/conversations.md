@@ -280,6 +280,8 @@ To holds The Boss, each Manager and the Workers under their Manager, in the orde
 
 Every web composer accepts files through one picker, file paste, and a drop onto the whole composer. Conversation, Review, approval, and artifact views share one file-size policy. File type does not determine which composer accepts it. Images, videos, and other files use the same streamed upload service.
 
+Review and expanded pages accept files as soon as the reply box opens. If the User presses Send while the draft loads, the reply waits for the draft. If restoring the draft changes the words or files, the box asks the User to check them before sending. If the box cannot accept a file, it shows a message.
+
 The conversation and its Review reply share a draft in the same tab. An upload continues when the User changes pages. Each proposal note and each typed answer has a separate draft. The first question can offer the message files as part of an answer. A listed choice or Stop leaves the message files in place. An accepted answer removes only the files it sent.
 
 Each file can be up to 250 MiB. Files that are not sent yet can hold 10 GiB in total, and a sent file leaves that total. The server always keeps 5 GiB of disk free. When an upload would pass that, it is refused and says that the disk is full.

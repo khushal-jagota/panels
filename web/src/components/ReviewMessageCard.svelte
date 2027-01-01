@@ -196,8 +196,7 @@
         <div data-deck-still style:visibility={replyStays ? undefined : 'hidden'}>
         <ReviewReplyInput {answers} bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:text={composer.text}
-          bind:intakeBusy={composer.intakeBusy} bind:voiceActive={composer.recording} attachmentDisabled={!composer.attachmentReady}
-          sendDisabled={!composer.ready}
+          bind:intakeBusy={composer.intakeBusy} bind:voiceActive={composer.recording}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(readsThrough(sendsTo), sendsTo, answers)} onError={problem => composer.error = problem}/></div>
         {#if ended}<ReviewEndedLine words={answeredHere ? "You answered this." : "You read this on another device."} {ended} />{:else}
         <div class="review-read-row" data-deck-still data-decision-row><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read {...shortcutAttributes("approve", "Mark read")} disabled={busy || intakeBusy || hasDraft} onclick={markRead}>Mark read</Button></div>{/if}
