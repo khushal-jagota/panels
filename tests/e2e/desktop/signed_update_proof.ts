@@ -65,7 +65,8 @@ if (scenario === 'failed-signature') {
   badRelease = { ...releases.c, archive, manifest };
 }
 
-let feed = earlier ? release('between') : combined || iphone ? releases.a : releases.b;
+// The app looks for an update at its start, and then only after six hours.
+let feed = scenario === 'by-hand' ? release('between') : scenario === 'between' || combined || iphone ? releases.a : releases.b;
 let stage: 'offered' | 'server' | 'machine' | 'done' = 'offered';
 let posts = 0;
 let heldChecks: Array<() => void> | null = null;
@@ -248,7 +249,10 @@ try {
     // Playwright's default focus emulation lets a hidden update view paint on macOS.
     const browser = await chromium.connectOverCDP('http://127.0.0.1:18770', { noDefaults: scenario === 'combined' });
     const context = browser.contexts()[0]!;
-    return context.pages()[0] ?? await context.waitForEvent('page');
+    // The first start after an install by hand opens hidden pages that move the saved data.
+    const shown = () => context.pages().find(page => /^(regularstaff|panels):/.test(page.url()) && !page.url().includes('/saved-data-move'));
+    await until(() => !!shown(), 'the window of the app');
+    return shown()!;
   }
   let app = launch(scenario === 'by-hand' ? oldExecutable : executable);
   let outputStart = 0;
@@ -270,9 +274,14 @@ try {
     };
     const place = () => page.evaluate(() => [screenX, screenY, outerWidth, outerHeight]);
     const firstPlace = await place();
+    if (scenario === 'between') {
+      await until(() => output().includes(`verified ${releases.a.version}`), 'verified A');
+      await page.reload();
+      await page.getByRole('button', { name: updateButton, exact: true }).waitFor({ timeout: 30_000 });
+    }
     const ticket = await startChatWithPage(home!);
     await leaveUnsentWork(page, ticket);
-    await page.evaluate(() => localStorage.setItem('regularstaff.appearance', 'dark'));
+    await page.evaluate(() => localStorage.setItem('panels.appearance', 'dark'));
     await page.screenshot({ path: join(evidence, 'unsent-before.png') });
     log(`Unsent words, an unsent picture and a half-filled form are in ${first.version}.`);
     checkKeychain('before');
@@ -283,12 +292,11 @@ try {
     if (scenario === 'between') {
       // 0.0.11466 saves what the person allowed before. The question about the microphone can come months later.
       execFileSync('/usr/bin/defaults', ['write', 'com.regularstaff.desktop', 'PermissionsBeforeMove', '-dict', 'microphone', '-bool', 'YES']);
-      feed = releases.a;
-      await page.reload();
-      await page.getByRole('button', { name: updateButton, exact: true }).waitFor({ timeout: 90_000 });
       const dialog = (await openOffer(page, evidence, log)).getByRole('dialog', { name: 'Update Regular Staff?' });
       await dialog.getByRole('button', { name: 'Update', exact: true }).click();
       await until(() => runningVersions.has(releases.a.version), 'a relaunch as A', 150_000);
+      await delay(5_000);
+      assert.equal(processIds().length, 1);
       // The native installer controls the relaunch arguments. Open A again with the debugging port.
       await close(processIds()[0]!);
     } else {
@@ -305,7 +313,7 @@ try {
     await page.waitForURL('regularstaff://app/**');
     await waitForHomeScreens(page, home!);
     await checkUnsentWork(page, ticket);
-    assert.equal(await page.evaluate(() => localStorage.getItem('regularstaff.appearance')), 'dark');
+    assert.equal(await page.evaluate(() => localStorage.getItem('panels.appearance')), 'dark');
     assert.deepEqual(await place(), firstPlace);
     assert(!existsSync(join(support, 'Panels')), 'The old data folder must be gone.');
     assert.deepEqual(readdirSync(dirname(bundle)).filter(name => /Regular Staff|Panels/.test(name)), [basename(bundle)]);
