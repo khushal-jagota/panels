@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: ${{ fromJSON(inputs.app_join && '["native_app_join_rehearsal.ts"]' || inputs.machine_artifact_id && '["native_join_rehearsal.ts"]' || '["native_join_rehearsal.ts","native_rehearsal.ts"]') }}
+        script: ["native_rehearsal.ts"]
         case: ["${{ inputs.app_join }}"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

@@ -288,6 +288,37 @@ try {
     }
     await delay(150, undefined, { signal });
   }
+  // Diagnostic only. Exercise the original start before changing the interpreter spelling.
+  const { realpath, symlink, rename } = await import('node:fs/promises');
+  const { spawnSync } = await import('node:child_process');
+  for (let i = 1; i <= 3; i++) {
+    await assert.rejects(server.create_turn('claude'), /Native claude prompt did not start: .*backend_did_not_start/);
+    console.log('Original Claude start refused', i);
+  }
+  const alias = paths.node.replace('Application Support', 'Application_Support');
+  assert.notEqual(alias, paths.node);
+  await symlink(join(paths.home, 'Library/Application Support'), join(paths.home, 'Library/Application_Support'));
+  assert.equal(await realpath(alias), await realpath(paths.node));
+  for (const name of ['claude', 'codex']) {
+    const file = join(bin, name);
+    const original = await readFile(file, 'utf8');
+    assert.ok(original.startsWith('#!' + paths.node + '\n'));
+    for (const interpreter of [paths.node, alias, paths.node, alias]) {
+      await writeFile(file + '.probe', original.replace(paths.node, interpreter), {mode: 0o755});
+      await rename(file + '.probe', file);
+      for (let i = 0; i < 5; i++) {
+        const probe = spawnSync(file, ['--version'], {env: environment, timeout: 5000});
+        if (interpreter === paths.node) assert.equal((probe.error as NodeJS.ErrnoException)?.code, 'ENOENT');
+        else assert.equal(probe.status, 0);
+      }
+      console.log(name, interpreter === paths.node ? 'space: 5 ENOENT' : 'underscore: 5 started');
+    }
+  }
+  for (let i = 1; i <= 2; i++) {
+    const started = await server.create_turn('claude');
+    await server.turn_result(started.conversation_id);
+    console.log('Alias Claude reply', i);
+  }
   const claude = await server.create_turn('claude');
   await server.turn_result(claude.conversation_id);
   const codex = await server.create_turn('codex');
