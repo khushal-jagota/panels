@@ -245,7 +245,9 @@ def main():
             github(f"releases/assets/{ids[name]}", via / file)
         target = json.loads((via / "public.json").read_bytes())
         (via / "public.json").unlink()
-        target.pop("publishing_run", None)
+        # This feed has no Linux file, as the one of the candidate.
+        for key in ("publishing_run", "linux_executor"):
+            target.pop(key, None)
         for part, number in [(target, 2), (target["mac"], 3), (target["mac_home"], 4)]:
             part["artifact_id"] = number
             part.pop("artifact_size", None)
