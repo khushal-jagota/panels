@@ -47,4 +47,4 @@ With reading and sending allowed, a reply uses the service of the chat, also SMS
 
 Both follow the same rules as your other accounts. Reading goes ahead, and each message asks you first, in the chat and in [[Review]]. You can also let your agents send by themselves, or turn sending off. [[Connections]] shows how.
 
-If you disconnect WhatsApp, Regular Staff deletes the history that it kept for it. For iMessage, it keeps no history of its own.
+If you disconnect WhatsApp, Regular Staff deletes the history that it kept for it.
