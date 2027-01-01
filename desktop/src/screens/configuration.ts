@@ -10,6 +10,7 @@ export const SCREEN_READY_POLL_MS = 100;
 export const MAX_SCREEN_BYTES = 64 * 1024 * 1024;
 export const MAX_SCREEN_FILES = 4096;
 
-/** In the page. The screens of an older home give only the second mark. */
-export const SCREENS_READY =
-  `[document.documentElement.dataset.regularStaffReady, document.documentElement.dataset.panelsReady].includes('true')`;
+/** From this level, a home and its screens know the names that this app uses. */
+export const MINIMUM_HOME_LEVEL = 3;
+/** In the page. */
+export const SCREENS_READY = `document.documentElement.dataset.regularStaffReady === 'true'`;

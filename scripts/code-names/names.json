@@ -70,12 +70,7 @@
     "Panels",
     "panels_server_url",
     "panels_file_part",
-    "panelsReady",
-    "__panelsPrepareScreenReplacement",
-    "__panelsCancelScreenReplacement",
     "panelsAnswers",
-    "panelsBridgeVersion",
-    "PanelsResumesMachineUpdates",
     "PANELS_SERVER_URL",
     "PANELS_TEST_CEILING_APPROVED_HEAD",
     "panels_command"

@@ -65,5 +65,5 @@ void Promise.all([restoreSavedSession(queryClient), readPreviewOrigin()]).finall
   await tick();
   if (bootCover) void unmount(bootCover);
   // The Mac app of an earlier version waits for the second name.
-  document.documentElement.dataset.regularStaffReady = document.documentElement.dataset.panelsReady = "true";
+  document.documentElement.dataset.regularStaffReady = "true";
 });

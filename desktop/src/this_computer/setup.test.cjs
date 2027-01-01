@@ -569,20 +569,17 @@ test('the app removes the folders of stopped installs at its start, and none tha
     if (installer) writeFileSync(join(parent, name, `installer-${installer}`), '');
     if (beforeStart) utimesSync(join(parent, name), 1, 1);
   };
-  folder(temporary, `panels-this-mac-${gone}-AbC123`, { installer: gone });
-  folder(temporary, `panels-this-mac-${gone}-InUse1`, { installer: process.pid, beforeStart: true });
-  folder(temporary, `panels-this-mac-${process.pid}-AbC123`);
   folder(temporary, `regular-staff-this-mac-${gone}-AbC123`, { installer: gone });
+  folder(temporary, `regular-staff-this-mac-${gone}-InUse1`, { installer: process.pid, beforeStart: true });
   folder(temporary, `regular-staff-this-mac-${process.pid}-AbC123`);
-  folder(temporary, 'panels-this-mac-AbC123');
-  folder(temporary, 'panels-this-mac-old123', { beforeStart: true });
+  folder(temporary, 'regular-staff-this-mac-AbC123');
+  folder(temporary, 'regular-staff-this-mac-old123', { beforeStart: true });
   folder(temporary, 'of-another-program', { beforeStart: true });
   folder(mac.folder, `.panels-home-admission-${gone}-AbC123`);
   folder(mac.folder, `.panels-home-admission-${process.pid}-AbC123`);
   await removeSetupLeftovers();
   assert.deepEqual(readdirSync(temporary).sort(), [
-    'of-another-program', `panels-this-mac-${gone}-InUse1`, `panels-this-mac-${process.pid}-AbC123`, 'panels-this-mac-AbC123',
-    `regular-staff-this-mac-${process.pid}-AbC123`,
+    'of-another-program', `regular-staff-this-mac-${gone}-InUse1`, `regular-staff-this-mac-${process.pid}-AbC123`, 'regular-staff-this-mac-AbC123',
   ].sort());
   assert.deepEqual(readdirSync(mac.folder).filter((name) => name.startsWith('.')), [`.panels-home-admission-${process.pid}-AbC123`]);
 

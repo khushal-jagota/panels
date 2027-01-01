@@ -126,8 +126,6 @@ if (location.protocol === 'regularstaff:' && location.host === 'app' && process.
   }
 }
 contextBridge.exposeInMainWorld('regularStaff', bridge);
-// The screens of an older home know only this name.
-contextBridge.exposeInMainWorld('panels', bridge);
 
 // The window's own state, as attributes on the page root. The page styles the top row from
 // them: `data-desktop-window` marks the desktop window, `data-window-inactive` dims it while

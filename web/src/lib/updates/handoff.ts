@@ -224,8 +224,8 @@ export function startUpdateHandoff(): () => void {
   document.addEventListener('change', save, true);
   capture = snapshot;
   // The Mac app of an earlier version calls the old names.
-  window.__regularStaffCancelScreenReplacement = window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
-  window.__regularStaffPrepareScreenReplacement = window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
+  window.__regularStaffCancelScreenReplacement = cancelUpdateScreenReplacement;
+  window.__regularStaffPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
     try { await prepareUpdateScreenReplacement(options?.restart === true); return true; } catch { return false; }
   };
   return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; for (const owner of ["regularStaff", "panels"] as const) { delete window[`__${owner}PrepareScreenReplacement`]; delete window[`__${owner}CancelScreenReplacement`]; } };

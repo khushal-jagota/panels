@@ -943,7 +943,7 @@ Address: https://regularstaff.com/docs/install-it
 
 Download the app, press **Set up**, and say what you want done. Your agents start working.
 
-[Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg)
+[Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Regular-Staff.dmg)
 
 The app downloads about 160 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
 

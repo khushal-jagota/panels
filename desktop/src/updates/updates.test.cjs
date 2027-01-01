@@ -411,7 +411,7 @@ test('neither a compatibility prompt nor the page of the screens installs a cand
       if (url.startsWith('regularstaff://app/')) {
         await pass(5_000);
         assert.equal(opened.prompts.length, 0, 'the document is there, and its code still loads');
-        opened.first.marks = asks ? { asksForNewerApp: asks } : { panelsReady: 'true' };
+        opened.first.marks = asks ? { asksForNewerApp: asks } : { regularStaffReady: 'true' };
       }
       await pass(100);
       assert.equal(opened.prompts.length, questions, url);
@@ -645,53 +645,6 @@ test('a Mac-only offer confirms and retries without a server write, and an updat
   assert.equal(run.view().step, 'mac');
   assert.equal(installs, 2);
   run.stop();
-
-  // The app inside the package under the old ID offers its own move. macOS asks for a password there,
-  // so only a press on this Mac may start it: no quit, no time without a window and no press on another device.
-  const Module = require('node:module');
-  const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/enclosed_package.js');
-  const originalLoad = Module._load;
-  const relaunches = [], program = process.execPath;
-  let move;
-  Module._load = function(request, parent, ...rest) {
-    if (parent?.filename === path && request === 'electron') return { app: {
-      getVersion: () => '0.0.2', getPath: () => require('node:os').tmpdir(),
-      relaunch: options => relaunches.push(options), quit() {},
-    } };
-    return originalLoad.call(this, request, parent, ...rest);
-  };
-  try { move = require(path).enclosedPackage(); } finally { Module._load = originalLoad; }
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
-  const harness = nativeHarness(undefined, undefined, move);
-  const enclosed = testRun({
-    server: () => null, needs: move.needs, changed: () => {},
-    checkMac: signal => harness.updater.checkForOffer(signal),
-    installMac: (...args) => harness.updater.installForUpdate(...args),
-  });
-  try {
-    process.execPath = '/Applications/Regular Staff.app/Contents/Helpers/Regular Staff.app/Contents/MacOS/Regular Staff';
-    assert.equal(await harness.updater.installForUpdate(), false, 'the first check ended, and nobody pressed Update');
-    harness.windows(0);
-    for (let turn = 0; turn < 3; turn++) {
-      t.mock.timers.tick(10 * 60_000);
-      await settle();
-    }
-    assert.deepEqual(harness.quits, []);
-    assert.equal(harness.updater.interceptQuit(), false);
-    assert.equal(await enclosed.adopt(serverFinished(), () => assert.fail('a press on another device must not ask here')), 'ignored');
-    assert.deepEqual(relaunches, []);
-    await enclosed.loadOffer();
-    assert.equal(enclosed.view().phase, 'offer');
-    assert.match(enclosed.view().warning, /needs an administrator password/);
-    harness.activate();
-    enclosed.confirm();
-    while (!relaunches.length) await settle();
-    assert.deepEqual(relaunches, [{ execPath: '/usr/bin/open', args: ['/Applications/Regular Staff.app', '--args', '--ask-again'] }]);
-  } finally {
-    process.execPath = program;
-    enclosed.stop();
-    harness.updater.stop();
-  }
 });
 
 test('Try again from the card confirms on the update page and retries only the failed attempt', async () => {
@@ -1937,46 +1890,30 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
     for (repository of ['other/path/extra', 'someone/panels?tag=', 'someone/..'])
       await assert.rejects(updateFeed(), /differs from the official repository/);
 
-    // Years later: an app with the old ID still finds the package under its ID, and no newer one.
     repository = 'regularstaff/regular-staff';
     const entry = tag => ({ tag_name: tag, draft: false, prerelease: false,
       html_url: `https://github.com/${repository}/releases/tag/${tag}` });
-    for (let version = 12500; version > 12000; version--) years.push(entry(`mac-v0.0.${version}`));
-    years.push(entry('desktop-v0.0.12000'), entry('desktop-v0.0.11442'));
-    assert.match(await updateFeed(), /\/mac-v0\.0\.12500\/$/);
-    // The rule in version 0.0.11442, the last one with the old ID.
-    const old = years.map(({ tag_name }) => /^desktop-v0\.0\.(\d+)$/.exec(tag_name)?.[1]).filter(Boolean);
-    assert.equal(Math.max(...old), 12000);
-    // GitHub answers page 11 with an error. The last package under the old ID is on page 10 then.
-    years.splice(0, years.length, entry('mac-v0.0.12600'), ...Array(949).fill(entry('server-1')), entry('desktop-v0.0.12000'),
-      ...Array(200).fill(entry('server-1')));
+    // GitHub answers page 11 with an error.
+    years.push(entry('mac-v0.0.12600'), ...Array(1150).fill(entry('server-1')));
     assert.match(await updateFeed(), /\/mac-v0\.0\.12600\/$/);
-    assert.equal(years.slice(900, 1000).findIndex(({ tag_name }) => tag_name === 'desktop-v0.0.12000'), 50);
     years[999] = entry('mac-v0.0.12601');
     assert.match(await updateFeed(), /\/mac-v0\.0\.12601\/$/);
     // A publication can stop at each request to GitHub, before or after GitHub did the work. After the next
-    // try, both releases are public. A mac-v release is never public before the package for the old ID.
-    const { mkdirSync, mkdtempSync, rmSync, statSync } = require('node:fs');
+    // try, the release is public. Nothing touches the last release for apps with the old ID.
+    const { mkdtempSync, rmSync, statSync } = require('node:fs');
     const { tmpdir } = require('node:os');
     process.env.GITHUB_REPOSITORY ??= 'regularstaff/regular-staff';
-    const { movePackageNeeded, publish } = await import('../../scripts/publish_mac.mjs');
+    const { publish } = await import('../../scripts/publish_mac.mjs');
     const folder = mkdtempSync(join(tmpdir(), 'regular-staff-publication-'));
-    const fill = (name, files) => {
-      mkdirSync(join(folder, name), { recursive: true });
-      for (const file of files) writeFileSync(join(folder, name, file), file);
-    };
-    fill('plain', ['Regular-Staff-arm64.zip', 'Regular-Staff.dmg', 'latest-mac.yml']);
-    fill('with-old', ['Regular-Staff-arm64.zip', 'Regular-Staff.dmg', 'latest-mac.yml']);
-    fill('with-old/old-app', ['Panels-mac-arm64.zip', 'latest-mac.yml']);
+    for (const file of ['Regular-Staff-arm64.zip', 'Regular-Staff.dmg', 'latest-mac.yml']) writeFileSync(join(folder, file), file);
     const uploaded = (name, size = 9) => ({ name, size, state: 'uploaded' });
     const github = () => {
-      const all = [{ id: 1, tag_name: 'desktop-v0.0.11442', draft: false, prerelease: false,
-        assets: ['Panels-mac-arm64.zip', 'latest-mac.yml', 'Regular-Staff.dmg'].map(name => uploaded(name)) }];
+      const last = JSON.stringify({ id: 1, tag_name: 'desktop-v0.0.11466', draft: false, prerelease: false, assets: [uploaded('latest-mac.yml')] });
+      const all = [JSON.parse(last)];
       let id = 1;
       const failures = [], steps = [];
       // The list shows these as they were, until the next wait.
       const late = new Map();
-      const shown = pattern => all.some(release => !release.draft && pattern.test(release.tag_name));
       const step = (name, work, changed) => {
         steps.push(name);
         const [failing, moment] = failures[0] ?? [];
@@ -1984,77 +1921,54 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
         if (fails) failures.shift();
         if (fails && moment === 'late') late.set(changed.id, JSON.stringify(changed));
         if (!fails || moment !== 'before') work(fails && moment === 'short');
-        assert(!shown(/^mac-v/) || shown(/^desktop-v0\.0\.(?!11442$)/), 'mac-v must not be public alone');
+        assert.equal(JSON.stringify(all[0]), last);
         if (fails && moment !== 'short') throw new Error(`HTTP 500 at ${name}`);
       };
       const remove = number => all.splice(all.findIndex(release => release.id === number), 1);
       const gh = args => {
         if (args.includes('--paginate')) return [...all.filter(release => !late.has(release.id)).map(release => JSON.stringify(release)), ...late.values()].join('\n');
-        const last = Number(args.find(arg => arg.startsWith('repos/'))?.split('/').at(-1));
-        const release = all.find(one => one.id === last);
+        const number = Number(args.find(arg => arg.startsWith('repos/'))?.split('/').at(-1));
+        const release = all.find(one => one.id === number);
         if (args.length === 2) {
           step('read', () => {});
           if (!release) throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)\n' });
           return JSON.stringify(release);
         }
-        if (args.includes('DELETE')) step('delete', () => { assert(release.draft, 'a public release stays'); remove(last); }, release);
-        else if (args.includes('PATCH')) step(`publish ${release.tag_name.split('-')[0]}`, () => {
-          assert(args.includes('draft=false'));
-          assert(args.includes(`make_latest=${release.tag_name.startsWith('mac-v')}`));
+        if (args.includes('DELETE')) step('delete', () => { assert(release.draft, 'a public release stays'); remove(number); }, release);
+        else if (args.includes('PATCH')) step('publish', () => {
+          assert(args.includes('draft=false') && args.includes('make_latest=true'));
           release.draft = false;
         }, release);
         else {
           assert.deepEqual(args.slice(0, 2), ['release', 'create']); assert(args.includes('--draft'));
-          const tag = args[2], files = args.slice(3, args.indexOf('--repo')), kind = tag.split('-')[0];
-          const release = { id: ++id, tag_name: tag, draft: true, prerelease: false, assets: [] };
-          step(`create ${kind}`, () => all.push(release));
-          files.forEach((file, index) => {
-            const name = file.split('/').at(-1);
-            step(`upload ${kind} ${index}`, short => release.assets.push(uploaded(name, statSync(file).size - (short ? 1 : 0))));
-          });
+          const files = args.slice(3, args.indexOf('--repo'));
+          const release = { id: ++id, tag_name: args[2], draft: true, prerelease: false, assets: [] };
+          step('create', () => all.push(release));
+          files.forEach((file, index) => step(`upload ${index}`, short =>
+            release.assets.push(uploaded(file.split('/').at(-1), statSync(file).size - (short ? 1 : 0)))));
         }
         return '';
       };
-      return { all, failures, steps, gh, shown, wait: async () => late.clear() };
+      return { all, failures, steps, gh, wait: async () => late.clear() };
     };
-    const attempt = async (site, version, withOld) => {
-      try { await publish(site.gh, join(folder, withOld ? 'with-old' : 'plain'), version, 'commit', site.wait); return true; }
-      catch (error) { assert.match(String(error), /HTTP 500|GitHub shows no|No mac-v release is made/); return false; }
+    const attempt = async (site, version) => {
+      try { await publish(site.gh, folder, version, 'commit', site.wait); return true; }
+      catch (error) { assert.match(String(error), /HTTP 500|GitHub shows no/); return false; }
     };
     try {
       const clean = github();
-      clean.all.push({ id: 90, tag_name: 'mac-v0.0.11500', draft: false, prerelease: false, assets: [] });
-      assert.equal(movePackageNeeded(clean.gh), true, 'an earlier desktop-v release has a disk image and moves nobody');
-      clean.all.pop();
-      assert(await attempt(clean, '0.0.12000', true));
-      assert.equal(movePackageNeeded(clean.gh), false);
-      assert.equal(clean.steps.length, 9);
-      for (const release of clean.all.slice(1)) {
-        release.draft = true;
-        assert.equal(movePackageNeeded(clean.gh), true, `${release.tag_name} is only a draft`);
-        release.draft = false;
-      }
-      const site = github();
-      assert.equal(await attempt(site, '0.0.12000', false), false, 'without the package for the old ID, nothing is public');
-      assert.equal(site.steps.length, 0);
-      for (const name of clean.steps) for (const moment of ['before', 'after', ...name.startsWith('upload') ? ['short'] : [], ...name.startsWith('publish') ? ['late'] : []])
-        for (const removal of [null, ['delete', 'before'], ['delete', 'after'], ['delete', 'late'], ['read', 'before']])
-        for (const nextRun of [false, true]) {
-          const site = github(), label = `${name} ${moment}, then ${removal}, ${nextRun ? 'a newer run' : 'the same run'}`;
+      assert(await attempt(clean, '0.0.12000'));
+      assert.deepEqual(clean.steps, ['create', 'upload 0', 'upload 1', 'upload 2', 'publish']);
+      for (const name of clean.steps) for (const moment of ['before', 'after', ...name.startsWith('upload') ? ['short'] : [], ...name === 'publish' ? ['late'] : []])
+        for (const removal of [null, ['delete', 'before'], ['delete', 'after'], ['delete', 'late'], ['read', 'before']]) {
+          const site = github(), label = `${name} ${moment}, then ${removal}`;
           site.failures.push([name, moment]);
           if (removal) site.failures.push(removal);
-          assert.equal(await attempt(site, '0.0.12000', true), false, label);
-          const publicBefore = site.all.filter(release => !release.draft).map(release => release.id);
-          let withOld = true, version = '0.0.12000', done = false;
-          for (let turn = 0; turn < 3 && !done; turn++) {
-            if (nextRun) { withOld = movePackageNeeded(site.gh); version = `0.0.${12003 + turn * 3}`; }
-            done = await attempt(site, version, withOld);
-          }
-          assert(done && site.shown(/^mac-v/), label);
-          assert.equal(movePackageNeeded(site.gh), false, label);
-          assert(publicBefore.every(id => site.all.some(release => release.id === id)), label);
-          if (!nextRun) assert.deepEqual(site.all.map(release => [release.tag_name, release.draft]),
-            [['desktop-v0.0.11442', false], ['desktop-v0.0.12000', false], ['mac-v0.0.12000', false]], label);
+          assert.equal(await attempt(site, '0.0.12000'), false, label);
+          let done = false;
+          for (let turn = 0; turn < 3 && !done; turn++) done = await attempt(site, '0.0.12000');
+          assert(done, label);
+          assert.deepEqual(site.all.slice(1).map(release => [release.tag_name, release.draft]), [['mac-v0.0.12000', false]], label);
         }
     } finally { rmSync(folder, { recursive: true, force: true }); }
   } finally {

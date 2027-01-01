@@ -13,7 +13,7 @@ import { connectThisMac, launchDesktopApp } from '../support/desktop.ts';
 function snapshot(label: string, ready = true): { digest: string; payload: ScreenPayload } {
   const source: Record<string, string> = {
     'web/dist/index.html': `<!doctype html><html><head><meta charset="utf-8"><title>Screen ${label}</title></head><body style="margin:4rem;background:${label === 'A' ? '#e9f3fa' : '#eaf7ed'};font:24px system-ui"><h1>Screen ${label}</h1><p id="script">Script has not started</p><script src="/static/screen-marker.js"></script></body></html>`,
-    'static/screen-marker.js': `document.getElementById('script').textContent='Script ${label}';${ready ? "document.documentElement.dataset.panelsReady='true';" : ''}`,
+    'static/screen-marker.js': `document.getElementById('script').textContent='Script ${label}';${ready ? "document.documentElement.dataset.regularStaffReady='true';" : ''}`,
   };
   const manifest: ScreenPayload['manifest'] = {
     version: 1,
@@ -43,6 +43,7 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     if (request.url === '/api/meta') {
       response.end(JSON.stringify({
         app_sha: current.toLowerCase().repeat(40),
+        ios_home_compatibility_level: 3,
         compatibility: { desktop_shell: { minimum_bridge_version: 1 } },
         screens: { sha256: copies[current].digest },
         waiting_screens: waiting === null ? null : { sha256: copies[waiting].digest },
@@ -52,7 +53,7 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     const digest = request.url?.match(/^\/api\/screens\/([a-f0-9]{64})$/)?.[1];
     const copy = Object.values(copies).find((candidate) => candidate.digest === digest);
     if (copy && digest) {
-      const identity = request.headers['x-panels-client'];
+      const identity = request.headers['x-regular-staff-client'];
       const origin = request.headers.origin;
       downloads.push({ digest, identity: Array.isArray(identity) ? identity[0] : identity, origin: Array.isArray(origin) ? origin[0] : origin });
       response.end(JSON.stringify(copy.payload));
@@ -86,7 +87,7 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     waiting = null;
     await expect(page.locator('h1')).toHaveText('Screen B', { timeout: 35_000 });
     await expect(page.locator('#script')).toHaveText('Script B');
-    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.panelsReady)).toBe('true');
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.regularStaffReady)).toBe('true');
     await captureSuccess(page, 'screens-B.png');
     const response = await page.evaluate(async () => {
       const reply = await fetch('/static/screen-marker.js');
@@ -111,7 +112,7 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await expect(page.locator('h1')).toHaveText('Screen D', { timeout: 35_000 });
     await expect(page.locator('#script')).toHaveText('Script D');
-    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.panelsReady)).toBe('true');
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.regularStaffReady)).toBe('true');
     await captureSuccess(page, 'screens-retry.png');
   } finally {
     await desktop?.app.close();
