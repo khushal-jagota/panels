@@ -43,7 +43,12 @@ import WebKit
     var lockedAnswers: [PageAnswers.Field]? {
         didSet {
             guard oldValue != lockedAnswers else { return }
-            if lockedAnswers != nil { lock() }
+            if lockedAnswers != nil {
+                #if os(iOS)
+                (webView as? SealedWebView)?.showMicrophones([], api: APIClient(baseURL: home))
+                #endif
+                lock()
+            }
             else { webView?.callAsyncJavaScript("regularStaffLock(null, false)", in: nil, in: Self.world) }
         }
     }
@@ -161,6 +166,9 @@ import WebKit
 
     func sleep() {
         guard !isAsleep, isFull?.wrappedValue != true else { return }
+        #if os(iOS)
+        (webView as? SealedWebView)?.cancelDictation()
+        #endif
         isAsleep = true
         // A page that still loads keeps the turn from the others.
         if isShown { webView?.removeFromSuperview() } else { close() }
@@ -275,6 +283,9 @@ import WebKit
         view.navigationDelegate = door
         view.uiDelegate = door
         #if os(iOS)
+        view.returnWords = { [weak self] field, words in
+            self?.sendVoice(["field": field, "words": words])
+        }
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
@@ -284,7 +295,31 @@ import WebKit
         return view
     }
 
+    func sendVoice(_ data: [String: Any]) {
+        webView?.callAsyncJavaScript("regularStaffVoice(data)", arguments: ["data": data], in: nil, in: Self.world)
+    }
+
+    #if os(iOS)
+    fileprivate func hearVoice(_ body: [String: Any], in view: SealedWebView) {
+        guard view === webView else { return }
+        let api = APIClient(baseURL: home)
+        if let boxes = body["boxes"] as? [[String: Double]] {
+            if lockedAnswers == nil { view.showMicrophones(boxes, api: api) }
+        } else {
+            Task { [weak self, weak view] in
+                struct Setup: Decodable, Sendable { let configured: Bool }
+                let setup: Setup? = try? await api.get("/api/conversation/voice-transcriptions")
+                guard let self, let view, view === webView, setup?.configured == true else { return }
+                sendVoice(["voiceEnabled": true])
+            }
+        }
+    }
+    #endif
+
     private func stop(_ reason: String) {
+        #if os(iOS)
+        (webView as? SealedWebView)?.cancelDictation()
+        #endif
         webView = nil; height = nil; takesDrag = nil; turn = nil
         isTall = false; isShown = !isPart
         pendingHeight = nil; pressing = false; grown = nil; settling?.cancel()
@@ -392,6 +427,12 @@ import WebKit
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         #if os(iOS)
+        if message.frameInfo.isMainFrame, let view = message.webView as? SealedWebView,
+           let body = message.body as? [String: Any], let kind = body["kind"] as? String,
+           kind == "voiceFields" || kind == "voiceBoxes" {
+            frame?.hearVoice(body, in: view)
+            return
+        }
         if message.name == SealedFrame.fieldDoor { frame?.hearField(message.body); return }
         #endif
         if message.name == SealedFrame.touchDoor { if let takes = message.body as? Bool { frame?.hearTouch(takes) } }

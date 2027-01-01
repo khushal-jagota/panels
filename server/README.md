@@ -120,6 +120,7 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 | GET | `/conversations/:conversation_id/events/:sequence/detail` |
 | POST | `/conversations/:conversation_id/send` |
 | GET, HEAD | `/conversations/:conversation_id/files/:stored_file_id` |
+| GET | `/voice-transcriptions` |
 | POST | `/voice-transcriptions` |
 | POST | `/conversations/:conversation_id/interrupt` |
 | DELETE | `/conversations/:conversation_id/held-prompts/:held_prompt_id` |

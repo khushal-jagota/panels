@@ -20,6 +20,9 @@
   import { sendCardKey } from "../../lib/keyboard/pageBox";
   import { hearAnswers, placeAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
+  import PageMicrophones, { type VoiceBox } from "./PageMicrophones.svelte";
+  import { fetchJson } from "../../lib/api";
+  import { voiceCaptureSupported } from "../../lib/conversation/voiceCapture";
   import LoadingShape from "../LoadingShape.svelte";
   import { EASE, TIMINGS } from "../../lib/motion/timings";
   import { PICTURE_HEIGHT } from "../../lib/pictureSize";
@@ -123,7 +126,7 @@
   /** The page of an agent that asks first runs in a page of the home, which asks for it. */
   let closedPage = $state.raw<{ frameUrl:string; attributes: string; styles: string; inside: string; html: string } | null>(null);
   /** The height of the line over a closed page. */
-  let above = 0;
+  let above = $state(0);
   const placed = $derived(page !== null || source !== null || closedPage !== null);
 
   /** Keep buttons still during a press. A resting pointer must not hold a closed page open. */
@@ -162,7 +165,8 @@
   let answered = false;
   /** Says that a person pressed in the frame. The first one is from our own script in the frame,
    *  which runs before the HTML of the writer, so the writer cannot speak through it. */
-  let presses: MessagePort | null = null;
+  let presses = $state.raw<MessagePort | null>(null);
+  let voiceBoxes = $state.raw<VoiceBox[]>([]);
   let endRun = () => {};
   /** The page answered or stopped, so the next one can load. */
   let settle = () => {};
@@ -181,6 +185,7 @@
     answered = false;
     presses?.close();
     presses = null;
+    voiceBoxes = [];
   }
   function run(): void {
     keepPlace();
@@ -319,14 +324,20 @@
     if (closedPage && frameWord(event.data) === "waits") return say(frameSays("page", { ...closedPage }));
     // A closed page ended itself, and the page around it opens it again without its scripts.
     if (closedPage && frameWord(event.data) === "height") above = Number(event.data.top) || 0;
-    if (closedPage && frameWord(event.data) === "again") { presses?.close(); presses = null; return; }
+    if (closedPage && frameWord(event.data) === "again") { presses?.close(); presses = null; voiceBoxes = []; return; }
     const message = readFrameMessage(event.data);
     if (!message) return onsay?.(event, say);
     if (message.kind === "start") {
       if (presses || !event.ports[0]) return;
       presses = event.ports[0];
       const port = presses;
-      port.onmessage = ({ data }: MessageEvent<FramePress | { original: number } | { edited: true }>) => {
+      port.onmessage = ({ data }: MessageEvent<FramePress | { original: number } | { edited: true } | { voiceFields: true } | { voiceBoxes: VoiceBox[] }>) => {
+        if ("voiceFields" in data) {
+          if (voiceCaptureSupported()) void fetchJson<{ configured: boolean }>("/api/conversation/voice-transcriptions")
+            .then(({ configured }) => { if (configured && presses === port) port.postMessage({ voiceEnabled: true }); }, () => {});
+          return;
+        }
+        if ("voiceBoxes" in data) { voiceBoxes = data.voiceBoxes; return; }
         // Two presses or two lines of typing can add exactly the same height.
         if ("edited" in data) { onreview?.(false); grownAt = -Infinity; return; }
         if ("original" in data) {
@@ -527,6 +538,9 @@
           onload={() => { if (source) { answered = true; settleHeight(); } }} style:color-scheme={appearance.theme}
           style:height={inside !== undefined ? `${100 / scale}%` : frameHeight === null ? undefined : `${frameHeight}px`}
           style:width={inside !== undefined ? `${100 / scale}%` : undefined} style:transform={scale === 1 ? undefined : `scale(${scale})`}></iframe>
+      {/if}
+      {#if shown && frame && presses && voiceBoxes.length && !answers}
+        {#key presses}<PageMicrophones boxes={voiceBoxes} port={presses} {frame} {above} {scale} />{/key}
       {/if}
       {#if !shown}
         <div class="waiting" class:over={placed} data-html-loading role="img" aria-label={`Loading ${title}`} style:height={`${expected}px`}>
