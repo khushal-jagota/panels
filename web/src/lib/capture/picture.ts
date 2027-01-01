@@ -10,6 +10,29 @@ export function between(a: Point, b: Point, width: number, height: number): Box 
     h: Math.max(1, Math.min(height, Math.ceil(Math.max(a.y, b.y))) - y) };
 }
 
+export function grip(box: Box | undefined, p: Point, radius: number) {
+  if (!box) return "new";
+  const x = p.x - box.x, y = p.y - box.y;
+  if (x < -radius || y < -radius || x > box.w + radius || y > box.h + radius) return "new";
+  // Keep the center available for moving even a small mark.
+  const edge = (v: number, length: number) => v <= Math.min(radius, length/3) ? -1 : v >= length - Math.min(radius, length/3) ? 1 : 0;
+  const dx = edge(x, box.w), dy = edge(y, box.h);
+  if (!dx && !dy) return "move";
+  return { dx, dy, cursor: dx && dy ? dx === dy ? "nwse-resize" : "nesw-resize" : dx ? "ew-resize" : "ns-resize" };
+}
+
+export function adjust(box: Box, handle: Exclude<ReturnType<typeof grip>, "new">, start: Point, p: Point, width: number, height: number): Box {
+  if (handle === "move") return { ...box,
+    x: Math.max(0, Math.min(width - box.w, box.x + Math.round(p.x - start.x))),
+    y: Math.max(0, Math.min(height - box.h, box.y + Math.round(p.y - start.y))) };
+  const { dx, dy } = handle;
+  const x = box.x + (dx < 0 ? box.w : 0), y = box.y + (dy < 0 ? box.h : 0);
+  return between({ x, y }, {
+    x: dx ? x + dx * box.w + Math.round(p.x - start.x) : x + box.w,
+    y: dy ? y + dy * box.h + Math.round(p.y - start.y) : y + box.h,
+  }, width, height);
+}
+
 /** Find small connected contours, including spaces between adjacent letters. Use the
  * same pixels for an iframe, a photograph and a native window. No DOM access or OCR. */
 export async function contours({ width, height, data }: ImageData): Promise<Box[]> {
@@ -88,7 +111,7 @@ export function holds(region: Box, box: Box, slack: number): boolean {
 }
 
 /** The review thumbnail and the outgoing file share this one encoding. */
-export function renderPicture(image: HTMLImageElement, box: Box, crop: boolean, region?: Box): string {
+export async function renderPicture(image: HTMLImageElement, box: Box, crop: boolean, region?: Box): Promise<string> {
   const canvas = document.createElement("canvas");
   const out = crop ? box : region ?? { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight };
   canvas.width = out.w;
@@ -103,7 +126,13 @@ export function renderPicture(image: HTMLImageElement, box: Box, crop: boolean, 
     ctx.strokeStyle = "white"; ctx.lineWidth = 5*scale; ctx.stroke();
     ctx.strokeStyle = "#2059e9"; ctx.lineWidth = 2.5*scale; ctx.stroke();
   }
-  return canvas.toDataURL("image/png");
+  return new Promise((resolve, reject) => canvas.toBlob(blob => {
+    if (!blob) return reject(new Error("Cannot prepare the picture."));
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(blob);
+  }, "image/png"));
 }
 
 export function pictureFile(png: string) {

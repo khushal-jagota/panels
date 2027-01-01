@@ -161,7 +161,7 @@ export type CaptureKeysView = { keys: CaptureKeys; taken: boolean };
 /** A small window of ours over another app. */
 export type CaptureNotice =
   | { kind: 'sheet'; title: string; text: string; yes: string; no?: string; window?: boolean }
-  | { kind: 'guide'; title: string; text: string; demo?: 'switch' | 'plus'; action?: string; stop?: boolean }
+  | { kind: 'guide'; title: string; text: string; action?: string; stop?: boolean }
   | { kind: 'pill'; text: string; busy?: boolean }
   | { kind: 'keys'; over: boolean };
 export type CapturePicture = {

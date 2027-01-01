@@ -203,7 +203,7 @@ When the person changes to a different server, no draft, message or decision for
 3. “Quit & Reopen” or “Later”. The app then takes the picture after it opens again. With “Later”, the guide offers **Open again**.
 4. At the first picture, and sometimes later, the question about the “private window picker”, with **Allow**.
 
-The app cannot read the list in System Settings. The guide says at intervals what to do if Regular Staff is not in it. The waiting window is in `capture-permission.json`. The main window stays hidden until the panel covers it, and it opens behind the earlier window.
+The app cannot read the list in System Settings. The guide shows both the switch and the + instructions from the start. A helper follows the window by process and window ID every 16 ms. It reports only changes and exits when the guide closes its pipe. Fresh processes still check permission separately. The waiting window is in `capture-permission.json`. The main window stays hidden until the panel covers it, and it opens behind the earlier window.
 
 **The keys.** **Change Keys…** in the Regular Staff menu sets other keys, and **Use ⌥⇧S in Other Apps** turns them off outside the app. If another app has the keys, the + menu and a sidebar card say so. macOS registers keys for two apps without a word, so the helper asks for them alone. That fails if another app holds them alone, and then no press reaches Regular Staff. If the other app shares them, both apps get each press. Bridge 10 tells the screens the keys. Bridge 9 shells keep Option + Shift + S, and older shells show no pointing.
 

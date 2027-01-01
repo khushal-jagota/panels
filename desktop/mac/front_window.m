@@ -3,8 +3,10 @@
 //   front-window                 the first ordinary window of the front app
 //   front-window permission      the Screen Recording permission, and the windows that macOS shows for it.
 //                                A running app can keep an old answer, a new process reads the true one.
+//   front-window follow PID ID   streams changes to one known window until the guide closes
 //   front-window keys LETTER MODIFIERS   says if another app or macOS itself takes these keys away
 //   front-window raise PID ID    brings that window to the front, and fails if it is closed
+#include <poll.h>
 #import <Carbon/Carbon.h>
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -64,6 +66,28 @@ static int permission(void) {
   return print(found);
 }
 
+// The parent closes stdin when the guide changes windows or goes away.
+static int follow(pid_t pid, CGWindowID wanted) {
+  struct pollfd input = { .fd = STDIN_FILENO, .events = POLLIN };
+  NSDictionary *last = nil;
+  do {
+    @autoreleasepool {
+      NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, wanted));
+      NSDictionary *window = windows.firstObject;
+      if (!window || number(window) != wanted || owner(window) != pid) return 0;
+      NSDictionary *next = described(window);
+      if (!next) return 0;
+      if (![last isEqual:next]) {
+        print(next);
+        putchar('\n');
+        fflush(stdout);
+        last = next;
+      }
+    }
+  } while (poll(&input, 1, 16) == 0);
+  return 0;
+}
+
 static int bringForward(pid_t pid, CGWindowID wanted) {
   NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
   if (!app) return 1;
@@ -104,6 +128,7 @@ int main(int count, char **words) {
     if (count == 1) return front();
     if (count == 2 && !strcmp(words[1], "permission")) return permission();
     if (count == 4 && !strcmp(words[1], "keys")) return keysFree(words[2][0], (UInt32)atoi(words[3]));
+    if (count == 4 && !strcmp(words[1], "follow")) return follow(atoi(words[2]), (CGWindowID)strtoul(words[3], NULL, 10));
     if (count == 4 && !strcmp(words[1], "raise")) return bringForward(atoi(words[2]), (CGWindowID)strtoul(words[3], NULL, 10));
     return 2;
   }
