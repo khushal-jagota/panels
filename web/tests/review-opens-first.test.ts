@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { tabStorage } from "./support/tabStorage";
 import { expect, it, vi } from 'vitest';
-import { mount, unmount } from 'svelte';
+import { mount, tick, unmount } from 'svelte';
 
 const posted = vi.hoisted(() => [] as (string | undefined)[]);
 vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
@@ -19,7 +19,7 @@ import { recallSentMessages, saveSentMessages } from './support/outbox';
 // sent messages. Its reply box saved the list before the list had read its saved copy, so the
 // message was gone from the tab and never sent. This module has not opened the list yet, as
 // after a reload.
-it('keeps and sends a waiting message when Review opens first after a reload', async () => {
+it('sends the waiting message before a new reply with a file pasted while Review opens after a reload', async () => {
   tabStorage(true);
   vi.stubGlobal('fetch', async () => { throw new TypeError('Failed to fetch'); });
   await saveSentMessages('owner:chief', [{
@@ -36,11 +36,39 @@ it('keeps and sends a waiting message when Review opens first after a reload', a
   const { default: ReviewStaffMessage } = await retry;
   expect(importSettled(key)).toBe(true);
   expect(cachedImport(key, load)).toBe(retry);
+  const queue = await import('../src/lib/review/queueWatch');
+  vi.spyOn(queue, 'watchQueue').mockReturnValue({ refresh() {}, close() {} });
+  const lookup = await import('../src/lib/sendAnswers');
+  const { attachmentUploadAdapter } = await import('../src/lib/conversation/attachmentUploads/adapter');
+  const { postOwnerSend } = await import('../src/lib/conversation/ownerSend');
+  let resolve!: (id: string) => void;
+  const pending = new Promise<string>(done => { resolve = done; });
+  vi.spyOn(lookup, 'conversationOf').mockReturnValue(pending);
+  const file = new File(['hello'], 'note.txt', { type: 'text/plain' });
+  const status = { upload_id: 'note', filename: file.name, state: 'ready' as const,
+    destination: { kind: 'chief' as const, id: 'chief', expected_conversation_id: null },
+    byte_count: 5, received_bytes: 5, media_type: file.type, expires_at: 999999, error: null };
+  vi.spyOn(attachmentUploadAdapter, 'reserve').mockResolvedValue(status);
+  vi.spyOn(attachmentUploadAdapter, 'transfer').mockResolvedValue(status);
   const review = mount(ReviewStaffMessage, { target: document.body });
   try {
-    await vi.waitFor(() => expect(posted).toEqual(['waiting']));
-    expect((await recallSentMessages('owner:chief')).map(message => message.messageId)).toEqual(['waiting']);
+    await tick();
+    const input = document.querySelector<HTMLTextAreaElement>('[data-review-reply]')!;
+    input.dispatchEvent(Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData: { files: [file] } }));
+    input.value = 'Read';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    expect(document.querySelector('.chat-att')).toBeTruthy();
+    document.querySelector<HTMLButtonElement>('[data-review-send]')!.click();
+    resolve('c');
+    await vi.waitFor(() => expect(posted).toEqual(['waiting', expect.any(String)]));
+    expect((await recallSentMessages('owner:chief')).map(message => message.messageId)).toEqual(posted);
+    expect(postOwnerSend).toHaveBeenNthCalledWith(2, expect.anything(), expect.objectContaining({
+      conversation_id: 'c', content: [{ piece: 'text', text: 'Read' }, { piece: 'attachment_upload', upload_id: 'note' }]
+    }));
   } finally {
+    resolve('c');
     await unmount(review);
+    vi.restoreAllMocks();
   }
 });

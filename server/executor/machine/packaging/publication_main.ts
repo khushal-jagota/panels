@@ -15,6 +15,7 @@ import { publication_id } from '../../../environments/release/publication_identi
 import type { MacRuntimePublication } from '../../../environments/release/mac_publication_contracts.ts';
 import { assemble_mac_runtime, build_mac_package } from './build.ts';
 import { MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
+import { MAC_RUNTIME_MESSAGES_HELPER } from '../../../installation/service_definition.ts';
 import { PUBLICATION_MAC_VALIDATION_SECONDS } from '../../../environments/release/publication_configuration.ts';
 
 export async function extract_publication_archive(archive: string, output: string): Promise<void> {
@@ -112,6 +113,7 @@ export function publication_main(args: string[]): Promise<0 | 1> {
         '--strict',
         '--verbose=2',
         join(relocated, MAC_RUNTIME_LAUNCHER_APP),
+        join(relocated, MAC_RUNTIME_MESSAGES_HELPER),
       ],
       {
         timeout_seconds: PUBLICATION_MAC_VALIDATION_SECONDS,

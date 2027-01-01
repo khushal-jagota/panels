@@ -97,6 +97,13 @@ if (location.protocol === 'regularstaff:' && location.host === 'app' && process.
     allowedUntil = 0;
     return call('capturePreview', bounds);
   };
+  // The screens take this before any artifact is there, and an artifact that asks later gets nothing.
+  let picturesTaken = false;
+  bridge.pagePictures = () => {
+    if (picturesTaken) throw new Error('The screens have this already.');
+    picturesTaken = true;
+    return bounds => ipcRenderer.invoke('regular-staff:page-picture', bounds) as Promise<string>;
+  };
   bridge.onCapture = listener => {
     if (listening) throw new Error('Already listening.');
     listening = true;

@@ -464,6 +464,22 @@ export class HomeExecutorRegistry {
     return presence.is_present() ? 'present' : 'away';
   }
   /**
+   * The first machine of a new Mac home runs from the package of the home, which has no Messages
+   * helper. Its code is the code of this home, so it can take the helper.
+   */
+  takes_messages_helper(machine_id: string): boolean {
+    const presence = this.get(machine_id)?.presence;
+    const updates = this.update_service_for(machine_id);
+    return (
+      presence !== undefined &&
+      updates?.platform === 'darwin' &&
+      presence.is_present() &&
+      !presence.supports_messages() &&
+      updates.current_app_sha !== null &&
+      presence.current_identity()?.application_revision === updates.current_app_sha
+    );
+  }
+  /**
    * Null when the machine is away. A mailbox command is saved, so the messages go only through
    * the channel.
    */
@@ -473,7 +489,11 @@ export class HomeExecutorRegistry {
   ): Promise<{ readonly error: string | null; readonly relay: MachineRelay | null } | null> {
     this.admit();
     const endpoint = this.get(machine_id);
-    if (!endpoint || this.messages_presence(machine_id) !== 'present') return null;
+    if (
+      !endpoint ||
+      (this.messages_presence(machine_id) !== 'present' && !this.takes_messages_helper(machine_id))
+    )
+      return null;
     const channel = this.channels.expect(machine_id);
     const command = await endpoint.mailbox.put_mac_sources_request({
       ...request,

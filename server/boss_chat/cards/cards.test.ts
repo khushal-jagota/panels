@@ -17,6 +17,7 @@ import { ScriptedBackendRegistry } from '../../conversation/testing/scripted_reg
 import { CHIEF, OWNER } from '../../core/contracts.ts';
 import { startServer, type StartedServer } from '../../core/start.ts';
 import { create_test_environment_runtime } from '../../environments/testing/composition.ts';
+import { Signal } from '../../core/changes/index.ts';
 import type { Memory } from '../../memory/memory.ts';
 import { write_claims_card } from '../../review_skips/claims.ts';
 import { launch_headers } from '../../testing/launch_identity.ts';
@@ -74,6 +75,7 @@ async function home() {
     { id: 2, text: 'The office is in Rome.' },
   ];
   const memory = {
+    agents_changed: new Signal(),
     front: { claims: () => claims, judge: judged },
     start() {},
     close: async () => {},

@@ -5,8 +5,8 @@
   import DraftComposer from './conversation/DraftComposer.svelte';
   import type {PendingAttachment, UploadDestination} from '../lib/conversation/attachmentUploads/contracts';
   import {voiceNoteInBox} from '../lib/conversation/voiceNotes.svelte';
-  let {answers,uploadDestination,text=$bindable(''),intakeBusy=$bindable(false),voiceActive=$bindable(false),textKey,attachmentDisabled=false,sendDisabled=false,placeholder='Reply…',label='Reply',sendLabel='Send reply',preserveHeight=false,sending=false,note,onSend,onError}: {
-    answers?:ReplyAnswers;uploadDestination:UploadDestination;text?:string;intakeBusy?:boolean;voiceActive?:boolean;textKey:string;attachmentDisabled?:boolean;sendDisabled?:boolean;placeholder?:string;label?:string;sendLabel?:string;preserveHeight?:boolean;sending?:boolean;note?:string;onSend:()=>Promise<void>|void;onError:(error:unknown)=>void;
+  let {answers,uploadDestination,text=$bindable(''),intakeBusy=$bindable(false),voiceActive=$bindable(false),textKey,attachmentDisabled=false,placeholder='Reply…',label='Reply',sendLabel='Send reply',preserveHeight=false,sending=false,note,onSend,onError}: {
+    answers?:ReplyAnswers;uploadDestination:UploadDestination;text?:string;intakeBusy?:boolean;voiceActive?:boolean;textKey:string;attachmentDisabled?:boolean;placeholder?:string;label?:string;sendLabel?:string;preserveHeight?:boolean;sending?:boolean;note?:string;onSend:()=>Promise<void>|void;onError:(error:unknown)=>void;
   }=$props();
   setContext(shownAnswers, () => answers?.text ?? "");
   let uploads=$state.raw<PendingAttachment[]>([]);
@@ -23,7 +23,7 @@
   $effect(()=>{voiceActive=voice.state.phase!=='idle';});
   export function focus(): void { input?.focus(); }
   async function submit():Promise<void>{
-    if(answers?.waits || locked || sendDisabled || !hasReply || voice.state.phase!=='idle')return;
+    if(answers?.waits || locked || !hasReply || voice.state.phase!=='idle')return;
     sentText=text; sentAttachments=uploads.map(file=>file.fileName); starting=true;
     if(preserveHeight)held={box:Math.max(held?.box??0,root?.getBoundingClientRect().height??0),input:Math.max(held?.input??0,input?.getBoundingClientRect().height??0)};
     try { await onSend(); } finally { starting=false; }
@@ -38,7 +38,7 @@
     sentText={locked && sentText !== undefined ? sentText : null} sentAttachmentNames={locked ? sentAttachments : []}
     inputAttributes={{'data-review-reply':''}}
     onsubmit={()=>void submit()}
-    send={{label:sendLabel,ready:hasReply,sending,allowWhileIntake:true,disabled:sendDisabled || answers?.waits || !hasReply,onclick:()=>void submit(),attributes:{'data-review-send':''}}}
+    send={{label:sendLabel,ready:hasReply,sending,allowWhileIntake:true,disabled:answers?.waits || !hasReply,onclick:()=>void submit(),attributes:{'data-review-send':''}}}
     {voice}/>
   {#if note}<p class="review-reply-note" data-review-reply-note>{note}</p>{/if}
 </div>

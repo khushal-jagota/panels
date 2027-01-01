@@ -19,6 +19,10 @@ export function createVoiceRoutes(options: {
   writes: ConversationHttpWriteScope;
 }): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
+    app.get('/voice-transcriptions', async (_request, reply) => {
+      reply.header('cache-control', 'no-store');
+      return { configured: voice_key(services.saved_keys, services.config) !== null };
+    });
     app.post('/voice-transcriptions', async (request, reply) => {
       const time_ended = AbortSignal.timeout(VOICE_ANSWER_LIMIT_SECONDS * 1000);
       return options.writes.run(async () => {

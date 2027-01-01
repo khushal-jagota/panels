@@ -119,9 +119,12 @@ export class Accounts {
     );
     if (row.state === 'active' && ways(row.service).unavailable?.(row.account_id))
       account.unavailable = true;
-    const mac = ways(row.service).mac?.(row);
-    if (mac) account.mac = mac;
     return account;
+  }
+  /** The state of a Mac reads the database itself, so it comes after the read of the accounts. */
+  private with_mac(row: AccountRow, account: ConnectionAccount): ConnectionAccount {
+    const mac = this.runtime.ways(row.service).mac?.(row);
+    return mac ? { ...account, mac } : account;
   }
   async retry_google_api(account_id: string): Promise<{ checked: boolean }> {
     const row = this.read(account_id);
@@ -133,15 +136,19 @@ export class Accounts {
   }
   list(): ConnectionAccount[] {
     const { database } = this.runtime;
-    return database.read((sql) =>
+    const listed = database.read((sql) =>
       data
         .list_accounts(sql)
         .filter((row) => !this.runtime.home_only(row.service))
         .map((row) => ({
-          google_api: this.runtime.logins.google_api(row),
-          ...this.describe(sql, row),
+          row,
+          account: {
+            google_api: this.runtime.logins.google_api(row),
+            ...this.describe(sql, row),
+          },
         })),
     );
+    return listed.map(({ row, account }) => this.with_mac(row, account));
   }
   /**
    * The ID that the service gives this person, for Google the address. It outlives the account. If
@@ -166,9 +173,11 @@ export class Accounts {
     );
   }
   show(account_id: string): ConnectionAccount {
-    return this.runtime.database.read((sql) =>
-      this.describe(sql, data.read_account(sql, account_id)),
-    );
+    const { row, account } = this.runtime.database.read((sql) => {
+      const found = data.read_account(sql, account_id);
+      return { row: found, account: this.describe(sql, found) };
+    });
+    return this.with_mac(row, account);
   }
   /** An agent names an account by its ID, its address or its service. */
   find(named: string): AccountRow {

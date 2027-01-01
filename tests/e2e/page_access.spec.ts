@@ -180,7 +180,6 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await page.getByRole('link', { name: 'Own page' }).click();
     const file = page.frameLocator('iframe[data-file-preview-html]').frameLocator('iframe');
     await expect(file.locator('h1')).toHaveText('Ferns');
-    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-artifact-viewer-fade'));
     await file.locator('#site').click();
     await expect(link).toContainText(`${other}/link?all=words`);
     await link.getByRole('button', { name: 'Cancel' }).click();

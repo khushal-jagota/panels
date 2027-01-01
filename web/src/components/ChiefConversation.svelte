@@ -28,7 +28,7 @@
   } from "../lib/conversation/wire";
 
   import type { ViewerTarget } from "../lib/filePreview";
-  let { requestedConversationId = null, openedFile = null, onOpenFile }: { requestedConversationId?: string | null; openedFile?: ViewerTarget | null; onOpenFile?: (file: ViewerTarget | null) => void } = $props();
+  let { requestedConversationId = null, openedFile = null, onOpenFile }: { requestedConversationId?: string | null; openedFile?: ViewerTarget | null; onOpenFile: (file: ViewerTarget | null, moves: boolean) => void } = $props();
   const navigation = (() => {
     const value = navigationApplication();
     if (!value) throw new Error("Chief conversation requires the application navigation owner");

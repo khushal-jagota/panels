@@ -1,5 +1,4 @@
 import { leavePictures, forgetPictures } from "../packages/pictureFlight";
-import { leaveFilePage } from "./artifactViewer.svelte";
 import { pageAt } from "../pageSwipe/pageAddress";
 import { tick, untrack } from "svelte";
 import { parseShellDestination, type ShellDestination } from "../shellDestination";
@@ -50,10 +49,7 @@ export function followPages(show: (page: ShellDestination) => void): () => void 
     const back = type ? type === "traverse" : event.type === "popstate" && !!history.state?.pageMove;
     if (!entries && !phonePlace.on && !history.state?.pageMove) history.replaceState({ ...history.state, pageMove: true }, "");
     const differentPage = pageAt(hash) !== pageAt(location.hash);
-    if (differentPage) {
-      leaveFilePage();
-      leavePictures();
-    }
+    if (differentPage) leavePictures();
     prepare?.(hash, location.hash, back, entries?.currentEntry?.key);
     hash = location.hash;
     const page = currentPage();

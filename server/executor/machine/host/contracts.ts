@@ -27,7 +27,7 @@ export interface MachineHostLoop extends MachineOwnedService {
   start(): void;
 }
 export interface MachineHostUpdates extends MachineHostLoop {
-  start(on_selected?: () => void): void;
+  start(on_kept?: () => void): void;
   offer(update: MacUpdateCheck): void;
 }
 export interface MachineInvocation {

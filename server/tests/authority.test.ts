@@ -268,7 +268,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
             }
           : { models: null, problem: { kind: 'no_model' } },
       check: async () => null,
-      did_not_answer: (agent_label) => ({ kind: 'did_not_answer', agent_label }),
+      did_not_answer: () => ({ kind: 'did_not_answer', agent_label: 'First' }),
+      in_use: () => '',
+      without_removed_accounts: (choices) => choices,
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
       run: async (_, work) => {
@@ -362,6 +364,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                 start: () => {},
                 close: async () => {},
                 try_again: () => {},
+                agents_changed: () => {},
                 view: () => ({ waiting: 0, set_aside: 0 }),
                 not_used: () => [],
                 read_note: async () => {

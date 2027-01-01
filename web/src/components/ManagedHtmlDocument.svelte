@@ -3,12 +3,16 @@
   import FileWait from "./FileWait.svelte";
   import { watchFramePage, type FramePage } from "../lib/framePage";
   import type { RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
+  import { hearFileLinks, hearFrame } from "../lib/pageMove/artifactViewer.svelte";
+  import { visit } from "../lib/pageMove/visit";
 
-  let { href, label, active = true, reloadSignal = 0, watchPage = watchFramePage, registerArtifactFrame }: {
+  let { href, label, active = true, reloadSignal = 0, watchPage = watchFramePage,
+    registerArtifactFrame = (frame) => hearFileLinks(frame, visit, visit) }: {
     href: string; label: string; active?: boolean; reloadSignal?: number;
     /** How the page in a frame reports, where this window cannot read it (the desktop app's
      *  previews). */
     watchPage?: typeof watchFramePage;
+    /** What the place around the frame does with it. Without this, a link opens its page. */
     registerArtifactFrame?: RegisterManagedArtifactFrame;
   } = $props();
   let page = $state.raw<FramePage | null>(null);
@@ -18,8 +22,9 @@
   function artifactFrame(element: HTMLIFrameElement) {
     page = null;
     const stopWatching = watchPage(element, (next) => { page = next; });
-    const stopRegistered = registerArtifactFrame?.(element);
-    return { destroy: () => { stopWatching(); stopRegistered?.(); } };
+    const stopHearing = hearFrame(element);
+    const stopRegistered = registerArtifactFrame(element);
+    return { destroy: () => { stopWatching(); stopHearing(); stopRegistered(); } };
   }
 </script>
 

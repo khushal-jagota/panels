@@ -385,7 +385,7 @@ test('the old-server page retries discovery and posts the server API update with
     fetch: async (path, options) => {
       calls.push({ path, options });
       if (options?.method === 'POST') return { ok: !refused, status: 409, json: async () => ({ detail: 'Release changed' }) };
-      return { ok: true, json: async () => ({ app_sha: 'running-server', available: available ? { app_sha: 'next-server' } : null, allowed_actions: failedAttempt ? ['retry'] : available ? ['update'] : [], attempt: failedAttempt ? { attempt_id: 'failed-attempt' } : null, card }) };
+      return { ok: true, json: async () => ({ app_sha: 'running-server', interruption: { agents: card ? ['Build'] : [] }, available: available ? { app_sha: 'next-server' } : null, allowed_actions: failedAttempt ? ['retry'] : available ? ['update'] : [], attempt: failedAttempt ? { attempt_id: 'failed-attempt' } : null, card }) };
     },
   });
   const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -420,7 +420,8 @@ test('the old-server page retries discovery and posts the server API update with
     action: { label: 'Update', does: 'install' }, impact: { sentence: 'Work continues', agents: [] } };
   await refreshPage();
   assert.match(status.textContent, /Update available/);
-  assert.match(status.textContent, /Work continues/);
+  assert.match(status.textContent, /You have 1 agent working\./);
+  assert.doesNotMatch(status.textContent, /Work continues|Build/);
   assert.equal(find('update').textContent, 'Update');
   find('update').handlers.click(); await settle();
   assert.equal(calls.at(-1).path, '/api/updates/install');

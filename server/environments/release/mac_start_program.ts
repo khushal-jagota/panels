@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { probe_signed_launcher } from '../../executor/machine/runtime/launcher_trial.ts';
 import { INSTALLED_NAMES } from '../../installation/names.ts';
 import { MAC_HOME_LAUNCHER_APP } from '../../installation/service_definition.ts';
+import { signed_by_our_team } from '../../installation/mac_signature.ts';
 import { MAC_START_PROGRAM_FILE } from './configuration.ts';
 import type { ReleaseExecution } from './contracts.ts';
 import { run_release_command } from './process.ts';
@@ -15,11 +16,9 @@ import { run_release_command } from './process.ts';
  * of a home and nothing signs it later, so the package needs a program that is already signed.
  */
 const SHA256 = '9d97c99b4f5f2202e0d2ed24a4a02f55793c0ebecef8fdb5b74b22a78067dc80';
-const OUR_SIGNATURE =
-  `=identifier "${INSTALLED_NAMES.mac_joined_machine_app_identifier.earlier[0]}" and anchor apple generic` +
-  ' and certificate 1[field.1.2.840.113635.100.6.2.6] exists' +
-  ' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' +
-  ' and certificate leaf[subject.OU] = "FB99BBDJBA"';
+const OUR_SIGNATURE = signed_by_our_team(
+  INSTALLED_NAMES.mac_joined_machine_app_identifier.earlier[0]!,
+);
 
 /** Puts the program that starts each job of a home in its package. Any difference stops the build. */
 export async function add_mac_start_program(

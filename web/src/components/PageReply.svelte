@@ -26,8 +26,8 @@
   <div class="ticket-artifact-footer-column">
     <ReviewSentLine {composer} />
     <ReviewReplyInput {answers} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
-      bind:text={composer.text} bind:intakeBusy={composer.intakeBusy} attachmentDisabled={!composer.attachmentReady}
-      sendDisabled={!composer.ready} sending={composer.sending} note={composer.returnedNote ?? composer.heldNote}
+      bind:text={composer.text} bind:intakeBusy={composer.intakeBusy}
+      sending={composer.sending} note={composer.returnedNote ?? composer.heldNote}
       onSend={() => composer.send(0, undefined, answers)} onError={problem => composer.error = problem} />
     {#if composer.error}<p role="alert">{String(composer.error)}</p>{/if}
   </div>

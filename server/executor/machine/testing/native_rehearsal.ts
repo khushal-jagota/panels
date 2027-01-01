@@ -1,3 +1,4 @@
+import { scripted_launcher } from '../../../drivers/testing/scripted_launcher.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../../execution_identity.ts';
 import assert from 'node:assert/strict';
 import { lstat, mkdir, readFile, writeFile, cp } from 'node:fs/promises';
@@ -216,7 +217,11 @@ try {
       },
     ],
   ] as const) {
-    const text = `#!${paths.node}\nObject.assign(process.env, ${JSON.stringify(extra)});\nawait import(${JSON.stringify(new URL(`../../../drivers/${script}`, import.meta.url).href)});\n`;
+    const text = scripted_launcher(
+      paths.node,
+      fileURLToPath(new URL(`../../../drivers/${script}`, import.meta.url)),
+      extra,
+    );
     await writeFile(join(bin, name), text, { mode: 0o755 });
   }
   const environment: NodeJS.ProcessEnv = {

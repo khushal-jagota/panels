@@ -42,7 +42,7 @@ export async function build_mac_launcher(output: string, identity: string): Prom
     // A team identity needs the hardened runtime and a secure timestamp, so notarization stays
     // possible.
     const team = identity === '-' ? [] : ['--options', 'runtime', '--timestamp'];
-    await build_messages_helper(join(contents, 'Helpers'), identity, run);
+    await build_messages_helper(dirname(output), identity, run);
     await run(['/usr/bin/codesign', '--force', '--sign', identity, ...team, output]);
     await run(['/usr/bin/codesign', '--verify', '--strict', '--verbose=2', output]);
   } finally {

@@ -138,6 +138,7 @@ export class Learning {
   readonly #writer: GuidanceWriter;
 
   #wait_until = 0;
+  #agent_changes = 0;
   #running: Promise<void> | null = null;
   #timer: ReturnType<typeof setInterval> | undefined;
   #closed = false;
@@ -179,6 +180,12 @@ export class Learning {
   try_again(): void {
     this.#wait_until = 0;
     this.#queue.try_again();
+    this.#check();
+  }
+  /** Work that waited for the agents before goes on with the ones of now. */
+  agents_changed(): void {
+    this.#agent_changes++;
+    this.#wait_until = 0;
     this.#check();
   }
   view(): LearningView {
@@ -273,13 +280,15 @@ export class Learning {
     }
   }
   async #try(work: QueuedWork, ready: Ready): Promise<void> {
+    const changes = this.#agent_changes;
     try {
       await this.#do(work, ready);
     } catch (error) {
       if (this.#closed || this.#options.memory.ready === null) return;
-      if (error instanceof AgentAnswerRefused && error.refusal !== 'failed')
-        this.#wait_until = this.#now + AGENT_WAIT_SECONDS;
-      else if (error instanceof PlannerError && error.code === 'memory_not_ready')
+      if (error instanceof AgentAnswerRefused && error.refusal !== 'failed') {
+        // The agent before can refuse after the change. That says nothing about the one of now.
+        if (changes === this.#agent_changes) this.#wait_until = this.#now + AGENT_WAIT_SECONDS;
+      } else if (error instanceof PlannerError && error.code === 'memory_not_ready')
         this.#wait_until = this.#now + RESTART_WAIT_SECONDS;
       else {
         console.error(`The memory could not learn from ${work.kind} ${work.subject_id}`, error);

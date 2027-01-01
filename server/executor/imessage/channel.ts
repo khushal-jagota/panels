@@ -7,7 +7,18 @@ export const EXPIRED = 'The request expired on the Mac. Nothing was sent.';
 export const SEND_MS = 5000;
 /** GBrain waits 30 seconds for one read. */
 const MEMORY_MS = 28000;
-export type Mac = { machine_id: string; name: string; is_away: boolean };
+/** The home sends the helper to a Mac that has none. */
+export const INSTALL_HELPER = 'install';
+/** Opens the page of System Settings. The machine does this itself. */
+export const SHOW_FULL_DISK_ACCESS = 'full_disk_access';
+const INSTALL_MS = 20000;
+export type Mac = {
+  machine_id: string;
+  name: string;
+  is_away: boolean;
+  /** The first question to this Mac brings the helper to it. */
+  needs_helper?: boolean;
+};
 export type Request = {
   action: string;
   account?: string;
@@ -28,6 +39,8 @@ export type Answer = {
   error?: string;
   access?: { automation: boolean; disk: boolean; contacts: boolean };
   helper?: string;
+  /** The name of the other entry under Full Disk Access, while it is on. iMessage does not need it. */
+  turn_off_full_disk_access?: string;
   account?: string;
   result?: Record<string, unknown>;
   file?: string;
@@ -76,7 +89,13 @@ export async function exchange(
   let dispatched = false;
   const timer = setTimeout(
     () => relay.close(),
-    setup ? 55000 : request.action === 'memory' ? MEMORY_MS : SEND_MS,
+    setup
+      ? 55000
+      : request.action === 'memory'
+        ? MEMORY_MS
+        : request.action === INSTALL_HELPER
+          ? INSTALL_MS
+          : SEND_MS,
   );
   try {
     const stream = await relay.connect();

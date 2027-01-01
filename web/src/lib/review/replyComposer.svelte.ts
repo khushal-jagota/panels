@@ -78,7 +78,8 @@ export class ReviewReplyComposer {
   /** The words in the box when that note came. */
   returnedText = "";
   uploadDestination: UploadDestination = $state({ kind: 'chief', id: 'chief', expected_conversation_id: null });
-  attachmentReady = $state(false);
+  #destinationKnown = false;
+  #restoring?: Promise<void>;
   /** The saved draft could not be read yet, so nothing may replace it. */
   #savedDraftUnread = false;
   #notReturned = $state.raw<readonly string[]>([]);
@@ -181,10 +182,6 @@ export class ReviewReplyComposer {
     return `Queued. It goes when ${recipient} finishes its turn.`;
   }
   get hasUnsettled() { return this.#saving > 0 || this.replies.length > 0; }
-  get canAttach() {
-    return this.attachmentReady && (this.uploadDestination.expected_conversation_id !== null || (this.#saving === 0
-      && !this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending')));
-  }
   get #transfers() { return attachmentTransfersFor(this.textKey, attachmentUploadAdapter); }
   /** The draft that this reply shares with the conversation, so a voice note is shared too. A late card has its own. */
   get textKey() { return this.#options.textKey ?? messageDraftKey(this.#options.owner); }
@@ -237,7 +234,7 @@ export class ReviewReplyComposer {
           return () => { this.#queue = undefined; queue.close(); };
         });
       });
-      if (!this.ready) void this.#restore(scope.signal);
+      if (!this.ready) this.#restoring = this.#restore(scope.signal);
       if (get(connectionStatus) === 'connected') void this.reconcile();
       this.#unsubscribe = onConnected(() => {
         if (this.returnedNote === NOT_SENT_UNREACHABLE) this.returnedNote = undefined;
@@ -302,8 +299,7 @@ export class ReviewReplyComposer {
       if (!signal.aborted) this.ready = true;
     }
     if (signal.aborted) return;
-    await this.#ledger.pump();
-    await this.reconcile();
+    void this.#ledger.pump().then(() => this.reconcile());
   }
 
   /** A reply home took now: it is sent, so the card can finish, and the queue is read so a
@@ -326,18 +322,28 @@ export class ReviewReplyComposer {
   /** Ask home what became of replies that have no settled answer. */
   async reconcile(): Promise<void> {
     if (!this.ready) return;
-    if (!this.attachmentReady) void Promise.resolve().then(() => this.#options.destination()).then(id => this.#updateUploadDestination(id), () => {});
+    if (!this.#destinationKnown) void Promise.resolve().then(() => this.#options.destination()).then(id => this.#updateUploadDestination(id), () => {});
     await this.#ledger.check();
   }
 
   #updateUploadDestination(conversationId: string | null) {
     this.uploadDestination = { ...this.#options.owner, expected_conversation_id: conversationId };
-    this.attachmentReady = true;
+    this.#destinationKnown = true;
   }
 
   /** `through` finishes every message up to it, and `finished` only the messages that it names. */
   async send(through?: number, finished?: readonly number[], answers?: ReplyAnswers): Promise<void> {
-    if (!this.ready || answers?.waits || (!this.hasDraft && !answers?.text)) return;
+    if (!this.ready) {
+      const files = this.uploads;
+      const text = this.text;
+      await this.#restoring;
+      if (!this.ready) return;
+      if (text !== this.text || files.length !== this.uploads.length || files.some((file, i) => file !== this.uploads[i])) {
+        this.error = "The saved draft changed this reply. Check the words and files before sending.";
+        return;
+      }
+    }
+    if (answers?.waits || (!this.hasDraft && !answers?.text)) return;
     this.error = null;
     if (this.returnedNote === NOT_SENT_UNREACHABLE) this.returnedNote = undefined;
     // Chief can start a new conversation after Review opened, so ask where the reply goes now.
@@ -356,7 +362,7 @@ export class ReviewReplyComposer {
     const partial = finished && this.work.waitsAfter(submitted, Boolean(originalText.trim() || uploads.length));
     const content: SentMessagePiece[] = text ? [{piece:"text", text}] : [];
     if (!uploads.length && !content.length) return;
-    const conversationId = uploads.length ? uploads[0].destination.expected_conversation_id : this.uploadDestination.expected_conversation_id;
+    const conversationId = uploads[0]?.destination.expected_conversation_id ?? this.uploadDestination.expected_conversation_id;
     const sentAtUnixMilliseconds = Date.now();
     const messageId = mintSentMessageId(sentAtUnixMilliseconds);
     rememberSentAttachments(messageId, uploads);
