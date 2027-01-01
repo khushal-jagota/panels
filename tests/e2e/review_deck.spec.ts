@@ -587,7 +587,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
       };
       requestAnimationFrame(frame);
     });
-    await page.keyboard.press('Control+V');
+    await page.keyboard.press('ControlOrMeta+V');
     await expect.poll(async () => (await input.inputValue()).length).toBeGreaterThan(1000);
     await settleAnimations(page);
     const bottoms = await page.evaluate(() => {
@@ -615,6 +615,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   const page = await openReviewPass(context, railServer, '[data-review-ticket-card]');
   const file = page.locator('[data-review-artifact]');
   const open = async () => {
+    await expect(page.locator('[data-page-swipe]')).toHaveCount(0);
     await reviewFront(page).locator('a[href*="proof.md"]').first().click();
     await expect(file.locator('[data-send-back]')).toBeVisible();
     await expect(page.locator('[data-artifact-waiting]')).toHaveCount(0);

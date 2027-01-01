@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { visit } from "../lib/pageMove/visit";
+  import { replaceAddress, visit } from "../lib/pageMove/visit";
   import { onDestroy, tick, untrack, setContext } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { is_brief_field } from "../../../server/shared/workflow";
@@ -644,10 +644,17 @@
   // Each file is a step of the window's history. The step names its card, because Back and Forward can come
   // to it from another card, or after the card was finished.
   const fileAddress = $derived(file && reviewAddress(file.card, file.openFile));
+  let wasPhone = false;
   $effect(() => {
     const address = fileAddress;
-    if (phonePlace.on || address && !queueLoaded) return;
+    if (phonePlace.on) { wasPhone = true; return; }
+    if (address && !queueLoaded) return;
     untrack(() => {
+      // A phone holds the file without an address, so the window that got wider takes over what is open.
+      const grew = wasPhone;
+      wasPhone = false;
+      if (grew && !address && heldFile && currentItem) { replaceAddress(reviewAddress(itemKey(currentItem), heldFile)); return; }
+      if (grew && address && !heldFile) { leaveFile("#/review", false); return; }
       if (!address || !file) { if (heldFile) hold(null); return; }
       // The card on the screen can be finished elsewhere, and its files still open.
       if (currentCard?.key !== file.card) {
