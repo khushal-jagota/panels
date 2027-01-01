@@ -119,15 +119,23 @@ function start_request(raw: unknown, runtime: ConversationHttpRuntime): Conversa
   if (workspace_folder === '~') workspace_folder = homedir();
   else if (workspace_folder?.startsWith('~/'))
     workspace_folder = join(homedir(), workspace_folder.slice(2));
+  const program = backend_key ?? DEFAULT_BACKEND_INSTANCE_ID;
+  // Short read: the machine, its sign-in marker, the program default and the account use unique indexes.
+  const account = runtime.record.database.read((sql) => {
+    if (machine_id !== null) read_machine(sql, machine_id);
+    const runs_on = machine_id ?? undefined;
+    return account_for_start(sql, {
+      program,
+      account_id: account_id ?? initial_account(sql, program, runs_on),
+      runs_on,
+    });
+  });
+  if ('refusal' in account) throw new HttpError(422, account.refusal);
   const request = new ConversationStartRequest({
     conversation_id: conversation_id!,
     model: model!,
     backend_key: backend_key as BackendInstanceId | null,
-    account_id:
-      account_id ??
-      runtime.record.database.read((sql) =>
-        initial_account(sql, backend_key ?? DEFAULT_BACKEND_INSTANCE_ID, machine_id ?? undefined),
-      ),
+    account_id: account.account_id,
     reasoning_effort,
     role_materials:
       role_text === null
@@ -451,19 +459,7 @@ export function createConversationRoutes(
       };
     });
     app.post('/conversations', async (request, reply) => {
-      const requested = start_request(request.body, runtime);
-      const { machine_id } = requested;
-      if (machine_id !== null) runtime.record.database.read((sql) => read_machine(sql, machine_id));
-      const program = requested.backend_key ?? DEFAULT_BACKEND_INSTANCE_ID;
-      const account = runtime.record.database.read((sql) =>
-        account_for_start(sql, {
-          program,
-          account_id: requested.account_id,
-          runs_on: machine_id ?? undefined,
-        }),
-      );
-      if ('refusal' in account) throw new HttpError(422, account.refusal);
-      const start = new ConversationStartRequest({ ...requested, ...account });
+      const start = start_request(request.body, runtime);
       try {
         await runtime.core.start_conversation(start);
       } catch (error) {

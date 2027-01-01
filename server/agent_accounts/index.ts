@@ -83,7 +83,7 @@ export function runs_on_first_account(sql: ReadSql, machine_id: string): boolean
 /** Fill a new choice before saving it. */
 export function initial_account(sql: ReadSql, program: string, runs_on?: string): string {
   if (runs_on !== undefined && runs_on_first_account(sql, runs_on)) return program;
-  return list_accounts(sql, program).find((account) => account.is_default)?.account_id ?? program;
+  return read_rows(sql, 'backend_key=? AND is_default=1', program)[0]?.account_id ?? program;
 }
 export function account_for_start(
   sql: ReadSql,
