@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { FILE_ACCEPTED, IMESSAGE, WRITE_ANSWER } from '../../shared/message_replies.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, type ActionResult } from '../contracts.ts';
@@ -57,6 +58,11 @@ export const mac_tools = message_tools
 const PAGE_LOOK_SECONDS = 60;
 /** How old it can be while a person allows something on the Mac and waits for the line to change. */
 const WAITING_LOOK_SECONDS = 3;
+/**
+ * How long an update waits for the answer of a Mac. After the home was away, the Mac asks for its
+ * requests again only after some seconds, so the first question can stay without an answer.
+ */
+const BEFORE_UPDATE_SECONDS = 60;
 const HELPER = INSTALLED_NAMES.mac_messages_helper_identifier.newest;
 interface IMessagesRuntime {
   readonly macs?: Macs;
@@ -207,9 +213,18 @@ export class IMessages implements WaysToSignIn {
     if (!row || saved_rights(row)?.program === HELPER) return true;
     if (!this.asked.has(machine_id)) {
       this.asked.set(machine_id, 'asking');
-      void this.look_at(machine_id, 0).then(() => this.asked.set(machine_id, 'done'));
+      void this.ask_before_update(machine_id).then(() => this.asked.set(machine_id, 'done'));
     }
     return this.asked.get(machine_id) === 'done';
+  }
+  private async ask_before_update(machine_id: string): Promise<void> {
+    const last = this.seen.get(machine_id);
+    const end = performance.now() + BEFORE_UPDATE_SECONDS * 1000;
+    for (;;) {
+      await this.look_at(machine_id, 0);
+      if (this.seen.get(machine_id) !== last || performance.now() > end) return;
+      await delay(1000, undefined, { ref: false });
+    }
   }
   /** One state for every page. */
   mac(row: AccountRow): ConnectedMac | undefined {
