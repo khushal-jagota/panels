@@ -52,7 +52,12 @@ function agents(
         identity: { status: lists[name]!.signed_out ? 'unauthenticated' : 'authenticated' },
         available_models: lists[name]!.models.map((model_id) => ({ model_id })),
       }),
+      accounts: (name: string) => [{ account_id: name, name: 'Personal', is_default: true }],
+      account_of: (name: string) => name,
       machine: async () => ({
+        account(name: string) {
+          return this.drivers.find(({ instance_id }) => instance_id === name);
+        },
         drivers: Object.keys(lists).map((name) => ({
           instance_id: name,
           manifest: manifest_of(name),
@@ -129,11 +134,11 @@ test('the newest model is found by its version, and each of two agents answers f
     });
     const first = key('first');
     await route.memory.run(
-      {
+      () => ({
         small: null,
         middle: { backend_key: first, model_id: 'large-1' },
         ...(chosen && { deep: { backend_key: first, model_id: null } }),
-      },
+      }),
       {
         size: 'large',
         uses_memory: false,
@@ -192,11 +197,11 @@ test('the newest model is found by its version, and each of two agents answers f
       subagent: { backend_key: key('fourth'), model_id: 'tiny-4' },
     });
     await memory.run(
-      {
+      () => ({
         small: null,
         middle: { backend_key: key('fourth'), model_id: 'tiny-4' },
         deep: { backend_key: key('fifth'), model_id: 'deep-4' },
-      },
+      }),
       {
         size: 'large',
         uses_memory: false,
@@ -270,7 +275,7 @@ test('an agent that works in the memory has only the commands and the skills', a
   try {
     expect((await memory.options()).map(({ backend_key }) => backend_key)).toEqual(['first']);
     const running = memory.run(
-      { small: null, middle: { backend_key: key('first'), model_id: null } },
+      () => ({ small: null, middle: { backend_key: key('first'), model_id: null } }),
       {
         size: 'middle',
         text: 'File it.',
@@ -285,7 +290,7 @@ test('an agent that works in the memory has only the commands and the skills', a
       question_group.run(worker, async () => {
         for (let part = 0; part < 14; part++)
           await memory.run(
-            { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
+            () => ({ small: { backend_key: key('first'), model_id: 'large-1' }, middle: null }),
             {
               size: 'small',
               text: part + ' Garden notes. '.repeat(1900),
@@ -404,7 +409,7 @@ test('an agent that works in the memory has only the commands and the skills', a
       await Promise.all(
         workers.concat(workers).map(() =>
           separate.memory.run(
-            { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
+            () => ({ small: { backend_key: key('first'), model_id: 'large-1' }, middle: null }),
             {
               size: 'small',
               text: 'Read.',
@@ -424,7 +429,7 @@ test('an agent that works in the memory has only the commands and the skills', a
     const choice = { backend_key: key('first'), model_id: 'large-1' };
     const choices = { small: choice, middle: choice };
     const filings = Array.from({ length: 4 }, () =>
-      memory.run(choices, {
+      memory.run(() => choices, {
         size: 'middle',
         text: 'Write.',
         uses_memory: true,

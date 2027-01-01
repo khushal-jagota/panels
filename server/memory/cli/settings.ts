@@ -2,13 +2,31 @@ import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, json, send } from '../../cli/http.ts';
 import { read_text_file } from '../../cli/input.ts';
 import { MEMORY_SEARCH_KEY_PATH } from '../../executor/service_calls.ts';
-import type { MemoryPage } from '../contracts.ts';
+import { account_id_for, home_machine_id } from '../../agent_accounts/cli/names.ts';
+import type { MemoryAgentOption, MemoryPage, ModelChoice } from '../contracts.ts';
 import { import_old_chats, save_voice_note } from './saving.ts';
 
-/** `claude` is the newest model of its family. `claude/NAME` is one exact model. */
-function model_of(text: string) {
-  const [backend_key, ...model] = text.split('/');
-  return { backend_key, model_id: model.join('/') || null };
+/** `claude` is the newest model of its family, `claude/NAME` one exact model and `claude@Work` one account. */
+async function model_of(inv: Invocation, text: string) {
+  const [agent, ...model] = text.split('/');
+  const [backend_key, ...name] = agent!.split('@');
+  const account_id = name.length
+    ? await account_id_for(inv, backend_key!, name.join('@'), await home_machine_id(inv))
+    : null;
+  return { backend_key, account_id, model_id: model.join('/') || null };
+}
+/** In the form that the options take. */
+function model_text(choice: ModelChoice, agents: readonly MemoryAgentOption[]): string {
+  const { backend_key, account_id, model_id } = choice;
+  const accounts = agents.find((agent) => agent.backend_key === backend_key)?.accounts ?? [];
+  const named = accounts.find((account) => account.account_id === account_id);
+  const usual = accounts.length > 1 && accounts.find(({ is_default }) => is_default);
+  const notes = [
+    ...(model_id === null ? ['the newest model'] : []),
+    ...(!account_id && usual ? [`the default account, now ${usual.name}`] : []),
+  ];
+  const text = `${backend_key}${account_id ? `@${named?.name ?? account_id}` : ''}${model_id ? `/${model_id}` : ''}`;
+  return notes.length ? `${text} (${notes.join(', ')})` : text;
 }
 async function save_search_key(inv: Invocation): Promise<MemoryPage | null> {
   const { search_service, search_key_file, remove_search_key } = inv.values;
@@ -20,11 +38,11 @@ async function save_search_key(inv: Invocation): Promise<MemoryPage | null> {
   const key = (await read_text_file(inv, search_key_file)).trim();
   return send(inv, 'POST', MEMORY_SEARCH_KEY_PATH, { json_body: { service: search_service, key } });
 }
-function wanted_choices(inv: Invocation): Record<string, unknown> {
+async function wanted_choices(inv: Invocation): Promise<Record<string, unknown>> {
   const { days_between_nights, remove_search_key } = inv.values;
-  const models = ['notes_model', 'memory_model', 'deep_model', 'subagent_model'].flatMap((name) =>
-    inv.values[name] === null ? [] : [[name, model_of(inv.values[name])]],
-  );
+  const models: [string, unknown][] = [];
+  for (const name of ['notes_model', 'memory_model', 'deep_model', 'subagent_model'])
+    if (inv.values[name] !== null) models.push([name, await model_of(inv, inv.values[name])]);
   const plain = [
     'only_my_taste',
     'saves_during_chat',
@@ -46,12 +64,18 @@ function page_text({ choices, activity, problem, search_service, agents }: Memor
   return [
     `The memory: ${activity}`,
     ...(problem ? [`${problem.title} ${problem.text || problem.setup_text}`.trim()] : []),
-    ...Object.entries(choices ?? {}).map(([name, value]) => `${name}: ${json(value)}`),
+    ...Object.entries(choices ?? {}).map(([name, value]) =>
+      name.endsWith('_model') && value
+        ? `${name}: ${model_text(value as ModelChoice, agents)}`
+        : `${name}: ${json(value)}`,
+    ),
     `search_service: ${search_service ?? 'none'}`,
     'Models:',
-    ...agents.map(
-      ({ backend_key, models }) =>
-        `  ${backend_key}: ${models.map(({ model_id }) => model_id).join(', ')}`,
+    ...agents.flatMap(({ backend_key, accounts = [], ...agent }) =>
+      (accounts.length > 1 ? accounts : [agent]).map((account) => {
+        const name = 'name' in account ? `@${account.name}` : '';
+        return `  ${backend_key}${name}: ${account.models.map(({ model_id }) => model_id).join(', ')}`;
+      }),
     ),
   ].join('\n');
 }
@@ -78,7 +102,7 @@ export async function run_memory_setting(inv: Invocation): Promise<CommandResult
     }
     case 'choices': {
       const with_key = await save_search_key(inv);
-      const change = wanted_choices(inv);
+      const change = await wanted_choices(inv);
       const page: MemoryPage = Object.keys(change).length
         ? await call('PUT', '', change)
         : (with_key ?? (await call('GET', '')));
