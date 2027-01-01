@@ -3,6 +3,14 @@ description: The newest things that you can do with Regular Staff.
 ---
 What you can do now, with the newest first.
 
+## 1 January 2027
+
+- **Use Regular Staff on Linux.** It is an app for Ubuntu, Debian, Mint and Fedora, and it installs with a double click. See [[Install it]].
+- **Write to The Boss from Slack or Telegram.** Send a file on your way out and ask again later. It is one conversation with the app. See [[The Boss]].
+- **Point at anything, and choose who gets it.** Mark a place in Regular Staff or in another app, and send it to a Worker, a Manager or The Boss. See [[Show a Worker your screen]].
+- **Say it once.** With Self-improving staff, your corrections become guidance for the next Worker, by themselves. See [[Self-improving staff]].
+- **Change the agent program in the middle of a chat.** The new one gets a written handover, and you go on. See [[Talk to an agent]].
+
 ## 31 December 2026
 
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See [[Cloud computers]].

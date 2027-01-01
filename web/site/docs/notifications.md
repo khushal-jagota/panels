@@ -39,9 +39,9 @@ Put the browser version of Regular Staff on your Home Screen, and it tells you w
 
 Put Regular Staff on your Home Screen, open it from there, and press **Turn on** on the card **Know when staff need you**. [[Android phone]] has the steps.
 
-### The Mac app
+### The app on your computer
 
-The Mac app tells you while it runs, and there is nothing to turn on. You can close its window. If you quit it, look in [[Review]] when you are back: everything that needs you is there.
+The Mac app tells you while it runs, and there is nothing to turn on. You can close its window. On Linux, the app tells you while its window is open. If you quit it, look in [[Review]] when you are back: everything that needs you is there.
 
 ## It tells you once
 

@@ -11,11 +11,11 @@ Download the app, press **Set up**, and say what you want done. Your agents star
 
 [Fedora](https://github.com/regularstaff/regular-staff/releases/download/linux-v0.0.11466/Regular-Staff.rpm)
 
-On Linux, open the file, press **Install**, and open Regular Staff from the menu.
+On Linux, open the file, press **Install**, and type the password of your computer if it asks. Then open Regular Staff from the menu.
 
-The app downloads about 170 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give [[The Boss]] the first job. [[Your first piece of work]] has ideas. Regular Staff is free.
+The app downloads about 180 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give [[The Boss]] the first job. [[Your first piece of work]] has ideas. Regular Staff is free.
 
-It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. On Linux, it runs on computers with an Intel or AMD processor (64 bit).
+It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. On Linux, it runs on computers with an Intel or AMD processor (64 bit), for example with Ubuntu 24.04, Debian 13 or Fedora 45.
 
 ## On your computer, in the cloud, or both
 
