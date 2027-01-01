@@ -58,7 +58,7 @@ struct ShareSheetView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom, spacing: 0) { ShareDock(model: model) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { ShareDock(model: model, cancel: cancel) }
     }
 }
 
@@ -136,12 +136,36 @@ private struct ShareRecipients: View {
 
 private struct ShareDock: View {
     let model: ShareModel
+    let cancel: () -> Void
     @State private var focus = ShareNoteFocus()
 
     var body: some View {
         VStack(spacing: 10) {
             ShareNote(model: model, focus: focus)
-            ShareSendButton(model: model, focus: focus)
+            if model.hasUnreadableLink && !model.isBusy {
+                if model.phase == .ready {
+                    Text("Could not read the link. Nothing was sent.")
+                        .font(.subheadline).foregroundStyle(Palette.errorText)
+                }
+                HStack(spacing: 24) {
+                    Button("Cancel", role: .cancel, action: cancel)
+                    if model.phase == .ready {
+                        Button("Retry") { Task { await model.retryLinks() } }
+                            .disabled(model.preparingKind != nil)
+                    }
+                }
+                .frame(minHeight: 44)
+                if model.hasNote {
+                    Button("Send note without link") {
+                        focus.end()
+                        Task { await model.send(withoutUnreadableLinks: true) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.canSendWithoutLink)
+                }
+            } else {
+                ShareSendButton(model: model, focus: focus)
+            }
         }
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
         .background(Palette.surface)

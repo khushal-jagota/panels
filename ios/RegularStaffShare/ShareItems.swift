@@ -22,6 +22,13 @@ enum ShareFiles {
     var preparing: Bool
     var preview: CGImage?
     var duration: Double?
+    var linkProvider: NSItemProvider?
+    var unreadableLink: Bool {
+        guard kind == .link, !preparing else { return false }
+        guard error == nil, let text, let url = URL(string: text), let scheme = url.scheme else { return true }
+        if ["http", "https"].contains(scheme.lowercased()) { return (url.host ?? "").isEmpty }
+        return text.dropFirst(scheme.count + 1).isEmpty
+    }
     var title: String?
     var detail: String?
 
@@ -79,6 +86,8 @@ enum ShareFiles {
                 }
             case .video: continue
             case .link:
+                item.linkProvider = provider
+                item.error = nil
                 do {
                     let address = try await object(URL.self, from: provider).absoluteString
                     item.name = address; item.text = address
