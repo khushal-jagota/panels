@@ -29,8 +29,8 @@ You need a Mac that is linked to Regular Staff. Keep it awake, with Messages ope
 
 | You press | Your agents can |
 | --- | --- |
-| **Allow sending** | Send a message to an exact number or email address. |
-| **Allow reading** | Read your chats, and send files. macOS calls this Full Disk Access, and it covers the other files on that Mac too. |
+| **Allow sending** | Send a message to an exact number or email address. With reading allowed too, also send files. |
+| **Allow reading** | Read your chats, with the photos and documents in them. macOS calls this Full Disk Access, and it covers the other files on that Mac too. |
 | **Allow names** | See the names from your Contacts next to the numbers. |
 
 With sending and reading together, an agent can reply in a chat that you have already, also when that chat uses SMS or RCS.
