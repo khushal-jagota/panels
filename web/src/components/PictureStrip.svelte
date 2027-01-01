@@ -10,7 +10,6 @@
   import { untrack, type Snippet } from "svelte";
   import type { StripItem } from "../lib/mediaViewer.svelte";
   import { openMediaViewer } from "../lib/mediaViewer.svelte";
-  import { pictureBox } from "../lib/pictureSize";
   import { pictureBoxes, STRIP_GAP } from "../lib/pictureStrip";
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import PictureComparison from "./PictureComparison.svelte";
@@ -53,7 +52,8 @@
   const sizes = $derived(items.map(item => item.size ?? loaded.get(item.href) ?? seenSizes.get(item.href) ?? null));
   // Before the first measure, a phone is the safe guess.
   const column = $derived(clip ? clip - bleed : 358);
-  const boxes = $derived(wraps ? sizes.map(size => pictureBox(size, column)) : pictureBoxes(sizes, column, clip || column));
+  const boxes = $derived(pictureBoxes(sizes, column, clip || column, wraps));
+  const rowHeight = $derived(Math.max(0, ...boxes.map(box => box.height)));
 
   function measured(href: string, size: MediaSize): void {
     if (seenSizes.size > 500) seenSizes.clear();
@@ -152,9 +152,11 @@
       role="group" aria-label={items.length > 1 ? `${items.length} pictures` : undefined} tabindex={scrolls && !still ? 0 : undefined}>
       {#each items as item, index (index)}
         <figure style:width={`${boxes[index]!.width}px`}>
-          <PictureTile {item} box={boxes[index]!} {still} backdrop={item.at == null ? undefined : backdrops?.get(item.at)}
-            loads={visible && index <= reached + 1} onScreen={() => host?.dataset.visibleContentState === "active"}
-            onSize={size => { if (!item.size) measured(item.href, size); }} onOpen={from => open(index, from)} />
+          <div class="preview" style:height={`${rowHeight}px`}>
+            <PictureTile {item} box={boxes[index]!} {still} backdrop={item.at == null ? undefined : backdrops?.get(item.at)}
+              loads={visible && index <= reached + 1} onScreen={() => host?.dataset.visibleContentState === "active"}
+              onSize={size => { if (!item.size) measured(item.href, size); }} onOpen={from => open(index, from)} />
+          </div>
           {#if item.caption}<figcaption>{#if caption}{@render caption(item.caption)}{:else}{item.caption}{/if}</figcaption>{/if}
         </figure>
       {/each}
@@ -162,7 +164,7 @@
     {#each [{ by: -1, on: before, label: "Previous picture", path: "M10 3.5 5.5 8l4.5 4.5" }, { by: 1, on: after, label: "Next picture", path: "M6 3.5 10.5 8 6 12.5" }] as const as arrow (arrow.by)}
       {#if arrow.on && !still}
         <button type="button" class="picture-arrow" class:is-next={arrow.by === 1} tabindex="-1" aria-label={arrow.label}
-          style:top={`${Math.max(...boxes.map(box => box.height)) / 2}px`} onclick={() => move(arrow.by)}>
+          style:top={`${rowHeight / 2}px`} onclick={() => move(arrow.by)}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d={arrow.path} /></svg>
         </button>
       {/if}
@@ -187,6 +189,7 @@
   .picture-track:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(var(--focus-width) * -1); border-radius: 10px; }
   .wraps > .picture-track { flex-wrap: wrap; row-gap: 16px !important; overflow: visible; margin-right: 0; padding-right: 0; }
   figure { flex: none; min-width: 0; margin: 0; scroll-snap-align: start; }
+  .preview { display: grid; align-items: center; }
   figcaption { margin-top: 6px; color: var(--tone-secondary); font-size: 12.5px; line-height: 17px; overflow-wrap: anywhere; }
   .picture-arrow {
     position: absolute;
