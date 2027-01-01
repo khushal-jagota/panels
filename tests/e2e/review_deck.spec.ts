@@ -617,8 +617,7 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   const open = async () => {
     await reviewFront(page).locator('a[href*="proof.md"]').first().click();
     await expect(file.locator('[data-send-back]')).toBeVisible();
-    // The file waits for its content before it fades in, and nothing moves while it waits.
-    await page.waitForFunction(() => !document.querySelector('[data-artifact-waiting]') && !document.documentElement.hasAttribute('data-artifact-viewer-fade'));
+    await expect(page.locator('[data-artifact-waiting]')).toHaveCount(0);
     await settleAnimations(page);
   };
   await open();
@@ -627,12 +626,11 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   await expect(file).toHaveCount(0);
   await open();
   await page.evaluate(() => {
-    const state = window as unknown as { __lastCard: { overFile: boolean; faded: boolean; oldCardSeen: boolean } };
-    state.__lastCard = { overFile: false, faded: false, oldCardSeen: false };
+    const state = window as unknown as { __lastCard: { overFile: boolean; oldCardSeen: boolean } };
+    state.__lastCard = { overFile: false, oldCardSeen: false };
     const frame = () => {
       const leaving = document.querySelector('[data-deck-item][data-deck-leaving]');
       if (document.querySelector('[data-review-empty]') && document.querySelector('[data-review-artifact][data-deck-leaving]')) state.__lastCard.overFile = true;
-      if (document.documentElement.hasAttribute('data-artifact-viewer-fade')) state.__lastCard.faded = true;
       if (leaving ? getComputedStyle(leaving).visibility !== 'hidden' : !document.querySelector('[data-review-artifact], [data-review-empty]')) state.__lastCard.oldCardSeen = true;
       requestAnimationFrame(frame);
     };
@@ -644,5 +642,5 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
   const last = await page.evaluate(() => (window as unknown as { __lastCard: object }).__lastCard);
   // The final page comes in over the open file, and the card behind the file does not show again.
-  expect(last).toEqual({ overFile: true, faded: false, oldCardSeen: false });
+  expect(last).toEqual({ overFile: true, oldCardSeen: false });
 });

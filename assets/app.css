@@ -2029,18 +2029,6 @@ select {
 :is(.manager-doc, .ticket-doc, .review-pages):has([data-in-viewer]) { z-index: 2; visibility: hidden; }
 [data-in-viewer] { visibility: visible; }
 [data-conversation-dock-state="opened"] .conversation-reader [data-in-viewer] { visibility: hidden; }
-/* The fade (artifactViewer.svelte.ts, fadeViewer): the picture of the screen before and the
- * screen after are each one image, and the script fades the one that moves. The page under
- * the fade takes the reader's presses, so Close can turn the fade around. */
-:root[data-artifact-viewer-fade]::view-transition { pointer-events: none; }
-/* The group's own default animation would hold the transition open for 250ms after the fade. */
-:root[data-artifact-viewer-fade]::view-transition-group(root),
-:root[data-artifact-viewer-fade]::view-transition-old(root),
-:root[data-artifact-viewer-fade]::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-:root[data-artifact-viewer-fade="out"]::view-transition-old(root) { z-index: 1; }
 .ticket-head {
   min-width: 0;
   padding: var(--space-5) var(--page-gutter) 0;

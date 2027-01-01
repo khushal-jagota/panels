@@ -157,8 +157,20 @@ describe("the motion module", () => {
     expect(height(last[0])).toBeLessThan(116);
   });
 
-  it("keeps timings and page moves inside their modules", () => {
+  // Pages once had two movements, because the code that moved them had its own answer for each thing that it did
+  // not know. A page moves in one file, and only three files change the address. A frame keeps its scrolls to
+  // itself, so a new one must pass them on, or the swipe is dead over it.
+  it("keeps timings and page moves inside their modules, with one movement for all pages", () => {
     const found: string[] = [];
+    const MOVES_PAGES = /\/lib\/pageMove\/(?:pageSwipe|phonePages)\.ts$/;
+    const CHANGES_ADDRESS = /\/lib\/pageMove\/(?:steps|visit|phoneHistory)\.ts$/;
+    const HOLDS_A_FRAME = /\/(?:components\/(?:ManagedHtmlDocument|FileDocument|proposalCard\/SealedFrame|proposalCard\/PartValue)\.svelte|lib\/desktopPreview\.ts|lib\/chatPages\/smallPage\.ts)$/;
+    const movement = /\bmove\s*\(\s*\w+\s*,\s*\{|\.animate\s*\(|\.style\.(?:transform|opacity)\s*=(?!=)|\b(?:in|out|transition):\w+/;
+    const copies = /\b(?:copyPage|emptyPage)\s*\(|\bdataset\.pageSwipe\s*=(?!=)|\bcreateSwipeGesture\s*\(/;
+    const viewTransition = /\bstartViewTransition\b|::view-transition|\bview-transition-name\b/;
+    const pageStyle = /(?:\.(?:ticket-artifact|page-frame|page-copies|live-page-slot)(?![-\w])|\[data-(?:ticket-artifact|artifact-file|page-copy|page-swipe)[^\]]*\])[^{};,\s]*\s*(?:,[^{}]*)?\{[^{}]*\b(?:animation|transition)(?:-name|-property)?\s*:\s*(?!none)/;
+    const address = /\blocation\s*\.\s*hash\s*=(?!=)|\bhistory!?\.(?:pushState|back|forward|go)\s*\(|\btraverseTo\s*\(/;
+    const frame = /<iframe\b|createElement\(["']iframe["']\)/;
     const writes = /\blocation\s*\.\s*hash\s*=(?!=)|\bhistory!?\.(?:pushState|replaceState|back|forward|go|traverseTo)\s*\(|\bwindow\.location\.(?:replace|assign)\s*\(/;
     const entrance = /\bstartViewTransition\s*\(|\b(?:screen-enter|settings-page-in|page-arrives)\b|\.(?:destination-pane|settings-page|review-screen|board-workspace-right)\s*\{[^{}]*\banimation(?:-name)?\s*:\s*(?!none)/;
     const listens = /\baddEventListener\s*\(\s*["'](?:hashchange|popstate|currententrychange)["']|\bon(?:hashchange|popstate)\s*=/;
@@ -167,6 +179,11 @@ describe("the motion module", () => {
     const pageRules = [writes, entrance, listens, directive];
     for (const [path, text] of Object.entries(sources)) {
       const where = path.replace(/^(\.\.\/)+/, "");
+      const aboutPages = /\/lib\/page(?:Move|Swipe)\//.test(path);
+      if (viewTransition.test(text) || pageStyle.test(text) || aboutPages && !MOVES_PAGES.test(path) && movement.test(text)) found.push(`${where} has a second way to move a page`);
+      if (!MOVES_PAGES.test(path) && !/\/pageMove\/arrival\.ts$|\/pageSwipe\//.test(path) && copies.test(text)) found.push(`${where} has a second way to move a page`);
+      if (aboutPages && !CHANGES_ADDRESS.test(path) && address.test(text)) found.push(`${where} changes the address`);
+      if (!HOLDS_A_FRAME.test(path) && frame.test(text)) found.push(`${where} holds a frame that does not pass on its scrolls`);
       if (!path.includes("/lib/pageMove/") && pageRules.some((rule) => rule.test(text))) found.push(`${where} moves a page`);
       if (path.includes("/routes/") && bypass.test(text)) found.push(`${where} scrolls a page`);
       const at = (index: number) => `${where}:${text.slice(0, index).split("\n").length}`;

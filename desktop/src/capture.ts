@@ -90,6 +90,14 @@ export function installCapture({ current, open, menuChanged }: {
     if (picture.isEmpty() || screens() !== home) throw new Error('The page closed.');
     return picture.toDataURL();
   });
+  ipcMain.handle('regular-staff:page-picture', async (event, box: Electron.Rectangle) => {
+    const home = screens();
+    if (!home || !trusted(event, home)) throw new Error('Open Regular Staff first.');
+    const picture = await event.sender.capturePage(previewBounds(box, event.sender.getZoomFactor(), home.getContentBounds()));
+    if (picture.isEmpty()) throw new Error('The page closed.');
+    // A PNG of a whole page takes longer than the slide can wait.
+    return `data:image/jpeg;base64,${picture.toJPEG(90).toString('base64')}`;
+  });
 
   if (process.platform !== 'darwin') return;
   answerOverlays();

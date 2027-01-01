@@ -15,6 +15,7 @@
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
   import { CLOSED_PAGE_ADDRESS } from "../../../../server/shared/closedPages.ts";
   import { isClosedPage,pageFilms } from "../../lib/proposalCard/filedHtml";
+  import { pageSwipeScroll } from "../../lib/pageMove/pageSwipe";
   import { askOutside } from "../../lib/outsideLink.svelte";
   import { readAnswersMessage, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
   import { sendCardKey } from "../../lib/keyboard/pageBox";
@@ -346,6 +347,7 @@
           if (Number.isSafeInteger(index)) void original?.(index)?.then(src => port.postMessage({ index, src }), () => {});
           return;
         }
+        if (data.scroll) { pageSwipeScroll(data.scroll, frame ?? null); return; }
         if (data.close) {
           // The page under the viewer hears no key of the frame.
           document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));

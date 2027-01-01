@@ -1,5 +1,6 @@
 /** The sealed page that holds HTML of an agent or an author. It has no login, no storage and no
  *  view of Regular Staff. All that it says is a message, which the page reads with care. */
+import type { FrameScroll } from "../pageMove/pageSwipe";
 import { frameWord } from "./frameWords";
 import { isAppProtocol } from "../../../../server/shared/appAddress";
 import baseCss from "./insideFrame.css?raw";
@@ -76,6 +77,8 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
 export type FramePress = {
   /** The person pressed Escape. Then nothing else is here. */
   close?: true;
+  /** Two fingers scroll in the HTML. Then nothing else is here. */
+  scroll?: FrameScroll;
   /** ⌘ or Ctrl went down or up. Then nothing else is here. */
   hold?: { key: "Meta" | "Control"; type: "keydown" | "keyup" };
   /** A key that the card had no use for. Then nothing else is here. */
