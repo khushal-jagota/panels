@@ -72,6 +72,12 @@ export async function rights_in_an_update(o: {
     assert.ok(app, `No helper in ${runtime_path}`);
     return app;
   };
+  /** macOS keeps this right under the app around the helper, and asks both programs for their signature. */
+  const allow = async (who: Who) => {
+    const helper = await app_of(who);
+    const around = helper.slice(0, helper.indexOf('/Contents/Helpers/'));
+    return [await allow_contacts(around), await allow_contacts(helper)];
+  };
   const accounts = new Map<Who, string>();
   const rows = () => {
     const db = new DatabaseSync(database, { readOnly: true });
@@ -159,8 +165,7 @@ export async function rights_in_an_update(o: {
         await say(`public helper of ${who}`, signature(await app_of(who)));
         await say(`public ${who}, before the record`, await setup(who));
       }
-      for (const who of WHO)
-        await say(`record for ${who}`, await allow_contacts(await app_of(who)));
+      for (const who of WHO) await say(`record for ${who}`, await allow(who));
       for (const who of WHO) {
         const answer = await setup(who);
         await say(`public ${who}, contacts allowed`, answer);
@@ -304,8 +309,7 @@ export async function rights_in_an_update(o: {
             !first.words[who].join().includes('Not sure?'),
         );
       await check('the card is there', first.words.cards.length > 0);
-      for (const who of WHO)
-        await say(`record of the new ${who}`, await allow_contacts(await app_of(who)));
+      for (const who of WHO) await say(`record of the new ${who}`, await allow(who));
       const gone = await until(async () => (await again('joined')).waits === null, 60);
       const names = await until(
         async () => rights(await again('home'))?.endsWith('contacts allowed'),
