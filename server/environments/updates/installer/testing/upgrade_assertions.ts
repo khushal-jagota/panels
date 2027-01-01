@@ -971,28 +971,6 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
-  ts_20270308_mac_rights(tx) {
-    // Only an iMessage account from before the update waits for the answer of its Mac.
-    const before = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='connection_accounts'");
-    for (const service of before ? ['imessage', 'notion'] : [])
-      tx.run(
-        `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at)
-          VALUES(?,?,'Orchard',?,'custom_credential','changes','active',1,1)`,
-        ['orchard_' + service, service, service],
-      );
-    return {
-      read: (sql) =>
-        sql.all(
-          "SELECT service,mac_rights FROM connection_accounts WHERE account_id LIKE 'orchard_%' ORDER BY service",
-        ),
-      expected: before
-        ? [
-            { service: 'imessage', mac_rights: '{}' },
-            { service: 'notion', mac_rights: null },
-          ]
-        : [],
-    };
-  },
   ts_20270307_boss_chat_places() {
     // The Boss talks with the User only in the app until the User links a place.
     return {

@@ -1,4 +1,5 @@
 import { invented_mac } from '../connections/testing/messages_mac.ts';
+import { check_helper_on_a_new_mac } from '../connections/testing/new_mac.ts';
 import type { Macs } from '../executor/imessage/channel.ts';
 import { card_words } from '../connections/cards/logic/card_words.ts';
 import { OlderMessages } from '../connections/messages/older.ts';
@@ -280,6 +281,7 @@ test('an action reaches the service only as the permissions of its account say',
     expect(connector.calls).toEqual([]);
     expect(connector.logins.size).toBe(0);
   }
+  await check_helper_on_a_new_mac(f.database, mac);
   await check_imessage(fixture, mac);
   await check_personal_replies(fixture, phone);
   sent.mockClear();
@@ -2344,7 +2346,7 @@ function invented_phone() {
 
 // An existing Messages chat can change service after Review. The card must never authorize the new route.
 async function check_imessage(
-  { call, agent, card, operations, f }: Awaited<ReturnType<typeof home>>,
+  { call, agent, card, operations }: Awaited<ReturnType<typeof home>>,
   mac: Awaited<ReturnType<typeof invented_mac>>,
 ) {
   const fields = {
@@ -2361,9 +2363,22 @@ async function check_imessage(
   ).toBeGreaterThanOrEqual(400);
   expect((await call('POST', '/keys', fields)).statusCode).toBeGreaterThanOrEqual(400);
   expect(await permit('automation')).toEqual({ automation: true, disk: false, contacts: false });
+  // The page of a Mac without an iMessage account lists the folders that macOS refused to its agents.
+  const folders = async () => (await call('GET', '/mac-folders/mac')).json().folders;
+  expect(await folders()).toEqual([]);
+  mac.folders.push({ name: 'Documents', allowed: false });
+  expect(await folders()).toEqual([{ name: 'Documents', allowed: false }]);
+  expect((await agent('/mac-folders/mac', {})).statusCode).toBeGreaterThanOrEqual(400);
   const linked = (await call('POST', '/keys', fields)).json();
   let account = linked.account_id;
   expect(account, linked.error?.message).toBeTruthy();
+  const stopped = async () =>
+    (await call('GET', ''))
+      .json()
+      .accounts.find((row: { account_id: string }) => row.account_id === account).mac
+      .reading_stopped;
+  // Nothing stops for a person who allowed only sending.
+  expect(await stopped()).toBeUndefined();
   const run = async (tool: string, input: object) =>
     (await agent('/run', { account, tool, input })).json();
   const chat = 'any;+;2';
@@ -2393,6 +2408,11 @@ async function check_imessage(
   expect(mac.sent.splice(0)).toEqual(['iMessage']);
   expect((await run('list_chats', {})).state).toBe('failed');
   expect(await permit('disk')).toEqual({ automation: true, disk: true, contacts: false });
+  mac.access.disk = false;
+  await permit('status');
+  expect(await stopped()).toBe(true);
+  await permit('disk');
+  expect(await stopped()).toBeUndefined();
   mac.access.automation = false;
   expect((await run('list_chats', {})).result.chats).toContainEqual(
     expect.objectContaining({ name: '+12025550101' }),
@@ -2486,64 +2506,9 @@ async function check_imessage(
   const upgraded = (await call('POST', '/keys', fields)).json();
   expect(upgraded.account_id, upgraded.error?.message).toBe(account);
   expect(upgraded.permission).toBe('custom');
-  // Risk: after the new name a lost right stays silent, or a Mac that never gave one gets a question.
-  async function check_new_name() {
-    const { imessage } = operations;
-    const waits = async () => (await call('GET', '/imessage/allow-again/mac')).json().waits;
-    const shown = () => operations.accounts.show(account).mac?.allow_again;
-    const lost = () => shown()?.rights.map(({ right, state }) => `${right} ${state}`);
-    const program = 'com.regularstaff.messages-helper';
-    Object.assign(mac.access, { automation: true, disk: true, contacts: false });
-    // The update waits until the home knows what this Mac allows, also if the first question fails.
-    mac.sleep();
-    expect(imessage.ready_for_update('mac')).toBe(false);
-    await new Promise(setImmediate);
-    expect(imessage.ready_for_update('mac')).toBe(false);
-    mac.wake();
-    await vi.waitFor(() => expect(imessage.ready_for_update('mac')).toBe(true), 5_000);
-    expect(await waits()).toBeNull();
-    Object.assign(mac.renamed, { program, sending: 'not allowed yet' });
-    Object.assign(mac.access, { automation: false, disk: false });
-    await permit('status');
-    expect(lost()).toEqual(['sending missing', 'disk missing']);
-    expect(await waits()).toMatchObject({ name: 'Mac', is_away: false, folders: [] });
-    // The way back brings the earlier program, and the rights with it.
-    Object.assign(mac.renamed, { program: undefined, sending: undefined });
-    Object.assign(mac.access, { automation: true, disk: true });
-    await permit('status');
-    expect(shown()).toBeUndefined();
-    Object.assign(mac.renamed, { program, sending: 'not running' });
-    Object.assign(mac.access, { automation: false, disk: true });
-    await permit('status');
-    expect(lost()).toEqual(['sending closed', 'disk allowed']);
-    Object.assign(mac.renamed, { sending: 'allowed' });
-    await permit('automation');
-    expect([shown(), await waits()]).toEqual([undefined, null]);
-    // A right that the person takes away later is no loss of the new name.
-    mac.access.disk = false;
-    await permit('status');
-    expect(shown()).toBeUndefined();
-    mac.renamed.folders = [{ name: 'Documents', allowed: false }];
-    expect(await waits()).toMatchObject({ messages: null, folders: mac.renamed.folders });
-    mac.renamed.folders = [];
-    // No saved answer: the Mac was away or silent, or it comes from a version that saved nothing.
-    f.database.write((tx) => tx.run("UPDATE connection_accounts SET mac_rights='{}'"));
-    expect(shown()?.known).toBe(false);
-    expect(lost()).toEqual(['sending allowed', 'disk missing', 'contacts missing']);
-    expect(
-      (await agent('/imessage/allow-again/mac', { action: 'done' })).statusCode,
-    ).toBeGreaterThanOrEqual(400);
-    await call('POST', '/imessage/allow-again/mac', { action: 'done' });
-    expect([shown(), await waits()]).toEqual([undefined, null]);
-    // A new Mac has the new name from its first answer.
-    f.database.write((tx) => tx.run('UPDATE connection_accounts SET mac_rights=NULL'));
-    await permit('status');
-    expect(shown()).toBeUndefined();
-  }
   const again = (await call('POST', '/keys', read_only)).json();
   expect(again).toMatchObject({ account_id: account, mac: { sending: true } });
   expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: true }]);
-  await check_new_name();
   mac.sleep();
   expect((await run('read_chat', { chat })).message).toContain('away');
   await call('DELETE', '/accounts/' + account);

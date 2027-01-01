@@ -1,6 +1,7 @@
 <script lang="ts">
   /** One of the models of the memory, with the usual picker. Only an agent of the home machine can answer. */
   import { createQuery } from "../../lib/createQuery";
+  import { accountCards, chosenAccountId } from "../../lib/conversation/accountCards";
   import { resolveModelPicker } from "../../lib/conversation/modelPicker";
   import { chosenModel, modelIdOf, pickModel, type ModelChoice, type MemoryView, type ModelUse } from "../../lib/memory/memory";
   import { queries } from "../../lib/queryCatalogue";
@@ -20,22 +21,39 @@
   const cards = $derived((backends.data ?? []).filter(card => view.agents.some(agent => agent.backend_key === card.backend_key)));
   const chosen = $derived(chosenModel(view, use));
   const model = $derived(modelIdOf(view.agents, chosen, use));
+  const rows = $derived(accountCards(cards));
+  const savedRow = $derived(chosen && chosenAccountId(cards, chosen.backend_key, chosen.account_id));
+  /** The row of another agent whose models show. */
   let browsing = $state<string | null>(null);
-  const shown = $derived(browsing ?? chosen?.backend_key ?? null);
+  const row = $derived(rows.find(card => card.account_id === (browsing ?? savedRow)));
   /** A space is no model, so the picker does not fill in the default of the agent. */
-  const face = (backendKey: string | null, id: string | null) => {
-    const picker = resolveModelPicker({ backendKey, drivers: drivers.data?.drivers, model: id ?? " ", reasoningEffort: null, backends: cards });
+  const face = (backendKey: string | null, accountId: string | null, id: string | null) => {
+    const picker = resolveModelPicker({ backendKey, accountId, drivers: drivers.data?.drivers, model: id ?? " ", reasoningEffort: null, backends: cards });
     return id === null ? { ...picker, face: "Choose a model", modelFace: "Choose a model" } : picker;
   };
+  const savedFace = $derived(face(chosen?.backend_key ?? null, chosen?.account_id ?? null, model));
+  function browse(key: string): void {
+    browsing = key === savedRow ? null : key;
+    // Another account of the same agent keeps the model, so nothing is left to choose.
+    if (browsing !== null && chosen && rows.find(card => card.account_id === key)?.backend_key === chosen.backend_key) {
+      browsing = null;
+      onchoose(use === "deep" && model ? pickModel(view, use, chosen.backend_key, key, model) : { ...chosen, account_id: key });
+    }
+  }
+  function choose(id: string): void {
+    const account = browsing === null ? chosen?.account_id ?? null : row?.account_name ? browsing : null;
+    onchoose(pickModel(view, use, row?.backend_key ?? chosen!.backend_key, account, id));
+    browsing = null;
+  }
 </script>
 
 <SettingsRow {label} {description} rowId={`memory:${use}`} {error}>
   {#snippet control()}
     <div class="control">
-      <UnifiedModelPicker view={face(shown, shown === chosen?.backend_key ? model : null)} triggerView={face(chosen?.backend_key ?? null, model)} snapshots={cards}
-        models={cards.find(card => card.backend_key === shown)?.available_models ?? []} backendEffortOptions={[]}
+      <UnifiedModelPicker view={browsing === null ? savedFace : face(row?.backend_key ?? null, browsing, null)} triggerView={savedFace} snapshots={cards}
+        models={row?.available_models ?? []} backendEffortOptions={[]}
         label={`${label} model`} chevron="drawn" below align="right" onClose={() => { browsing = null; }} onRetry={async () => { await backends.refetch(); }}
-        onChooseBackend={key => { browsing = key; }} onChooseModel={id => { onchoose(pickModel(view, use, shown!, id)); browsing = null; }} />
+        onChooseBackend={browse} onChooseModel={choose} />
     </div>
   {/snippet}
 </SettingsRow>

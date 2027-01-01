@@ -30,7 +30,7 @@ struct RegularStaffUpdateStatus: Decodable, Sendable {
     /// A server older than the card sends none, so the legacy fallback must stay.
     let card: Card?
 
-    struct Interruption: Decodable, Sendable { let stopsAgents: Bool }
+    struct Interruption: Decodable, Sendable { let agents: [String]? }
     struct Available: Decodable, Sendable {
         struct Compatibility: Decodable, Sendable {
             struct IOS: Decodable, Sendable { let minimumBuild: Int }
@@ -88,7 +88,7 @@ struct RegularStaffUpdateStatus: Decodable, Sendable {
     }
     struct Copy: Decodable, Sendable {
         struct Confirm: Decodable, Sendable {
-            let title: String, lead: String, interruption: String, cancel: String, action: String
+            let title: String, lead: String, cancel: String, action: String
         }
         struct Progress: Decodable, Sendable { let title: String, lead: String }
         struct Failed: Decodable, Sendable {
@@ -105,7 +105,7 @@ struct RegularStaffUpdateStatus: Decodable, Sendable {
         // Older servers supply status and actions but have no copy for these views.
         static let legacy = Self(
             confirm: .init(title: "Update Regular Staff?", lead: "Regular Staff restarts and can't be used until it's back.",
-                           interruption: "Active work stops, then resumes.", cancel: "Cancel", action: "Update"),
+                           cancel: "Cancel", action: "Update"),
             updating: .init(title: "Updating Regular Staff.", lead: "It reopens by itself."),
             late: .init(title: "Updating Regular Staff.", lead: "Taking longer than usual."),
             failed: .init(title: "Not updated.", restored: "Regular Staff is back as it was.",
@@ -137,9 +137,9 @@ struct RegularStaffUpdateStatus: Decodable, Sendable {
         return machineFailure?.title
     }
     var settingsNeedsAttention: Bool { !isOffered && (state == "failed" || machineFailure != nil) }
-    var confirmationMessage: String {
-        guard let interruption else { return copy.confirm.lead }
-        return copy.confirm.lead + " " + (interruption.stopsAgents ? (detail ?? copy.confirm.interruption) : "Work continues.")
+    var confirmationMessage: String? {
+        guard let count = interruption?.agents?.count, count > 0 else { return nil }
+        return count == 1 ? "You have 1 agent working." : "You have \(count) agents working."
     }
     func phoneIsBehind(_ build: Int?) -> Bool {
         guard let build, let minimum = available?.compatibility?.ios?.minimumBuild else { return false }

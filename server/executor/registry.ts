@@ -107,7 +107,6 @@ export class HomeExecutorRegistry {
     | undefined;
   private updates: MachineUpdateServiceContract | undefined;
   private server_move_notice: ((machine_id: string) => ServerMoveNotice | null) | undefined;
-  private ready_for_update: (machine_id: string) => boolean = () => true;
   private connections_copy: ((machine_id: string) => string | null) | undefined;
   private server_move: { is_running(): boolean } | undefined;
   private started = false;
@@ -465,6 +464,22 @@ export class HomeExecutorRegistry {
     return presence.is_present() ? 'present' : 'away';
   }
   /**
+   * The first machine of a new Mac home runs from the package of the home, which has no Messages
+   * helper. Its code is the code of this home, so it can take the helper.
+   */
+  takes_messages_helper(machine_id: string): boolean {
+    const presence = this.get(machine_id)?.presence;
+    const updates = this.update_service_for(machine_id);
+    return (
+      presence !== undefined &&
+      updates?.platform === 'darwin' &&
+      presence.is_present() &&
+      !presence.supports_messages() &&
+      updates.current_app_sha !== null &&
+      presence.current_identity()?.application_revision === updates.current_app_sha
+    );
+  }
+  /**
    * Null when the machine is away. A mailbox command is saved, so the messages go only through
    * the channel.
    */
@@ -474,7 +489,11 @@ export class HomeExecutorRegistry {
   ): Promise<{ readonly error: string | null; readonly relay: MachineRelay | null } | null> {
     this.admit();
     const endpoint = this.get(machine_id);
-    if (!endpoint || this.messages_presence(machine_id) !== 'present') return null;
+    if (
+      !endpoint ||
+      (this.messages_presence(machine_id) !== 'present' && !this.takes_messages_helper(machine_id))
+    )
+      return null;
     const channel = this.channels.expect(machine_id);
     const command = await endpoint.mailbox.put_mac_sources_request({
       ...request,
@@ -559,20 +578,7 @@ export class HomeExecutorRegistry {
   private bind_owner_updates(owner: HomeExecutor, service: MachineUpdateServiceContract): void {
     owner.bind_updates(service.for_machine(owner.machine_id));
     // Authentication can change the persisted platform after this endpoint loads.
-    owner.presence.update_check = () => {
-      const check = service.for_machine(owner.machine_id).check();
-      const runs = owner.presence.current_identity()?.application_revision;
-      const replaces = check.target?.activate && check.target.application_revision !== runs;
-      return replaces && !this.ready_for_update(owner.machine_id)
-        ? { ...check, target: null }
-        : check;
-    };
-  }
-
-  /** A machine gets its update only after the home asked what the update can take away. */
-  bind_before_update(ready: (machine_id: string) => boolean): void {
-    this.admit();
-    this.ready_for_update = ready;
+    owner.presence.update_check = () => service.for_machine(owner.machine_id).check();
   }
 
   /** Each lease reply to a move's target machine names the move. */

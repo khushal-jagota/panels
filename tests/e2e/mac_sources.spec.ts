@@ -1,4 +1,4 @@
-import type { AllowAgain, ConnectionAccount } from '../../server/shared/connections.ts';
+import type { ConnectionAccount } from '../../server/shared/connections.ts';
 import type { MachineRemovalView } from '../../server/machines/contracts.ts';
 import type { MemoryAccount } from '../../server/memory_sources/contracts.ts';
 import type { MemoryPage } from '../../server/memory/contracts.ts';
@@ -10,9 +10,8 @@ test('a person connects iMessage once, and both pages show the same Mac', async 
   const server = await serverFactory({});
   const access = { disk: false, contacts: false, automation: true };
   let connected = false, sending = false, away = false, learns = false, learns_contacts = false, saves_during_chat = false;
-  let again: () => AllowAgain | undefined = () => undefined;
   const sent: unknown[] = [];
-  const mac = () => ({ ...MAC, is_away: away, access: { disk: access.disk, contacts: access.contacts }, sending, allow_again: again() });
+  const mac = () => ({ ...MAC, is_away: away, access: { disk: access.disk, contacts: access.contacts }, sending });
   const accounts = (): ConnectionAccount[] => connected ? [{
     account_id: 'one', service: 'imessage', service_name: 'iMessage', name: null, auth_type: 'custom_credential', permission: 'changes', state: 'active', stopped_at: null, updated_at: 1, scripts: [], disconnect_note: null, mac: mac(),
   } as ConnectionAccount] : [];
@@ -106,28 +105,20 @@ test('a person connects iMessage once, and both pages show the same Mac', async 
     await expect(connection.getByRole('button', { name: 'iMessage, no access. Allow' })).toHaveCount(state === 'no access' ? 1 : 0);
   }
 
-  // macOS forgets each right when the Mac gets the new name. The button leads to the page of the Mac.
-  away = false;
-  const rights = [{ right: 'sending', state: 'missing' }, { right: 'disk', state: 'missing' }] as AllowAgain['rights'];
-  const waiting = () => rights.some(({ state }) => state !== 'allowed');
-  again = () => waiting() ? { known: true, rights } : undefined;
+  // The new name lost the permission for a folder. The page of the Mac says so until the person allows it there.
+  const folders = [{ name: 'Documents', allowed: false }, { name: 'Desktop', allowed: false }];
   await context.route('**/api/machines/mac/removal', (route) => route.fulfill({ json: { machine: {
     machine_id: 'mac', name: MAC.name, platform: 'darwin', is_home: false, joined: true, available: true, last_seen_at_ms: Date.now(), works_alone: null, logins: [], had_server: false, work: [], destinations: [], check: null,
   } satisfies MachineRemovalView } }));
-  await context.route('**/api/connections/imessage/allow-again/mac', (route) => route.fulfill({ json: {
-    waits: waiting() ? { name: MAC.name, is_away: false, messages: { known: true, rights }, folders: [] } : null,
-  } }));
-  await page.reload();
-  await expect(page.getByText('Your agents cannot use it')).toBeVisible();
-  await connection.getByRole('button', { name: 'iMessage, stopped. Allow again' }).click();
-  const read = page.locator('[data-settings-row="allow-again:disk"]');
-  await read.getByRole('button', { name: 'Open settings' }).click();
-  await expect(read).toContainText('Look at Mira’s MacBook now.');
-  await captureSuccess(page, 'mac-allow-again.png');
+  await context.route('**/api/connections/mac-folders/mac', (route) => route.fulfill({ json: route.request().method() === 'POST' ? {} : { folders } }));
+  await page.goto(`${page.url().split('#')[0]}#/settings/machines/mac`);
+  const documents = page.locator('[data-settings-row="allow-folder:Documents"]');
+  await documents.getByRole('button', { name: 'Open settings' }).click();
+  await expect(documents).toContainText('Look at Mira’s MacBook now.');
+  await captureSuccess(page, 'mac-folders.png');
   // The person allows it on the Mac, and nobody presses anything here.
-  rights[1]!.state = 'allowed';
-  await expect(read).toContainText('Allowed');
-  await expect(page.locator('[data-settings-row="allow-again:sending"]').getByRole('button')).toBeVisible();
-  rights[0]!.state = 'allowed';
-  await expect(read).toHaveCount(0);
+  folders[0]!.allowed = true;
+  await expect(documents).toContainText('✓ Allowed');
+  folders[1]!.allowed = true;
+  await expect(documents).toHaveCount(0);
 });

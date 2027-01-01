@@ -50,6 +50,10 @@ export interface MachineUpdateCompositionContext {
   emit_change(): void;
 }
 export interface MachineUpdateServiceContract {
+  readonly platform: string;
+  readonly current_app_sha: string | null;
+  /** The signed Messages helper of the release that this home runs. */
+  messages_helper(signal: AbortSignal): Promise<Buffer>;
   for_machine(machine_id: string): MachineUpdateServiceContract;
   settled(): Promise<void>;
   machine_states(release?: PublishedUpdate | null): MachineUpdateState[];

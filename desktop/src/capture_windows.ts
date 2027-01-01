@@ -35,7 +35,10 @@ export function answerOverlays(): void {
     // A notice without a question leaves the keyboard where it is.
     if (overlay.window.isVisible()) return;
     if (overlay.view.kind === 'guide' || overlay.view.kind === 'pill') overlay.window.showInactive();
-    else overlay.window.show();
+    else if (overlay.view.kind === 'picture') {
+      overlay.window.showInactive();
+      overlay.window.focus();
+    } else overlay.window.show();
   });
   ipcMain.handle('regular-staff:capture-answer-notice', (event, yes: boolean) => overlayOf(event).answered?.(yes === true));
 }

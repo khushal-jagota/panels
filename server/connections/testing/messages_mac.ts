@@ -7,10 +7,13 @@ import { MachineRelay } from '../../executor/relay.ts';
 import {
   AWAY,
   exchange,
+  INSTALL_HELPER,
+  REFUSED_FOLDERS,
   type Answer,
   type Macs,
   type Request,
 } from '../../executor/imessage/channel.ts';
+import type { MacFolder } from '../../shared/connections.ts';
 import { answer_messages } from '../../executor/imessage/machine.ts';
 
 // Run the helper's actual reader against invented tables. Only the Mac APIs are stand-ins.
@@ -51,26 +54,32 @@ export async function invented_mac() {
   let away = false;
   let expire = false;
   const access = { automation: false, disk: false, contacts: false };
+  /** The folders that macOS refused to the agents. */
+  const folders: MacFolder[] = [];
   let sender = 'mac@example.test';
-  /** The helper from before the new name sends none of this. */
-  const renamed: Pick<Answer, 'program' | 'sending' | 'folders'> = {};
+  /** The helpers that the home sent. A wrong signature is not installed. */
+  const helpers: string[] = [];
   /** What the memory asked, in the words of GBrain's helper. */
   const asked: string[] = [];
   server.on('connection', (socket) => {
     new MachineRelay(socket, async (stream) => {
       void answer_messages(stream, async (request, bytes) => {
+        if (request.action === INSTALL_HELPER) {
+          helpers.push(String(bytes).trim());
+          return {
+            body:
+              helpers.at(-1) === 'signed' && bytes.length === 1_000_000
+                ? {}
+                : { error: 'The signature is not right.' },
+          };
+        }
+        if (request.action === REFUSED_FOLDERS) return { body: { folders } };
         for (const key of ['automation', 'disk', 'contacts'] as const)
           if (request.action === key) access[key] = true;
         if (['status', 'automation', 'disk', 'contacts'].includes(request.action))
           return {
-            body: {
-              ...renamed,
-              access,
-              helper: 'Test helper',
-              account: access.automation ? sender : '',
-            },
+            body: { access, helper: 'Test helper', account: access.automation ? sender : '' },
           };
-        if (request.action === 'folders') return { body: { folders: renamed.folders ?? [] } };
         if (request.action === 'memory') {
           asked.push(request.path!);
           const right = request.path!.startsWith('/v1/contacts/') ? 'contacts' : 'disk';
@@ -108,24 +117,29 @@ export async function invented_mac() {
       });
     });
   });
+  const relay = async () => {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error();
+    const socket = new WebSocket('ws://127.0.0.1:' + address.port);
+    await once(socket, 'open');
+    return new MachineRelay(socket);
+  };
   const macs: Macs = {
     list: () => [{ machine_id: 'mac', name: 'Mac', is_away: away }],
     async ask(_id: string, request: Request, bytes?: Buffer) {
       if (away) return { body: { error: AWAY } };
-      const address = server.address();
-      if (!address || typeof address === 'string') throw Error();
-      const socket = new WebSocket('ws://127.0.0.1:' + address.port);
-      await once(socket, 'open');
-      return exchange(new MachineRelay(socket), request, bytes);
+      return exchange(await relay(), request, bytes);
     },
   };
   return {
     macs,
+    relay,
+    helpers,
     sent,
     token,
     db,
     access,
-    renamed,
+    folders,
     asked,
     switchAccount(value: string) {
       sender = value;

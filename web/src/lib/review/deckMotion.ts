@@ -1,5 +1,5 @@
 import type { TransitionConfig } from "svelte/transition";
-import { viewerFades } from "../pageMove/artifactViewer.svelte";
+import { wideLayout } from "../stage/frame.svelte";
 import { tick } from "svelte";
 import type { Moved } from "../phone/drag";
 import { move, release, runningMove, valueNow } from "../motion/engine";
@@ -206,7 +206,7 @@ export function deckPartOut(node: HTMLElement, { deck, joins }: DeckParams & { j
 }
 
 export function deckLayerIn(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
-  if (viewerFades()) return { duration: 0 };
+  if (wideLayout.current) return { duration: 0 };
   deck.covering = true;
   const tokens = readDeckTokens(node);
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
@@ -221,7 +221,7 @@ export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): Transitio
   deck.covering = false;
   const under = deck.layerExit === "under";
   deck.layerExit = "drop";
-  if (!under && viewerFades()) return { duration: 0 };
+  if (!under && wideLayout.current) return { duration: 0 };
   node.setAttribute(LEAVING, "");
   const tokens = readDeckTokens(node);
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };

@@ -1,4 +1,5 @@
 import { declared_client } from '../client_versions/identity.ts';
+import { SHOW_FULL_DISK_ACCESS } from '../executor/imessage/channel.ts';
 import { EARLIEST_APP_SCHEME, type AppScheme } from '../shared/appAddress.ts';
 import { IMESSAGE, message_service } from '../shared/message_replies.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -253,30 +254,33 @@ export function createConnectionRoutes(
       return active().imessage.list(id ? active().accounts.read(id) : undefined);
     });
     app.get<{ Params: { machine_id: string } }>(
-      '/connections/imessage/allow-again/:machine_id',
+      '/connections/mac-folders/:machine_id',
       async (request) => {
         require_rights(request, 'Only the User or The Boss can set up a Mac.');
-        return { waits: await active().imessage.waits_on(request.params.machine_id) };
+        return { folders: await active().imessage.folders(request.params.machine_id) };
       },
     );
     app.post<{ Params: { machine_id: string } }>(
-      '/connections/imessage/allow-again/:machine_id',
+      '/connections/mac-folders/:machine_id',
       async (request) => {
         require_rights(request, 'Only the User or The Boss can set up a Mac.');
-        const { machine_id } = request.params;
-        const { imessage } = active();
-        const action = one_of(['folders', 'done'], body_of(request).action, 'action');
-        if (action === 'done') imessage.finish_allowing(machine_id);
-        else await imessage.open_folder_settings(machine_id);
+        await active().imessage.open_folder_settings(request.params.machine_id);
         return {};
       },
     );
     app.post('/connections/imessage/setup', async (request) => {
       require_rights(request, 'Only the User or The Boss can set up iMessage.');
       const body = body_of(request);
-      const action = one_of(['status', 'disk', 'contacts', 'automation'], body.action, 'action');
-      const { access, helper } = await active().imessage.setup(text(body, 'machine_id'), action);
-      return { access, helper };
+      const action = one_of(
+        ['status', 'disk', 'contacts', 'automation', SHOW_FULL_DISK_ACCESS],
+        body.action,
+        'action',
+      );
+      const { access, helper, turn_off_full_disk_access } = await active().imessage.setup(
+        text(body, 'machine_id'),
+        action,
+      );
+      return { access, helper, ...(turn_off_full_disk_access && { turn_off_full_disk_access }) };
     });
     app.post('/connections/keys', async (request) => {
       const body = body_of(request);

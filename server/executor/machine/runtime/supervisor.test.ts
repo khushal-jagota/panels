@@ -301,7 +301,12 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         }),
       ).toBe(0);
       await owners.settled();
+      // The helpers of the version before stay until this call, because it can still come back.
+      const on_kept = vi.fn();
+      controller.start(on_kept);
+      expect(on_kept).not.toHaveBeenCalled();
       expect(await controller.kept_by_supervisor()).toBe(kept);
+      expect(on_kept).toHaveBeenCalledTimes(kept ? 1 : 0);
       if (kept) {
         expect(JSON.parse(readFileSync(join(root, 'updates/selection.json'), 'utf8'))).toEqual(
           pending,

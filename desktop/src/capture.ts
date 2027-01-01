@@ -1,5 +1,6 @@
 import { app, BrowserWindow, desktopCapturer, ipcMain, screen, shell, systemPreferences } from 'electron';
-import { execFile } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -36,8 +37,9 @@ type Session = {
 };
 class WindowGone extends Error {}
 
+const helperPath = join(process.resourcesPath, '..', 'Helpers', 'front-window');
 async function helper<T>(...words: string[]): Promise<T> {
-  const { stdout } = await promisify(execFile)(join(process.resourcesPath, '..', 'Helpers', 'front-window'), words, { timeout: 5000 });
+  const { stdout } = await promisify(execFile)(helperPath, words, { timeout: 5000 });
   return JSON.parse(stdout) as T;
 }
 const frontWindow = () => helper<Target>();
@@ -89,6 +91,14 @@ export function installCapture({ current, open, menuChanged }: {
     const picture = await event.sender.capturePage(area);
     if (picture.isEmpty() || screens() !== home) throw new Error('The page closed.');
     return picture.toDataURL();
+  });
+  ipcMain.handle('regular-staff:page-picture', async (event, box: Electron.Rectangle) => {
+    const home = screens();
+    if (!home || !trusted(event, home)) throw new Error('Open Regular Staff first.');
+    const picture = await event.sender.capturePage(previewBounds(box, event.sender.getZoomFactor(), home.getContentBounds()));
+    if (picture.isEmpty()) throw new Error('The page closed.');
+    // A PNG of a whole page takes longer than the slide can wait.
+    return `data:image/jpeg;base64,${picture.toJPEG(90).toString('base64')}`;
   });
 
   if (process.platform !== 'darwin') return;
@@ -145,9 +155,35 @@ export function installCapture({ current, open, menuChanged }: {
   function guide(target: Target, stopped: () => void) {
     let beside: Electron.Rectangle | undefined;
     let shown: Overlay | undefined;
+    let following: ReturnType<typeof follow> | undefined;
+    function follow(id: number, pid: number) {
+      const child = spawn(helperPath, ['follow', String(pid), String(id)]);
+      const lines = createInterface({ input: child.stdout });
+      // If tracking ends, the ordinary permission checks still position the guide.
+      const stop = () => {
+        if (following?.stop !== stop) return;
+        following = undefined;
+        lines.close();
+        child.stdin.end();
+      };
+      child.on('error', stop);
+      child.once('close', stop);
+      lines.on('line', line => {
+        if (following?.stop !== stop) return;
+        try {
+          beside = JSON.parse(line) as Target;
+          shown?.move();
+        } catch { stop(); }
+      });
+      return { id, pid, stop };
+    }
     return {
-      async say(view: CaptureNotice, next?: Electron.Rectangle) {
-        beside = next;
+      async say(view: CaptureNotice, next?: Electron.Rectangle & { id?: number; pid?: number }) {
+        if (!following || following.id !== next?.id || following.pid !== next.pid) {
+          following?.stop();
+          beside = next;
+          if (next?.id && next.pid) following = follow(next.id, next.pid);
+        }
         if (shown && !shown.window.isDestroyed()) {
           shown.change(view);
           shown.move();
@@ -157,6 +193,7 @@ export function installCapture({ current, open, menuChanged }: {
           yes => { if (yes) { app.relaunch(); app.quit(); } else { stopped(); this.quiet(); } });
       },
       quiet() {
+        following?.stop();
         const old = shown;
         shown = undefined;
         if (old) old.answered = undefined;
@@ -236,7 +273,7 @@ export function installCapture({ current, open, menuChanged }: {
           asked = true;
           await words.say({ kind: 'guide', title: 'Choose Allow', text: 'Then your picture is ready.' }, seen.allowQuestion);
         } else if (asked) {
-          words.quiet();
+          await words.say({ kind: 'guide', title: 'Preparing your picture', text: 'Your window will stand still in a moment.' });
           if (seen.settingsInFront || !seen.allowed) throw new Error('Not allowed.');
           const again = await raise(target);
           return await pixels(again);
@@ -293,6 +330,16 @@ export function installCapture({ current, open, menuChanged }: {
         home.once('focus', back);
         setTimeout(() => { if (!home.isDestroyed()) home.removeListener('focus', back); }, FOCUS_MS);
       },
+    });
+    // Return focus while the picture still covers the main window. Otherwise macOS
+    // can activate that window between the close and the helper's first response.
+    let returning = false;
+    panel.window.on('close', event => {
+      if (quitting || !panel.window.isFocused()) return;
+      event.preventDefault();
+      if (returning) return;
+      returning = true;
+      void raise(target).catch(() => {}).finally(() => panel.close());
     });
     const close = () => panel.close();
     const contents = home.webContents;
@@ -354,8 +401,9 @@ export function installCapture({ current, open, menuChanged }: {
     busy = true;
     const release = holdFirstShow();
     const until = Date.now() + HOME_MS;
+    let pill: Overlay | undefined;
     try {
-      const pill = await show({ kind: 'pill', text: 'Taking your picture', busy: true }, topOf(target));
+      pill = await show({ kind: 'pill', text: 'Taking your picture', busy: true }, topOf(target));
       const front = await raise(target);
       let home: BrowserWindow | null = null, people: CaptureWorker[] | null = null;
       while (!people && Date.now() < until) {
@@ -363,10 +411,10 @@ export function installCapture({ current, open, menuChanged }: {
         people = home && await staff(home);
         if (!people) await delay(LOOK_MS);
       }
-      pill.close();
-      if (!home || !people) { release(); await notConnected(target); return; }
+      if (!home || !people) { pill.close(); release(); await notConnected(target); return; }
       // The window of the app opens behind the panel, and stays behind the earlier window when the panel closes.
       await showPicture(home, serverScope(), front, people, () => {
+        pill?.close();
         release();
         void raise(front).catch(() => {}).finally(() => { if (session) session.panel.window.focus(); });
       });
@@ -375,7 +423,7 @@ export function installCapture({ current, open, menuChanged }: {
       release();
       await (error instanceof WindowGone ? windowGone(target) : noPicture(target));
     } finally {
-      if (!session) release();
+      if (!session) { pill?.close(); release(); }
       busy = false;
     }
   }

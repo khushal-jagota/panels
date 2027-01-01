@@ -7,7 +7,7 @@ export type PermissionAnswer = { asked?: string | true };
 /** An answer for another ID does not count: this app is not in the list of macOS before macOS asks. */
 export const macOSAsked = (known: PermissionAnswer | null): boolean => known?.asked === APP_ID;
 
-type Rect = { x: number; y: number; width: number; height: number };
+type Rect = { id?: number; pid?: number; x: number; y: number; width: number; height: number };
 
 /** What the helper sees of the permission: the true answer, and the windows that macOS shows for it. */
 export interface PermissionSight {
@@ -30,10 +30,7 @@ export type GuideStep =
 const QUESTION_MS = 3_000;
 /** From one window of macOS to the next. */
 const BETWEEN_MS = 2_500;
-/** We cannot read the list, so the guide also says what to do if the app is not in it. */
-const HINT_MS = 12_000;
-
-const show = (title: string, text: string, beside: Rect | undefined, more: { demo?: 'switch' | 'plus'; action?: string; stop?: boolean } = {}): GuideStep =>
+const show = (title: string, text: string, beside: Rect | undefined, more: { action?: string; stop?: boolean } = {}): GuideStep =>
   ({ do: 'show', notice: { kind: 'guide', title, text, ...more }, beside });
 
 /**
@@ -45,7 +42,6 @@ export function permissionGuide(from: 'question' | 'settings', started: number) 
   let asked = false;
   let quiet = started;
   let turned: number | undefined;
-  let hint = started;
   return (seen: PermissionSight, appAllowed: boolean, now: number): GuideStep => {
     if (seen.allowed && appAllowed) return { do: 'allowed' };
     if (seen.question) {
@@ -62,25 +58,21 @@ export function permissionGuide(from: 'question' | 'settings', started: number) 
         inSettings = true;
         return { do: 'openSettings' };
       }
-      hint = now;
     }
     if (seen.allowed) {
       turned ??= now;
       if (seen.dialog) {
         turned = now;
-        return show('Choose Quit & Reopen', 'Your staff keep working.', seen.settings);
+        return show('Choose Quit & Reopen', 'After restart, choose Allow if macOS asks.', seen.settings);
       }
       if (now - turned < BETWEEN_MS) return { do: 'wait' };
       return show('One step left', 'Regular Staff must open again.', seen.settings, { action: 'Open again', stop: true });
     }
     turned = undefined;
     if (seen.dialog) {
-      hint = now;
       return show('Enter your password', 'macOS asks for it before the switch turns on.', seen.settings, { stop: true });
     }
-    return Math.floor((now - hint) / HINT_MS) % 2
-      ? show('Press + and choose Regular Staff', 'If it is not in the list yet.', seen.settings, { demo: 'plus', stop: true })
-      : show('Turn on Regular Staff', 'Then we take you to the next step.', seen.settings, { demo: 'switch', stop: true });
+    return show('Turn on Regular Staff', 'If it is missing, press + and choose Regular Staff in Applications.', seen.settings, { stop: true });
   };
 }
 

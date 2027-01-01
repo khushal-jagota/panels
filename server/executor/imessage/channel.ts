@@ -1,5 +1,6 @@
 import type { Duplex } from 'node:stream';
 import type { MachineRelay } from '../relay.ts';
+import type { MacFolder } from '../../shared/connections.ts';
 import { MAXIMUM_FILE_BYTES } from '../../connections/configuration.ts';
 
 export const AWAY = 'The Mac is asleep or away. Wake it and try again.';
@@ -7,7 +8,21 @@ export const EXPIRED = 'The request expired on the Mac. Nothing was sent.';
 export const SEND_MS = 5000;
 /** GBrain waits 30 seconds for one read. */
 const MEMORY_MS = 28000;
-export type Mac = { machine_id: string; name: string; is_away: boolean };
+/** The home sends the helper to a Mac that has none. */
+export const INSTALL_HELPER = 'install';
+/** Opens the page of System Settings. The machine does this itself. */
+export const SHOW_FULL_DISK_ACCESS = 'full_disk_access';
+/** The machine itself answers these two. Neither needs the helper. */
+export const REFUSED_FOLDERS = 'folders';
+export const SHOW_FOLDERS = 'open_folders';
+const INSTALL_MS = 20000;
+export type Mac = {
+  machine_id: string;
+  name: string;
+  is_away: boolean;
+  /** The first question to this Mac brings the helper to it. */
+  needs_helper?: boolean;
+};
 export type Request = {
   action: string;
   account?: string;
@@ -28,12 +43,10 @@ export type Answer = {
   error?: string;
   access?: { automation: boolean; disk: boolean; contacts: boolean };
   helper?: string;
-  /** The identifier that macOS gives the rights to. A helper from before the new name sends none. */
-  program?: string;
-  /** Unlike `automation`, this also says when macOS cannot tell, because Messages is closed. */
-  sending?: 'allowed' | 'not allowed yet' | 'not running' | 'unknown';
-  /** Each folder that macOS refused, and if it opens now. */
-  folders?: { name: string; allowed: boolean }[];
+  /** The name of the other entry under Full Disk Access, while it is on. iMessage does not need it. */
+  turn_off_full_disk_access?: string;
+  /** The answer to `folders` and `open_folders`. */
+  folders?: MacFolder[];
   account?: string;
   result?: Record<string, unknown>;
   file?: string;
@@ -82,7 +95,13 @@ export async function exchange(
   let dispatched = false;
   const timer = setTimeout(
     () => relay.close(),
-    setup ? 55000 : request.action === 'memory' ? MEMORY_MS : SEND_MS,
+    setup
+      ? 55000
+      : request.action === 'memory'
+        ? MEMORY_MS
+        : request.action === INSTALL_HELPER
+          ? INSTALL_MS
+          : SEND_MS,
   );
   try {
     const stream = await relay.connect();

@@ -120,7 +120,7 @@ struct HomeInstallButton<Label: View>: View {
                 Button(status.copy.confirm.cancel, role: .cancel) { offer = nil }
                 Button(status.copy.confirm.action) { store.runUpdate(.install, status: status) }
             } message: { status in
-                Text(status.confirmationMessage)
+                if let message = status.confirmationMessage { Text(message) }
             }
     }
 }

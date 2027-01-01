@@ -90,11 +90,6 @@ try {
     assert.equal(body.result?.name, name);
     console.log(id, body.result);
     permissions.push(body.result);
-    // The home compares this identifier with the one that had the rights before.
-    const status = await call_helper(app, children, { action: 'status' }, Buffer.alloc(0));
-    assert.equal(status.body.program, id);
-    assert.equal(status.body.sending, body.result?.automation);
-    console.log(id, status.body.access, 'sending:', status.body.sending);
   }
   await invented_messages(home);
   const at_home = {

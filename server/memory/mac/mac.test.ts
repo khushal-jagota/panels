@@ -212,7 +212,10 @@ test('a home that read with GBrain Helper gets the same Mac as one connection', 
   expect(connections.accounts.list()).toHaveLength(1);
   expect(row()).toMatchObject({ learns: true, mac: { learns_contacts: true, sending: false } });
   await wait(1);
-  expect(row()!.mac!.access).toEqual({ disk: false, contacts: false });
+  expect(row()!.mac).toMatchObject({
+    access: { disk: false, contacts: false },
+    reading_stopped: true,
+  });
   expect(addresses).toEqual([]);
   // The person allows the one helper, and GBrain goes on at the same address with the same key.
   await connections.imessage.setup('mac', 'disk');

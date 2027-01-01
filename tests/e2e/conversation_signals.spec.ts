@@ -303,6 +303,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await expect(bar.locator('[data-review-reply]')).toBeVisible();
   await expect(bar.locator('[data-accept]')).toHaveCount(0);
   await artifact.locator('[data-ticket-artifact-close]').click();
+  await expect(page.locator('[data-page-swipe]')).toHaveCount(0);
   await ticketCard.locator('[data-approval-block] a[href*="note.html"]').click();
   await expect(bar.locator('[data-accept]')).toBeVisible();
   await expect(bar.locator('[data-review-reply]')).toHaveCount(0);

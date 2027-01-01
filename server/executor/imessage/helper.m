@@ -127,13 +127,9 @@ static sqlite3 *openHistory(NSString *database) {
     return NULL;
 }
 
-static void showSettings(NSString *page) {
-    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:[@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:page]]];
-}
-
 static void showDiskSettings(void) {
     [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[NSBundle.mainBundle.bundleURL]];
-    showSettings(@"Privacy_AllFiles");
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"]];
 }
 
 static OSStatus automationPermission(BOOL ask) {
@@ -153,26 +149,18 @@ static BOOL contactsAllowed(void) {
     return [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusAuthorized;
 }
 
-static NSString *automationWords(OSStatus automation) {
-    return automation == noErr ? @"allowed" : (automation == procNotFound ? @"not running" :
-        (automation == errAEEventWouldRequireUserConsent || automation == errAEEventNotPermitted ? @"not allowed yet" : @"unknown"));
-}
-
 static NSDictionary *preflight(NSString *database) {
     OSStatus automation = automationPermission(NO);
     return @{@"result":@{
         @"name": [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleName"],
         @"disk":diskAccess(database),
         @"contacts":contactsAllowed() ? @"allowed" : @"not allowed yet",
-        @"automation":automationWords(automation)
+        @"automation":automation == noErr ? @"allowed" : (automation == procNotFound ? @"not running" :
+            (automation == errAEEventWouldRequireUserConsent || automation == errAEEventNotPermitted ? @"not allowed yet" : @"unknown"))
     }};
 }
 
 static NSDictionary *setupAccess(NSString *database, NSString *action) {
-    // macOS asks only once. After a refusal only the person can change it in System Settings.
-    if ([action isEqual:@"contacts"] && [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusDenied)
-        showSettings(@"Privacy_Contacts");
-    if ([action isEqual:@"automation"] && automationPermission(NO) == errAEEventNotPermitted) showSettings(@"Privacy_Automation");
     if ([action isEqual:@"contacts"] && [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusNotDetermined) {
         __block BOOL done = NO;
         CNContactStore *store = [CNContactStore new];
@@ -192,8 +180,6 @@ static NSDictionary *setupAccess(NSString *database, NSString *action) {
     if (db) sqlite3_close(db);
     if (!disk && [action isEqual:@"disk"]) showDiskSettings();
     return @{@"helper":[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleName"],
-             @"program":NSBundle.mainBundle.bundleIdentifier,
-             @"sending":automationWords(permission),
              @"account":account ?: @"",
              @"access":@{@"disk":@(disk),@"contacts":@(contactsAllowed()),@"automation":@(account.length > 0)}};
 }

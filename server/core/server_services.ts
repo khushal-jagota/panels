@@ -537,8 +537,6 @@ export class ServerServices {
       executor.bind_updates(environments.machine_updates);
       const copies = this.connections.value?.copies;
       if (copies) executor.bind_connections((machine_id) => copies.hash(machine_id));
-      const imessage = this.connections.value?.imessage;
-      if (imessage) executor.bind_before_update((id) => imessage.ready_for_update(id));
       if (environments.server_move_notice)
         executor.bind_server_move(environments.server_move_notice);
       if (environments.exclude_home_moves)
@@ -1042,7 +1040,9 @@ export class ServerServices {
         this.assert_startup_open();
         this.memory.value?.start();
         const memory = this.memory.value?.front;
-        this.memory_sources.value?.start(() => memory?.reading() ?? null, memory?.old_macs);
+        const sources = this.memory_sources.value;
+        sources?.start(() => memory?.reading() ?? null, memory?.old_macs);
+        this.memory.value?.agents_changed.subscribe(() => sources?.agents_changed());
         normal_started = true;
       });
       return normal_starting;

@@ -44,6 +44,10 @@
       {
         "id": "@n4",
         "name": "linux-executor.zip"
+      },
+      {
+        "id": "@n5",
+        "name": "messages-helper.tar.gz"
       }
     ]
   },
@@ -111,6 +115,12 @@
     "linux_executor": {
       "artifact_source": "github-release",
       "artifact_id": "@n4",
+      "archive_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "archive_size": 7
+    },
+    "messages_helper": {
+      "artifact_source": "github-release",
+      "artifact_id": "@n5",
       "archive_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "archive_size": 7
     },

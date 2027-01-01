@@ -1,30 +1,24 @@
+import { pictureThePage } from "../pageSwipe/framePictures";
+import { PICTURE_FRESH_MS } from "../pageSwipe/config";
+
 export { replaceAddress } from "./phoneHistory";
 
-// A transition captures a picture before applying its change. A second press
-// must commit that change first, even if the browser skips the picture.
-let pendingFileChange: (() => void) | undefined;
-
-export function finishFileChange(): void {
-  pendingFileChange?.();
-}
-
-export function fileChange(update: () => void): () => void {
-  const apply = () => {
-    if (pendingFileChange !== apply) return;
-    pendingFileChange = undefined;
-    update();
-  };
-  pendingFileChange = apply;
-  return apply;
-}
-
+let waiting: string | null = null;
+/** A click changes the page at once. Only HTML on the page, in the Mac app, holds it for the frame or two that
+ *  its picture takes, when the press left no time for it. */
 export function visit(hash: string): void {
-  finishFileChange();
-  window.location.hash = hash;
+  const pictured = pictureThePage(PICTURE_FRESH_MS);
+  if (!pictured) { waiting = null; window.location.hash = hash; return; }
+  waiting = hash;
+  void pictured.then(() => {
+    // A later click wins.
+    if (waiting !== hash) return;
+    waiting = null;
+    window.location.hash = hash;
+  });
 }
 
 export function backInWindow(): void {
-  finishFileChange();
   window.history.back();
 }
 

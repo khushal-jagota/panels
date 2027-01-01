@@ -27,7 +27,11 @@ const MODEL_SCHEMA = {
   type: ['object', 'null'],
   additionalProperties: false,
   required: ['backend_key', 'model_id'],
-  properties: { backend_key: { type: 'string' }, model_id: { type: ['string', 'null'] } },
+  properties: {
+    backend_key: { type: 'string' },
+    account_id: { type: ['string', 'null'] },
+    model_id: { type: ['string', 'null'] },
+  },
 } as const;
 const SEARCH_KEY_SCHEMA = {
   type: 'object',

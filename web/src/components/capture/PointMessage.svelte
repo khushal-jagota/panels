@@ -83,7 +83,7 @@
     <div class="names" id={id + "-list"} role="listbox" aria-label="Staff" tabindex="-1" onmousedown={e => e.preventDefault()}>
       {#each matches as p, i (p.id)}
         <button type="button" role="option" class:worker={isWorker(p)} aria-selected={i === index} id={id + "-" + i} tabindex="-1" onclick={() => choose(p)}>
-          {@render face(p)}<span>{p.title}</span>{#if words && p.manager}<small>{p.manager}</small>{/if}
+          {@render face(p)}<span>{p.title}</span>{#if p.manager}<small>{p.manager}</small>{/if}
         </button>
       {:else}
         <em>No one with that name</em>
@@ -109,7 +109,7 @@
   ::placeholder { color:var(--tone-tertiary); opacity:1; }
   .line { display:flex; align-items:flex-end; gap:12px; padding-top:4px; }
   textarea { height:52px; box-sizing:border-box; padding-top:6px; resize:none; font-size:var(--type-body); line-height:1.45; }
-  .names { position:absolute; z-index:3; bottom:calc(100% + 6px); left:-1px; right:-1px; box-sizing:border-box; max-height:min(330px, 50vh); padding:6px; overflow:auto;
+  .names { position:absolute; z-index:3; bottom:calc(100% + 6px); left:-1px; right:-1px; box-sizing:border-box; max-height:min(240px, 30vh); padding:6px; overflow:auto;
     border-radius:var(--popover-radius); background:var(--popover-fill); box-shadow:var(--popover-shadow); }
   .names button { display:flex; align-items:center; gap:10px; width:100%; height:36px; padding:0 var(--popover-row-inset); border:0; border-radius:var(--popover-row-radius); background:none;
     color:var(--tone-strong); font:500 var(--type-row) var(--font-ui); text-align:left; cursor:pointer; }

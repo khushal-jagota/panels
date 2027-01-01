@@ -3,6 +3,7 @@ import { Transfers, parts } from '../../transfers.ts';
 import { expect, vi } from 'vitest';
 import { crashed_copy, fixture, fixture_path, worker } from '../../../tests/ticket_fixture.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
+import type { MemoryChoices } from '../../contracts.ts';
 import { OWNER } from '../../../core/contracts.ts';
 import { MemoryFolder } from '../../folder.ts';
 import { MemoryService, type MemoryServiceOptions } from '../../service.ts';
@@ -381,6 +382,7 @@ async function stop_during_load(undo: boolean) {
       night,
     },
     agents: {
+      without_removed_accounts: (choices: MemoryChoices) => choices,
       models,
       options: async () => [{ backend_key: 'other' }],
       start: async () => ({}),

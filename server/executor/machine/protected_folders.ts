@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MAC_FOLDER_REFUSED_REASON } from '../../conversation/backends/safe_failures.ts';
+import type { MacFolder } from '../../shared/connections.ts';
 import { path_is_within } from '../../core/path_containment.ts';
 
 export const PROTECTED_FOLDERS = ['Desktop', 'Documents', 'Downloads'] as const;
@@ -38,9 +39,7 @@ export async function open_working_folder(
     throw new Error(MAC_FOLDER_REFUSED_REASON);
 }
 /** After a refusal macOS asks no more, so this look shows no question on the Mac. */
-export async function refused_folders(
-  updates: string,
-): Promise<{ name: string; allowed: boolean }[]> {
+export async function refused_folders(updates: string): Promise<MacFolder[]> {
   if (!refused.size || !has_new_name(updates)) return [];
   return Promise.all(
     [...refused].map(async ([name, path]) => ({ name, allowed: await opens(path) })),

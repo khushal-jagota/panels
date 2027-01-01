@@ -202,14 +202,6 @@ test('configured restart adopts before reconciliation and Mac locality never sel
       prefetch: null,
     });
     expect(check).toHaveBeenCalledTimes(1);
-    // An update waits while the home asks the Mac what it allows, and its download goes on.
-    const offer = { ...check.mock.results[0]!.value, target: { activate: true } };
-    check.mockReturnValue(offer);
-    registry.bind_before_update(() => false);
-    expect(endpoint.presence.update_check()).toEqual({ ...offer, target: null });
-    registry.bind_before_update(() => true);
-    expect(endpoint.presence.update_check()).toBe(offer);
-    check.mockRestore();
     const named_machine = '66666666-6666-4666-8666-666666666666';
     context.database.write((tx) => {
       tx.run(

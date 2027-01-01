@@ -149,6 +149,8 @@ export interface UpdateProvider {
   readonly refresh_interval_seconds?: number;
   available(proof_artifact_id?: number): Promise<PublishedUpdate | null>;
   download_artifact(artifact_id: number, destination: string, signal?: AbortSignal): Promise<void>;
+  /** The signed Messages helper of the release with this commit. */
+  messages_helper?(app_sha: string, signal: AbortSignal): Promise<Buffer>;
 }
 export interface ReleaseStaging {
   stage(provider: UpdateProvider, release: PublishedUpdate, current_root: string): Promise<string>;

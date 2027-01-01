@@ -7,7 +7,6 @@
   import { createArtifactOnThePage } from "../lib/pageMove/artifactOnThePage.svelte";
   import type { ViewerTarget } from "../lib/filePreview";
   import type { SendOwner } from "../lib/conversation/ownerSend";
-  import { keepLayer } from "../lib/pageMove/travel.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
 
   let {
@@ -24,7 +23,7 @@
     children: Snippet;
     conversation: Snippet;
     openedFile?: ViewerTarget | null;
-    onOpenFile?: (file: ViewerTarget | null) => void;
+    onOpenFile: (file: ViewerTarget | null, moves: boolean) => void;
     /** The agent of the conversation. */
     owner?: SendOwner;
   } = $props();
@@ -32,16 +31,14 @@
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
   const dismissOutsideConversation = dismissal.surface;
 
-  let heldFile = $state<ViewerTarget | null>(null);
   let paneRoot = $state<HTMLElement | null>(null);
   const artifact = createArtifactOnThePage({
-    shown: () => (onOpenFile ? openedFile : heldFile),
-    keep: (file) => { if (onOpenFile) onOpenFile(file); else heldFile = file; },
+    shown: () => openedFile,
+    keep: (file, moves) => onOpenFile(file, moves),
     conversationState: () => conversationState,
-    dismissConversation: () => { conversationState = "rest"; },
+    setConversation: (state) => { conversationState = state; },
     root: () => paneRoot
   });
-  keepLayer("file", () => onOpenFile ? null : heldFile !== null, open => { if (!open) void artifact.close(); });
 </script>
 
 <svelte:window onkeydown={artifact.closeOnEscape} />
@@ -61,7 +58,7 @@
         bind:element={artifact.element}
         history={artifact.history}
         onRefresh={artifact.refresh}
-        onClose={() => void artifact.close()}
+        onClose={artifact.close}
         answersTo={artifact.origin === "conversation" || artifact.shown.kind === "conversation-file" ? owner : null}
         revealed={artifact.revealed}
         onReveal={artifact.reveal}

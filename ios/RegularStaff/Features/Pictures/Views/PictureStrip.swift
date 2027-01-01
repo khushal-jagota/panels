@@ -47,8 +47,7 @@ struct PictureStrip: View {
 
     var body: some View {
         let shown = set.shown(pictures)
-        let boxes = place.wraps ? shown.map { PictureBox($0.size, column: column) }
-            : PictureBox.strip(shown.map(\.size), column: column, clip: column + place.bleed)
+        let boxes = PictureBox.strip(shown.map(\.size), column: column, clip: column + place.bleed, wraps: place.wraps)
         let height = boxes.map(\.height).max() ?? 0
         let _ = row?.size(set, takes: height)
         let groups = PictureGroup.groups(shown)
@@ -68,9 +67,9 @@ struct PictureStrip: View {
                 // Measure the proposed width even when the previous column was wider.
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             } else if place.wraps {
-                PictureRows { ForEach(shown.indices, id: \.self) { figure(shown[$0], boxes[$0], loads: isNear) } }
-            } else if shown.count == 1 { figure(shown[0], boxes[0], loads: isNear) }
-            else { scrolling(shown, boxes) }
+                PictureRows { ForEach(shown.indices, id: \.self) { figure(shown[$0], boxes[$0], height: height, loads: isNear) } }
+            } else if shown.count == 1 { figure(shown[0], boxes[0], height: height, loads: isNear) }
+            else { scrolling(shown, boxes, height: height) }
         }
         .frame(maxWidth: .infinity, alignment: place.trailing ? .trailing : .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
@@ -85,12 +84,12 @@ struct PictureStrip: View {
         .background { if row == nil { PictureReadingPlace(height: height) } }
     }
 
-    private func scrolling(_ shown: [StripPicture], _ boxes: [PictureBox]) -> some View {
+    private func scrolling(_ shown: [StripPicture], _ boxes: [PictureBox], height: CGFloat) -> some View {
         let clip = column + place.bleed
         let loads = inView ?? PictureBox.loads(boxes, from: 0, clip: clip)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: PictureBox.gap) {
-                ForEach(shown.indices, id: \.self) { figure(shown[$0], boxes[$0], loads: isNear && loads.contains($0)) }
+                ForEach(shown.indices, id: \.self) { figure(shown[$0], boxes[$0], height: height, loads: isNear && loads.contains($0)) }
             }
             .scrollTargetLayout()
             .frame(minWidth: column, alignment: place.trailing ? .trailing : .leading)
@@ -106,10 +105,11 @@ struct PictureStrip: View {
         .accessibilityLabel("\(shown.count) pictures")
     }
 
-    private func figure(_ picture: StripPicture, _ box: PictureBox, loads: Bool) -> some View {
+    private func figure(_ picture: StripPicture, _ box: PictureBox, height: CGFloat, loads: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             PictureTile(picture: picture, box: box, loads: loads && !waits, set: set, place: place, preparing: preparing)
                 .modifier(RefusedMedia(refused: refused, picture: true, radius: place.radius))
+                .frame(height: height)
             if !picture.caption.isEmpty { PictureCaption(picture.caption).frame(width: box.width, alignment: .leading) }
         }
     }

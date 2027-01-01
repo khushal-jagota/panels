@@ -1,4 +1,5 @@
 import { PRIVATE_PLACES } from "../privatePlaces";
+import { pictureOf } from "./framePictures";
 
 /** A still copy of a page as the reader left it, for the swipe to show before the live page is
  *  there. It holds only what was on screen: a long conversation has thousands of elements, and
@@ -8,11 +9,6 @@ export type PageCopy = {
   /** Puts the copy's own scroll areas where they were. Only a copy in the document can scroll. */
   placeScrolls: () => void;
 };
-
-/** A page with one of these gets no copy. A copied field keeps what was typed in it, so a secret
- *  would stay in memory and show again. A file in a frame cannot be copied. Review
- *  comes back without the file that was open on its card. */
-const NOT_COPIED = `${PRIVATE_PLACES}, iframe, [data-review-artifact]`;
 
 /** An element out of sight keeps its exact box and loses its content. Whole pixels would add up
  *  over many paragraphs, and the page would step as it takes its copy's place. Inline text and table parts
@@ -40,18 +36,31 @@ function painted(source: HTMLCanvasElement | HTMLVideoElement): HTMLCanvasElemen
   return copy;
 }
 
-function emptyFrame(source: HTMLIFrameElement): HTMLElement {
-  const box = document.createElement("div");
-  box.className = source.className;
-  Object.assign(box.style, { width: `${source.offsetWidth}px`, height: `${source.offsetHeight}px` });
-  return box;
+/** An empty page, for a page that was never here or that no copy can hold. */
+export function emptyPage(page: HTMLElement): PageCopy {
+  const node = page.cloneNode(false) as HTMLElement;
+  stands(node);
+  return { node, placeScrolls: () => {} };
 }
 
-/** `withFrames`: a file in a frame leaves an empty box, and the page still gets its copy. */
-export function copyPage(page: HTMLElement, withFrames = false): PageCopy | null {
-  if (page.querySelector(withFrames ? PRIVATE_PLACES : NOT_COPIED)) return null;
+function stands(node: HTMLElement): void {
+  node.removeAttribute("style");
+  node.setAttribute("data-page-copy", "");
+  node.setAttribute("aria-hidden", "true");
+  node.inert = true;
+}
+
+/** Null for a page with a secret: a copied field keeps what was typed in it, so the secret would stay
+ *  in memory and show again. */
+export function copyPage(page: HTMLElement, fileIsEmpty = false): PageCopy | null {
+  if (page.querySelector(PRIVATE_PLACES)) return null;
   const pane = page.getBoundingClientRect();
   const scrolled: [copy: Element, top: number, left: number][] = [];
+
+  // HTML from a chat or a card that is open in the viewer stays in its place in the document, and is only fixed
+  // over the viewer. The copy has it in the viewer, because nothing around its place is on screen.
+  const slot = page.querySelector(".live-page-slot"), large = slot && page.querySelector("[data-in-viewer]");
+  let inSlot = false;
 
   function copyOf(source: Node): Node {
     if (!(source instanceof Element)) return source.cloneNode(false);
@@ -60,22 +69,26 @@ export function copyPage(page: HTMLElement, withFrames = false): PageCopy | null
       const empty = box.bottom < pane.top || box.top > pane.bottom ? emptied(source, box) : null;
       if (empty) return empty;
     }
-    if (source instanceof HTMLIFrameElement) return emptyFrame(source);
+    if (source === large && !inSlot) return document.createElement("div");
+    if (fileIsEmpty && source instanceof HTMLElement && source.hasAttribute("data-artifact-file")) return document.createElement("div");
+    if (source instanceof HTMLIFrameElement) return pictureOf(source);
     if (source instanceof HTMLCanvasElement || source instanceof HTMLVideoElement) return painted(source);
     const copy = source.cloneNode(false) as Element;
     // A copied radio button must not take the live one's choice, and a copied field not its focus.
     copy.removeAttribute("name");
     copy.removeAttribute("autofocus");
-    for (const child of source.childNodes) copy.append(copyOf(child));
+    if (source === large) Object.assign((copy as HTMLElement).style, { position: "relative", left: "0", top: "0", width: "100%", height: "100%" });
+    if (source === slot && large) {
+      inSlot = true;
+      copy.append(copyOf(large));
+      inSlot = false;
+    } else for (const child of source.childNodes) copy.append(copyOf(child));
     if (source.scrollTop || source.scrollLeft) scrolled.push([copy, source.scrollTop, source.scrollLeft]);
     return copy;
   }
 
   const node = copyOf(page) as HTMLElement;
-  node.removeAttribute("style");
-  node.setAttribute("data-page-copy", "");
-  node.setAttribute("aria-hidden", "true");
-  node.inert = true;
+  stands(node);
   return {
     node,
     placeScrolls: () => { for (const [copy, top, left] of scrolled) copy.scrollTo({ top, left, behavior: "instant" }); },
