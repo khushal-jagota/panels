@@ -12,13 +12,20 @@ const TALLEST_SHAPE = .42;
 
 export type PictureBox = { width: number; height: number; /** Only the top shows. */ cut: boolean };
 
-/** `width` is the room that the text has. */
-export function pictureBox(size: MediaSize | null, width = Infinity, scale = 1): PictureBox {
+/** A small original can leave space in its slot without shrinking the rest of the row. */
+export function pictureHeight(size: MediaSize | null, width: number): number {
   const own = size ?? USUAL_SIZE;
   const shape = Math.max(TALLEST_SHAPE, own.width / own.height);
-  const height = (shape < 1 ? UPRIGHT_PICTURE_HEIGHT : PICTURE_HEIGHT) * scale;
-  const drawn = Math.min(width, height * shape, own.width);
-  return { width: Math.round(drawn), height: Math.round(drawn / shape), cut: own.width / own.height < TALLEST_SHAPE };
+  return Math.min(shape < 1 ? UPRIGHT_PICTURE_HEIGHT : PICTURE_HEIGHT, width / shape);
+}
+
+/** `width` is the room that the text has. */
+export function pictureBox(size: MediaSize | null, width = Infinity, rowHeight?: number): PictureBox {
+  const own = size ?? USUAL_SIZE;
+  const shape = Math.max(TALLEST_SHAPE, own.width / own.height);
+  const height = rowHeight ?? pictureHeight(size, width);
+  const drawn = Math.min(height, own.width / shape);
+  return { width: Math.max(1, Math.round(drawn * shape)), height: Math.max(1, Math.round(drawn)), cut: own.width / own.height < TALLEST_SHAPE };
 }
 
 /** The limit alone, for a picture inside an author's design. It keeps its shape if the design sets a height. */
