@@ -170,39 +170,30 @@ test('a Ticket keeps its skills if it started before, if its machine is older, o
   expect(in_files(fresh)).toBe(false);
 });
 
-test.each(['manager', 'chief'] as const)(
-  'a new %s home starts with its set, and an empty set leaves the texts of the program',
-  async (kind) => {
+test('a new Manager or The Boss starts with its set, an empty set leaves the texts of the program, and no file leaves the home', async () => {
+  for (const kind of ['manager', 'chief'] as const) {
     const { database, home } = test_home();
     try {
       const starting_home = () => database.read((sql) => supervisor_starting_home(sql, kind));
-      expect(starting_home()).toBeNull();
+      expect(starting_home(), kind).toBeNull();
+      await expect(
+        prepare_agent_home(home, kind, false, true, true, {
+          instructions: 'Read.',
+          files: [{ path: 'guide/../../out.md', text: 'Out.' }],
+        }),
+      ).rejects.toThrow('leads out of the home');
       database.write(seed_starting_files);
       database.write((tx) => remove_starting_file(tx, kind, 'guide/files.md'));
       await prepare_agent_home(home, kind, false, true, true, starting_home()!);
-      expect(files_in(home)).toEqual(
+      expect(files_in(home), kind).toEqual(
         expect.arrayContaining(['guide/supervise-tickets.md', 'rules/start-rules.md']),
       );
       const map = text_in(home, 'CLAUDE.md');
-      expect(map).toContain('- `guide/your-job.md`: At the start\n');
-      expect(map).not.toContain('guide/files.md');
-      expect(map).not.toContain('panels-');
+      expect(map, kind).toContain('- `guide/your-job.md`: At the start\n');
+      expect(map, kind).not.toContain('guide/files.md');
+      expect(map, kind).not.toContain('panels-');
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
-  },
-);
-
-test('a starting file never leaves the home', async () => {
-  const { home } = test_home();
-  try {
-    await expect(
-      prepare_agent_home(home, 'manager', false, true, true, {
-        instructions: 'Read.',
-        files: [{ path: 'guide/../../out.md', text: 'Out.' }],
-      }),
-    ).rejects.toThrow('leads out of the home');
-  } finally {
-    rmSync(home, { recursive: true, force: true });
   }
 });
