@@ -161,6 +161,7 @@
     "CREATE TABLE stage_versions (\n      worker_type TEXT NOT NULL REFERENCES worker_types(worker_type) ON DELETE CASCADE,\n      stage_id TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>0),\n      saved_at INTEGER NOT NULL, saved_by_kind TEXT, saved_by_id TEXT,\n      reason TEXT, problem TEXT, text_json TEXT NOT NULL CHECK(json_valid(text_json)),\n      PRIMARY KEY(worker_type,stage_id,version))",
     "CREATE TABLE stall_checker_heartbeat (\n  singleton INTEGER PRIMARY KEY CHECK(singleton=1),\n  checked_at_ms INTEGER NOT NULL)",
     "CREATE TABLE stall_findings (\n  finding_key TEXT PRIMARY KEY, kind TEXT NOT NULL, conversation_id TEXT,\n  ticket_id TEXT, ticket_title TEXT, detail TEXT NOT NULL,\n  stalled_since_ms INTEGER NOT NULL, last_seen_at_ms INTEGER NOT NULL,\n  cleared_at_ms INTEGER)",
+    "CREATE TABLE starting_files (\n      file_set TEXT NOT NULL, path TEXT NOT NULL, read_when TEXT NOT NULL, text TEXT NOT NULL,\n      updated_at REAL NOT NULL, PRIMARY KEY(file_set,path))",
     "CREATE TABLE ticket_application_previews (\n      generation TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, worktree TEXT NOT NULL,\n      public_origin TEXT NOT NULL, server_epoch TEXT NOT NULL, created_at INTEGER NOT NULL,\n      state TEXT NOT NULL CHECK(state IN ('prepared','active','ended')), ended_reason TEXT,\n      boot_id TEXT, pid INTEGER, start_ticks INTEGER, listener_inode INTEGER, port INTEGER\n    )",
     "CREATE TABLE ticket_artifact_link_dirty(ticket_id TEXT NOT NULL,field_id TEXT NOT NULL,PRIMARY KEY(ticket_id,field_id))",
     "CREATE TABLE ticket_artifact_links(ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,field_id TEXT NOT NULL,ordinal INTEGER NOT NULL,href TEXT NOT NULL,target TEXT NOT NULL,origin TEXT,stem TEXT NOT NULL,parent TEXT NOT NULL,kind TEXT NOT NULL,PRIMARY KEY(ticket_id,field_id,ordinal))",
@@ -403,5 +404,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270307_boss_chat_places"
+  "alembicRevision": "ts_20270308_starting_files"
 }

@@ -981,6 +981,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { places: 0, cards: 0 },
     };
   },
+  ts_20270308_starting_files() {
+    // An updated home has no sets yet, so its agents start as before.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS files FROM starting_files'),
+      expected: { files: 0 },
+    };
+  },
   ts_20270216_learning(tx) {
     // A finished Ticket and a Worker type from before the update stay as they were.
     tx.run(
