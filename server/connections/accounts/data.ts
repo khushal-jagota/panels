@@ -29,9 +29,11 @@ export interface AccountRow {
   checked_at: number | null;
   created_at: number;
   updated_at: number;
+  /** `SavedMacRights` as JSON. Null before the first answer of the Mac. */
+  mac_rights?: string | null;
 }
 const COLUMNS =
-  'account_id,service,service_name,connector_service,mcp_address,connector_id,provider_account_id,name,auth_type,sealed_setup,sealed_login,state,stopped_at,checked_at,created_at,updated_at';
+  'account_id,service,service_name,connector_service,mcp_address,connector_id,provider_account_id,name,auth_type,sealed_setup,sealed_login,state,stopped_at,checked_at,created_at,updated_at,mac_rights';
 export function list_accounts(sql: ReadSql): AccountRow[] {
   return sql.all<AccountRow>(
     `SELECT ${COLUMNS} FROM connection_accounts ORDER BY service_name COLLATE NOCASE, created_at, account_id`,
@@ -46,6 +48,23 @@ export function read_account(sql: ReadSql, account_id: string): AccountRow {
   const row = find_account(sql, account_id);
   if (!row) throw new PlannerError('not_found', 'This account is not connected.');
   return row;
+}
+/** `{}` for an account from before answers were saved. */
+export interface SavedMacRights {
+  /** The identifier that had these rights. Null for a helper from before the new name. */
+  program?: string | null;
+  disk?: boolean;
+  contacts?: boolean;
+}
+export function save_mac_rights(
+  tx: TransactionSql,
+  account_id: string,
+  rights: SavedMacRights,
+): void {
+  tx.run('UPDATE connection_accounts SET mac_rights=? WHERE account_id=?', [
+    JSON.stringify(rights),
+    account_id,
+  ]);
 }
 export const names_of = ({
   service,

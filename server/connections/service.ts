@@ -19,7 +19,7 @@ import type { ConnectionAccount, ConnectionTool } from '../shared/connections.ts
 import { act, action_result } from './act.ts';
 import { Accounts } from './accounts/index.ts';
 import type { AccountsRuntime } from './accounts/index.ts';
-import { list_accounts, type AccountRow } from './accounts/data.ts';
+import { list_accounts, save_mac_rights, type AccountRow } from './accounts/data.ts';
 import type { MadeFor } from './accounts/logic/made_for.ts';
 import { Logins } from './accounts/logins.ts';
 import { connector_ways } from './accounts/ways/connector.ts';
@@ -136,6 +136,8 @@ export class ConnectionOperations {
       unseal: runtime.unseal,
       rows: () =>
         runtime.database.read(list_accounts).filter(({ service }) => service === IMESSAGE),
+      save_rights: (account_id, rights) =>
+        runtime.database.write((tx) => save_mac_rights(tx, account_id, rights)),
       now: runtime.now,
       changed: () => runtime.availabilityChanged?.(),
     });

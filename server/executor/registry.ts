@@ -107,6 +107,7 @@ export class HomeExecutorRegistry {
     | undefined;
   private updates: MachineUpdateServiceContract | undefined;
   private server_move_notice: ((machine_id: string) => ServerMoveNotice | null) | undefined;
+  private ready_for_update: (machine_id: string) => boolean = () => true;
   private connections_copy: ((machine_id: string) => string | null) | undefined;
   private server_move: { is_running(): boolean } | undefined;
   private started = false;
@@ -558,7 +559,20 @@ export class HomeExecutorRegistry {
   private bind_owner_updates(owner: HomeExecutor, service: MachineUpdateServiceContract): void {
     owner.bind_updates(service.for_machine(owner.machine_id));
     // Authentication can change the persisted platform after this endpoint loads.
-    owner.presence.update_check = () => service.for_machine(owner.machine_id).check();
+    owner.presence.update_check = () => {
+      const check = service.for_machine(owner.machine_id).check();
+      const runs = owner.presence.current_identity()?.application_revision;
+      const replaces = check.target?.activate && check.target.application_revision !== runs;
+      return replaces && !this.ready_for_update(owner.machine_id)
+        ? { ...check, target: null }
+        : check;
+    };
+  }
+
+  /** A machine gets its update only after the home asked what the update can take away. */
+  bind_before_update(ready: (machine_id: string) => boolean): void {
+    this.admit();
+    this.ready_for_update = ready;
   }
 
   /** Each lease reply to a move's target machine names the move. */

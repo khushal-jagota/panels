@@ -52,6 +52,8 @@ export async function invented_mac() {
   let expire = false;
   const access = { automation: false, disk: false, contacts: false };
   let sender = 'mac@example.test';
+  /** The helper from before the new name sends none of this. */
+  const renamed: Pick<Answer, 'program' | 'sending' | 'folders'> = {};
   /** What the memory asked, in the words of GBrain's helper. */
   const asked: string[] = [];
   server.on('connection', (socket) => {
@@ -61,8 +63,14 @@ export async function invented_mac() {
           if (request.action === key) access[key] = true;
         if (['status', 'automation', 'disk', 'contacts'].includes(request.action))
           return {
-            body: { access, helper: 'Test helper', account: access.automation ? sender : '' },
+            body: {
+              ...renamed,
+              access,
+              helper: 'Test helper',
+              account: access.automation ? sender : '',
+            },
           };
+        if (request.action === 'folders') return { body: { folders: renamed.folders ?? [] } };
         if (request.action === 'memory') {
           asked.push(request.path!);
           const right = request.path!.startsWith('/v1/contacts/') ? 'contacts' : 'disk';
@@ -117,6 +125,7 @@ export async function invented_mac() {
     token,
     db,
     access,
+    renamed,
     asked,
     switchAccount(value: string) {
       sender = value;

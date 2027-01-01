@@ -487,6 +487,7 @@ export class MachineHostService {
             await this.client.channel(request.channel),
             this.messages,
             this.one_shot_children,
+            join(configuration.paths.root, 'updates'),
           );
           return { error: null };
         },

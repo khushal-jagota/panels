@@ -154,7 +154,19 @@ describe("the update cover and sidebar", () => {
     expect(stopped()?.title).toBe("Notion stopped");
     showStoppedCard([account("gmail", "Gmail", 9), account("notion", "Notion", 7)]);
     expect(stopped()).toMatchObject({ title: "2 services stopped", line: "Gmail and Notion", action: "See them" });
-    showStoppedCard([]);
+    // After the new name on a Mac: the card opens its page, and it goes when nothing is left to allow.
+    const renamed = (...states: ("allowed" | "missing" | "closed")[]) => ({ ...account("imessage", "iMessage", null), mac: { machine_id: "mac", name: "Mac", is_away: false, sending: true, access: null,
+      allow_again: { known: true, rights: (["sending", "disk", "contacts"] as const).map((right, at) => ({ right, state: states[at]! })) } } });
+    showStoppedCard([renamed("missing", "missing", "missing")]);
+    expect(stopped()).toMatchObject({ title: "iMessage stopped", line: "Your agents cannot use it", action: "Allow again" });
+    const window = { location: { hash: "" } };
+    vi.stubGlobal("window", window);
+    stopped()!.press!();
+    vi.unstubAllGlobals();
+    expect(window.location.hash).toBe("#/settings/machines/mac");
+    showStoppedCard([renamed("allowed", "allowed", "missing")]);
+    expect(stopped()).toMatchObject({ title: "iMessage lost its names", action: "Allow again" });
+    showStoppedCard([renamed("allowed", "allowed", "allowed")]);
     expect(stopped()).toBeUndefined();
 
     // The sticker offer: after two weeks, for one day, and again after two months.

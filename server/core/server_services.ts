@@ -537,6 +537,8 @@ export class ServerServices {
       executor.bind_updates(environments.machine_updates);
       const copies = this.connections.value?.copies;
       if (copies) executor.bind_connections((machine_id) => copies.hash(machine_id));
+      const imessage = this.connections.value?.imessage;
+      if (imessage) executor.bind_before_update((id) => imessage.ready_for_update(id));
       if (environments.server_move_notice)
         executor.bind_server_move(environments.server_move_notice);
       if (environments.exclude_home_moves)

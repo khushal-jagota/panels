@@ -22,6 +22,7 @@
   import type { MachineWork } from "../../../../server/machines/contracts";
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
+  import AllowAgain from "./AllowAgain.svelte";
   import KeptWorkList from "./KeptWorkList.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
@@ -81,6 +82,7 @@
 <SettingsPage title={machine?.name ?? "Machine"} parent={{ label: "Machines", href: settingsHref("machines") }}>
   <SettingsRead error={removal.error} hasData={removal.data !== undefined} onRetry={() => removal.refetch()} loadingText="Loading machine…">
     {#if machine && text}
+      {#if machine.platform === "darwin"}<AllowAgain {machineId} />{/if}
       <SettingsSection first>
         <SettingsRow label="System" value={{ text: machine.platform === "darwin" ? "Mac" : "Linux" }} rowId="machine:system" />
         <SettingsRow label="Status" value={{ text: !machine.joined ? "Did not join yet" : machine.available ? "Available" : "Away" }} rowId="machine:status" />

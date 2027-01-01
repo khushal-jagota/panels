@@ -10,6 +10,7 @@ import { applicationRootFromEnvironment } from '../../core/config.ts';
 import { MachineRelay } from '../relay.ts';
 import { INSTALLED_NAMES } from '../../installation/names.ts';
 import { MAC_RUNTIME_LAUNCHER_APP } from '../../installation/service_definition.ts';
+import { refused_folders } from '../machine/protected_folders.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import {
   EXPIRED,
@@ -21,6 +22,8 @@ import {
 } from './channel.ts';
 
 export const HELPER = 'Regular Staff Messages Helper.app';
+const FOLDER_SETTINGS =
+  'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders';
 const unavailable = 'Check Regular Staff Messages Helper on the Mac.';
 
 export function messages_app() {
@@ -131,9 +134,29 @@ export async function answer_messages(
   }
 }
 
-export function serve_messages(socket: WebSocket, app: string, children: OwnedOneShotChildren) {
+/** The folders belong to the program that runs the agents, and not to the helper. */
+async function answer_folders(
+  action: string,
+  updates: string,
+  children: OwnedOneShotChildren,
+): Promise<Packet> {
+  if (action === 'open_folders')
+    children.spawn('/usr/bin/open', [FOLDER_SETTINGS], { stdio: 'ignore' });
+  return { body: { folders: await refused_folders(updates) } };
+}
+
+export function serve_messages(
+  socket: WebSocket,
+  app: string,
+  children: OwnedOneShotChildren,
+  updates: string,
+) {
   const relay = new MachineRelay(socket, async (stream) => {
-    void answer_messages(stream, (request, bytes) => call_helper(app, children, request, bytes));
+    void answer_messages(stream, (request, bytes) =>
+      ['folders', 'open_folders'].includes(request.action)
+        ? answer_folders(request.action, updates, children)
+        : call_helper(app, children, request, bytes),
+    );
   });
   const close = () => relay.close();
   children.signal.addEventListener('abort', close, { once: true });

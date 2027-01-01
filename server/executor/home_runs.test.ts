@@ -9,7 +9,9 @@ import { sender_labeled_composed_message_content } from '../conversation/message
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
-import { dirname } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import {
   accept,
   create,
@@ -2835,8 +2837,11 @@ test('an unsupported attachment refusal keeps its reason across the executor and
   const content = [new MessageText({ text: 'look at this' }), refused_image];
   const f = await remote_fixture('normal', content);
   try {
-    const { OUTPUT_LINE_LIMIT_REASON, RESUME_OPTION_UNSUPPORTED_REASON } =
-      await import('../conversation/backends/safe_failures.ts');
+    const {
+      MAC_FOLDER_REFUSED_REASON,
+      OUTPUT_LINE_LIMIT_REASON,
+      RESUME_OPTION_UNSUPPORTED_REASON,
+    } = await import('../conversation/backends/safe_failures.ts');
     const { failure_reason } = await import('./machine/runner/logic/failure_reason.ts');
     const { BackendSpawnFailed, PromptWriteFailed } =
       await import('../conversation/backends/contracts.ts');
@@ -2848,6 +2853,25 @@ test('an unsupported attachment refusal keeps its reason across the executor and
     expect(failure_reason(new BackendSpawnFailed(RESUME_OPTION_UNSUPPORTED_REASON))).toBe(
       RESUME_OPTION_UNSUPPORTED_REASON,
     );
+    // macOS refused the working folder, and the Mac has the new name.
+    const { open_working_folder, refused_folders } = await import('./machine/protected_folders.ts');
+    const refuse = async () => Promise.reject(Object.assign(new Error(), { code: 'EPERM' }));
+    const home = mkdtempSync(join(tmpdir(), 'mac-folders-'));
+    mkdirSync(join(home, 'Documents/garden'), { recursive: true });
+    mkdirSync(join(home, 'launcher-receipts'));
+    const open = (path: string) => open_working_folder(join(home, path), home, 'darwin', refuse);
+    await open('garden');
+    await expect(open('Documents/garden')).rejects.toThrow(MAC_FOLDER_REFUSED_REASON);
+    expect(failure_reason(new BackendSpawnFailed(MAC_FOLDER_REFUSED_REASON))).toBe(
+      MAC_FOLDER_REFUSED_REASON,
+    );
+    expect(await refused_folders(home)).toEqual([]);
+    writeFileSync(
+      join(home, 'launcher-receipts/one.json'),
+      JSON.stringify({ ready: true, signing_requirement_changed: true }),
+    );
+    expect(await refused_folders(home)).toEqual([{ name: 'Documents', allowed: true }]);
+    rmSync(home, { recursive: true });
     expect(failure_reason(new BackendSpawnFailed('SENSITIVE_MARKER_999 failed'))).toBe(
       'Cause unknown',
     );

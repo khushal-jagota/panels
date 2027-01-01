@@ -47,6 +47,24 @@ export interface ConnectedMac {
   access: { disk: boolean; contacts: boolean } | null;
   /** The person pressed "Allow sending". */
   sending: boolean;
+  /** Only while macOS waits for a right that the person gave under the old name. */
+  allow_again?: AllowAgain;
+}
+export type MacRight = 'sending' | 'disk' | 'contacts';
+/** macOS ties a right to the identifier of a program, so a new identifier loses it. */
+export interface AllowAgain {
+  /** False: no answer was saved before the change, so these are all that the person can have given. */
+  known: boolean;
+  /** `closed`: macOS cannot say it while Messages is closed. */
+  rights: { right: MacRight; state: 'allowed' | 'missing' | 'closed' }[];
+}
+/** All that waits for the person on one Mac. */
+export interface MacAllowAgain {
+  name: string;
+  is_away: boolean;
+  messages: AllowAgain | null;
+  /** The folders that macOS refused to Regular Staff after the change. */
+  folders: { name: string; allowed: boolean }[];
 }
 export interface ConnectionAccount {
   mac?: ConnectedMac;

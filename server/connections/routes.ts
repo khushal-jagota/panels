@@ -252,6 +252,25 @@ export function createConnectionRoutes(
       const id = request.query.account_id;
       return active().imessage.list(id ? active().accounts.read(id) : undefined);
     });
+    app.get<{ Params: { machine_id: string } }>(
+      '/connections/imessage/allow-again/:machine_id',
+      async (request) => {
+        require_rights(request, 'Only the User or The Boss can set up a Mac.');
+        return { waits: await active().imessage.waits_on(request.params.machine_id) };
+      },
+    );
+    app.post<{ Params: { machine_id: string } }>(
+      '/connections/imessage/allow-again/:machine_id',
+      async (request) => {
+        require_rights(request, 'Only the User or The Boss can set up a Mac.');
+        const { machine_id } = request.params;
+        const { imessage } = active();
+        const action = one_of(['folders', 'done'], body_of(request).action, 'action');
+        if (action === 'done') imessage.finish_allowing(machine_id);
+        else await imessage.open_folder_settings(machine_id);
+        return {};
+      },
+    );
     app.post('/connections/imessage/setup', async (request) => {
       require_rights(request, 'Only the User or The Boss can set up iMessage.');
       const body = body_of(request);

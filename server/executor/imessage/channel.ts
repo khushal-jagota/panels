@@ -28,6 +28,12 @@ export type Answer = {
   error?: string;
   access?: { automation: boolean; disk: boolean; contacts: boolean };
   helper?: string;
+  /** The identifier that macOS gives the rights to. A helper from before the new name sends none. */
+  program?: string;
+  /** Unlike `automation`, this also says when macOS cannot tell, because Messages is closed. */
+  sending?: 'allowed' | 'not allowed yet' | 'not running' | 'unknown';
+  /** Each folder that macOS refused, and if it opens now. */
+  folders?: { name: string; allowed: boolean }[];
   account?: string;
   result?: Record<string, unknown>;
   file?: string;

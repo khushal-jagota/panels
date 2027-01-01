@@ -71,6 +71,11 @@ export const queries = {
     ...jsonQuery<{ machine: import("../../../server/machines/contracts").MachineRemovalView | null }>(
       ["machine-removal", machineId], `/api/machines/${encodeURIComponent(machineId)}/removal`),
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
+  // The person allows it on the Mac, and each line must change by itself.
+  macAllowAgain: (machineId: string) => ({
+    ...jsonQuery<{ waits: import("../../../server/shared/connections").MacAllowAgain | null }>(
+      ["mac-allow-again", machineId], `/api/connections/imessage/allow-again/${encodeURIComponent(machineId)}`),
+    retry: false, refetchInterval: 3_000}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
   watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
   // Only a new month or a running page changes it, so it does not follow the change stream.

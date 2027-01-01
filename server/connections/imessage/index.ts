@@ -2,12 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { FILE_ACCEPTED, IMESSAGE, WRITE_ANSWER } from '../../shared/message_replies.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, type ActionResult } from '../contracts.ts';
-import type { AccountRow } from '../accounts/data.ts';
+import type { AccountRow, SavedMacRights } from '../accounts/data.ts';
 import type { FieldsEntered, NewLogin, WaysToSignIn } from '../accounts/ways/contracts.ts';
-import type { ConnectedMac } from '../../shared/connections.ts';
+import type { AllowAgain, ConnectedMac, MacAllowAgain } from '../../shared/connections.ts';
+import { INSTALLED_NAMES } from '../../installation/names.ts';
 import type { ServiceFiles } from '../files/index.ts';
 import { attachment, invalid, message_tools, type Input, type Owner } from '../messages/tools.ts';
-import { AWAY, SEND_MS, type Macs, type Request } from '../../executor/imessage/channel.ts';
+import {
+  AWAY,
+  SEND_MS,
+  type Answer,
+  type Mac,
+  type Macs,
+  type Request,
+} from '../../executor/imessage/channel.ts';
 
 const no_quote =
   'iMessage cannot reply to a particular message. Include the context in your own words.';
@@ -47,28 +55,38 @@ export const mac_tools = message_tools
 
 /** How old the state of a Mac can be while a page shows it. */
 const PAGE_LOOK_SECONDS = 60;
+/** How old it can be while a person allows something on the Mac and waits for the line to change. */
+const WAITING_LOOK_SECONDS = 3;
+const HELPER = INSTALLED_NAMES.mac_messages_helper_identifier.newest;
 interface IMessagesRuntime {
   readonly macs?: Macs;
   readonly files: ServiceFiles;
   unseal(text: string): string | null;
   /** The iMessage accounts. */
   rows(): readonly AccountRow[];
+  /** What the person allowed at the last answer of the Mac. */
+  save_rights(account_id: string, rights: SavedMacRights): void;
   now(): number;
   changed(): void;
 }
+type Access = NonNullable<ConnectedMac['access']>;
 interface MacLogin {
   machine: string;
   /** The sending address. Empty until the person pressed "Allow sending". */
   account?: string;
 }
+const saved_rights = ({ mac_rights }: AccountRow): SavedMacRights | null =>
+  mac_rights ? (JSON.parse(mac_rights) as SavedMacRights) : null;
 export class IMessages implements WaysToSignIn {
   private readonly runtime: IMessagesRuntime;
   private readonly macs?: Macs;
   private readonly files: ServiceFiles;
   private readonly drafts = new Map<string, { id: string; body: Input; login: string | null }>();
   /** What macOS allowed on each Mac at the last look. */
-  private readonly seen = new Map<string, { access: ConnectedMac['access']; at: number }>();
+  private readonly seen = new Map<string, { access: Access; answer: Answer; at: number }>();
   private readonly looks = new Map<string, Promise<void>>();
+  /** The Macs that said what they allow, or did not answer, before their update. */
+  private readonly asked = new Map<string, 'asking' | 'done'>();
   constructor(runtime: IMessagesRuntime) {
     this.runtime = runtime;
     this.macs = runtime.macs;
@@ -106,10 +124,92 @@ export class IMessages implements WaysToSignIn {
     if (body.error) throw invalid(body.error);
     if (!body.access) throw invalid('Update Regular Staff on the Mac and try again.');
     const { disk, contacts } = body.access;
-    const before = this.seen.get(id)?.access;
-    this.seen.set(id, { access: { disk, contacts }, at: this.runtime.now() });
-    if (before?.disk !== disk || before.contacts !== contacts) this.runtime.changed();
+    const row = this.row_on(id);
+    const shown = () => {
+      const now = this.row_on(id);
+      return JSON.stringify([this.seen.get(id)?.access, now && this.still_missing(now)]);
+    };
+    const before = shown();
+    this.seen.set(id, { access: { disk, contacts }, answer: body, at: this.runtime.now() });
+    if (row && !this.still_missing(row)) this.save(row, { disk, contacts });
+    if (before !== shown()) this.runtime.changed();
     return body;
+  }
+  private row_on(machine: string): AccountRow | undefined {
+    return this.runtime.rows().find((row) => this.saved_login(row)?.machine === machine);
+  }
+  private save(row: AccountRow, { disk, contacts }: Access): void {
+    const program = this.seen.get(this.saved_login(row)!.machine)?.answer.program ?? null;
+    const rights = { program, disk, contacts };
+    if (!isDeepStrictEqual(saved_rights(row), rights))
+      this.runtime.save_rights(row.account_id, rights);
+  }
+  /**
+   * The saved answer says which rights to list, and the Mac says which of them it has now. After a
+   * way back the helper has its earlier identifier, and with it each right.
+   */
+  private allow_again(row: AccountRow): AllowAgain | undefined {
+    const login = this.saved_login(row);
+    const now = login && this.seen.get(login.machine);
+    const before = saved_rights(row);
+    if (!now || now.answer.program !== HELPER || !before || before.program === HELPER) return;
+    const { sending } = now.answer;
+    const rights: AllowAgain['rights'] = [];
+    if (login.account)
+      rights.push({
+        right: 'sending',
+        state: sending === 'allowed' ? sending : sending === 'not running' ? 'closed' : 'missing',
+      });
+    for (const right of ['disk', 'contacts'] as const)
+      if (before[right] !== false)
+        rights.push({ right, state: now.access[right] ? 'allowed' : 'missing' });
+    return { known: before.program !== undefined, rights };
+  }
+  private still_missing(row: AccountRow): AllowAgain | undefined {
+    const again = this.allow_again(row);
+    return again?.rights.some(({ state }) => state !== 'allowed') ? again : undefined;
+  }
+  /** The page of one Mac. Null when nothing waits there. */
+  async waits_on(machine_id: string): Promise<MacAllowAgain | null> {
+    const mac = this.list().find((other) => other.machine_id === machine_id);
+    if (!mac) return null;
+    const waits = () => {
+      const row = this.row_on(machine_id);
+      return (row && this.still_missing(row)) ?? null;
+    };
+    if (!mac.is_away) await this.look_at(machine_id, waits() ? WAITING_LOOK_SECONDS : undefined);
+    const messages = waits();
+    const folders = await this.folders(mac, 'folders');
+    if (!messages && folders.every(({ allowed }) => allowed)) return null;
+    return { name: mac.name, is_away: mac.is_away, messages, folders };
+  }
+  /** Only a program with the new name knows these requests. */
+  private async folders(mac: Mac, action: 'folders' | 'open_folders') {
+    if (mac.is_away || this.seen.get(mac.machine_id)?.answer.program !== HELPER) return [];
+    return (await this.macs!.ask(mac.machine_id, { action })).body.folders ?? [];
+  }
+  async open_folder_settings(machine_id: string): Promise<void> {
+    const mac = this.list().find((other) => other.machine_id === machine_id);
+    if (!mac || mac.is_away) throw invalid(AWAY);
+    await this.folders(mac, 'open_folders');
+  }
+  /** Without a saved answer, only the person knows that the rest was never allowed. */
+  finish_allowing(machine_id: string): void {
+    const row = this.row_on(machine_id);
+    const now = this.seen.get(machine_id);
+    if (!row || !now || this.allow_again(row)?.known !== false) return;
+    this.save(row, now.access);
+    this.runtime.changed();
+  }
+  /** False while the home asks a Mac what it allows now. An update can take these rights away. */
+  ready_for_update(machine_id: string): boolean {
+    const row = this.row_on(machine_id);
+    if (!row || saved_rights(row)?.program === HELPER) return true;
+    if (!this.asked.has(machine_id)) {
+      this.asked.set(machine_id, 'asking');
+      void this.look_at(machine_id, 0).then(() => this.asked.set(machine_id, 'done'));
+    }
+    return this.asked.get(machine_id) === 'done';
   }
   /** One state for every page. */
   mac(row: AccountRow): ConnectedMac | undefined {
@@ -122,6 +222,7 @@ export class IMessages implements WaysToSignIn {
       is_away: mac?.is_away ?? true,
       access: this.seen.get(login.machine)?.access ?? null,
       sending: !!login.account,
+      allow_again: this.still_missing(row),
     };
   }
   /** Asks each connected Mac again what macOS allows, if the last look is older than this. */
@@ -129,19 +230,26 @@ export class IMessages implements WaysToSignIn {
     const looks = this.runtime.rows().map((row) => {
       const mac = this.mac(row);
       if (!mac || mac.is_away) return;
-      const { machine_id } = mac;
-      const running = this.looks.get(machine_id);
-      if (running) return running;
-      if (this.runtime.now() - (this.seen.get(machine_id)?.at ?? -Infinity) < seconds) return;
-      const look = this.setup(machine_id, 'status').then(
+      // Until the new name has its rights, a lost one must not wait for a slow look.
+      const settled = saved_rights(row)?.program === HELPER;
+      return this.look_at(mac.machine_id, settled ? seconds : Math.min(seconds, PAGE_LOOK_SECONDS));
+    });
+    await Promise.all(looks);
+  }
+  private look_at(machine_id: string, seconds = PAGE_LOOK_SECONDS): Promise<void> {
+    const running = this.looks.get(machine_id);
+    if (running) return running;
+    if (this.runtime.now() - (this.seen.get(machine_id)?.at ?? -Infinity) < seconds)
+      return Promise.resolve();
+    const look = this.setup(machine_id, 'status')
+      .then(
         () => {},
         // The Mac can go to sleep now. The next look asks again.
         () => {},
-      );
-      this.looks.set(machine_id, look);
-      return look.finally(() => this.looks.delete(machine_id));
-    });
-    await Promise.all(looks);
+      )
+      .finally(() => this.looks.delete(machine_id));
+    this.looks.set(machine_id, look);
+    return look;
   }
   async connect({ fields }: FieldsEntered) {
     const machine = fields.machine_id!;
