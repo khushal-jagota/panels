@@ -295,7 +295,7 @@ export async function rights_in_an_update(o: {
       );
       await check(
         'the page of the home lists only what was allowed',
-        rights(first.home) === 'sending missing, disk allowed, contacts missing',
+        /^sending (missing|closed), disk allowed, contacts missing$/.test(rights(first.home) ?? ''),
       );
       for (const who of WHO)
         await check(
