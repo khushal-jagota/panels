@@ -8,7 +8,7 @@ What you can do now, with the newest first.
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See [[Cloud computers]].
 - **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See [[Claude's cloud and Codex Cloud]].
 - **Give every agent your skills.** Add a skill once, from your computer, a file or GitHub, and every agent on every computer has it. See [[Your skills]].
-- **Let your agents work in WhatsApp and iMessage.** They find a chat and read what was said. On WhatsApp, they also send the reply, and you see it before it goes out. See [[WhatsApp and iMessage]].
+- **Let your agents answer on WhatsApp.** They read the chat and write the reply, and you see it before it goes out. See [[WhatsApp]].
 - **Show a Worker your screen.** Click on what you mean, write one line and send it. See [[Show a Worker your screen]].
 - **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See [[Answer with a press]].
 - **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See [[Talk to an agent]].

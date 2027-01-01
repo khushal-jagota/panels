@@ -8,7 +8,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. The Boss runs them, and only what needs you comes to you.
 - Connections (https://regularstaff.com/docs/connections): One place for all your accounts. Connect each one once, choose how it is used, and every agent has it.
 - What you can connect (https://regularstaff.com/docs/what-you-can-connect): More than 1,700 services that your staff can use, from Gmail and WhatsApp to Shopify, and what you need to connect each one.
-- WhatsApp and iMessage (https://regularstaff.com/docs/whatsapp-and-imessage): Your agents find a chat and read what was said. On WhatsApp, they also send the reply, and you see it before it goes out.
+- WhatsApp (https://regularstaff.com/docs/whatsapp-and-imessage): Your agents find a chat, read what was said and write the reply. You see it before it goes out.
 - You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out and ask when only you know, or you tell them exactly how.
 - How Regular Staff reduces cognitive load (https://regularstaff.com/docs/how-regular-staff-reduces-cognitive-load): Your attention goes to the right place, at the right level, for the right problem.
 - How Regular Staff writes to you (https://regularstaff.com/docs/how-regular-staff-writes-to-you): An agent first answers you and says what it recommends. How it got there comes later.
@@ -412,7 +412,7 @@ Your staff can work in more than 1,700 services: your mail, your calendar, your 
 
 Say a customer asks by mail where their order is. With your mail and your shop connected, an agent reads the question, looks up the order and writes the answer. You do not copy anything from one app to the other. Connections shows how to connect an account, and how you choose what must ask you first.
 
-The list has 1,773 services today. To find yours, search this page. In the app, it is in **Settings**, **Skills and connections**, under **Add a service**.
+The list has 1,772 services today. To find yours, search this page. In the app, it is in **Settings**, **Skills and connections**, under **Add a service**.
 
 ## The best known ones
 
@@ -421,7 +421,7 @@ The list has 1,773 services today. To find yours, search this page. In the app, 
 | Mail | Gmail, Outlook, Zoho Mail, IMAP Mailbox |
 | Calendar | Google Calendar, Outlook Calendar |
 | Bookings | Calendly, Cal.com, Acuity Scheduling, Lodgify |
-| Chat and calls | Slack, Microsoft Teams, iMessage, WhatsApp, WhatsApp Business Cloud API, Telegram Bot, Discord, Zoom |
+| Chat and calls | Slack, Microsoft Teams, WhatsApp, WhatsApp Business Cloud API, Telegram Bot, Discord, Zoom |
 | Files | Google Drive, Dropbox, OneDrive, Box |
 | Notes, tables | Notion, Airtable, Google Docs, Google Sheets, Excel |
 | Tasks | Asana, Trello, ClickUp, Monday, Todoist |
@@ -438,7 +438,7 @@ The list has 1,773 services today. To find yours, search this page. In the app, 
 
 Press **Connect**, and the app shows you what the service needs. Often it is a sign-in or a key, and you do it once for all your agents.
 
-- **A sign-in.** You can sign in to 16 services, including Airtable, Cloudflare, Confluence, iMessage, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow, WhatsApp. For your own WhatsApp, you scan a code with your phone, and for iMessage, you choose your Mac: see WhatsApp and iMessage. For GitHub, you type a short code on its page.
+- **A sign-in.** You can sign in to 15 services, including Airtable, Cloudflare, Confluence, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow, WhatsApp. For your own WhatsApp, you scan a code with your phone: see WhatsApp. For GitHub, you type a short code on its page.
 - **A sign-in at Google.** The first time, you make a small project at Google, in four steps that the app shows. After that, you only sign in. This is for Gmail, Google Ads, Google Analytics, Google BigQuery, Google Calendar, Google Chat, Google Docs, Google Drive, Google Forms, Google Meet, Google Photos, Google Search Console, Google Sheets, Google Slides, Google Tasks, YouTube.
 - **A key from the service.** A key is a long password that a service makes for a program. You make it in your account there and paste it into the app. 1,676 services work this way: all those that the other lines here do not name. Some also ask for one more thing, such as the address of your shop, and some give a key only to a business account or on a paid plan.
 - **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. At work, your administrator can do this for you. It is for 64 services: Amazon Selling Partner API, apaleo, Baidu Netdisk, Bilibili, Bitbucket, Bling, Box, Cal.com, Canva, Canva China, ClickUp MCP, ClosedLoop AI, Conta Azul, Dida365, Discord, Dropbox, eBay, Etsy, Excel, Feishu, Futunn, Helium 10, Help Scout, HubSpot, Indeed, Lark, Lazada, Linear MCP, LinkedIn, LinkedIn Community Management, Linkhut, Longbridge, Mendeley, Microsoft Teams, Microsoft To Do, Miro, Notion MCP, Nuvemshop, Olist Tiny, OneDrive, OpenAlex MCP, ORCID, Oura, Outlook, Outlook Calendar, QuickBooks Online, Reddit, Salesforce, Shopee, Slack Bot, Spotify, Strava, Sunsama MCP, Tencent Docs, TikTok for Business MCP, TikTok Shop, Vimeo, Webex, Withings, Workday, Xero, Zeplin, Zoho Mail, Zoom.
@@ -455,9 +455,9 @@ Each service stands here once, under its main kind of work, in the order of the 
 
 **A** Affinda · AgentEarth · AgentQL · airub · AiVOOV · Alt Text Generator AI · AltText.ai · Anthropic · Anthropic Admin · AnySearch · API Route · Apiframe · APIKO · APIpie AI · Artificial Analysis · AssemblyAI · AssetFeed · Atlara · AtmoRouter · Attention · Avoma · **B** Baidu Qianfan · Baixiao AI · battle.training · bf16.ai · BigML · Bland AI · Bolna · Botpress · Botsonic · Browser Use · **C** ChatBotKit · Cheaper Inference · Claid AI · Cloro · CloudGPU · Cohere · Consensus · CustomGPT.ai · **D** Dandelion API · Deck.co · Deepgram · DeepL · DeepSeek · Demosmith · Descript · Detect Language · DeutschlandGPT · Devin · Doubao Seedream · Doubao Speech · **E** E2B · Easy-Peasy.AI · Eden AI · ElevenLabs · ElevenReader · Exa · **F** fal.ai · Faraday · Fireflies · FlowiseAI · Fluence · **G** Gainflow · Gamma · Gemini · Gemini Omni Flash · GeoEval · Getnote · Gladia · Glyphic · GPT-trainer · GPTZero · Granola · Griptape · GroqCloud · Gumloop · **H** Hamsa · Happy Scribe · HARPA AI · HeyGen · Higgsfield AI · HoneyHive · Hopscotch · Hugging Face · **I** ima · ImageTranslate.AI · ImagineArt · Impact Relay · Infer · **J** Jam · JigsawStack · Jimeng AI · Jina AI · **K** Kagi Universal Summarizer · Keenable · KIE.AI · Klangio · Kling AI · Kunavo · **L** Label Studio · Langbase · LangSmith · Leonardo.Ai · Lingvanex Translation API · LinkFox AI · Linkup · ListingGood · LiteLLM · LoyJoy · **M** Magic Hour · Manus · MartLLM · MeetGeek · Meituan Business · Mem0 · Meshy · Metaso · MetatextAI · Microsoft Text Translate · MinerU · MiniMax · Mistral AI · Momentum.io · Moorcheh · Morse · **N** Needle · Neon AI Gateway · **O** OCR Web Service · OCR.space · Octave · Octen · onomeo · OOMOL Fusion API · OOMOL RAG · OpenAI · OpenHands · OpenRouter · Opper · OrcaRouter · Orimon · Otter.ai · **P** Parallel · Perigon · Perplexity · Personal AI · Photoroom · Pinecone · PixelLab · Plate Recognizer · Pod AI · Predis.ai · PromptLayer · **Q** Qwen · **R** Ragie · Reducto · Replicate · Retell AI · Ringg AI · Riveter · Roboflow · Rosette Text Analytics · RuAPI · Runcrate · Runpod · **S** ScrapeGraphAI · ScrapingAnt · Search1API · Seedance · Semantic Scholar · SiteSpeakAI · Skyvern · Smooth · Sofya · Speak AI · SpecStream · Speechmatics · Stability AI · StackAI · StealthGPT · Straitly · SunoAPI · Supadata · Supermemory · Supervisely · **T** Taggun · Tavily · TeamoRouter · TextCortex · TextRazor · The Colony · TiMEM Space · TinyFish · Tisane · Together AI · Tongcheng Chengxin · Torii Image Translator · Treg · Trent · Tripo3D · TypeSafe AI · **U** UnifAPI · **V** v0 · Valyu · Vapi · VectorShift · Vida · Viggle · Voiceflow · Voicemaker · **W** Wanx · WaveSpeedAI · Weights & Biases · WeKnora · Winston AI · Wit.ai · Wolfram|Alpha · WorldRouter · Writer · **X** xAI · **Y** You.com · Yuan Dian · **Z** Zep · Zhihu
 
-### Communication (194)
+### Communication (193)
 
-**0–9** 2Chat · **A** AgentLine · AgentMail · Agora · Aircall · Airmeet · Altiria · Atlas.so · Avochato · **B** Bark · Beamer · BillionVerify · Bird · BotStar · Bouncer · Brevo · **C** CallerAPI · Callingly · CallPage · Campaign Cleaner · Chaport · Chat API for WhatsApp · Chatra · Chatwork · Chorus · Circle · ClickMeeting · ClickSend · CommPeak · Courier · Crisp · **D** Daily · Dailybot · DialMyCalls · DingTalk Bot · DingTalk MCP · Discord · Discord Bot · Discourse · Dixa · **E** Elastic Email · Emailable · EmailListVerify · EmailOctopus · Encharge · Enormail · **F** Feishu · Feishu App Bot · Feishu Custom Bot · Freshdesk · Freshservice · Freshstatus · Front · **G** Gleap · Gmail · GoDial · Google Chat · Google Meet · Gorgias · Gotify · Gupshup · **H** Heartbeat · Help Scout · HelpDesk · Heyy · httpSMS · Hunter · **I** IMAP Mailbox · iMessage · Intercom · Intuiface · **J** JustCall · **K** Kickbox · Knock · KrispCall · **L** Landbot · Lark · LINE · LiveAgent · **M** MailBluster · Mailboxlayer · MailboxValidator · Mailcheck · Mailchimp · Mailcoach · Mailercloud · MailerLite · MailerSend · MailGenius · Mailgun · Mailosaur · Mails · Mailsoftly · Mailtrap · MailVeri · Mattermost · Microsoft Teams Bot · Missive · Mixmax · Mobile Text Alerts · Mocean · Modjo AI · Moosend · MSG91 · Mumble · MxToolbox · **N** NeetoDesk · NetEase Enterprise Mail · NetEase Mail · NeverBounce · Novu · ntfy · Nylas · **O** OneSignal · Outlook · **P** Phonely · Picky Assist · PingBell · Plain · Plunk · PortEden · PostGrid · Postmark · ProxiedMail · Push by Techulus · Pushbullet · Pushinator · Pushover · Pushsafer · Pylon · **Q** QQ Mail · Quo (OpenPhone) · Quriiri · **R** RealPhoneValidation · Recall.ai · Resend · Respond.io · Ringover · Roam HQ · Rocket.Chat · RocketReach · **S** Saperly · Sendbird · Sendblue · SendCloud · SendFox · SendGrid · Sendmator · SerwerSMS.pl · Slack · Slack Bot · SlickText · SMS Alert · SMTP2GO · Superchat · SupportBee · **T** Telegram Bot · Telnyx · TelTel · Tencent Meeting MCP · TextIt · Textmagic · TimelinesAI · TPSCheck · Twilio · Typebot · **U** UniOne · Unipile · Unthread · **V** Vectera · VerifiedEmail · Veriphone · Vestaboard · Vobiz · Vonage · **W** waboxapp · Wbiztool · Webex · WebinarJam · WeChat Official Account · WeCom Bot · WeCom MCP · Weixin Bot · WhatsAble · WhatsApp · WhatsApp Business Cloud API · Wire2Air · Woodpecker.co · **Z** Z-API · Zammad · Zendesk · ZeroBounce · Zoho Mail · Zoom
+**0–9** 2Chat · **A** AgentLine · AgentMail · Agora · Aircall · Airmeet · Altiria · Atlas.so · Avochato · **B** Bark · Beamer · BillionVerify · Bird · BotStar · Bouncer · Brevo · **C** CallerAPI · Callingly · CallPage · Campaign Cleaner · Chaport · Chat API for WhatsApp · Chatra · Chatwork · Chorus · Circle · ClickMeeting · ClickSend · CommPeak · Courier · Crisp · **D** Daily · Dailybot · DialMyCalls · DingTalk Bot · DingTalk MCP · Discord · Discord Bot · Discourse · Dixa · **E** Elastic Email · Emailable · EmailListVerify · EmailOctopus · Encharge · Enormail · **F** Feishu · Feishu App Bot · Feishu Custom Bot · Freshdesk · Freshservice · Freshstatus · Front · **G** Gleap · Gmail · GoDial · Google Chat · Google Meet · Gorgias · Gotify · Gupshup · **H** Heartbeat · Help Scout · HelpDesk · Heyy · httpSMS · Hunter · **I** IMAP Mailbox · Intercom · Intuiface · **J** JustCall · **K** Kickbox · Knock · KrispCall · **L** Landbot · Lark · LINE · LiveAgent · **M** MailBluster · Mailboxlayer · MailboxValidator · Mailcheck · Mailchimp · Mailcoach · Mailercloud · MailerLite · MailerSend · MailGenius · Mailgun · Mailosaur · Mails · Mailsoftly · Mailtrap · MailVeri · Mattermost · Microsoft Teams Bot · Missive · Mixmax · Mobile Text Alerts · Mocean · Modjo AI · Moosend · MSG91 · Mumble · MxToolbox · **N** NeetoDesk · NetEase Enterprise Mail · NetEase Mail · NeverBounce · Novu · ntfy · Nylas · **O** OneSignal · Outlook · **P** Phonely · Picky Assist · PingBell · Plain · Plunk · PortEden · PostGrid · Postmark · ProxiedMail · Push by Techulus · Pushbullet · Pushinator · Pushover · Pushsafer · Pylon · **Q** QQ Mail · Quo (OpenPhone) · Quriiri · **R** RealPhoneValidation · Recall.ai · Resend · Respond.io · Ringover · Roam HQ · Rocket.Chat · RocketReach · **S** Saperly · Sendbird · Sendblue · SendCloud · SendFox · SendGrid · Sendmator · SerwerSMS.pl · Slack · Slack Bot · SlickText · SMS Alert · SMTP2GO · Superchat · SupportBee · **T** Telegram Bot · Telnyx · TelTel · Tencent Meeting MCP · TextIt · Textmagic · TimelinesAI · TPSCheck · Twilio · Typebot · **U** UniOne · Unipile · Unthread · **V** Vectera · VerifiedEmail · Veriphone · Vestaboard · Vobiz · Vonage · **W** waboxapp · Wbiztool · Webex · WebinarJam · WeChat Official Account · WeCom Bot · WeCom MCP · Weixin Bot · WhatsAble · WhatsApp · WhatsApp Business Cloud API · Wire2Air · Woodpecker.co · **Z** Z-API · Zammad · Zendesk · ZeroBounce · Zoho Mail · Zoom
 
 ### Cross-border E-commerce (14)
 
@@ -521,13 +521,13 @@ For your calendar, connect Google Calendar or Outlook Calendar. The iCloud calen
 
 ---
 
-# WhatsApp and iMessage
+# WhatsApp
 
 Address: https://regularstaff.com/docs/whatsapp-and-imessage
 
-Your agents can work in your own WhatsApp and iMessage. They find a chat, read what was said and tell you what matters. On WhatsApp, they also send the reply. At first, every message waits for your yes, and you see who gets it and the exact words.
+Your agents can work in your own WhatsApp. They find a chat, read what was said and write the reply. At first, every message waits for your yes, and you see who gets it and the exact words.
 
-Say you plan a dinner for ten people, and the answers are in five different WhatsApp chats. You tell The Boss:
+Say you plan a dinner for ten people, and the answers are in five different chats. You tell The Boss:
 
 > Who has said yes to Friday? Ask everybody who has not answered yet if they can come.
 
@@ -543,27 +543,17 @@ This links your whole account, with its chats and groups. WhatsApp decides how m
 
 For messages from a business number, connect WhatsApp Business Cloud API with a key from Meta.
 
-## Connect iMessage
-
-You need a Mac that is linked to Regular Staff. Keep it awake and signed in to Messages.
-
-1. Open **Settings**, then **Skills and connections**, and find iMessage.
-2. Choose the Mac.
-3. Press **Allow reading**. macOS calls this Full Disk Access, and it covers the other files on that Mac too.
-
-Your agents can then read and search your chats, with the photos and documents in them. Each person shows with their number or email address.
-
 ## What your agents can do there
 
 - **Find a chat,** or search for a word in all of them.
 - **Read both sides,** with photos and documents.
-- **Reply on WhatsApp,** also with a file. An agent can quote the message that it answers.
+- **Reply,** also with a file. An agent can quote the message that it answers.
 
 ## You choose what asks
 
-Both follow the same rules as your other accounts. Reading goes ahead, and each WhatsApp message asks you first, in the chat and in Review. You can also let your agents send by themselves, or turn sending off. Connections shows how.
+WhatsApp follows the same rules as your other accounts. Reading goes ahead, and each message asks you first, in the chat and in Review. You can also let your agents send by themselves, or turn sending off. Connections shows how.
 
-If you disconnect WhatsApp, Regular Staff deletes the history that it kept for it. For iMessage, it keeps no history of its own.
+If you disconnect WhatsApp, Regular Staff deletes the history that it kept for it.
 
 ---
 
@@ -5032,7 +5022,7 @@ What you can do now, with the newest first.
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See Cloud computers.
 - **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See Claude's cloud and Codex Cloud.
 - **Give every agent your skills.** Add a skill once, from your computer, a file or GitHub, and every agent on every computer has it. See Your skills.
-- **Let your agents work in WhatsApp and iMessage.** They find a chat and read what was said. On WhatsApp, they also send the reply, and you see it before it goes out. See WhatsApp and iMessage.
+- **Let your agents answer on WhatsApp.** They read the chat and write the reply, and you see it before it goes out. See WhatsApp.
 - **Show a Worker your screen.** Click on what you mean, write one line and send it. See Show a Worker your screen.
 - **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See Answer with a press.
 - **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See Talk to an agent.

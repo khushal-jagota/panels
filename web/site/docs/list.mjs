@@ -4,7 +4,7 @@
  * and the name of the group in the menu opens it.
  */
 export const GROUPS = [
-  { title: "Start here", pages: ["Start here", "What Regular Staff is", "What your staff can do", "Run many Workers at once", "Connections", "What you can connect", "WhatsApp and iMessage", "You set it up by talking", "How Regular Staff reduces cognitive load", "How Regular Staff writes to you", "How the work gets good", "How Regular Staff becomes more autonomous without you losing control", "Example workflows"] },
+  { title: "Start here", pages: ["Start here", "What Regular Staff is", "What your staff can do", "Run many Workers at once", "Connections", "What you can connect", "WhatsApp", "You set it up by talking", "How Regular Staff reduces cognitive load", "How Regular Staff writes to you", "How the work gets good", "How Regular Staff becomes more autonomous without you losing control", "Example workflows"] },
   { title: "Get started", pages: ["Install it", "Your first piece of work"] },
   { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Tests that run and get repaired", "Failed checks on GitHub get repaired", "Reviewers", "Review", "See the change running", "Show a Worker your screen", "Talk to an agent", "Speak your messages", "Answer with a press", "Projects and code", "One job across several repositories"] },
   { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "The page of a Manager", "Workers", "The look of your staff"] },
@@ -49,7 +49,7 @@ export const SEARCH_TITLES = {
   "What your staff can do": "What AI agents can do for you: code, email, marketing and more",
   "Connections": "Connect your AI agents to Gmail, GitHub and 1,700 services",
   "What you can connect": "Every service your AI agents can use, from Gmail to Shopify",
-  "WhatsApp and iMessage": "AI agents for your WhatsApp and iMessage",
+  "WhatsApp": "AI agents that answer your WhatsApp",
   "You set it up by talking": "Set up AI agents by talking to them",
   "How Regular Staff reduces cognitive load": "Manage many AI agents without the mental load",
   "How Regular Staff writes to you": "AI agents that write short, clear answers",
