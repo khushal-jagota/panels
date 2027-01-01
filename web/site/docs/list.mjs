@@ -49,7 +49,7 @@ export const SEARCH_TITLES = {
   "What your staff can do": "What AI agents can do for you: code, email, marketing and more",
   "Connections": "Connect your AI agents to Gmail, GitHub and 1,700 services",
   "What you can connect": "Every service your AI agents can use, from Gmail to Shopify",
-  "WhatsApp and iMessage": "AI agents that answer your WhatsApp and iMessage",
+  "WhatsApp and iMessage": "AI agents for your WhatsApp and iMessage",
   "You set it up by talking": "Set up AI agents by talking to them",
   "How Regular Staff reduces cognitive load": "Manage many AI agents without the mental load",
   "How Regular Staff writes to you": "AI agents that write short, clear answers",
