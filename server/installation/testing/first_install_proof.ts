@@ -1519,7 +1519,8 @@ try {
         machine_id: named[0].machine_id,
         through,
       });
-      assert.equal(joined_job_now(), newest_joined_job, 'The first update gives the new service');
+      // The public version keeps the name of this job. The next update gives the new one.
+      assert.equal(joined_job_now(), joined_job);
       await absent(new_place);
       await absent(new_place + '.move');
       if (system === 'darwin') report.mac_jobs_before = await mac_jobs();
