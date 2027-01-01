@@ -311,6 +311,7 @@ const SIGNED_OUT = /^(?:401 unauthori[sz]ed\.?$|(?:the )?provider (?:returned |r
 const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, ("choose-model" | "sign-in" | null)?][] = [
   [/Agent output exceeded the 50 MiB line limit\./, "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.", () => "Send a message to try again."],
   [/The installed agent CLI rejected resume without history\./, "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.", () => "Update the CLI, then send a message to try again."],
+  [/macOS did not let Regular Staff open the working folder\./, "macOS did not let Regular Staff open the working folder.", () => "On the Mac, open System Settings → Privacy & Security → Files and Folders and allow it. Then send a message to try again."],
   [/rate[ _-]?limit|usage limit|quota|too many requests|\b429\b/i, "The turn stopped because the model's rate limit was reached.", rateLimitNextStep, "choose-model"],
   [/^The [\w .-]+ account has ended\./, "The turn stopped because the account has ended.", () => "Set up the agent again on its machine, then start a new conversation."],
   [SIGNED_OUT, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message.", "sign-in"],

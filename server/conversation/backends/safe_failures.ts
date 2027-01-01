@@ -7,7 +7,7 @@ export const OUTPUT_LINE_LIMIT_REASON =
 export const RESUME_OPTION_UNSUPPORTED_REASON =
   'The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.';
 export const MAC_FOLDER_REFUSED_REASON =
-  'macOS did not let Regular Staff open the working folder. On the Mac, open System Settings → Privacy & Security → Files and Folders and allow it. Then send the message again.';
+  'macOS did not let Regular Staff open the working folder. On the Mac, open System Settings → Privacy & Security → Files and Folders and allow it. Then try again.';
 
 const SAFE_BACKEND_FAILURES: readonly (readonly [SafeBackendFailureCause, string])[] = [
   ['output_line_limit', OUTPUT_LINE_LIMIT_REASON],
