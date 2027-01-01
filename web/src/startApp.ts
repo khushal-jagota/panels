@@ -64,6 +64,5 @@ void Promise.all([restoreSavedSession(queryClient), readPreviewOrigin()]).finall
   mount(AppWithQueryClient, { target: document.getElementById("app") as HTMLElement });
   await tick();
   if (bootCover) void unmount(bootCover);
-  // The Mac app of an earlier version waits for the second name.
   document.documentElement.dataset.regularStaffReady = "true";
 });
