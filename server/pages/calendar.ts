@@ -7,7 +7,8 @@ interface CalendarDate extends Date {
   calendar_zone?: string;
 }
 export function server_zone(): string {
-  return process.env.TZ?.replace(/^:/, '') || 'localtime';
+  // Only some Linux systems have a zone file with the name "localtime". A Mac has none.
+  return process.env.TZ?.replace(/^:/, '') || new Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 export function server_calendar(now: Date): Date {
   const copy = new Date(now) as CalendarDate;
