@@ -848,8 +848,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         `[data-shell-status][data-update-attempt="${settled.attempt.attempt_id}"]`,
       );
       await slot.waitFor({ state: 'attached' });
-      // A setup step, such as the one for the memory, can stand here when no update card does.
-      const cards = slot.locator('.status-card:not([data-kind="step"])');
+      // A setup step or the tip about pictures can stand here when no update card does.
+      const cards = slot.locator('.status-card:not([data-kind="step"], [data-picture="point"])');
       if (alreadyQuiet) assert.equal(await cards.count(), 0);
       assert.equal(
         await slot.getByText('This update stops active work', { exact: false }).count(),
