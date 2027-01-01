@@ -13,7 +13,7 @@ const DISPLAY_TERMS =
 /** Null: the home of the agent names its instructions. */
 const role_directive = (role_skill: string | null): string =>
   role_skill === null
-    ? `Read the files first that ${instruction_files()} in your start folder names for the start. They explain the system and your job.`
+    ? `First read the files that ${instruction_files()} in your start folder mark "At the start". They explain the system and your job.`
     : `Read the \`panels\` skill first, then \`${role_skill}\`. They explain the system and your job.`;
 const SUBAGENTS =
   ' `staff subagent start` gives a part of your work to a sub-agent of any program and model. Give each one its own files.';
@@ -31,7 +31,7 @@ export const WORKER_ROLE_TEXT = worker_role_text(
     'Follow all instructions. The saved guide wins conflicts. Read any missing skills and Ticket fields in full.',
 );
 export const WORKER_WITH_FILES_ROLE_TEXT = worker_role_text(
-  `Your instructions stand in your home folder, and ${instruction_files()} there says which file to read when. ` +
+  `Your instructions stand in your home folder. ${instruction_files()} there say which file to read when. ` +
     'Follow all instructions. The file of the stage wins conflicts. Read any missing Ticket fields in full.',
 );
 function repositories_text(shared_workspace_folder: string): string {
