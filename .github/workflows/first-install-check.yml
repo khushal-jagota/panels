@@ -64,15 +64,16 @@ jobs:
       system: darwin
 
   result:
-    # The name is a required check. GitHub accepts a skipped required check, so a run that checks
-    # nothing must not use the name, and a cancelled run must still fail here.
-    name: ${{ github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base) && 'first install (Linux and Mac)' || 'No first install to check' }}
+    # This job always runs. GitHub accepts a skipped required check, and it shows the name of a
+    # skipped job as code. A run that checks nothing must not use the required name.
+    name: ${{ github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base) && 'first install (Linux and Mac)' || 'No new first install to check' }}
     needs: [select, linux, mac]
-    if: always() && github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base)
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - env:
+      - if: github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base)
+        env:
           SELECT: ${{ needs.select.result }}
           NEEDED: ${{ needs.select.outputs.needed }}
           LINUX: ${{ needs.linux.result }}
