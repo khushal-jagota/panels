@@ -69,7 +69,12 @@ export interface MemoryServiceOptions {
   now(): Date;
   announce(): void;
 }
-type WantedModel = { readonly backend_key: string; readonly model_id: string | null };
+type WantedModel = {
+  readonly backend_key: string;
+  /** Absent comes from a client that does not know accounts, such as the iPhone app. */
+  readonly account_id?: string | null;
+  readonly model_id: string | null;
+};
 /** Only what the person changes, with agents that can be unknown here. */
 export type WantedChoices = Partial<
   Omit<MemoryChoices, 'notes_model' | 'memory_model' | 'deep_model' | 'subagent_model'>
@@ -147,6 +152,7 @@ export class MemoryService {
   #models_are_missing = false;
   #copy_failed = false;
   #night: Promise<void> | null = null;
+  #agent_changes = 0;
   /** Beside the other work, because many claims take some seconds. */
   #claims_read: Promise<void> = Promise.resolve();
   #work: Promise<void> = Promise.resolve();
@@ -175,7 +181,7 @@ export class MemoryService {
     const state = this.#state;
     return {
       available: brain.available,
-      choices,
+      choices: choices && agents.without_removed_accounts(choices),
       search_service: state?.search_key?.service ?? null,
       search_key_refused: Boolean(state?.search_key) && search.refused,
       activity: brain.activity,
@@ -262,6 +268,22 @@ export class MemoryService {
     this.#failed_downloads = 0;
     void this.#queue(() => this.#options.brain.try_again());
     this.#plan_night();
+  }
+  /** See `MemoryAgents.in_use`. */
+  get agents_in_use(): string {
+    const choices = this.#choices;
+    return choices ? this.#options.agents.in_use(model_choices(choices)) : '';
+  }
+  /** What stopped with the agents before can go on with the ones of now. */
+  agents_changed(): void {
+    this.#agent_changes++;
+    const choices = this.#choices;
+    if (!choices?.enabled || choices.setup_step !== null || this.importing) return;
+    const again = this.#queue(async () => {
+      await this.#bring_up();
+      await this.#options.brain.try_again();
+    });
+    if (this.#state?.last_night?.completed === false) void again.then(() => this.#start_night());
   }
   async commands(caller: Principal): Promise<readonly MemoryCommandDescription[]> {
     this.#admit(caller);
@@ -486,7 +508,7 @@ export class MemoryService {
   async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
     const { agents, agent_tokens } = this.#options;
     const signal = this.#working.signal;
-    const answer = await agents.run(model_choices(this.#choices!), { ...work, signal });
+    const answer = await agents.run(() => model_choices(this.#choices!), { ...work, signal });
     agent_tokens.add(answer.input_tokens + answer.output_tokens, this.#now);
     return answer;
   }
@@ -621,14 +643,21 @@ export class MemoryService {
   ): Promise<ModelChoice | null> {
     if (wanted === null) return null;
     const { backend_key, model_id } = wanted;
-    if (saved?.backend_key === backend_key && saved.model_id === model_id) return saved;
+    const same_agent = saved?.backend_key === backend_key ? saved : null;
+    const kept = same_agent?.account_id ?? null;
+    const named = wanted.account_id === undefined ? kept : wanted.account_id;
+    if (same_agent?.model_id === model_id && kept === named) return same_agent;
     const options = await this.#options.agents.options();
     const agent = options.find((item) => item.backend_key === backend_key);
     if (agent === undefined)
       throw new PlannerError('invalid', 'This agent is not on the home machine');
-    if (model_id !== null && !agent.models.some((model) => model.model_id === model_id))
+    const account = agent.accounts?.find(({ account_id }) => account_id === named);
+    if (named !== null && !account && named !== kept)
+      throw new PlannerError('invalid', `${agent.label} does not have this account`);
+    const { models } = account ?? agent;
+    if (model_id !== null && !models.some((model) => model.model_id === model_id))
       throw new PlannerError('invalid', `${agent.label} does not have this model now`);
-    return { backend_key: agent.backend_key, model_id };
+    return { backend_key: agent.backend_key, account_id: account?.account_id ?? null, model_id };
   }
 
   #queue(work: () => Promise<void>): Promise<void> {
@@ -715,7 +744,7 @@ export class MemoryService {
       console.error('The memory did not start', error);
       const silent = error instanceof SilentModel && model_choices(choices)[error.size];
       if (silent) {
-        problem = agents.did_not_answer(silent.backend_key);
+        problem = agents.did_not_answer(silent);
         this.#start_problem = null;
       } else {
         problem = this.#start_problem = start_problem(error);
@@ -778,6 +807,7 @@ export class MemoryService {
   /** A night that a stop ends has no end record, so it is due again after the start. */
   async #run_night(): Promise<void> {
     const started = this.#options.now();
+    const changes = this.#agent_changes;
     const { date } = this.#local_time(this.#choices!);
     const night = await this.#options.brain.night();
     if (night === null) return;
@@ -791,6 +821,8 @@ export class MemoryService {
       health_problem: !night.healthy,
     });
     this.#read_claims();
+    // The agents before can be why it failed.
+    if (!night.completed && changes !== this.#agent_changes) this.#plan_night();
   }
   #read_claims(): void {
     const wanted = () => this.#choices?.enabled && this.#choices.suggests_claims;

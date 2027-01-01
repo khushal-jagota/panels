@@ -1149,21 +1149,21 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'memory choices',
     'Show the state and the choices of the memory, or change the ones that you pass. Only the User and The Boss can change them.',
     [
-      option('notes_model', '--notes-model <AGENT[/MODEL]>', text, {
+      option('notes_model', '--notes-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Notes: the small model that reads finished work. Without MODEL, the newest one.',
+          'Notes: the small model that reads finished work. Without ACCOUNT, the default one. Without MODEL, the newest one.',
       }),
-      option('memory_model', '--memory-model <AGENT[/MODEL]>', text, {
+      option('memory_model', '--memory-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Memory: the middle model that sorts, checks and joins what it learned. Without MODEL, the newest one.',
+          'Memory: the middle model that sorts, checks and joins what it learned. Without ACCOUNT, the default one. Without MODEL, the newest one.',
       }),
-      option('deep_model', '--writing-model <AGENT[/MODEL]>', text, {
+      option('deep_model', '--writing-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Writing: the model that writes the pages and the guidance, and answers hard questions. Without MODEL, the newest one.',
+          'Writing: the model that writes the pages and the guidance, and answers hard questions. Without ACCOUNT, the default one. Without MODEL, the newest one.',
       }),
-      option('subagent_model', '--helpers-model <AGENT[/MODEL]>', text, {
+      option('subagent_model', '--helpers-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Helpers: the model for longer jobs that need tools. Without MODEL, the newest one.',
+          'Helpers: the model for longer jobs that need tools. Without ACCOUNT, the default one. Without MODEL, the newest one.',
       }),
       option('only_my_taste', '--only-my-taste <BOOLEAN>', boolean, {
         description:

@@ -184,7 +184,8 @@ jobs:
             ${{ runner.temp }}/desktop/dist/*.blockmap
             ${{ runner.temp }}/desktop/dist/latest-mac.yml
           if-no-files-found: error
-          retention-days: 30
+          # Only a release keeps its signed app, so that its publish job can run again. A test build goes after one day.
+          retention-days: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 30 || 1 }}
           compression-level: 0
   signed-update-proof:
     name: Signed Mac update proof (${{ matrix.scenario }})

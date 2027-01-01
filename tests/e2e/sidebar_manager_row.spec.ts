@@ -255,9 +255,24 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(sidebar).toHaveAttribute('data-phone-drawer', 'open');
       await head.tap();
       await expect(sidebar).toBeHidden();
+      // Only a moving page exposes a box that shrinks to the part of the page still on screen.
+      const frame = page.locator('[data-page-frame]');
+      const boxPositions = frame.evaluate(async (frame) => {
+        const positions = new Set<string>();
+        do {
+          for (const box of frame.querySelectorAll('[data-conversation-composer]')) {
+            const page = box.closest('.board-workspace-right')!.getBoundingClientRect();
+            const rect = box.getBoundingClientRect();
+            positions.add([rect.left - page.left, rect.width, page.bottom - rect.bottom].map(Math.round).join(','));
+          }
+          await new Promise(requestAnimationFrame);
+        } while (!frame.querySelector(':scope > section [data-conversation-state="opened"]') || frame.hasAttribute('data-phone-page-moves'));
+        return [...positions];
+      });
       await page.locator('[data-conversation-expand]:visible').first().tap();
       const conversation = page.locator('.board-workspace-right:not([data-page-copy]) [data-conversation-state]');
       await expect(conversation).toHaveAttribute('data-conversation-state', 'opened');
+      expect(await boxPositions).toHaveLength(1);
       await page.goBack();
       await expect(conversation).toHaveAttribute('data-conversation-state', 'rest');
       expect(new URL(page.url()).hash).toBe(place);
