@@ -55,6 +55,8 @@ test('Mac package carries every file that it is given and the shared launcher, n
     await put(join(launcher_app, 'Contents/Info.plist'), mac_launcher_bundle().info_plist);
     await put(join(launcher_app, 'Contents/MacOS/Regular Staff Computer'), native);
     await chmod(join(launcher_app, 'Contents/MacOS/Regular Staff Computer'), 0o755);
+    const helper_app = join(root, 'launcher/Regular Staff Messages Helper.app');
+    await put(join(helper_app, 'Contents/MacOS/MessagesHelper'), native);
     const options = { node_distribution: node, revision: '1'.repeat(40), launcher_app };
     const build = async (name: string) => {
       const output = join(root, name),
@@ -98,6 +100,7 @@ test('Mac package carries every file that it is given and the shared launcher, n
         'bin/staff',
         'launcher/Regular Staff Computer.app/Contents/Info.plist',
         'launcher/Regular Staff Computer.app/Contents/MacOS/Regular Staff Computer',
+        'launcher/Regular Staff Messages Helper.app/Contents/MacOS/MessagesHelper',
         'node/bin/node',
         'server/node_modules/better-sqlite3/prebuilds/darwin-arm64.node',
         'server/executor/mac/entrypoint.ts',

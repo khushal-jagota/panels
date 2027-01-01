@@ -101,7 +101,7 @@ export class MachineUpdateController {
   private current_report: string | null = null;
   private gate_pending: boolean;
   private supervisor_kept = false;
-  private on_selected?: () => void;
+  private on_kept?: () => void;
   private prefetch: { sha: string; replaced: AbortController; task: Promise<unknown> } | undefined;
   private downloading: { request_id: string; replaced: AbortController } | undefined;
   private readonly options: MachineUpdateControllerOptions;
@@ -114,10 +114,12 @@ export class MachineUpdateController {
   private get signal(): AbortSignal {
     return this.cancellation.signal;
   }
-  start(on_selected?: () => void): void {
+  /** Calls back once, when the program before can no longer come back. */
+  start(on_kept?: () => void): void {
     this.signal.throwIfAborted();
     if (this.loop !== undefined) return;
-    this.on_selected = on_selected;
+    this.on_kept = on_kept;
+    if (this.options.runtime.ready_path === null) on_kept?.();
     this.loop = this.run();
     void this.loop.catch((error) => this.fault(error));
   }
@@ -602,7 +604,7 @@ export class MachineUpdateController {
       !this.supervisor_kept
     ) {
       this.supervisor_kept = true;
-      this.on_selected?.();
+      this.on_kept?.();
     }
     return this.supervisor_kept;
   }

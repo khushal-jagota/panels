@@ -28,6 +28,10 @@ struct MessagesSetup: View {
     @State private var linked: String?
     @State private var opened: MessagesRight?
     @State private var helper = "Regular Staff Messages Helper"
+    /// The name of the other entry under Full Disk Access on the Mac, while it is on.
+    @State private var turnOff: String?
+    @State private var looksAgain = false
+    @State private var getsHelper: String?
     @State private var action = SheetAction()
     @State private var loading = true
     @State private var failure: String?
@@ -43,11 +47,15 @@ struct MessagesSetup: View {
                     if linked != nil { Text("Connected").font(.subheadline).foregroundStyle(RegularStaffTheme.muted) }
                 }
                 ForEach(MessagesRight.allCases) { right($0, on: mac, access) }
+                if let turnOff {
+                    say("iMessage no longer needs Full Disk Access for \"\(turnOff)\". Turn it off there. Only \"\(helper)\" needs it.")
+                    wide("Open Full Disk Access", .plain) { act { try await check(mac, "full_disk_access"); looksAgain = true } }
+                }
                 if linked != nil { wide("Done", press: done) }
                 else if access.disk || access.contacts { wide("Connect iMessage") { act { try await link(mac, sending: false) } } }
                 if linked == nil, (macs?.count ?? 0) > 1 { wide("Choose another Mac", .quiet) { self.mac = nil; self.access = nil } }
             } else if action.busy || loading {
-                HStack(spacing: RegularStaffTheme.Space.sm) { RingSpinner(size: .small); Text("Checking the Mac").font(.subheadline) }
+                HStack(spacing: RegularStaffTheme.Space.sm) { RingSpinner(size: .small); Text(getsHelper.map { "Getting \(helper) for \($0)…" } ?? "Checking the Mac").font(.subheadline) }
                     .frame(maxWidth: .infinity, minHeight: 46)
             } else {
                 let macs = macs ?? []
@@ -59,6 +67,14 @@ struct MessagesSetup: View {
             }
         }
         .task { await load() }
+        // The line goes away by itself after the person turns the entry off on the Mac.
+        .task(id: looksAgain) {
+            while looksAgain, turnOff != nil, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                if let mac, !action.busy, !Task.isCancelled { _ = try? await check(mac, "status") }
+            }
+            looksAgain = false
+        }
     }
 
     private func right(_ right: MessagesRight, on mac: MessagesMac, _ access: MessagesAccess) -> some View {
@@ -101,8 +117,10 @@ struct MessagesSetup: View {
         } catch { failure = ServerActionFailure.readMessage(error) }
     }
     @discardableResult private func check(_ item: MessagesMac, _ step: String) async throws -> MessagesAccess {
+        getsHelper = item.needsHelper == true ? item.name : nil
+        defer { getsHelper = nil }
         let answer = try await store.client.messagesSetup(item.machineId, action: step)
-        helper = answer.helper; mac = item; access = answer.access
+        helper = answer.helper; mac = item; access = answer.access; turnOff = answer.turnOffFullDiskAccess
         return answer.access
     }
     private func link(_ item: MessagesMac, sending: Bool) async throws {

@@ -47,6 +47,8 @@ export interface ConnectedMac {
   access: { disk: boolean; contacts: boolean } | null;
   /** The person pressed "Allow sending". */
   sending: boolean;
+  /** The home could read messages here before, and macOS now refuses. */
+  reading_stopped?: boolean;
 }
 export interface ConnectionAccount {
   mac?: ConnectedMac;

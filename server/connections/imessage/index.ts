@@ -53,6 +53,7 @@ interface IMessagesRuntime {
   unseal(text: string): string | null;
   /** The iMessage accounts. */
   rows(): readonly AccountRow[];
+  save_login(row: AccountRow, login: string): void;
   now(): number;
   changed(): void;
 }
@@ -60,6 +61,8 @@ interface MacLogin {
   machine: string;
   /** The sending address. Empty until the person pressed "Allow sending". */
   account?: string;
+  /** False until macOS let the home read. Earlier versions saved nothing, and connected only to read. */
+  reads?: boolean;
 }
 export class IMessages implements WaysToSignIn {
   private readonly runtime: IMessagesRuntime;
@@ -108,6 +111,12 @@ export class IMessages implements WaysToSignIn {
     const { disk, contacts } = body.access;
     const before = this.seen.get(id)?.access;
     this.seen.set(id, { access: { disk, contacts }, at: this.runtime.now() });
+    if (disk)
+      for (const row of this.runtime.rows()) {
+        const login = this.saved_login(row);
+        if (login?.machine === id && login.reads === false)
+          this.runtime.save_login(row, JSON.stringify({ ...login, reads: true }));
+      }
     if (before?.disk !== disk || before.contacts !== contacts) this.runtime.changed();
     return body;
   }
@@ -116,12 +125,12 @@ export class IMessages implements WaysToSignIn {
     const login = this.saved_login(row);
     if (!login) return undefined;
     const mac = this.list().find(({ machine_id }) => machine_id === login.machine);
+    const is_away = mac?.is_away ?? true;
+    const access = this.seen.get(login.machine)?.access ?? null;
     return {
-      machine_id: login.machine,
-      name: mac?.name ?? null,
-      is_away: mac?.is_away ?? true,
-      access: this.seen.get(login.machine)?.access ?? null,
+      ...{ machine_id: login.machine, name: mac?.name ?? null, is_away, access },
       sending: !!login.account,
+      ...(login.reads !== false && !is_away && access?.disk === false && { reading_stopped: true }),
     };
   }
   /** Asks each connected Mac again what macOS allows, if the last look is older than this. */
@@ -150,12 +159,14 @@ export class IMessages implements WaysToSignIn {
     if (sending && !account) throw invalid('On the Mac, choose Allow sending first.');
     if (!sending && !access?.disk && !access?.contacts)
       throw invalid('On the Mac, choose Allow reading first.');
-    return this.login_of(machine, sending ? account : undefined);
+    return this.login_of(machine, access?.disk === true, sending ? account : undefined);
   }
   /** One Mac is one account, so what the person chose for it stays. */
-  login_of(machine: string, sends_as?: string): NewLogin {
+  login_of(machine: string, reads_now: boolean, sends_as?: string): NewLogin {
     const known = this.runtime.rows().find((row) => this.saved_login(row)?.machine === machine);
-    const account = sends_as ?? (known && this.saved_login(known)?.account) ?? '';
+    const saved = known && this.saved_login(known);
+    const account = sends_as ?? saved?.account ?? '';
+    const reads = reads_now || (!!saved && saved.reads !== false);
     return {
       connector_service: IMESSAGE,
       login_id: null,
@@ -163,7 +174,7 @@ export class IMessages implements WaysToSignIn {
       mcp_address: null,
       auth_type: 'custom_credential',
       person: account || undefined,
-      own_login: JSON.stringify({ machine, account }),
+      own_login: JSON.stringify({ machine, account, reads }),
       account_id: known?.account_id,
     };
   }
