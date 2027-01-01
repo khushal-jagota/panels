@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { is_record } from '../../core/records.ts';
-import { timezone } from '../../measures/logic/dates.ts';
+import { system_zone, timezone } from '../../measures/logic/dates.ts';
 import type { HomeInstallHost, HomeInstallRequest, HomeInstallSubmission } from '../contracts.ts';
 
 export function request_text(value: Record<string, unknown>, name: string): string {
@@ -51,11 +51,10 @@ export function home_install_request(value: unknown): HomeInstallSubmission {
     throw new Error('skip_command_link must be a boolean');
   if (value.remove_unfinished !== undefined && typeof value.remove_unfinished !== 'boolean')
     throw new Error('remove_unfinished must be a boolean');
-  const owner_time_zone = timezone(
+  const owner_time_zone =
     value.owner_time_zone === undefined
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : request_text(value, 'owner_time_zone'),
-  );
+      ? system_zone()
+      : timezone(request_text(value, 'owner_time_zone'));
   return {
     ...release_install_fields(value),
     owner_time_zone,
