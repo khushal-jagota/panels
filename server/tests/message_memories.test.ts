@@ -50,6 +50,7 @@ test('the memory goes beside a prompt and a steer, as a row from Regular Staff',
   expect(talk()).toEqual({
     conversation_id: 'core',
     moment: 'start',
+    user_message: false,
     turns: [{ by: 'user', text: 'Red buttons\nAsk before.' }],
     brought: [],
     brought_today: [],
@@ -63,7 +64,7 @@ test('the memory goes beside a prompt and a steer, as a row from Regular Staff',
 
   bring.mockResolvedValueOnce({ pages: 1, text: 'PAGES TWO' });
   expect(await send('and this', 'steer')).toBeInstanceOf(PromptDeliveryInjected);
-  expect(talk()).toMatchObject({ moment: 'message', brought: ['PAGES ONE'] });
+  expect(talk()).toMatchObject({ moment: 'message', user_message: true, brought: ['PAGES ONE'] });
   expect(talk().turns.map(({ text }) => text)).toEqual(['Red buttons\nAsk before.', 'and this']);
   expect(await received()).toMatch(/and this.*PAGES TWO/);
   expect(rows()).toHaveLength(4);

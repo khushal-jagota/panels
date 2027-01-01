@@ -46,38 +46,59 @@ export function syntheticHomes(storage: string): Record<string, string> {
   return homes;
 }
 
+/** The folders of real logins. server/tests/test_paths.test.ts fails if an agent program is missing. */
+const LOGIN_FOLDERS = new Set([
+  'CLINE_DIR',
+  'COPILOT_HOME',
+  'FACTORY_HOME_OVERRIDE',
+  'FX_HOME',
+  'GEMINI_HOME',
+  'GROK_HOME',
+  'HERMES_HOME',
+  'KILO_CONFIG_DIR',
+  'KIMI_CODE_HOME',
+  'LETTA_CONFIG_DIR',
+  'MASTRA_APP_DATA_DIR',
+  'OPENCODE_CONFIG_DIR',
+  'PI_CODING_AGENT_DIR',
+  'QODER_CONFIG_DIR',
+  'VIBE_HOME',
+]);
+
 /**
- * The CLI runs with this environment, so inherited PLAN_ values would send test commands to a
+ * The CLI runs with this environment, so inherited settings would send test commands to a
  * live server.
  */
 export function privateEnvironment(root: string): Record<string, string> {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] =>
-        entry[1] !== undefined && !/^(PLAN_|PANELS_REAL_)/.test(entry[0]),
+        entry[1] !== undefined &&
+        !/^(PLAN_|PANELS_|REGULAR_STAFF_)/.test(entry[0]) &&
+        !LOGIN_FOLDERS.has(entry[0]),
     ),
   );
   const directories = {
-    PLAN_LOGS_DIR: join(root, 'logs'),
-    PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_WORKSPACE_ROOT: join(root, 'workspace'),
-    PLAN_TICKET_SCRATCH_ROOT: join(root, 'tickets'),
+    REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+    REGULAR_STAFF_WORKSPACE_ROOT: join(root, 'workspace'),
+    REGULAR_STAFF_TICKET_SCRATCH_ROOT: join(root, 'tickets'),
   };
   for (const path of Object.values(directories)) mkdirSync(path, { recursive: true });
   writeFileSync(join(root, 'test-config.yaml'), '{}\n');
   return {
     ...inherited,
     ...directories,
-    PLAN_CONFIG_PATH: join(root, 'test-config.yaml'),
-    PLAN_DB_PATH: join(root, 'planning.db'),
-    PLAN_CREDENTIAL_KEY_PATH: join(root, 'credential-key'),
-    PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
-    PLAN_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'lifecycle-lease.json'),
-    PLAN_TICKET_SCRATCH_DATABASE: join(root, 'planning.db'),
-    PLAN_SERVER_URL: 'http://127.0.0.1:0',
-    PLAN_TEST_MODE: '1',
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_PORT: '0',
+    REGULAR_STAFF_CONFIG_PATH: join(root, 'test-config.yaml'),
+    REGULAR_STAFF_DB_PATH: join(root, 'planning.db'),
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: join(root, 'credential-key'),
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+    REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH: join(root, 'lifecycle-lease.json'),
+    REGULAR_STAFF_TICKET_SCRATCH_DATABASE: join(root, 'planning.db'),
+    REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_PORT: '0',
     ...syntheticHomes(root),
   };
 }
@@ -112,7 +133,7 @@ function spawnServer(entry: string, environment: Record<string, string>, logPath
   try {
     return spawn(process.execPath, ['--import', './tests/e2e/support/parent.ts', entry], {
       cwd: REPO_ROOT,
-      env: { ...environment, PLAN_SERVER_SUPERVISOR_PIPE_FD: '4' },
+      env: { ...environment, REGULAR_STAFF_SERVER_SUPERVISOR_PIPE_FD: '4' },
       stdio: ['ignore', log, log, listenerDescriptor(listener), 'pipe'],
     });
   } finally {
@@ -129,7 +150,7 @@ export async function startServer(options: ServerOptions = {}, compileCache?: st
   const dbPath = join(root, options.databaseName ?? 'planning.db');
   const logPath = join(root, 'server.log');
   const environment = privateEnvironment(root);
-  if (options.appRoot) environment.PLAN_APP_ROOT = options.appRoot;
+  if (options.appRoot) environment.REGULAR_STAFF_APP_ROOT = options.appRoot;
   const childEnvironment = () => compileCache ? { ...environment, NODE_COMPILE_CACHE: compileCache } : environment;
   const created = spawnSync(
     process.execPath,
@@ -155,18 +176,18 @@ export async function startServer(options: ServerOptions = {}, compileCache?: st
   const port = address.port;
   const base = `http://127.0.0.1:${port}`;
   Object.assign(environment, {
-    PLAN_DB_PATH: dbPath,
-    PLAN_PORT: String(port),
-    PLAN_SERVER_URL: base,
-    PLAN_SERVER_LISTENER_FD: '3',
-    PLAN_SERVER_CONTROL_SOCKET: join(socketDirectory, 'control.sock'),
-    PLAN_FAKE_NOW: options.fakeNow ?? FAKE_NOW,
+    REGULAR_STAFF_DB_PATH: dbPath,
+    REGULAR_STAFF_PORT: String(port),
+    REGULAR_STAFF_SERVER_URL: base,
+    REGULAR_STAFF_SERVER_LISTENER_FD: '3',
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(socketDirectory, 'control.sock'),
+    REGULAR_STAFF_FAKE_NOW: options.fakeNow ?? FAKE_NOW,
     ...options.environment,
   });
   const entry = join(REPO_ROOT, options.host === 'test_host' ? 'server/test_host.ts' : 'server/main.ts');
   const child = spawnServer(entry, childEnvironment(), logPath, listener);
   // The listener descriptor belongs to this child alone.
-  const { PLAN_SERVER_LISTENER_FD: _listener, ...shared } = environment;
+  const { REGULAR_STAFF_SERVER_LISTENER_FD: _listener, ...shared } = environment;
   const handle: ServerHandle = { entry, base, port, root, dbPath, logPath, environment: shared, process: child };
   try {
     // The request waits in the listener queue until the server accepts it, however long
@@ -205,7 +226,7 @@ export async function stopServer(handle: ServerHandle): Promise<void> {
 /** The same home at the same address, with a new server process, as after an update. */
 export async function restartServer(handle: ServerHandle): Promise<void> {
   await stopServer(handle);
-  const environment = { ...handle.environment, PLAN_SERVER_LISTENER_FD: '3' };
+  const environment = { ...handle.environment, REGULAR_STAFF_SERVER_LISTENER_FD: '3' };
   handle.process = spawnServer(handle.entry, environment, handle.logPath, await loopbackListener(handle.port));
   const meta = await fetch(`${handle.base}/api/meta`);
   if (meta.status !== 200) throw new Error(`/api/meta after the restart -> ${meta.status}`);

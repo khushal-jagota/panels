@@ -1,4 +1,5 @@
 import { invented_mac } from '../connections/testing/messages_mac.ts';
+import { check_helper_on_a_new_mac } from '../connections/testing/new_mac.ts';
 import type { Macs } from '../executor/imessage/channel.ts';
 import { card_words } from '../connections/cards/logic/card_words.ts';
 import { OlderMessages } from '../connections/messages/older.ts';
@@ -20,6 +21,7 @@ import { edit_ticket } from '../tickets/data/index.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { TestClock } from '../core/clock.ts';
 import { rmSync, statSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
@@ -38,6 +40,15 @@ import { agent_response_json } from '../executor/home_agent_writes.ts';
 import { MAX_ENVELOPE_BYTES } from '../executor/configuration.ts';
 import type { JsonObject, LiveReadRequest } from '../executor/wire.generated.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
+import { check_found_connections } from '../connections/testing/found_connections.ts';
+import { found_items } from '../executor/machine/connections/discovery.ts';
+import { OldCopies } from '../executor/machine/connections/old_copies.ts';
+import { ConnectionReader } from '../executor/machine/connections/reader.ts';
+import {
+  check_connection_discovery,
+  check_old_copies,
+  check_waiting_read,
+} from '../executor/machine/testing/connection_discovery.ts';
 import { is_listed_read, named_tools } from '../connections/permissions/logic/built_in_scripts.ts';
 import { check_tool_addresses } from '../connections/testing/plain_addresses.ts';
 import { check_request_words } from '../connections/testing/request_words.ts';
@@ -48,7 +59,8 @@ import { GitHubClient } from '../github/client.ts';
 import { HomeGitHub } from '../github/compose.ts';
 import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { check_named_is_sent } from '../github/testing/plain_requests.ts';
-import { createConnectionRoutes } from '../connections/routes.ts';
+import { FoundMarks } from '../connections/found_marks.ts';
+import { createConnectionRoutes, createSignInReturnRoute } from '../connections/routes.ts';
 import { setup_steps } from '../connections/setup_steps.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
@@ -108,15 +120,16 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   });
   const sent = vi.spyOn(f.core, 'send').mockResolvedValue(new PromptDeliveryStarted());
   const config = loadConfig(undefined, {
-    PLAN_TEST_MODE: '1',
-    PLAN_DB_PATH: fixture_path(f.database),
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DB_PATH: fixture_path(f.database),
   });
   // Each test database is a file in one shared folder, so its connections get their own.
   config.db_path = `${f.database_path}.home/db.sqlite`;
   const child_processes = new ChildProcesses();
   let connector!: InventedConnector;
   const runtime = {
-    macs,
+    // The real list comes from the database too, and a read inside a read fails.
+    macs: macs && { ...macs, list: () => f.database.read(() => macs.list()) },
     database: f.database,
     core: f.core,
     config,
@@ -131,9 +144,14 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
     (settings) => (connector = new InventedConnector(settings)),
     open,
   );
+  const row = { id: 'row', key_state: 'in_env', key_hash: 'print' } as never;
+  const found_marks = new FoundMarks({ ask_discovery: async () => ({ connections: [row] }) });
   const app = await createApp(config, {
     database: f.database,
-    areas: [{ prefix: '/api', routes: createConnectionRoutes(operations) }],
+    areas: [
+      { prefix: '/api', routes: createConnectionRoutes(operations, found_marks) },
+      { prefix: '', routes: createSignInReturnRoute(operations) },
+    ],
   });
   cleanups.push(async () => {
     await app.close();
@@ -163,6 +181,7 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
       ),
     );
   return {
+    app,
     ticket_id: ticket.id,
     f,
     operations,
@@ -262,6 +281,7 @@ test('an action reaches the service only as the permissions of its account say',
     expect(connector.calls).toEqual([]);
     expect(connector.logins.size).toBe(0);
   }
+  await check_helper_on_a_new_mac(f.database, mac);
   await check_imessage(fixture, mac);
   await check_personal_replies(fixture, phone);
   sent.mockClear();
@@ -282,7 +302,7 @@ test('an action reaches the service only as the permissions of its account say',
     (await agent('/sign-in-requests', { service: 'googlecontacts', reason: 'x' })).statusCode,
   ).toBe(404);
   expect(await offered()).toBe(false);
-  vi.stubEnv('PLAN_SHOW_UNTRIED_SERVICES', '1');
+  vi.stubEnv('REGULAR_STAFF_SHOW_UNTRIED_SERVICES', '1');
   const older = await connect(untried);
   vi.unstubAllEnvs();
   expect(older.statusCode, older.body).toBe(200);
@@ -576,6 +596,7 @@ test('a program signs in with a short code, and acts only through one allowed us
         tool('read', 'read'),
         tool('push', 'change'),
         tool('merge_branch', 'change'),
+        tool('merge_pull_request', 'change'),
         ...GIT_TOOLS,
       ],
       use_instead: '',
@@ -1787,16 +1808,39 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(unsettled_restore(connection_paths(config.db_path).directory)).toBeNull();
 
   // A Google setup works for one Google account, so each account signs in with its own.
-  const sign_in = async (service: string, person: string, extra: object = {}) => {
+  const sign_in = async (service: string | undefined, person: string, extra: object = {}) => {
     connector.person = person;
     const started = (await call('POST', '/sign-ins', { service, ...extra })).json();
     return (await call('GET', '/sign-ins/' + started.attempt_id)).json().account_id;
   };
   const client = (clientId: string) => ({ client: { clientId, clientSecret: KEY } });
+  // Risk: the browser of a person opens an address that their iPhone app does not have.
+  for (const [header, scheme, address] of [
+    ['x-panels-client', {}, 'panels://'],
+    ['x-regular-staff-client', { address_scheme: 'regularstaff' }, 'regularstaff://'],
+  ] as const) {
+    const phone = { kind: 'ios', device_id: 'phone', version: '1', build: 99999, ...scheme };
+    await fixture.app.inject({
+      method: 'POST',
+      url: '/api/connections/sign-ins',
+      headers: { [header]: JSON.stringify(phone) },
+      payload: { service: 'gmail', return_to: 'iphone_app', ...client('of-ada') },
+    });
+    const back = await fixture.app.inject({ url: '/connections/oauth/callback?state=x' });
+    expect(back.headers.location).toBe(address + 'connections/sign-in-returned');
+  }
   const ada = await sign_in('gmail', 'ada@invented.example', client('of-ada'));
   await sign_in('gmail', 'ben@invented.example', client('of-ben'));
   expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);
   expect(connector.client).toBe('of-ada');
+  // An MCP server names no person. Its account keeps the mark of its row, also after a new sign-in.
+  const mark_of = (account_id: string) => operations.accounts.read(account_id).provider_account_id;
+  const mcp_address = 'https://rows.invented.example/mcp';
+  const found = { machine_id: 'air', id: 'row' };
+  const of_row = await sign_in(undefined, '', { mcp_address, found });
+  expect(mark_of(of_row)).toBe('mcp-key:air/print');
+  expect(await sign_in(undefined, '', { mcp_address, account_id: of_row })).toBe(of_row);
+  expect(mark_of(of_row)).toBe('mcp-key:air/print');
   // Risk: a login that comes back during a move is saved after the copy, and is lost.
   runtime.core.write_admission.close('move', 'sealed', 'move');
   await expect(operations.accounts.finish_sign_in('?state=x', 'https://h.example')).rejects.toThrow(
@@ -1850,6 +1894,22 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS }, named_tools());
+  check_connection_discovery();
+  await check_waiting_read();
+  await check_old_copies();
+  await check_found_connections(runtime, ({ account_home, environment }) => {
+    const reader = new ConnectionReader(account_home, environment);
+    const copies = new OldCopies({
+      ...{ file: join(account_home, 'old-copies.json'), account_home, reader },
+      ...{ keeping_programs: async () => [], runs: () => [] },
+    });
+    return {
+      list: async () => ({
+        connections: await copies.describe(found_items((await copies.look()).servers, [])),
+      }),
+      copy: (id, revision) => reader.copy(id, revision),
+    };
+  });
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();
@@ -1864,7 +1924,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   ).toBe(200);
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
-}, 30_000);
+}, 120_000);
 
 /**
  * An action uses the login that it was asked for. Gap: an account keeps its ID when it gets another
@@ -2292,8 +2352,9 @@ async function check_imessage(
   const fields = {
     service: 'imessage',
     auth_type: 'custom_credential',
-    fields: { machine_id: 'mac' },
+    fields: { machine_id: 'mac', sending: 'true' },
   };
+  const read_only = { ...fields, fields: { machine_id: 'mac' } };
   expect((await agent('/keys', fields)).statusCode).toBeGreaterThanOrEqual(400);
   const permit = async (action: string) =>
     (await call('POST', '/imessage/setup', { machine_id: 'mac', action })).json().access;
@@ -2305,6 +2366,13 @@ async function check_imessage(
   const linked = (await call('POST', '/keys', fields)).json();
   let account = linked.account_id;
   expect(account, linked.error?.message).toBeTruthy();
+  const stopped = async () =>
+    (await call('GET', ''))
+      .json()
+      .accounts.find((row: { account_id: string }) => row.account_id === account).mac
+      .reading_stopped;
+  // Nothing stops for a person who allowed only sending.
+  expect(await stopped()).toBeUndefined();
   const run = async (tool: string, input: object) =>
     (await agent('/run', { account, tool, input })).json();
   const chat = 'any;+;2';
@@ -2334,6 +2402,11 @@ async function check_imessage(
   expect(mac.sent.splice(0)).toEqual(['iMessage']);
   expect((await run('list_chats', {})).state).toBe('failed');
   expect(await permit('disk')).toEqual({ automation: true, disk: true, contacts: false });
+  mac.access.disk = false;
+  await permit('status');
+  expect(await stopped()).toBe(true);
+  await permit('disk');
+  expect(await stopped()).toBeUndefined();
   mac.access.automation = false;
   expect((await run('list_chats', {})).result.chats).toContainEqual(
     expect.objectContaining({ name: '+12025550101' }),
@@ -2408,14 +2481,27 @@ async function check_imessage(
   expect(mac.sent).toHaveLength(3);
   await call('DELETE', '/accounts/' + account);
   mac.access.automation = mac.access.contacts = false;
-  const reading = (await call('POST', '/keys', fields)).json();
+  // macOS can still allow the sending from an earlier time. Only the press of the person counts.
+  mac.access.automation = true;
+  const reading = (await call('POST', '/keys', read_only)).json();
   account = reading.account_id;
+  expect(reading.mac).toEqual({
+    ...{ machine_id: 'mac', name: 'Mac', is_away: false, sending: false },
+    access: { disk: true, contacts: false },
+  });
+  const chosen = { permission: 'custom', choices: { search_messages: 'allow' } };
+  const custom = await call('PATCH', '/accounts/' + account + '/permissions', chosen);
+  expect(custom.statusCode, custom.body).toBe(200);
   const machines = async () => (await call('GET', '/imessage/macs?account_id=' + account)).json();
   expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: false }]);
   expect((await run('read_chat', { chat })).result.next).toBe(50);
   await permit('automation');
-  const upgraded = (await call('POST', '/keys', { ...fields, account_id: account })).json();
+  // One Mac is one account, from each page, and what the person chose for it stays.
+  const upgraded = (await call('POST', '/keys', fields)).json();
   expect(upgraded.account_id, upgraded.error?.message).toBe(account);
+  expect(upgraded.permission).toBe('custom');
+  const again = (await call('POST', '/keys', read_only)).json();
+  expect(again).toMatchObject({ account_id: account, mac: { sending: true } });
   expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: true }]);
   mac.sleep();
   expect((await run('read_chat', { chat })).message).toContain('away');

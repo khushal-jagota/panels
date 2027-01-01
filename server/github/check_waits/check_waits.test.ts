@@ -218,7 +218,7 @@ test('an agent hears it when no result comes, and a limit of GitHub stops the qu
   home.now += 2 * 60 * 60;
   await look();
   expect(heard()).toEqual([
-    `chief: ${URL}: The checks have no result after 2 hours. Not finished: “server”, “web”. To wait again, run \`panels wait-for-checks\` again.`,
+    `chief: ${URL}: The checks have no result after 2 hours. Not finished: “server”, “web”. To wait again, run \`staff wait-for-checks\` again.`,
   ]);
   // The User disconnects GitHub.
   await wait(CHIEF);

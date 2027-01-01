@@ -19,7 +19,12 @@ export const is_of_another = (path: string, own: string): boolean => {
 /** The `/files/...` address that a link means, or null when Regular Staff serves no such file. */
 export function file_address(link: string): string | null {
   let path = link.trim();
-  if (SERVICE_FILE.test(path)) return path;
+  if (
+    /^\/files\/memory\/(?:[\p{L}\p{N}_-]+\/)+[0-9a-f]{64}\.[a-z0-9]+$/u.test(path) ||
+    SERVICE_FILE.test(path) ||
+    /^\/api\/conversation\/conversations\/[a-zA-Z0-9_-]+\/files\/[a-zA-Z0-9_-]+$/.test(path)
+  )
+    return path;
   if (path.startsWith('file://')) {
     try {
       path = decodeURIComponent(path.slice('file://'.length));

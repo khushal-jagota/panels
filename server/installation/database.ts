@@ -30,7 +30,7 @@ async function run_candidate_database_entry(
           LANG: 'C.UTF-8',
           ...(owner_time_zone === undefined
             ? {}
-            : { PLAN_INSTALL_OWNER_TIME_ZONE: owner_time_zone }),
+            : { REGULAR_STAFF_INSTALL_OWNER_TIME_ZONE: owner_time_zone }),
         },
       },
       execution,

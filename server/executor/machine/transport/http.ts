@@ -41,7 +41,8 @@ import {
   SERVICE_CALL_SECONDS,
 } from '../../../connections/configuration.ts';
 import type { DoneAlone, Replica } from '../../../connections/replica/contracts.ts';
-import { SERVICE_CALL_PATH } from '../../service_calls.ts';
+import { CONNECTION_COPY_PATH, SERVICE_CALL_PATH } from '../../service_calls.ts';
+import type { ConnectionCopySecretPayload } from '../../../connections/found_contracts.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
 import type { Readable } from 'node:stream';
 import {
@@ -69,9 +70,9 @@ export const CONNECTORS = {
   github: settings.MACHINE_GITHUB_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
-  'X-Panels-Executor-ID',
-  'X-Panels-Executor-Credential',
-  'X-Panels-Executor-Platform',
+  'X-Regular-Staff-Executor-ID',
+  'X-Regular-Staff-Executor-Credential',
+  'X-Regular-Staff-Executor-Platform',
   CLIENT_IDENTITY_HEADER,
 ]);
 const is_time = (value: unknown): value is number | null =>
@@ -102,10 +103,10 @@ export class MachineHttpClient {
         protocol_version: identity.protocol_version,
         outbox_format: identity.spool_format_version,
       } satisfies ClientIdentity),
-      'X-Panels-Executor-ID': executor_id,
-      'X-Panels-Executor-Incarnation': identity.executor_incarnation,
-      'X-Panels-Executor-Protocol': String(identity.protocol_version),
-      'X-Panels-Executor-Platform': process.platform,
+      'X-Regular-Staff-Executor-ID': executor_id,
+      'X-Regular-Staff-Executor-Incarnation': identity.executor_incarnation,
+      'X-Regular-Staff-Executor-Protocol': String(identity.protocol_version),
+      'X-Regular-Staff-Executor-Platform': process.platform,
       'Accept-Encoding': 'identity',
     });
     this.sessions = new HttpSessions(this.initial_server_url, CONNECTORS, options);
@@ -115,7 +116,7 @@ export class MachineHttpClient {
   }
   /** The saved key of this machine, once it is read. */
   get machine_credential(): string | null {
-    return this.headers['X-Panels-Executor-Credential'] ?? null;
+    return this.headers['X-Regular-Staff-Executor-Credential'] ?? null;
   }
   authentication_headers(): Readonly<Record<string, string>> {
     return Object.fromEntries(
@@ -133,7 +134,7 @@ export class MachineHttpClient {
         );
       this.request_headers = Object.freeze({
         ...this.headers,
-        'X-Panels-Executor-Credential': credential,
+        'X-Regular-Staff-Executor-Credential': credential,
       });
     });
   }
@@ -452,6 +453,32 @@ export class MachineHttpClient {
         return decode_bounded(bytes, 'JsonObject');
       },
     );
+  }
+  /** Direct, single-try delivery of a copied connection's secret to the home. Never retries or writes to disk. */
+  async deliver_connection_copy(
+    payload: ConnectionCopySecretPayload,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    try {
+      return await this.sessions.request(
+        {
+          loop: 'services',
+          method: 'POST',
+          path: CONNECTION_COPY_PATH,
+          headers: { 'Content-Type': 'application/json' },
+          body: Buffer.from(JSON.stringify(payload), 'utf8'),
+          timeout: SERVICE_CALL_SECONDS,
+          signal,
+        },
+        this.headers,
+        async (response) => {
+          await read_bounded(response, settings.MAX_ENVELOPE_BYTES);
+          return response.statusCode === 200 || response.statusCode === 204;
+        },
+      );
+    } catch {
+      return false;
+    }
   }
   /** The copy of the connections. It can be large, because it has the tools of added services. */
   async connections_copy(signal?: AbortSignal): Promise<Replica> {

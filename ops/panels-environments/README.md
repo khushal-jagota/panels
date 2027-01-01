@@ -40,9 +40,9 @@ Worker checks use temporary databases and scratch servers, never the live databa
 
 ## Stall watchdog
 
-`panels-stall-watchdog.timer` runs `panels stalls watchdog` outside the live service,
+`panels-stall-watchdog.timer` runs `staff stalls watchdog` outside the live service,
 so a stuck server can still raise an alarm. The code is in `server/stalls/`. Native push
-needs the same `PLAN_APNS_*` inputs as the live service, added to this unit's environment.
+needs the same `REGULAR_STAFF_APNS_*` inputs as the live service, added to this unit's environment.
 
 Install it once, after the release that ships it is current:
 
@@ -68,7 +68,7 @@ configured runner and runs its `run.sh`. The route repair workflow
 
 ## Commands and non-production
 
-The checked-in `panels` wrapper follows the deployed application's `bin/panels`
+The checked-in `staff` wrapper follows the deployed application's `bin/panels`
 command and forwards the caller's arguments and environment:
 
 ```sh
@@ -123,7 +123,7 @@ data/
     update-token               optional release token
 ```
 
-Keep `secrets/` at mode 0700 and its files at mode 0600. The native installer creates the directory privately. Set the update repository in the service environment. Public releases need no token. To use authenticated reads, place an authorized token in `secrets/update-token` before the service starts. For push notifications, add the push key and set the APNs key ID, team ID and bundle IDs. Relative `PLAN_APNS_KEY_PATH` and `PLAN_UPDATE_TOKEN_FILE` overrides resolve from the server state folder. Absolute overrides still support existing installations. Before a full-state move, place those secrets inside `secrets/` and remove external overrides.
+Keep `secrets/` at mode 0700 and its files at mode 0600. The native installer creates the directory privately. Set the update repository in the service environment. Public releases need no token. To use authenticated reads, place an authorized token in `secrets/update-token` before the service starts. For push notifications, add the push key and set the APNs key ID, team ID and bundle IDs. Relative `REGULAR_STAFF_APNS_KEY_PATH` and `REGULAR_STAFF_UPDATE_TOKEN_FILE` overrides resolve from the server state folder. Absolute overrides still support existing installations. Before a full-state move, place those secrets inside `secrets/` and remove external overrides.
 
 Write `config.yaml` again on the destination. For a settings file beside the database, use:
 
@@ -135,7 +135,7 @@ backup_dir: backups
 dispatcher_lock_path: dispatcher.lock
 ```
 
-For a settings file above `data/`, set `server_root: data`. The database must sit directly inside the root. An absolute `PLAN_DB_PATH` overrides that root with its parent unless `PLAN_SERVER_ROOT` also specifies one. Provider logins belong to each machine and never join this folder.
+For a settings file above `data/`, set `server_root: data`. The database must sit directly inside the root. An absolute `REGULAR_STAFF_DB_PATH` overrides that root with its parent unless `REGULAR_STAFF_SERVER_ROOT` also specifies one. Provider logins belong to each machine and never join this folder.
 
 Settings → Machines → "Move the server here" does a move as one action: it copies this inventory, writes the settings again on the new machine, and checks it ([Moving the server](../../docs/executor.md#moving-the-server)). To give a move a package for a revision that has no release, put the sealed server archive as `panels-app.tar.gz` with its `receipt.json` (`manifest`, `archive_sha256`, `archive_size`) in `data/server-move/packages/<linux|darwin>-<revision>/`. If that package is damaged and the revision has no release, the move fails and names the damage. The rest of this section is for a check or a copy by hand.
 

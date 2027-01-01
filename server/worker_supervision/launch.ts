@@ -1,3 +1,4 @@
+import '../core/take_settings.ts';
 import { read_launch_process } from './identity.ts';
 import { failure_message } from './inspection.ts';
 /** Standalone child bootstrap commits exact custody before replacing itself with the backend. */

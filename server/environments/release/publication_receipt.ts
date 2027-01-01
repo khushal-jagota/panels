@@ -47,12 +47,14 @@ import {
 import type { PublicationSourceRun } from './publication_contracts.ts';
 import { mac_home_receipt_options, validate_mac_home_receipt } from './mac_home_receipt.ts';
 import { validate_mac_publication } from './mac_publication.ts';
+import { write_messages_helper } from './messages_helper.ts';
 import { validate_machine_compatibility } from './machine_compatibility.ts';
 import type { MacHomeReceipt, MacHomeReceiptOptions } from './mac_home_receipt.ts';
 
 export type PublicationReceipt = Omit<PublishedUpdate, 'proof_artifact_id' | 'mac'> & {
   readonly mac: PublishedMacUpdate;
   readonly mac_home?: MacHomeReceipt;
+  readonly messages_helper: { readonly archive_sha256: string; readonly archive_size: number };
 };
 export interface PublicationReceiptOptions extends Partial<MacHomeReceiptOptions> {
   readonly source_root: string;
@@ -412,6 +414,10 @@ export async function write_publication_receipt(
       execution,
       true,
     );
+    const messages_helper = await write_messages_helper(
+      join(mac_root, MAC_RUNTIME_ARCHIVE_NAME),
+      output,
+    );
     const executor_root = join(work, 'linux-executor');
     await mkdir(executor_root, { mode: 0o700 });
     for (const name of ['panels-linux-executor.tar.gz', 'linux-executor-publication.json'])
@@ -525,6 +531,7 @@ export async function write_publication_receipt(
       mac: published_mac,
       ...(mac_home ? { mac_home } : {}),
       linux_executor: published_linux_executor,
+      messages_helper,
       schema_floor: SUPPORTED_UPDATE_SCHEMA_FLOOR,
       expires_at: new Date(Date.now() + UPDATE_ARTIFACT_RETENTION_DAYS * 86_400_000).toISOString(),
     };

@@ -1,4 +1,4 @@
-// The server's side of a setup is an SSH server and the lines of scripts/panels_server_setup.sh.
+// The server's side of a setup is an SSH server and the lines of scripts/regular_staff_server_setup.sh.
 // The SSH server here is the one that ssh2 includes. There a stub answers in place of the script.
 // One test runs the script itself, with stand-ins for the system, as far as the installer. The workflow "First server and machine installation" runs the real one.
 const assert = require('node:assert/strict');
@@ -17,11 +17,11 @@ const { SERVER_SETUP_SENTENCES } = require(join(build, 'server_setup_results.js'
 const { ServerSetupRun } = require(join(build, 'server_setup_run.js'));
 const { NewServerWatch, terminalCommand } = require(join(build, 'server_setup_terminal.js'));
 const { setUpServer } = require(join(build, 'server_setup.js'));
-const script = readFileSync(join(__dirname, '../../scripts/panels_server_setup.sh'), 'utf8');
+const script = readFileSync(join(__dirname, '../../scripts/regular_staff_server_setup.sh'), 'utf8');
 
 const PASSWORD = 'fictional-password';
 const ORIGIN = 'https://server.fictional.ts.net';
-const folder = mkdtempSync(join(tmpdir(), 'panels-server-setup-'));
+const folder = mkdtempSync(join(tmpdir(), 'regular-staff-server-setup-'));
 after(() => rmSync(folder, { recursive: true, force: true }));
 
 const hostKey = () =>
@@ -184,8 +184,8 @@ echo "$2:x:1:1::${home}:/bin/sh"`,
     stat: `case "$2" in '%u %a') echo "0 $(/usr/bin/stat -c %a "$3")" ;; *) exec /usr/bin/stat "$@" ;; esac`,
     curl: `while [ "$1" != --output ]; do shift; done
 case "$3" in
-  */panels_keep_running.sh) echo 'echo "$*" >>"${protections}"' >"$2" ;;
-  */panels_install.py) cp '${join(place, 'installer.py')}' "$2" ;;
+  */regular_staff_keep_running.sh) echo 'echo "$*" >>"${protections}"' >"$2" ;;
+  */regular_staff_install.py) cp '${join(place, 'installer.py')}' "$2" ;;
   *) exit 1 ;;
 esac`,
   };

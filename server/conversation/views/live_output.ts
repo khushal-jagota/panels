@@ -120,6 +120,7 @@ export class ConversationViewLiveOutput {
   #temporary = false;
   readonly #conversations = new Map<string, LiveConversation>();
   readonly #subscriptions = new Map<string, Set<ViewSubscription>>();
+  readonly #waiting_for_program = new Set<string>();
   readonly #on_event: (
     event: Pick<StoredConversationEvent, 'conversation_id' | 'sequence' | 'payload'>,
   ) => void;
@@ -242,6 +243,8 @@ export class ConversationViewLiveOutput {
   }: Pick<StoredConversationEvent, 'conversation_id' | 'sequence' | 'payload'>): void {
     this.#on_event({ conversation_id, sequence, payload });
     if (this.dock?.id === conversation_id) this.dock = undefined;
+    if (payload.kind === 'agent_turn_started' || payload.kind === 'turn_ended')
+      this.#waiting_for_program.delete(conversation_id);
     const state = this.#conversations.get(conversation_id);
     if (state !== undefined) {
       if (
@@ -321,6 +324,16 @@ export class ConversationViewLiveOutput {
     for (const watcher of [...(this.#subscriptions.get(conversation_id) ?? [])]) {
       watcher.notify({ durable: false });
     }
+  }
+  /** The start of this agent waits while an update writes the files of its program. */
+  set_waiting_for_program(conversation_id: string, waiting: boolean): void {
+    if (waiting === this.#waiting_for_program.has(conversation_id)) return;
+    if (waiting) this.#waiting_for_program.add(conversation_id);
+    else this.#waiting_for_program.delete(conversation_id);
+    this.publish_status_changed(conversation_id);
+  }
+  waiting_for_program(conversation_id: string): boolean {
+    return this.#waiting_for_program.has(conversation_id);
   }
   status(conversation_id: string): readonly [number, number | null, number] {
     const state = this.#conversations.get(conversation_id);

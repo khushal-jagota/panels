@@ -24,6 +24,7 @@ import type { ExecutorPaths } from '../configuration.ts';
 import { error_code } from '../file_metadata.ts';
 import { mac_installation_paths } from '../platform.ts';
 import { old_server_command, old_servers } from '../server_move/old_servers.ts';
+import { links_to_moved_folders } from '../runtime/installation_move.ts';
 import { remove_service_manager_comeback } from '../runtime/service_manager_comeback.ts';
 import { inventory, mac_simctl } from '../simulators/simctl.ts';
 import { account_skill_homes } from '../skills/legacy_server_links.ts';
@@ -80,7 +81,8 @@ export async function plan_erase({
   const programs: string[] = [];
   if (darwin) {
     const installed = mac_installation_paths(home, root);
-    if (installed.state === root) programs.push(installed.app, installed.install);
+    if (installed.state === root)
+      programs.push(installed.app, installed.install, ...links_to_moved_folders(home));
   }
   const install = dirname(root);
   // The installer made this folder for the machine code alone.

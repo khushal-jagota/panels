@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** One card alone, as Review shows it. `panels structure preview` and `panels ticket preview` draw it. */
+  /** One card alone, as Review shows it. `staff structure preview` and `staff ticket preview` draw it. */
   import type { ProposalCard as Card } from "../../lib/proposalCard/layout";
   import ProposalCard from "./ProposalCard.svelte";
 

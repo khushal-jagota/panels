@@ -210,6 +210,9 @@ test('an installed custom zone uses the accepted UTC fallback without admitting 
   });
   try {
     expect(timezone('PanelsCustom')).toBe('UTC');
+    // A browser can send each of these names, and this folder has no file for them.
+    for (const zone of Intl.supportedValuesOf('timeZone')) expect(timezone(zone)).toBe(zone);
+    expect(() => timezone('+01:00')).toThrow('Invalid usage time zone');
     expect(() => timezone('MissingCustom')).toThrow('Invalid usage time zone');
     const summary = await service.readSummary({ ...window, timeZone: 'PanelsCustom' });
     expect(summary.timeZone).toBe('PanelsCustom');

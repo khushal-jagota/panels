@@ -19,7 +19,7 @@ vi.mock("../src/lib/resourceVersions/refresh", () => ({ refreshScreen: vi.fn().m
 // The draft store of one tab. Another tab, or the app after a restart, finds nothing there.
 vi.mock("../src/lib/review/messages", () => ({ readReviewDraft: async () => [] }));
 
-const network = () => new PlannerFetchError("network error", "network");
+const network = () => new PlannerFetchError("The server did not answer.", "network");
 const ours = (status: number, code = "validation") => new PlannerFetchError("Refused.", code, { status, isPlannerError: true });
 
 let stored: Map<string, string>;

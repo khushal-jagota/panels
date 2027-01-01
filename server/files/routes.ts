@@ -1,3 +1,4 @@
+import { bothNames } from '../shared/renamedHeaders.ts';
 import { offline_page, wants_offline_page } from '../files/offline_page.ts';
 import { setImmediate } from 'node:timers/promises';
 import { film_links, film_part, film_route, frame_films, show_films } from './page_films.ts';
@@ -54,7 +55,7 @@ import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
 import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
 import {
   FILE_PART_BYTES,
-  FILE_PART_QUERY,
+  file_part_start,
   type FilePart,
   type MissingTicketFile,
 } from './contracts.ts';
@@ -95,7 +96,7 @@ async function serve(
       const info = await handle.stat();
       modified = info.mtime.toUTCString();
       // A compressed answer has no length, and the Mac app reads this before it loads a page early.
-      reply.header('x-panels-file-bytes', info.size);
+      reply.headers(bothNames({ 'x-regular-staff-file-bytes': info.size }));
       // Read through EOF or one byte over the bound, even if the file grows.
       while (length < bytes.length) {
         const read = await handle.read(bytes, length, bytes.length - length, null);
@@ -162,7 +163,7 @@ async function send_closed_file(
   );
 }
 /**
- * One part of a file as JSON, for `panels file get`. Machine code relays an agent's reads as JSON
+ * One part of a file as JSON, for `staff file get`. Machine code relays an agent's reads as JSON
  * with a size limit, so a picture or a large file cannot pass in one text answer.
  */
 export async function file_part(file: string, start: string): Promise<FilePart> {
@@ -228,7 +229,7 @@ export const part_of_page = (
     ? text_part(`<p>${ABOUT_OLD_APP}</p>`, requested_part(request)!)
     : { ...part, ...(closed && { closed }) };
 export const requested_part = (request: FastifyRequest) =>
-  (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
+  file_part_start(request.query as Record<string, string | undefined>);
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const access = new PageAccess();
   const is_closed = (writers: (sql: ReadSql) => Writers) =>

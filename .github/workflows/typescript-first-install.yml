@@ -42,7 +42,7 @@ permissions:
   actions: read
 
 jobs:
-  # The real scripts/panels_server_setup.sh and the public release, over a real SSH server.
+  # The real scripts/regular_staff_server_setup.sh and the public release, over a real SSH server.
   # Tailscale's sign-in is a private Headscale server with fictional accounts.
   server-setup:
     if: github.event_name == 'workflow_dispatch' && inputs.prove_server_setup
@@ -232,7 +232,7 @@ jobs:
             launchctl print "gui/$(id -u)" > "$FIRST_INSTALL_ROOT/evidence/login-session.log"
           fi
           scripts/dev npm --prefix server ci
-          nice -n 15 python3 scripts/panels_install_test.py
+          nice -n 15 python3 scripts/regular_staff_install_test.py
       - name: Exercise both home names in the app, moves, recovery and removal
         if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
         run: |
@@ -281,19 +281,19 @@ jobs:
             GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \
             GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
             FIRST_INSTALL_ROOT="$FIRST_INSTALL_ROOT" \
-            PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_DISPATCH_ENABLED=false PLAN_TEST_MODE=0 \
-            PLAN_CONFIG_PATH="$FIRST_INSTALL_ROOT/build-home/config.yaml" \
-            PLAN_DB_PATH="$FIRST_INSTALL_ROOT/build-home/planner.db" \
-            PLAN_DATA_DIR="$FIRST_INSTALL_ROOT/build-home/data" \
-            PLAN_LOGS_DIR="$FIRST_INSTALL_ROOT/build-home/logs" \
-            PLAN_BACKUP_DIR="$FIRST_INSTALL_ROOT/build-home/backups" \
-            PLAN_WORKSPACE_ROOT="$FIRST_INSTALL_ROOT/build-home/workspaces" \
-            PLAN_TICKET_SCRATCH_ROOT="$FIRST_INSTALL_ROOT/build-home/tickets" \
-            PLAN_DISPATCHER_LOCK_PATH="$FIRST_INSTALL_ROOT/build-home/dispatcher.lock" \
-            PLAN_SERVER_CONTROL_SOCKET="$FIRST_INSTALL_ROOT/build-home/control.sock" \
-            PLAN_SERVER_LIFECYCLE_LEASE_PATH="$FIRST_INSTALL_ROOT/build-home/lifecycle.lock" \
+            REGULAR_STAFF_SERVER_URL=http://127.0.0.1:0 REGULAR_STAFF_DISPATCH_ENABLED=false REGULAR_STAFF_TEST_MODE=0 \
+            REGULAR_STAFF_CONFIG_PATH="$FIRST_INSTALL_ROOT/build-home/config.yaml" \
+            REGULAR_STAFF_DB_PATH="$FIRST_INSTALL_ROOT/build-home/planner.db" \
+            REGULAR_STAFF_DATA_DIR="$FIRST_INSTALL_ROOT/build-home/data" \
+            REGULAR_STAFF_LOGS_DIR="$FIRST_INSTALL_ROOT/build-home/logs" \
+            REGULAR_STAFF_BACKUP_DIR="$FIRST_INSTALL_ROOT/build-home/backups" \
+            REGULAR_STAFF_WORKSPACE_ROOT="$FIRST_INSTALL_ROOT/build-home/workspaces" \
+            REGULAR_STAFF_TICKET_SCRATCH_ROOT="$FIRST_INSTALL_ROOT/build-home/tickets" \
+            REGULAR_STAFF_DISPATCHER_LOCK_PATH="$FIRST_INSTALL_ROOT/build-home/dispatcher.lock" \
+            REGULAR_STAFF_SERVER_CONTROL_SOCKET="$FIRST_INSTALL_ROOT/build-home/control.sock" \
+            REGULAR_STAFF_SERVER_LIFECYCLE_LEASE_PATH="$FIRST_INSTALL_ROOT/build-home/lifecycle.lock" \
             bash --noprofile --norc -euo pipefail <<'BUILD'
-          printf '{}\n' > "$PLAN_CONFIG_PATH"
+          printf '{}\n' > "$REGULAR_STAFF_CONFIG_PATH"
           if [ "$(uname -s)" = Linux ]; then
             node --input-type=module -e 'import{writeFileSync}from"node:fs";const r=process.env.FIRST_INSTALL_ROOT;for(const [name,extra]of[["server",{public_cli_entrypoint:"server/cli/main.ts"}],["machine",{}]])writeFileSync(r+"/"+name+"-build.json",JSON.stringify({source_root:process.env.GITHUB_WORKSPACE,requested_sha:process.env.GITHUB_SHA,output_directory:r+"/build/"+name,...extra}));'
             node server/environments/release/publication_main.ts "$FIRST_INSTALL_ROOT/server-build.json"
@@ -304,13 +304,13 @@ jobs:
               --output "$FIRST_INSTALL_ROOT/build/server" \
               --public-cli-entrypoint server/cli/main.ts
             node server/executor/machine/packaging/launcher_main.ts \
-              --output "$FIRST_INSTALL_ROOT/launcher/Panels TypeScript.app" --sign -
+              --output "$FIRST_INSTALL_ROOT/launcher/Regular Staff Computer.app" --sign -
             node_distribution=$(node -p 'require("node:path").dirname(require("node:path").dirname(require("node:fs").realpathSync(process.execPath)))')
             node server/executor/machine/packaging/publication_main.ts \
               --source "$GITHUB_WORKSPACE" --revision "$GITHUB_SHA" \
               --node-distribution "$node_distribution" \
               --output "$FIRST_INSTALL_ROOT/build/machine" \
-              --launcher-app "$FIRST_INSTALL_ROOT/launcher/Panels TypeScript.app" \
+              --launcher-app "$FIRST_INSTALL_ROOT/launcher/Regular Staff Computer.app" \
               --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
           fi
           BUILD
@@ -332,7 +332,7 @@ jobs:
       - name: Prove native Mac recovery after first install cleanup
         if: runner.os == 'macOS' && (!inputs.runner || github.event_name == 'workflow_dispatch')
         env:
-          REGULAR_STAFF_NATIVE_HOME_TEST: "1"
+          NATIVE_HOME_TEST: "1"
           NATIVE_EVIDENCE: ${{ runner.temp }}/first-install-proof/evidence/native-update
           MAC_HOME_BUILD_METADATA: ${{ runner.temp }}/first-install-proof/build/server/mac-home-build.json
         run: |

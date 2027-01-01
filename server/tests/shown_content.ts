@@ -173,7 +173,7 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   ]);
 
   const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: db_path }),
+    loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1', REGULAR_STAFF_DB_PATH: db_path }),
     {
       database,
       areas: [
@@ -196,7 +196,9 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   expect(saved.headers['x-panels-offline']).toBe('complete');
   expect(saved.body.trim()).toBe(legacy);
   expect(part.size).toBe(legacy.length);
-  const last = (await app.inject(from_file + '?panels_file_part=' + (legacy.length - 20))).json();
+  const last = (
+    await app.inject(from_file + '?regular_staff_file_part=' + (legacy.length - 20))
+  ).json();
   expect(Buffer.from(last.base64, 'base64').toString()).toBe(legacy.slice(-20));
   const compact = (await app.inject(from_file + '?page_films=1&panels_file_part=0')).json();
   expect(compact.size).toBe(large.length);
@@ -248,7 +250,7 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   expect(pages_as_links(null, first)).toBe(first);
 }
 
-// Risk: a packed page loses text or its files. Gap: `panels file get` only lists the links.
+// Risk: a packed page loses text or its files. Gap: `staff file get` only lists the links.
 export async function the_files_that_a_page_names_go_into_the_page() {
   const html =
     '<img src=a.png alt="a.png"><img srcset="a.png 1x, b.png?v=1&amp;w=2 2x"><style>p{background:url( "a.png" )}</style>' +

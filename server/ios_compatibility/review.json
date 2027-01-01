@@ -1,12 +1,12 @@
 {
   "oldest_supported_build": 36,
   "decision": "compatible",
-  "contract_sha256": "a73832c4d3ca3a636e4db33990ec09762e8646513b30e75dce884f28efb7ca61",
+  "contract_sha256": "0580e751a9a2da67643ee668e7d7cb4982536c42d647b0df56a64c935aff3714",
   "internal_testflight": {
     "group": "Team",
-    "build": 40,
-    "expires_at": "2027-03-29T07:30:29Z",
-    "read_at": "2026-12-31T06:38:19Z",
+    "build": 41,
+    "expires_at": "2027-03-31T17:09:05Z",
+    "read_at": "2027-01-01T15:41:09Z",
     "external_groups": [
       {
         "name": "External Testers",
@@ -14,5 +14,5 @@
       }
     ]
   },
-  "evidence": "Private requests at 1266229adcae90a8efae2cb05c3d3488b80db598 and abf2a6aa2928787ddd2ede00e578d4539979c8c3 gave the same answers for simulated builds 36 through 41 in reads, approvals, delivery and reconnect. Build 35 received 426 without writes or frames. The server changes since the installed home only add optional fields to agent program, update and Wrapped answers. The floor stays at 36. No signed device test."
+  "evidence": "Fresh private homes at 65ddd69ed7e09fd3996baa812f81712751504eb7 and d2d3378819939587694d27dd22763839ba5f690b accepted simulated iPhone builds 36 through 42. Each read Review and a workspace, approved work, sent a message and received navigation and conversation snapshots on connect and reconnect. Build 35 got 426, no writes and no stream frames. Review adds optional working_text. Build 42 sends both header names. The sign-in callback test covers panels and regularstaff. Home level 3 still accepts build 36. No signed device, storage or push delivery proof."
 }

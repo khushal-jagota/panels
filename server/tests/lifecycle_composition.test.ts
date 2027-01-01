@@ -173,10 +173,10 @@ function setup() {
   const database = fixture();
   const path = fixture_path(database);
   const config = loadConfig('/missing-unit21-config', {
-    PLAN_DB_PATH: path,
-    PLAN_TEST_MODE: '0',
-    PLAN_DISPATCH_ENABLED: 'true',
-    PLAN_DISPATCHER_LOCK_PATH: path + '.dispatcher',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_TEST_MODE: '0',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'true',
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: path + '.dispatcher',
   });
   const context: OwnedAreaContext = {
     database,
@@ -521,8 +521,8 @@ test('startup integrity notice preserves cancellation from the ordinary send doo
 test('explicit notifications run with automatic work disabled', async () => {
   const { context } = setup();
   context.config = loadConfig('/missing-trial-config', {
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_NOTIFICATIONS_ENABLED: 'true',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_NOTIFICATIONS_ENABLED: 'true',
   });
   const start = vi.fn(),
     workers = vi.spyOn(Mover.prototype, 'start');
@@ -714,6 +714,7 @@ test('notification deadline fences late web and native results and bounds adapte
         registration_version: 1,
         updated_at: now,
         message_key: null,
+        address_scheme: null,
       },
     },
   ]);
@@ -802,21 +803,21 @@ test('startServer reconciles alerts from what it published and a route collision
   );
   database.close();
   const configuration = {
-    PLAN_DB_PATH: path,
-    PLAN_CONFIG_PATH: join(dirname(path), 'absent-config.yaml'),
-    PLAN_DISPATCHER_LOCK_PATH: path + '.server-dispatcher',
-    PLAN_PORT: '0',
-    PLAN_TEST_MODE: '0',
-    PLAN_DISPATCH_ENABLED: 'true',
-    PLAN_CREDENTIAL_KEY_PATH: join(dirname(path), 'key'),
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_CONFIG_PATH: join(dirname(path), 'absent-config.yaml'),
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: path + '.server-dispatcher',
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_TEST_MODE: '0',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'true',
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: join(dirname(path), 'key'),
   };
   for (const [key, value] of Object.entries(configuration)) vi.stubEnv(key, value);
   const configPath = join(dirname(path), 'explicit-unit21.yaml');
   writeFileSync(configPath, 'tick_seconds: 23\n');
-  expect(loadConfig(undefined, { PLAN_CONFIG_PATH: configPath }).tick_seconds).toBe(23);
-  expect(loadConfig(configPath, { PLAN_CONFIG_PATH: '/missing-ignored.yaml' }).tick_seconds).toBe(
-    23,
-  );
+  expect(loadConfig(undefined, { REGULAR_STAFF_CONFIG_PATH: configPath }).tick_seconds).toBe(23);
+  expect(
+    loadConfig(configPath, { REGULAR_STAFF_CONFIG_PATH: '/missing-ignored.yaml' }).tick_seconds,
+  ).toBe(23);
   const uploads = join(dirname(path), 'executor-uploads');
   mkdirSync(uploads);
   writeFileSync(join(uploads, '.incoming-abandoned'), 'partial');
@@ -886,7 +887,7 @@ test('startServer reconciles alerts from what it published and a route collision
     expect(reconcile).toHaveBeenCalledTimes(1);
     const owner = acquireRuntimeOwnership(path);
     owner.close();
-    const dispatcher = acquireLock(configuration.PLAN_DISPATCHER_LOCK_PATH);
+    const dispatcher = acquireLock(configuration.REGULAR_STAFF_DISPATCHER_LOCK_PATH);
     expect(dispatcher).not.toBeNull();
     dispatcher?.close();
   } finally {
@@ -903,13 +904,13 @@ test('startServer closes both services after a background start failure while re
   const dispatcher_path = path + '.failed-start-dispatcher';
   try {
     for (const [key, value] of Object.entries({
-      PLAN_DB_PATH: path,
-      PLAN_CONFIG_PATH: path + '.absent-config',
-      PLAN_PORT: '0',
-      PLAN_TEST_MODE: '0',
-      PLAN_DISPATCH_ENABLED: 'true',
-      PLAN_DISPATCHER_LOCK_PATH: dispatcher_path,
-      PLAN_CREDENTIAL_KEY_PATH: path + '.key',
+      REGULAR_STAFF_DB_PATH: path,
+      REGULAR_STAFF_CONFIG_PATH: path + '.absent-config',
+      REGULAR_STAFF_PORT: '0',
+      REGULAR_STAFF_TEST_MODE: '0',
+      REGULAR_STAFF_DISPATCH_ENABLED: 'true',
+      REGULAR_STAFF_DISPATCHER_LOCK_PATH: dispatcher_path,
+      REGULAR_STAFF_CREDENTIAL_KEY_PATH: path + '.key',
     }))
       vi.stubEnv(key, value);
     const trace: string[] = [];
@@ -990,12 +991,12 @@ test('gzip cancels a paused source and shutdown waits for its cleanup', async ()
   );
   database.close();
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: path,
-    PLAN_CONFIG_PATH: path + '.absent-config',
-    PLAN_PORT: '0',
-    PLAN_TEST_MODE: '1',
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_CREDENTIAL_KEY_PATH: path + '.key',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_CONFIG_PATH: path + '.absent-config',
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: path + '.key',
   }))
     vi.stubEnv(key, value);
 
@@ -1132,12 +1133,12 @@ test('startup retains a late environment until its actual cleanup settles', asyn
   });
   const start_environment = vi.fn();
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: path,
-    PLAN_CONFIG_PATH: path + '.absent-config',
-    PLAN_PORT: '0',
-    PLAN_TEST_MODE: '1',
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_CREDENTIAL_KEY_PATH: path + '.key',
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_CONFIG_PATH: path + '.absent-config',
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: path + '.key',
   }))
     vi.stubEnv(key, value);
   const starting = startServer({

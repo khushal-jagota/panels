@@ -73,6 +73,7 @@
   const older = $derived(versions.find((item) => String(item.version) === version));
   const versionChoices = $derived(versions.map((item, index) => ({ value: index === 0 ? PRESENT : String(item.version), label: versionLabel(item), note: versionReason(item) })));
   const waiting = $derived(known?.waiting ?? null);
+  const questionsLeftOut = $derived((stage?.review_questions ?? []).filter((one) => waiting && !waiting.review_questions.includes(one) && !known?.locked_questions.includes(one)));
   const learnedDraft: InlineEditDraft = { value: null, error: null, saving: false };
   let learningError = $state<string | null>(null);
   let using = $state(false);
@@ -88,7 +89,7 @@
   async function useText(): Promise<void> {
     using = true;
     learningError = null;
-    try { await useLearned(saves.saved.worker_type, Object.fromEntries(waitingStages.map(one => [one.id, learning!.stages[one.id]!.waiting!]))); }
+    try { await useLearned(saves.saved.worker_type, { [id]: waiting! }); }
     catch (error) { learningError = error instanceof PlannerFetchError && error.code === "revision_conflict" ? "Not used. Your staff wrote a newer text. It is here now." : saveFailureText(error, "Could not use the new text."); }
     finally { using = false; }
   }
@@ -99,19 +100,13 @@
     catch (error) { learningError = saveFailureText(error, "Could not go back to this version."); }
     finally { using = false; }
   }
-  const waitsForYes = (one: WorkerTypeRecordStage) => { const item = learning?.stages[one.id]; return !!item?.waiting && !item.guidance_locked; };
-  /** One yes counts for each stage that waits for its first text. A later text has its own yes. */
-  const waitingStages = $derived(!stage || !waitsForYes(stage) ? [] : learned ? [stage] : saves.saved.stages.filter(one => !one.learned && waitsForYes(one)));
 
   /** Why the text is there, and what the person can do. */
   const waitingNote = $derived.by(() => {
     if (!waiting) return "";
     if (known?.guidance_locked) return `The text above is locked, so this newer text waits. To use it, unlock the text above. Why this text: ${waiting.reason}`;
-    if (learned) {
-      const back = back_at_version(versions);
-      return `${back === null ? "This newer text waits" : `You went back to version ${back}, so this newer text waits`}. If you use it, it takes the place of the text above, and later changes come by themselves again. If not, do nothing. Why ${back === null ? "it waits" : "this text"}: ${waiting.reason}`;
-    }
-    return `Your staff learned this text. If you use it, it takes the place of the text above${waitingStages.length > 1 ? `, in ${waitingStages.length} stages of this task type` : ""}. Later changes then come by themselves. Why this text: ${waiting.reason}`;
+    const back = back_at_version(versions);
+    return `${back === null ? "This newer text waits" : `You went back to version ${back}, so this newer text waits`}. If you use it, it takes the place of the text above, and later changes come by themselves again. If not, do nothing. Why ${back === null ? "it waits" : "this text"}: ${waiting.reason}`;
   });
 
   /* ---------- Name ---------- */
@@ -236,7 +231,7 @@
     <LearnedText note={`${versionLabel(older)}. ${versionReason(older)}${older.problem ? ` It had to fix: ${older.problem}` : ""}${known?.guidance_locked ? " The text above is locked, so it stays if you go back." : ""}`} text={older.learned} facts={older.instructions} questions={older.review_questions} action={backAction} />
   {/if}
   {#if waiting}
-    <LearnedText text={waiting.learned || "No text. The lessons of this stage have nothing left to say here."} facts={waiting.hard_facts} questions={waiting.review_questions} action={waitingStages.length ? useAction : undefined} note={waitingNote} />
+    <LearnedText text={waiting.learned || "No text. The lessons of this stage have nothing left to say here."} facts={waiting.hard_facts} shorter={waiting.shorter} reworded={waiting.in_paragraph} leftOut={waiting.left_out} {questionsLeftOut} questions={waiting.review_questions} action={known?.guidance_locked ? undefined : useAction} note={waitingNote} />
   {/if}
   {#if !stage && learning?.advice}<LearnedText note="Which model and effort fit, from what you said. It changes no setting." text={learning.advice} questions={[]} />{/if}
 {/snippet}

@@ -77,12 +77,12 @@ function runCli(server: ServerHandle, args: string[], env: Record<string, string
 }
 
 export async function cli(server: ServerHandle, args: string[], options: CliOptions = {}): Promise<JsonObject> {
-  const env: Record<string, string> = { ...server.environment, PLAN_SERVER_URL: server.base };
+  const env: Record<string, string> = { ...server.environment, REGULAR_STAFF_SERVER_URL: server.base };
   if (options.ticketId !== undefined) {
-    env.PLAN_TICKET_ID = options.ticketId;
-    env.PLAN_ACTOR = 'worker';
+    env.REGULAR_STAFF_TICKET_ID = options.ticketId;
+    env.REGULAR_STAFF_ACTOR = 'worker';
   }
-  if (options.actor !== undefined) env.PLAN_ACTOR = options.actor;
+  if (options.actor !== undefined) env.REGULAR_STAFF_ACTOR = options.actor;
   if (options.actor !== undefined || options.ticketId !== undefined)
     Object.assign(env, await agentEnvironment(server, options.actor ?? 'worker', options.ticketId));
   const data = runCli(server, args, env, options.stdin);

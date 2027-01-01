@@ -25,6 +25,7 @@ import {
   names_mac_app,
   SCHEDULED_SUFFIXES,
 } from '../../../installation/service_definition.ts';
+import { COMMAND_PROGRAMS } from '../../release/configuration.ts';
 import {
   DARWIN_HOME_COMMAND_SECONDS,
   DARWIN_HOME_POLL_MILLISECONDS,
@@ -143,7 +144,9 @@ export class DarwinHomeService {
     // Only what ties the file to this home. Another release can describe the job differently.
     if (
       value.Label !== label ||
-      home_job_program(root, value) !== join(root, 'app/bin/panels') ||
+      !COMMAND_PROGRAMS.some(
+        (program) => home_job_program(root, value) === join(root, 'app', program),
+      ) ||
       value.WorkingDirectory !== root ||
       environment.PLAN_DB_PATH !== join(root, 'data/planner.db') ||
       environment.PLAN_CONFIG_PATH !== join(root, 'data/config.yaml')
@@ -197,11 +200,16 @@ export class DarwinHomeService {
       captured = new Map<number, DarwinHomeProcess>(),
       booted_out: string[] = [];
     // An auxiliary job starts and ends short processes on its own timer, such as the
-    // stall watchdog every 30 seconds. A process change there starts the capture again.
-    for (let pass = 1; ; pass++) {
+    // stall watchdog every 30 seconds. launchd also restarts a failed new version again and
+    // again. A process change there starts the capture again, for the home until the deadline.
+    let auxiliary_changes = 0;
+    for (;;) {
       const changed = await this.capture_and_boot_out(scope, captured, booted_out);
       if (changed === null) break;
-      if (pass === DARWIN_HOME_STOP_CAPTURE_PASSES)
+      if (
+        changed !== this.identity.label &&
+        ++auxiliary_changes === DARWIN_HOME_STOP_CAPTURE_PASSES
+      )
         throw new Error(`Loaded Mac job process identity is unavailable: ${changed} kept changing`);
       await pause(DARWIN_HOME_POLL_MILLISECONDS, undefined, { signal: scope.signal });
     }
@@ -221,8 +229,8 @@ export class DarwinHomeService {
     }
   }
   /**
-   * Returns the auxiliary label whose process changed, or null after every loaded job is booted out.
-   * A changed home process refuses the stop.
+   * Returns the label whose process changed, or null after every loaded job is booted out.
+   * Before the update stopped the home, a changed home process refuses the stop.
    */
   private async capture_and_boot_out(
     scope: ReleaseExecution & { deadline: number },
@@ -258,7 +266,7 @@ export class DarwinHomeService {
           current.uid !== this.io.uid ||
           current.birth !== original.birth
         ) {
-          if (label !== this.identity.label) return label;
+          if (label !== this.identity.label || this.phase !== 'original') return label;
           throw new Error('Loaded Mac job process identity is unavailable');
         }
         const pending = [pid],
@@ -279,7 +287,7 @@ export class DarwinHomeService {
       // Rebind every label immediately before its control operation, including its current birth.
       const { pid } = await this.authenticate(label, false, scope);
       if (pid !== null && this.io.process(pid)?.birth !== captured.get(pid)?.birth) {
-        if (label !== this.identity.label) return label;
+        if (label !== this.identity.label || this.phase !== 'original') return label;
         throw new Error('Mac job process identity changed before stop');
       }
       await this.io.command(

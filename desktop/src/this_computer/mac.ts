@@ -49,8 +49,8 @@ export const JOINED_MACHINE_ROOT = join(homedir(), INSTALLED_NAMES.mac_joined_ma
 /** What the release's join refuses to replace: `mac_installation_paths` in server/executor/machine/platform.ts. */
 export const joinPaths = () => [
   ...every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map(folder => join(homedir(), folder)),
-  join(homedir(), INSTALLED_NAMES.mac_joined_machine_program_folder.newest),
-  join(homedir(), 'Applications', INSTALLED_NAMES.mac_joined_machine_app.newest),
+  ...every_form(INSTALLED_NAMES.mac_joined_machine_program_folder).map(folder => join(homedir(), folder)),
+  ...every_form(INSTALLED_NAMES.mac_joined_machine_app).map(name => join(homedir(), 'Applications', name)),
   ...every_form(INSTALLED_NAMES.mac_joined_machine_job).map(name => join(homedir(), 'Library/LaunchAgents', name + '.plist')),
 ];
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
@@ -92,7 +92,7 @@ export function present(path: string): boolean {
 /** The folders in a home that its start files are links to. Their names stand in no file. */
 const START_FILE_FOLDERS = ['agents', 'update-agent'];
 /** Each start file of a home or of machine code holds at least one of these. */
-const START_FILE_WORDS = ['PLAN_', 'panels-launcher', ...[
+const START_FILE_WORDS = ['PLAN_', 'PANELS_', 'REGULAR_STAFF_', 'panels-launcher', ...[
   INSTALLED_NAMES.home_service, INSTALLED_NAMES.mac_joined_machine_job, INSTALLED_NAMES.mac_home_folder,
   INSTALLED_NAMES.mac_joined_machine_program_folder, INSTALLED_NAMES.machine_update_job_prefix,
 ].flatMap(every_form)];

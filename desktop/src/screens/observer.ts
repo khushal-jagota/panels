@@ -1,9 +1,11 @@
+import { APP_PROTOCOL } from '../app_address';
 import { workspace, startWorkspace } from '../failures/report';
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, WebContents } from 'electron';
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isScreenEntryPath } from '../link_routing';
-import { MAX_SCREEN_LOG_BYTES, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS, SCREENS_HOST } from './configuration';
+import { FIRST_PAGE_LIMIT_MS, MAX_SCREEN_LOG_BYTES, SCREEN_READY_POLL_MS, SCREEN_START_TIMEOUT_MS, SCREENS_HOST, SCREENS_READY } from './configuration';
 import type { ScreenFailure } from './contracts';
 import type { ScreenController } from './controller';
 
@@ -11,8 +13,30 @@ export function isScreensDocument(address: string): boolean {
   if (!address) return false;
   try {
     const url = new URL(address);
-    return url.protocol === 'panels:' && url.host === SCREENS_HOST && isScreenEntryPath(url.pathname);
+    return url.protocol === APP_PROTOCOL && url.host === SCREENS_HOST && isScreenEntryPath(url.pathname);
   } catch { return false; }
+}
+
+/**
+ * The screens show a page of their own if the home needs a newer app. The home can answer before the first page.
+ * A native question then would stand alone and hold back the window, so the answer waits for the page, up to a limit.
+ */
+export async function screensAskForNewerApp(page: () => WebContents | null, starting: () => boolean): Promise<boolean> {
+  let waiting = true;
+  const limit = delay(FIRST_PAGE_LIMIT_MS, false, { ref: false }).finally(() => { waiting = false; });
+  const answer = async (): Promise<boolean> => {
+    for (; waiting; await delay(SCREEN_READY_POLL_MS)) {
+      const contents = page();
+      if (starting() || contents?.isLoadingMainFrame()) continue;
+      if (!contents || !isScreensDocument(contents.getURL())) return false;
+      // The page loads the code that sets this mark after the document. Only a ready page without it cannot ask.
+      const [asks, ready] = await contents.executeJavaScript(`[document.documentElement.dataset.asksForNewerApp === 'true', ${SCREENS_READY}]`)
+        .catch(() => [false, false]);
+      if (asks || ready) return asks;
+    }
+    return false;
+  };
+  return Promise.race([answer(), limit]);
 }
 
 // The failure log must omit the route, the server address and artifact contents.
@@ -59,7 +83,7 @@ export function observeScreenStart(window: BrowserWindow, screens: ScreenControl
     const token = navigation;
     watchdog = setTimeout(() => {
       if (token === navigation && screens.awaitingReady && !window.isDestroyed()) {
-        failed({ event: 'timeout', reason: 'panelsReady' });
+        failed({ event: 'timeout', reason: 'regularStaffReady' });
       }
     }, SCREEN_START_TIMEOUT_MS);
   });
@@ -69,7 +93,7 @@ export function observeScreenStart(window: BrowserWindow, screens: ScreenControl
     const poll = async (): Promise<void> => {
       if (window.isDestroyed() || token !== navigation || !screens.awaitingReady) return;
       try {
-        const ready = await window.webContents.executeJavaScript('document.documentElement.dataset.panelsReady === "true"');
+        const ready = await window.webContents.executeJavaScript(SCREENS_READY);
         if (token !== navigation) return;
         if (ready) { clear(); screens.ready(); return; }
       } catch { /* A navigation can replace this document during the read. */ }

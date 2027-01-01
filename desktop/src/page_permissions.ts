@@ -1,3 +1,4 @@
+import { APP_PROTOCOL } from './app_address';
 import { SCREENS_HOST } from './screens/configuration';
 
 export interface PagePermissionRequest {
@@ -25,7 +26,7 @@ const APP_PAGE_PERMISSIONS: ReadonlySet<string> = new Set([
 export function pageMayUse({ permission, mainFrame, url, mediaTypes, userJustActed }: PagePermissionRequest): boolean {
   let page: URL;
   try { page = new URL(url ?? ''); } catch { return false; }
-  if (page.protocol !== 'panels:') return false;
+  if (page.protocol !== APP_PROTOCOL) return false;
   if (!mainFrame)
     return page.host === SCREENS_HOST
       && (permission === 'fullscreen' || (permission === 'clipboard-sanitized-write' && userJustActed));

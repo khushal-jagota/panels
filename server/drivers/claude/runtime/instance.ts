@@ -26,7 +26,7 @@ export function claude_launch(host: DriverHost): ClaudeAgentSdkChildLaunch {
         : expand_path(override),
     environment_overrides: [
       ...conversation_settings(host.environment, claude_manifest),
-      ['PLAN_SERVER_URL', host.panels_server_url],
+      ['REGULAR_STAFF_SERVER_URL', host.panels_server_url],
       worker_process_root_environment(host.worker_process_root),
     ],
   };

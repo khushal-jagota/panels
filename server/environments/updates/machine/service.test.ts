@@ -591,10 +591,11 @@ function published_mac(
   f: ReturnType<typeof machine_fixture>,
   proof: Record<string, unknown> = {},
   extra: Record<string, string> = {},
+  archive_name = 'panels-mac-runtime.tar.gz',
 ) {
   const bytes = stored_zip({
     'mac-runtime-publication.json': '{}',
-    'panels-mac-runtime.tar.gz': f.archive.bytes,
+    [archive_name]: f.archive.bytes,
     'signing-proof.json': JSON.stringify({
       signed_archive_sha256: f.archive.sha,
       signed_build_id: 'd'.repeat(64),
@@ -652,7 +653,8 @@ test('a refusal recorded by earlier home code is prepared once more by this home
       detail: 'The Mac runtime artifact is invalid.',
     }),
   );
-  published_mac(f);
+  // A later release has only the new file name.
+  published_mac(f, {}, {}, 'regular-staff-mac-runtime.tar.gz');
   expect(f.service.machine_states()[0]).toMatchObject({ state: 'failed', can_retry: true });
   expect(f.service.check().target).toBeNull();
   // Until it has an outcome, the old refusal stays saved, so an interrupted retry runs again.

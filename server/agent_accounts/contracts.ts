@@ -1,4 +1,4 @@
-/** What `panels account list` answers. */
+/** What `staff account list` answers. */
 export interface AccountOnMachine {
   readonly machine_id: string;
   readonly machine_name: string;

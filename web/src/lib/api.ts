@@ -1,8 +1,10 @@
+import { appTooOld } from "./appTooOld";
 import { serverError } from "./serverError";
 import { clientFetch, type RequestTransport } from "./clientIdentity";
 import { utf8ByteLength } from "./encoding";
 import { mutationHeaders } from "./releaseMonitor";
 import { RequestLimitError } from "./requestLimit/limit";
+import { isProxyAnswer } from "./repeatedReads";
 
 export type JsonValue =
   | null
@@ -50,13 +52,17 @@ export function serverRefused(error: unknown): boolean {
 
 
 /** No answer is not a refusal: a write that got no answer can still be saved. */
-function noAnswer(method: string): PlannerFetchError {
+function noAnswer(method: string, code: "timeout" | "network"): PlannerFetchError {
+  const words = code === "timeout" ? "The server did not answer in time." : "The server did not answer.";
   return new PlannerFetchError(
-    ["GET", "HEAD", "OPTIONS"].includes(method)
-      ? "The server did not answer in time."
-      : "The server did not answer in time. Check the result before another attempt.",
-    "timeout"
+    ["GET", "HEAD", "OPTIONS"].includes(method) ? words : `${words} Check the result before another attempt.`,
+    code
   );
+}
+
+/** A browser reports a lost request as a TypeError in its own words. Chrome says "network error" for an answer that stops part-way. */
+export function inPlainWords(error: unknown): unknown {
+  return error instanceof TypeError ? noAnswer("GET", "network") : error;
 }
 
 export async function fetchJson<T = unknown>(path: string, options: FetchOptions = {}): Promise<T> {
@@ -85,8 +91,7 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
     response = await clientFetch(path, init, options.limitMs, options.transport, options.keptInOutbox);
     raw = await response.text();
   } catch (error) {
-    if (error instanceof RequestLimitError) throw noAnswer(method);
-    throw new PlannerFetchError("network error", "network");
+    throw noAnswer(method, error instanceof RequestLimitError ? "timeout" : "network");
   }
   if (options.responseMetadata) {
     options.responseMetadata.decodedBytes = utf8ByteLength(raw);
@@ -102,7 +107,9 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
   }
 
   const { message, error } = serverError(raw);
+  if (["GET", "HEAD"].includes(method) && message === null && !error && isProxyAnswer(response.status)) throw noAnswer(method, "network");
   if (error && "code" in error) {
+    if (error.code === "desktop_update_required") appTooOld.set(true);
     throw new PlannerFetchError(message ?? "request failed", String(error.code), {
       detail: error.detail, status: response.status, isPlannerError: true
     });

@@ -44,7 +44,7 @@ function setup() {
     { prefix: '/api', routes },
     {
       database,
-      config: loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: path }),
+      config: loadConfig(undefined, { REGULAR_STAFF_TEST_MODE: '1', REGULAR_STAFF_DB_PATH: path }),
       clock,
       conversationSystem,
     },

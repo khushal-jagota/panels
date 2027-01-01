@@ -52,7 +52,7 @@ export function process_identity(
     token,
     agent_key: agent,
     ticket_id,
-    child_id: field('PLAN_EXECUTOR_CHILD_ID'),
+    child_id: field('REGULAR_STAFF_EXECUTOR_CHILD_ID'),
     incarnation: field('PLAN_EXECUTOR_SOURCE_INCARNATION'),
   };
 }

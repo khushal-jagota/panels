@@ -31,6 +31,7 @@ import { WAITS } from '../stalls/registry.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
 import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
+import { switched_off } from '../connections/old_copies.ts';
 import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { now_ms } from './clock.ts';
@@ -272,6 +273,7 @@ export class MachineRuns {
       owner.id,
       now_ms(),
       start.account_id ?? start.backend_key,
+      start.backend_key,
     );
     return child;
   }
@@ -340,6 +342,7 @@ export class MachineRuns {
       ticket_files_supplier: (start) => ({
         ...this.awaited_files(start),
         ...this.memory_choice(),
+        old_copies: this.database.read((sql) => switched_off(sql, this.machine_id)),
       }),
       ...options,
     });

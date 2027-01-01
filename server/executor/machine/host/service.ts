@@ -1,4 +1,9 @@
-import { clean_message_files, messages_app, serve_messages } from '../../imessage/machine.ts';
+import {
+  answer_home,
+  clean_message_files,
+  messages_app,
+  serve_messages,
+} from '../../imessage/machine.ts';
 import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
@@ -40,6 +45,9 @@ import {
   mac_agent_process_platform,
 } from '../platform.ts';
 import { FilesService } from '../files.ts';
+import { found_items } from '../connections/discovery.ts';
+import { ConnectionReader } from '../connections/reader.ts';
+import { OldCopies } from '../connections/old_copies.ts';
 import { string_too_long, skill_storage_message } from '../../../skills/size.ts';
 import { SkillTransfer } from '../skills/transfer.ts';
 import { MachineSkillsPublisher } from '../skills/index.ts';
@@ -61,8 +69,7 @@ import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox, waiting_agent } from '../ipc/outbox.ts';
-import { packaged_helper_app } from '../../../memory/mac/helper_app.ts';
-import { MacHelper } from '../../../memory/mac/machine.ts';
+import { remove_gbrain_helper } from '../../imessage/gbrain_helper.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
 import { RemovedAccounts } from '../login_folders/removed_accounts.ts';
 import { DeletedChatFolders } from '../runner/deleted_chat_folders.ts';
@@ -125,11 +132,10 @@ export class MachineHostService {
   readonly github: GitHubMachine;
   readonly github_access: MachineGitHubAccess;
   readonly connections: MachineDoor;
+  private readonly connection_reader: ConnectionReader;
   readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
-  readonly messages = messages_app();
-  readonly mac_sources: MacHelper | null;
   readonly lease: MachineLeaseLoop;
   private readonly stay_awake: StayAwake;
   readonly sender: MachineOutboxSender;
@@ -199,16 +205,6 @@ export class MachineHostService {
       this.client.report_failures(body, this.controller.signal),
     );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
-    const packaged_app = packaged_helper_app();
-    this.mac_sources =
-      packaged_app === null
-        ? null
-        : new MacHelper({
-            packaged_app,
-            home: homedir(),
-            children: this.one_shot_children,
-            open_channel: (id) => this.client.channel(id),
-          });
     this.transfer = new MachineFileTransport(this.client, this.files);
     this.home_departures = new HomeDepartures({
       files: this.files,
@@ -222,6 +218,31 @@ export class MachineHostService {
       ask: (backend_key, signal) => this.client.agent_sign_in(backend_key, signal),
     });
     const adapters = bindings.adapters(this);
+    this.connection_reader = new ConnectionReader(
+      expand_executor_path('~', adapters.environment),
+      adapters.environment,
+    );
+    const old_copies = new OldCopies({
+      file: join(configuration.paths.root, 'old-copies.json'),
+      account_home: expand_executor_path('~', adapters.environment),
+      reader: this.connection_reader,
+      keeping_programs: async () => {
+        const kept = await Promise.all(
+          adapters.drivers.map(async ({ executor, host, manifest }) =>
+            (await executor.keeps_old_copies?.(host)) ? manifest.mcp_config?.program_name : null,
+          ),
+        );
+        return kept.filter((program) => program != null);
+      },
+      runs: () =>
+        this.runner.native_children
+          .retained_children()
+          .map(({ localized_start: { backend_key, workspace_folder, old_copies_off } }) => ({
+            backend_key,
+            folder: workspace_folder,
+            old_copies_off: old_copies_off ?? [],
+          })),
+    });
     const skill_transfer = new SkillTransfer(
       configuration.paths.root,
       (key, offset) => this.client.skill_part(key, offset, this.controller.signal),
@@ -352,6 +373,7 @@ export class MachineHostService {
         paths: configuration.paths,
         workspace_home: expand_executor_path('~', adapters.environment),
         factory: (start, launch) => adapters.factory(start, launch),
+        old_copies,
         native_skill_home: (backend, account_id) => adapters.native_skill_home(backend, account_id),
         bring_ticket_files: (ticket_id, move, signal) =>
           this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
@@ -398,13 +420,56 @@ export class MachineHostService {
       catalog: this.catalog,
       previews: this.previews,
       discover_skills: async (request) => {
+        const account_home = expand_executor_path('~', adapters.environment);
+        if (request.operation === 'list_connections') {
+          const { servers, unreadable_programs, waiting } = await old_copies.look();
+          const observed =
+            request.include_runtime_tools !== false ? old_copies.observed_tools() : [];
+          const items = await old_copies.describe(found_items(servers, observed));
+          return {
+            connections: items.map(({ projects, ...rest }) => ({
+              ...rest,
+              ...(projects ? { projects: [...projects] } : {}),
+            })),
+            ...(unreadable_programs.length
+              ? { unreadable_programs: [...unreadable_programs] }
+              : {}),
+            ...(waiting ? { waiting_program: waiting.program } : {}),
+            ...(waiting?.folder ? { waiting_folder: waiting.folder } : {}),
+          };
+        }
+        if (request.operation === 'copy_connection') {
+          if (!request.id || !request.revision || !request.copy_token) {
+            return { error: 'Missing connection copy details.', error_code: 'changed' };
+          }
+          const read = await this.connection_reader.copy(request.id, request.revision);
+          if (!read.ok) {
+            const { message, code, mcp_address, header_name } = read;
+            return {
+              error: message,
+              error_code: code,
+              ...(mcp_address ? { mcp_address } : {}),
+              ...(header_name ? { header_name } : {}),
+            };
+          }
+          const delivered = await this.client.deliver_connection_copy({
+            copy_token: request.copy_token,
+            id: read.id,
+            revision: read.revision,
+            name: read.name,
+            host: read.host,
+            endpoint: read.endpoint,
+            endpoint_has_secret: read.endpoint_has_secret,
+            key_hash: read.key_hash,
+            found_hash: read.found_hash,
+            headers: read.headers,
+          });
+          return delivered ? {} : { error: 'Try again.', error_code: 'home_away' };
+        }
         const result =
           request.operation === 'issues'
             ? { error: [...skill_transfer.issues, ...this.skills.issues].join(' ') }
-            : await this.files.discover_skills(
-                expand_executor_path('~', adapters.environment),
-                request,
-              );
+            : await this.files.discover_skills(account_home, request);
         if (!request.transfer_id) return result;
         try {
           await this.client.send_skills(
@@ -420,19 +485,19 @@ export class MachineHostService {
       },
       mac_sources: {
         answer: async (request) => {
-          if (request.messages) {
-            if (!this.messages || !request.channel)
-              return { error: 'Update Regular Staff on the Mac.' };
-            serve_messages(
-              await this.client.channel(request.channel),
-              this.messages,
-              this.one_shot_children,
-            );
-            return { error: null };
-          }
-          return (
-            this.mac_sources?.answer(request) ?? { error: 'Memory is unavailable on this Mac.' }
+          if (!request.messages || process.platform !== 'darwin' || !request.channel)
+            return { error: 'Update Regular Staff.' };
+          serve_messages(
+            await this.client.channel(request.channel),
+            this.one_shot_children,
+            async (asked, bytes) => {
+              const had_helper = messages_app() !== null;
+              const answer = await answer_home(asked, bytes, this.one_shot_children);
+              if (!had_helper && messages_app()) this.lease.wake();
+              return answer;
+            },
           );
+          return { error: null };
         },
       },
       incarnation: identity.executor_incarnation,
@@ -599,8 +664,7 @@ export class MachineHostService {
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
       staff_command: bindings.staff_command,
-      mac_sources: this.mac_sources !== null,
-      messages: this.messages !== null,
+      messages: () => messages_app() !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||
         usual_server_roots(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()).some(
@@ -721,6 +785,15 @@ export class MachineHostService {
     this.ticket_file_sync.start();
     this.manager_file_sync.start();
   }
+  /** The version before reads with these helpers, so they stay until it cannot come back. */
+  private clean_after_earlier_helpers(): void {
+    void clean_message_files(this.one_shot_children);
+    const messages = messages_app();
+    if (messages)
+      void remove_gbrain_helper(messages, homedir(), this.one_shot_children).catch(
+        (error: unknown) => console.warn('GBrain Helper could not be removed', String(error)),
+      );
+  }
   private failed(error: unknown): void {
     this.failures.add(error);
     this.request_exit(1);
@@ -784,12 +857,14 @@ export class MachineHostService {
       this.controller.signal.throwIfAborted();
       await this.mailbox.start(() => {
         this.controller.signal.throwIfAborted();
-        this.updates.start(() => this.lease.wake());
+        this.updates.start(() => {
+          this.lease.wake();
+          this.clean_after_earlier_helpers();
+        });
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
         this.cleanup_loop.start();
-        if (this.messages) void clean_message_files(this.messages, this.one_shot_children);
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();
@@ -846,6 +921,7 @@ export class MachineHostService {
       this.runner.seal();
       this.child_processes.seal();
       this.one_shot_children.seal();
+      this.connection_reader.stop();
       this.controller.abort();
       for (const owner of [
         this.gateway,
@@ -854,7 +930,6 @@ export class MachineHostService {
         this.agent_sign_ins,
         this.github_door,
         this.previews,
-        ...(this.mac_sources ? [this.mac_sources] : []),
         this.mailbox,
         this.stay_awake,
         this.lease,

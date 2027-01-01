@@ -1,7 +1,8 @@
+import '../core/take_settings.ts';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
-const marker = 'PANELS_PREVIEW_SOAK pid=' + process.pid;
+const marker = 'REGULAR_STAFF_PREVIEW_SOAK pid=' + process.pid;
 const server = createServer((request, response) => {
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   response.end(

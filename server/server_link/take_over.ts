@@ -4,6 +4,7 @@ import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkpointDatabase, createDatabase } from '../core/database/index.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { refuse_unfinished_restore } from '../environments/backup/unfinished_restore.ts';
 import { linux_machine_root, unit_directory } from '../installation/service_definition.ts';
 import { every_form, INSTALLED_NAMES } from '../installation/names.ts';
 import { valid_uuid } from '../execution_identity.ts';
@@ -73,7 +74,7 @@ async function find_local_machine(
     found.find(({ saved }) => saved.server_id === server_id);
   if (machine === undefined)
     throw new Error(
-      'Nothing changed. The machine code of this home was not found on this computer. Run this command in the account that runs Regular Staff. If the data of the machine code is in another folder, set PLAN_EXECUTOR_ROOT to that folder first.',
+      'Nothing changed. The machine code of this home was not found on this computer. Run this command in the account that runs Regular Staff. If the data of the machine code is in another folder, set REGULAR_STAFF_EXECUTOR_ROOT to that folder first.',
     );
   return machine;
 }
@@ -84,6 +85,7 @@ export async function take_over_machines(
   account_home: string,
   environment: Readonly<NodeJS.ProcessEnv>,
 ): Promise<{ readonly move_number: number; readonly machine_name: string }> {
+  refuse_unfinished_restore(database_path);
   const database = createDatabase(database_path);
   try {
     const location = database.read(read_server_location);

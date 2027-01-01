@@ -1,4 +1,4 @@
-window.__panelsPrepareScreenReplacement = async () => true;
+window.__regularStaffPrepareScreenReplacement = async () => true;
 const status = document.getElementById('status');
 const address = document.getElementById('server-address');
 const errorIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75M8 11h.01"/></svg>';
@@ -62,7 +62,7 @@ async function refresh() {
     render('No answer from the server.', { error: true, action: { label: 'Check again' } });
     return;
   }
-  macAvailable = await window.panels.macUpdateAvailable?.() ?? false;
+  macAvailable = await window.regularStaff.macUpdateAvailable?.() ?? false;
   if (macAvailable && (!answer.available || answer.allowed_actions?.includes('update')) &&
     !answer.allowed_actions?.includes('retry') && answer.state !== 'updating') {
     render('Update available', { action: { label: 'Update', press: true } });
@@ -87,9 +87,9 @@ async function press(button) {
   button.disabled = true;
   const canUpdateServer = answer.available && answer.allowed_actions?.includes('update');
   if (!answer.allowed_actions?.includes('retry') &&
-    (macAvailable || (canUpdateServer && await window.panels.supportsDesktopUpdate()))) {
+    (macAvailable || (canUpdateServer && await window.regularStaff.supportsDesktopUpdate()))) {
     button.disabled = false;
-    location.assign('panels://update/');
+    location.assign('regularstaff://update/');
     return;
   }
   const label = button.textContent;
@@ -101,7 +101,7 @@ async function press(button) {
     const path = retry ? `/api/updates/attempts/${encodeURIComponent(answer.attempt.attempt_id)}/retry` : '/api/updates/install';
     const response = await fetch(path, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'X-Panels-App-SHA': answer.app_sha },
+      headers: { 'content-type': 'application/json', 'X-Regular-Staff-App-SHA': answer.app_sha, 'X-Panels-App-SHA': answer.app_sha },
       body: JSON.stringify(retry ? {} : { app_sha: answer.available.app_sha }),
     });
     if (!response.ok) {
@@ -121,7 +121,7 @@ async function press(button) {
   }
 }
 
-void window.panels.storedServerAddress().then(value => {
+void window.regularStaff.storedServerAddress().then(value => {
   address.textContent = value ?? '';
   address.title = value ?? '';
 });

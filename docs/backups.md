@@ -18,9 +18,11 @@ After the home answers, the installer keeps the latest usable update copy separa
 
 ## Restore
 
-Restore only while the service is stopped. A manual restore checks database integrity, then replaces the database and the folders that the snapshot lists. It is not one transaction. The logins of connected services stay as they are on the home if they open, because they are newer. The next start checks each connected account. The memory loads its copy when the server starts. A return after a failed update leaves the memory alone. See [Connections](connections.md#the-logins-and-the-key).
+Restore only while the service is stopped. A manual restore checks database integrity and copies the database and the folders that the snapshot lists beside the home. Then it replaces them together. If a replacement fails, it puts the whole earlier set back. This needs free space for a full second copy of the database and those folders. The logins of connected services stay as they are on the home if they open, because they are newer. The next start checks each connected account. The memory loads its copy when the server starts. A return after a failed update leaves the memory alone. See [Connections](connections.md#the-logins-and-the-key).
 
-**A restore does not move the home back.** The database also says where the home is: its move number, its address, whether it moved away, and which machine is the home. Machines and apps refuse a home whose move number is lower than the one they saw. So `panels environment restore` reads this place from the database that it replaces, and puts it into the restored copy before the copy replaces that database. The entry and the credential of the home's own machine stay too, because the backup can be older than that machine. A home that moved away stays moved.
+**An unfinished manual restore blocks its home.** Before the first replacement, the restore writes `unfinished-restore.json` beside the database. It names each earlier file, and goes away when the restore is complete or undone. If the computer stops in between, the files can be of two different times. While the record exists, the server refuses to start before it opens the database, and `backup`, `backup-current` and `take-over-machines` change nothing. Each of them prints the restore command to run again. That command first puts the earlier files back, so a retry that fails leaves the last complete home. If the record is damaged, each of these commands and the restore refuse and change nothing, because its paths choose what an undo removes. A return after a failed update writes no such record and works as before. If an interrupted update also waits, it recovers at the first start after the manual restore.
+
+**A restore does not move the home back.** The database also says where the home is: its move number, its address, whether it moved away, and which machine is the home. Machines and apps refuse a home whose move number is lower than the one they saw. So `staff environment restore` reads this place from the database that it replaces, and puts it into the restored copy before the copy replaces that database. The entry and the credential of the home's own machine stay too, because the backup can be older than that machine. A home that moved away stays moved.
 
 The place in the backup stays in these cases:
 
@@ -30,7 +32,7 @@ The place in the backup stays in these cases:
 
 An update that goes back restores its snapshot exactly.
 
-**A person can take the machines over.** A restore cannot always keep the place of the home: its machine is lost, its database cannot be read, or an earlier version restored an old backup. The machines then refuse the restored home. `panels environment take-over-machines` says "this is my home now", on the stopped home. It gives the home a move number from the present time in seconds, always above the last number that the database and the machine code of this computer know. It also clears the old address and makes this computer the home's own machine. A restore or a start never does this. The person must first stop every other copy of the home, because a copy that still runs loses each machine that changes over. The command changes nothing without `--yes`. The [runbook](../ops/panels-environments/backup-restore.md#machines-that-refuse-the-home-after-a-restore) gives the steps.
+**A person can take the machines over.** A restore cannot always keep the place of the home: its machine is lost, its database cannot be read, or an earlier version restored an old backup. The machines then refuse the restored home. `staff environment take-over-machines` says "this is my home now", on the stopped home. It gives the home a move number from the present time in seconds, always above the last number that the database and the machine code of this computer know. It also clears the old address and makes this computer the home's own machine. A restore or a start never does this. The person must first stop every other copy of the home, because a copy that still runs loses each machine that changes over. The command changes nothing without `--yes`. The [runbook](../ops/panels-environments/backup-restore.md#machines-that-refuse-the-home-after-a-restore) gives the steps.
 
 The command does not bring back Ticket files or agent folders of a lost computer. The restored home also does not know a machine that joined after the backup.
 
@@ -46,7 +48,8 @@ Test a snapshot on isolated copies, never on live, and never stop production for
 
 - [Backup and restore runbook](../ops/panels-environments/backup-restore.md).
 - [Mac source installation](../ops/mac-home/installation.md): the Mac backup schedule.
-- `server/environments/backup/`: capture, verification and restore.
+- `server/environments/backup/`: capture, verification and restore. `unfinished_restore.ts` holds the record of a manual restore.
+- [Backups](../web/site/docs/backups.md): the public guide to a copy of the whole folder, which no command makes.
 - `server/server_link/home_place.ts`: the place of the home that a restore keeps.
 - `server/server_link/take_over.ts`: how a person takes the machines over.
 - `server/environments/cli.ts`: the `environment backup`, `backup-current`, `restore` and `take-over-machines` commands.

@@ -176,7 +176,10 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
   const services = {
     database: db,
     clock,
-    config: loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
+    config: loadConfig(undefined, {
+      REGULAR_STAFF_TEST_MODE: '1',
+      REGULAR_STAFF_DB_PATH: f.database_path,
+    }),
     conversationSystem: f.core,
   };
   registerArea(app, { prefix: '/api', routes }, services);

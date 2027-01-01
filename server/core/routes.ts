@@ -120,7 +120,7 @@ export async function registerCoreRoutes(
             if (!(clock instanceof TestClock))
               throw new PlannerError(
                 'validation',
-                'clock is not a TestClock; start with PLAN_FAKE_NOW set',
+                'clock is not a TestClock; start with REGULAR_STAFF_FAKE_NOW set',
               );
             clock.set(raw);
             return { now: clock.isoformat() };

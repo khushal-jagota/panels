@@ -44,17 +44,27 @@ export const pi_driver: AgentDriver<null> = {
     accent_color: '#d97745',
   },
   manifest: {
-    executable: { name: 'pi', override_environment_name: 'PLAN_PI_EXECUTABLE' },
+    executable: { name: 'pi', override_environment_name: 'REGULAR_STAFF_PI_EXECUTABLE' },
     home: {
       environment_name: 'PI_CODING_AGENT_DIR',
       default_path: '~/.pi/agent',
       isolated_directory_name: 'pi',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Pi',
+      old_copy: 'off',
+      project_dir_files: { files: ['.pi/mcp.json'], format: 'json', server_paths: ['mcpServers'] },
+      files: ['mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      bang_command_values: true,
+      env_syntax: 'dollar_brace_strict',
+    },
     // The login is in `auth.json`.
     accounts: 'several',
     access: { modes: { detail: 'It cannot ask.', acts: 'free' } },
-    launcher_environment_names: ['PLAN_PI_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_PI_EXECUTABLE'],
     reserved_environment_prefixes: ['PI_'],
     cli_floor: {
       minimum_version: '1.1.0',
@@ -68,7 +78,8 @@ export const pi_driver: AgentDriver<null> = {
     },
     status_recipe: {
       executable_name: 'pi',
-      missing_binary_diagnosis: 'Install Pi and put `pi` on PATH or set PLAN_PI_EXECUTABLE.',
+      missing_binary_diagnosis:
+        'Install Pi and put `pi` on PATH or set REGULAR_STAFF_PI_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
       registry_package_name: '@earendil-works/pi-coding-agent',

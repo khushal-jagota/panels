@@ -85,6 +85,10 @@ for asset_name, key, member in (
     payloads[asset_name] = {"actions_id": original_id, "archive_sha256": actual,
                             "zip_sha256": published_hashes[asset_name]}
 
+helper_asset = assets["messages-helper.tar.gz"]
+assert int(helper_asset["apiUrl"].rsplit("/", 1)[1]) == publication["messages_helper"]["artifact_id"]
+assert published_hashes["messages-helper.tar.gz"] == publication["messages_helper"]["archive_sha256"]
+
 reports = ["build", "mac-home-build"]
 if "machine-compatibility" in qualified["checks"]:
     reports += ["machine-compatibility-linux", "machine-compatibility-darwin"]
@@ -152,12 +156,17 @@ def inventory(package):
 
 
 before, after = inventory(unsigned_zip), inventory(signed_zip)
-launcher = "launcher/Panels TypeScript.app/Contents/"
-seal = {launcher + "_CodeSignature", launcher + "_CodeSignature/CodeResources"}
+launcher = "launcher/Regular Staff Computer.app/Contents/"
+helper = "launcher/Regular Staff Messages Helper.app/Contents/"
+seal = {app + name for app in (launcher, helper) for name in ("_CodeSignature", "_CodeSignature/CodeResources")}
 changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
-assert changed <= seal | {"mac-runtime.json", launcher + "MacOS/Panels"}, sorted(changed)
+assert changed <= seal | {"mac-runtime.json", launcher + "MacOS/Regular Staff Computer", helper + "MacOS/MessagesHelper"}, sorted(changed)
 for name in changed - seal:
     assert before[name][:3] == after[name][:3], name
+with tarfile.open(root / "messages-helper.tar.gz") as tar:
+    alone = {"launcher/" + entry.name: hashlib.file_digest(tar.extractfile(entry), "sha256").hexdigest()
+             for entry in tar if entry.isfile()}
+assert alone == {name: entry[3] for name, entry in after.items() if name.startswith(helper) and entry[3]}
 old_id = signing["qualified_build_id"].encode()
 new_id = signing["signed_build_id"].encode()
 assert before["mac-runtime.json"][3].count(old_id) == 1

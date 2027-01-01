@@ -70,7 +70,7 @@ export async function answer_codex_question(
           ]
         : []),
       '-c',
-      'web_search="disabled"',
+      question.web ? 'web_search="live"' : 'web_search="disabled"',
       '-c',
       `developer_instructions=${JSON.stringify(ONLY_THE_QUESTION)}`,
       '-',

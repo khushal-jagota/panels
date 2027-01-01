@@ -49,9 +49,25 @@ const day_formats = new Map<string, Intl.DateTimeFormat>();
 const time_formats = new Map<string, Intl.DateTimeFormat>();
 const midnights = new Map<string, number>();
 const MAX_KEPT_MIDNIGHTS = 16384;
+/** Node gives some zones their old name, and Debian has no file with such a name. */
+export function node_knows_zone(name: string): boolean {
+  // Node also takes an offset such as "+01:00", which is not a zone.
+  if (typeof name !== 'string' || /^[+-]/.test(name)) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
 export function timezone(value: string): string {
   const known = zones.get(value);
   if (known !== undefined) return known;
+  if (node_knows_zone(value)) {
+    zones.set(value, value);
+    return value;
+  }
+  // Only a file tells what these are: "localtime", "Factory", and names under right/ or posix/.
   try {
     if (
       typeof value !== 'string' ||
@@ -74,6 +90,14 @@ export function timezone(value: string): string {
   } catch {
     throw invalid('invalid measure timezone');
   }
+}
+/** The zone of this computer. Node has no name for it with a TZ such as ":/etc/localtime". */
+export function system_zone(): string {
+  for (const zone of [new Intl.DateTimeFormat().resolvedOptions().timeZone, 'localtime'])
+    try {
+      return timezone(zone);
+    } catch {}
+  return 'UTC';
 }
 export function local_date(now: number, zone: string): string {
   zone = timezone(zone);

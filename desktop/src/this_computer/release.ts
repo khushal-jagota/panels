@@ -1,7 +1,7 @@
 // The newest trusted desktop release: a home, or the machine code of a home
 // elsewhere. The desktop build cannot import the server's check,
 // server/environments/release/published_releases.ts, so this file repeats it.
-// release.test.cjs runs the cases that the server and scripts/panels_install.py also run.
+// release.test.cjs runs the cases that the server and scripts/regular_staff_install.py also run.
 import { words } from './system';
 
 export const REPOSITORY = 'regularstaff/regular-staff';
@@ -30,6 +30,8 @@ export const PACKAGE_LIMITS = {
 
 /** GitHub keeps the repository ID through a rename. */
 const REPOSITORY_ID = '1308911820';
+/** GitHub lists only the first 1,000 releases, and answers the next page with status 422. */
+export const RELEASE_PAGES = 10;
 export const REPOSITORY_API = `https://api.github.com/repositories/${REPOSITORY_ID}`;
 
 // GitHub puts the owning repository ID in the asset URL. This path format is not guaranteed.
@@ -179,7 +181,7 @@ export function releaseAtFixedAddress(file: string | null, wanted: SetupPackage,
 async function publishedReleases(read: ReadGitHub, revision?: string): Promise<Json[]> {
   const prefix = revision === undefined ? 'server-' : `server-${revision}-`;
   const found: { release: Json; published: number }[] = [];
-  for (let page = 1; ; page++) {
+  for (let page = 1; page <= RELEASE_PAGES; page++) {
     const listed = await read(`releases?per_page=100&page=${page}`);
     if (!Array.isArray(listed)) throw new Error('GitHub gave an answer that Regular Staff cannot read. Try again later.');
     for (const release of listed) {
@@ -202,7 +204,7 @@ async function publishedReleases(read: ReadGitHub, revision?: string): Promise<J
  */
 export async function findRelease(read: ReadGitHub, wanted: SetupPackage, revision?: string): Promise<SetupRelease> {
   for (const release of await publishedReleases(read, revision)) {
-    const proof = assets(release).find((asset) => asset.name === 'publication.json');
+    const proof = assets(release).find((asset) => asset.name === 'publication.json' || asset.name === 'release.json');
     if (!proof) continue;
     const publication = await read(`releases/assets/${String(proof.id)}`, 'application/octet-stream');
     const trusted = trustedRelease(release, publication, wanted);

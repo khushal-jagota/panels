@@ -122,10 +122,11 @@ export function account_switch_refusal(
   program: string,
   account_id: string,
   machine_id: string,
+  changing_program = false,
 ): string | null {
   const account = account_for_start(sql, { program, account_id, machine_id });
   if ('refusal' in account) return account.refusal;
-  if (!built_in_driver_of(program)?.client.offers_add_account)
+  if (!changing_program && !built_in_driver_of(program)?.client.offers_add_account)
     return 'This agent cannot change accounts in a chat.';
   if (
     !machine_takes_accounts(sql, machine_id) ||
@@ -133,6 +134,7 @@ export function account_switch_refusal(
   )
     return MACHINE_CODE_OLD;
   const reading = read_account(sql, { machine_id, backend_key: program, account_id });
+  if (changing_program && reading.snapshot?.installed && !reading.snapshot.identity) return null;
   if (reading.snapshot?.identity?.status !== 'authenticated')
     return account_not_signed_in(find_account(sql, account_id)?.name ?? FIRST_NAME);
   return null;

@@ -21,7 +21,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-test('a new home gets the initial files and folders for its role, and what a Manager is for stands once at the top', async () => {
+test('a new home gets the initial files and folders for its role, and the frame of a Manager stands once at the top', async () => {
   await prepare_agent_home(home, 'manager');
   expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(agent_home_text('manager'));
@@ -30,7 +30,7 @@ test('a new home gets the initial files and folders for its role, and what a Man
   // Risk: a rule that the agent took out comes back at the next start.
   rmSync(join(home, 'rules', 'start-rules.md'));
   const edited = Buffer.from(
-    'Regular Staff\r\n/work/Panels/staff\r\nRun `panels manager list`.\r\n',
+    'Regular Staff\r\n/work/Panels/staff\r\nRun `staff manager list`.\r\n',
   );
   writeFileSync(join(home, 'CLAUDE.md'), edited);
   await prepare_agent_home(home, 'manager');
@@ -54,11 +54,11 @@ test('a new home gets the initial files and folders for its role, and what a Man
   await write_manager_frame(home, frame);
   await write_manager_frame(home, frame);
   const claude = readFileSync(join(home, 'CLAUDE.md'), 'utf8');
-  expect(claude).toMatch(/^# My router\n\n## What this Manager is for\n\nThis is yours/);
+  expect(claude).toMatch(/^# My router\n\n## The frame\n\nWhat the User wants/);
   expect(claude.split(frame.trim())).toHaveLength(2);
   expect(claude.endsWith(`${frame.trim()}\n${mine}`)).toBe(true);
   const agents = readFileSync(join(home, 'AGENTS.md'), 'utf8');
-  expect(agents).toMatch(/^## What this Manager is for\n/);
+  expect(agents).toMatch(/^## The frame\n/);
   expect(agents.endsWith(`${frame.trim()}\n\nNo title here.\n`)).toBe(true);
   expect(readdirSync(home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'logs', 'rules']);
   // The two names can be one file.

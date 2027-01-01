@@ -1,4 +1,5 @@
 /** Reads one request on stdin and prints one answer as one line of JSON. */
+import '../core/take_settings.ts';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';

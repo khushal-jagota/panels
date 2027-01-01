@@ -47,7 +47,7 @@ function savedRow(input: ComposerRunControlsInput): string | null {
 /** The account that the picker shows as chosen. */
 function shownRow(input: ComposerRunControlsInput): string | null {
   const { selection } = input;
-  if (selection === null || (input.conversationExists && selection.backendKey !== input.backendKey)) return savedRow(input);
+  if (selection === null) return savedRow(input);
   return selection.accountId ?? (selection.backendKey === input.backendKey ? savedRow(input)
     : chosenAccountId(input.backends, selection.backendKey, null));
 }
@@ -55,9 +55,7 @@ function shownRow(input: ComposerRunControlsInput): string | null {
 function shownBackend(
   input: ComposerRunControlsInput
 ): ConversationBackendKey | null {
-  return input.conversationExists
-    ? input.backendKey
-    : (input.selection?.backendKey ?? input.backendKey);
+  return input.selection?.backendKey ?? input.backendKey;
 }
 
 export function deliveryModesFor(
@@ -177,9 +175,9 @@ export function applyComposerRunSelectionIntent(
       const card = accountCards(input.backends).find(candidate => candidate.account_id === intent.row);
       if (card === undefined) return input.selection;
       const backendKey = card.backend_key;
-      if (input.conversationExists && (backendKey !== input.backendKey || input.accountId == null ||
-          !canSwitchAccount(backendKey, input.drivers) || !card.readiness.selectable ||
-          (intent.row !== input.accountId && card.readiness.login.state !== "signed_in"))) return input.selection;
+      if (input.conversationExists && (!card.readiness.selectable || card.readiness.login.state === "signed_out")) return input.selection;
+      if (input.conversationExists && backendKey === input.backendKey && intent.row !== input.accountId &&
+          (!input.accountId || !canSwitchAccount(backendKey, input.drivers) || card.readiness.login.state !== "signed_in")) return input.selection;
       const accountId = input.conversationExists || card.account_name !== null || namesFirstAccount(input) ? card.account_id : undefined;
       if (backendKey !== shownBackend(input)) return { backendKey, accountId, model: null, reasoningEffort: null };
       // Another account of the same program keeps the model and the reasoning.

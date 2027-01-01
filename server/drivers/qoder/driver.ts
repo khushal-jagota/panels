@@ -12,16 +12,30 @@ export const qoder_driver: AgentDriver<null> = {
     accent_color: '#18a878',
   },
   manifest: {
-    executable: { name: 'qoder', override_environment_name: 'PLAN_QODER_EXECUTABLE' },
+    executable: { name: 'qoder', override_environment_name: 'REGULAR_STAFF_QODER_EXECUTABLE' },
     home: {
       environment_name: 'QODER_CONFIG_DIR',
       default_path: '~/.qoder',
       isolated_directory_name: 'qoder',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Qoder',
+      old_copy: 'off',
+      project_dir_files: {
+        files: ['.qoder/settings.json', '.qoder/settings.local.json'],
+        format: 'jsonc',
+        server_paths: ['mcpServers'],
+      },
+      files: ['settings.json'],
+      format: 'jsonc',
+      server_paths: ['mcpServers'],
+      env_syntax: 'unproven',
+      managed_gateway_field: 'qoder_url',
+    },
     // The login is in `.auth/user`.
     accounts: 'several',
-    launcher_environment_names: ['PLAN_QODER_EXECUTABLE'],
+    launcher_environment_names: ['REGULAR_STAFF_QODER_EXECUTABLE'],
     reserved_environment_prefixes: ['QODER_'],
     account_install: {
       kind: 'npm',

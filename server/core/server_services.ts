@@ -1,3 +1,4 @@
+import { Deferred } from './deferred.ts';
 import {
   remove_folders_of_deleted_managers,
   settle_quarantined_manager_files,
@@ -9,6 +10,9 @@ import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
 import { personal_skill_routes } from '../skills/personal_routes.ts';
+import { ConnectionCopyInbox } from '../connections/copy_inbox.ts';
+import { FoundMarks } from '../connections/found_marks.ts';
+import { found_connection_routes } from '../connections/found_routes.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
 import { Subagents } from '../subagents/index.ts';
 import { create_subagent_routes } from '../subagents/routes.ts';
@@ -17,6 +21,7 @@ import { create_command_approval_routes } from '../command_approvals/routes.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
+import { install_earlier_headers } from './http/renamed_headers.ts';
 import { install_server_link } from '../server_link/http.ts';
 import { remove_copy_after_move, startup_move_hold } from '../server_move/hold.ts';
 import { dirname, join } from 'node:path';
@@ -30,6 +35,7 @@ import { createAreasRuntime } from '../areas.ts';
 import { createApp } from '../app.ts';
 import { ChatPreviews } from '../files/chat_previews.ts';
 import { buildClock } from './clock.ts';
+import { OWNER, PlannerError } from './contracts.ts';
 import { applicationRootFromEnvironment, type Config } from './config.ts';
 import { ATTENTION_CHANGED, ChangeSignal } from './changes/index.ts';
 import { checkpointDatabase, createDatabase } from './database/index.ts';
@@ -62,6 +68,12 @@ import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
 import { ConnectionOperations } from '../connections/service.ts';
+import { unsettled_restore_of_home } from '../connections/restored.ts';
+import type { CardServices } from '../boss_chat/cards/contracts.ts';
+import { program_name, programs_on, transcribe_voice_note } from '../boss_chat/app.ts';
+import { BossChat } from '../boss_chat/index.ts';
+import { SlackPlace, slack_routes } from '../boss_chat/slack/index.ts';
+import { TelegramPlace, telegram_routes } from '../boss_chat/telegram/index.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
 import { move_voice_key } from '../conversation/voice_transcription/key.ts';
 import { PrivateTexts } from '../connections/private_texts.ts';
@@ -76,6 +88,9 @@ import {
 import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
 import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import { refresh_route } from '../agent_accounts/routes.ts';
+import { read_usage_accounts } from '../conversation/backend_usage/accounts.ts';
+import { start_allowance_refresh } from '../conversation/usage/allowance_refresh.ts';
+import { create_operation, work_move_runtime } from '../work_moves/operations.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { UsageAccountResources } from '../conversation/backend_usage/resource_versions.ts';
 import { RecordedUsageWindows } from '../conversation/usage/recorded_windows.ts';
@@ -83,7 +98,7 @@ import { RecordedUsageResources } from '../conversation/usage/resource_versions.
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
-import { create_memory_routes } from '../memory/routes.ts';
+import { create_memory_routes, memory_files } from '../memory/routes.ts';
 import type { Memory } from '../memory/memory.ts';
 import { create_wrapped_routes } from '../wrapped/routes.ts';
 import { WrappedMonths } from '../wrapped/service.ts';
@@ -226,6 +241,7 @@ export class ServerServices {
   readers: DatabaseReaders | undefined;
   #readers_ready: Promise<void> | undefined;
   dispatcher: ReturnType<typeof acquireLock> = null;
+  private readonly home_address = new Deferred<string | null>();
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
   attachment_cleanup_timer: ReturnType<typeof setInterval> | undefined;
@@ -332,6 +348,8 @@ export class ServerServices {
         media_signal: media_lifetime.signal,
         one_shot_children,
         child_processes,
+        program_wait: (conversation_id, waiting) =>
+          areas.getRuntime().live_tail.set_waiting_for_program(conversation_id, waiting),
       }) ?? null;
     this.executor.own(executor ?? undefined);
     database.read((sql) => executor?.load(sql));
@@ -372,7 +390,7 @@ export class ServerServices {
     );
     const context: ConversationCompositionContext = {
       ...before_record,
-      record: areas.getRuntime(),
+      record: { ...areas.getRuntime(), readers: this.readers },
     };
     return { context, integrity_issues };
   }
@@ -529,6 +547,10 @@ export class ServerServices {
 
   create_background(context: TestCompositionContext, environments: EnvironmentRuntime | undefined) {
     const { options } = this;
+    const { core, connections } = context;
+    const keys = this.credentials.value;
+    const boss_chat =
+      core && connections && keys && this.create_boss_chat(context, { core, connections, keys });
     const ownedContext: OwnedAreaContext = {
       readers: this.readers,
       database: context.database,
@@ -541,6 +563,7 @@ export class ServerServices {
       connections: this.connections.value,
       small_agent: options.createSmallAgent?.(context),
       check_waits: this.check_waits,
+      home_address: this.home_address.promise,
       assert_database_owned: context.require_runtime_ownership,
     };
     const background = compose_background_services(ownedContext, {
@@ -557,9 +580,110 @@ export class ServerServices {
       areaLoops: options.areaLoops,
       notificationDelivery: options.notificationDelivery,
       stallChecker: options.stallChecker,
+      boss_chat: boss_chat && (() => boss_chat),
     });
     this.background.own(background);
     return background;
+  }
+
+  private boss_chat_app(
+    context: TestCompositionContext,
+    system: CardServices['core'],
+  ): CardServices['app'] {
+    const { database, clock, config, saved_keys } = context;
+    const backends = this.backend.value!;
+    return {
+      memory: () => this.memory.value?.front,
+      transcribe: (bytes, media_type) =>
+        transcribe_voice_note(config, saved_keys, bytes, media_type),
+      programs: (machine_id) => programs_on(backends, database, machine_id),
+      program_name: (backend_key) => program_name(backends, backend_key),
+      usage: (sql) =>
+        read_usage_accounts(sql, backends.backend_state?.usage_refresh.view() ?? null),
+      refresh_usage: () => start_allowance_refresh(this.usage_runtime(context), database),
+      move_boss: (machine_id) => {
+        const registry = this.executor.value;
+        if (!registry) throw new PlannerError('validation', 'Machine work is unavailable.');
+        const services = {
+          ...{ database, system, registry },
+          now: () => clock.nowUnix(),
+          principal: OWNER,
+        };
+        const runtime = work_move_runtime(database);
+        runtime.assert_open();
+        const operation = create_operation(services, machine_id, { kind: 'chief' });
+        runtime.submit(services, operation);
+        return operation.operation_id;
+      },
+    };
+  }
+  private usage_runtime(context: ConversationCompositionContext): UsageHttpRuntime {
+    const { options } = this;
+    const backends = this.backend.value!;
+    return {
+      conversation_runtime_available: (options.conversationSystem ?? this.core.value) !== undefined,
+      backend_state: backends.backend_state,
+      backend_ids: backends.backend_ids,
+      machine_backends: options.createUsageControls?.(context) ?? backends.machine_backends,
+      recorded_windows: this.recorded_usage_windows,
+      announce: () => context.changes.emit(),
+      run: async (operation) => await this.conversationWrites.run(operation),
+      allowance_refresh: { backends },
+    };
+  }
+
+  private create_boss_chat(
+    context: TestCompositionContext,
+    parts: Pick<CardServices, 'core' | 'connections' | 'keys'>,
+  ): ComposedBackgroundService {
+    const { database, clock, changes, config, saved_keys } = context;
+    const origin = config.trusted_ingress_canonical_origin;
+    const { db_path } = config;
+    const app = this.boss_chat_app(context, parts.core);
+    const chat = new BossChat(
+      { ...parts, saved_keys, app, database, db_path, clock, changes, origin },
+      [
+        {
+          id: 'slack',
+          name: 'Slack',
+          command_prefix: '/boss ',
+          make: (saved) => {
+            const slack = new SlackPlace({
+              saved,
+              saved_keys,
+              changes,
+              now: () => clock.nowUnix(),
+              home_address: origin,
+              slack_address: this.options.slack_address,
+            });
+            this.areas.bind_boss_chat_settings(slack_routes(slack));
+            return slack;
+          },
+        },
+        {
+          id: 'telegram',
+          name: 'Telegram',
+          command_prefix: '/',
+          make: (saved) => {
+            const telegram = new TelegramPlace({
+              saved,
+              saved_keys,
+              now: () => clock.nowUnix(),
+              home_address: origin,
+              telegram_address: this.options.telegram_address,
+            });
+            this.areas.bind_boss_chat_settings(telegram_routes(telegram));
+            return telegram;
+          },
+        },
+      ],
+    );
+    return {
+      // Connections clears the mark of a restore at the end of its first check, which starts later.
+      start: () => chat.start(unsettled_restore_of_home(config.db_path)),
+      close: () => chat.close(),
+      settled: () => chat.settled(),
+    };
   }
 
   async create_http(
@@ -610,16 +734,9 @@ export class ServerServices {
     this.assert_startup_open();
     const background = this.create_background(testContext, environments);
     const application_ready = begin_startup_phase('HTTP composition');
-    const usage: UsageHttpRuntime = {
-      conversation_runtime_available: conversationSystem !== undefined,
-      backend_state: backendServices.backend_state,
-      backend_ids: backendServices.backend_ids,
-      machine_backends: options.createUsageControls?.(context) ?? backendServices.machine_backends,
-      recorded_windows: this.recorded_usage_windows,
-      announce: () => changes.emit(),
-      run: async (operation) => await conversationWrites.run(operation),
-      allowance_refresh: { backends: backendServices },
-    };
+    const usage = this.usage_runtime(context);
+    const connection_copy_inbox = new ConnectionCopyInbox();
+    const found_marks = new FoundMarks(executor);
     const app = await createApp(config, {
       own_app: (created) => {
         this.app.own(created);
@@ -640,6 +757,15 @@ export class ServerServices {
           routes: personal_skill_routes(executor, github_access, () => changes.emit()),
         },
         {
+          prefix: '/api',
+          routes: found_connection_routes({
+            executor,
+            connections,
+            copy_inbox: connection_copy_inbox,
+            marks: found_marks,
+          }),
+        },
+        {
           prefix: '/api/conversation',
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
         },
@@ -653,7 +779,7 @@ export class ServerServices {
           ? [{ prefix: '/api', routes: create_command_approval_routes(command_approvals) }]
           : []),
         ...(subagents ? [{ prefix: '/api', routes: create_subagent_routes(subagents) }] : []),
-        { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
+        { prefix: '/api', routes: createConnectionRoutes(connections ?? null, found_marks) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
@@ -669,7 +795,10 @@ export class ServerServices {
           routes: createVoiceRoutes({ signal: media_lifetime.signal, writes: conversationWrites }),
         },
         ...(this.memory.value
-          ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
+          ? [
+              { prefix: '/api', routes: create_memory_routes(this.memory.value) },
+              { prefix: '', routes: memory_files(this.memory.value.front) },
+            ]
           : []),
         ...(this.wrapped.value
           ? [{ prefix: '/api', routes: create_wrapped_routes(this.wrapped.value) }]
@@ -714,6 +843,7 @@ export class ServerServices {
       executor,
       github: github_access,
       copies: connections?.copies,
+      connection_copy_inbox,
       executorRoutes: environments?.executor_routes,
       httpExposure: options.httpExposure,
     });
@@ -828,6 +958,7 @@ export class ServerServices {
       const app = Fastify({ logger: false, exposeHeadRoutes: false });
       this.app.own(app);
       install_request_lifetime(app, this.lifetime.request_lifetime);
+      install_earlier_headers(app);
       install_server_link(app, () => location);
       await remove_copy_after_move(dirname(this.config.db_path));
       return this.listen(app);
@@ -906,7 +1037,8 @@ export class ServerServices {
         }
         this.assert_startup_open();
         this.memory.value?.start();
-        this.memory_sources.value?.start(() => this.memory.value?.front.reading() ?? null);
+        const memory = this.memory.value?.front;
+        this.memory_sources.value?.start(() => memory?.reading() ?? null, memory?.old_macs);
         normal_started = true;
       });
       return normal_starting;
@@ -961,7 +1093,7 @@ export class ServerServices {
   private async listen(app: FastifyInstance): Promise<string> {
     const inherited =
       this.options.listenerFd ??
-      (this.options.httpExposure ? undefined : process.env.PLAN_SERVER_LISTENER_FD);
+      (this.options.httpExposure ? undefined : process.env.REGULAR_STAFF_SERVER_LISTENER_FD);
     const listening = begin_startup_phase('HTTP listener');
     let address: string;
     if (inherited !== undefined) {
@@ -969,6 +1101,11 @@ export class ServerServices {
       if (!Number.isInteger(fd) || fd < 0) throw new Error('invalid HTTP listener descriptor');
       address = await app.listen({ fd } as FastifyListenOptions & { fd: number });
     } else address = await app.listen({ host: '127.0.0.1', port: this.config.port });
+    // An inherited listener can have another port than the settings name.
+    const bound = app.server.address();
+    this.home_address.resolve(
+      bound !== null && typeof bound === 'object' ? `http://127.0.0.1:${bound.port}` : null,
+    );
     const link =
       this.options.httpExposure?.executorTransport === false
         ? undefined

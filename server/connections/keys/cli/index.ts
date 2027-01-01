@@ -30,7 +30,7 @@ export async function run_credential_command(inv: Invocation): Promise<CommandRe
       path: COMMAND_RUN_CREDENTIAL_READ_PATH,
       params: { name: v.name, field: v.field },
     });
-    // The bare value, with no newline, so `$(panels credential read NAME)` is exact.
+    // The bare value, with no newline, so `$(staff credential read NAME)` is exact.
     return { exit_code: 0, stdout: String(result.value), stderr: '' };
   }
   if (command === 'rename')

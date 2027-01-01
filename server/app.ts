@@ -1,6 +1,7 @@
 import type { AttachmentUploadService } from './conversation/attachment_uploads/service.ts';
 import { install_home_name } from './machines/home_name.ts';
 import { initialize_server_location, read_server_location } from './server_link/data.ts';
+import { install_earlier_headers } from './core/http/renamed_headers.ts';
 import { install_server_link } from './server_link/http.ts';
 import { install_slow_task_logging } from './core/slow_tasks.ts';
 import Fastify from 'fastify';
@@ -13,6 +14,7 @@ import { resolve, join } from 'node:path';
 import { homedir } from 'node:os';
 import { SavedKeys } from './connections/keys/index.ts';
 import type { ConnectionCopies } from './connections/copies.ts';
+import type { ConnectionCopyInbox } from './connections/copy_inbox.ts';
 import type { Config } from './core/config.ts';
 import type { Clock } from './core/clock.ts';
 import type { DatabaseReaders } from './database_readers/index.ts';
@@ -75,6 +77,7 @@ export interface AppServices {
   executor?: HomeExecutorRegistry | null;
   github?: Pick<HomeGitHubAccess, 'serve' | 'pull_requests' | 'branch_heads' | 'commit_author'>;
   copies?: ConnectionCopies;
+  connection_copy_inbox?: ConnectionCopyInbox;
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
   httpExposure?: HttpExposure;
@@ -98,6 +101,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
   const changes = services.changes ?? new ChangeSignal();
   initialize_server_location(services.database);
   installCompatibility(app);
+  install_earlier_headers(app);
   install_server_link(app, () => services.database.read((sql) => read_server_location(sql)!));
   if (exposure) {
     app.addHook('onRequest', async (request, reply) => {
@@ -126,7 +130,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
     { database: services.database, clock },
     services.streamCloseSink,
   );
-  const configuredRoot = process.env.PLAN_APP_ROOT;
+  const configuredRoot = process.env.REGULAR_STAFF_APP_ROOT;
   const root = configuredRoot
     ? resolve(
         configuredRoot === '~'
@@ -160,6 +164,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
         uploads: services.uploads,
         github: services.github,
         copies: services.copies,
+        connection_copy_inbox: services.connection_copy_inbox,
       }),
     );
     for (const routes of services.executorRoutes ?? []) app.register(routes);

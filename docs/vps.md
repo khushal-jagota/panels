@@ -4,7 +4,7 @@ Diagnostics shows the health of the machine that runs Regular Staff: CPU, memory
 
 A sampler in the server writes readings to a SQLite file beside the application database. These writes do not make open screens reload.
 
-The same store keeps connection records, described in [live updates](live-updates.md). `panels connection records` lists them by time and device. Any agent on the server can run `panels connection records --failures` for one timeline of failures across machines and desktop apps.
+The same store keeps connection records, described in [live updates](live-updates.md). `staff connection records` lists them by time and device. Any agent on the server can run `staff connection records --failures` for one timeline of failures across machines and desktop apps.
 
 On Linux, each sample also records how the machine reaches every tailnet device, from `tailscale status --json` and `tailscale debug metrics`. The page does not show this yet.
 

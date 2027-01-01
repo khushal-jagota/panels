@@ -13,13 +13,23 @@ export const letta_driver: AgentDriver<null> = {
     accent_color: '#d97745',
   },
   manifest: {
-    executable: { name: 'letta', override_environment_name: 'PLAN_LETTA_EXECUTABLE' },
+    executable: { name: 'letta', override_environment_name: 'REGULAR_STAFF_LETTA_EXECUTABLE' },
     home: {
       environment_name: 'LETTA_CONFIG_DIR',
       default_path: '~/.letta',
       isolated_directory_name: 'letta',
       skills: { directory: 'skills', form: 'links' },
       driver_folders: ['panels-sessions', 'panels-unresolved'],
+    },
+    mcp_config: {
+      program_name: 'Letta Code',
+      old_copy: 'not_loaded',
+      files: ['settings.json'],
+      format: 'json',
+      server_paths: [],
+      agent_list_servers: { list_key: 'agents', name_key: 'name', servers_key: 'mcpServers' },
+      env_syntax: 'dollar_brace_upper',
+      list_entries: true,
     },
     // Regular Staff has no sign-in for Letta.
     accounts: 'one',
@@ -35,7 +45,7 @@ export const letta_driver: AgentDriver<null> = {
       ],
       starts_with: 'standard',
     },
-    launcher_environment_names: ['PLAN_LETTA_EXECUTABLE', 'OLLAMA_BASE_URL'],
+    launcher_environment_names: ['REGULAR_STAFF_LETTA_EXECUTABLE', 'OLLAMA_BASE_URL'],
     reserved_environment_prefixes: ['LETTA_'],
     cli_floor: {
       minimum_version: '0.34.98',
@@ -45,7 +55,7 @@ export const letta_driver: AgentDriver<null> = {
     status_recipe: {
       executable_name: 'letta',
       missing_binary_diagnosis:
-        'Install Letta Code and put `letta` on PATH or set PLAN_LETTA_EXECUTABLE.',
+        'Install Letta Code and put `letta` on PATH or set REGULAR_STAFF_LETTA_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
       registry_package_name: '@letta-ai/letta-code',

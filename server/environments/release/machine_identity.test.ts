@@ -46,7 +46,7 @@ test('release provenance changes preserve identity while runtime bytes, modes an
     await write_app_entrypoints(root, sha, { public_cli_entrypoint: 'entry.sh' }, execution);
   };
   try {
-    await file('entry.sh', '#!/bin/sh\nprintf "%s" "$PLAN_APP_SHA"\n');
+    await file('entry.sh', '#!/bin/sh\nprintf "%s" "$REGULAR_STAFF_APP_SHA"\n');
     await chmod(join(root, 'entry.sh'), 0o755);
     await file('node/bin/node', '#!/bin/sh\nexec "' + process.execPath + '" "$@"\n');
     await chmod(join(root, 'node/bin/node'), 0o755);
@@ -62,7 +62,10 @@ test('release provenance changes preserve identity while runtime bytes, modes an
       [join(root, 'bin/panels')],
       {
         timeout_seconds: 5,
-        environment: { PATH: dirname(process.execPath) + ':/usr/bin:/bin', PLAN_APP_SHA: 'stale' },
+        environment: {
+          PATH: dirname(process.execPath) + ':/usr/bin:/bin',
+          REGULAR_STAFF_APP_SHA: 'stale',
+        },
       },
       execution,
     );

@@ -8,6 +8,7 @@ import {
   type SentMessage, type SentMessageFate, type SentMessageInput, type SentMessageState
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
+import { rememberSentAttachments } from '../src/lib/conversation/localSentMedia';
 import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
 import { closeDatabases, refuseDatabase, refuseWrites, tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveSentMessages } from './support/outbox';
@@ -194,6 +195,11 @@ describe('the rows drawn for a conversation', () => {
     const redrawn = reduceSentMessages(taken, { kind: 'rows', conversationId: 'c', drawn: new Set(['m']), transcript: true });
     expect(own(redrawn)).toBeUndefined();
     expect(reduceSentMessages(drawn, { kind: 'rows', conversationId: 'c', drawn: new Set(), transcript: false }).messages.map(entry => entry.messageId)).toEqual(['other']);
+    // An address keeps the whole picture in memory: the window holds the last 32 messages, and never drops one that shows elsewhere.
+    const dropped = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    for (let i = 0; i < 40; i++) rememberSentAttachments(`p${i}`, [{ phase: 'ready', previewUrl: `blob:${i === 20 ? 1 : i}` } as PendingAttachment]);
+    expect(dropped.mock.calls.map(([address]) => address)).toEqual([0, 2, 3, 4, 5, 6, 7].map(i => `blob:${i}`));
+    dropped.mockRestore();
     const many = { messages: Array.from({ length: 301 }, (_, index) => message({ kind: 'delivered' }, { messageId: `d${index}`, conversationId: 'o' })), settledIds: [] };
     expect(reduceSentMessages(many, { kind: 'rows', conversationId: 'c', drawn: new Set(), transcript: true }).messages).toHaveLength(300);
   });
@@ -341,40 +347,39 @@ describe('the ledger', () => {
     return posted;
   }
 
-  it('routes a capture and its note to one Worker without marking the thread read', async () => {
-    const { answerCapture, captureWorkers } = await import('../src/lib/capture/send');
-    const { attachmentUploadAdapter } = await import('../src/lib/conversation/attachmentUploads/adapter');
-    const { sentMessageLedgerFor } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
-    const row = { id: 'target', title: 'Sales', conversation_id: 'c' } as import('../src/lib/navigation/presentation').NavigationTicket;
-    const workers = captureWorkers([row, { ...row, id: 'done', terminal: true },
-      { ...row, id: 'broken', integrity_error: { reason: 'missing' } },
-      { ...row, id: 'new', conversation_id: null }], row.id);
-    expect(workers.map(w => [w.id, w.current])).toEqual([['target', true], ['new', false]]);
-    const request = { kind: 'send' as const, send: { worker: workers[0], png: 'data:image/png;base64,AQID', note: 'Check the total' } };
-    const ledger = sentMessageLedgerFor({ kind: 'ticket', id: row.id });
-    const service = uploadService(async id => service.status(id));
-    const reserve = vi.spyOn(attachmentUploadAdapter, 'reserve').mockImplementation(service.reserve);
-    vi.spyOn(attachmentUploadAdapter, 'transfer').mockImplementation(service.transfer);
-    const send = vi.fn(async () => ({ fate: 'accepted' as const, conversation_id: 'c' }));
-    const stop = ledger.useTransport(send);
-    try {
-      expect(await answerCapture(request, [{ ...row, conversation_id: 'changed' }], null))
-        .toMatchObject({ status: 'error', reason: expect.stringContaining('conversation changed') });
-      expect(await answerCapture({ kind: 'send', send: { ...request.send, png: 'data:,' } }, [row], null))
-        .toMatchObject({ status: 'error' });
-      expect(reserve).not.toHaveBeenCalled();
-      expect(await answerCapture(request, [row], null)).toEqual({ status: 'sent' });
-      expect(reserve).toHaveBeenCalledTimes(1);
-      const file = reserve.mock.calls[0][1];
-      expect(file.type).toBe('image/png');
-      expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3]);
-      expect(reserve.mock.calls[0][0]).toEqual({ kind: 'ticket', id: row.id, expected_conversation_id: 'c' });
-      expect(send).toHaveBeenCalledTimes(1);
-      expect(send).toHaveBeenCalledWith(expect.objectContaining({
-        conversation_id: 'c', owner_read_through_sequence: 0,
-        content: [{ piece: 'text', text: 'Check the total' }, expect.objectContaining({ piece: 'attachment_upload', upload_id: 'u1' })]
-      }));
-    } finally { stop(); }
+  it('routes a capture and its note to The Boss, a Manager or a Worker without marking the thread read', async () => {
+    for (const [kind, id, manager] of [['chief', 'chief', 'The Boss'], ['manager', 'shop', ''], ['ticket', 'target', 'Shop']] as const) {
+      const { answerCapture } = await import('../src/lib/capture/send');
+      const { attachmentUploadAdapter } = await import('../src/lib/conversation/attachmentUploads/adapter');
+      const { sentMessageLedgerFor } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
+      const person = { id, kind, title: 'Sales', manager, conversation: 'c' };
+      const request = { kind: 'send' as const, send: { worker: person, png: 'data:image/png;base64,AQID', note: 'Check the total' } };
+      const ledger = sentMessageLedgerFor({ kind, id });
+      const service = uploadService(async id => service.status(id));
+      const reserve = vi.spyOn(attachmentUploadAdapter, 'reserve').mockImplementation(service.reserve);
+      reserve.mockClear();
+      vi.spyOn(attachmentUploadAdapter, 'transfer').mockImplementation(service.transfer);
+      const send = vi.fn(async () => ({ fate: 'accepted' as const, conversation_id: 'c' }));
+      const stop = ledger.useTransport(send);
+      try {
+        expect(await answerCapture(request, () => [{ ...person, conversation: 'changed' }]))
+          .toMatchObject({ status: 'error', reason: expect.stringContaining('conversation changed') });
+        expect(await answerCapture({ kind: 'send', send: { ...request.send, png: 'data:,' } }, () => [person]))
+          .toMatchObject({ status: 'error' });
+        expect(reserve).not.toHaveBeenCalled();
+        expect(await answerCapture(request, () => [person])).toEqual({ status: 'sent' });
+        expect(reserve).toHaveBeenCalledTimes(1);
+        const file = reserve.mock.calls[0][1];
+        expect(file.type).toBe('image/png');
+        expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3]);
+        expect(reserve.mock.calls[0][0]).toEqual({ kind, id, expected_conversation_id: 'c' });
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send).toHaveBeenCalledWith(expect.objectContaining({
+          conversation_id: 'c', owner_read_through_sequence: 0,
+          content: [{ piece: 'text', text: 'Check the total' }, expect.objectContaining({ piece: 'attachment_upload', upload_id: 'u1' })]
+        }));
+      } finally { stop(); }
+    }
   });
 
   it('sends every screen\'s messages in one line: a file on its way keeps its place, a paused message steps aside', async () => {

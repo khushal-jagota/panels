@@ -106,7 +106,7 @@ server.listen(0, '127.0.0.1', () => {
       HOME: '/scratch/home',
       PATH: '/probe:/usr/bin',
       TMPDIR: '/scratch',
-      PANELS_MEMORY_PASS: 'example',
+      REGULAR_STAFF_MEMORY_PASS: 'example',
     },
     stdio: ['pipe', 'ignore', 'ignore'],
   });

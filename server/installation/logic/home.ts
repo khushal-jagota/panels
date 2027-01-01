@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { is_record } from '../../core/records.ts';
-import { timezone } from '../../measures/logic/dates.ts';
+import { system_zone, timezone } from '../../measures/logic/dates.ts';
 import type { HomeInstallHost, HomeInstallRequest, HomeInstallSubmission } from '../contracts.ts';
 
 export function request_text(value: Record<string, unknown>, name: string): string {
@@ -51,11 +51,10 @@ export function home_install_request(value: unknown): HomeInstallSubmission {
     throw new Error('skip_command_link must be a boolean');
   if (value.remove_unfinished !== undefined && typeof value.remove_unfinished !== 'boolean')
     throw new Error('remove_unfinished must be a boolean');
-  const owner_time_zone = timezone(
+  const owner_time_zone =
     value.owner_time_zone === undefined
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : request_text(value, 'owner_time_zone'),
-  );
+      ? system_zone()
+      : timezone(request_text(value, 'owner_time_zone'));
   return {
     ...release_install_fields(value),
     owner_time_zone,
@@ -76,6 +75,9 @@ export function validate_home_host(
   if (host.system === 'darwin' && !/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(request.service))
     throw new Error('Use a valid launchd label');
 }
+/** What a later release writes, when its package has only the new name. */
+export const later_home_command_wrapper = (root_path: string): string =>
+  `#!/bin/sh\nexec ${shell_quote(join(root_path, 'app/bin/staff'))} "$@"\n`;
 /** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
 export function home_command_wrapper(
   root_path: string,

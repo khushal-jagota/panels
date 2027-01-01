@@ -41,7 +41,7 @@ it("keeps Back on the next step and clears the opening message on failure", asyn
 
   // Installation finishes before the app knows whether it can open the home.
   let finish!: (view: { phase: string; problem: string }) => void;
-  let report!: (view: { phase: string }) => void;
+  let report!: (view: { phase: string; step?: string; detail?: string }) => void;
   vi.stubGlobal("panels", {
     storedServerAddress: () => null,
     thisMacSetup: () => ({ phase: "running", step: "install" }),
@@ -56,6 +56,11 @@ it("keeps Back on the next step and clears the opening message on failure", asyn
   await vi.advanceTimersByTimeAsync(15_000);
   expect(document.body.textContent).toContain("Still at work.");
   expect(document.body.textContent).not.toContain(opening);
+  const lines = () => [...document.querySelectorAll<HTMLElement>("[data-step=progress] .line")].map(line => `${line.dataset.state} ${line.textContent?.trim()}`);
+  expect(lines().slice(0, 4)).toEqual(["done Downloading", "done Checking the download", "runs Unpacking", "waits Making a place for your work"]);
+  report({ phase: "running", step: "install", detail: "Connecting this computer." });
+  flushSync();
+  expect(lines().slice(-2)).toEqual(["done Starting Regular Staff", "runs Connecting this Mac"]);
   report({ phase: "done" });
   flushSync();
   expect(document.body.textContent).toContain(opening);

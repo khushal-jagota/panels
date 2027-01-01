@@ -99,6 +99,20 @@ it("keeps a failed note through a reload until Retry or Cancel, and never past t
   const { recallVoiceRecording } = await import("../src/lib/outbox/draftPieces");
   expect(await recallVoiceRecording(KEY)).toBeNull();
 
+  const imported = after.voiceNoteFor("memory:voice", after.deps);
+  const review = { text: "" };
+  imported.show({ draft: review });
+  await imported.transcribeFile(new File(["invented sound"], "note.webm", { type: "audio/webm" }));
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers[1].reject(new Error("Set up voice transcription."));
+  await vi.waitFor(() => expect(imported.state.phase).toBe("failed"));
+  await vi.waitFor(async () => expect(await recallVoiceRecording("memory:voice")).toBeTruthy());
+  imported.capture.retry();
+  await vi.waitFor(() => expect(answers).toHaveLength(3));
+  answers[2].resolve("Um, blue.  Blue.");
+  await vi.waitFor(() => expect(review.text).toBe("Um, blue.  Blue."));
+  await vi.waitFor(async () => expect(await recallVoiceRecording("memory:voice")).toBeNull());
+
   // Risk: a late message has a box of its own. A reload leaves only the owner's box, so a recording
   // saved for the late box would stay in the browser unseen.
   {

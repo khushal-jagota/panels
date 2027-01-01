@@ -11,7 +11,7 @@ import { AppValidationError } from '../release/contracts.ts';
 import type { RuntimeTarget } from '../release/contracts.ts';
 import { validate_app_manifest } from '../release/identity.ts';
 import { extract_app_archive, remove_owned_tree } from '../release/archive.ts';
-import { APP_ARCHIVE_NAME } from '../release/configuration.ts';
+import { APP_ARCHIVE_NAME, APP_ARCHIVE_NAMES } from '../release/configuration.ts';
 import { admit_runtime } from '../release/admission.ts';
 import { RuntimeProbeUnsettled } from '../release/admission_process.ts';
 import { STAGED_APP_PREFIX } from './configuration.ts';
@@ -109,7 +109,7 @@ export function create_release_staging(
         const archive = join(work, APP_ARCHIVE_NAME);
         await provider.download_artifact(release.artifact_id, artifact, signal);
         signal.throwIfAborted();
-        await with_zip_member(artifact, APP_ARCHIVE_NAME, (input) =>
+        await with_zip_member(artifact, APP_ARCHIVE_NAMES, (input) =>
           pipeline(input, createWriteStream(archive, { flags: 'wx' }), { signal }),
         );
         signal.throwIfAborted();

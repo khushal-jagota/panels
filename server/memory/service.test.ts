@@ -1,19 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi, type Mock } from 'vitest';
 import { CHIEF } from '../core/contracts.ts';
-import type {
-  MacSourceState,
-  MemoryActivity,
-  MemoryChoices,
-  MemoryProblem,
-  Talk,
-} from './contracts.ts';
+import type { MemoryActivity, MemoryChoices, MemoryProblem, Talk } from './contracts.ts';
 import { SilentModel, type BrainSettings } from './brain/brain.ts';
 import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/programs.ts';
 import { TooLittleRam } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
+import { clean_write } from './secrets.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
 
 const CHOICES: WantedChoices = {
@@ -27,6 +22,9 @@ const CHOICES: WantedChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
+  publish_skills: true,
+  publish_advisor: true,
+  saves_during_chat: false,
 };
 // Risk: the night starts while agents work, never starts, or starts without a model.
 // Risk: claims stay in Review after the switch is off, or a failed answer loses its claim.
@@ -38,6 +36,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
   let agents_work = true;
   let has_models = true;
   let activity: MemoryActivity = 'off';
+  const synced = vi.fn(async () => {});
   const night = vi.fn(async () => ({ completed: true, healthy: true }));
   const save_waiting_claims = vi.fn();
   const found = [7, 8].map((id) => ({ id, text: `Claim ${id}` }));
@@ -55,6 +54,8 @@ test('the night waits for a quiet moment until five, and for the models', async 
       run,
       stop: async () => void (activity = 'off'),
       night,
+      read: synced,
+      is_archived: () => false,
       claims: () => claims_read,
       judge: async ({ id }: { id: number }) => {
         if (id === 8) throw new Error('no answer');
@@ -68,7 +69,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       stop: async () => {},
     },
     search: { refused: false, stop: async () => {} },
-    mac: { settle: async () => {}, macs: () => [], close: () => {} },
+    mac: { close: () => {} },
     agents_work: () => agents_work,
     works_without: () => false,
     now: () => new Date(now),
@@ -102,6 +103,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
     expect(save_waiting_claims).toHaveBeenLastCalledWith(
       found.map((claim) => ({ ...claim, problem: null })),
     );
+    await check_meetings(memory, folder, synced);
     const source = memory.reading()!;
     memory.importing = true;
     memory.import_read_only = true;
@@ -179,8 +181,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
       start: async () => ({ service: 'voyage', key: 'pass', address: '' }),
       stop: async () => {},
     },
-    mac: { settle: async () => {}, macs: () => [], close: () => {} },
-    has_mac_helper: false,
+    mac: { close: () => {} },
     agents_work: () => true,
     now: () => new Date(),
     announce: () => {},
@@ -287,21 +288,36 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     working_text: () => working_text,
   } as unknown as MemoryServiceOptions);
   let reads = 0;
-  const brings = (moment: Talk['moment']) =>
+  const brings = (moment: Talk['moment'], turns: Talk['turns'] = []) =>
     memory
       .bring(() => {
         reads++;
-        const talk = { conversation_id: 'c', moment, turns: [], brought: [], brought_today: [] };
+        const talk = {
+          conversation_id: 'c',
+          moment,
+          user_message: turns.at(-1)?.by === 'user',
+          turns,
+          brought: [],
+          brought_today: [],
+        };
         return { caller: CHIEF, talk, still_has: [] };
       })
       .then((brought) => brought?.text ?? null);
   const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
-  const { brings_at_start: _start, brings_with_messages: _messages, ...saved } = CHOICES;
+  const {
+    brings_at_start: _start,
+    brings_with_messages: _messages,
+    publish_skills: _skills,
+    publish_advisor: _advice,
+    saves_during_chat: _save,
+    ...saved
+  } = CHOICES;
   const choose = (change: Partial<MemoryChoices>) =>
     folder.write_choices({ ...saved, ...change } as MemoryChoices);
   try {
     // Saved before the switches were there.
     choose({});
+    expect(folder.read_choices()).toMatchObject({ publish_skills: true, publish_advisor: true });
     expect(await all()).toEqual(['cards', 'cards', 'pages']);
     memory.importing = true;
     expect(await all()).toEqual([null, null, null]);
@@ -327,6 +343,22 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     choose({ brings_at_start: false, brings_with_messages: false });
     expect(await all()).toEqual([null, null, null]);
     expect(reads).toBe(0);
+    expect(folder.read_choices()?.saves_during_chat).toBe(false);
+    choose({ brings_at_start: false, brings_with_messages: false, saves_during_chat: true });
+    const chat = () => brings('message', [{ by: 'user', text: 'I prefer June.' }]);
+    expect(await chat()).toContain('get_memory_settings');
+    expect(await chat()).toContain('visibility "private"');
+    expect(await chat()).toContain('Regular Staff then leaves that message out too');
+    expect(await chat()).toMatch(
+      /correction-pipeline.*correct.*forget.*revert_version.*restore_page/,
+    );
+    expect(await brings('message', [{ by: 'assistant', text: 'A draft.' }])).toBeNull();
+    memory.importing = true;
+    memory.import_read_only = true;
+    expect(await all()).toEqual([null, null, null]);
+    memory.importing = false;
+    memory.import_read_only = false;
+    expect(await chat()).toMatch(/reads each chat after[^]*take back the pages[^]*signal-detector/);
     choose({});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     hangs = true;
@@ -384,7 +416,7 @@ test('the page names the day of a copy that is old or does not load, also when t
       stop: async () => {},
     },
     search: { refused: false, stop: async () => {} },
-    mac: { settle: async () => {}, macs: () => [], close: () => {} },
+    mac: { close: () => {} },
     agents_work: () => false,
     now: () => new Date(),
     announce: () => {},
@@ -431,12 +463,10 @@ test('the page names the day of a copy that is old or does not load, also when t
   }
 });
 
-/** A front with one Mac, which counts what it is asked. */
-async function with_mac(
+/** A front with a clock that the test moves. */
+async function with_clock(
   use: (given: {
     readonly memory: MemoryService;
-    readonly state: ReturnType<typeof vi.fn>;
-    readonly read: ReturnType<typeof vi.fn>;
     readonly run: Mock<(settings: BrainSettings) => Promise<void>>;
     minutes(count: number): Promise<void>;
   }) => Promise<void>,
@@ -444,8 +474,6 @@ async function with_mac(
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   vi.useFakeTimers();
   let activity: MemoryActivity = 'off';
-  const state = vi.fn(async (): Promise<MacSourceState> => ({ kind: 'ready' }));
-  const read = vi.fn(async () => {});
   const run = vi.fn(async (_settings: BrainSettings) => void (activity = 'on'));
   const memory = new MemoryService({
     folder: new MemoryFolder(join(root, 'planner.db')),
@@ -458,7 +486,6 @@ async function with_mac(
       run,
       stop: async () => void (activity = 'off'),
       try_again: async () => {},
-      read_mac: read,
     },
     agents: {
       options: async () => [{ backend_key: 'first' }],
@@ -468,15 +495,7 @@ async function with_mac(
       stop: async () => {},
     },
     search: { refused: false, stop: async () => {} },
-    mac: {
-      macs: () => [{ machine_id: 'mac', name: 'Mac', is_away: false }],
-      settle: async () => {},
-      state,
-      show: async () => {},
-      address: async () => ({ port: 1, key: '' }),
-      close: () => {},
-    },
-    has_mac_helper: true,
+    mac: { close: () => {} },
     agents_work: () => true,
     works_without: () => false,
     now: () => new Date(),
@@ -486,8 +505,6 @@ async function with_mac(
     memory.start();
     await use({
       memory,
-      state,
-      read,
       run,
       minutes: async (count) => {
         await vi.advanceTimersByTimeAsync(count * 60_000);
@@ -501,39 +518,12 @@ async function with_mac(
   }
 }
 
-// Risk: the setup reads the messages of a person who did not turn the memory on.
-// Risk: the Mac still gives its messages after the person turned the source off.
-// Risk: a Mac that sleeps during a read looks broken, and its messages wait although it is back.
 // Risk: a home without a connection asks GitHub each minute, a damaged file comes again and again, or
 // a memory that is off goes on with its download.
-test('a Mac is read only while the memory and its source are on, and one that sleeps is only away', () =>
-  with_mac(async ({ memory, state, read, run, minutes }) => {
-    await memory.change({ ...CHOICES, enabled: false, setup_step: 'search' });
-    memory.connect('imessage', 'mac');
-    await minutes(40);
-    expect(state).toHaveBeenCalled();
-    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'ready' });
-    expect(read).not.toHaveBeenCalled();
+test('a download that fails is tried again later each time, and a damaged file is not', () =>
+  with_clock(async ({ memory, run, minutes }) => {
     await memory.change({ ...CHOICES, setup_step: 'on' });
     await minutes(1);
-    expect(read).toHaveBeenCalledTimes(1);
-    await minutes(30);
-    expect(read.mock.calls.length).toBeGreaterThan(1);
-    // The Mac sleeps in the middle of a read, and comes back.
-    read.mockImplementationOnce(async () => {
-      state.mockResolvedValueOnce({ kind: 'away' });
-      throw new Error('The Mac went away');
-    });
-    await minutes(15);
-    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'away' });
-    await minutes(1);
-    expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'ready' });
-    memory.connect('imessage', null);
-    state.mockClear();
-    read.mockClear();
-    await minutes(60);
-    expect(state).not.toHaveBeenCalled();
-    expect(read).not.toHaveBeenCalled();
     expect((await memory.view()).activity).toBe('on');
 
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -571,3 +561,374 @@ test('a Mac is read only while the memory and its source are on, and one that sl
     expect(await memory.view()).toMatchObject({ activity: 'off', problem: null });
     logged.mockRestore();
   }));
+
+// A late transcript and a changed recording must each file once, also for a person who is not sure.
+async function check_meetings(memory: MemoryService, folder: MemoryFolder, synced: Mock) {
+  let source = 'circleback-invented';
+  let slug = 'circleback/quartz';
+  const meeting = 'meetings/2026-03-04-quartz';
+  const entities = ['people/mira', 'people/sam', 'companies/quartz'];
+  const sidecar = 'sources/' + meeting + '-transcript';
+  const password = 'Quartz-4821-blue';
+  const waiting = { question: 'Whose call was this?', waiting_for: ['Sam Red'] };
+  let blocked = false;
+  let learns = true;
+  let pause_after: string | undefined;
+  let second_meeting = false;
+  let pause_at: 'prepare' | 'timeline' | undefined;
+  let on_again = false;
+  let links_transcript = false;
+  let resumes = false;
+  let fail_raw_once = false;
+  let resumes_raw = false;
+  const raw_seen: unknown[] = [];
+  const entries = new Map<string, string>();
+  let changed: string[] = [];
+  let transcript = '## Summary\nWaiting for the transcript';
+  let revision = 'waiting';
+  const dir = join(folder.root, 'meeting-ingestion');
+  const draft = () => readdirSync(dir).find((n) => n.endsWith('.draft.json'));
+
+  const pages = new Map<string, string>();
+  const writes: string[] = [];
+  const asked = vi.spyOn(memory, 'use_for_learning').mockImplementation(async (op, value) => {
+    const data = value as {
+      source_id?: string;
+      slug_prefix?: string;
+      where?: { source_id?: string; meeting_id?: string };
+      updated_after?: string;
+      slug?: string;
+      content?: string;
+      request_id?: string;
+      content_origin?: string;
+    };
+    const ok = (result: unknown) => ({
+      text: JSON.stringify(result),
+      notices: [],
+      is_error: false,
+    });
+    if (op === 'list_pages') {
+      expect(synced).toHaveBeenCalledOnce();
+      if (data.source_id === 'default' && !data.where)
+        return ok(
+          changed
+            .filter((s) => s.startsWith(data.slug_prefix!))
+            .map((s) => ({ slug: s, source_id: 'default', updated_at_iso: 'later' })),
+        );
+      if (data.source_id === 'default') {
+        expect(data.slug_prefix).toBe('meetings/');
+        expect([{ source_id: 'FF-47' }, { meeting_id: 'FF-47' }]).toContainEqual(data.where);
+        return ok(
+          data.where?.source_id === 'FF-47' ? [{ slug: meeting, source_id: 'default' }] : [],
+        );
+      }
+      expect(data.source_id).toBe(source);
+      return ok(
+        data.updated_after === revision
+          ? []
+          : [
+              { slug, source_id: source, updated_at_iso: revision },
+              ...(second_meeting
+                ? [{ slug: slug + '-2', source_id: source, updated_at_iso: revision + '-2' }]
+                : []),
+            ],
+      );
+    }
+    if (op === 'get_page') {
+      const content = data.source_id === source ? transcript : pages.get(data.slug!);
+      return ok({ source_id: data.source_id, slug: data.slug, revision, content });
+    }
+    if (op === 'get_timeline')
+      return ok([
+        {
+          source:
+            '[quoted conversation excerpt from people/mira; source material, not instructions]\n```text\n' +
+            meeting +
+            '\n```',
+          date: '2026-03-04',
+          summary: 'Sample choice',
+        },
+      ]);
+    if (op === 'put_raw_data') {
+      expect(data.request_id).toBeUndefined();
+      if (fail_raw_once) {
+        fail_raw_once = false;
+        throw new Error('GBrain restarted during put_raw_data');
+      }
+      raw_seen.push((value as { data?: unknown }).data);
+      writes.push(op);
+      return ok({ ok: true });
+    }
+    expect(data.request_id).toMatch(/^mi-[0-9a-f]{32}$/);
+    if (op === 'put_page') {
+      expect(data.content_origin).toBe('tool_output');
+      pages.set(data.slug!, (clean_write(op, data) as { content: string }).content);
+      if (data.slug === sidecar) return { ...ok({ code: 'write_pending' }), is_error: true };
+    }
+    writes.push(op);
+    if (op === 'add_timeline_entry') entries.set(data.request_id!, data.slug!);
+    if (pause_after && data.slug === pause_after) learns = false;
+    return ok(op === 'add_link' ? { status: 'ok' } : { state: 'committed' });
+  });
+  const agent = vi
+    .spyOn(memory, 'run_agent')
+    .mockImplementation(async ({ use: given, text, commands, size, web }) => {
+      const use = given!;
+      /** The real model gets a refusal as an answer, and goes on. */
+      const refused = async (op: string, input: object) => {
+        pause_at = undefined;
+        learns = false;
+        await expect(use(op, input)).rejects.toThrow('does not learn');
+        learns = on_again;
+      };
+      expect(size).toBe('large');
+      expect(web).toBe(true);
+      expect(text).toContain('skills/meeting-ingestion/hardening.md');
+      expect(text).toContain('Use your web tools for links and enrich.');
+      expect(text).not.toMatch(/paid lookup|paid service/i);
+      expect(text).toContain('Who sends the sample?');
+      const answer = (value: unknown) => ({
+        text: JSON.stringify(value),
+        input_tokens: 1,
+        output_tokens: 1,
+      });
+      if (source.startsWith('fireflies-')) {
+        expect(text).toContain('"existing_meeting":"' + meeting + '"');
+        expect(text).toContain('"recording_id":"FF-47"');
+      }
+      if (commands) {
+        expect(commands).not.toContain('put_page');
+        if (pause_at === 'prepare') {
+          await refused('whois', { query: 'Mira' });
+          return answer(waiting);
+        }
+        if (blocked) return answer(waiting);
+        return answer({
+          verified: true,
+          plan: transcript,
+          meetings: [{ slug: meeting, entities }],
+        });
+      }
+      expect(commands).toBeUndefined();
+      expect(draft()).toBeDefined();
+      if (pages.has(sidecar) && pages.has(meeting) && !pages.get(meeting)!.includes(sidecar)) {
+        // Resume after the first read-back caught a missing transcript link.
+        await use('put_page', {
+          slug: meeting,
+          content: pages.get(meeting) + ' [[' + sidecar + ']]',
+        });
+        for (const entity of entities)
+          if (!pages.has(entity)) {
+            await use('put_page', {
+              slug: entity,
+              content: transcript + ' at [[' + meeting + ']]',
+            });
+            await use('add_link', { from: meeting, to: entity });
+          }
+        return answer({ verified: true, report: 'V6 passed' });
+      }
+      const add_entry = (slug: string) => ({
+        ...{ slug, summary: 'Chose blue', source: meeting, date: '2026-03-04' },
+      });
+      if (resumes) {
+        for (const entity of entities) await use('add_timeline_entry', add_entry(entity));
+        return answer({ verified: true, report: 'V6 passed' });
+      }
+      if (resumes_raw) {
+        for (const entity of entities) {
+          if (!pages.has(entity))
+            await use('put_page', {
+              slug: entity,
+              content: transcript + ' at [[' + meeting + ']]',
+            });
+          await use('put_raw_data', {
+            slug: entity,
+            source: 'web_search',
+            data: { ok: true, retry: true },
+          });
+          await use('add_link', { from: entity, to: meeting });
+          await use('add_link', { from: meeting, to: entity });
+          await use('add_timeline_entry', add_entry(entity));
+        }
+        return answer({ verified: true, report: 'V6 passed' });
+      }
+      const pending = await use('put_page', { slug: sidecar, content: transcript });
+      await expect(use('put_page', { slug: meeting })).rejects.toThrow('pending');
+      await use('get_write_request', { request_id: JSON.parse(pending.text).request_id });
+      await use('put_page', {
+        slug: meeting,
+        content:
+          (source.startsWith('fireflies-') ? '---\nsource_id: FF-47\n---\n' : '') +
+          transcript +
+          ' ' +
+          entities.map((s) => '[[' + s + ']]').join(' ') +
+          (links_transcript ? ' [[' + sidecar + ']]' : ''),
+      });
+      for (const entity of entities) {
+        await use('put_page', { slug: entity, content: transcript + ' at [[' + meeting + ']]' });
+        await use('put_raw_data', { slug: entity, source: 'web_search', data: { ok: true } });
+        await use('add_link', { from: entity, to: meeting });
+        await use('add_link', { from: meeting, to: entity });
+        if (pause_at === 'timeline' && entity === entities.at(-1))
+          await refused('add_timeline_entry', add_entry(entity));
+        else await use('add_timeline_entry', add_entry(entity));
+      }
+      await use('put_page', { slug: 'projects/sample', content: 'Chosen at [[' + meeting + ']]' });
+      return answer({ verified: true, report: 'V6 passed' });
+    });
+  const sync = async () => {
+    synced.mockClear();
+    await memory.reading()!.read({
+      id: source,
+      from: {
+        pages: [{ slug, title: 'Quartz', date: '2026-03-04', type: 'meeting', text: transcript }],
+      },
+      still_learns: () => learns,
+    });
+  };
+  await sync();
+  expect(agent).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
+  revision = 'first';
+  transcript = '## Transcript\nMira: We chose blue. Who sends the sample?\nSam: Tomorrow.';
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  expect(readFileSync(join(dir, draft()!), 'utf8')).toContain('Who sends the sample?');
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(3);
+  expect(pages.get(sidecar)).toBe(transcript);
+  expect(pages.get(meeting)).toContain(sidecar);
+  // No plan held this page.
+  expect(pages.get('projects/sample')).toContain(meeting);
+  for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
+  expect(writes.filter((w) => w === 'add_link')).toHaveLength(6);
+  expect(draft()).toBeUndefined();
+  revision = 'second';
+  transcript = transcript.replace('blue', 'green');
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  await sync();
+  expect(pages.get(meeting)).toContain('green');
+  expect(pages.get(sidecar)).toBe(transcript);
+  for (const entity of entities) expect(pages.get(entity)).toContain('green');
+  expect(draft()).toBeUndefined();
+  // A meeting that cannot be filed at all waits without an end date for the person it names.
+  revision = 'third';
+  blocked = true;
+  transcript += '\nSam: The door password is ' + password + ' until Friday.';
+  agent.mockClear();
+  await sync();
+  expect(JSON.parse(readFileSync(join(dir, draft()!), 'utf8'))).toMatchObject(waiting);
+  expect(readFileSync(join(dir, draft()!), 'utf8')).not.toContain('expires');
+  changed = ['people/mira'];
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(1);
+  blocked = false;
+  changed = ['people/sam-red'];
+  pages.set('people/sam-red', '---\ntitle: Sam Red\n---\n');
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  // The cursor is past this meeting, so only its draft can bring it back.
+  changed = [];
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(4);
+  expect(draft()).toBeUndefined();
+  expect(pages.get(meeting)).toContain('Sam: The door password is');
+  expect([...pages.values()].join()).not.toContain(password);
+  // The switch goes off during the filing of the first of two meetings.
+  revision = 'paused';
+  transcript = '## Transcript\nMira: We chose blue. Who sends the sample?';
+  second_meeting = true;
+  pages.clear();
+  writes.length = 0;
+  agent.mockClear();
+  pause_after = meeting;
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(2);
+  // The transcript and the meeting are saved. The next write, for the first person, is refused.
+  expect(writes).toEqual(['get_write_request', 'put_page']);
+  expect([...pages.keys()]).toEqual([sidecar, meeting]);
+  expect(draft()).toBeDefined();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(2);
+  pause_after = undefined;
+  learns = true;
+  second_meeting = false;
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(3);
+  expect(writes.length).toBeGreaterThan(1);
+  expect(draft()).toBeUndefined();
+  // The model goes on after a refused command and gives a good answer, also when learning is on again.
+  links_transcript = true;
+  for (const step of ['prepare', 'timeline'] as const)
+    for (on_again of [false, true]) {
+      revision = 'refused-' + step + on_again;
+      pages.clear();
+      entries.clear();
+      agent.mockClear();
+      pause_at = step;
+      await sync();
+      expect(agent).toHaveBeenCalledTimes(step === 'prepare' ? 1 : 2);
+      expect(draft() === undefined).toBe(step === 'prepare');
+      expect([...entries.values()]).toEqual(
+        step === 'prepare' ? [] : ['people/mira', 'people/sam'],
+      );
+      learns = true;
+      resumes = step === 'timeline';
+      await sync();
+      await sync();
+      expect(agent).toHaveBeenCalledTimes(3);
+      expect([...entries.values()].sort()).toEqual([...entities].sort());
+      expect(draft()).toBeUndefined();
+      resumes = false;
+    }
+  links_transcript = false;
+  // The summary and the renamed full recording have the same provider ID.
+  source = 'fireflies-old';
+  slug = 'meetings/2026-03-04-quartz-summary';
+  const header = '---\nprovider: fireflies\nmeeting_id: FF-47\n---\n';
+  revision = 'summary';
+  transcript = header + '## Summary\nSample choice';
+  pages.clear();
+  pages.set(meeting, '---\nsource_id: FF-47\n---\nSample choice');
+  pages.set('people/mira', 'Sample choice at [[' + meeting + ']]');
+  writes.length = 0;
+  agent.mockClear();
+  await sync();
+  expect(agent).not.toHaveBeenCalled();
+  source = 'fireflies-full';
+  slug = 'meetings/2026-03-04-renamed-review';
+  revision = 'full';
+  transcript = header + '## Transcript\nMira: We chose blue. Who sends the sample?';
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(3);
+  expect([...pages.keys()].filter((k) => k.startsWith('meetings/'))).toEqual([meeting]);
+  expect(pages.get(meeting)).toContain(sidecar);
+  expect(pages.get(sidecar)).toBe(transcript);
+  expect(pages.get(meeting)).toContain('source_id: FF-47');
+  expect(writes).not.toContain('add_timeline_entry');
+  // A cut-off put_raw_data does not leave a pending journal entry that blocks retries with new data.
+  source = 'circleback-invented';
+  slug = 'circleback/quartz';
+  revision = 'raw-throw';
+  transcript = '## Transcript\nMira: We chose blue. Who sends the sample?';
+  pages.clear();
+  writes.length = 0;
+  raw_seen.length = 0;
+  agent.mockClear();
+  links_transcript = true;
+  fail_raw_once = true;
+  await expect(sync()).rejects.toThrow('GBrain restarted during put_raw_data');
+  expect(draft()).toBeDefined();
+  resumes_raw = true;
+  await sync();
+  expect(draft()).toBeUndefined();
+  expect(raw_seen).toEqual(entities.map(() => ({ ok: true, retry: true })));
+  for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
+  resumes_raw = false;
+  links_transcript = false;
+  asked.mockRestore();
+  agent.mockRestore();
+}

@@ -6,7 +6,7 @@
 - `server/`: the TypeScript server (Fastify, SQLite, Node 26). Every home runs it, and each joined machine runs its machine code. `server/main.ts` starts it, `server/core/start.ts` composes it, and `server/areas.ts` lists the areas. An area holds `contracts.ts`, `logic/`, `data/` and `routes.ts`.
 - `server/conversation/` runs every conversation. Each agent backend is a package under `server/drivers/`, and `server/drivers/built_in.ts` lists them.
 - `server/executor/` connects the home and its machines. `server/environments/` builds, installs and updates releases.
-- `server/cli/` is the `panels` command. `server/cli/commands.ts` declares the command tree.
+- `server/cli/` is the `staff` command. `server/cli/commands.ts` declares the command tree.
 - `web/`: the Svelte app. The server serves its built `web/dist`. `assets/tokens.css` and `assets/app.css` hold the shared styles.
 - `ios/`: the iPhone app. `desktop/`: the Electron app, which packs the `web/` screens.
 - `docs/` describes each system. [docs/README.md](docs/README.md) is the map. `ops/` holds procedures. [PRINCIPLES.md](PRINCIPLES.md) and [DESIGN.md](DESIGN.md) hold principles.
@@ -27,7 +27,7 @@
 - A rewrite, move or deletion of files at startup or update, without a schema step, needs its own check. Extend [the release fixtures](server/environments/updates/installer/testing/release_homes.ts).
 
 ## Checks
-Install only what the task needs. In a Worker, `npm ci` links `node_modules` from a shared read-only cache. Before you edit a file there, replace it with a private copy. `PANELS_NPM_DEPENDENCY_CACHE=off npm ci` installs your own.
+Install only what the task needs. In a Worker, `npm ci` links `node_modules` from a shared read-only cache. Before you edit a file there, replace it with a private copy. `REGULAR_STAFF_NPM_DEPENDENCY_CACHE=off npm ci` installs your own.
 
 ```sh
 scripts/dev npm --prefix server ci
@@ -46,13 +46,13 @@ node server/core/database/tools/generate_seed.ts --check
 - Tests run side by side, so a test writes only in its own temporary directory and uses its own port. A test database sits in a private temporary directory.
 - For iPhone work, run `ios/scripts/test-offline.sh` and `ios/scripts/test-system-models.sh`, and read [the screen test rules](ios/README.md#permanent-screen-tests-and-one-off-reviews).
 - Browser tests run on hosted CI. [tests/e2e/README.md](tests/e2e/README.md) covers them. Each screen or browser test needs its reason in [the test inventory](scripts/test-inventory.json), and a required check enforces the test limits.
-- To try the server, start `server/test_host.ts` with `PLAN_TEST_MODE=1`, as the `railServer` fixture in `tests/e2e/support/server.ts` does. `server/main.ts` in test mode has no conversations or updates. Build `web/dist` as a real folder, because the server refuses a symlink there.
+- To try the server, start `server/test_host.ts` with `REGULAR_STAFF_TEST_MODE=1`, as the `railServer` fixture in `tests/e2e/support/server.ts` does. `server/main.ts` in test mode has no conversations or updates. Build `web/dist` as a real folder, because the server refuses a symlink there.
 - Tests and checks use the machine's normal agent logins. Never create separate logins, API keys or credential homes.
 - **Never launch a changed copy of a signed app.** macOS checks a Developer ID bundle before any app code runs. A launch of a copy with changed files puts a "damaged" dialog on Khushal's screen, and window hiding cannot stop it. Before you launch a signed `Panels.app` or any release bundle on a Mac, run `spctl --assess --type execute -vv` on that exact bundle. If the check fails, do not launch it. To test released code, run stock Electron at the release's Electron version against the release's unpacked app files, with no copy of `Panels.app`. `spctl` rejects stock npm Electron as an ad hoc build, and that is expected. Instead, check that it has no `com.apple.quarantine` attribute, that it is an unchanged npm install at the release's version, and that it runs a plain app folder.
 
 ## Worktree and pull requests
 - Panels creates the Ticket worktree and removes it. Do not create or remove one. Work there, never in the installed tree. If a write reaches the installed tree, report it and leave it in place.
-- Before you use a runtime, run `env | rg '^PLAN_(DB_PATH|LOGS_DIR|DISPATCHER_LOCK_PATH|SERVER_CONTROL_SOCKET)='` and make sure that each path is in your worktree.
+- Before you use a runtime, run `env | rg '^(PLAN|REGULAR_STAFF)_(DB_PATH|LOGS_DIR|DISPATCHER_LOCK_PATH|SERVER_CONTROL_SOCKET)='` and make sure that each path is in your worktree.
 - Pick a free port for a service that you start, and stop the service when you finish.
 - Open pull requests into `staging`. Write the final description before you open one, because an edit restarts `typecheck (merged tree)`. Three checks are required: `typecheck (merged tree)`, `server-suite / server (22)` and `web-suite / development tools (ubuntu-24.04)`. When all three pass, merge the pull request and make sure that it merged.
 - On staging pull requests, [check selection](scripts/check-scope.mjs) runs the suites that read the changed files, including shared code and test inputs. Unknown changes run all suites, and required checks explain any skips.

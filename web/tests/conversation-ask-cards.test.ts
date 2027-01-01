@@ -58,7 +58,7 @@ describe("the permission ask", () => {
 
   it("says what a preview can do, before the command and apart from the agent's reason", () => {
     const reason = "I show the page. ".repeat(200).trim();
-    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, title: "Run a command", detail: "panels preview register --port 4000", reason }, onAnswer: () => {} } });
+    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, title: "Run a command", detail: "staff preview register --port 4000", reason }, onAnswer: () => {} } });
     const order = ["Run a command", "<strong>Regular Staff:</strong> If you allow this, the preview opens with your login and can act as you.", "data-conversation-ask-detail", reason].map(text => body.indexOf(text));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));

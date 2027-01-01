@@ -1,4 +1,5 @@
 /** The host must isolate its environment before Node starts this entry. */
+import '../../core/take_settings.ts';
 import { isAbsolute } from 'node:path';
 import { build_linux_publication } from './publication.ts';
 import { with_publication_entry } from './publication_entry.ts';

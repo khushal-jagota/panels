@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../server/shared/appAddress";
   import { visit } from "../lib/pageMove/visit";
   import FileBar from "../components/FileBar.svelte";
-  import { showViewer } from "../lib/capture/preview.svelte";
+  import { showViewer } from "../lib/capture/window";
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { targetFromHref, isManagedFile, previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
@@ -29,10 +30,9 @@
   import type { FramePage } from "../lib/framePage";
   import type { SendOwner } from "../lib/conversation/ownerSend";
   import { conversationOf, fileOwner, type AnsweredMessage } from "../lib/sendAnswers";
-  import { watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
+  import { linkAnswers, watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
   import { sendCardKey } from "../lib/keyboard/pageBox";
   import PageReply from "./PageReply.svelte";
-  import { offerAnswers } from "../lib/replyAnswers.svelte";
 
   let {
     target,
@@ -91,8 +91,9 @@
   let answersPage = $state<string | null>(null);
   const destination = $derived(answersPage && answersGo && typeof answersGo !== "string" && !answersMessage ? conversationOf(answersGo) : null);
   $effect(() => {
-    if (answersMessage && answersPage && answersGo && typeof answersGo !== "string")
-      offerAnswers({ ...answersMessage, scope:answersScope, page:answersPage });
+    if (!answersMessage || !answersPage || !answersGo || typeof answersGo === "string") return;
+    const { conversationId, sequence } = answersMessage, scope = answersScope, page = answersPage;
+    untrack(() => linkAnswers(scope, page, { conversationId, sequence }));
   });
   let answersWatch: ReturnType<typeof watchFileAnswers> | null = null;
   $effect(() => { if (answersScope) untrack(() => answersWatch?.placed()); });
@@ -153,7 +154,7 @@
     const stopShared = registerArtifactFrame?.(element);
     frame = element;
     function changed(state: FrameState) { if (frame === element) frameState = state; }
-    const connection = target.kind === "app-preview" && location.protocol === "panels:"
+    const connection = target.kind === "app-preview" && isAppProtocol(location.protocol)
       ? connectDesktopPreview(element, target.href, { changed, page: (page) => previewReports.get(element)?.(page), back, forward, close: onClose, sidebar: toggleStageSidebar })
       : null;
     remote = connection;
@@ -211,7 +212,7 @@
   let captureSlot = $state<HTMLElement>();
   $effect(() => {
     bodyKey;
-    if (revealed && element && captureSlot) return showViewer({ root: element, slot: captureSlot, bar: !!bar });
+    if (revealed && captureSlot) return showViewer(captureSlot);
   });
   let bodies = $state<FileBody[]>(untrack(() => [{ id: nextBodyId++, key: bodyKey, target, reloadSignal, containedHref: null, kind: resolved.kind, first: true }]));
   $effect(() => {
@@ -315,8 +316,8 @@
               <!-- It closes. -->
             {:else if body.target.kind === "app-preview"}
               {#key body.key}
-                <ManagedHtmlDocument href={location.protocol === "panels:" ? new URL("/?desktop-preview", body.target.href).href : body.target.href}
-                  label="App preview" watchPage={location.protocol === "panels:" ? watchPreviewPage : undefined} registerArtifactFrame={registerFrame} />
+                <ManagedHtmlDocument href={isAppProtocol(location.protocol) ? new URL("/?desktop-preview", body.target.href).href : body.target.href}
+                  label="App preview" watchPage={isAppProtocol(location.protocol) ? watchPreviewPage : undefined} registerArtifactFrame={registerFrame} />
               {/key}
             {:else if body.containedHref}
               <ManagedHtmlDocument href={body.containedHref} label="Linked page" registerArtifactFrame={registerFrame} />

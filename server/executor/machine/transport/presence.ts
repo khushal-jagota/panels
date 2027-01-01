@@ -181,8 +181,7 @@ export interface MachineLeaseOptions {
   readonly replaced: () => void;
   readonly staff_command?: boolean;
   readonly holds_old_server?: boolean;
-  readonly mac_sources?: boolean;
-  readonly messages?: boolean;
+  readonly messages?: () => boolean;
   /** The server that this machine knew before the request. */
   readonly known_server?: () => string | null;
   /** That same server says that it removed this machine. */
@@ -272,6 +271,7 @@ export class MachineLeaseLoop {
       ticket_previews: true,
       ticket_code: true,
       personal_skills: true,
+      found_connections: true,
       ...(this.options.skill_transfer && {
         ...(this.options.skill_issues?.() && { skill_issues: true }),
         installed_skills: this.options.skill_transfer.installed,
@@ -290,8 +290,7 @@ export class MachineLeaseLoop {
       starts_subagents: true,
       removes_itself: true,
       ...(this.options.holds_old_server ? { holds_old_server: true } : {}),
-      ...(this.options.messages ? { messages: true } : {}),
-      ...(this.options.mac_sources ? { mac_sources: true } : {}),
+      ...(this.options.messages?.() ? { messages: true } : {}),
       ...(this.options.simulators
         ? { simulator_public_key: this.options.simulators.public_key }
         : {}),

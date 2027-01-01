@@ -79,6 +79,7 @@ export async function start_production_server(
         changes: context.changes,
         media_signal: context.media_signal,
         application_revision: context.config.app_sha ?? 'unknown',
+        program_wait: context.program_wait,
       });
     },
     createCloudComputers: (home) =>
@@ -121,6 +122,7 @@ export function create_production_conversation_core(
     write_admission: context.write_admission,
     remote_recovery: executor_remote_recovery(context.database, () => system),
     store: context.record.store,
+    readers: context.record.readers,
     backend_registry: current.registry,
     execution_refusal: current.execution_refusal,
     delivery_model_refusal: (...args) =>

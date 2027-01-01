@@ -35,9 +35,8 @@ import type {
   MacUpdateTarget,
 } from './contracts.ts';
 import {
-  MAC_RUNTIME_ARCHIVE_NAME,
-  LINUX_RUNTIME_ARCHIVE_NAME,
   LINUX_RUNTIME_PROOF_NAME,
+  RUNTIME_ARCHIVE_NAMES,
   MACHINE_UPDATE_SCHEMA_VERSION,
   MACHINE_TRIAL_RECOVERY_MS,
   MAX_MAC_RUNTIME_ARCHIVE_BYTES,
@@ -110,7 +109,7 @@ async function zip_runtime_size(
   path: string,
   signal: AbortSignal,
   platform: string,
-  archive_name: string,
+  archive_names: readonly string[],
   proof_name: string,
   signing_proof_name: string | null,
 ): Promise<{ size: number; signing_proof_size?: number }> {
@@ -143,7 +142,7 @@ async function zip_runtime_size(
     return await new Promise<{ size: number; signing_proof_size?: number }>((resolve, reject) => {
       const names = new Set<string>();
       const allowed = [
-        archive_name,
+        ...archive_names,
         proof_name,
         ...(signing_proof_name ? [signing_proof_name] : []),
       ];
@@ -173,7 +172,7 @@ async function zip_runtime_size(
         }
         if (names.has(entry.fileName)) duplicate = true;
         names.add(entry.fileName);
-        if (entry.fileName === archive_name) size = entry.uncompressedSize;
+        if (archive_names.includes(entry.fileName)) size = entry.uncompressedSize;
         if (entry.fileName === signing_proof_name) signing_proof_size = entry.uncompressedSize;
         archive.readEntry();
       });
@@ -483,14 +482,25 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       };
     });
   }
+  async messages_helper(signal: AbortSignal): Promise<Buffer> {
+    if (!this.provider?.messages_helper || this.current_app_sha === null)
+      throw new UpdateConflict('This home knows no release of its own.');
+    return await this.provider.messages_helper(
+      this.current_app_sha,
+      AbortSignal.any([this.signal, signal]),
+    );
+  }
   private artifact(release: PublishedUpdate) {
     return this.platform === 'linux' ? (release.linux_executor ?? null) : release.mac;
   }
   private get system(): string {
     return package_system(this.platform);
   }
+  private get archive_names() {
+    return RUNTIME_ARCHIVE_NAMES[this.platform === 'linux' ? 'linux' : 'darwin'];
+  }
   private get archive_name(): string {
-    return this.platform === 'linux' ? LINUX_RUNTIME_ARCHIVE_NAME : MAC_RUNTIME_ARCHIVE_NAME;
+    return this.archive_names[0];
   }
   private get proof_name(): string {
     return this.platform === 'linux' ? LINUX_RUNTIME_PROOF_NAME : 'mac-runtime-publication.json';
@@ -757,7 +767,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
             downloaded,
             this.signal,
             this.platform,
-            this.archive_name,
+            this.archive_names,
             this.proof_name,
             this.platform === 'linux' ? null : MAC_SIGNING_PROOF_NAME,
           );
@@ -775,7 +785,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
           const output = await open(candidate, 'wx');
           try {
             try {
-              await with_zip_member(downloaded, this.archive_name, async (source) => {
+              await with_zip_member(downloaded, this.archive_names, async (source) => {
                 const interruption =
                   this.signal.reason instanceof Error
                     ? this.signal.reason

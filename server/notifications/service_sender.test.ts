@@ -232,7 +232,7 @@ test('a home sends only through a way that it has', async () => {
   expect(open_phone_sender(home(''))).toBeNull();
   expect(open_phone_sender({ ...home(), trusted_ingress_canonical_origin: null })).toBeNull();
   expect(loadConfig('/none', {}).push_service_url).toBe('https://push.regularstaff.com');
-  expect(loadConfig('/none', { PLAN_TEST_MODE: '1' }).push_service_url).toBe('');
+  expect(loadConfig('/none', { REGULAR_STAFF_TEST_MODE: '1' }).push_service_url).toBe('');
   // An emptied line in the settings file turns the service off, also after a server move.
   mkdirSync(folder, { recursive: true });
   const file = join(folder, 'config.yaml');

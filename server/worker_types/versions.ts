@@ -38,6 +38,7 @@ interface VersionRow {
   reason: string | null;
   problem: string | null;
   text_json: string;
+  home_began: number | null;
 }
 function add_version(
   tx: TransactionSql,
@@ -126,12 +127,18 @@ export function keep_versions(
   change?: GuidanceChange,
 ): void {
   const { worker_type } = saved;
+  // Each edit of another stage moves the date of the type, so only its first edit knows the date of the first texts.
+  const first_text_at =
+    tx.get<{ saved_at: number | null }>(
+      'SELECT MIN(saved_at) AS saved_at FROM stage_versions WHERE worker_type=?',
+      [worker_type],
+    )!.saved_at ?? stored_at;
   for (const stage of saved.stages) {
     const before = stored.stages.find(({ id }) => id === stage.id);
     if (before === undefined || isDeepStrictEqual(text_of(before), text_of(stage))) continue;
     const present = before.version ?? 1;
     const version = stage.version ?? 1;
-    add_version(tx, worker_type, stage.id, present, stored_at, text_of(before));
+    add_version(tx, worker_type, stage.id, present, first_text_at, text_of(before));
     if (version === present)
       tx.run(
         'UPDATE stage_versions SET text_json=?,saved_at=? WHERE worker_type=? AND stage_id=? AND version=?',
@@ -140,8 +147,15 @@ export function keep_versions(
     else add_version(tx, worker_type, stage.id, version, now, text_of(stage), change);
     follow_locks(tx, worker_type, before, stage);
     // The memory wrote the waiting text from the old one, so using it would undo this change.
-    if (change?.by.kind !== 'memory' && read_stage_learning(tx, worker_type, stage.id).waiting)
+    if (change?.by.kind !== 'memory' && read_stage_learning(tx, worker_type, stage.id).waiting) {
       write_waiting_guidance(tx, worker_type, stage.id, null);
+      // A hand edit invalidates the draft, even if it adds no new evidence.
+      tx.run(
+        `INSERT OR REPLACE INTO learning_work(kind,subject_id,moment,state,next_try_at,created_at,updated_at)
+         VALUES('guidance',?,?,'read',0,?,?)`,
+        [`${worker_type}/${stage.id}`, `replace:${version}:${now}`, now, now],
+      );
+    }
   }
 }
 /** The lock of a question stays on it when somebody changes its words. */
@@ -207,7 +221,7 @@ function write_stage_learning(
     ],
   );
 }
-/** The first text of a stage waits for the User, and so does a newer one that a lock keeps out. */
+/** A text that a lock keeps out, or that waits for the User. */
 export function write_waiting_guidance(
   tx: TransactionSql,
   worker_type: string,
@@ -258,7 +272,9 @@ export function read_type_learning(
   );
   const versions = Map.groupBy(
     sql.all<VersionRow>(
-      'SELECT * FROM stage_versions WHERE worker_type=? ORDER BY stage_id,version DESC',
+      // A shipped type has no date, so its first text has the day this Regular Staff began.
+      `SELECT *,(SELECT started_at FROM attention_history_metadata) AS home_began
+       FROM stage_versions WHERE worker_type=? ORDER BY stage_id,version DESC`,
       [worker_type],
     ),
     ({ stage_id }) => stage_id,
@@ -278,7 +294,7 @@ export function read_type_learning(
 }
 const saved_version = (row: VersionRow): SavedStageVersion => ({
   version: row.version,
-  saved_at: row.saved_at,
+  saved_at: row.saved_at || (row.home_began ?? 0),
   saved_by: row.saved_by_kind,
   reason: row.reason,
   problem: row.problem,

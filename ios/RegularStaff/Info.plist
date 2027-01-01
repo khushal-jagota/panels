@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+<key>CADisableMinimumFrameDurationOnPhone</key><true/>
+<key>LSApplicationQueriesSchemes</key><array><string>tailscale</string></array>
+<key>NSSupportsLiveActivities</key><true/>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>regularstaff</string><string>panels</string></array></dict></array>
+<key>NSCameraUsageDescription</key><string>Scan the code on your Mac to connect, or take a photo or record a video to attach to your message.</string>
+<key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string></array>
+<key>RegularStaffKeychainGroup</key><string>$(AppIdentifierPrefix)$(REGULAR_STAFF_SHARED_NAME)</string>
+<key>RegularStaffShareGroup</key><string>group.$(REGULAR_STAFF_SHARED_NAME)</string>
+<key>RegularStaffEarlierKeychainGroup</key><string>$(AppIdentifierPrefix)$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER)</string>
+<key>RegularStaffEarlierShareGroup</key><string>group.$(REGULAR_STAFF_APP_BUNDLE_IDENTIFIER)</string>
+<key>RegularStaffAPNsEnvironment</key><string>$(APNS_ENVIRONMENT)</string>
+<key>RegularStaffAPNsRegistrationEnabled</key><string>$(APNS_REGISTRATION_ENABLED)</string>
+<key>UILaunchScreen</key><dict><key>UIColorName</key><string>LaunchBackground</string></dict>
+<key>UISupportedInterfaceOrientations</key>
+<array>
+<string>UIInterfaceOrientationPortrait</string>
+<string>UIInterfaceOrientationPortraitUpsideDown</string>
+<string>UIInterfaceOrientationLandscapeLeft</string>
+<string>UIInterfaceOrientationLandscapeRight</string>
+</array>
+</dict></plist>

@@ -1,5 +1,9 @@
 /** Repository-scoped external reads. Credentials stay outside records and errors. */
-import { open } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { is_record } from '../../core/records.ts';
 import { UpdateProviderUnavailable } from './contracts.ts';
 import type { PublishedUpdate, UpdateProvider } from './contracts.ts';
 import { UPDATE_AVAILABILITY_REFRESH_SECONDS } from './configuration.ts';
@@ -8,6 +12,7 @@ import { LINUX_HOME } from '../release/contracts.ts';
 import type { RuntimeTarget } from '../release/contracts.ts';
 import { ARCHIVE_MAX_COMPRESSED_BYTES } from '../release/configuration.ts';
 import { find_trusted_publication } from '../release/published_releases.ts';
+import type { ReleasePackage } from '../release/published_releases.ts';
 import {
   fetch_release,
   release_api,
@@ -118,15 +123,42 @@ export class GitHubUpdateProvider implements UpdateProvider {
       });
     }
   }
-  async available(proof_artifact_id?: number): Promise<PublishedUpdate | null> {
-    const { system, role } = this.target;
-    const publication = await find_trusted_publication({
+  private published(
+    chosen: ReleasePackage,
+    only: { readonly proof_artifact_id?: number; readonly revision?: string },
+  ) {
+    return find_trusted_publication({
       repository: this.repository,
-      package: { system, role },
-      proof_artifact_id,
+      package: chosen,
+      ...only,
       read_page: (page) => this.json(`releases?per_page=100&page=${page}`),
       read_proof: (id) => this.json(`releases/assets/${id}`, 'application/octet-stream'),
     });
+  }
+  async messages_helper(app_sha: string, signal: AbortSignal): Promise<Buffer> {
+    const publication = await this.published(
+      { system: 'darwin', role: 'executor' },
+      { revision: app_sha },
+    );
+    signal.throwIfAborted();
+    const helper = publication?.payload.messages_helper;
+    if (!is_record(helper) || !Number.isSafeInteger(helper.artifact_id))
+      throw new UntrustedRelease('This release has no Messages helper.');
+    const folder = await mkdtemp(join(tmpdir(), 'messages-helper-'));
+    try {
+      const file = join(folder, 'helper');
+      await this.download_artifact(helper.artifact_id as number, file, signal);
+      const bytes = await readFile(file);
+      if (createHash('sha256').update(bytes).digest('hex') !== helper.archive_sha256)
+        throw new UntrustedRelease('The Messages helper differs from its release.');
+      return bytes;
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+  async available(proof_artifact_id?: number): Promise<PublishedUpdate | null> {
+    const { system, role } = this.target;
+    const publication = await this.published({ system, role }, { proof_artifact_id });
     if (publication === null) return null;
     const release = parse_release({
       ...publication.payload,

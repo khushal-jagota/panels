@@ -1,12 +1,14 @@
 /** Requests of `gh` and `git` through the relay, with the real permissions and an invented GitHub. */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect } from 'vitest';
 import type { ConnectionOperations } from '../../connections/service.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/contracts.ts';
+import { create_code } from '../../drivers/makers_cloud/requests/code.ts';
 import { HomeGitHubAccess, send_allowed } from '../access.ts';
 import { GitHubClient } from '../client.ts';
 import type { RelayRequest } from '../relay/contracts.ts';
@@ -220,6 +222,40 @@ export async function check_named_is_sent(given: {
     await permit({ permission: 'none' });
     await send(graphql({ query: hidden }));
     expect(arrived).toHaveLength(1);
+
+    // The merge of a cloud Worker is a `gh pr merge`, so "Merge a pull request" decides it, also
+    // into the default branch.
+    const head = 'a'.repeat(40);
+    let merged = false;
+    let heard = '';
+    const cloud = create_code({
+      checkout: tmpdir(),
+      async run(program, args) {
+        const say = (stdout: string, code = 0) => ({ code, stdout, stderr: '' });
+        if (program === 'git') return say('https://github.com/me/toy.git');
+        if (args[1] === 'view') return say(`${merged ? 'MERGED' : 'OPEN'} main ${head}`);
+        const input = { pullRequestId: 'PR_1', expectedHeadOid: args.at(-1), mergeMethod: 'MERGE' };
+        const query = 'mutation($input:X!){mergePullRequest(input:$input){clientMutationId}}';
+        heard = await send(graphql({ query, variables: { input } }));
+        merged = arrived.some(({ body }) => body.includes('mergePullRequest'));
+        return say(heard, merged ? 0 : 1);
+      },
+    });
+    const merge = () => cloud.merge_pull_request('7', head, async () => {});
+    await custom({ merge_pull_request: 'off' });
+    expect(await merge()).toMatch(/^Nothing was merged.*merge_pull_request is Off/s);
+    expect(merged).toBe(false);
+    await custom({ merge_pull_request: 'ask' });
+    expect(await merge()).toMatch(/^Nothing was merged.*The User must allow this/s);
+    expect(merged).toBe(false);
+    // The late "Allow" still merges only that commit.
+    const asked = await read_card(/Card (\S+) waits/.exec(heard)![1]!);
+    arrived.length = 0;
+    await send_allowed(client, 'invented', JSON.parse(asked.card.input) as Record<string, unknown>);
+    expect(arrived[0]!.body).toContain(head);
+    await custom({ merge_pull_request: 'allow' });
+    expect(await merge()).toEqual({ did: `It is merged into main, with the commit ${head}.` });
+    await permit({ permission: 'none' });
   } finally {
     relay.close();
     github.closeAllConnections();

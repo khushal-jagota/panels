@@ -4,7 +4,7 @@ import { Duplex } from 'node:stream';
 import { once } from 'node:events';
 import WebSocket, { WebSocketServer, type RawData } from 'ws';
 import type { Database } from '../core/database/contracts.ts';
-import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
+import { location_lines } from '../server_link/http.ts';
 import { read_server_location } from '../server_link/data.ts';
 
 const CHUNK_BYTES = 64 * 1024;
@@ -48,9 +48,7 @@ export function relay_server(database: Database): WebSocketServer {
   });
   server.on('headers', (headers) => {
     const location = database.read((sql) => read_server_location(sql)!);
-    headers.push(
-      `${SERVER_LOCATION_HEADER}: ${Buffer.from(JSON.stringify(location)).toString('base64url')}`,
-    );
+    headers.push(...location_lines(location));
   });
   return server;
 }
@@ -114,7 +112,8 @@ class RelayStream extends Duplex {
     this.on('error', () => {});
   }
   override _read(): void {
-    this.peer.resume();
+    // Node asks for more before it takes out the bytes that it has. They would keep the socket paused.
+    process.nextTick(() => this.peer.resume());
   }
   override _write(
     chunk: Buffer,

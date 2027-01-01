@@ -33,6 +33,7 @@ export async function bring_memories(
         ? null
         : {
             ...talk,
+            user_message: messages.some(from_owner),
             turns,
             asks_first: !host.options.acts_without_a_yes?.(
               state.record.backend_key,

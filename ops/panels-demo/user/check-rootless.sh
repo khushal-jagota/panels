@@ -9,7 +9,7 @@ port=${2:-18867}
 app="$HOME/$name/app"
 state="$HOME/$name/state"
 origin="http://127.0.0.1:$port"
-revision=$(sed -n 's/^PANELS_DEMO_REVISION=//p' "$app/revision.env")
+revision=$(sed -n 's/^REGULAR_STAFF_DEMO_REVISION=//p' "$app/revision.env")
 pass() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; exit 1; }
 json() { node -e 'console.log(process.argv[1].split(".").reduce((v,k)=>v[k],JSON.parse(require("fs").readFileSync(0,"utf8"))))' "$1"; }

@@ -1,5 +1,5 @@
 /** What Accounts knows of a way to sign in. How a service does it stays behind this. */
-import type { ConnectStarted } from '../../../shared/connections.ts';
+import type { ConnectedMac, ConnectStarted } from '../../../shared/connections.ts';
 import type { ConnectorAuth } from '../../connector/client.ts';
 import type { LoginRenewal } from '../../contracts.ts';
 import type { AccountRow } from '../data.ts';
@@ -16,6 +16,8 @@ export interface NewLogin {
   readonly auth_type: string | null;
   /** The login itself, only for a service whose own program adds it to its requests. */
   readonly own_login: string | null;
+  /** The account that has this login already, when the service gives no name for it. */
+  readonly account_id?: string;
 }
 export type SignInState =
   | { readonly state: 'waiting' }
@@ -43,11 +45,18 @@ export interface FieldsEntered {
   readonly mcp_address: string | null;
   readonly auth_type: 'api_key' | 'custom_credential';
   readonly fields: Record<string, string>;
+  /** The headers of an MCP address. An empty list means that it takes no key. */
+  readonly mcp_headers?: readonly { readonly name: string; readonly prefix: string }[];
+  /** Full secret-bearing MCP URL to store sealed in the connector credential store, never in plain text. */
+  readonly mcp_sealed_endpoint?: string;
+  /** Optional one-way fingerprint for deduplicating copied MCP accounts across reloads and machines. */
+  readonly person?: string;
 }
 export interface WaysToSignIn {
   /** Those of the connector's ways that fit this service. */
   connected?(row: AccountRow): void;
   unavailable?(account_id: string): boolean;
+  mac?(row: AccountRow): ConnectedMac | undefined;
   offered(ways: ConnectorAuth[]): ConnectorAuth[];
   start(wanted: SignInWanted, public_origin: string): Promise<StartedSignIn>;
   connect(entered: FieldsEntered): Promise<NewLogin>;

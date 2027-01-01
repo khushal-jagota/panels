@@ -1,3 +1,4 @@
+import { appTooOld } from "./appTooOld";
 import { noteServerTime } from "./serverClock";
 import { get, writable } from "svelte/store";
 import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../server/live_updates/contracts";
@@ -5,6 +6,7 @@ import { deviceRemoved, isRemovedHere } from "./deviceRemoval";
 import { answerLiveRequest, closeLiveRequests, openLiveRequests } from "./liveRequests";
 import type { LiveClientFrame, LiveEnvelope, LiveResponse, LiveSubscriptionKind } from "../../../server/live_updates/contracts";
 import type { RegularStaffBridge } from "../../../desktop/src/bridge";
+import { appBridge } from "../desktop/bridge";
 import { browserClientIdentity } from "./clientIdentity";
 import {
   flushConnectionEvents, recordProbe, startConnectionLog, stopConnectionLog, watchStream, type EndReason,
@@ -97,8 +99,6 @@ let nextSubscriptionId = 0;
 /** The server's heartbeat, from its ready frame. The contract's value stands in until one arrives. */
 let heartbeatMs = LIVE_HEARTBEAT_MS;
 let probing = false;
-/** The server said "update needed". No socket opens again until the page asks for one. */
-export const appTooOld = writable(false);
 const connectedListeners = new Set<() => void>();
 
 /** Start the page's connection. Only a started page writes `connectionStatus`. */
@@ -109,7 +109,7 @@ export function startLiveSocket(next: LiveSocketHandlers): void {
   startConnectionLog();
   window.addEventListener("offline", onNetworkOffline);
   window.addEventListener("online", onNetworkOnline);
-  stopWatchingResume = desktopBridge()?.onResume?.(onResume);
+  stopWatchingResume = appBridge()?.onResume?.(onResume);
   networkWasOffline = navigator.onLine === false;
   connectionStatus.set(networkWasOffline ? "offline" : "connecting");
   ensureSocket();
@@ -174,7 +174,7 @@ function socketLost(hadBeenReady: boolean): void {
   }
   setStatus("unreachable");
   // A browser hides why a socket was refused. The Mac app finds a moved server itself.
-  if (!hadBeenReady && desktopBridge() === undefined) void askWhetherItMoved();
+  if (!hadBeenReady && appBridge() === undefined) void askWhetherItMoved();
   if (!hadBeenReady || probing) return;
   probing = true;
   void probeServer().finally(() => { probing = false; });
@@ -282,14 +282,9 @@ function ensureSocket(): void {
   void openSocket();
 }
 
-/** The desktop app's preload gives the page its bridge. A browser has none. */
-function desktopBridge(): RegularStaffBridge | undefined {
-  return (globalThis as { panels?: RegularStaffBridge }).panels;
-}
-
 /** The server address and who the app is. The desktop page cannot use its own origin for this. */
 async function target(): Promise<{ url: string; identity: LiveClientFrame & { op: "hello" } } | null> {
-  const bridge = desktopBridge();
+  const bridge = appBridge();
   if (bridge !== undefined) {
     const connection = await bridge.liveConnection();
     if (connection === null) return null;
@@ -457,7 +452,7 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
     appTooOld.set(true);
     wakeRetryUntil = 0;
     loseSubscribers("dropped");
-    // The server answered, so Regular Staff is reachable. The sidebar card asks for the app update.
+    // The server answered, so Regular Staff is reachable. A page of its own asks for the app update.
     setStatus("connected");
     return handlers?.updateNeeded();
   }

@@ -3,7 +3,7 @@
 // Samples this process's descendants every 200 ms during the turn and for HOLD_S seconds after it,
 // and reports any process whose command line holds "mcp", the MCP server status from the init
 // message, the answer and the turn time. Run once with MCP=1 and once with MCP=0 to compare.
-// The `panels` on PATH must point at the candidate CLI, with PLAN_SERVER_URL at a private home.
+// The `panels` on PATH must point at the candidate CLI, with REGULAR_STAFF_SERVER_URL at a private home.
 // Usage: SDK=<dir of @anthropic-ai/claude-agent-sdk> CLAUDE=<claude executable> MCP=1|0 HOLD_S=15 node claude_mcp_launch_check.mjs OUT_JSON
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';

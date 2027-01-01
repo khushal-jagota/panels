@@ -272,7 +272,7 @@ export class UpdateService {
     return admission.reopen_if_current(generation);
   }
   private async restart_through_supervisor(): Promise<void> {
-    const socket = process.env.PLAN_SERVER_CONTROL_SOCKET;
+    const socket = process.env.REGULAR_STAFF_SERVER_CONTROL_SOCKET;
     if (!socket) throw new Error('The interrupted update needs its home supervisor');
     assert_installer_path(socket);
     await request_control(socket, { version: 1, operation: 'restart' });

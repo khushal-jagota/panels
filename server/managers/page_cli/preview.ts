@@ -5,7 +5,7 @@ import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, send } from '../../cli/http.ts';
 import { CliFailure } from '../../cli/errors.ts';
 import { open_web_preview, PREVIEW_ORIGIN, type WebPreview } from '../../cli/web_preview.ts';
-import { FILE_PART_QUERY } from '../../files/contracts.ts';
+import { file_part_start } from '../../files/contracts.ts';
 import { executor_client_settings } from '../../core/config.ts';
 import type { CurrentViewSnapshot } from '../../shared/navigation.ts';
 import { rescopeFromSnapshots } from '../../shared/rescopeFrame.ts';
@@ -85,7 +85,7 @@ export class Reads {
     while (Date.now() < deadline) {
       const ready = await page.evaluate(
         () =>
-          document.documentElement.dataset.panelsReady === 'true' &&
+          document.documentElement.dataset.regularStaffReady === 'true' &&
           !document.querySelector('[data-live-page] [data-html-loading]'),
       );
       if (ready && this.open === 0 && Date.now() - this.last >= QUIET_MS) return;
@@ -107,7 +107,9 @@ export async function serve(
     return url.protocol === 'https:' && request.method() === 'GET'
       ? route.continue()
       : route.abort();
-  const page_html = url.pathname.startsWith('/files/') && url.searchParams.has(FILE_PART_QUERY);
+  const page_html =
+    url.pathname.startsWith('/files/') &&
+    file_part_start(Object.fromEntries(url.searchParams)) !== undefined;
   if (url.pathname.startsWith('/api/') || page_html) {
     if (request.method() !== 'GET')
       return route.fulfill({

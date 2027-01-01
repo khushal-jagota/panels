@@ -1,4 +1,5 @@
 /** Files from and for the tools of a service. Only the agent that asked, and the User, get one. */
+import { has_user_rights } from '../../core/authority/user_rights.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -75,7 +76,7 @@ export class ServiceFiles {
     );
     if (!row)
       throw new PlannerError('not_found', 'This file is gone. A service file stays for one day.');
-    if (caller.kind !== 'owner' && (caller.kind !== row.owner_kind || caller.id !== row.owner_id))
+    if (!has_user_rights(caller) && (caller.kind !== row.owner_kind || caller.id !== row.owner_id))
       throw new PlannerError('agent_forbidden', 'Only the agent that asked can get this file.');
     return { path: this.stored(file_id), name: row.name };
   }
@@ -111,7 +112,7 @@ export class ServiceFiles {
         state: 'done',
         result: {
           result_file: FILE_LINK + file.fileId,
-          note: 'This is done. The result is large, so it is in a file. Get it with `panels file get`.',
+          note: 'This is done. The result is large, so it is in a file. Get it with `staff file get`.',
         },
       };
     } catch (error) {

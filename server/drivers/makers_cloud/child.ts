@@ -7,7 +7,6 @@ import { create_acp_child_factory } from '../acp/child.ts';
 import type { AnyAgentDriver } from '../core/driver.ts';
 import { conversation_settings } from '../core/environment.ts';
 import type { ExecutorDriverHost } from '../core/executor.ts';
-import { person_questions } from './question.ts';
 
 const PROGRAM = fileURLToPath(new URL('./program.ts', import.meta.url));
 
@@ -23,7 +22,6 @@ export function cloud_child_factory(
       label,
       use_agent_defaults: true,
       ignores_file_links: true,
-      elicitation: person_questions,
       session_models: () => ({ current: '', fixed: true }),
       async launch({ model, reasoning_effort }) {
         if (!host.make_chat_folder)
@@ -45,7 +43,7 @@ export function cloud_child_factory(
           inherited_environment: host.environment,
           environment_overrides: [
             ...conversation_settings(host.environment, manifest),
-            ['PLAN_SERVER_URL', host.panels_server_url],
+            ['REGULAR_STAFF_SERVER_URL', host.panels_server_url],
             ...(worker_process_root ? [worker_process_root_environment(worker_process_root)] : []),
           ],
         };

@@ -46,7 +46,7 @@ it("records the cause with its context, keeps the newest 200, and sends once a c
   expect(requests).toHaveLength(1);
   expect(requests[0].body.version).toBe(1);
   expect(requests[0].body.events).toHaveLength(50);
-  expect(JSON.parse(requests[0].headers["X-Panels-Client"])).toMatchObject({ kind: "browser" });
+  expect(JSON.parse(requests[0].headers["X-Regular-Staff-Client"])).toMatchObject({ kind: "browser" });
   expect(log()).toHaveLength(CONNECTION_LOG_MAX_EVENTS);
   answer = 200;
   await vi.advanceTimersByTimeAsync(CONNECTION_LOG_SEND_GAP_MS);

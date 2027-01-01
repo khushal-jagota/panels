@@ -70,18 +70,18 @@ test('a repeated first message reaches each owner once and the repeat is answere
     });
   });
   for (const [key, value] of Object.entries({
-    PLAN_DB_PATH: path,
-    PLAN_WORKSPACE_ROOT: root,
-    PLAN_PORT: '0',
-    PLAN_SERVER_URL: 'http://127.0.0.1:0',
-    PLAN_TEST_MODE: '1',
-    PLAN_DISPATCH_ENABLED: 'false',
-    PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
-    PLAN_LOGS_DIR: join(root, 'logs'),
-    PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_CREDENTIAL_KEY_PATH: path + '.credential-key',
-    PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
-    PLAN_APP_ROOT: resolve(import.meta.dirname, '../..'),
+    REGULAR_STAFF_DB_PATH: path,
+    REGULAR_STAFF_WORKSPACE_ROOT: root,
+    REGULAR_STAFF_PORT: '0',
+    REGULAR_STAFF_SERVER_URL: 'http://127.0.0.1:0',
+    REGULAR_STAFF_TEST_MODE: '1',
+    REGULAR_STAFF_DISPATCH_ENABLED: 'false',
+    REGULAR_STAFF_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
+    REGULAR_STAFF_LOGS_DIR: join(root, 'logs'),
+    REGULAR_STAFF_BACKUP_DIR: join(root, 'backups'),
+    REGULAR_STAFF_CREDENTIAL_KEY_PATH: path + '.credential-key',
+    REGULAR_STAFF_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
+    REGULAR_STAFF_APP_ROOT: resolve(import.meta.dirname, '../..'),
   }))
     vi.stubEnv(key, value);
   const failures = vi.spyOn(console, 'error');
@@ -143,8 +143,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
           ...(iosBuild === undefined
             ? {}
             : {
-                'x-panels-ios-build': String(iosBuild),
-                'x-panels-client': JSON.stringify({
+                'x-regular-staff-ios-build': String(iosBuild),
+                'x-regular-staff-client': JSON.stringify({
                   kind: 'ios',
                   device_id: 'phone',
                   version: '1',
@@ -395,9 +395,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await copy(0)).toBe(question);
     const offline = await fetch(
       `${server!.address}/api${conversation}/files/page_${message.source_sequence}_0?sealed_page`,
-      { headers: { 'x-panels-offline': '1' } },
+      { headers: { 'x-regular-staff-offline': '1' } },
     );
-    expect(offline.headers.get('x-panels-offline')).toBe('complete');
+    expect(offline.headers.get('x-regular-staff-offline')).toBe('complete');
     expect(await offline.text()).toBe(question);
     await writeFile(join(artifacts, 'plan.html'), 'Second');
     expect(await copy(1)).toBe(plan);
@@ -435,7 +435,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     });
     // Each page in a message has the access of the agent that wrote it, also from an open old tab.
     const browser = (closed_pages?: number) => ({
-      'x-panels-client': JSON.stringify({
+      'x-regular-staff-client': JSON.stringify({
         kind: 'browser',
         device_id: 'laptop',
         version: '1',

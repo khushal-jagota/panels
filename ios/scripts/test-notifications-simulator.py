@@ -20,8 +20,8 @@ import navigation_stub
 INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = os.environ.get("REGULAR_STAFF_PUSH_BUNDLE", "app.panels.ios.pios-notify")
-LANE = os.environ.get("REGULAR_STAFF_PUSH_LANE", "PanelsLaneB")
+BUNDLE = os.environ.get("REGULAR_STAFF_PUSH_BUNDLE", "com.regularstaff.ios.pios-notify")
+LANE = os.environ.get("REGULAR_STAFF_PUSH_LANE", "RegularStaffLaneB")
 PORT = 18763
 
 
@@ -48,7 +48,7 @@ def main():
         return subprocess.call(
             [
                 "lockf",
-                f"/tmp/panels-{LANE}.lock",
+                f"/tmp/regular-staff-{LANE}.lock",
                 sys.executable,
                 __file__,
                 *sys.argv[1:],
@@ -63,7 +63,11 @@ def main():
         if device["name"] == LANE
     ]
     if len(lane) != 1 or lane[0]["state"] != "Booted":
-        raise SystemExit(f"Exactly one {LANE} must already be booted by its owner.")
+        raise SystemExit(
+            f'Exactly one simulator with the name {LANE} must already be booted by its owner. The simulators on '
+            'the Mac got new names: PanelsLaneB is RegularStaffLaneB now, also A and C. Rename it with '
+            '"xcrun simctl rename", or set REGULAR_STAFF_PUSH_LANE to its name.'
+        )
     device = lane[0]["udid"]
     wait_for_notifications(device)
     output = Path(os.environ["REGULAR_STAFF_PUSH_TEST_OUTPUT"]).resolve()
@@ -155,7 +159,7 @@ def main():
                         },
                         "sound": "default",
                         "thread-id": "panels-chief",
-                        "category": "PANELS_MESSAGE_REPLY",
+                        "category": "REGULAR_STAFF_MESSAGE_REPLY",
                     },
                     server_url=base,
                     route="/#/agents/chief-of-staff",
@@ -279,7 +283,7 @@ def main():
                 elif path == "/api/native-push/device-registration":
                     value = {}
                 elif path == "/api/devices":
-                    phone = json.loads(self.headers.get("X-Panels-Client") or "{}")
+                    phone = json.loads(self.headers.get("X-Regular-Staff-Client") or "{}")
                     value = dict(
                         home=dict(name="Studio Mac mini", icon="desktop"),
                         devices=[
@@ -371,9 +375,9 @@ def main():
             [
                 "xcodebuild",
                 "-project",
-                str(ROOT / "ios/Panels.xcodeproj"),
+                str(ROOT / "ios/RegularStaff.xcodeproj"),
                 "-scheme",
-                "PanelsReview",
+                "RegularStaffReview",
                 "-configuration",
                 "Debug",
                 "-destination",
@@ -390,9 +394,9 @@ def main():
                 "1",
                 "-collect-test-diagnostics",
                 "never",
-                "PANELS_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
+                "REGULAR_STAFF_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
                 "CODE_SIGNING_ALLOWED=NO",
-                "-only-testing:PanelsReviewUITests/NotificationDeliveryTests/testDeliveryRepliesAndPreferences",
+                "-only-testing:RegularStaffReviewUITests/NotificationDeliveryTests/testDeliveryRepliesAndPreferences",
                 "test",
             ],
             env=environment,

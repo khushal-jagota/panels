@@ -37,7 +37,21 @@ export interface DisabledGoogleApi {
   name: string;
   address: string | null;
 }
+/** What the Mac of an iMessage account allows. Every page shows this one state. */
+export interface ConnectedMac {
+  machine_id: string;
+  /** Null when Regular Staff does not know the Mac any more. */
+  name: string | null;
+  is_away: boolean;
+  /** What macOS allowed at the last look. Null before the first one. */
+  access: { disk: boolean; contacts: boolean } | null;
+  /** The person pressed "Allow sending". */
+  sending: boolean;
+  /** The home could read messages here before, and macOS now refuses. */
+  reading_stopped?: boolean;
+}
 export interface ConnectionAccount {
+  mac?: ConnectedMac;
   unavailable?: boolean;
   google_api?: DisabledGoogleApi;
   account_id: string;

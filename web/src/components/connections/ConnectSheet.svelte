@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { isAppProtocol } from "../../../../server/shared/appAddress";
   import MessagesSetup from "./MessagesSetup.svelte";
   import { IMESSAGE, PERSONAL_WHATSAPP, message_service } from "../../../../server/shared/message_replies";
   import { renderSVG } from "uqr";
   import { onDestroy, tick } from "svelte";
-  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery } from "../../lib/createQuery";
   import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField, SetupStep } from "../../../../server/shared/connections";
   import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
@@ -41,6 +43,7 @@
   let step = $state(0);
   let newGoogle = $state(false);
   let address = $state("");
+  let customHeader = $state<string | null>(null);
   let connectedHost = $state("");
   let connectedAccount = $state<string | null>(null);
   let entered = $state<Record<string, string>>({});
@@ -59,11 +62,11 @@
     : request?.service === IMESSAGE && (connectedAccount || again) ? "iMessage"
     : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
   const line = $derived(other ? `${accounts.data?.accounts.find(item => item.account_id === other)?.name ?? "Another account"} is connected now. ${request?.account?.name ?? "The first one"} still needs a sign-in.`
-    : request?.service === IMESSAGE ? "Choose what agents can do on your Mac."
+    : request?.service === IMESSAGE ? "All your agents can read what you allow, also what other people wrote to you."
     : phase === "done" && message_service(request?.service ?? "") ? "Ask an agent to read a chat or write a reply. Your permissions in Connections control when agents ask before sending."
     : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
-  const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
+  const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: request?.keyOptional ? "Key, if it needs one" : "Key", input_type: "password", required: !request?.keyOptional, secret: true, placeholder: null, description: null }] }
     : setup?.key_ways[0]);
   const keyPage = $derived(keyWay?.fields.map(field => field.description?.match(/https:\/\/[^\s"'<>)]+[^\s"'<>).,;:]/)?.[0]).find(Boolean));
   /** A saved setup signs in, and a new account can still bring its own. */
@@ -86,7 +89,7 @@
     turn += 1;
     clearTimeout(timer);
     request = next;
-    step = 0; newGoogle = false; address = ""; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null; connectedAccount = null;
+    step = 0; newGoogle = false; address = next.mcpAddress ?? ""; customHeader = next.headerName ?? null; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null; connectedAccount = null;
     openDialog(dialog);
     dialog.focus({ preventScroll: true });
     void read();
@@ -99,7 +102,7 @@
     if (service === IMESSAGE) { phase = "form"; return; }
     if (service === null || service.startsWith("mcp:")) {
       ways = [service === null ? "address" : "sign_in", "key"];
-      way = account && account.auth_type !== "oauth2" ? "key" : ways[0]!;
+      way = request?.initialWay === "key" ? "key" : account && account.auth_type !== "oauth2" ? "key" : ways[0]!;
       phase = "form";
       return;
     }
@@ -132,11 +135,13 @@
   function finish(accountId: string | null): void {
     connectedAccount = accountId;
     if (request?.service === null) connectedHost = new URL(address.trim()).host;
+    request?.onconnected?.();
     phase = "done"; entered = {}; pageUrl = ""; userCode = null;
   }
 
   const target = () => ({
     ...(request!.service === null ? { mcp_address: address.trim() } : { service: request!.service }),
+    ...(request!.found ? { found: request!.found } : {}),
     ...(request!.account ? { account_id: request!.account.account_id } : {}),
   });
   const filled = (fields: readonly SetupField[]) =>
@@ -147,7 +152,7 @@
     phase = "busy";
     error = null;
     // A browser opens a page only on the press itself. The Mac app opens it outside, and needs its address first.
-    const inApp = location.protocol === "panels:";
+    const inApp = isAppProtocol(location.protocol);
     const page = inApp ? null : window.open("", "_blank");
     if (page) page.opener = null;
     try {
@@ -205,7 +210,13 @@
     phase = "busy";
     error = null;
     try {
-      const { account_id } = await connectWithKey({ ...target(), auth_type: keyWay.auth_type, fields: filled(keyWay.fields) });
+      const headerName = added && customHeader !== null ? customHeader.trim() : "";
+      const { account_id } = await connectWithKey({
+        ...target(),
+        auth_type: keyWay.auth_type,
+        fields: filled(keyWay.fields),
+        ...(headerName ? { header_name: headerName } : {}),
+      });
       if (mine === turn) void change(() => finish(account_id));
     } catch (problem) {
       if (mine === turn) void change(() => { phase = "form"; error = connectionProblem(problem); });
@@ -260,12 +271,13 @@
         <h2 id={heading}>{title}</h2>
         {#if line}<span>{line}</span>{/if}
       </div>
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>
+      {:else if request.note && phase === "form"}<p class="center">{request.note}</p>{/if}
       {#if phase === "done"}
         {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>
       {:else if request.service === IMESSAGE}
-        {#key request}<MessagesSetup account={request.account} {close} connected={id => { connectedAccount = id; }} />{/key}
+        {#key request}<MessagesSetup {request} {close} connected={id => { connectedAccount = id; request?.onconnected?.(); }} />{/key}
       {:else if phase === "reading"}
         <RowSkeletons rows={1} label="Loading…" />
       {:else if unread}
@@ -309,9 +321,15 @@
       {:else if way === "key"}
         <form class="form" onsubmit={saveKey}>
           {#if request.service === null}<label class="settings-field">MCP address<input class="settings-input" type="url" placeholder="https://" autocomplete="off" spellcheck="false" bind:value={address} /></label>{/if}
+          {#if added && customHeader !== null}
+            <label class="settings-field">Header name<input class="settings-input" type="text" placeholder="X-API-Key" autocomplete="off" spellcheck="false" bind:value={customHeader} /></label>
+          {/if}
           {#if keyPage}<Button class="wide" href={keyPage} target="_blank" rel="noopener noreferrer">Get a key from {name} ↗</Button>{/if}
           {#each keyWay?.fields ?? [] as item (item.key)}{@render field(item)}{/each}
-          <button type="submit" class="button button--primary wide" disabled={phase === "busy" || !ready(keyWay?.fields ?? []) || (request.service === null && !address.trim())}>{phase === "busy" ? "Checking…" : error ? "Try again" : "Connect"}</button>
+          {#if added}
+            <button type="button" class="other" onclick={() => void change(() => { customHeader = customHeader === null ? "" : null; })}>{customHeader === null ? "Another header" : "The usual header"}</button>
+          {/if}
+          <button type="submit" class="button button--primary wide" disabled={phase === "busy" || !ready(keyWay?.fields ?? []) || (request.service === null && !address.trim()) || (added && customHeader !== null && !customHeader.trim())}>{phase === "busy" ? "Checking…" : error ? "Try again" : "Connect"}</button>
         </form>
       {:else if way === "address"}
         <form class="form" onsubmit={event => { event.preventDefault(); if (address.trim() && phase !== "busy") void signIn(); }}>

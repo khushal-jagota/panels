@@ -439,6 +439,7 @@ describe('projectWebReviewQueue', () => {
       scope: null,
       entries: [],
       counts: null,
+      working_text: null,
       claims: null,
     };
     expect(projectWebReviewQueue(unavailable, emptyOutbox())).toMatchObject({
@@ -478,6 +479,7 @@ describe('projectWebReviewQueue', () => {
       available: true,
       installation_id: 'started-1',
       scope: 'server-1',
+      working_text: null,
       claims: null,
       entries: [ticket, manager],
       counts: { new_entries: 1, skipped_entries: 1, new_cards: 2, skipped_cards: 1 },
@@ -495,9 +497,10 @@ describe('projectWebReviewQueue', () => {
     expect(projectWebReviewQueue(placed, emptyOutbox()).cards.map((card) => card.key)).toEqual(['manager:m1', 'ticket:t1']);
     // Risk: the claims of the night stand before a proposal, or the count leaves them out.
     const claims = { claims: 7, newest: 9, waiting_since: 1, skipped: false };
-    const withClaims = projectWebReviewQueue({ ...placed, claims }, emptyOutbox());
-    expect(withClaims.cards.map((card) => card.key)).toEqual(['manager:m1', 'ticket:t1', 'claims']);
-    expect(withClaims.summary).toEqual({ new: 2, skipped: 1 });
+    const working_text = { text: 'Write short.', waiting_since: 2, skipped: false };
+    const withClaims = projectWebReviewQueue({ ...placed, working_text, claims }, emptyOutbox());
+    expect(withClaims.cards.map((card) => card.key)).toEqual(['manager:m1', 'ticket:t1', 'working_text', 'claims']);
+    expect(withClaims.summary).toEqual({ new: 3, skipped: 1 });
 
     const wholeSkip = skipEntry('t1', 1, ticketMark);
     const pendingWhole = emptyOutbox({ skips: { [skipKey(wholeSkip)]: wholeSkip } });

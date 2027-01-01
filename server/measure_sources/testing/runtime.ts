@@ -25,8 +25,8 @@ export async function run(spec: Spec) {
       changes,
       clock: new TestClock(new Date(spec.now * 1000).toISOString()),
       config: loadConfig('/missing-unit13-config', {
-        PLAN_DB_PATH: spec.db_path,
-        PLAN_TEST_MODE: '1',
+        REGULAR_STAFF_DB_PATH: spec.db_path,
+        REGULAR_STAFF_TEST_MODE: '1',
       }),
       saved_keys: saved_keys_at(database, spec.db_path),
       assert_database_owned() {},

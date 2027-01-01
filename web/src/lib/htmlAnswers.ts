@@ -1,3 +1,4 @@
+import { frameWord } from "./proposalCard/frameWords";
 /** What a page of an agent says about its answers, and the words that go back to the agent. */
 export type AnswerFields = [name: string, values: string[]][];
 export type PageAnswers = {
@@ -11,6 +12,8 @@ export type PageAnswers = {
   hidden: string[];
   /** The words that were last sent from this page in a chat. */
   sent?: string;
+  /** The message box that these answers go with. A page of one message also names that message. */
+  to?: { conversationId: string; sequence?: number };
 };
 /** The button of a question that a person pressed. Only our own script in the frame says it. */
 export type AnswerPress = { name: string; value: string; words: string };
@@ -27,8 +30,8 @@ const isFields = (value: unknown): value is AnswerFields => Array.isArray(value)
 /** The writer of a page can send any message. */
 export function readAnswersMessage(data: unknown): AnswersMessage | null {
   if (typeof data !== "object" || data === null) return null;
-  const { panels, first, title, fields, initial, form, hidden, part } = data as Record<string, unknown>;
-  if (panels !== "answers" || typeof title !== "string" || !isFields(fields) || !isFields(initial)
+  const { first, title, fields, initial, form, hidden, part } = data as Record<string, unknown>;
+  if (frameWord(data) !== "answers" || typeof title !== "string" || !isFields(fields) || !isFields(initial)
     || !Number.isInteger(form) || !Array.isArray(hidden) || !hidden.every((name) => typeof name === "string")) return null;
   return { first: first === true, title, fields, initial, form: form as number, hidden, ...(typeof part === "number" ? { part } : {}) };
 }

@@ -2,7 +2,7 @@
   /** All claims that wait, on one card. The answers go to GBrain, and one that it does not take comes back with what to do. */
   import type { Snippet } from "svelte";
   import { slide } from "svelte/transition";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery } from "../lib/createQuery";
   import { claimHolder, judgeClaims, type WaitingClaim } from "../lib/memory/memory";
   import type { NavigationReviewClaimsItem } from "../lib/types";
   import { queries } from "../lib/queryCatalogue";
@@ -63,7 +63,7 @@
               <small>{claimHolder(claim)}</small>
               {#if claim.problem}<small class="problem" role="alert">{claim.problem}</small>{/if}
             </div>
-            <div class="judge">
+            <div class="judge" data-deck-still>
               <Button variant="ghost" aria-label={`Reject: ${claim.text}`} onclick={() => void judge([claim], false)}>Reject</Button>
               <Button variant="secondary" aria-label={`Accept: ${claim.text}`} onclick={() => void judge([claim], true)}>Accept</Button>
             </div>

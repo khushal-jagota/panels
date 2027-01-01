@@ -1,3 +1,6 @@
+import { has_user_rights } from '../../core/authority/user_rights.ts';
+import { read_handover, after_account_refusal } from './handover.ts';
+import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { default_model_refusal } from '../backend_state.ts';
 import {
   account_for_start,
@@ -141,7 +144,9 @@ async function ensure_child(
   message: Message,
   require_session_load: boolean,
 ): Promise<BackendChild> {
-  const refusal = non_worker_refusal(state.record.backend_key);
+  const program = message.selection_change?.backend_key ?? state.record.backend_key;
+  const fresh = program !== state.record.backend_key || after_account_refusal(message);
+  const refusal = non_worker_refusal(program);
   if (refusal && !worker_ticket_id(state.record.resolved_start()))
     throw new BackendSpawnFailed(refusal);
   if (state.dispatch_blocked)
@@ -174,13 +179,13 @@ async function ensure_child(
   }
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
-  if (missing_saved_session_identifier(host.options.store, state.record)) {
+  if (!fresh && missing_saved_session_identifier(host.options.store, state.record)) {
     // No session was left to recover, so an explicit New conversation must not keep this one.
     if (state.reserved_turn === reservation) state.recovered_failed_child = false;
     throw new SavedSessionMissing();
   }
   const { account_id, ...previous } = state.record.resolved_start();
-  const program = previous.backend_key;
+
   const machine_id = host.options.store.start_admission_database.read(
     (sql) => conversation_machine_id(sql, previous.conversation_id) ?? home_machine_id(sql),
   );
@@ -192,12 +197,13 @@ async function ensure_child(
   );
   if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
   const instance = host.options.backend_registry.require_live(program);
-  const access = access_now(host, state);
+  const access = access_now(host, state, program);
   const resolved = new ResolvedConversationStart({
     ...previous,
+    backend_key: program,
     // An older machine does not know an account, so the first one is not named.
     ...(account.account_id === program ? {} : { account_id: account.account_id }),
-    ...(switching ? { previous_account_id: state.record.account_id } : {}),
+    ...(switching && !fresh ? { previous_account_id: state.record.account_id } : {}),
     model: message.selection_change?.model ?? previous.model,
     reasoning_effort: message.selection_change
       ? message.selection_change.reasoning_effort
@@ -212,6 +218,13 @@ async function ensure_child(
     message_files: host.options.message_files,
   });
   child_access.set(child, access);
+  if (fresh)
+    reservation.new_session = {
+      backend_key: program,
+      account_id: target,
+      vendor_session_cursor: null,
+      composer_catalog: [],
+    };
   const retained = host.retained_run(state);
   if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
   state.retained_child_reference = retained.reference;
@@ -228,7 +241,7 @@ async function ensure_child(
   try {
     await host.native_operation(() =>
       start_session(child, resolved, {
-        vendor_session_cursor: state.record.vendor_session_cursor,
+        vendor_session_cursor: fresh ? null : state.record.vendor_session_cursor,
         ...(require_session_load ? { require_session_load: true } : {}),
       }),
     );
@@ -240,10 +253,17 @@ async function ensure_child(
       throw new SessionLoadFailed(
         'Regular Staff cannot confirm that the old turn stopped in this workspace and session.',
       );
-    if (switching) {
+    if (switching || fresh) {
       // A removal can race a slow resume. Never publish the new account until the child is ready.
       await state.lock.run(async () => {
         owned(host, state, reservation);
+        if (fresh) {
+          const refusal = database.read((sql) =>
+            account_switch_refusal(sql, program, target, machine_id, true),
+          );
+          if (refusal) throw new BackendSpawnFailed(refusal);
+          return;
+        }
         await host.persist(
           state,
           () =>
@@ -302,10 +322,13 @@ async function compose(
   state: ConversationState,
   content: MessageContent,
   instructions: BackendChild['instructions'],
+  fresh: boolean,
 ): Promise<MessageContent> {
   const role = state.record.role_text;
-  if (role === null || state.has_delivered_prompt) return content;
-  const entry = host.options.backend_registry.get(state.record.backend_key);
+  if (role === null || (!fresh && state.has_delivered_prompt)) return content;
+  const entry = host.options.backend_registry.get(
+    state.reserved_turn?.new_session?.backend_key ?? state.record.backend_key,
+  );
   const driver = entry?.kind === 'live' ? entry.instance : entry?.driver;
   if (
     driver?.capabilities.sessions.providesWorkerRole &&
@@ -313,9 +336,10 @@ async function compose(
   )
     return content;
   if (
-    await host.persist(state, () =>
+    !fresh &&
+    (await host.persist(state, () =>
       host.options.store.has_delivered_prompt(state.record.conversation_id),
-    )
+    ))
   ) {
     state.has_delivered_prompt = true;
     return content;
@@ -361,14 +385,19 @@ export async function deliver_prompt(
 ): Promise<DeliveryAttempt> {
   batch = batch.filter((message) => !message.dispatch_note);
   const first = batch[0];
+  const previous = state.record.backend_key;
+  const program = first.selection_change?.backend_key ?? previous;
+  const retry = after_account_refusal(first);
+  const fresh = program !== previous || !!retry;
   const target_account = first.selection_change?.account_id;
   const switching = target_account !== undefined && target_account !== state.record.account_id;
-  if (switching) {
+  if (switching || program !== previous) {
     const reason = host.options.store.start_admission_database.read((sql) => {
-      if (first.sender?.kind !== 'owner') return 'Only the User can change accounts in a chat.';
+      if (!first.sender || !has_user_rights(first.sender) || !target_account)
+        return 'Only the User or The Boss can change accounts in a chat.';
       const machine =
         conversation_machine_id(sql, state.record.conversation_id) ?? home_machine_id(sql);
-      return account_switch_refusal(sql, state.record.backend_key, target_account, machine);
+      return account_switch_refusal(sql, program, target_account, machine, fresh);
     });
     if (reason)
       return result({
@@ -382,7 +411,7 @@ export async function deliver_prompt(
     requested === null
       ? null
       : host.options.delivery_model_refusal(
-          state.record.backend_key,
+          program,
           requested,
           state.record.conversation_id,
           target_account,
@@ -461,10 +490,11 @@ export async function deliver_prompt(
     return result({ suppression_reason: 'automatic_compaction_child_stopped' });
   // The child's backend may have no live instance on this home. Its driver still says how a
   // running child takes the change.
-  const entry = host.options.backend_registry.get(state.record.backend_key);
+  const entry = host.options.backend_registry.get(program);
   const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
   // Wait for the same session checks on a new start and after a home restart.
   const require_session_load =
+    fresh ||
     switching ||
     !requested ||
     state.interrupted_session !== null ||
@@ -597,7 +627,14 @@ export async function deliver_prompt(
     }
     const instructions = target.instructions;
     const sender_content = one_prompt_from(survivors, instructions?.message);
-    let wire_content = await compose(host, state, sender_content, instructions);
+    const incoming = fresh
+      ? prefix_message_content_text(
+          sender_content,
+          await read_handover(host.options, state.record.conversation_id, !!retry),
+          ROLE_TEXT_PROMPT_SEPARATOR,
+        )
+      : sender_content;
+    let wire_content = await compose(host, state, incoming, instructions, fresh);
     if (interruption_notice !== null)
       wire_content = with_notice_in_front(host, state, interruption_notice, wire_content);
     // Each message goes to an agent with the access of now. It starts a new turn, so a new child for
@@ -606,6 +643,12 @@ export async function deliver_prompt(
       throw new NeedsRebind(`${planner.driver_kind} restarts so its access applies`);
     owned(host, state, reservation);
     host.start_admission.bind_source(reservation.token, target);
+    if (fresh) {
+      const label = (key: typeof program) => built_in_driver_of(key)?.client.label ?? key;
+      reservation.handover = retry
+        ? 'Continuing from a written summary on the chosen account.'
+        : 'Changed from ' + label(previous) + ' to ' + label(program) + '.';
+    }
     reservation.messages = survivors;
     reservation.prompt_write_attempted = true;
     const attempts = begin_message_attempt(
@@ -639,7 +682,8 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
-    if (had_child && switching) throw new NeedsRebind('Changing accounts requires a new process.');
+    if (had_child && (switching || fresh))
+      throw new NeedsRebind('Changing accounts requires a new process.');
     if (had_child && planner !== null) {
       const current = selection_of(child);
       const plan = planner.plan_selection_transition({
@@ -860,6 +904,8 @@ async function save_started_turn(
         prompt: prompt_row(first, options.mode),
         extra_prompts: rest.map((message) => prompt_row(message, options.mode)),
         model_change: change,
+        handover: state.reserved_turn?.handover,
+        new_session: state.reserved_turn?.new_session,
         lifecycle: [
           turn_fact(running.token, S.running),
           ...open_prompt_fact(host, running.token, S.started),
@@ -874,6 +920,15 @@ async function save_started_turn(
       }),
     [field_mutation(state, 'running_turn', running)],
   );
+  if (state.reserved_turn?.new_session) {
+    state.record = new ConversationRecord({
+      ...state.record,
+      ...state.reserved_turn.new_session,
+      model: change?.model ?? state.record.model,
+      reasoning_effort: change ? change.reasoning_effort : state.record.reasoning_effort,
+    });
+    state.reserved_turn.new_session = undefined;
+  }
   host.note_written(state, written);
   const owner_rows = written.filter(
     (row) => row.payload.kind === 'prompt' && row.payload.sender?.kind === 'owner',
@@ -1366,6 +1421,13 @@ async function deliver_and_record(
       return new PromptDeliveryStarted();
     } finally {
       if (state.phase !== 'starting') {
+        if (
+          reservation.new_session &&
+          state.child &&
+          !state.child_is_quarantined &&
+          !reservation.prompt_accepted
+        )
+          drop_child(host, state, state.child);
         state.reserved_turn = null;
         reservation.resolved.resolve();
       }

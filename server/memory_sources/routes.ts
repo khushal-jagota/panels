@@ -14,6 +14,7 @@ const one = (properties: Record<string, object>) => ({
 const CHANGE_SCHEMA = {
   oneOf: [
     one({ account_id: id, learns: { type: 'boolean' } }),
+    one({ account_id: id, learns_contacts: { type: 'boolean' } }),
     one({ account_id: id, channels: { type: 'array', maxItems: 1000, items: id } }),
     one({
       account_id: id,
@@ -35,7 +36,10 @@ export function create_memory_source_routes(
           'Only the User can choose what the memory reads.',
         );
     };
-    app.get('/memory/sources', async () => sources.view());
+    app.get('/memory/sources', async () => {
+      sources.look_at_macs();
+      return sources.view();
+    });
     app.get<{ Params: { account_id: string } }>(
       '/memory/sources/:account_id/channels',
       async (request) => {
@@ -49,6 +53,18 @@ export function create_memory_source_routes(
       async (request) => {
         only_the_user(request);
         return sources.calendars(request.params.account_id);
+      },
+    );
+    app.get<{ Params: { key: string } }>('/memory/sources/:key/archive', async (request) => {
+      only_the_user(request);
+      return sources.archive(request.params.key);
+    });
+    app.post<{ Params: { key: string }; Body: { action: 'archive' | 'restore' } }>(
+      '/memory/sources/:key/archive',
+      { schema: { body: one({ action: { enum: ['archive', 'restore'] } }) } },
+      async (request) => {
+        only_the_user(request);
+        return sources.archive(request.params.key, request.body.action);
       },
     );
     app.patch('/memory/sources', { schema: { body: CHANGE_SCHEMA } }, async (request) => {

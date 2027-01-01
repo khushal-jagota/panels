@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "./node_modules/.bin/svelte-check --tsconfig ./tsconfig.json",
+    "check": "node scripts/check-query-imports.mjs && ./node_modules/.bin/svelte-check --tsconfig ./tsconfig.json",
     "build": "./node_modules/.bin/vite build",
     "preview": "./node_modules/.bin/vite preview --host 127.0.0.1",
     "test:vitest": "npm run test --",
@@ -15,6 +15,7 @@
     "@tanstack/svelte-query": "6.1.48",
     "chart.js": "^4.5.1",
     "d3-dsv": "3.0.1",
+    "fflate": "0.8.2",
     "motion": "^12.23.24",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

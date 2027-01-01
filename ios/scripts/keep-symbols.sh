@@ -1,9 +1,9 @@
 #!/bin/bash
 # Keep the symbols of a release archive on this Mac, so that crash reports from an iPhone can be read.
-# Usage: keep-symbols.sh <Panels.xcarchive>
+# Usage: keep-symbols.sh <RegularStaff.xcarchive>
 set -euo pipefail
-archive=${1:?Usage: keep-symbols.sh <Panels.xcarchive>}
-store=${PANELS_SYMBOLS_DIR:-$HOME/Library/Developer/RegularStaff/iphone-symbols}
+archive=${1:?Usage: keep-symbols.sh <RegularStaff.xcarchive>}
+store=${REGULAR_STAFF_SYMBOLS_DIR:-$HOME/Library/Developer/RegularStaff/iphone-symbols}
 
 value() { plutil -extract "ApplicationProperties.$1" raw "$archive/Info.plist"; }
 name="$(value CFBundleShortVersionString)-$(value CFBundleVersion)"

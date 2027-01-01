@@ -1,17 +1,20 @@
 import { inspect } from 'node:util';
 import { RealClock } from '../core/clock.ts';
 import type { Clock } from '../core/clock.ts';
-import { calendar_date, local_date, local_midnight, offset_date } from '../measures/logic/dates.ts';
+import {
+  calendar_date,
+  local_date,
+  local_midnight,
+  offset_date,
+  system_zone,
+} from '../measures/logic/dates.ts';
 interface CalendarDate extends Date {
   calendar_iso?: string;
   calendar_zone?: string;
 }
-export function server_zone(): string {
-  return process.env.TZ?.replace(/^:/, '') || 'localtime';
-}
 export function server_calendar(now: Date): Date {
   const copy = new Date(now) as CalendarDate;
-  copy.calendar_zone = server_zone();
+  copy.calendar_zone = system_zone();
   return copy;
 }
 export function with_calendar_iso(now: Date, calendar_iso?: string): Date {
