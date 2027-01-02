@@ -741,6 +741,13 @@ export async function drain_held_prompts(
         host.mark_eligible_held(state);
         return null;
       }
+      const retry = queue[0]!.delivery_retry;
+      if (retry && Date.now() < retry.after_ms) {
+        set_phase(state, 'idle');
+        deprioritize_held(host, state);
+        host.defer_start_drain(state);
+        return null;
+      }
       const batch = leading_run_that_can_share_a_turn(queue);
       // Task notices enter the held line at event commit, also after a restart.
       register_held_automatic(host, state, batch);

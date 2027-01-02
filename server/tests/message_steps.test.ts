@@ -408,7 +408,7 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     await b.home.send('three');
     await b.home.end();
     await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'two', expect.stringMatching(/^two.*three$/s)]);
+    expect(b.machine.received).toEqual(['hello', 'two', 'two', 'three']);
     expect(b.home.status('two')).toBe('delivered');
   },
   async 'withdrawal and correction cancel a retry across a crash'(b) {
@@ -1598,3 +1598,50 @@ test('a replaced machine retries unconfirmed prompts and respects a Stop', async
         expect(continued, row).toBe(false);
       });
 }, 60_000);
+
+// One lost reply does not prove that a persistent failure frees the queue.
+test('a prompt that repeatedly loses its answer ends alone and releases the next message', async () => {
+  const { read_page } = await import('../conversation/views/data/storage.ts');
+  for (const kind of ['unknown', 'exit'])
+    await bench(async (b) => {
+      await first_turn(b);
+      await b.home.send('bad');
+      const attempts: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        const cmd = await b.home.take('write_prompt');
+        attempts.push(Date.now());
+        expect(b.machine.received.at(-1)).toMatch(/bad$/);
+        if (i === 0) await b.home.send('next');
+        if (kind === 'exit') await replace_machine(b);
+        else
+          await b.home.answer(
+            cmd,
+            { error_type: 'PromptWriteFailed', error_message: 'lost' },
+            'uncertain',
+          );
+      }
+      await b.settle();
+      expect(attempts[1]! - attempts[0]!).toBeGreaterThanOrEqual(1000);
+      expect(attempts[2]! - attempts[1]!).toBeGreaterThanOrEqual(4000);
+      expect(owner_send_outcome(b.database, CHIEF, 'bad')).toMatchObject({
+        outcome: 'refused',
+        refusal_reason: 'write_to_backend_failed',
+        reason:
+          kind === 'exit'
+            ? 'The machine process ended before it confirmed delivery.'
+            : 'The agent did not confirm delivery after three attempts.',
+      });
+      expect(b.home.status('next')).toBe('delivered');
+      expect(b.machine.received.filter((text) => text.includes('next'))).toHaveLength(1);
+      expect(b.machine.received.filter((text) => text.endsWith('bad'))).toHaveLength(3);
+      const rows = b.database.read((sql) =>
+        read_page(sql, 'core', 'full').items.filter(
+          (i) => i.kind === 'row' && i.row_kind === 'prompt_refused',
+        ),
+      );
+      expect(rows).toHaveLength(1);
+      await b.home.send('retry', 'queue', 'bad');
+      await b.settle();
+      expect(b.home.status('retry')).toBe('delivered');
+    });
+}, 45000);

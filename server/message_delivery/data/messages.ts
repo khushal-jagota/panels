@@ -45,7 +45,11 @@ import {
 import { push_refused_reply } from '../../notifications/refused_replies.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import { MAX_PENDING_AGENT_MESSAGES, MAX_PENDING_AGENT_MESSAGE_BYTES } from '../configuration.ts';
-import { RecipientDeliveryStale, type MessageAttempt } from '../contracts.ts';
+import {
+  DELIVERY_RETRY_DELAYS_MS,
+  RecipientDeliveryStale,
+  type MessageAttempt,
+} from '../contracts.ts';
 import {
   recipient_keeps_notices,
   recipient_lifecycle,
@@ -785,13 +789,31 @@ function tell_of_outcome(
   const now = Math.floor(Date.now() / 1000);
   const cause = outcome.refusal_reason ?? outcome.reason;
   const reason = typeof cause === 'string' ? cause : null;
-  settle_submission(tx, message_id, outcome.fate === 'injected' ? 'joined' : state, now, reason);
+  // A new notice or step opener would restart the same work with a fresh retry count.
+  const exhausted =
+    state === 'refused' &&
+    reason === 'write_to_backend_failed' &&
+    before?.payload &&
+    JSON.parse(before.payload).delivery_retry?.failures === DELIVERY_RETRY_DELAYS_MS.length;
+  settle_submission(
+    tx,
+    message_id,
+    outcome.fate === 'injected' ? 'joined' : state,
+    now,
+    exhausted ? 'delivery_attempts_exhausted' : reason,
+  );
   if (
     before !== undefined &&
     !FINAL.includes(before.state) &&
     (state === 'refused' || state === 'discarded')
   ) {
-    tell_the_sender_it_failed(tx, before, state, reason, now);
+    tell_the_sender_it_failed(
+      tx,
+      before,
+      state,
+      exhausted && typeof outcome.reason === 'string' ? outcome.reason.replace(/\.$/, '') : reason,
+      now,
+    );
     if (before.sender_kind === 'owner') {
       // The page is open again, and only the message can still say what it answered.
       const pages = state === 'refused' ? pages_answered_by(tx, message_id, before.outcome) : [];

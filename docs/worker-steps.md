@@ -67,7 +67,7 @@ One guarded write repeats every readiness check and moves the queued attempt to 
 | refused because somebody stopped it before the agent got it | The attempt becomes waiting, as after a Stop of its turn. The next message that comes after the Stop brings the opener to the Worker, in the same prompt or before it. |
 | refused because the backend did not start, Worker-owned stage | The attempt becomes errored. The failed conversation stays for an explicit restart. |
 | any other refusal, or suppressed | The attempt closes and a new queued one opens. It [waits](needs.md#the-mover) before the next try. |
-| no answer | The message stays pending. The home checks the saved command and retries automatically if the outcome is unknown. |
+| no answer | The message stays pending. The home checks the saved command. Three attempts without confirmation end in a refusal. An offline machine can return at any time. |
 | dropped because its need ended | Nothing. Done or a send back already ended the step. |
 
 An outcome that settles later, for example after a restart, reaches the step owner from the record of the message, in the same write, through the step-opener need that sent it. It changes only the attempt that sent the opener, so a late outcome never touches a newer step.

@@ -8,7 +8,6 @@ import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { stringify_python_json } from '../core/http/numeric_json.ts';
-import { PromptDeliveryRefusalReason } from '../conversation/contracts.ts';
 import type { ConversationEventKind, ConversationEventPayload } from '../conversation/events.ts';
 import { conversation_event_payload_from_canonical_json } from '../conversation/record/codec.ts';
 import type { RequestDelivery, RequestDeliveryStatus } from '../shared/conversationView.ts';
@@ -49,13 +48,8 @@ export function delivery_status(
       return ['started', null];
     case 'prompt_delivery_uncertain':
       return ['queued', null];
-    case 'prompt_delivery_refused': {
-      const reason = payload.refusal_reason;
-      return [
-        reason === PromptDeliveryRefusalReason.write_to_backend_failed ? 'uncertain' : 'refused',
-        reason,
-      ];
-    }
+    case 'prompt_delivery_refused':
+      return ['refused', payload.refusal_reason];
     case 'prompt_discarded':
       return ['canceled', null];
     default:

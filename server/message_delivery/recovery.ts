@@ -26,7 +26,7 @@ import { resume_accepted } from '../conversation/runtime/send.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
-import { RecipientDeliveryStale } from './contracts.ts';
+import { DELIVERY_RETRY_DELAYS_MS, RecipientDeliveryStale } from './contracts.ts';
 import {
   conversations_with_queues,
   decode_message,
@@ -45,7 +45,7 @@ type OpenMessage = MessageRow & { conversation_id: string; payload: string };
 /** What the commands of the current try prove. Elapsed time and equal words prove nothing. */
 type Proof =
   | { readonly kind: 'none' | 'unfinished' }
-  | { readonly kind: 'unknown'; readonly safe_reason: string | null }
+  | { readonly kind: 'unknown'; readonly safe_reason: string | null; readonly replaced: boolean }
   | { readonly kind: 'accepted'; readonly mode: PromptDeliveryMode }
   | {
       readonly kind: 'never_arrived';
@@ -98,7 +98,13 @@ function proof_of_delivery(host: SqliteProcessConversationSystem, row: OpenMessa
           ({ outcome }) => outcome?.result.error_type === 'NeedsRebind',
         ),
       }
-    : { kind: 'unknown', safe_reason };
+    : {
+        kind: 'unknown',
+        safe_reason,
+        replaced: outcomes.some(
+          ({ outcome }) => outcome?.result.reason === 'executor_process_replaced',
+        ),
+      };
 }
 
 /** Write the outcome in the chat, unless another try or a stronger proof came first. */
@@ -180,6 +186,36 @@ async function recover(host: SqliteProcessConversationSystem, row: OpenMessage):
     )
   )
     return record_outcome(host, row, message, discarded_row(message));
+  const failures = (message.delivery_retry?.failures ?? 0) + 1;
+  // An answered command can leave its old agent quarantined. Wait for proof of its stop before starting another.
+  if (
+    retry &&
+    state.delivery_uncertain &&
+    state.child_is_quarantined &&
+    state.child &&
+    state.retained_child_reference &&
+    !state.being_killed
+  )
+    host.discard_child(state, state.child);
+  if (retry && failures > DELIVERY_RETRY_DELAYS_MS.length) {
+    const reason =
+      proof.kind === 'unknown' && proof.replaced
+        ? 'The machine process ended before it confirmed delivery.'
+        : 'The agent did not confirm delivery after three attempts.';
+    await record_outcome(
+      host,
+      row,
+      message,
+      refused_row(
+        message,
+        mode,
+        R.write_to_backend_failed,
+        (proof.kind === 'unknown' && proof.safe_reason) || reason,
+      ),
+    );
+    host.schedule_drain(state);
+    return;
+  }
   const file_failure = row.state === 'waiting' ? failed_file_preparation(host, row) : null;
   if (file_failure !== null)
     return record_outcome(
@@ -203,7 +239,15 @@ async function recover(host: SqliteProcessConversationSystem, row: OpenMessage):
       database.read((sql) => require_message_target(sql, row.message_order));
       host.hold_prompt(
         state,
-        retry ? message : { ...message, queue_reason: PromptQueueReason.steer_refused },
+        retry
+          ? {
+              ...message,
+              delivery_retry: {
+                failures,
+                after_ms: Date.now() + DELIVERY_RETRY_DELAYS_MS[failures - 1]!,
+              },
+            }
+          : { ...message, queue_reason: PromptQueueReason.steer_refused },
       );
     });
     release_admission_leases();
