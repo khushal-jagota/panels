@@ -2,9 +2,13 @@ import { script_agent, SCRIPT_HOME } from '../../agent_identity/scripts.ts';
 import { current_conversation } from '../../request_cards/origin.ts';
 import type { FastifyRequest } from 'fastify';
 import { OWNER } from '../contracts.ts';
-import type { RequestContext } from '../contracts.ts';
+import type { Asker, RequestContext, RequestIdentity } from '../contracts.ts';
 import type { Database, ReadSql } from '../database/contracts.ts';
 import { authenticate_launch_token } from '../../agent_identity/data.ts';
+import { declared_client } from '../../client_versions/identity.ts';
+import type { ClientIdentity } from '../../client_versions/contracts.ts';
+import { user_wrote_in_turn } from '../../conversation/record/data/sender.ts';
+import { FIRST_PERSON, person_at } from './person.ts';
 
 export const IN_PROCESS_REQUEST_CONTEXT = Symbol('verified in-process request context');
 export const REQUEST_IDENTITY_READER = Symbol('request identity reader');
@@ -52,4 +56,41 @@ export function requestContext(request: FastifyRequest, sql?: ReadSql): RequestC
   return !not_the_owner && !identityRequest[TRUSTED_INGRESS_CONFIGURED]
     ? { principal: OWNER, conversationId: null }
     : unidentified;
+}
+
+/** The one place that says who sent a request, for the rights and for the record of changes. */
+export function request_identity(request: FastifyRequest, sql: ReadSql): RequestIdentity {
+  const context = requestContext(request, sql);
+  const { principal, conversationId } = context;
+  if (principal.kind === 'unidentified')
+    return { ...context, who: { kind: 'not_known' }, for_whom: null };
+  if (principal.kind === 'owner') {
+    const signed_in = (request as IdentityRequest).authenticatedOwner === true;
+    const client = declared_client(request.headers['x-regular-staff-client']);
+    return {
+      ...context,
+      who: person_at(signed_in, client) ?? { kind: 'not_known' },
+      for_whom: null,
+    };
+  }
+  const token = request.headers.authorization?.trim().split(/\s+/)[1] ?? '';
+  // A script runs on a timer, so no message of the newest turn asked for what it does.
+  const is_script = script_agent((request as IdentityRequest)[SCRIPT_HOME], token) !== undefined;
+  const for_whom =
+    !is_script && conversationId !== null && user_wrote_in_turn(sql, conversationId)
+      ? FIRST_PERSON
+      : null;
+  return {
+    ...context,
+    who: { kind: 'agent', agent: principal, conversation_id: conversationId },
+    for_whom,
+  };
+}
+/** The same answer for a live connection, which is no request of Fastify. */
+export function live_connection_asker(
+  names_an_agent: boolean,
+  signed_in: boolean,
+  client: ClientIdentity,
+): Asker {
+  return (names_an_agent ? null : person_at(signed_in, client)) ?? { kind: 'not_known' };
 }
