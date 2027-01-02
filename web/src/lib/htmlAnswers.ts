@@ -44,15 +44,20 @@ const indented = (text: string) => text.replace(/\r\n|[\n\v\f\r\u0085\u2028\u202
 
 /** What goes from one page: its title, and each field with its words. A field that the person emptied says so. */
 export type GoingAnswers = { title: string; answers: { name: string; words: string }[] };
-export function goingAnswers({ title, fields, initial, hidden }: PageAnswers): GoingAnswers {
+/** Older drafts kept the page author's defaults alongside edits. */
+export function submittedFields({ fields, initial }: PageAnswers): AnswerFields {
   const before = new Map(initial);
-  const answers = fields.flatMap(([name, values]) => {
-    const words = written(values);
-    if (!words.length && !written(before.get(name) ?? []).length) return [];
-    if (hidden.includes(name) && JSON.stringify(values) === JSON.stringify(before.get(name))) return [];
-    return [{ name: oneLine(name), words: words.join(", ") || "(empty)" }];
+  return fields.filter(([name, values]) => {
+    const original = before.get(name) ?? [];
+    return JSON.stringify(values) !== JSON.stringify(original) && (written(values).length || written(original).length);
   });
-  return { title: oneLine(title), answers };
+}
+
+export function goingAnswers(page: PageAnswers): GoingAnswers {
+  const answers = submittedFields(page).map(([name, values]) => ({
+    name: oneLine(name), words: written(values).join(", ") || "(empty)"
+  }));
+  return { title: oneLine(page.title), answers };
 }
 
 /** What goes to the agent after this press, or null when the page says another answer than its button.

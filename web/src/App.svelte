@@ -13,6 +13,8 @@
   import { returnSign } from "./lib/review/returnSign";
   import { startMessageSending } from "./lib/outbox/messageSender";
   import { selectMessageHome } from "./lib/outbox/storage";
+  import { opensInPlace } from "./lib/workspaceRailInteraction";
+  import { forgetReviewPlace } from "./lib/review/returnPlace";
   import { reviewSkips } from "./lib/review/skipStore.svelte";
   import { readMarks } from "./lib/review/readMarks.svelte";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
@@ -417,7 +419,11 @@
   let routeShape = $derived(route.name === "review" ? "block" as const : "document" as const);
 
   function selectReview(event: MouseEvent): void {
-    if (route.name !== "review" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!opensInPlace(event)) return;
+    if (route.name !== "review") {
+      forgetReviewPlace();
+      return;
+    }
     event.preventDefault();
     closeSidebar();
     reviewSelection += 1;
