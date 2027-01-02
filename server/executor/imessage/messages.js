@@ -41,15 +41,14 @@
          LEFT JOIN handle h ON h.ROWID=j.handle_id`, []);
       return { result: { rows } };
     }
-    if (after === null) {
-      const [{ mark }] = sql('SELECT COALESCE(MAX(ROWID),0) AS mark FROM message', []);
-      return { result: { messages: [], mark: String(mark) } };
-    }
+    const older = Array.isArray(rooms);
+    // Capture the end before filtering. Even a page of only events advances the mark.
+    const end = older ? null : sql('SELECT COALESCE(MAX(ROWID),0) AS mark FROM message', [])[0].mark;
+    if (after === null) return { result: { messages: [], mark: String(end) } };
     const contact = address => {
       const name = names.get(normalize(address));
       return name ? { address, name } : { address };
     };
-    const older = Array.isArray(rooms);
     const messages = [];
     let cursor = Number(older ? before ?? Number.MAX_SAFE_INTEGER : after);
     if (!Number.isSafeInteger(cursor) || cursor < 0) return { error: 'Invalid Messages position.' };
@@ -62,8 +61,11 @@
         c.ROWID AS room, c.guid AS conversation, c.display_name AS title, c.chat_identifier AS peer
        FROM message m JOIN chat_message_join j ON j.message_id=m.ROWID
        JOIN chat c ON c.ROWID=j.chat_id LEFT JOIN handle h ON h.ROWID=m.handle_id
-       WHERE ${older ? 'c.guid IN (SELECT value FROM json_each(?)) AND' : ''} m.ROWID ${older ? '<' : '>'} ? ORDER BY m.ROWID ${older ? 'DESC' : 'ASC'} LIMIT ?`,
-      [...(older ? [JSON.stringify(rooms)] : []), cursor, page+1]);
+       WHERE ${older ? 'c.guid IN (SELECT value FROM json_each(?)) AND m.ROWID < ?' : 'm.ROWID <= ? AND m.ROWID > ?'}
+         AND COALESCE(m.associated_message_type, 0) NOT BETWEEN 2000 AND 3999
+         AND COALESCE(m.item_type, 0) NOT BETWEEN 1 AND 3
+       ORDER BY m.ROWID ${older ? 'DESC' : 'ASC'} LIMIT ?`,
+      [older ? JSON.stringify(rooms) : end, cursor, page+1]);
     for (const item of items) {
       const group = item.conversation.includes(';+;');
       const peers = sql(
@@ -91,7 +93,7 @@
         sent: !!item.sent,
       });
     }
-    return { result: { messages, mark: String(cursor), next: null } };
+    return { result: { messages, mark: String(end ?? cursor), next: null } };
   }
   const members = new Map();
   if (action === 'list_chats' || chat) {
