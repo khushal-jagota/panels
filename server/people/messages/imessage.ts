@@ -5,7 +5,6 @@ import { IMESSAGE, WRITE_ANSWER } from '../../shared/message_replies.ts';
 import type { Message, MessageService, OutgoingMessage, WriteResult } from './contracts.ts';
 
 export const people = { built_in: 'people', name: 'People' };
-type Outgoing = OutgoingMessage & { fileId?: string };
 type Entry = Omit<Message, 'service' | 'account'> & { sent: boolean };
 type Page = { messages: Entry[]; mark: string; next: string | null };
 const unknown: WriteResult = { state: 'cannot tell' };
@@ -37,9 +36,9 @@ export function imessage(
   // Messages does not carry our attempt ID. Keep only the position before each attempt.
   const positions = new Map<string, string>();
   const attempts = new Map<string, Promise<WriteResult>>();
-  async function confirmed(out: Outgoing) {
+  async function confirmed(out: OutgoingMessage) {
     let after = positions.get(out.attempt);
-    if (!after || out.fileId) return;
+    if (!after) return;
     let match: Entry | undefined;
     for (;;) {
       const result = await page({ after });
@@ -60,7 +59,7 @@ export function imessage(
       after = result.next;
     }
   }
-  async function send(out: Outgoing): Promise<WriteResult> {
+  async function send(out: OutgoingMessage): Promise<WriteResult> {
     const chat = out.conversation || (out.to.length === 1 && out.to[0]?.address);
     if (!chat) return { state: 'refused', reason: 'Choose one address or an existing chat.' };
     try {
@@ -73,7 +72,7 @@ export function imessage(
       const answer = await connections.run(caller, {
         account,
         tool: WRITE_ANSWER,
-        input: { chat, text: out.text, ...(out.fileId && { fileId: out.fileId }) },
+        input: { chat, text: out.text },
       });
       if (answer.state === 'failed')
         return answer.code === NO_ANSWER ? unknown : { state: 'refused', reason: answer.message };
@@ -96,14 +95,14 @@ export function imessage(
     async openFile(message: string, file: string) {
       return (await read('/people/file', { message, file })) as Uint8Array;
     },
-    write(out: Outgoing) {
+    write(out: OutgoingMessage) {
       const prior = attempts.get(out.attempt);
       if (prior) return prior;
       const result = send(out);
       attempts.set(out.attempt, result);
       return result;
     },
-    async isItThere(out: Outgoing) {
+    async isItThere(out: OutgoingMessage) {
       const result = await attempts.get(out.attempt);
       if (result?.state === 'refused') return 'no';
       if (result?.state === 'sent') return 'yes';

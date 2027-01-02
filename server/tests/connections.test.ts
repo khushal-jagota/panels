@@ -2517,9 +2517,6 @@ async function check_imessage(
   });
   expect(await service.openFile('1', 'file-2')).toEqual(Buffer.from('second'));
   await expect(service.openFile('2', 'file-2')).rejects.toThrow('unavailable');
-  expect(await service.write({ ...out, attempt: 'file', text: '', fileId })).toEqual({
-    state: 'cannot tell',
-  });
   const ask = mac.macs.ask.bind(mac.macs);
   const delivery = vi.spyOn(runtime.macs!, 'ask').mockImplementation(async (id, request, bytes) => {
     const response = await ask(id, request, bytes);
@@ -2534,7 +2531,7 @@ async function check_imessage(
     id: 'receipt',
   });
   delivery.mockRestore();
-  expect(mac.sent.splice(3)).toEqual(['iMessage', 'iMessage', 'iMessage']);
+  expect(mac.sent.splice(3)).toEqual(['iMessage', 'iMessage']);
   mac.sleep();
   await expect(service.readSince(updates.mark)).rejects.toThrow('away');
   mac.wake();
@@ -2549,6 +2546,10 @@ async function check_imessage(
   expect(mac.sent).toHaveLength(3);
   await call('PUT', '/dangerous-mode', { enabled: false });
   await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'changes' });
+  expect(await service.write({ ...out, attempt: 'ask' })).toMatchObject({
+    state: 'refused',
+    reason: expect.stringContaining('needs an approval'),
+  });
   mac.expireNext();
   const expired = await run('write_answer', { chat: direct.chat, text: mac.token });
   await allow(expired.card_id);
