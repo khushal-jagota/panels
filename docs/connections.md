@@ -322,3 +322,14 @@ Running Claude Code and Codex sessions report account tools and plugin servers (
 - If a key is missing or is not in the file, the sheet asks the person for it. The answer holds the address only if that address is plain.
 - An account keeps the mark of each row that it belongs to (`server/connections/found_marks.ts`). The mark is the fingerprint of the address and the key. For a key in a variable, it also names the computer. The same key from a second program or computer does not make a second account, and the row says "Connected" after a reload. An account that the person makes in the sheet of a row gets the mark of that row too, with a key, a sealed address or a sign-in.
 - If two rows have the same name, each one also shows the name from the file of the person, for example "tools.example.com, garden".
+
+## Zernio
+
+Find Zernio (formerly Late) in Social. Browser sign-in and the API key both use [Zernio MCP v2](https://docs.zernio.com/mcp). Zernio supplies tools after sign-in. Link the social accounts in Zernio. Use `staff service tools <account>` and run `list_accounts` to select the destination on that account.
+
+For a [local video](https://docs.zernio.com/guides/media-uploads), run these steps on the machine with the file. Use the same Zernio account throughout. Check the current input with `search_operations` and use `call_operation` for operations without a named tool.
+
+1. Request `createMediaUpload` with the file name, content type and size in bytes.
+2. Stream the file with HTTP PUT to the returned `uploadUrl` with the same content type. Keep the signed address private. Send no Zernio authorization header to storage.
+3. After a successful PUT, call `completeMediaUpload` with the upload ID.
+4. Give `create_post` the completed URL in `body.mediaItems` with type `video`, plus the platform and account ID in `body.platforms`. For immediate publication, set `body.publishNow` to true. For a scheduled post, omit that flag and include a future `body.scheduledFor` with its time zone. A past time publishes immediately.

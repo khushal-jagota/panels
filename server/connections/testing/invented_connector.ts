@@ -22,6 +22,7 @@ export class InventedConnector implements Connector {
   readonly used: string[] = [];
   readonly logins = new Map<string, { key: string; service: string; person?: string }>();
   accepts = true;
+  write_tool = 'add_note';
   /** The one tool that the service refuses, while the login still works. */
   refuses = '';
   /** The one tool that the service does, before the home gets an error that nobody expected. */
@@ -56,7 +57,7 @@ export class InventedConnector implements Connector {
     return [
       ['list_notes', 'read'],
       ['list_conversations', 'read'],
-      ['add_note', 'write'],
+      [this.write_tool, 'write'],
       ['unlabelled', 'destructive'],
       ...this.extra_actions,
     ].map(([name, operationType]) => ({
