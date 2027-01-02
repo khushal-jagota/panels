@@ -26,6 +26,7 @@ export interface ThingParts {
   readonly kinds: Readonly<Record<string, Kind>>;
   readonly writers: Readonly<Record<string, Writer>>;
 }
+const NOT_BUILT = 'The row of changes that go out is not built yet.';
 type Stops = ReadonlyMap<number, Stopped>;
 /** Takes back what was written in this call, and carries the answers out of the open write. */
 class NothingWentIn extends Error {
@@ -61,9 +62,8 @@ export class Things implements WayIn {
       const answers = await this.#writer(writer).check(act.by, own);
       own.forEach(({ number }, index) => {
         const answer = answers[index]!;
-        if (answer.is === 'needs_yes')
-          throw new Error('The permission card for a change is not built yet.');
         if (answer.is !== 'clear') stops.set(number, answer);
+        else if (answer.uses) throw new Error(NOT_BUILT);
       });
       require_whole_groups(writer, own, stops);
     }
@@ -101,7 +101,7 @@ export class Things implements WayIn {
       if (!went_in.length) continue;
       record.save_act(tx, act, now);
       for (const line of written.lines) {
-        if (line.goes_out) throw new Error('The row of changes that go out is not built yet.');
+        if (line.goes_out) throw new Error(NOT_BUILT);
         record.add_line(tx, act.id, name, line, now);
       }
       for (const thing of written.things)

@@ -24,6 +24,14 @@ export interface ScriptApproval {
 }
 /** Who asks. A context comes from the signed-in request, never from a field that a caller fills in. */
 export type Caller = RequestContext | BuiltInScript;
+declare const made_by_connections: unique symbol;
+/**
+ * Lets one entry of the row of Things use its accounts and its tools. A writer only hands it on
+ * with the call to Connections.
+ */
+export interface EntryPermit {
+  readonly [made_by_connections]: true;
+}
 export interface ActionRequest {
   account: string;
   /** Null sends a request to the service outside its list of tools. */

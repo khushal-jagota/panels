@@ -2,7 +2,7 @@
 
 A thing is something that a link can open: an event, a Ticket, and later a page, a list or a file. `server/things/` holds what is the same for each kind of thing. A part, such as the calendar, says once what its kind is and how it writes a change. Each change then goes through one function, and history, undo and the sending to an outside service come with it.
 
-**Not built yet:** undo, Restore, the row of changes that wait to go out, and the permission card. A writer that answers `needs_yes`, or a line with `goes_out`, gives an error until then. Nothing in the app uses Things yet.
+**Not built yet:** undo, Restore, the row of changes that wait to go out, and the permission card. A change that uses an account, or a line with `goes_out`, gives an error until then. Nothing in the app uses Things yet.
 
 ## What a part calls
 
@@ -51,6 +51,18 @@ Changes that belong together are one **act**, with one random id. Each change ha
 - **A call that comes twice gets its first answer**, with the ids of the things. So a caller that stopped between two calls can go on, and no second person appears. Things looks only at the act and the number. Only a saved change has a saved answer. A change that stopped is tried again.
 - **An act that makes a thing and then needs its id takes two calls**, such as a new person and then the tie to their company. The first answer gives the id, and the second call has the next numbers. The person can go in while the tie is refused, and the answer says so. Inside an open write, the two calls are two `apply`, and an error takes back both.
 - An act is finished after each call without `more_comes`. A later call can still join it. A call of another author cannot.
+
+### Who allows a change that goes out
+
+The waiting row and its part in Connections are not built yet. This is the rule that a writer builds on.
+
+- `check` says which accounts and tools a change uses (`uses`), and no writer knows the permissions. Things asks Connections.
+- The change of a person on a screen needs no card. They said yes to exactly this, and the permissions are for agents. So `who` comes from `identity` of the request, never from its body.
+- The change of an agent follows the permissions, with the card in its chat. An undo counts who takes back.
+- The row keeps who allowed each entry: the person, the card, or the permissions at that moment. When the entry goes out, Connections gives a permit for this entry, its accounts and its tools. The entry of an agent does not go out if the tool is Off by then. Only the row can ask for this.
+- If the home sends something later by itself, its author names the change that it `follows`, such as the "Out of office" that declines each invitation. That change says who allowed it, and the entry can use only the accounts and tools that it named. After that change was taken back, a new entry is refused and a waiting one is stopped.
+- `send` and `is_it_there` get the permit and hand it to Connections with each call.
+- A change that goes out takes `change` and not `apply`, because only `check` says what it uses.
 
 ### The record
 

@@ -3,6 +3,7 @@
  * `Writer`. Each change then goes through `change` or `apply`, and the part notes nothing itself.
  * `docs/things.md` explains it.
  */
+import type { EntryPermit } from '../connections/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Asker, Person } from '../shared/identity.ts';
 import type { Thing, ThingAddress } from '../shared/thing_address.ts';
@@ -24,7 +25,16 @@ export type Author =
   /** An outside service, such as "Google", when it does not say which person it was. */
   | { readonly kind: 'outside'; readonly service: string }
   /** The home itself, because of a thing, such as the mail that made the page of a new person. */
-  | { readonly kind: 'home'; readonly because_of: Thing };
+  | {
+      readonly kind: 'home';
+      readonly because_of: Thing;
+      /**
+       * The change that this one carries out later, such as "Out of office", which declines each
+       * invitation. It says who allowed this one, and which accounts and tools it can use.
+       */
+      readonly follows?: { readonly act: string; readonly number: number };
+    };
+/** From `identity` of the request, and never from a field that the caller fills in. */
 export interface By {
   readonly who: Author;
   /** The person for whom an agent acted. */
@@ -115,10 +125,16 @@ export interface Choice {
   readonly words: Readonly<Record<string, string>>;
 }
 export type Checked<Data = unknown> =
-  | { readonly is: 'clear' }
-  /** The permissions of this account ask the User first. `tools` are the ones that it uses. */
-  | { readonly is: 'needs_yes'; readonly account_id: string; readonly tools: readonly string[] }
-  | Stopped<Data>;
+  /**
+   * `uses` is for a change that goes out. The writer does not know the permissions: Things asks
+   * Connections if the author can do this, or if the User must say yes first.
+   */
+  { readonly is: 'clear'; readonly uses?: readonly AccountUse[] } | Stopped<Data>;
+/** A move to another account uses two. */
+export interface AccountUse {
+  readonly account_id: string;
+  readonly tools: readonly string[];
+}
 
 /** One line of the record. Things adds who, when and the act. */
 export interface Line<Data = unknown> {
@@ -205,6 +221,8 @@ export interface Outgoing<Data = unknown> {
   readonly things: readonly ThingAddress[];
   /** All lines that it brings out, oldest first. */
   readonly lines: readonly Line<Data>[];
+  /** For each call to Connections. It holds also after a restart of the home. */
+  readonly permit: EntryPermit;
 }
 /** The new ids that the service gave. */
 interface WithOutsideIds {
@@ -241,7 +259,10 @@ export type ActAnswer = ReadonlyMap<number, ChangeAnswer>;
 export interface WayIn {
   /** For screens and agents. Checks, asks for a yes where one is needed, and writes the others. */
   change(act: Act, changes: readonly Change[]): Promise<ActAnswer>;
-  /** The last step alone, for work that runs by itself inside a write that is open already. */
+  /**
+   * The last step alone, for work that runs by itself inside a write that is open already. A change
+   * that goes out takes `change`, because only `check` says what it uses.
+   */
   apply(tx: TransactionSql, act: Act, changes: readonly Change[]): ActAnswer;
 }
 
