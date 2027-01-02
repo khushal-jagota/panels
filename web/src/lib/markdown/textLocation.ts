@@ -78,7 +78,19 @@ export function createMarkdownPresentation(host: HTMLElement) {
         if (!leaf.node.isConnected || !leaf.node.data.trim() || presentationPending(leaf.node)) continue;
         const range = leaf.node.ownerDocument.createRange(); range.selectNodeContents(leaf.node);
         const boxes = Array.from(range.getClientRects());
-        if (!boxes.some(rect => rect.bottom > viewport.top && rect.top < viewport.bottom && rect.right > viewport.left && rect.left < viewport.right)) continue;
+        let minTop = Infinity;
+        let visible = false;
+        for (const rect of boxes) {
+          if (rect.top < minTop) minTop = rect.top;
+          if (rect.bottom > viewport.top && rect.top < viewport.bottom && rect.right > viewport.left && rect.left < viewport.right) {
+            visible = true;
+          }
+        }
+        if (!visible) {
+          if (best && minTop >= viewport.bottom) break;
+          continue;
+        }
+        if (best && minTop > best.rect.top) continue;
         let low = 0; let high = leaf.node.length;
         while (low < high) {
           let mid = (low + high) >>> 1;
@@ -117,16 +129,27 @@ export function createMarkdownPresentation(host: HTMLElement) {
         },
         release() {
           if (released) return;
-          released = true; demands.delete(entry); stopGroup(); stopHost(); subscribers.clear();
+          released = true; demands.delete(entry); stopGroup(); stopHost(); subscribers.clear(); syncObservers();
         }
       };
-      demands.add(entry); entry.sync();
+      demands.add(entry); syncObservers(); entry.sync();
       return { read: () => measure(location), subscribe(callback) { subscribers.add(callback); return () => subscribers.delete(callback); }, release: entry.release };
     }
   };
+  let observing = false;
   const mutation = new MutationObserver(changed);
-  mutation.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-visible-content-restoring', 'data-markdown-rendering', 'aria-busy', 'data-visible-content-state'] });
-  const resize = new ResizeObserver(changed); resize.observe(host);
+  const resize = new ResizeObserver(changed);
+  const syncObservers = () => {
+    if (demands.size > 0 && !observing) {
+      observing = true;
+      mutation.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-visible-content-restoring', 'data-markdown-rendering', 'aria-busy', 'data-visible-content-state'] });
+      resize.observe(host);
+    } else if (demands.size === 0 && observing) {
+      observing = false;
+      mutation.disconnect();
+      resize.disconnect();
+    }
+  };
   return {
     presentation,
     updateSource(next: string) {
@@ -142,7 +165,7 @@ export function createMarkdownPresentation(host: HTMLElement) {
     rendered() { parsed = true; changed(); },
     failed() { failed = true; changed(); },
     prune() { for (const [address, leaf] of leaves) if (!host.contains(leaf.node)) leaves.delete(address); changed(); },
-    destroy() { generation++; for (const demand of [...demands]) demand.release(); mutation.disconnect(); resize.disconnect(); leaves.clear(); groups = []; }
+    destroy() { generation++; for (const demand of [...demands]) demand.release(); syncObservers(); leaves.clear(); groups = []; }
   };
 }
 export type MarkdownPresentationController = ReturnType<typeof createMarkdownPresentation>;

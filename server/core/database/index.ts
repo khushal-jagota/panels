@@ -1053,6 +1053,7 @@ function createOwnedDatabase<Tx extends TransactionSql>(
 ) {
   const commitSteps = [...(options.commitSteps ?? [])];
   let writing = false;
+  const totalChanges = writer.prepare('SELECT total_changes() AS count');
   let reading = false;
   let closed = false;
   const checkOpen = () => {
@@ -1084,13 +1085,13 @@ function createOwnedDatabase<Tx extends TransactionSql>(
           // The first write can hand the Ticket away. Its follow-up writes are part of the same request.
           active.check = null;
         }
-        const before = writer.prepare('SELECT total_changes() AS count').get() as { count: number };
+        const before = totalChanges.get() as { count: number };
         result = timed_task('db.write', () =>
           scope(writer, true, work, options.auxiliary, options.safeIntegers),
         );
         for (const step of commitSteps)
           timed_task('db.commit_step', () => scope(writer, true, step), step.name || undefined);
-        const after = writer.prepare('SELECT total_changes() AS count').get() as { count: number };
+        const after = totalChanges.get() as { count: number };
         changed = after.count !== before.count;
         timed_task('db.commit', () => writer.exec('COMMIT'));
         notices = commitNotices.get(writer);
