@@ -382,12 +382,30 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         return add_account(tx, { program: key, name: 'Work', now: 1 });
       });
       const { account_id } = work;
-      const names = async () =>
-        (await app.inject({ method: 'GET', url: path })).json().backends[0].accounts?.length;
-      expect(await names()).toBe(2);
-      // A machine that uses the sign-ins of the home shows no account of a person.
+      const choices = async () =>
+        (await app.inject({ method: 'GET', url: path })).json().backends[0].accounts;
+      expect(await choices()).toMatchObject([{ account_id: key }, { account_id, name: 'Work' }]);
+      // An older cloud computer must show the saved account but refuse to start it.
       database.write((tx) => mark(tx, machine_id));
-      expect(await names()).toBeUndefined();
+      expect(await choices()).toMatchObject([
+        { account_id: key },
+        {
+          account_id,
+          name: 'Work',
+          readiness: { selectable: false, reason: expect.stringContaining('Update Regular Staff') },
+        },
+      ]);
+      database.write((tx) =>
+        tx.run(
+          "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.cloud_accounts',json('true')) WHERE machine_id=?",
+          [machine_id],
+        ),
+      );
+      const current = await choices();
+      expect(current).toMatchObject([{ account_id: key }, { account_id, name: 'Work' }]);
+      expect(current[1].readiness.reason).not.toEqual(
+        expect.stringContaining('Update Regular Staff'),
+      );
       database.write((tx) => tx.run('DELETE FROM agent_sign_in_machines'));
       const work_path = `${signin_path}&account_id=${account_id}`;
       expect((await app.inject({ method: 'DELETE', url: work_path })).statusCode).toBe(200);
