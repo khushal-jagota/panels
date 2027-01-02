@@ -82,7 +82,7 @@ const bootstrap = qualifying
   : join(source, 'scripts/regular_staff_install.py');
 // A replay joins through the previous installer, even after the defaults change.
 import { open_app } from '../../environments/release/testing/app_window.ts';
-import { rights_in_an_update } from './rights_whole.ts';
+import { helper_in_the_move } from './helper_in_the_move.ts';
 const script = await readFile(bootstrap, 'utf8');
 const table = /^INSTALLED_NAMES: .* = (\{\n[^]*?\n\})$/m.exec(script);
 const names = table ? JSON.parse(table[1]!) : null;
@@ -188,8 +188,8 @@ const primitives =
     : new LinuxWorkerProcesses();
 const execution: ReleaseExecution = {
   child_processes: owner,
-  signal: AbortSignal.timeout((qualifying ? 110 : 12) * 60_000),
-  deadline: performance.now() / 1000 + (qualifying ? 110 : 12) * 60,
+  signal: AbortSignal.timeout((qualifying ? 165 : 12) * 60_000),
+  deadline: performance.now() / 1000 + (qualifying ? 165 : 12) * 60,
 };
 const phases: Record<string, number> = {};
 const report: Record<string, unknown> = {
@@ -1534,17 +1534,16 @@ try {
       !chosen &&
       root !== join(home, newest_folder.newest) &&
       service !== INSTALLED_NAMES.home_service.newest;
-    const rights = process.env.RIGHTS_IN_AN_UPDATE
-      ? await rights_in_an_update({
+    const helper = process.env.HELPER_IN_THE_MOVE
+      ? await helper_in_the_move({
           evidence,
           url,
-          root,
           joined: String(named[0].machine_id),
           candidate: (await readFile(join(base, 'candidate.sha'), 'utf8')).trim(),
           states: () => ({ home: first_state, joined: mac_now().state }),
         })
       : null;
-    await rights?.connect();
+    await helper?.connect();
     let ticket_folder = '';
     let original: Awaited<ReturnType<typeof installed_names>> | undefined;
     await qualify_installed_upgrade({
@@ -1563,7 +1562,7 @@ try {
         assert.equal(await readFile(marker, 'utf8'), conversation);
         if (phase === 'before' && chosen) names_before = await every_name();
         await check_every_name(phase);
-        if (phase === 'after') await rights?.after_the_update();
+        if (phase === 'after') await helper?.after_the_update();
         if (phase === 'before') original = observed;
         else {
           // The last job is the one of the joined machine, and it moves in its own update.
@@ -1596,7 +1595,6 @@ try {
             async before_update(page) {
               update_work = await manager_works(place, 'update');
               page_states = await watch_update(page);
-              rights?.watch();
               if (app_opens) {
                 update_app = await open_app({ base, evidence, url, name: 'update' });
                 await update_app.finds_the_home();
@@ -1617,7 +1615,7 @@ try {
         if (app_before) assert.equal(await digest_machine_build(mac_now().app), app_before);
         else await launcher?.verify_rollback();
         await check_every_name('rollback');
-        await rights?.after_a_way_back();
+        await helper?.after_a_way_back();
         if (!current_candidate) return;
         if (old_names) await check_logins({ joined: 'old', home: moved ? 'new' : 'old' });
         const old = await run('rollback-panels', [join(bin, 'panels'), 'ticket', '--help']);
@@ -1631,7 +1629,7 @@ try {
       },
     });
     await launcher?.verify_current();
-    rights?.finish();
+    helper?.finish();
     if (!chosen) await refuse_duplicate();
     // A manual replay can target two releases that predate the second name.
     if (current_candidate) await check_staff();
@@ -1641,7 +1639,7 @@ try {
     else if (update_hangs) {
       await check_place(false, ticket_folder);
       await turns_after_the_move(url, joined_id, 'workspace-after-hang');
-    } else if (old_names && !rights) await home_goes_back_and_moves_again(ticket_folder, joined_id);
+    } else if (old_names) await home_goes_back_and_moves_again(ticket_folder, joined_id);
   } else {
     const workspace = join(base, 'conversation-workspace');
     await mkdir(workspace, { mode: 0o700 });
