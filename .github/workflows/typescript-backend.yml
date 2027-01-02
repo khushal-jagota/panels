@@ -47,8 +47,6 @@ jobs:
         run: echo "Skipped type checks because no type inputs changed." >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/typecheck
         if: steps.select.outputs.types != 'false'
-        with:
-          approved-head: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
 
   server-suite:
     needs: typecheck

@@ -43,7 +43,6 @@
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import UpdateCover from "./components/UpdateCover.svelte";
-  import OutsideLinkDialog from "./components/OutsideLinkDialog.svelte";
   import { picturesAskFirst } from "./lib/markdown/outsidePictures";
   import { forgetHtml } from "./lib/proposalCard/filedHtml";
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
@@ -541,7 +540,6 @@
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
 {#if openMonth.month !== null}{#key openMonth.month}{#await import("./components/WrappedMonth.svelte") then page}<page.default month={openMonth.month} />{/await}{/key}{/if}
 {#if installSteps.open}<InstallSteps onclose={() => installSteps.open = false} />{/if}
-<OutsideLinkDialog />
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmed.action, status, confirmed.place); }} />
 <UpdateCover view={cover} boot={coverBoot} error={updateError?.card === "cover" ? updateError.text : null} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />

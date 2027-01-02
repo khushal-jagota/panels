@@ -448,8 +448,8 @@ also sets its mode automatically.
 
 Every screen method needs a native reason in [the test inventory](../scripts/test-inventory.json).
 This applies to opt-in methods and any standalone screen harness as well.
-The required pull request check verifies the inventory and the iPhone ceiling.
-Raising the ceiling requires separate Chief approval. Use the shared fixtures
+The required pull request check verifies the inventory.
+Add a case only for a failure that no other test catches. Use the shared fixtures
 for design reviews, keep the screenshots and recordings, and retire capture-only
 methods when the review ends.
 

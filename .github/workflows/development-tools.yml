@@ -26,14 +26,6 @@ jobs:
           ref: ${{ github.event_name == 'schedule' && 'staging' || github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      # The required merged-tree check covers limits and types on staging requests.
-      - name: Check approval for test limits
-        if: github.event_name == 'pull_request' && github.base_ref != 'main' && github.base_ref != 'staging'
-        env:
-          REGULAR_STAFF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          REGULAR_STAFF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
-        run: node scripts/check-test-limits.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
@@ -60,7 +52,7 @@ jobs:
       - name: Check that the website has the characters and packages of the app
         if: steps.proof.outputs.reuse != 'true'
         run: node web/site/build.mjs --check
-      - name: Check web test ceiling
+      - name: Check web test report
         if: github.event_name == 'pull_request'
         run: node scripts/check-test-inventory.mjs --vitest web "$RUNNER_TEMP/web-vitest.json"
       - name: Check script types

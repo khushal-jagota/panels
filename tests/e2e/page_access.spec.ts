@@ -149,7 +149,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await pageShows(block);
     expect((await block.locator('iframe').boundingBox())!.height).toBeGreaterThan(40);
 
-    // A press of a person asks before it does anything. An outside link shows its whole address.
+    // Action buttons still ask. Links open on the first press.
     const box = page.locator('[data-action-box]');
     await inside.locator('#go').click();
     await expect(box).toContainText('Tell all?');
@@ -157,45 +157,24 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await expect(box.locator('dd')).toHaveText('Tell.[U+200B]\n\n(Button: Tell all)');
     await page.keyboard.press('Escape');
     await expect(box).toHaveCount(0);
-    const link = page.locator('dialog[data-outside-link]');
-    await context.route(tryout, route => route.fulfill({ contentType: 'text/html', body: '<h1>Tryout</h1>' }));
-    await inside.locator('#trial').click();
-    await expect(link).toContainText(tryout);
-    const opened = context.waitForEvent('page');
-    await link.getByRole('button', { name: 'Open' }).click();
-    const tab = await opened;
-    await expect(tab).toHaveURL(tryout);
-    await tab.close();
-    await expect(link).toBeHidden();
-    await inside.locator('#usage').click();
-    await expect(link).toContainText('#/settings/usage');
-    await link.getByRole('button', { name: 'Cancel' }).click();
-    await expect(link).toBeHidden();
-    await inside.locator('#site').click();
-    await expect(link).toContainText(`${other}/link`);
-    await link.getByRole('button', { name: 'Cancel' }).click();
-    await expect(link).toBeHidden();
+    const outsideLink = async (target: Locator, url: string) => {
+      await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '<h1>Tryout</h1>' }));
+      const opened = context.waitForEvent('page');
+      await target.click();
+      const tab = await opened;
+      await expect(tab).toHaveURL(url);
+      await tab.close();
+    };
+    await outsideLink(inside.locator('#trial'), tryout);
+    await outsideLink(inside.locator('#site'), `${other}/link`);
 
     // The file beside the conversation opens the next file in the app.
     await page.getByRole('link', { name: 'Own page' }).click();
     const file = page.frameLocator('iframe[data-file-preview-html]').frameLocator('iframe');
     await expect(file.locator('h1')).toHaveText('Ferns');
-    await file.locator('#site').click();
-    await expect(link).toContainText(`${other}/link?all=words`);
-    await link.getByRole('button', { name: 'Cancel' }).click();
-    await expect(link).toBeHidden();
-    // A link that the page keeps for itself opens nothing. The second press of a double press does nothing.
     if (runs) await file.locator('#kept').click();
-    await file.locator('#site').click();
-    await link.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit());
-    await expect(link).toContainText(`${other}/link?all=words`);
-    await expect(link.getByRole('button', { name: 'Open' })).toBeDisabled();
-    await expect(link.getByRole('button', { name: 'Open' })).toBeEnabled();
-    await link.getByRole('button', { name: 'Cancel' }).click();
-    await expect(link).toBeHidden();
+    await outsideLink(file.locator('#site'), `${other}/link?all=words`);
     await file.locator('#next').click();
-    await expect(link).toContainText(address('next.html'));
-    await link.getByRole('button', { name: 'Open' }).click();
     await expect(page.frameLocator('iframe[data-file-preview-html]').last().frameLocator('iframe').locator('h1')).toHaveText('Next');
     await page.waitForTimeout(1500);
     const questions: string[] = [];
@@ -206,8 +185,14 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await page.waitForTimeout(1000);
     expect(questions).toEqual(['HEAD']);
 
-    // A page in a message is the same. Its answer shows before it goes to the agent.
+    // A link to an app screen stays in this tab.
     await page.goto(`${server.base}/#/workspace/manager/${id}`);
+    await pageShows(block);
+    await inside.locator('#usage').click();
+    await expect(page).toHaveURL(/#\/settings\/usage/);
+    await page.goBack();
+    await expect(inside.locator('#site')).toBeVisible();
+    // A page in a message shows its answer before it goes to the agent.
     await openConversationLayer(page);
     const chat = page.locator('[data-chat-page]');
     const question = chat.frameLocator('iframe').frameLocator('iframe');
@@ -220,7 +205,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
       await expect(page.locator('[data-conversation-send]')).toBeEnabled();
     }
 
-    expect(answered).toEqual([]);
+    expect(answered).toEqual([`${other}/link`, `${other}/link?all=words`]);
     expect(heard).toEqual([]);
     expect(await access()).toBe(before);
     expect(context.pages()).toHaveLength(2);

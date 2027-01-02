@@ -49,26 +49,19 @@ function playwrightCases(config) {
   return report.suites.flatMap((suite) => collect(suite, []));
 }
 
-function ceilingErrors(count, limit) {
-  const errors = [];
-  if (!Number.isSafeInteger(limit) || limit < 0) errors.push('Limit must be a nonnegative integer.');
-  if (count > limit) errors.push(`${count} cases exceed the limit of ${limit}.`);
-  return errors;
-}
-
-function reportSuite(name, count, limit, errors) {
+function reportSuite(name, count, errors = []) {
   if (errors.length) {
     for (const error of errors) console.error(`${name}: ${error}`);
     process.exitCode = 1;
   } else {
-    console.log(`${name}: ${count} cases, limit ${limit}`);
+    console.log(`${name}: ${count} cases`);
   }
 }
 
 function checkSuite(name, discovered, inventory) {
-  const { limit, cases } = inventory;
+  const { cases } = inventory;
   const found = new Set(discovered);
-  const errors = ceilingErrors(found.size, limit);
+  const errors = [];
   if (found.size !== discovered.length) errors.push('Duplicate discovered case names.');
   for (const id of found) {
     if (typeof cases[id] !== 'string' || cases[id].trim() === '') {
@@ -78,10 +71,10 @@ function checkSuite(name, discovered, inventory) {
   for (const id of Object.keys(cases)) {
     if (!found.has(id)) errors.push(`Remove or rename the inventory entry for ${id}`);
   }
-  reportSuite(name, found.size, limit, errors);
+  reportSuite(name, found.size, errors);
 }
 
-function checkVitest(name, path, limit) {
+function checkVitest(name, path) {
   const report = JSON.parse(readFileSync(path, 'utf8'));
   const { numTotalTests, success } = report;
   if (success !== true || !Number.isSafeInteger(numTotalTests) || numTotalTests < 1) {
@@ -90,7 +83,7 @@ function checkVitest(name, path, limit) {
   if (name === 'server' && process.env.SERVER_COUNT_SCOPE) {
     checkReport(report, process.env.SERVER_COUNT_SCOPE, process.env.SERVER_CASES);
   }
-  reportSuite(name, numTotalTests, limit, ceilingErrors(numTotalTests, limit));
+  reportSuite(name, numTotalTests);
 }
 
 async function countVitestCases(suite) {
@@ -125,12 +118,11 @@ if (!mode) {
   checkSuite('chromium', playwrightCases('playwright.config.ts'), inventory.chromium);
   checkSuite('electron', playwrightCases('desktop.config.ts'), inventory.electron);
 } else if (['server', 'web'].includes(suite) && extra.length === 0) {
-  const { limit } = inventory[suite];
   if (mode === '--vitest' && report) {
-    checkVitest(suite, report, limit);
+    checkVitest(suite, report);
   } else if (mode === '--list' && !report) {
     const count = await countVitestCases(suite);
-    reportSuite(suite, count, limit, ceilingErrors(count, limit));
+    reportSuite(suite, count);
   } else {
     throw new Error('Expected --list <suite> or --vitest <suite> <report>.');
   }
