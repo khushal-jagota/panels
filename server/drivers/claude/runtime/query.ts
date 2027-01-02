@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { copy_environment } from '../../../core/environment.ts';
-import { Writable } from 'node:stream';
+import { read_records } from '../../../core/record_stream.ts';
+import { Transform, pipeline, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import {
   CLAUDE_AGENT_SDK_VERSION,
@@ -367,12 +368,29 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
       this.break_writes(cause);
       stdin.destroy(cause);
     });
+    // The SDK uses readline and skips broken JSON. Escape separators only on this wire.
+    const stdout = new Transform({
+      writableObjectMode: true,
+      transform(line: string, _encoding, done) {
+        if (/[\u2028\u2029]/.test(line)) {
+          try {
+            JSON.parse(line);
+          } catch {
+            // Escaping an invalid backslash sequence can turn it into valid JSON.
+            return done();
+          }
+          line = line.replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
+        }
+        done(null, line + '\n');
+      },
+    });
+    pipeline(read_records(child.stdout), stdout, (cause) => {
+      if (cause) this.stream_failure ??= cause;
+    });
     // Custom SDK spawns must consume stderr themselves, and exit follows stream closure.
     return {
       stdin,
-      // The Claude SDK reads this stdout with Node readline, with no line limit, and silently
-      // skips a malformed JSON line.
-      stdout: child.stdout,
+      stdout,
       get killed() {
         return owned.killed;
       },

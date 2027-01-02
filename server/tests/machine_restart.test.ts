@@ -15,7 +15,7 @@ import { mkdtemp, mkdir, readFile, readdir, stat, writeFile, rm } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
+import { read_records } from '../core/record_stream.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -220,8 +220,8 @@ test.each(['socket', 'https'] as const)(
           waiter.reject(new Error(`Machine exited ${code}: ${peer_error}`));
         pending.clear();
       });
-      const lines = createInterface({ input: peer.stdout! });
-      lines.on('line', (line) => {
+      const lines = read_records(peer.stdout!);
+      lines.on('data', (line) => {
         const response = JSON.parse(line) as {
           ready?: boolean;
           id: number;
@@ -706,7 +706,7 @@ test.each(['socket', 'https'] as const)(
         }),
       );
       await command('stop');
-      lines.close();
+      lines.destroy();
     } finally {
       await server?.stop();
       owner.force_kill(performance.now() / 1000 + 20);

@@ -198,7 +198,7 @@ def ask_home(root: Path, request: dict[str, str]) -> dict[str, Any] | None:
     )
     if result.returncode or not result.stdout.strip():
         raise HomeDidNotAnswer("The home did not answer. Read the reason above, then try again.")
-    return dict(json.loads(result.stdout.splitlines()[-1]))
+    return dict(json.loads(result.stdout.removesuffix("\n").rsplit("\n", 1)[-1]))
 
 
 def turn_on_if_off(root: Path) -> None:
