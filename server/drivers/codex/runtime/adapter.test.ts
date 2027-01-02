@@ -531,7 +531,10 @@ async function resume_switched_thread(
   const source = join(first, 'sessions/2026/12/01', `rollout-2026-12-01T10-00-00-${cursor}.jsonl`);
   mkdirSync(dirname(source), { recursive: true });
   const fact = { type: 'response_item', payload: { type: 'message', content: 'the key is fern' } };
-  const meta = { type: 'session_meta', payload: { id: cursor, account_scoped: true } };
+  const meta = {
+    type: 'session_meta',
+    payload: { id: cursor, label: 'a\u2028b\u2029c', account_scoped: true },
+  };
   const locked = {
     type: 'response_item',
     payload: { type: 'reasoning', encrypted_content: 'invented' },

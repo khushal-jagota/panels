@@ -15,7 +15,7 @@ import { mkdtemp, mkdir, readFile, readdir, stat, writeFile, rm } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
+import { read_records } from '../core/record_stream.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -199,7 +199,7 @@ test.each(['socket', 'https'] as const)(
           fixture_database_path: database,
           root: state_root,
           revision: 'restart-proof',
-          observe_leases: transport === 'https',
+          observe_leases: true,
           catalog_model: NATIVE_CODEX_MODEL,
           environment,
         }),
@@ -220,8 +220,8 @@ test.each(['socket', 'https'] as const)(
           waiter.reject(new Error(`Machine exited ${code}: ${peer_error}`));
         pending.clear();
       });
-      const lines = createInterface({ input: peer.stdout! });
-      lines.on('line', (line) => {
+      const lines = read_records(peer.stdout!);
+      lines.on('data', (line) => {
         const response = JSON.parse(line) as {
           ready?: boolean;
           id: number;
@@ -357,22 +357,22 @@ test.each(['socket', 'https'] as const)(
       const stopped_home = new BetterSqlite3(database);
       stopped_home.prepare("DELETE FROM connection_accounts WHERE account_id='garden'").run();
       stopped_home.close();
+      // Delivery and lease recovery run independently. A local copy can answer before the lease returns.
+      const attempts = (state: JsonObject) =>
+        state.lease_attempts as {
+          start_ms: number;
+          accepted: boolean;
+          contact_ms: number;
+        }[];
+      const offline_count = attempts(offline).length;
       server = await start_native_server(credential);
       target = server.address;
       const [read_result, write_result] = await Promise.all([read, write]);
+      const history = await until(
+        async () => attempts(await command('state')),
+        (rows) => rows.slice(offline_count).some((row) => row.accepted),
+      );
       if (transport === 'https') {
-        // Delivery and lease recovery run independently. Observe the first renewed lease on each side.
-        const attempts = (state: JsonObject) =>
-          state.lease_attempts as {
-            start_ms: number;
-            accepted: boolean;
-            contact_ms: number;
-          }[];
-        const offline_count = attempts(offline).length;
-        const history = await until(
-          async () => attempts(await command('state')),
-          (rows) => rows.slice(offline_count).some((row) => row.accepted),
-        );
         const index = history.findIndex((row, i) => i >= offline_count && row.accepted);
         const failed = history[index - 1]!;
         const resumed = history[index]!;
@@ -400,7 +400,21 @@ test.each(['socket', 'https'] as const)(
       expect((read_result.result as JsonObject).id).toBe(turn.ticket_id);
       expect(write_result.error).toBeNull();
       expect(write_result.unconfirmed ?? null).toBeNull();
-      expect((await service_call()).result).toMatchObject(nobody);
+      const account = 'missing-after-restart';
+      const home_call = vi.spyOn(server.endpoint, 'service_call');
+      const lookup = await service_call(account);
+      expect(home_call).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          path: '/api/connections/run',
+          body: expect.objectContaining({ account }),
+        }),
+      );
+      expect(lookup.result).toMatchObject({
+        error: { message: expect.stringContaining(`Nothing is connected as ${account}`) },
+      });
+      expect(home_call).toHaveResolvedWith(lookup.result);
+      home_call.mockRestore();
       // Risk: the machine or the home keeps the key of the search service in its record of commands.
       const search_key = 'invented-search-key-of-a-garden';
       const refused = await command('ipc', {
@@ -692,7 +706,7 @@ test.each(['socket', 'https'] as const)(
         }),
       );
       await command('stop');
-      lines.close();
+      lines.destroy();
     } finally {
       await server?.stop();
       owner.force_kill(performance.now() / 1000 + 20);
