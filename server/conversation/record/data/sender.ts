@@ -29,3 +29,22 @@ export function sender_event(
     [conversation_id, sender_message_id, conversation_id, sender_message_id],
   );
 }
+
+/**
+ * Whether the User wrote one of the messages that the agent works on. Messages that go out together
+ * each have their own prompt, so the turn is all prompts since the end of the turn before.
+ */
+export function user_wrote_in_turn(sql: ReadSql, conversation_id: string): boolean {
+  const last = (kind: string, before: number) =>
+    sql.get<{ sequence: number | null }>(
+      'SELECT MAX(sequence) AS sequence FROM conversation_events WHERE conversation_id=? AND kind=? AND sequence<?',
+      [conversation_id, kind, before],
+    )?.sequence ?? 0;
+  const turn_before = last('turn_ended', last('prompt', Number.MAX_SAFE_INTEGER));
+  return (
+    sql.get(
+      "SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='prompt' AND sequence>? AND json_extract(payload,'$.sender.kind')='owner' LIMIT 1",
+      [conversation_id, turn_before],
+    ) !== undefined
+  );
+}

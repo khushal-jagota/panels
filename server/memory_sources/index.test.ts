@@ -266,7 +266,12 @@ async function check_calendars() {
   const app = Fastify();
   let principal = CHIEF;
   app.register(create_memory_source_routes(sources), {
-    identity: () => ({ principal, conversationId: null }),
+    identity: () => ({
+      principal,
+      conversationId: null,
+      who: { kind: 'not_known' },
+      for_whom: null,
+    }),
   } as Pick<AreaServices, 'identity'> as AreaServices);
   const url = '/memory/sources';
   const list = () => app.inject({ method: 'GET', url: `${url}/${account_id}/calendars` });

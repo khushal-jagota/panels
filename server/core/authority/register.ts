@@ -8,10 +8,16 @@ import { withWriteAdmission, type Database } from '../database/index.ts';
 import { is_chief_change, record_chief_change } from '../../chief_changes/data.ts';
 import type { Config } from '../config.ts';
 import type { Clock } from '../clock.ts';
+import type { RequestIdentity } from '../contracts.ts';
 import type { DatabaseReaders } from '../../database_readers/index.ts';
 import type { ChangeSignal } from '../changes/index.ts';
 import { SCRIPT_HOME } from '../../agent_identity/scripts.ts';
-import { requestContext, TRUSTED_INGRESS_CONFIGURED, REQUEST_IDENTITY_READER } from './identity.ts';
+import {
+  request_identity,
+  requestContext,
+  TRUSTED_INGRESS_CONFIGURED,
+  REQUEST_IDENTITY_READER,
+} from './identity.ts';
 import { requestAdmission } from './intake.ts';
 import type { AdmissionDependencies } from './intake.ts';
 import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
@@ -36,7 +42,7 @@ export interface AreaServices {
   config: Config;
   clock: Clock;
   saved_keys: SavedKeys;
-  identity: (request: FastifyRequest) => ReturnType<typeof requestContext>;
+  identity: (request: FastifyRequest) => RequestIdentity;
 }
 export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
   readonly connections?: WatchConnections & Pick<ConnectionOperations, 'only_reads'>;
@@ -108,7 +114,7 @@ export function registerArea(
       await scope.register(area.routes, {
         ...services,
         saved_keys,
-        identity: (request) => services.database.read((sql) => requestContext(request, sql)),
+        identity: (request) => services.database.read((sql) => request_identity(request, sql)),
       });
     },
     { prefix: area.prefix },
