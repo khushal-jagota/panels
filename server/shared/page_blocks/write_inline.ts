@@ -39,9 +39,12 @@ export function write_address(address: string, title: string | null = null): str
 export const write_info = (info: string): string =>
   keep_entities(one_line(info).trim()).replace(/`/g, '&#96;');
 
-export function write_thing(thing: PageThing, things: PageThings): string {
-  const name = escape_text(one_line(things.name_of(thing)).trim(), { in_link: true });
-  return `[${name}]${write_address(things.address_of(thing))}`;
+export function write_thing(
+  thing: PageThing,
+  things: PageThings,
+  words = things.name_of(thing),
+): string {
+  return `[${escape_text(one_line(words).trim(), { in_link: true })}]${write_address(things.address_of(thing))}`;
 }
 
 function write_code(text: string): string {

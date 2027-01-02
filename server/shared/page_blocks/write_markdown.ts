@@ -79,7 +79,8 @@ const block_writers: Record<PageBlockName, BlockWriter> = {
   },
   horizontalRule: () => '---',
   table: write_table,
-  thing_block: (node, things) => `!${write_thing(thing_of(node), things)}`,
+  thing_block: (node, things) =>
+    `!${write_thing(thing_of(node), things, (node.attrs?.description as string | null) ?? undefined)}`,
 };
 
 /** An empty paragraph has no form in Markdown, so it stays out. */

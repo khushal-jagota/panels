@@ -1,6 +1,7 @@
 import MarkdownIt, { type Token } from 'markdown-it';
 import type { PageDocument, PageMark, PageNode, PageThings } from './contracts.ts';
 import { is_safe_href } from './definition.ts';
+import { thing_of } from './write_inline.ts';
 
 const markdown = new MarkdownIt({ maxNesting: Infinity })
   // An unused `[name]: address` leaves no trace in the result, and its words are then gone.
@@ -17,9 +18,13 @@ markdown.inline.ruler.before('html_inline', 'line_break', (state, silent) => {
 });
 
 markdown.core.ruler.after('block', 'task_items', ({ tokens }) => {
+  const lists: string[] = [];
   tokens.forEach((token, index) => {
+    if (token.type.endsWith('_list_open')) lists.push(token.type);
+    if (token.type.endsWith('_list_close')) lists.pop();
     const words = tokens[index + 2];
-    if (token.type !== 'list_item_open') return;
+    // A numbered list holds no check, so there `[x]` stays as words.
+    if (token.type !== 'list_item_open' || lists.at(-1) !== 'bullet_list_open') return;
     if (tokens[index + 1]?.type !== 'paragraph_open' || words?.type !== 'inline') return;
     const check = /^\[([ xX])\](?:[ \t]+|$|(?=\n))/.exec(words.content);
     if (!check) return;
@@ -129,8 +134,9 @@ function read_inline(tokens: readonly Token[], things: PageThings): PageNode[] {
         const inside = tokens.slice(at + 1, end);
         const href = String(token.attrGet('href') ?? '');
         const thing = things.read_address(href);
-        const words = inside.map((child) => child.content).join('');
-        const plain = inside.every((child) => child.type === 'text');
+        const title = title_of(token);
+        const words = plain_words(inside);
+        const plain = title === null && inside.every((child) => child.type === 'text');
         // Other words than the name are words that somebody chose, so they stay.
         if (thing && plain && (words.trim() === '' || same_name(words, things.name_of(thing)))) {
           const { kind, id, part } = thing;
@@ -138,23 +144,39 @@ function read_inline(tokens: readonly Token[], things: PageThings): PageNode[] {
           at = end;
           break;
         }
-        marks.push({ type: 'link', attrs: { href, title: token.attrGet('title') } });
-        if (inside.length === 0) add_text(href);
+        marks.push(link_to(href, title));
+        if (
+          words.trim() === '' &&
+          !inside.some((child) => ['image', 'code_inline'].includes(child.type))
+        )
+          add_text(href);
         break;
       }
       case 'link_close':
         close('link');
         break;
       case 'image': {
+        // A page has no picture inside a link, so the link then follows the picture.
+        const around = marks.findIndex((mark) => mark.type === 'link');
+        const [outer] = around === -1 ? [] : marks.splice(around, 1);
         const href = String(token.attrGet('src') ?? '');
+        const title = title_of(token);
         const thing = things.read_address(href);
+        const words = description_of(token);
         if (thing) {
           const { kind, id, part } = thing;
-          nodes.push({ type: 'thing_block', attrs: { kind, thing: id, part } });
-        } else
-          add_text(plain_words(token.children ?? []) || href, [
-            { type: 'link', attrs: { href, title: token.attrGet('title') } },
-          ]);
+          const own_words = same_name(words, things.name_of(thing)) ? '' : words;
+          const description = [own_words, title ?? ''].map((text) => text.trim()).filter(Boolean);
+          nodes.push({
+            type: 'thing_block',
+            attrs: { kind, thing: id, part, description: description.join(' ') || null },
+          });
+        } else add_text(words.trim() === '' ? href : words, [link_to(href, title)]);
+        if (outer) {
+          add_text(' ');
+          add_text(String(outer.attrs?.href), [outer]);
+          marks.splice(around, 0, outer);
+        }
         break;
       }
       default:
@@ -164,8 +186,24 @@ function read_inline(tokens: readonly Token[], things: PageThings): PageNode[] {
   return nodes;
 }
 
+const link_to = (href: string, title: string | null): PageMark => ({
+  type: 'link',
+  attrs: { href, title },
+});
+
 const same_name = (words: string, name: string): boolean =>
   words.replace(/\s+/g, ' ').trim() === name.replace(/\s+/g, ' ').trim();
+
+const title_of = (token: Token): string | null => {
+  const title = token.attrGet('title');
+  return title === null ? null : String(title);
+};
+
+/** A description is plain text. With a link or a picture in it, it stays as it was written. */
+const description_of = (image: Token): string =>
+  image.children?.some(({ type }) => type === 'link_open' || type === 'image')
+    ? image.content
+    : plain_words(image.children ?? []);
 
 const plain_words = (tokens: readonly Token[]): string =>
   tokens
@@ -180,9 +218,13 @@ const plain_words = (tokens: readonly Token[]): string =>
 
 /** A heading and a cell hold no block, so a thing in them is a link. */
 const read_line = (token: Token, things: PageThings): PageNode[] =>
-  read_inline(token.children ?? [], things).map((node) =>
-    node.type === 'thing_block' ? { ...node, type: 'thing_link' } : node,
-  );
+  read_inline(token.children ?? [], things).map((node) => {
+    if (node.type !== 'thing_block') return node;
+    const { description, ...thing } = node.attrs!;
+    if (typeof description !== 'string') return { type: 'thing_link', attrs: thing };
+    const href = things.address_of(thing_of(node));
+    return { type: 'text', text: description, marks: [link_to(href, null)] };
+  });
 
 function read_paragraph(token: Token, things: PageThings): PageNode[] {
   const blocks: PageNode[] = [];

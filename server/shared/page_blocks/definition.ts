@@ -213,19 +213,34 @@ const nodes: Record<PageNodeName, NodeDefinition> = {
     parseDOM: [{ tag: 'td' }],
     toDOM: () => ['td', 0],
   },
-  /** A file or a list that stands in the page itself. */
+  /** A file or a list that stands in the page itself. The description holds words of the writer. */
   thing_block: {
     group: 'block',
     atom: true,
     draggable: true,
-    attrs: { ...block_id, ...thing_attributes },
+    attrs: {
+      ...block_id,
+      ...thing_attributes,
+      description: { default: null, validate: 'string|null' },
+    },
     parseDOM: [
       {
         tag: 'div[data-thing]',
-        getAttrs: (element) => ({ ...id_from_dom(element), ...thing_from_dom(element) }),
+        getAttrs: (element) => ({
+          ...id_from_dom(element),
+          ...thing_from_dom(element),
+          description: element.getAttribute('data-description'),
+        }),
       },
     ],
-    toDOM: ({ attrs }) => ['div', { ...id_to_dom(attrs), ...thing_to_dom(attrs) }],
+    toDOM: ({ attrs }) => [
+      'div',
+      {
+        ...id_to_dom(attrs),
+        ...thing_to_dom(attrs),
+        ...(attrs.description === null ? {} : { 'data-description': attrs.description }),
+      },
+    ],
   },
   text: { group: 'inline' },
   hardBreak: {

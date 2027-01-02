@@ -15,4 +15,4 @@ Rules for a change:
 
 - **The definition only grows.** Saved pages name its nodes and attributes, and each old page must still open.
 - **No word gets lost between a page and Markdown.** The test writes random pages to Markdown and reads them back. What Markdown cannot say, such as the id of a block, an empty line between blocks or spaces at the end of a line, does not come back.
-- **`![name](address)` is a thing that stands in the page, and `[name](address)` is a link to it.** If the words of a link are not the name of the thing, somebody chose them, so they stay as words with a link.
+- **`![name](address)` is a thing that stands in the page, and `[name](address)` is a link to it.** If the words of a link are not the name of the thing, somebody chose them, so they stay as words with a link. In `![words](address)` they stay as the description of the thing.

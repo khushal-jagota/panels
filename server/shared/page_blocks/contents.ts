@@ -26,15 +26,18 @@ export function page_words(
 ): PageBlockWords[] {
   return [...lines_of(page)].map((line) => ({
     block: id_of(line),
-    text: (line.type === 'thing_block' ? [line] : (line.content ?? []))
-      .map((node) =>
-        node.type === 'text'
-          ? node.text
-          : node.type === 'hardBreak'
-            ? '\n'
-            : name_of(thing_of(node)),
-      )
-      .join(''),
+    text:
+      line.type === 'thing_block'
+        ? [name_of(thing_of(line)), line.attrs?.description].filter(Boolean).join('\n')
+        : (line.content ?? [])
+            .map((node) =>
+              node.type === 'text'
+                ? node.text
+                : node.type === 'hardBreak'
+                  ? '\n'
+                  : name_of(thing_of(node)),
+            )
+            .join(''),
   }));
 }
 

@@ -42,8 +42,15 @@ const paragraph = (...content: (PageNode | string)[]): PageNode => ({
   content: content.map((child) => (typeof child === 'string' ? words(child) : child)),
 });
 const empty: PageNode = { type: 'paragraph' };
-const thing = (type: 'thing_link' | 'thing_block', kind: string, id: string, part?: string) =>
-  ({ type, attrs: { kind, thing: id, part: part ?? null } }) satisfies PageNode;
+const thing = (
+  type: 'thing_link' | 'thing_block',
+  kind: string,
+  id: string,
+  { part = null, description = null }: { part?: string | null; description?: string | null } = {},
+): PageNode => ({
+  type,
+  attrs: { kind, thing: id, part, ...(type === 'thing_block' ? { description } : {}) },
+});
 const link = (href: string, title: string | null = null): PageMark => ({
   type: 'link',
   attrs: { href, title },
@@ -80,7 +87,7 @@ const samples: [PageNode[], string][] = [
         words('the site', link('https://example.com/a_(b)', 'Site')),
         { type: 'hardBreak' },
         'See ',
-        thing('thing_link', 'page', 'p1', 'b7'),
+        thing('thing_link', 'page', 'p1', { part: 'b7' }),
       ),
     ],
     'Call **Mara**, _not_ ~~Tom~~: `a|b` or [the site](<https://example.com/a_(b)> "Site")\\\n' +
@@ -110,6 +117,16 @@ const samples: [PageNode[], string][] = [
       },
     ],
     '9. Nine\n10. Ten\n',
+  ],
+  [
+    [
+      {
+        type: 'orderedList',
+        attrs: { start: 1 },
+        content: [item(paragraph('[x] is a variable')), item(paragraph('[ ] is empty'))],
+      },
+    ],
+    '1. \\[x] is a variable\n2. \\[ ] is empty\n',
   ],
   [
     [{ type: 'taskList', content: [task(true, paragraph('Book')), task(false, empty)] }],
@@ -154,8 +171,13 @@ const samples: [PageNode[], string][] = [
       '| Monday<br>early | [Deleted page](#/docs/page/p9) |\n|  |  |\n',
   ],
   [
-    [thing('thing_block', 'file', 'f1'), thing('thing_block', 'list', 'l1')],
-    '![beach_1.jpg](#/docs/file/f1)\n\n![Shoots](#/docs/list/l1)\n',
+    [
+      thing('thing_block', 'file', 'f1'),
+      thing('thing_block', 'file', 'f1', { description: 'Use the signed copy' }),
+      thing('thing_block', 'list', 'l1'),
+    ],
+    '![beach_1.jpg](#/docs/file/f1)\n\n![Use the signed copy](#/docs/file/f1)\n\n' +
+      '![Shoots](#/docs/list/l1)\n',
   ],
 ];
 
@@ -175,7 +197,7 @@ test('each kind of block goes to Markdown and back with nothing lost', () => {
 });
 
 /** A small generator with a seed, so that a page that fails can be made again. */
-function random_pages(seed: number) {
+function random_choices(seed: number) {
   let state = seed;
   const below = (limit: number): number => {
     state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
@@ -184,6 +206,11 @@ function random_pages(seed: number) {
   const one_of = <T>(list: readonly T[]): T => list[below(list.length)]!;
   const many = <T>(most: number, make: () => T): T[] =>
     Array.from({ length: 1 + below(most) }, make);
+  return { below, one_of, many };
+}
+
+function random_pages(seed: number) {
+  const { below, one_of, many } = random_choices(seed);
   let count = 0;
   const signs =
     '* ** _ __ ~ ~~ ` `` ``` [ ] ( ) ]( ![ < > <br> <http://a.b> & &amp; &#35; \\ \\\\ | # ## - + = === --- 1. 2) [ ] [x] : :--- ! " \' é ß 你 😀 . , \t'.split(
@@ -226,7 +253,7 @@ function random_pages(seed: number) {
       case 2:
         return one_of([
           { type: 'horizontalRule' },
-          thing('thing_block', 'file', 'f1'),
+          thing('thing_block', 'file', 'f1', { description: one_of([null, `w${count++} [b]`]) }),
         ] satisfies PageNode[]);
       case 6:
         return { type: 'bulletList', content: many(3, () => item(...inner())) };
@@ -255,6 +282,55 @@ function random_pages(seed: number) {
   return () => page_of(...many(4, () => block(3)));
 }
 
+/** Markdown as an agent can write it. Each word has its own number. */
+function random_markdown(seed: number): string {
+  const { below, one_of, many } = random_choices(seed);
+  let count = 0;
+  const word = () => `w${count++}z`;
+  const href = () => one_of(['#/docs/file/f1', '#/docs/page/p1', `https://a.b/${word()}`]);
+  const target = () => `(${href()}${below(3) ? '' : ` "${word()}"`})`;
+  const inline = (depth = 2): string =>
+    many(3, () => {
+      const inner = () => (depth ? inline(depth - 1) : word());
+      return one_of([
+        word,
+        word,
+        () => `**${inner()}**`,
+        () => `_${inner()}_`,
+        () => `\`${word()}\``,
+        () => `[${below(5) ? inner() : ''}]${target()}`,
+        () => `![${below(5) ? inner() : ''}]${target()}`,
+        () => `[${word()}]`,
+        () => `<b>${word()}</b><br>`,
+        () => `<https://a.b/${word()}>`,
+      ])();
+    }).join(one_of([' ', ' ', '', '\n', '  \n']));
+  const line = () => inline().replace(/\n/g, ' ');
+  const block = (depth: number): string => {
+    const nested = (width: number) =>
+      (depth && below(2) ? block(depth - 1) : inline()).replace(
+        /\n(?=.)/g,
+        `\n${' '.repeat(width)}`,
+      );
+    const check = () => one_of(['', '', '[x] ', '[ ] ']);
+    return one_of([
+      inline,
+      () => `${'#'.repeat(1 + below(6))} ${line()}`,
+      () => `${line()}\n===`,
+      () => many(3, () => `- ${check()}${nested(2)}`).join('\n'),
+      () => many(3, (): string => `${1 + below(9)}. ${check()}${nested(3)}`).join('\n'),
+      () => `> ${nested(0).replace(/\n/g, '\n> ')}`,
+      () => `\`\`\`${word()} ${word()}\n${word()}\n\`\`\``,
+      () => `    ${word()}`,
+      () =>
+        `| ${line()} |\n| --- |\n${many(3, () => `| ${many(3, line).join(' | ')} |`).join('\n')}`,
+      () => `[${word()}]: https://a.b/${word()} "${word()}"`,
+      () => `<div>${word()}</div>`,
+    ])();
+  };
+  return many(4, () => block(2)).join('\n\n');
+}
+
 const name_of = things.name_of;
 /** Markdown joins spaces at the ends of lines, so they do not count. */
 const shown_words = (page: PageDocument): string[] =>
@@ -269,6 +345,20 @@ test('random pages lose no word and no sign, and come back as the same Markdown'
     const read = checked(read_markdown(markdown, things));
     expect(shown_words(read), `seed ${seed}:\n${markdown}`).toEqual(shown_words(page));
     expect(write_markdown(read, things), `seed ${seed}`).toBe(markdown);
+  }
+});
+
+test('random Markdown keeps each word, also where a page has no form for it', () => {
+  for (let seed = 1; seed <= 1500; seed++) {
+    const source = random_markdown(seed);
+    const page = checked(read_markdown(source, things));
+    const held = JSON.stringify(page);
+    for (const word of source.match(/w\d+z/g) ?? [])
+      expect(held, `seed ${seed}: ${word}\n${source}`).toContain(word);
+    for (const check of source.match(/^\d+\. \[x\] w\d+z/gm) ?? [])
+      expect(shown_words(page).join('\n'), `seed ${seed}`).toContain(check.replace(/^\d+\. /, ''));
+    const again = read_markdown(write_markdown(page, things), things);
+    expect(shown_words(again), `seed ${seed}:\n${source}`).toEqual(shown_words(page));
   }
 });
 
@@ -309,6 +399,7 @@ ${'> '.repeat(120)}deep down
     'plain',
     'heading in an item',
     'A sketch and own words',
+    'beach_1.jpg x',
     'after',
     '[bad](javascript:alert(1))',
     'deep down',
