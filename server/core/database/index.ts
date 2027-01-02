@@ -357,6 +357,8 @@ function createConfiguredReadAccess(
       connection.pragma('foreign_keys = ON');
       connection.pragma('recursive_triggers = ON');
     }
+    // Negative sizes are KiB: give read connections 64 MiB instead of SQLite's 2 MiB default.
+    connection.pragma('cache_size = -65536');
   } catch (error) {
     try {
       cleanup.close();

@@ -171,7 +171,42 @@ export function reconcile_attention(sql: TransactionSql): void {
       .map((row) => [row.conversation_id, row.occurred_at]),
   );
   const conversations = current_attention(sql, newest_event_at.keys());
+  const existing_state = new Map(
+    sql
+      .all<{
+        subject_kind: string;
+        subject_id: string;
+        notification_type: string;
+        active: number;
+      }>(
+        'SELECT subject_kind,subject_id,notification_type,active FROM notification_attention_state',
+      )
+      .map((row) => [`${row.subject_kind}:${row.subject_id}:${row.notification_type}`, row.active]),
+  );
   const desired: Parameters<typeof reconcile_source_attention>[1][number][] = [];
+  const needs_reconcile = (
+    subject_kind: string,
+    subject_id: string,
+    notification_type: string,
+    active: boolean,
+    conversation: Parameters<typeof reconcile_source_attention>[1][number]['conversation'],
+  ): boolean => {
+    const key = `${subject_kind}:${subject_id}:${notification_type}`;
+    const prior_active = existing_state.get(key);
+    const urgent_message =
+      active && notification_type === 'awaiting_reply'
+        ? (conversation?.unread_urgent_message ?? null)
+        : null;
+    if (
+      prior_active !== undefined &&
+      !!prior_active === active &&
+      !(active && notification_type === 'awaiting_answer') &&
+      urgent_message === null
+    )
+      return false;
+    existing_state.set(key, Number(active));
+    return true;
+  };
   for (const row of sql.all<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} ORDER BY tickets.id`)) {
     const conversation = conversations.get(row.conversation_id ?? '');
     const conversation_at = newest_event_at.get(row.conversation_id ?? '');
@@ -179,7 +214,8 @@ export function reconcile_attention(sql: TransactionSql): void {
       ? (JSON.parse(row.pending_proposal) as { created_at: number })
       : null;
     const flags = ticket_attention_flags(row, conversation);
-    for (const [notification_type, active] of Object.entries(flags))
+    for (const [notification_type, active] of Object.entries(flags)) {
+      if (!needs_reconcile('ticket', row.id, notification_type, active, conversation)) continue;
       desired.push({
         subject_kind: 'ticket',
         subject_id: row.id,
@@ -194,6 +230,7 @@ export function reconcile_attention(sql: TransactionSql): void {
               ? Math.max(parked.created_at, row.updated_at)
               : row.updated_at,
       });
+    }
   }
   for (const row of sql.all<{
     agent_key: string;
@@ -209,7 +246,9 @@ export function reconcile_attention(sql: TransactionSql): void {
       row.agent_key,
       row.conversation_id,
       conversation,
-    ))
+    )) {
+      if (!needs_reconcile('manager', row.manager_id, notification_type, active, conversation))
+        continue;
       desired.push({
         subject_kind: 'manager',
         subject_id: row.manager_id,
@@ -218,8 +257,9 @@ export function reconcile_attention(sql: TransactionSql): void {
         active,
         occurred_at: newest_event_at.get(row.conversation_id ?? '') ?? 0,
       });
+    }
   }
-  reconcile_source_attention(sql, desired);
+  if (desired.length > 0) reconcile_source_attention(sql, desired);
 }
 /** Decide each new edge once. Each notification the policy allows also lands in `allowed`. */
 export function queue_deliveries(
