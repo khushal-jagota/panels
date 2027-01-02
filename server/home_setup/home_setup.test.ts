@@ -1,3 +1,4 @@
+import { add_account, add_first_accounts } from '../agent_accounts/index.ts';
 import { OWNER } from '../core/contracts.ts';
 import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { execFileSync } from 'node:child_process';
@@ -134,6 +135,17 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     choose_agent(services, 'opencode', 'free-model');
     expect(agents().get('coder')).toEqual(['opencode', 'my-model']);
     expect(agents().get('debugger')).toEqual(['opencode', 'free-model']);
+
+    database.write((tx) => add_first_accounts(tx, 0));
+    const second = database.write((tx) =>
+      add_account(tx, { program: 'claude', name: 'Studio', now: 1 }),
+    );
+    expect(() => choose_agent(services, 'claude', '')).toThrow('Choose an account');
+    choose_agent(services, 'claude', '', second.account_id);
+    expect(database.read(read_chief_settings).launch_defaults.employee_account_id).toBe(
+      second.account_id,
+    );
+    expect(database.read(read_launch_defaults).employee_account_id).toBe(second.account_id);
   } finally {
     database.close();
   }
