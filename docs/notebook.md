@@ -33,6 +33,8 @@ Each change goes through the one way in of [Things](things.md), with the writer 
 - **A label can be deleted,** also the first two. Its pages keep the id and show no label. When the label comes back, they have it again, except a page that got another one since.
 - `FIRST_LABELS` and `FIRST_FACTS` are the ids of the rows that each home starts with. They stay the same after a new name. A part that makes a page with one of them asks first if the label is there.
 - After two pages became one, a read with the old id gives the one that stays. Its inner pages stand in that one. Each page keeps its own values, and the part that joins two pages moves them.
+- **If a page becomes one with a page deep inside it,** the one that stays stands at the top, and the pages that were between them stand in it.
+- A label is a setting, so it has no address and is not in `THING_KINDS`. The list of all pages with a label is a view of the screen, which builds its own path.
 
 ## Values
 
