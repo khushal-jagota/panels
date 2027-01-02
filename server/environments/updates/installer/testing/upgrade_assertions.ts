@@ -1023,6 +1023,35 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
+  ts_20270311_learning_tries(tx) {
+    // All work that lost tries goes on by itself. Work that is done or waits for its day stays.
+    // A home from before the notes has no such work, or reads it all again.
+    const has_notes = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_notes'");
+    const rows = [
+      ['unread', 'set_aside', 4, 9, null, 'read 0 0'],
+      ['noted', 'set_aside', 4, 9, 'sources/notes/orchard', 'file 0 0'],
+      ['trying', 'file', 2, 9, 'sources/notes/pears', 'file 0 0'],
+      ['planned', 'read', 0, 9, null, 'read 0 9'],
+      ['done', 'done', 1, 0, null, 'done 1 0'],
+    ] as const;
+    const works = has_notes ? rows : [];
+    for (const [id, state, attempts, next_try_at, note] of works)
+      tx.run(
+        `INSERT INTO learning_work(kind,subject_id,moment,state,attempts,next_try_at,note,created_at,updated_at)
+         VALUES('ticket',?,'2',?,?,?,?,1,1)`,
+        [id, state, attempts, next_try_at, note],
+      );
+    return {
+      read: (sql) =>
+        sql
+          .all<{ row: string }>(
+            `SELECT subject_id||' '||state||' '||attempts||' '||next_try_at AS row
+             FROM learning_work WHERE moment='2' ORDER BY rowid`,
+          )
+          .map(({ row }) => row),
+      expected: works.map(([id, , , , , after]) => `${id} ${after}`),
+    };
+  },
   ts_20270216_learning(tx) {
     // A finished Ticket and a Worker type from before the update stay as they were.
     tx.run(
@@ -1083,7 +1112,8 @@ const assertions: Record<string, UpgradeAssertion> = {
         work: works.map(([, subject_id, state, note], index) => ({
           subject_id,
           state: index < 2 ? 'read' : state,
-          attempts: index < 2 ? 0 : 2,
+          // The step for the tries gives the other unfinished work its tries again.
+          attempts: state === 'done' ? 2 : 0,
           note,
         })),
         notes: [],

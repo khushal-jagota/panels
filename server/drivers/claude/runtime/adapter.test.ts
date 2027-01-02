@@ -63,7 +63,7 @@ import {
   CLAUDE_BACKGROUND_HISTORY_LIMIT,
   CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
 } from './configuration.ts';
-import { claude_account_limit } from './account_limit.ts';
+import { claude_account_limit, claude_used_up } from './account_limit.ts';
 import * as questions from '../../core/question.ts';
 import { answer_claude_question } from './question.ts';
 
@@ -480,6 +480,36 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
     args = ask_program.mock.calls.at(-1)![1];
     expect(args[args.indexOf('--tools') + 1]).toBe('WebFetch,WebSearch');
     expect(args[args.indexOf('--allowedTools') + 1]).toBe('WebFetch,WebSearch');
+
+    // Each field alone names the limit, whatever the words say.
+    const failed = { type: 'result', is_error: true, result: 'API Error' };
+    const rejected = { status: 'rejected', rateLimitType: 'five_hour' };
+    for (const [lines, expected] of [
+      [[{ ...failed, api_error_status: 429 }], { refusal: 'usage_limit', limit: null }],
+      [
+        [{ type: 'assistant', error: 'billing_error' }, failed],
+        { refusal: 'usage_limit', limit: { resets_at: null } },
+      ],
+      [
+        [{ type: 'rate_limit_event', rate_limit_info: rejected }, failed],
+        { refusal: 'usage_limit', limit: { this_model_only: false } },
+      ],
+      [[failed], { refusal: 'failed', limit: null }],
+    ] as const) {
+      ask_program.mockResolvedValueOnce({
+        code: 1,
+        out: lines.map((line) => JSON.stringify(line)).join('\n'),
+        err: '',
+      });
+      await expect(
+        answer_claude_question({ executable: '/never/run/claude', environment: {} } as never, {
+          model: 'claude-sonnet',
+          text: 'Read.',
+          folder: '/empty',
+          signal: new AbortController().signal,
+        }),
+      ).rejects.toMatchObject(expected);
+    }
   } finally {
     ask_program.mockRestore();
   }
@@ -915,6 +945,51 @@ function check_account_limits(): void {
     expect(read(change), JSON.stringify(change)).toBeNull();
   // An API key gives the error without an event.
   expect(claude_account_limit(null, now)).toBeNull();
+
+  const used_up = (words: string, info: Record<string, unknown> | null = null) =>
+    claude_used_up(info, words, now);
+  const at = (resets_at: string | null, this_model_only = false) => ({
+    resets_at,
+    this_model_only,
+  });
+  for (const [words, limit] of [
+    [
+      "You've hit your monthly spend limit · raise it at clau.de/usage-credits · your weekly limit resets 4pm (Europe/Berlin)",
+      at('2026-12-25T15:00:00.000Z'),
+    ],
+    ["You've hit your session limit · resets 1pm (Europe/Berlin)", at('2026-12-26T12:00:00.000Z')],
+    [
+      "You've hit your weekly limit · resets Jan 2 at 4:30pm (America/New_York)",
+      at('2027-01-02T21:30:00.000Z'),
+    ],
+    [
+      "You've hit your weekly limit · resets Mar 28, 2027, 9am (Europe/Berlin)",
+      at('2027-03-28T07:00:00.000Z'),
+    ],
+    ["You've hit your Opus limit · resets 2pm (UTC)", at('2026-12-25T14:00:00.000Z', true)],
+    ["You've hit your usage limit · resets 2pm (Nowhere/Town)", at(null)],
+    ["You've hit your limit", at(null)],
+    ["You've hit your fast limit", at(null)],
+    ["You've hit your org's monthly usage limit", at(null)],
+    ["You've hit your channel's monthly spend limit", at(null)],
+    ["You're out of usage credits", at(null)],
+    ["You're out of extra usage", at(null)],
+    ['Your organization is out of usage credits', at(null)],
+    ['Opus 5 requires usage credits. Switch models to continue.', at(null)],
+    ['Credit balance is too low', at(null)],
+    ['Server is temporarily limiting requests (not your usage limit)', null],
+    ['Not logged in · Please run /login', null],
+    ['Prompt is too long', null],
+  ] as const) {
+    expect(used_up(words), words).toEqual(limit);
+    if (limit) expect(questions.refusal_from_words(words), words).toBe('usage_limit');
+  }
+  // The field counts before the words, but not while the person pays for more.
+  expect(used_up('API Error', weekly)).toEqual(at(resets_at));
+  expect(used_up('API Error', { ...weekly, rateLimitType: 'seven_day_opus' })).toEqual(
+    at(resets_at, true),
+  );
+  expect(used_up('API Error', { ...weekly, isUsingOverage: true })).toBeNull();
 }
 
 // Risk: after a restart killed background tasks, the resumed CLI answers its own task notice

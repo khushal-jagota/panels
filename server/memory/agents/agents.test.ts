@@ -3,7 +3,8 @@ import { connect } from 'node:net';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import type { AccountLimit } from '../../conversation/backends/contracts.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { AgentAnswerRefused, type AgentQuestion } from '../../drivers/core/question.ts';
 import { MemoryAgents, question_group, type MemoryAgentsOptions } from './agents.ts';
@@ -18,6 +19,8 @@ function agents(
       models: string[];
       /** True, or the models that answer. */
       answers?: boolean | string[];
+      /** What is used up when it does not answer. */
+      limit?: AccountLimit;
       signed_out?: boolean;
       keeps_its_tools?: boolean;
       /** A one-question driver. Null when the server has no key for it. */
@@ -83,7 +86,7 @@ function agents(
               await lists[name]!.asked_with?.(tools, web);
               const { answers } = lists[name]!;
               if (!answers || (answers !== true && !answers.includes(model)))
-                throw new AgentAnswerRefused('usage_limit', 'limit');
+                throw new AgentAnswerRefused('usage_limit', 'limit', lists[name]!.limit);
               return { text: `from ${name}`, input_tokens: 1, output_tokens: 1 };
             },
           },
@@ -227,11 +230,53 @@ test('the newest model is found by its version, and each of two agents answers f
       kind: 'did_not_answer',
       agent_label: 'THIRD',
     });
+    await a_used_up_account_has_room_again(folder);
   } finally {
     await memory.stop();
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+/** Risk: the memory waits on after the reset, or asks a used-up account each minute. */
+async function a_used_up_account_has_room_again(folder: string) {
+  let now = Date.parse('2026-03-01T12:00:00Z');
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  const limit = { resets_at: '2026-03-01T12:05:00.000Z', this_model_only: false };
+  const first = { models: ['tiny-1'], answers: false, limit };
+  const { memory, asked } = agents(folder, { first });
+  const choice = { backend_key: key('first'), model_id: 'tiny-1' };
+  const choices = { small: choice, middle: choice };
+  const waits = () => memory.waits_for_room(choices, AbortSignal.timeout(5000));
+  const wait_minutes = (minutes: number) => {
+    now += minutes * 60_000;
+    return waits();
+  };
+  try {
+    expect(await waits()).toBe(false);
+    const in_use = memory.in_use(choices);
+    expect(await memory.check(choices)).toMatchObject({
+      kind: 'usage_limit',
+      said: expect.stringContaining('FIRST is at its usage limit.'),
+    });
+    expect(memory.times_used_up).toBe(1);
+    expect(await wait_minutes(4)).toBe(true);
+    expect(asked).toHaveLength(1);
+    // The reset came, and the account has no room yet. The next look waits its full time.
+    expect(await wait_minutes(1)).toBe(true);
+    expect(asked).toHaveLength(2);
+    expect(await wait_minutes(14)).toBe(true);
+    expect(asked).toHaveLength(2);
+    expect(memory.in_use(choices)).toBe(in_use);
+    first.answers = true;
+    expect(await wait_minutes(1)).toBe(false);
+    expect(asked).toHaveLength(3);
+    expect(memory.in_use(choices)).not.toBe(in_use);
+    expect((await memory.models(choices)).problem).toBeNull();
+  } finally {
+    clock.mockRestore();
+    await memory.stop();
+  }
+}
 
 // Risk: a text from outside brings an agent of the memory to another file or command of this machine.
 // Risk: the agents share one address, and one request changes the answer to the next one.

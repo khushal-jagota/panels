@@ -153,6 +153,10 @@ export class MemoryService {
   #copy_failed = false;
   #night: Promise<void> | null = null;
   #agent_changes = 0;
+  /** A chosen account is used up. */
+  #waits_for_room = false;
+  #agents_seen = '';
+  #look_at_room: Promise<void> | null = null;
   /** Beside the other work, because many claims take some seconds. */
   #claims_read: Promise<void> = Promise.resolve();
   #work: Promise<void> = Promise.resolve();
@@ -544,7 +548,7 @@ export class MemoryService {
     const { brain, agents, search, mac } = this.#options;
     mac.close();
     await Promise.all([brain.stop(stop), agents.stop(), search.stop()]);
-    await this.#night;
+    await Promise.all([this.#night, this.#look_at_room]);
     await Promise.all([this.#claims_read, this.#claims.settled()]);
   }
   async settled(): Promise<void> {
@@ -694,6 +698,7 @@ export class MemoryService {
       this.#options.announce();
     }
     const choices = this.#choices;
+    if (choices?.enabled) this.#look_for_room(choices);
     if (
       (this.importing && !this.import_read_only) ||
       this.#closed ||
@@ -706,9 +711,24 @@ export class MemoryService {
     if (activity === 'off' || this.#models_are_missing) return this.#apply();
     if (this.importing) return;
     const next = this.#state?.next_night;
-    if (activity !== 'on' || !next) return;
+    if (activity !== 'on' || !next || this.#waits_for_room) return;
     if (night_is_due(next, this.#local_time(choices), !this.#options.agents_work()))
       this.#plan_night();
+  }
+  /** `Memory` starts all waiting work again when `agents_in_use` changes. */
+  #look_for_room(choices: MemoryChoices): void {
+    const { agents, announce } = this.#options;
+    this.#look_at_room ??= agents
+      .waits_for_room(model_choices(choices), this.#working.signal)
+      .then((waits) => {
+        const { agents_in_use } = this;
+        if (waits === this.#waits_for_room && agents_in_use === this.#agents_seen) return;
+        this.#waits_for_room = waits;
+        this.#agents_seen = agents_in_use;
+        if (!this.#closed) announce();
+      })
+      .catch((error: unknown) => console.error('The memory could not look at its accounts', error))
+      .finally(() => (this.#look_at_room = null));
   }
   #may_download(): boolean {
     const kind = this.#start_problem?.kind;
@@ -808,21 +828,26 @@ export class MemoryService {
   async #run_night(): Promise<void> {
     const started = this.#options.now();
     const changes = this.#agent_changes;
+    const { agents, brain } = this.#options;
+    const used_up_before = agents.times_used_up;
     const { date } = this.#local_time(this.#choices!);
-    const night = await this.#options.brain.night();
+    const night = await brain.night();
     if (night === null) return;
+    // GBrain can end a night well although a part of it got no answer.
+    const was_used_up = agents.times_used_up !== used_up_before;
+    const completed = night.completed && !was_used_up;
     this.#update_state({
       last_night: {
         started_at: started.toISOString(),
         ended_at: this.#options.now().toISOString(),
-        completed: night.completed,
+        completed,
       },
-      next_night: days_after(date, this.#choices!.days_between_nights),
+      next_night: days_after(date, was_used_up ? 1 : this.#choices!.days_between_nights),
       health_problem: !night.healthy,
     });
     this.#read_claims();
     // The agents before can be why it failed.
-    if (!night.completed && changes !== this.#agent_changes) this.#plan_night();
+    if (!completed && changes !== this.#agent_changes) this.#plan_night();
   }
   #read_claims(): void {
     const wanted = () => this.#choices?.enabled && this.#choices.suggests_claims;

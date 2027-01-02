@@ -343,6 +343,46 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
     const web_args = ask_program.mock.calls.at(-1)![1];
     expect(web_args[web_args.indexOf('web_search="live"') - 1]).toBe('-c');
     expect(web_args).not.toContain('web_search="disabled"');
+
+    const used_up = { resets_at: null, this_model_only: false };
+    for (const [message, refusal, limit] of [
+      ['You’ve hit your usage limit. Try again later.', 'usage_limit', used_up],
+      [
+        'You’ve hit your usage limit. To get more access now, send a request to your admin or try again at Jan 5th, 2040 3:45 PM.',
+        'usage_limit',
+        { ...used_up, resets_at: new Date(2040, 0, 5, 15, 45).toISOString() },
+      ],
+      [
+        'You’ve hit your usage limit for GPT-5. Switch to another model now, or try again later.',
+        'usage_limit',
+        { ...used_up, this_model_only: true },
+      ],
+      ['Your workspace is out of credits. Add credits to continue.', 'usage_limit', used_up],
+      [
+        'You hit your spend cap set in your workspace. Increase your spend cap to continue.',
+        'usage_limit',
+        used_up,
+      ],
+      ['Quota exceeded. Check your plan and billing details.', 'usage_limit', used_up],
+      ['Your project has reached its spend limit.', 'usage_limit', used_up],
+      ['exceeded retry limit, last status: 429 Too Many Requests', 'usage_limit', null],
+      ['Selected model is at capacity. Please try a different model.', 'failed', null],
+    ] as const) {
+      ask_program.mockResolvedValueOnce({
+        code: 1,
+        out: JSON.stringify({ type: 'turn.failed', error: { message } }),
+        err: '',
+      });
+      await expect(
+        answer_codex_question({ executable: '/never/run/codex' } as never, {
+          model: 'gpt-5.5',
+          text: 'Question',
+          folder,
+          signal: new AbortController().signal,
+        }),
+        message,
+      ).rejects.toMatchObject({ refusal, limit });
+    }
   } finally {
     ask_program.mockRestore();
   }

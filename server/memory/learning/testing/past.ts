@@ -385,6 +385,8 @@ async function stop_during_load(undo: boolean) {
       without_removed_accounts: (choices: MemoryChoices) => choices,
       models,
       options: async () => [{ backend_key: 'other' }],
+      in_use: () => '',
+      waits_for_room: async () => false,
       start: async () => ({}),
       stop: async () => {},
     },
