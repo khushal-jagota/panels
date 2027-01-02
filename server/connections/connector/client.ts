@@ -131,20 +131,29 @@ export class ConnectorClient {
     method: string,
     path: string,
     body?: unknown,
-    options: { login?: string; public_origin?: string; renews_at?: number } = {},
+    options: {
+      login?: string;
+      public_origin?: string;
+      renews_at?: number;
+      signal?: AbortSignal;
+    } = {},
   ): Promise<ConnectorValue> {
-    const answer = await this.process.call(options.public_origin ?? null, {
-      method,
-      path,
-      headers: {
-        'content-type': 'application/json',
-        ...(options.login ? { [LOGIN_HEADER]: options.login } : {}),
+    const answer = await this.process.call(
+      options.public_origin ?? null,
+      {
+        method,
+        path,
+        headers: {
+          'content-type': 'application/json',
+          ...(options.login ? { [LOGIN_HEADER]: options.login } : {}),
+        },
+        body: body === undefined ? null : JSON.stringify(body),
+        ...(options.login && options.renews_at !== undefined
+          ? { renews: { login: options.login, expires_at: options.renews_at } }
+          : {}),
       },
-      body: body === undefined ? null : JSON.stringify(body),
-      ...(options.login && options.renews_at !== undefined
-        ? { renews: { login: options.login, expires_at: options.renews_at } }
-        : {}),
-    });
+      options.signal,
+    );
     let value: unknown = null;
     try {
       value = JSON.parse(answer.body);
@@ -224,24 +233,34 @@ export class ConnectorClient {
     login: string,
     input: unknown,
     is_mcp: boolean,
+    signal?: AbortSignal,
   ): Promise<ConnectorOutcome> {
     // An MCP server can have a tool of its own whose name looks like a check.
     const check = is_mcp ? null : check_request(service, tool, input);
     if (check)
-      return outcome(service, await this.request('POST', check.path, check.body, { login }));
+      return outcome(
+        service,
+        await this.request('POST', check.path, check.body, { login, signal }),
+      );
     return outcome(
       service,
       await this.request(
         'POST',
         '/v1/actions/' + encodeURIComponent(`${service}.${tool}`),
         { input, redactInputPaths: [''] },
-        { login },
+        { login, signal },
       ),
     );
   }
-  async direct(service: string, login: string, input: unknown): Promise<ConnectorOutcome> {
+  async direct(
+    service: string,
+    login: string,
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<ConnectorOutcome> {
     const answer = await this.request('POST', '/v1/proxy/' + encodeURIComponent(service), input, {
       login,
+      signal,
     });
     const given = outcome(service, answer);
     return !given.ok && answer.refusal === null && OTHER_WAY_IN.test(given.message)

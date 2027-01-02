@@ -76,6 +76,8 @@ export const disconnectQuestion = ({ service, auth_type, disconnect_note }: Pick
     : "Disconnect for every agent?";
   return disconnect_note ? `${question} ${disconnect_note}` : question;
 };
+export const letPeopleRead = (accountId: string, on: boolean): Promise<ConnectionAccount> =>
+  mutateJson(`${ROOT}/accounts/${accountId}/people`, { method: "PUT", body: { on } });
 export const changePermissions = (accountId: string, body: { permission?: ConnectionPermission; choices?: Record<string, ToolChoice> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/accounts/${accountId}/permissions`, { method: "PATCH", body });
 /** The script asks again. A built-in script is off until a person approves it again. */

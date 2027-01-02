@@ -51,6 +51,8 @@ export interface ConnectedMac {
   reading_stopped?: boolean;
 }
 export interface ConnectionAccount {
+  /** Absent when People cannot read the service. */
+  people_reads?: boolean;
   mac?: ConnectedMac;
   unavailable?: boolean;
   google_api?: DisabledGoogleApi;

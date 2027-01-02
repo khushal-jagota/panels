@@ -330,6 +330,15 @@ export function createConnectionRoutes(
         return { disconnected: true, ended };
       },
     );
+    app.put<{ Params: { account_id: string } }>(
+      '/connections/accounts/:account_id/people',
+      async (request) => {
+        require_owner(request, 'Only the User can change what People reads.');
+        const { on } = body_of(request);
+        if (typeof on !== 'boolean') throw invalid('on is true or false.');
+        return await active().accounts.let_people_read(request.params.account_id, on);
+      },
+    );
     app.patch<{ Params: { account: string } }>(
       '/connections/accounts/:account/permissions',
       async (request) => {

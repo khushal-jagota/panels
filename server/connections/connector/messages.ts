@@ -31,7 +31,8 @@ export interface ConnectorCall {
 export interface ConnectorFinish {
   kind: 'finish';
 }
-export type ConnectorMessage = ConnectorSetup | ConnectorCall | ConnectorFinish;
+export type ConnectorMessage =
+  ConnectorSetup | ConnectorCall | ConnectorFinish | { kind: 'cancel'; id: number };
 export type ConnectorReply =
   | { kind: 'ready' }
   | { kind: 'refused'; message: string }

@@ -1,3 +1,4 @@
+import { PEOPLE } from '../people/accounts/index.ts';
 import { IMessages, mac_tools } from './imessage/index.ts';
 import type { Macs } from '../executor/imessage/channel.ts';
 import {
@@ -47,6 +48,8 @@ import type {
 import { ServiceFiles } from './files/index.ts';
 import { Permissions } from './permissions/index.ts';
 import type { Permit } from './permissions/index.ts';
+
+type RunRequest = ActionRequest & { whatsappAttempt?: { id: string; address: string } };
 
 export interface ConnectionRuntime
   extends
@@ -225,12 +228,22 @@ export class ConnectionOperations {
    * Asks the permissions, acts, and gives the result, the refusal of the service or the card. With
    * `made_for`, it acts only for the login that an earlier decision was made for.
    */
-  async run(
-    ctx: Caller,
-    request: ActionRequest & { whatsappAttempt?: { id: string; address: string } },
-    made_for?: MadeFor,
-  ): Promise<ActionAnswer> {
+  async run(ctx: Caller, request: RunRequest, made_for?: MadeFor): Promise<ActionAnswer> {
     const row = this.accounts.find(request.account);
+    if ('built_in' in ctx && ctx.built_in === PEOPLE.built_in)
+      return this.accounts.people.read(row.account_id, (signal) =>
+        this.run_action(ctx, request, row, made_for, signal),
+      );
+    return this.run_action(ctx, request, row, made_for);
+  }
+
+  private async run_action(
+    ctx: Caller,
+    request: RunRequest,
+    row: AccountRow,
+    made_for?: MadeFor,
+    signal?: AbortSignal,
+  ): Promise<ActionAnswer> {
     if (request.whatsappAttempt !== undefined && row.service !== PERSONAL_WHATSAPP)
       throw new PlannerError('validation', 'Choose a personal WhatsApp account.');
     const tool = request.tool === null ? null : await this.find_tool(row, request.tool);
@@ -269,7 +282,8 @@ export class ConnectionOperations {
         answer.permit,
         null,
         'principal' in ctx ? ctx.principal : undefined,
-        'built_in' in ctx && ctx.built_in === 'people',
+        signal,
+        'built_in' in ctx && ctx.built_in === PEOPLE.built_in,
       );
       return 'principal' in ctx
         ? await this.files.hand_over(ctx.principal, result, !messaging)
@@ -368,13 +382,16 @@ export class ConnectionOperations {
     permit: Permit,
     late: RequestContext | null = null,
     owner = late?.principal,
+    signal?: AbortSignal,
     people = false,
   ): Promise<ActionResult> {
     const { client } = this.runtime;
     const { actions, input } = permit;
     if (actions !== 'request' && actions.length !== 1)
       throw new Error('The connector does one action at a time.');
+    signal?.throwIfAborted();
     await this.checked(permit.account_id);
+    signal?.throwIfAborted();
     const row = this.logins.open(permit);
     const name = actions === 'request' ? null : actions[0]!;
     if (row.service === IMESSAGE) return this.imessage.perform(row, name, input, owner);
@@ -387,7 +404,9 @@ export class ConnectionOperations {
       name,
       name === null ? input : this.files.without_shown_name(input),
       () => this.only_reads({ account: row.account_id, tool: name, input }),
+      signal,
     );
+    signal?.throwIfAborted();
     if (!outcome) return result;
     // The service already answered, so a fault here must not hide that.
     const signed_out = await this.logins.heard(row, outcome).catch((error: unknown) => {

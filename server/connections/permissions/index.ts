@@ -692,7 +692,14 @@ export class Permissions {
   async take_back(account_id: string, approval_id: string): Promise<void> {
     const { database, cards } = this.runtime;
     await cards.shield_operation(async () =>
-      database.write((tx) => approvals.forget_script(tx, account_id, approval_id)),
+      database.write((tx) => {
+        const script = approvals
+          .approved_scripts(tx, account_id)
+          .find((s) => s.approval_id === approval_id);
+        if (script?.built_in && has_own_switch(script.script_id))
+          throw new PlannerError('agent_forbidden', 'Use the switch for this account.');
+        approvals.forget_script(tx, account_id, approval_id);
+      }),
     );
   }
   /** What the rule reads, for a machine that decides while the home is away. */

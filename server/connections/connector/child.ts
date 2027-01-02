@@ -39,6 +39,7 @@ let origin = '';
  */
 const KIND_OF_LOGIN = /^(?:bot|user|User Access Token) (?=\S+$)/;
 interface Seen {
+  signal: AbortSignal;
   refusal: ServiceRefusal | null;
   unanswered: boolean;
   /** A request that can change something went out in this call. */
@@ -82,7 +83,11 @@ globalThis.fetch = async (input, init) => {
     init = { ...init, headers };
   }
   const call = current_call.getStore();
-  if (call) call.unanswered = false;
+  if (call) {
+    call.unanswered = false;
+    const existing = init?.signal ?? (input instanceof Request ? input.signal : null);
+    init = { ...init, signal: existing ? AbortSignal.any([existing, call.signal]) : call.signal };
+  }
   clock.request_leaves();
   const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
   const changes = !/^(?:GET|HEAD)$/i.test(method);
@@ -109,8 +114,9 @@ subscribe('net.client.socket', (opened) => {
 const reply = (message: ConnectorReply): void => void process.send?.(message);
 
 const running_calls = new Set<Promise<void>>();
-async function call(message: ConnectorCall): Promise<void> {
-  const seen: Seen = { refusal: null, unanswered: false, changed: false };
+const controllers = new Map<number, AbortController>();
+async function call(message: ConnectorCall, signal: AbortSignal): Promise<void> {
+  const seen: Seen = { signal, refusal: null, unanswered: false, changed: false };
   const addresses = address_call(message.body);
   try {
     let body: string | FormData | null = message.body;
@@ -119,6 +125,7 @@ async function call(message: ConnectorCall): Promise<void> {
       body.set('file', await openAsBlob(message.file.path), message.file.name);
     }
     const request = new Request(origin + message.path, {
+      signal,
       method: message.method,
       headers: { ...message.headers, authorization: `Bearer ${ADMIN}` },
       body,
@@ -148,8 +155,11 @@ async function call(message: ConnectorCall): Promise<void> {
 }
 
 process.on('message', (message: ConnectorMessage) => {
+  if (message.kind === 'cancel') return controllers.get(message.id)?.abort();
   if (message.kind === 'call') {
-    const running = call(message);
+    const controller = new AbortController();
+    controllers.set(message.id, controller);
+    const running = call(message, controller.signal).finally(() => controllers.delete(message.id));
     running_calls.add(running);
     return void running.finally(() => running_calls.delete(running));
   }
