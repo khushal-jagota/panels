@@ -13,6 +13,7 @@ export function notification_payload(intent: NotificationIntent): string {
     body: intent.body,
     route: intent.route,
     tag: intent.tag,
+    ...(intent.button ? { button: intent.button } : {}),
     ...(intent.urgent ? { urgent: true } : {}),
   });
 }

@@ -1,3 +1,4 @@
+import { checkReminders } from "./reminderNotifications";
 import { ensureDebug } from "./debug";
 import { queryClient } from "./queryClient";
 import { refreshScreen, stopScreenRefresh } from "./resourceVersions/refresh";
@@ -19,6 +20,7 @@ export function reconcileResources(): Promise<void> {
 }
 
 function scheduleScreenRefresh(): void {
+  checkReminders();
   if (document.visibilityState === "hidden" || flushTimer !== null) return;
   flushTimer = window.setTimeout(flush, INVALIDATE_DEBOUNCE_MS);
 }
@@ -44,6 +46,7 @@ export function startChangeStream(): void {
   document.addEventListener("visibilitychange", onVisibilityChange);
   startLiveSocket({
     ready: () => {
+      checkReminders();
       ensureDebug().sseOpens += 1;
       // A connection just opened, so anything that changed while it was down is
       // still unseen: reconcile by refetching what is on screen.

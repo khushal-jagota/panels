@@ -16,7 +16,7 @@ function notificationPayload(event) {
       value &&
       typeof value.title === 'string' &&
       typeof value.body === 'string' &&
-      isSupportedRoute(value.route) &&
+      (isSupportedRoute(value.route) || isReminder(value)) &&
       typeof value.tag === 'string'
     ) {
       return value;
@@ -65,25 +65,61 @@ if (self.location.search === '?saved-start') {
   });
 }
 
+function isReminder(value) {
+  return value.tag?.startsWith('reminder:') && value.route?.startsWith('/#/');
+}
+
+function buttonUrl(value) {
+  if (typeof value !== 'string') return;
+  if (value.startsWith('#/')) return '/' + value;
+  if (value.startsWith('/#/')) return value;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:') return url.href;
+  } catch {}
+}
+
+async function show(payload) {
+  const reminder = isReminder(payload);
+  // Every push must display, even if another device already acknowledged it.
+  const button = reminder && buttonUrl(payload.button?.url);
+  await self.registration.showNotification(payload.title, {
+    body: payload.body,
+    icon: ICON,
+    badge: ICON,
+    tag: payload.tag,
+    renotify: payload.urgent === true,
+    data: { route: payload.route, ...(button ? { button } : {}) },
+    ...(button
+      ? { actions: [{ action: 'open', title: payload.button.label }] }
+      : {}),
+  });
+  if (!reminder) return;
+  for (const client of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+    client.postMessage('reminder-shown');
+  }
+  const endpoint = '/api/notifications/desktop/reminders/' + encodeURIComponent(payload.tag);
+  const receipt = await fetch(endpoint + '/shown', { method: 'PUT' }).catch(() => null);
+  if (receipt?.ok && (await receipt.json()).active === false) {
+    // Withdrawal can race the display, after the last open tab checked its notifications.
+    for (const item of await self.registration.getNotifications({ tag: payload.tag })) item.close();
+  }
+}
+
 self.addEventListener('push', (event) => {
-  const payload = notificationPayload(event);
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: ICON,
-      badge: ICON,
-      tag: payload.tag,
-      // Without this, a replaced notification from the same sender makes no new alert.
-      renotify: payload.urgent === true,
-      data: { route: payload.route },
-    }),
-  );
+  event.waitUntil(show(notificationPayload(event)));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const destination = event.notification.data?.route;
-  const route = isSupportedRoute(destination) ? destination : FALLBACK_ROUTE;
+  const data = event.notification.data;
+  const reminder = isReminder({ tag: event.notification.tag, route: data?.route });
+  const button = reminder && event.action === 'open' && buttonUrl(data?.button);
+  if (button && button.startsWith('https:')) {
+    event.waitUntil(self.clients.openWindow(button));
+    return;
+  }
+  const route = button || (reminder || isSupportedRoute(data?.route) ? data.route : FALLBACK_ROUTE);
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       const existing = windows.find(

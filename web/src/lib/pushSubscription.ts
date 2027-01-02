@@ -1,3 +1,4 @@
+import { watchReminders } from "./reminderNotifications";
 import { isAppProtocol } from "../../../server/shared/appAddress";
 import { writable } from "svelte/store";
 import { base64UrlToBytes } from "./encoding";
@@ -17,6 +18,7 @@ export async function registerPushSubscription(subscription: PushSubscription): 
     body: { endpoint: subscription.endpoint, keys: { p256dh: json.keys?.p256dh, auth: json.keys?.auth } }
   });
   pushIsOn.set(true);
+  watchReminders(await navigator.serviceWorker.ready);
   return response.subscription_id;
 }
 
