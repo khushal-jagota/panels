@@ -29,9 +29,10 @@ const inside = (node: ChildNode) => { for (let up: unknown = node; up; up = (up 
 const STAYS: Record<string, RegExp> = {
   "toggles and switches": /\.focus-switch|\.segmented-option|\.snapshot-legend|\.settings-switch/,
   "links in text": /\.markdown a:not|^a:hover$/,
-  "text that a person edits in place": /input\.stage-name|\.question:hover|\.part-field:hover/,
+  "text that a person edits in place": /input\.stage-name|\.question:hover|\.part-field:hover|\.field-value:has\(> button\):hover/,
   "tables and scrollbars": /tbody tr|::-webkit-scrollbar-thumb/,
   "a part of a card, which a person picks up": /\.paper :global\(\[data-path\]/,
+  "a day in the small month, as in the approved calendar": /\.days button:hover span/,
   "images and media": /\.file-preview-play/,
   "a mark, not a control": /\.cv-ask-key|\.rail-grip/,
   "a bright color of its own": /\.stage-review\b|\.stage-place|\.stage-sidebar-button|\.stage-reviewer|\.c2-rest-control|\[data-accept\]|\[data-review-mark-read\]|\.foot :global\(\.button|\.button--primary|\.cv-button--primary|\.cv-btn--primary|\.chat-send|\.chat-ask-send|^&\.main:hover$/,
