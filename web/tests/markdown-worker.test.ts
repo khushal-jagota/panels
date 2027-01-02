@@ -14,7 +14,7 @@ class FakeWorker {
   terminate() { this.terminated = true; }
   reply(reply: MarkdownParseReply) { this.onmessage?.({ data: reply } as MessageEvent<MarkdownParseReply>); }
 }
-afterEach(() => { vi.unstubAllGlobals(); FakeWorker.instances = []; });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FakeWorker.instances = []; });
 
 it('parses exact GFM with sanitized literal HTML, references, images and source tokens without a DOM', () => {
   const parsed = parseMarkdown('# Heading\n\n[reference][r]\n\n![image](/x.png)\n\n| A | B |\n| - | - |\n| a | b |\n\n<script>alert(1)</script>\n\n[r]: /target');
@@ -25,7 +25,8 @@ it('parses exact GFM with sanitized literal HTML, references, images and source 
   expect(parsed.definitions).toMatchObject([{ identifier: 'r', url: '/target' }]);
 });
 
-it('cancels one owner, fairly advances remaining work, and rejects obsolete worker events', async () => {
+it('cancels one owner, fairly advances remaining work, reuses the warm worker, and releases it after idle', async () => {
+  vi.useFakeTimers();
   vi.stubGlobal('Worker', FakeWorker);
   const one = new AbortController(); const two = new AbortController(); const three = new AbortController();
   const first = parseMarkdownInWorker('first', one.signal).catch(error => error.name);
@@ -43,5 +44,13 @@ it('cancels one owner, fairly advances remaining work, and rejects obsolete work
   const body = { kind: 'agent_message' as const, content: [], to_owner: false };
   worker.reply({ id: worker.calls[0].id, body });
   expect(await third).toEqual(body);
+  expect(worker.terminated).toBe(false);
+  const fourth = parseMarkdownInWorker('fourth', new AbortController().signal, { agentText: true, streaming: true });
+  expect(FakeWorker.instances).toHaveLength(2);
+  expect(worker.calls[1]).toMatchObject({ kind: 'markdown', source: 'fourth', agentText: true, streaming: true });
+  worker.reply({ id: worker.calls[1].id, document: { children: [], definitions: [] } });
+  await fourth;
+  expect(worker.terminated).toBe(false);
+  vi.advanceTimersByTime(30_000);
   expect(worker.terminated).toBe(true);
 });

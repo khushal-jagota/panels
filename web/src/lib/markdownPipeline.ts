@@ -109,44 +109,41 @@ function replaceLiteralHtml(node: MarkdownNode): void {
   });
 }
 
-function sourceTokenPlugin(source: string) {
-  return (tree: MarkdownNode): void => {
-    visit(tree as never, (node: MarkdownNode) => {
-      if (
-        node.type !== "link" &&
-        node.type !== "image" &&
-        node.type !== "linkReference" &&
-        node.type !== "imageReference"
-      ) {
-        return;
-      }
-      const start = node.position?.start?.offset;
-      const end = node.position?.end?.offset;
-      if (typeof start !== "number" || typeof end !== "number" || end <= start) return;
-      node.data = node.data || {};
-      const hProperties: Record<string, unknown> = {
-        ...(node.data.hProperties || {}),
-        dataMarkdownSourceToken: source.slice(start, end)
-      };
-      if (
-        (node.type === "linkReference" || node.type === "imageReference") &&
-        node.identifier
-      ) {
-        hProperties.dataMarkdownReferenceIdentifier = node.identifier;
-      }
-      node.data.hProperties = hProperties;
-    });
-  };
+function attachSourceTokens(tree: MarkdownNode, source: string): void {
+  visit(tree as never, (node: MarkdownNode) => {
+    if (
+      node.type !== "link" &&
+      node.type !== "image" &&
+      node.type !== "linkReference" &&
+      node.type !== "imageReference"
+    ) {
+      return;
+    }
+    const start = node.position?.start?.offset;
+    const end = node.position?.end?.offset;
+    if (typeof start !== "number" || typeof end !== "number" || end <= start) return;
+    node.data = node.data || {};
+    const hProperties: Record<string, unknown> = {
+      ...(node.data.hProperties || {}),
+      dataMarkdownSourceToken: source.slice(start, end)
+    };
+    if (
+      (node.type === "linkReference" || node.type === "imageReference") &&
+      node.identifier
+    ) {
+      hProperties.dataMarkdownReferenceIdentifier = node.identifier;
+    }
+    node.data.hProperties = hProperties;
+  });
 }
 
-const forwardProcessor = (source: string) =>
-  unified()
-    .use(remarkParse)
-    .use(remarkGfm)
-    .use(literalHtmlPlugin)
-    .use(sourceTokenPlugin, source)
-    .use(remarkRehype)
-    .use(rehypeSanitize, sanitizeSchema);
+const forwardProcessor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(literalHtmlPlugin)
+  .use(remarkRehype)
+  .use(rehypeSanitize, sanitizeSchema)
+  .freeze();
 
 const reverseProcessor = unified()
   .use(rehypeToRemark)
@@ -160,8 +157,8 @@ const reverseProcessor = unified()
   });
 
 export function parseMarkdown(source: string): ParsedMarkdown {
-  const processor = forwardProcessor(source);
-  const parsed = processor.parse(source);
+  const parsed = forwardProcessor.parse(source);
+  attachSourceTokens(parsed as unknown as MarkdownNode, source);
   const definitions = collectReferenceDefinitions(parsed as unknown as MarkdownNode);
   // Code blocks keep traversal order through remark-rehype and sanitization; keep chart metadata
   // outside HTML properties, after the sanitize boundary.
@@ -188,7 +185,7 @@ export function parseMarkdown(source: string): ParsedMarkdown {
     }
     candidates.push(chart);
   });
-  const tree = processor.runSync(parsed) as HastNode;
+  const tree = forwardProcessor.runSync(parsed) as HastNode;
   let codeIndex = 0;
   visit(tree as never, (node: HastNode) => {
     if (node.type === "element" && node.tagName === "pre") {
@@ -233,7 +230,7 @@ export function renderMarkdownToElement(source: string, mapText?: MarkdownTextMa
 }
 
 export function markdownLinkHrefs(source: string): string[] {
-  const parsed = unified().use(remarkParse).use(remarkGfm).parse(source) as unknown as MarkdownNode;
+  const parsed = forwardProcessor.parse(source) as unknown as MarkdownNode;
   const definitions = new Map(
     collectReferenceDefinitions(parsed).map((definition) => [
       definition.identifier.toLocaleLowerCase(),
