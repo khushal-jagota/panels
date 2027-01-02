@@ -1,9 +1,7 @@
 import { isOutcome } from '../../shared/conversation.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  appendFileSync,
   closeSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -11,8 +9,8 @@ import {
   readdirSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -27,14 +25,27 @@ import type {
 import { BODY_CHUNK_BYTES, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import type { Segment } from './logic/layout.ts';
 import { ViewBodyChanged, ViewBodyRequestInvalid } from './data/storage.ts';
+const SPOOL_FLUSH_BYTES = BODY_CHUNK_BYTES;
+
+interface ToolProgressEntry {
+  payload: Buffer;
+  revision: number;
+}
 interface LiveConversation {
   turn_key: string | null;
   revision: number;
   activity_at: number | null;
   spool: string | null;
+  spool_fd: number | null;
+  spool_dir_created: boolean;
+  spool_flushed_bytes: number;
+  spool_pending: Buffer[];
+  spool_pending_bytes: number;
   spool_bytes: number;
   output_generation: number;
   latest_tool_id: string | null;
+  tool_progress: Map<string, ToolProgressEntry>;
+  tool_progress_revision: number;
   waiting_messages_revision: number;
 }
 export class ViewSubscription {
@@ -168,9 +179,16 @@ export class ConversationViewLiveOutput {
         revision: 0,
         activity_at: null,
         spool: null,
+        spool_fd: null,
+        spool_dir_created: false,
+        spool_flushed_bytes: 0,
+        spool_pending: [],
+        spool_pending_bytes: 0,
         spool_bytes: 0,
         output_generation: 0,
         latest_tool_id: null,
+        tool_progress: new Map(),
+        tool_progress_revision: 0,
         waiting_messages_revision: 0,
       };
       this.#conversations.set(conversation_id, state);
@@ -212,12 +230,48 @@ export class ConversationViewLiveOutput {
       this.#conversations.delete(subscription.conversation_id);
     }
   }
+  static #close_spool_fd(state: LiveConversation): void {
+    if (state.spool_fd !== null) {
+      closeSync(state.spool_fd);
+      state.spool_fd = null;
+    }
+  }
+  static #flush_spool(state: LiveConversation): void {
+    if (state.spool === null || state.spool_pending_bytes === 0) {
+      return;
+    }
+    if (state.spool_fd === null) {
+      mkdirSync(dirname(state.spool), { recursive: true });
+      state.spool_dir_created = true;
+      state.spool_fd = openSync(state.spool, 'a');
+    }
+    const chunk =
+      state.spool_pending.length === 1
+        ? state.spool_pending[0]
+        : Buffer.concat(state.spool_pending, state.spool_pending_bytes);
+    let written = 0;
+    while (written < chunk.byteLength) {
+      written += writeSync(state.spool_fd, chunk, written, chunk.byteLength - written);
+    }
+    state.spool_flushed_bytes += state.spool_pending_bytes;
+    state.spool_pending = [];
+    state.spool_pending_bytes = 0;
+  }
   #reset_turn(conversation_id: string, turn_key: string | null): void {
     const state = this.#state(conversation_id);
-    if (state.spool !== null) {
+    ConversationViewLiveOutput.#close_spool_fd(state);
+    if (state.spool !== null && state.spool_dir_created) {
       rmSync(dirname(state.spool), { recursive: true, force: true });
     }
-    Object.assign(state, { turn_key, spool: null, spool_bytes: 0, latest_tool_id: null });
+    state.turn_key = turn_key;
+    state.spool = null;
+    state.spool_dir_created = false;
+    state.spool_flushed_bytes = 0;
+    state.spool_pending = [];
+    state.spool_pending_bytes = 0;
+    state.spool_bytes = 0;
+    state.latest_tool_id = null;
+    state.tool_progress.clear();
     state.output_generation++;
     state.revision++;
   }
@@ -227,10 +281,7 @@ export class ConversationViewLiveOutput {
       return;
     }
     const folder = join(this.#root(), ConversationViewLiveOutput.#identity(conversation_id));
-    mkdirSync(folder, { recursive: true });
     state.spool = join(folder, 'output.txt');
-    const fd = openSync(state.spool, 'a');
-    closeSync(fd);
   }
   static #replace_content(path: string, contents: Uint8Array): void {
     writeFileSync(path + '.replacement', contents);
@@ -265,18 +316,18 @@ export class ConversationViewLiveOutput {
           this.#conversations.delete(conversation_id);
         }
       } else if (payload.kind === 'agent_message' && state.spool !== null) {
-        ConversationViewLiveOutput.#replace_content(state.spool, Buffer.alloc(0));
+        ConversationViewLiveOutput.#close_spool_fd(state);
+        if (state.spool_flushed_bytes > 0) {
+          ConversationViewLiveOutput.#replace_content(state.spool, Buffer.alloc(0));
+          state.spool_flushed_bytes = 0;
+        }
+        state.spool_pending = [];
+        state.spool_pending_bytes = 0;
         state.spool_bytes = 0;
         state.output_generation++;
         state.revision++;
       } else if (payload.kind === 'tool_call_finished' && state.spool !== null) {
-        rmSync(
-          join(
-            dirname(state.spool),
-            'tool-' + ConversationViewLiveOutput.#identity(payload.tool_call_id),
-          ),
-          { force: true },
-        );
+        state.tool_progress.delete(ConversationViewLiveOutput.#identity(payload.tool_call_id));
         if (state.latest_tool_id === payload.tool_call_id) {
           state.latest_tool_id = null;
         }
@@ -299,16 +350,21 @@ export class ConversationViewLiveOutput {
     if (state.spool !== null) {
       if (frame instanceof event.AgentMessageDeltaFrame) {
         const encoded = Buffer.from(frame.text_delta);
-        appendFileSync(state.spool, encoded);
-        state.spool_bytes += encoded.byteLength;
+        if (encoded.byteLength > 0) {
+          state.spool_pending.push(encoded);
+          state.spool_pending_bytes += encoded.byteLength;
+          state.spool_bytes += encoded.byteLength;
+          if (state.spool_pending_bytes >= SPOOL_FLUSH_BYTES) {
+            ConversationViewLiveOutput.#flush_spool(state);
+          }
+        }
       } else if (frame instanceof event.ToolCallProgressFrame) {
-        ConversationViewLiveOutput.#replace_content(
-          join(
-            dirname(state.spool),
-            'tool-' + ConversationViewLiveOutput.#identity(frame.tool_call_id),
-          ),
-          Buffer.from(frame.detail),
-        );
+        const digest = ConversationViewLiveOutput.#identity(frame.tool_call_id);
+        state.tool_progress_revision++;
+        state.tool_progress.set(digest, {
+          payload: Buffer.from(frame.detail),
+          revision: state.tool_progress_revision,
+        });
         state.latest_tool_id = frame.tool_call_id;
       }
     }
@@ -365,69 +421,26 @@ export class ConversationViewLiveOutput {
     if (!state?.spool || !identity) {
       return null;
     }
-    const path = join(
-      dirname(state.spool),
-      'tool-' + ConversationViewLiveOutput.#identity(identity),
-    );
-    if (!existsSync(path)) {
+    const digest = ConversationViewLiveOutput.#identity(identity);
+    const entry = state.tool_progress.get(digest);
+    if (entry === undefined) {
       return null;
     }
-    const stat = statSync(path, { bigint: true });
     return {
-      body_id: 'progress:' + ConversationViewLiveOutput.#identity(identity),
-      version: `${this.runtime_epoch}:${stat.mtimeNs}`,
-      byte_count: Number(stat.size),
+      body_id: 'progress:' + digest,
+      version: `${this.runtime_epoch}:${entry.revision}`,
+      byte_count: entry.payload.byteLength,
       media_type: 'text/plain',
     };
   }
   latest_tool_id(conversation_id: string): string | null {
     return this.#conversations.get(conversation_id)?.latest_tool_id ?? null;
   }
-  #content_path(conversation_id: string, reference: ViewBodyReference): string {
-    const state = this.#conversations.get(conversation_id);
-    if (!state?.spool) {
-      throw new ViewBodyChanged('Live output belongs to an ended runtime turn');
-    }
-    if (reference.body_id === 'live') {
-      const current = this.output(conversation_id);
-      if (
-        !current ||
-        reference.version !== current.reference.version ||
-        reference.byte_count > current.byte_count
-      ) {
-        throw new ViewBodyChanged('Live output source changed');
-      }
-      return state.spool;
-    }
-    if (reference.body_id.startsWith('progress:')) {
-      const digest = reference.body_id.slice('progress:'.length);
-      if (!/^[0-9a-f]{64}$/.test(digest)) {
-        throw new ViewBodyRequestInvalid('Invalid progress identity');
-      }
-      const path = join(dirname(state.spool), 'tool-' + digest);
-      if (
-        !existsSync(path) ||
-        reference.version !== `${this.runtime_epoch}:${statSync(path, { bigint: true }).mtimeNs}`
-      ) {
-        throw new ViewBodyChanged('Tool progress source changed');
-      }
-      return path;
-    }
-    throw new ViewBodyRequestInvalid('Unsupported live body');
-  }
-  read_chunk(conversation_id: string, reference: ViewBodyReference, offset: number): ViewBodyChunk {
-    const path = this.#content_path(conversation_id, reference);
-    if (offset < 0 || offset > reference.byte_count) {
-      throw new ViewBodyRequestInvalid('Live body offset is outside the source');
-    }
-    const fd = openSync(path, 'r');
-    let encoded: Buffer;
-    try {
-      encoded = Buffer.alloc(Math.min(BODY_CHUNK_BYTES + 3, reference.byte_count - offset));
-      encoded = encoded.subarray(0, readSync(fd, encoded, 0, encoded.length, offset));
-    } finally {
-      closeSync(fd);
-    }
+  static #decode_chunk(
+    encoded: Buffer,
+    reference: ViewBodyReference,
+    offset: number,
+  ): ViewBodyChunk {
     let end = Math.min(BODY_CHUNK_BYTES, encoded.length);
     while (end < encoded.length && (encoded[end] & 0xc0) === 0x80) {
       end--;
@@ -450,9 +463,95 @@ export class ConversationViewLiveOutput {
       next_offset: next_offset < reference.byte_count ? next_offset : null,
     };
   }
+  read_chunk(conversation_id: string, reference: ViewBodyReference, offset: number): ViewBodyChunk {
+    const state = this.#conversations.get(conversation_id);
+    if (!state?.spool) {
+      throw new ViewBodyChanged('Live output belongs to an ended runtime turn');
+    }
+    if (reference.body_id === 'live') {
+      const current = this.output(conversation_id);
+      if (
+        !current ||
+        reference.version !== current.reference.version ||
+        reference.byte_count > current.byte_count
+      ) {
+        throw new ViewBodyChanged('Live output source changed');
+      }
+      if (offset < 0 || offset > reference.byte_count) {
+        throw new ViewBodyRequestInvalid('Live body offset is outside the source');
+      }
+      const length = Math.min(BODY_CHUNK_BYTES + 3, reference.byte_count - offset);
+      if (state.spool_flushed_bytes === 0) {
+        if (state.spool_pending.length > 1) {
+          state.spool_pending = [Buffer.concat(state.spool_pending, state.spool_pending_bytes)];
+        }
+        const source = state.spool_pending[0] ?? Buffer.alloc(0);
+        return ConversationViewLiveOutput.#decode_chunk(
+          source.subarray(offset, offset + length),
+          reference,
+          offset,
+        );
+      }
+      ConversationViewLiveOutput.#flush_spool(state);
+      const fd = openSync(state.spool, 'r');
+      let encoded: Buffer;
+      try {
+        encoded = Buffer.alloc(length);
+        encoded = encoded.subarray(0, readSync(fd, encoded, 0, encoded.length, offset));
+      } finally {
+        closeSync(fd);
+      }
+      return ConversationViewLiveOutput.#decode_chunk(encoded, reference, offset);
+    }
+    if (reference.body_id.startsWith('progress:')) {
+      const digest = reference.body_id.slice('progress:'.length);
+      if (!/^[0-9a-f]{64}$/.test(digest)) {
+        throw new ViewBodyRequestInvalid('Invalid progress identity');
+      }
+      const entry = state.tool_progress.get(digest);
+      if (
+        entry === undefined ||
+        reference.version !== `${this.runtime_epoch}:${entry.revision}` ||
+        reference.byte_count > entry.payload.byteLength
+      ) {
+        throw new ViewBodyChanged('Tool progress source changed');
+      }
+      if (offset < 0 || offset > reference.byte_count) {
+        throw new ViewBodyRequestInvalid('Live body offset is outside the source');
+      }
+      const length = Math.min(BODY_CHUNK_BYTES + 3, reference.byte_count - offset);
+      return ConversationViewLiveOutput.#decode_chunk(
+        entry.payload.subarray(offset, offset + length),
+        reference,
+        offset,
+      );
+    }
+    throw new ViewBodyRequestInvalid('Unsupported live body');
+  }
   open_content(conversation_id: string, reference: ViewBodyReference): OpenLiveContent {
     this.read_chunk(conversation_id, reference, 0);
-    const fd = openSync(this.#content_path(conversation_id, reference), 'r');
+    const state = this.#conversations.get(conversation_id)!;
+    if (reference.body_id === 'live') {
+      ConversationViewLiveOutput.#flush_spool(state);
+      if (!state.spool_dir_created || state.spool_flushed_bytes === 0) {
+        mkdirSync(dirname(state.spool!), { recursive: true });
+        state.spool_dir_created = true;
+        if (state.spool_flushed_bytes === 0) {
+          const init = openSync(state.spool!, 'a');
+          closeSync(init);
+        }
+      }
+      const fd = openSync(state.spool!, 'r');
+      return { fd, close: () => closeSync(fd) };
+    }
+    const digest = reference.body_id.slice('progress:'.length);
+    const entry = state.tool_progress.get(digest)!;
+    mkdirSync(dirname(state.spool!), { recursive: true });
+    state.spool_dir_created = true;
+    const path = join(dirname(state.spool!), `tool-${digest}-${entry.revision}`);
+    writeFileSync(path, entry.payload);
+    const fd = openSync(path, 'r');
+    rmSync(path, { force: true });
     return { fd, close: () => closeSync(fd) };
   }
   close_subscriptions(): void {

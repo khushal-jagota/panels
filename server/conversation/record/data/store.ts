@@ -458,8 +458,12 @@ export class ConversationStorePrimitives {
     return this.database.read((sql) =>
       sql
         .all<{ conversation_id: string }>(
-          'SELECT DISTINCT conversation_id FROM conversation_lifecycle_facts ' +
+          'SELECT DISTINCT conversation_id ' +
+            'FROM conversation_lifecycle_facts INDEXED BY navigation_lifecycle_unresolved ' +
             "WHERE kind='request' AND operation='permission' AND status='pending' " +
+            "AND ((kind='turn' AND status IN ('intent','running')) OR " +
+            "(kind='request' AND status IN ('pending','answering')) OR " +
+            "(kind='attempt' AND status IN ('intent','unknown'))) " +
             'ORDER BY conversation_id',
         )
         .map((row) => row.conversation_id),
@@ -500,7 +504,7 @@ export class ConversationStorePrimitives {
     return this.database.read(
       (sql) =>
         sql.get(
-          'SELECT 1 FROM conversation_events INDEXED BY sqlite_autoindex_conversation_events_1 ' +
+          'SELECT 1 FROM conversation_events INDEXED BY conversation_event_kind ' +
             "WHERE conversation_id=? AND kind='prompt' LIMIT 1",
           [conversation_id],
         ) !== undefined,
@@ -1446,8 +1450,12 @@ export class ConversationStore
     }
     apply(tx, 'unsent_openers_released', this.integer_now());
     const ids = tx.all<{ conversation_id: string }>(
-      'SELECT DISTINCT conversation_id FROM conversation_lifecycle_facts ' +
-        "WHERE status IN ('intent','running','pending','answering') ORDER BY conversation_id",
+      'SELECT DISTINCT conversation_id ' +
+        'FROM conversation_lifecycle_facts INDEXED BY navigation_lifecycle_unresolved ' +
+        "WHERE ((kind='turn' AND status IN ('intent','running')) OR " +
+        "(kind='request' AND status IN ('pending','answering')) OR " +
+        "(kind='attempt' AND status IN ('intent','unknown'))) " +
+        "AND status IN ('intent','running','pending','answering') ORDER BY conversation_id",
     );
     for (const { conversation_id } of ids) {
       const facts = facts_after_restart(
