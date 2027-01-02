@@ -382,7 +382,7 @@ class BlockReader {
   }
 }
 
-/** The blocks have no ids yet: `with_block_ids` gives them. */
+/** The blocks have no ids yet: the home gives them when it saves the page. */
 export function read_markdown(text: string, things: PageThings): PageDocument {
   const content = new BlockReader(markdown.parse(text, {}), things).blocks();
   return { type: 'doc', content: content.length ? content : [empty_paragraph()] };

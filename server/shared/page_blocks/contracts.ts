@@ -1,9 +1,7 @@
-/** A thing that a page can name: another page, a list, a file, an event. The part is one place in it. */
-export interface PageThing {
-  kind: string;
-  id: string;
-  part: string | null;
-}
+import type { ThingAddress } from '../thing_address.ts';
+
+/** A thing that a page can name: another page, a list, a file, an event. */
+export type PageThing = ThingAddress;
 
 /** What a page must ask about things. The caller hands it in, so a page knows no kind and no address. */
 export interface PageThings {
