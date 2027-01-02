@@ -1,13 +1,23 @@
+import { same_form } from '../../../shared/contact_addresses.ts';
 import { createHash } from 'node:crypto';
-import type { ConnectionOperations } from '../../../connections/service.ts';
-import type { PeopleQuery, PeoplePage } from '../../../connections/messages/people.ts';
+import type {
+  ConnectionOperations,
+  PeopleQuery,
+  PeoplePage,
+} from '../../../connections/service.ts';
 import { NO_ANSWER } from '../../../connections/contracts.ts';
 import { PlannerError, type RequestContext } from '../../../core/contracts.ts';
 import type { MessageService, OutgoingMessage } from '../contracts.ts';
 
 function destination(message: OutgoingMessage) {
-  const address = message.to[0]?.address;
-  if (!message.attempt || !address || message.to.length !== 1 || !message.text.trim()) return null;
+  const recipient = message.to[0];
+  if (!message.attempt || !recipient || message.to.length !== 1 || !message.text.trim())
+    return null;
+  if (!recipient.address && message.conversation)
+    return { chat: message.conversation, address: '' };
+  const form = same_form(recipient.address);
+  if (form.kind !== 'phone') return null;
+  const address = form.key;
   const chat = message.conversation ?? address.replace(/^\+(\d+)$/, '$1@s.whatsapp.net');
   return { chat, address };
 }

@@ -26,6 +26,10 @@ const silent = {
   error() {},
 };
 const numberOf = (jid: string | undefined) => jid?.match(/^(\d+)@s\.whatsapp\.net$/)?.[1];
+export function phoneFromChat(chat: string) {
+  const digits = numberOf(chat);
+  return digits ? '+' + digits : undefined;
+}
 const privateChat = (jid: string) => /^\d+@(s\.whatsapp\.net|lid)$/.test(jid);
 
 export async function connect_whatsapp(
@@ -132,7 +136,10 @@ export async function connect_whatsapp(
       content.imageMessage?.caption ??
       content.videoMessage?.caption ??
       '';
+    // The protobuf envelope omits the alternate participant ID.
+    const alternate = numberOf(jidNormalizedUser(key.participantAlt));
     return {
+      ...(alternate && { participantPhone: '+' + alternate }),
       chat: chatOf(jid),
       message: key.id,
       fromMe: !!key.fromMe,
@@ -356,6 +363,7 @@ export async function connect_whatsapp(
   }
   connect();
   return {
+    resolveParticipant: chatOf,
     account: () => (connected && self() ? '+' + self() : null),
     save: () =>
       JSON.stringify({ ...state, aliases: Object.fromEntries(aliases) }, BufferJSON.replacer),
@@ -460,7 +468,7 @@ export async function connect_whatsapp(
 }
 
 // Older encrypted entries still carry the original envelope.
-export async function envelopeReader() {
+export async function envelopeReader(resolve?: (jid: string) => string) {
   const { proto, normalizeMessageContent, jidNormalizedUser } = await import('baileys');
   return (item: Entry) => {
     if (!item.raw) return {};
@@ -473,8 +481,10 @@ export async function envelopeReader() {
         content?.audioMessage ??
         content?.videoMessage;
       const participant = jidNormalizedUser(row.key?.participant || row.participant || undefined);
+      const phone = phoneFromChat(resolve?.(participant) ?? participant);
       return {
-        participant: numberOf(participant) ? '+' + numberOf(participant) : participant || undefined,
+        participant: phone,
+        sender: row.pushName ?? undefined,
         answers: (media ?? content?.extendedTextMessage)?.contextInfo?.stanzaId ?? undefined,
         type: media?.mimetype ?? undefined,
         size: media?.fileLength == null ? undefined : Number(media.fileLength),

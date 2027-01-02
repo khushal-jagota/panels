@@ -1,5 +1,6 @@
+import { same_form } from '../../shared/contact_addresses.ts';
 import type { History } from './history.ts';
-import { envelopeReader } from './whatsapp.ts';
+import { envelopeReader, phoneFromChat } from './whatsapp.ts';
 import type { Message } from '../../people/messages/contracts.ts';
 
 export type PeopleQuery =
@@ -19,7 +20,16 @@ function position(source: string, cursor: string) {
     throw Error('Invalid WhatsApp position.');
   return n;
 }
-export async function peopleRead(history: History, query: ReadQuery): Promise<PeoplePage> {
+function phone(value?: string) {
+  if (!value) return '';
+  const form = same_form(value);
+  return form.kind === 'phone' ? form.key : '';
+}
+export async function peopleRead(
+  history: History,
+  query: ReadQuery,
+  resolve?: (jid: string) => string,
+): Promise<PeoplePage> {
   if (query.kind === 'sent') return history.get(query.chat, query.id)?.fromMe === true;
   const cursor = (n: number) => history.source + ':' + n;
   if (query.kind === 'since' && query.mark === null)
@@ -29,35 +39,40 @@ export async function peopleRead(history: History, query: ReadQuery): Promise<Pe
   const before =
     older && query.page !== null ? position(history.source, query.page) : Number.MAX_SAFE_INTEGER;
   const messages: Message[] = [];
-  if (older && !query.addresses.length) return { messages, next: null };
+  const addresses = new Set(older ? query.addresses.map(phone).filter(Boolean) : []);
+  if (older && !addresses.size) return { messages, next: null };
   const peers = new Map<string, ReturnType<History['contact']>>();
-  const details = await envelopeReader();
+  const details = await envelopeReader(resolve);
   let last = after;
-  const own = { address: query.own };
+  const own = { address: phone(query.own) };
   for (const { item, position: index } of history.arrivals(after, before, older)) {
     if (!peers.has(item.chat)) peers.set(item.chat, history.contact(item.chat));
     const peer = peers.get(item.chat);
     const group = peer?.group || item.chat.endsWith('@g.us');
-    const remote = { address: peer?.recipient ?? item.chat, name: peer?.name };
+    const remote = {
+      address: group
+        ? ''
+        : phone(phoneFromChat(resolve?.(item.chat) ?? item.chat) ?? peer?.recipient),
+      name: peer?.name,
+    };
     if (
       older &&
       (!group || item.fromMe) &&
-      !query.addresses.includes(remote.address) &&
-      !query.addresses.includes(own.address)
+      !addresses.has(remote.address) &&
+      !addresses.has(own.address)
     )
       continue;
     const info = details(item);
     const from = item.fromMe
       ? own
       : group
-        ? { address: info.participant ?? '', name: item.sender }
+        ? {
+            address: phone(item.participantPhone ?? info.participant),
+            name: info.sender ?? (item.sender?.includes('@') ? undefined : item.sender),
+          }
         : { ...remote, name: remote.name ?? item.sender };
     const to = group || item.fromMe ? remote : own;
-    if (
-      older &&
-      ![from.address, to.address].some((address) => address && query.addresses.includes(address))
-    )
-      continue;
+    if (older && ![from.address, to.address].some((address) => addresses.has(address))) continue;
     if (messages.length === 50) return { messages, next: cursor(last) };
     last = index;
     messages.push({

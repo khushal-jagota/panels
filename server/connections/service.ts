@@ -8,6 +8,7 @@ import {
 } from '../shared/message_replies.ts';
 import { message_tools } from './messages/tools.ts';
 import { Messages } from './messages/index.ts';
+export type { PeopleQuery, PeoplePage } from './messages/people.ts';
 import type { OpenDevice } from './messages/index.ts';
 import { open_whatsapp } from './messages/thread.ts';
 import { ToolSearch } from './search/index.ts';

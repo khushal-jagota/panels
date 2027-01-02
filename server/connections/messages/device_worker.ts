@@ -61,7 +61,7 @@ async function act(request: Request) {
       return device.send(...request.args);
     }
     case 'people':
-      return peopleRead(history, request.query);
+      return peopleRead(history, request.query, device.resolveParticipant);
     case 'search':
       return history.read(...request.args);
     case 'download':

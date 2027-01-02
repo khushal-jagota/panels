@@ -23,6 +23,7 @@ export interface Entry {
   sender?: string;
   attachment?: string;
   raw?: string;
+  participantPhone?: string;
 }
 export interface Batch {
   delta?: boolean;
@@ -182,7 +183,7 @@ export class History {
     return row ? this.decode<Entry>(row) : undefined;
   }
   read(chat: string | undefined, query: string, offset: number) {
-    const matches: Omit<Entry, 'raw'>[] = [];
+    const matches: Omit<Entry, 'raw' | 'participantPhone'>[] = [];
     const sql =
       'SELECT body FROM messages ' +
       (chat ? 'WHERE chat=? ' : '') +
@@ -193,7 +194,7 @@ export class History {
       .iterate(...(chat ? [hash(chat)] : []), ...(query ? [] : [page + 1, offset]));
     let skip = query ? offset : 0;
     for (const row of rows) {
-      const { raw, ...item } = this.decode<Entry>(row);
+      const { raw, participantPhone, ...item } = this.decode<Entry>(row);
       if (
         query &&
         ![item.original, item.sender, item.attachment].some((text) =>

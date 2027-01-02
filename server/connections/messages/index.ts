@@ -16,6 +16,7 @@ import type { AccountRow } from '../accounts/data.ts';
 import { find_account, save_renewed_login, stop_account } from '../accounts/data.ts';
 
 export interface Device {
+  resolveParticipant?(jid: string): string;
   account(): string | null;
   save(): string;
   send(
@@ -281,7 +282,7 @@ export class Messages implements WaysToSignIn {
       throw invalid('Use the listed message fields.');
     const link = this.active(row);
     const { body } = this.details(link, input, owner);
-    if (attempt && attempt.address !== body.to)
+    if (attempt && (attempt.address || body.chat) !== body.to)
       throw invalid('The address does not match the chat.');
     const messageId = attempt?.id;
     const value = JSON.stringify(body);
