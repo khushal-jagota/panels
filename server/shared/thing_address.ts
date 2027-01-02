@@ -24,6 +24,17 @@ export const THING_KINDS = {
     forms: [/^calendar\/event\/([^/]+)$/],
     has_parts: true,
   },
+  /** The list of all pages with this label. */
+  label: {
+    path: 'docs/label',
+    forms: [/^docs\/label\/([^/]+)$/],
+    has_parts: false,
+  },
+  page: {
+    path: 'docs/page',
+    forms: [/^docs\/page\/([^/]+)$/],
+    has_parts: true,
+  },
   ticket: {
     path: 'workspace',
     // The second form is a Ticket that was opened from its Manager.

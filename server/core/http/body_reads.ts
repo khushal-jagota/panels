@@ -3,6 +3,9 @@ const BODY_READ_PATHS = new Set([
   '/api/measures/read',
   '/api/datasets/read',
   '/api/navigation/view/snapshot',
+  '/api/notebook/overview',
+  '/api/notebook/tree',
+  '/api/notebook/pages',
   // They only ask the machines for totals. A stored one must not start a scan later.
   '/api/conversation/usage/recorded/open',
   '/api/conversation/usage/recorded/refresh',

@@ -2576,6 +2576,35 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { acts: [], lines: [], leads_to: [] },
     };
   },
+  ts_20270320_notebook_pages() {
+    // A new home gets the same rows from `seed_first_labels`.
+    const fresh = {
+      labels: [
+        ['Person', 'person', ['Email', 'Phone', 'City', 'Birthday']],
+        ['Company', 'building', ['Email', 'Phone', 'City']],
+      ],
+      pages: [],
+    };
+    return {
+      read: (sql) => ({
+        labels: sql
+          .all<{ name: string; icon: string; facts: string }>(
+            'SELECT name,icon,facts FROM notebook_labels ORDER BY number',
+          )
+          .map(({ name, icon, facts }) => [
+            name,
+            icon,
+            (JSON.parse(facts) as string[]).map(
+              (id) =>
+                sql.get<{ name: string }>('SELECT name FROM notebook_fields WHERE field_id=?', [id])
+                  ?.name,
+            ),
+          ]),
+        pages: sql.all('SELECT * FROM notebook_pages'),
+      }),
+      expected: fresh,
+    };
+  },
   ts_20270306_chief_changes(tx) {
     // A script that the User turned off stays off by the User.
     if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))

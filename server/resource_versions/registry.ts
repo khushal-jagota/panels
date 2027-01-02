@@ -7,6 +7,7 @@ import { TicketListResources } from '../tickets/list_resources.ts';
 import { TicketWorkspaceResources } from '../tickets/resource_versions.ts';
 import { WorkerTypeResources } from '../worker_types/resource_versions.ts';
 import { WorkMoveOperationResources } from '../work_moves/resource_versions.ts';
+import { notebook_resources } from '../notebook/index.ts';
 import { ProjectListResources } from '../projects/resource_versions.ts';
 import { ReviewSkipResources } from '../review_skips/resource_versions.ts';
 import { TitleResources } from './titles.ts';
@@ -25,6 +26,8 @@ export const providers: readonly ResourceProvider[] = [
   new ReviewSkipResources(),
   new TicketListResources(),
   new TitleResources(),
+  // Short read: the labels, the open part of the tree, or the pages that a window shows.
+  notebook_resources,
 ];
 export function capture(
   providers: readonly ResourceProvider[],

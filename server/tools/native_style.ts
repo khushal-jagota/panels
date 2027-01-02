@@ -90,7 +90,7 @@ function passes_permissions(path: string, text: string, imported: boolean): bool
   );
 }
 
-/** Each of these folders of `server/` has one door, its `index.ts`. */
+/** Each of these folders of `server/` has one door, its `index.ts`. `areas.ts` adds its routes. */
 const modules_with_one_door = ['things', 'notebook'];
 /** Other parts can read the view `thing_state` in their own questions. */
 const thing_tables = /\bthing_(?:acts|answers|lines|line_things|outside_ids|merges)\b/;
@@ -101,6 +101,7 @@ function goes_around_a_door(path: string, text: string): boolean {
   return (
     modules_with_one_door.includes(name!) &&
     file !== 'index.ts' &&
+    !(file === 'routes.ts' && path === 'server/areas.ts') &&
     !path.startsWith(`server/${name}/`)
   );
 }

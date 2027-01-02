@@ -65,6 +65,8 @@ import { configure_chief_resources } from './worker_settings/resource_versions.t
 import { may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
 import { routes as tickets } from './tickets/routes.ts';
+import { field_kind, label_kind, notebook_writer, page_kind } from './notebook/index.ts';
+import { routes as notebook } from './notebook/routes.ts';
 import { ticket_kind } from './tickets/thing_kind.ts';
 import { Things, type Kind, type Writer } from './things/index.ts';
 import type { ThingKind } from './shared/thing_address.ts';
@@ -247,6 +249,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: ticketCode },
         { prefix: '/api', routes: conversation_routes },
         { prefix: '/api', routes: membership },
+        { prefix: '/api', routes: notebook },
         { prefix: '/api', routes: projects },
         { prefix: '/api', routes: reviewSkips },
         { prefix: '/api', routes: workerSettings },
@@ -291,10 +294,15 @@ export interface AreaLoopOptions {
  */
 const thing_kinds: Record<Exclude<ThingKind, 'event'>, Kind> & Record<string, Kind> = {
   ticket: ticket_kind,
+  page: page_kind,
+  label: label_kind,
+  field: field_kind,
 };
-const thing_writers: Record<string, Writer> = {};
+const thing_writers = (clock: Clock): Record<string, Writer> => ({
+  notebook: notebook_writer(clock),
+});
 export const create_things = (database: Database, clock: Clock): Things =>
-  new Things(database, clock, { kinds: thing_kinds, writers: thing_writers });
+  new Things(database, clock, { kinds: thing_kinds, writers: thing_writers(clock) });
 
 export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOptions = {}) {
   let sources: SourceScheduleLoop | undefined;
