@@ -10,8 +10,10 @@ import { Deferred } from '../../core/deferred.ts';
 import type { DayRange } from '../../shared/calendar.ts';
 import type { By } from '../../things/index.ts';
 import {
+  DAYS_IN_ONE_QUESTION,
   EVENTS_IN_ONE_WRITE,
   FAILING_SECONDS,
+  FARTHEST_DAYS,
   LONGEST_WAIT_SECONDS,
   LOOK_MILLISECONDS,
   NEAREST_DAYS,
@@ -32,6 +34,7 @@ import {
 } from '../data/accounts.ts';
 import type { AccountRow, CalendarRow } from '../data/accounts.ts';
 import { copies_where, event_at, with_revision } from '../data/events.ts';
+import { followed_dates, together, without } from '../logic/read_dates.ts';
 import { can_reach, SERVICE_NAMES } from '../logic/rights.ts';
 import { add_days, day_in, instant_text } from '../logic/times.ts';
 import { still_imports } from '../reads/setup.ts';
@@ -42,8 +45,8 @@ import { is_same_list, save_calendars } from './calendars.ts';
 import { compare_days, is_compared } from './compare.ts';
 import { CALENDAR, speak_for } from './speak.ts';
 import type { CalendarConnections } from './speak.ts';
-import { copy_key, end_import, is_news, missing_copies, TakeIn } from './take_in.ts';
-import type { Cause } from './take_in.ts';
+import { copy_key, end_far_act, end_import, is_news, missing_copies, TakeIn } from './take_in.ts';
+import type { Cause, FarAct } from './take_in.ts';
 
 export interface ReadingRuntime {
   readonly database: Database;
@@ -57,6 +60,7 @@ export interface ReadingRuntime {
 const LONG_AT_ONCE = 3;
 const SHORT_AT_ONCE = 6;
 
+type MissingCopy = ReturnType<typeof missing_copies>[number];
 /** What one question to the service came to. */
 type Came = { readonly is: 'read' } | { readonly is: 'off' } | NotNow | Refused;
 interface Failing {
@@ -68,8 +72,17 @@ interface Failing {
   /** In words of the service. Null if it did not answer. */
   readonly why: string | null;
 }
+/** Dates that the readings of a calendar do not follow, and that somebody looks at. */
+interface FarDates {
+  readonly dates: DayRange;
+  read_at: number;
+}
 interface CalendarWork {
   read_at: number;
+  /** The newest complete reading. */
+  whole_at: number;
+  /** The last one stays, and the home asks again while a calendar is on a screen. */
+  far: FarDates[];
   running: 'long' | 'short' | null;
   failing: Failing | null;
   /** Newer than the saved one. An answer with no news writes nothing, also not its mark. */
@@ -130,6 +143,36 @@ export class Reading {
     if (was_open) return;
     for (const { account_id } of this.runtime.database.read(accounts_on))
       void this.look_now(account_id, { by: null });
+  }
+  /** Somebody looks at these dates. What the readings do not follow there is asked at once. */
+  look_at_dates(dates: DayRange, calendar_ids: readonly string[] | null): void {
+    const { database, now_ms } = this.runtime;
+    const now = now_ms();
+    const today = day_in(this.now(), 'UTC');
+    const near_enough = {
+      from: later(dates.from, add_days(today, -FARTHEST_DAYS)),
+      until: earlier(dates.until, add_days(today, FARTHEST_DAYS)),
+    };
+    let is_new = false;
+    for (const account of database.read(accounts_on))
+      for (const calendar of database.read((sql) => calendars_of(sql, account.account_id))) {
+        const { calendar_id, complete, fields } = calendar;
+        const followed = followed_dates(calendar);
+        if (!complete || followed === null || !can_reach(fields.access, 'busy_times')) continue;
+        if (calendar_ids && !calendar_ids.includes(calendar_id)) continue;
+        const one = this.calendar_work(this.work_of(account), calendar_id);
+        for (const gap of without(near_enough, followed))
+          for (const part of parts_of(gap)) {
+            const known = one.far.find(
+              ({ dates: { from, until } }) => from <= part.from && until >= part.until,
+            );
+            if (known && now < known.read_at + OTHERWISE_SECONDS * 1000) continue;
+            if (known) known.read_at = -Infinity;
+            else one.far.push({ dates: part, read_at: -Infinity });
+            is_new = true;
+          }
+      }
+    if (is_new) this.look();
   }
   /** Ends when each calendar of the account was asked once, or could not answer. */
   async look_now(account_id: string, { by, outside_event_ids = [] }: LookCause): Promise<void> {
@@ -220,7 +263,10 @@ export class Reading {
   private calendar_work(work: AccountWork, calendar_id: string): CalendarWork {
     let one = work.calendars.get(calendar_id);
     if (!one) {
-      one = { read_at: -Infinity, running: null, failing: null, mark: null };
+      one = {
+        ...{ read_at: -Infinity, whole_at: -Infinity, far: [] },
+        ...{ running: null, failing: null, mark: null },
+      };
       work.calendars.set(calendar_id, one);
     }
     return one;
@@ -252,14 +298,19 @@ export class Reading {
       const one = this.calendar_work(work, calendar.calendar_id);
       const is_asked = work.asked.some(({ left }) => left?.has(calendar.calendar_id));
       if (one.running || !can_ask(one.failing, is_asked, now)) continue;
-      if (!one.failing && !is_asked && !this.is_due(calendar, one, now)) continue;
+      const far = calendar.complete ? this.far_due(one, now) : undefined;
+      if (!one.failing && !is_asked && !far && !this.is_due(calendar, one, now)) continue;
       if (nearest_first && !calendar.complete && !needs_nearest(calendar)) continue;
-      const size = calendar.complete && (one.mark ?? calendar.mark) !== null ? 'short' : 'long';
+      const size =
+        !far && calendar.complete && (one.mark ?? calendar.mark) !== null ? 'short' : 'long';
       const same = [...work.calendars.values()].filter(({ running }) => running === size);
       if (same.length >= (size === 'long' ? LONG_AT_ONCE : SHORT_AT_ONCE)) continue;
       one.running = size;
       this.run(
-        this.read_calendar(account, work, calendar, one).finally(() => (one.running = null)),
+        (far
+          ? this.read_far(account, work, calendar, one, far)
+          : this.read_calendar(account, work, calendar, one)
+        ).finally(() => (one.running = null)),
       );
     }
     if (work.comparing || now < work.compare_at) return;
@@ -275,7 +326,9 @@ export class Reading {
     );
   }
   private is_due(calendar: CalendarRow, one: CalendarWork, now: number): boolean {
-    if (!calendar.complete || (one.mark ?? calendar.mark) === null) return true;
+    if (!calendar.complete) return true;
+    // Some calendars have no mark that lasts, and a complete reading each time is long.
+    if ((one.mark ?? calendar.mark) === null) return now >= one.whole_at + OTHERWISE_SECONDS * 1000;
     const seconds =
       calendar.fields.holds !== 'events'
         ? SELDOM_SECONDS
@@ -283,6 +336,10 @@ export class Reading {
           ? ON_SCREEN_SECONDS
           : OTHERWISE_SECONDS;
     return now >= one.read_at + seconds * 1000;
+  }
+  private far_due({ far }: CalendarWork, now: number): FarDates | undefined {
+    const again = now < this.screen_until ? now - OTHERWISE_SECONDS * 1000 : -Infinity;
+    return far.find(({ read_at }) => read_at <= again);
   }
   private run(work: Promise<void>): void {
     const one: Promise<void> = work
@@ -338,7 +395,7 @@ export class Reading {
     const causes = asked.map(({ cause }) => cause).filter((cause) => cause !== null);
     const came = needs_nearest(calendar)
       ? await this.read_nearest(account, calendar)
-      : await this.read_changes(account, calendar, one, causes);
+      : await this.read_changes(account, calendar, one, causes, asked.length > 0);
     if (came.is === 'read') {
       one.failing = null;
       // The first import has a second part, which is due at once.
@@ -350,6 +407,62 @@ export class Reading {
     }
     this.show_failing(account, work);
     this.finish_import(account);
+  }
+  /** Dates that no mark follows. What did not come is asked for by itself before it goes. */
+  private async read_far(
+    account: AccountRow,
+    work: AccountWork,
+    calendar: CalendarRow,
+    one: CalendarWork,
+    far: FarDates,
+  ): Promise<void> {
+    const came = await this.take_far(account, calendar, far.dates);
+    if (came.is === 'read') {
+      one.failing = null;
+      far.read_at = this.runtime.now_ms();
+      if (far !== one.far.at(-1)) one.far = one.far.filter((other) => other !== far);
+    } else if (came.is !== 'off') one.failing = this.failed(one.failing, came);
+    this.show_failing(account, work);
+  }
+  private async take_far(
+    account: AccountRow,
+    calendar: CalendarRow,
+    dates: DayRange,
+  ): Promise<Came> {
+    const { calendar_id, outside_id } = calendar;
+    const act: FarAct = { id: randomUUID(), count: 0 };
+    const answer = await this.take_all(account, calendar, { is: 'dates', dates }, [], act);
+    if (answer.is !== 'complete') return answer.is === 'mark_too_old' ? LATER : answer;
+    const followed = followed_dates(calendar) ?? [];
+    const missing = this.missing(calendar_id, answer.seen, dates).filter(
+      (copy) => !followed.some((range) => missing_copies([copy], range).length),
+    );
+    const service = calendar_services.get(account.service)!;
+    for (const copy of missing) {
+      const outside = {
+        calendar_id: outside_id,
+        ...{ event_id: copy.outside_event_id, day: copy.day || null },
+      };
+      const found = await service
+        .find(speak_for(this.runtime.connections, account), outside)
+        .catch(no_answer);
+      if (this.closed) return { is: 'off' };
+      if (found.is === 'signed_out' || found.is === 'try_later') return found;
+      if (found.is === 'cannot_tell') continue;
+      const taken = this.take(
+        ...[account, calendar_id, [] as Cause[]],
+        (into) => (found.is === 'no' ? into.take_missing([copy]) : into.take([found.now])),
+        act,
+      );
+      if (taken === OFF) return { is: 'off' };
+    }
+    const saved = this.write(account, (tx, row) => {
+      end_far_act(tx, row, act, this.runtime.apply);
+      const now = calendar_of(tx, calendar_id);
+      if (!now || !without(dates, now.read_once).length) return;
+      with_revision(tx, () => save_read_once(tx, now, [dates]));
+    });
+    return saved === OFF ? { is: 'off' } : { is: 'read' };
   }
   private answer_asked(work: AccountWork, one: Asked): void {
     if (one.left?.size !== 0) return;
@@ -381,6 +494,7 @@ export class Reading {
     calendar: CalendarRow,
     one: CalendarWork,
     causes: readonly Cause[],
+    somebody_waits: boolean,
   ): Promise<Came> {
     const { calendar_id } = calendar;
     const mark = one.mark ?? calendar.mark;
@@ -390,13 +504,16 @@ export class Reading {
       if (what.is === 'everything') return LATER;
       one.mark = null;
       const forgotten = this.write(account, (tx) => set_mark(tx, calendar_id, null), 'silent');
-      return forgotten === OFF ? { is: 'off' } : { is: 'read' };
+      if (forgotten === OFF) return { is: 'off' };
+      return somebody_waits
+        ? this.read_changes(account, { ...calendar, mark: null }, one, causes, false)
+        : { is: 'read' };
     }
     if (answer.is !== 'complete') return answer;
     if (answer.mark === null) throw new Error('The service gave no mark with a whole calendar.');
     if (what.is === 'everything') {
       const ended = await this.end_whole_reading(account, calendar, answer.seen, answer.mark);
-      if (ended.is === 'read') one.mark = null;
+      if (ended.is === 'read') [one.mark, one.whole_at] = [null, this.runtime.now_ms()];
       return ended;
     }
     if (!answer.had_news) {
@@ -406,24 +523,19 @@ export class Reading {
     one.mark = null;
     // Without a mark, the next reading is a complete one.
     const next = answer.needs_complete ? null : answer.mark.mark;
+    if (answer.needs_complete) one.whole_at = -Infinity;
     const saved = this.write(account, (tx) => set_mark(tx, calendar_id, next), 'silent');
     return saved === OFF ? { is: 'off' } : { is: 'read' };
   }
   /** Only here does an event go because it did not come. */
   private async end_whole_reading(
     account: AccountRow,
-    { calendar_id }: CalendarRow,
+    calendar: CalendarRow,
     seen: ReadonlySet<string>,
     mark: Mark,
   ): Promise<Came> {
-    const missing = this.runtime.database.read((sql) => {
-      const copies = copies_where(sql, 'calendar_id=?', [calendar_id]);
-      const unseen = copies.filter((one) => !seen.has(copy_key(one.outside_event_id, one.day)));
-      return missing_copies(
-        unseen.map((one) => ({ ...one, series: event_at(sql, one.event_id) ?? null })),
-        mark,
-      );
-    });
+    const { calendar_id } = calendar;
+    const missing = this.missing(calendar_id, seen, mark.dates);
     // A series goes before its days, or each day would first follow the rule again.
     missing.sort((a, b) => (a.day === '' ? 0 : 1) - (b.day === '' ? 0 : 1));
     for (const some of in_parts(missing, () => 1)) {
@@ -445,13 +557,31 @@ export class Reading {
               [calendar_id, outside_event_id, day],
             );
         tx.run(
-          `UPDATE calendar_calendars SET mark=?,complete=1,read_from=NULL,read_until=NULL,
+          `UPDATE calendar_calendars SET mark=?,complete=1,read_from=?,read_until=?,
              compared_at=coalesce(compared_at,?) WHERE calendar_id=?`,
-          [mark.mark, now, calendar_id],
+          [mark.mark, mark.dates?.from ?? null, mark.dates?.until ?? null, now, calendar_id],
         );
+        // The dates move on with the calendar, and the old ones stay here.
+        const before = calendar_of(tx, calendar_id);
+        if (before && mark.dates) save_read_once(tx, before, followed_dates(calendar) ?? []);
       }),
     );
     return saved === OFF ? { is: 'off' } : { is: 'read' };
+  }
+  /** The copies with something on these dates that an answer did not bring. */
+  private missing(
+    calendar_id: string,
+    seen: ReadonlySet<string>,
+    dates: DayRange | null,
+  ): MissingCopy[] {
+    return this.runtime.database.read((sql) => {
+      const copies = copies_where(sql, 'calendar_id=?', [calendar_id]);
+      const unseen = copies.filter((one) => !seen.has(copy_key(one.outside_event_id, one.day)));
+      return missing_copies(
+        unseen.map((one) => ({ ...one, series: event_at(sql, one.event_id) ?? null })),
+        dates,
+      );
+    });
   }
   /** Asks for all parts of one answer and takes each in as it comes. */
   private async take_all(
@@ -459,6 +589,7 @@ export class Reading {
     calendar: CalendarRow,
     first: ChangesQuestion['what'],
     causes: readonly Cause[],
+    far_act: FarAct | null = null,
   ): Promise<
     | {
         is: 'complete';
@@ -480,17 +611,21 @@ export class Reading {
       const answer = await service.changed_since(speak, question).catch(no_answer);
       if (this.closed) return { is: 'off' };
       if (answer.is !== 'part' && answer.is !== 'complete') return answer;
-      if (first.is === 'everything') for (const one of answer.found) note_seen(seen, one);
+      if (first.is !== 'since') for (const one of answer.found) note_seen(seen, one);
       const { database } = this.runtime;
       const news = database.read((sql) =>
         answer.found.filter((one) => is_news(sql, calendar_id, one)),
       );
       had_news ||= news.length > 0;
       for (const some of in_parts(news, size_of)) {
-        const taken = this.take(account, calendar_id, causes, (one) => {
-          one.take(some);
-          return one.needs_complete;
-        });
+        const taken = this.take(
+          ...[account, calendar_id, causes],
+          (one) => {
+            one.take(some);
+            return one.needs_complete;
+          },
+          far_act,
+        );
         if (taken === OFF) return { is: 'off' };
         needs_complete ||= taken;
         await next_turn();
@@ -517,7 +652,7 @@ export class Reading {
       with_revision(tx, () =>
         stays
           ? tx.run(
-              `UPDATE calendar_calendars SET mark=NULL,complete=0,read_from=NULL,read_until=NULL,
+              `UPDATE calendar_calendars SET mark=NULL,complete=0,read_from=NULL,read_until=NULL,read_once='[]',
                  not_synced_since=NULL,not_synced_why=NULL WHERE calendar_id=?`,
               [calendar_id],
             )
@@ -552,6 +687,7 @@ export class Reading {
     calendar_id: string,
     causes: readonly Cause[],
     work: (take_in: TakeIn) => T,
+    far_act: FarAct | null = null,
   ): T | typeof OFF {
     return this.write(account, (tx, row) => {
       const calendar = calendar_of(tx, calendar_id);
@@ -563,6 +699,7 @@ export class Reading {
           calendar,
           now: this.now(),
           causes,
+          far_act,
         }),
       );
     });
@@ -682,6 +819,24 @@ const needs_nearest = ({ complete, read_from }: CalendarRow): boolean =>
 /** The own calendars come first. */
 const order = ({ fields, position }: CalendarRow): number =>
   (fields.main ? 0 : 1000) + (fields.followed ? 1000 : 0) + position;
+const earlier = (one: string, other: string): string => (one < other ? one : other);
+const later = (one: string, other: string): string => (one > other ? one : other);
+function* parts_of({ from, until }: DayRange): Generator<DayRange> {
+  for (let start = from; start < until;) {
+    const end = earlier(add_days(start, DAYS_IN_ONE_QUESTION), until);
+    yield { from: start, until: end };
+    start = end;
+  }
+}
+const save_read_once = (
+  tx: TransactionSql,
+  { calendar_id, read_once }: CalendarRow,
+  more: readonly DayRange[],
+) =>
+  tx.run('UPDATE calendar_calendars SET read_once=? WHERE calendar_id=?', [
+    JSON.stringify(together([...read_once, ...more])),
+    calendar_id,
+  ]);
 const set_mark = (tx: TransactionSql, calendar_id: string, mark: string | null) =>
   tx.run('UPDATE calendar_calendars SET mark=? WHERE calendar_id=?', [mark, calendar_id]);
 function note_seen(seen: Set<string>, found: Found): void {

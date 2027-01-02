@@ -9,6 +9,7 @@ import type {
   Colour,
   ServiceName,
   TimeZone,
+  DayRange,
 } from '../../shared/calendar.ts';
 import type { Asker } from '../../shared/identity.ts';
 import { can_reach } from '../logic/rights.ts';
@@ -38,20 +39,25 @@ export interface CalendarRow {
   readonly mark: string | null;
   /** Everything was read once. */
   readonly complete: boolean;
+  /** The dates that the readings follow. Null in a complete calendar means all dates. */
   readonly read_from: string | null;
   readonly read_until: string | null;
+  /** Other dates, which the home read because somebody looked there. */
+  readonly read_once: readonly DayRange[];
   readonly not_synced_since: string | null;
   readonly not_synced_why: string | null;
   readonly compared_at: number | null;
 }
-type StoredCalendar = Omit<CalendarRow, 'fields' | 'complete'> & {
+type StoredCalendar = Omit<CalendarRow, 'fields' | 'complete' | 'read_once'> & {
   readonly fields: string;
+  readonly read_once: string;
   readonly complete: number;
 };
 const calendar_row = (row: StoredCalendar): CalendarRow => ({
   ...row,
   fields: JSON.parse(row.fields) as CalendarFields,
   complete: row.complete === 1,
+  read_once: JSON.parse(row.read_once) as DayRange[],
 });
 
 export const accounts_on = (sql: ReadSql): AccountRow[] =>

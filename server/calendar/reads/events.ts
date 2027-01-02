@@ -25,10 +25,18 @@ import {
 } from '../data/events.ts';
 import type { EventRow } from '../data/events.ts';
 import { ics_file } from '../logic/ics.ts';
+import { ALL_DATES, unread_dates } from '../logic/read_dates.ts';
 import { can_reach, other_guests, rights_of } from '../logic/rights.ts';
 import { editable_rule } from '../logic/rule.ts';
 import { as_start, days_of, nearest_day } from '../logic/series.ts';
-import { add_seconds, clock_in, range_of, range_of_days } from '../logic/times.ts';
+import {
+  add_days,
+  add_seconds,
+  clock_in,
+  day_in,
+  range_of,
+  range_of_days,
+} from '../logic/times.ts';
 import { virtual_day, with_rule } from '../write.ts';
 import { in_turn, times_of } from './one_time.ts';
 import type { OneTime } from './one_time.ts';
@@ -53,6 +61,14 @@ export function read_days(
   });
   const turn = { time_zone, now, not_over };
   const kept = at_most === undefined ? found : in_turn(found, turn).slice(0, at_most);
+  // A list that is full misses nothing after its last event.
+  const last = not_over && kept.length < found.length ? kept.at(-1) : undefined;
+  const looked_at: DayRange = dates ?? {
+    from: not_over ? day_in(now, time_zone) : ALL_DATES.from,
+    until: last
+      ? add_days(day_in(range_of(last.when, time_zone).from, time_zone), 1)
+      : ALL_DATES.until,
+  };
   const by_id = new Map(seen.map((one) => [one.calendar_id, one]));
   const events = kept
     .map((time) => ({ time, start: range_of(time.when, time_zone).from }))
@@ -65,7 +81,7 @@ export function read_days(
     .map(({ time }) => on_day(time, by_id.get(time.row.calendar_ids[0]!)!, time_zone));
   return {
     events,
-    not_read: dates ? calendar_ids.flatMap((id) => gaps(id, by_id.get(id), dates)) : [],
+    not_read: calendar_ids.flatMap((id) => gaps(id, by_id.get(id), looked_at)),
     more: kept.length < found.length,
     ...(words !== undefined && { words_did_not_count: true }),
   };
@@ -75,17 +91,9 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The parts of the dates that the home did not read in this calendar. */
 function gaps(calendar_id: string, calendar: CalendarRow | undefined, dates: DayRange): NotRead[] {
-  if (calendar && (calendar.complete || !can_reach(calendar.fields.access, 'busy_times')))
-    return [];
-  const { read_from: from, read_until: until } = calendar ?? {};
-  const parts =
-    from && until
-      ? [
-          { from: dates.from, until: from < dates.until ? from : dates.until },
-          { from: until > dates.from ? until : dates.from, until: dates.until },
-        ]
-      : [dates];
-  return parts.filter((part) => part.from < part.until).map((part) => ({ ...part, calendar_id }));
+  if (!calendar) return [{ ...dates, calendar_id }];
+  if (!can_reach(calendar.fields.access, 'busy_times')) return [];
+  return unread_dates(calendar, dates).map((part) => ({ ...part, calendar_id }));
 }
 
 /** The day by itself counts, if something is open there. */

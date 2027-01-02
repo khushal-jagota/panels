@@ -5,6 +5,7 @@ import type { Asker } from '../../shared/identity.ts';
 import { person_who_looks, seen_calendars } from '../data/accounts.ts';
 import type { SeenCalendar } from '../data/accounts.ts';
 import { address_key, event_at } from '../data/events.ts';
+import { unread_dates } from '../logic/read_dates.ts';
 import { can_reach } from '../logic/rights.ts';
 import { meets, range_of, range_of_days } from '../logic/times.ts';
 import { read_event } from './events.ts';
@@ -47,7 +48,10 @@ export function read_busy(
           return row.fields.busy && row.fields.my_answer !== 'no';
         })
         .map(({ when }) => range_of(when, time_zone)),
-      ...calendars.flatMap((calendar) => not_read_in(calendar, time_zone)),
+      // Time that the home did not read is not free.
+      ...calendars.flatMap((calendar) =>
+        unread_dates(calendar, dates).map((part) => range_of_days(part, time_zone)),
+      ),
     ]
       .filter((one) => meets(one, range))
       .sort((a, b) => (a.from < b.from ? -1 : 1));
@@ -87,15 +91,3 @@ const days_left_out = (sql: ReadSql, calendar_ids: readonly string[]): string[] 
       [JSON.stringify(calendar_ids)],
     )
     .map(({ event_id, day }) => `${event_id}\n${day}`);
-/** Time that the first import did not reach is not free. */
-function not_read_in(calendar: SeenCalendar, zone: string): TimeRange[] {
-  if (calendar.complete) return [];
-  const all = { from: '0001-01-01T00:00:00Z', until: '9999-12-31T00:00:00Z' };
-  const { read_from: from, read_until: until } = calendar;
-  if (!from || !until) return [all];
-  const read = range_of_days({ from, until }, zone);
-  return [
-    { from: all.from, until: read.from },
-    { from: read.until, until: all.until },
-  ];
-}

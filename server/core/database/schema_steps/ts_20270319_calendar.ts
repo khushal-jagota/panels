@@ -13,12 +13,14 @@ export const calendar_step: SchemaStepBody = {
       outside_person TEXT NOT NULL, turned_on TEXT NOT NULL, calendars_read INTEGER NOT NULL DEFAULT 0,
       import_act TEXT, import_number INTEGER NOT NULL DEFAULT 0, not_reached_since TEXT
     )`);
+    // The readings follow all dates, or only those from `read_from` until `read_until`. The dates
+    // in `read_once` were read for somebody who looked there.
     tx.run(`CREATE TABLE calendar_calendars (
       calendar_id TEXT PRIMARY KEY,
       account_id TEXT NOT NULL REFERENCES calendar_accounts(account_id) ON DELETE CASCADE,
       outside_id TEXT NOT NULL, position INTEGER NOT NULL, fields TEXT NOT NULL,
       usual_colour TEXT NOT NULL, mark TEXT, complete INTEGER NOT NULL DEFAULT 0,
-      read_from TEXT, read_until TEXT, not_synced_since TEXT, not_synced_why TEXT,
+      read_from TEXT, read_until TEXT, read_once TEXT NOT NULL DEFAULT '[]', not_synced_since TEXT, not_synced_why TEXT,
       compared_at INTEGER, UNIQUE (account_id, outside_id)
     )`);
     tx.run(`CREATE TABLE calendar_choices (

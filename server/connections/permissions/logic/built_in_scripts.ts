@@ -8,6 +8,7 @@
  * and a `#` for one part with only digits.
  */
 import { google_calendar_reads } from '../../../calendar/services/google/reads.ts';
+import { outlook_calendar_reads } from '../../../calendar/services/outlook/reads.ts';
 import { mutations } from '../../../core/graphql.ts';
 import { is_record } from '../../../core/records.ts';
 
@@ -101,7 +102,7 @@ const BUILT_IN_SCRIPTS: Readonly<
   // The copy of the calendars at home. Each folder in `server/calendar/services` names its reads.
   calendar: {
     own_switch: false,
-    reads: { googlecalendar: google_calendar_reads, outlook_calendar: {} },
+    reads: { googlecalendar: google_calendar_reads, outlook_calendar: outlook_calendar_reads },
   },
 };
 

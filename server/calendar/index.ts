@@ -79,7 +79,15 @@ export class Events {
   // ---- Reads ------------------------------------------------------------------------------------
 
   days(viewer: Viewer, question: DaysQuestion): DaysAnswer {
+    this.look_at(question);
     return this.read((sql) => read_days(sql, viewer, question, this.now()));
+  }
+  /**
+   * Asks the service for dates that its readings do not follow, which only Outlook has. The answer
+   * says that they are not read, and a screen hears when they are in.
+   */
+  look_at({ dates, calendar_ids = null }: Partial<DaysQuestion>): void {
+    if (dates) this.reading.look_at_dates(dates, calendar_ids);
   }
   /** Without a day, a series gives its day that is nearest to now. */
   event(viewer: Viewer, question: EventQuestion): EventAnswer {
@@ -100,6 +108,7 @@ export class Events {
     return this.read((sql) => read_guests(sql, viewer, this.now()));
   }
   async free_times(viewer: Viewer, question: FreeTimesQuestion): Promise<FreeTimesAnswer> {
+    this.look_at({ dates: question.dates });
     const known = this.read((sql) => read_busy(sql, viewer, question, this.now()));
     const range = range_of_days(question.dates, question.time_zone);
     const asked = question.contact_addresses.filter((address) => !(address in known.people));

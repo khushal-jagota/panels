@@ -1,5 +1,5 @@
 /** A service that exists only in tests. A test changes what it holds, as somebody at Google does. */
-import type { BusyTimes, OriginalStart, When } from '../../shared/calendar.ts';
+import type { BusyTimes, DayRange, OriginalStart, TimeRange, When } from '../../shared/calendar.ts';
 import type {
   CalendarService,
   Found,
@@ -32,6 +32,8 @@ export class InventedAccount {
   before_part: (calendar_id: string, part: number) => void | Promise<void> = () => {};
   part_size = 100;
   forgets_marks = false;
+  /** The dates that its marks look at, as Outlook has them. Null: all. */
+  follows: DayRange | null = null;
   constructor(calendars: readonly ServiceCalendar[]) {
     this.calendars = [...calendars];
   }
@@ -54,6 +56,16 @@ export class InventedAccount {
       if (one.is !== 'deleted' || outside.day !== null) now.set(key(outside), one);
     }
     return [...now.values()];
+  }
+  was_in(range: TimeRange, found: Found): boolean {
+    const { calendar_id, event_id } = place(found);
+    const events = 'event' in found ? [found] : (this.steps.get(calendar_id) ?? []);
+    return events.some(
+      (one) =>
+        'event' in one &&
+        place(one).event_id === event_id &&
+        (one.event.rule.length > 0 || meets(widest_range(one.event.when), range)),
+    );
   }
   since(calendar_id: string, mark: number): Found[] {
     return (this.steps.get(calendar_id) ?? []).slice(mark);
@@ -89,7 +101,14 @@ export function invented_service(
   return {
     ...facts,
     tools_for: () => [],
-    ...{ set_calendar: never, send: never, find: never },
+    ...{ set_calendar: never, send: never },
+    async find(speak, question) {
+      if (!('event_id' in question)) return never();
+      const of = account(speak);
+      of.asked.push(`${question.calendar_id} find ${question.event_id}`);
+      const now = of.now_in(question.calendar_id).find((one) => key(place(one)) === key(question));
+      return now && now.is !== 'deleted' ? { is: 'yes', now } : { is: 'no' };
+    },
     async calendars(speak) {
       const of = account(speak);
       of.asked.push('list');
@@ -107,25 +126,16 @@ export function invented_service(
       if (fails) return fails;
       const mark = of.mark(calendar_id);
       if (first.is === 'since' && of.forgets_marks) return { is: 'mark_too_old' };
-      const dates = first.is === 'dates' ? first.dates : null;
+      const dates = first.is === 'dates' ? first.dates : of.follows;
       const range = dates && { from: `${dates.from}T00:00:00Z`, until: `${dates.until}T00:00:00Z` };
-      const all =
-        first.is === 'since'
-          ? of.since(calendar_id, Number(first.mark))
-          : of
-              .now_in(calendar_id)
-              .filter(
-                (one) =>
-                  !range ||
-                  !('event' in one) ||
-                  one.event.rule.length > 0 ||
-                  meets(widest_range(one.event.when), range),
-              );
+      const all = (
+        first.is === 'since' ? of.since(calendar_id, Number(first.mark)) : of.now_in(calendar_id)
+      ).filter((one) => !range || of.was_in(range, one));
       const found = structuredClone(all.slice(index, index + of.part_size));
       const next = index + of.part_size;
       return next < all.length
         ? { is: 'part', found, next: JSON.stringify([first, next]) }
-        : { is: 'complete', found, mark: range ? null : { mark, dates: null } };
+        : { is: 'complete', found, mark: first.is === 'dates' ? null : { mark, dates } };
     },
     async busy(speak, { contact_addresses }) {
       const { busy } = account(speak);

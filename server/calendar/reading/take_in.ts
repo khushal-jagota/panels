@@ -55,6 +55,13 @@ export interface TakeInOptions {
   readonly calendar: CalendarRow;
   readonly now: string;
   readonly causes: readonly Cause[];
+  /** What comes in because somebody looked at far dates is one act, and no news. */
+  readonly far_act: FarAct | null;
+}
+export interface FarAct {
+  readonly id: string;
+  /** How many changes it has until now. */
+  count: number;
 }
 /** All of the first import is one act, and this is its last write. */
 export function end_import(tx: TransactionSql, account: AccountRow, apply: Apply): void {
@@ -62,6 +69,14 @@ export function end_import(tx: TransactionSql, account: AccountRow, apply: Apply
   tx.run('UPDATE calendar_accounts SET import_act=NULL, import_number=0 WHERE account_id=?', [
     account.account_id,
   ]);
+}
+export function end_far_act(
+  tx: TransactionSql,
+  account: AccountRow,
+  act: FarAct,
+  apply: Apply,
+): void {
+  if (act.count) apply(tx, { id: act.id, by: by_service(account) }, []);
 }
 const by_service = ({ service }: AccountRow): By => ({
   who: { kind: 'outside', service: SERVICE_NAMES[service_facts(service).service] },
@@ -325,10 +340,11 @@ export class TakeIn {
     wants: EventData | null,
     { row, outside_event_id }: Pick<FromService, 'row'> & { readonly outside_event_id: string },
   ): void {
-    const { account, calendar, causes } = this.options;
-    const is_import = account.import_act !== null && !calendar.complete;
+    const { account, calendar, causes, far_act } = this.options;
+    const import_act = calendar.complete ? null : account.import_act;
+    const is_import = import_act !== null || far_act !== null;
     const change: EventChange = {
-      number: is_import ? this.import_number++ : 0,
+      number: far_act ? far_act.count++ : import_act ? this.import_number++ : 0,
       writer: WRITER,
       about: [{ kind: 'event', id: event_id, field: null, part: day || null }],
       saw,
@@ -341,7 +357,7 @@ export class TakeIn {
         ids.some((id) => id === outside_event_id || id.startsWith(`${outside_event_id}_`)),
     );
     const act: Act = is_import
-      ? { id: account.import_act!, by: by_service(account), more_comes: true }
+      ? { id: far_act?.id ?? import_act!, by: by_service(account), more_comes: true }
       : { id: randomUUID(), by: caused?.by ?? by_service(account) };
     const outside_id = JSON.stringify([account.service, account.account_id, outside_event_id]);
     as_reading({ is_import, row, outside_id }, () => this.options.apply(this.tx, act, [change]));
@@ -461,10 +477,10 @@ function split_event(event: ServiceEvent): { facts: ServiceFacts; fields: Fields
   };
 }
 /** Of the copies that a complete reading did not bring, those that it could have brought. */
-export function missing_copies(
-  unseen: readonly (CopyRow & { readonly series: EventRow | null })[],
-  { dates }: Mark,
-): CopyRow[] {
+export function missing_copies<Copy extends CopyRow & { readonly series: EventRow | null }>(
+  unseen: readonly Copy[],
+  dates: Mark['dates'],
+): Copy[] {
   if (dates === null) return [...unseen];
   const range = range_of_days(dates, 'UTC');
   return unseen.filter((copy) => {

@@ -10,6 +10,10 @@ export const SELDOM_SECONDS = 24 * 60 * 60;
 export const SCREEN_LASTS_SECONDS = 90;
 /** The days around now that the first reading asks for before all others. */
 export const NEAREST_DAYS = { before: 7, after: 35 } as const;
+/** A service such as Outlook follows only dates near today. The home asks for others in such parts. */
+export const DAYS_IN_ONE_QUESTION = 2 * 365;
+/** Somebody can ask for "all from today on". The home asks the service for no more than these. */
+export const FARTHEST_DAYS = 50 * 365;
 /** Each write stops the home for a moment, so a long reading has many short ones. */
 export const EVENTS_IN_ONE_WRITE = 25;
 /** A short break of the connection is not worth a word on the screen. */

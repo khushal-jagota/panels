@@ -142,7 +142,7 @@ test('an event goes only when a whole answer does not have it', async () => {
 
   google.before_part = () => {};
   google.fails.clear();
-  await home.wait(15);
+  await home.wait(300);
   expect(titles('2027-01-12', '2027-01-13')).toEqual([
     '2027-01-12T15:00 Stays',
     '2027-01-12T17:00 New',
@@ -362,4 +362,69 @@ test('each night the days of the service win, and the log says where they differ
   google.change(google.event('work', 'Run'), { rule: ['RRULE:FREQ=WEEKLY;COUNT=2'] });
   await events.look_now(account_id, { by: null });
   expect(shown()).toEqual(['01-12', '01-19']);
+});
+
+// Risk: an account whose service follows only some dates shows nothing for the others, as if there
+// were no events. Gap: the sample and the other tests read a service that follows all dates.
+test('dates that the service does not follow are read when somebody looks there', async () => {
+  const home = await small_home(invented_calendar('work', { main: true }));
+  const { google, titles, events } = home;
+  google.follows = { from: '2026-01-01', until: '2028-02-01' };
+  google.put(
+    invented_event('work', 'Today', TUESDAY),
+    invented_event('work', 'Wedding', '1995-06-10T11:00:00Z'),
+    invented_event('work', 'Party', '1995-06-11T11:00:00Z'),
+  );
+  await home.open();
+  const June_1995 = { from: '1995-06-01', until: '1995-07-01' };
+  const ask = () =>
+    events.days(PERSON, { dates: June_1995, time_zone: 'Europe/London', calendar_ids: null });
+  expect(ask()).toMatchObject({ events: [], not_read: [June_1995] });
+  await events.settled();
+  const both = ['1995-06-10T12:00 Wedding', '1995-06-11T12:00 Party'];
+  expect(titles('1995-06-01', '1995-07-01')).toEqual(both);
+  expect(ask().not_read).toEqual([]);
+  // A list of all events says what is still missing. A short list of the next ones does not.
+  const list = (more: object) =>
+    events.days(PERSON, { ...{ dates: null, time_zone: 'UTC', calendar_ids: null }, ...more });
+  expect(list({}).not_read.map(({ from, until }) => `${from} ${until}`)).toEqual([
+    '0001-01-01 1995-06-01',
+    '1995-07-01 2026-01-01',
+    '2028-02-01 9999-12-31',
+  ]);
+  expect(list({ not_over: true }).not_read).toMatchObject([{ from: '2028-02-01' }]);
+
+  // While it is open the home looks again every five minutes, and asks for each event that is gone.
+  google.put({ is: 'deleted', outside: { calendar_id: 'work', event_id: 'Party', day: null } });
+  google.asked.length = 0;
+  for (let time = 0; time < 5; time++) {
+    events.opened(BY_PERSON);
+    await home.wait(60);
+  }
+  expect(titles('1995-06-01', '1995-07-01')).toEqual(both.slice(0, 1));
+  expect(google.asked.filter((one) => /dates|find/.test(one))).toEqual([
+    'work dates',
+    'work find Party',
+  ]);
+  expect(titles('2027-01-12', '2027-01-13')).toEqual(['2027-01-12T15:00 Today']);
+});
+
+// Risk: a calendar without a lasting mark, such as a second one of Outlook, is read as a whole all
+// the time, and the service then refuses the account.
+test('a calendar without a lasting mark is read as a whole every five minutes', async () => {
+  const home = await small_home(invented_calendar('work', { main: true }));
+  const { google, titles, events, account_id } = home;
+  google.put(invented_event('work', 'Review', TUESDAY));
+  google.forgets_marks = true;
+  await home.open();
+  google.asked.length = 0;
+  google.change(google.event('work', 'Review'), { title: 'Later' });
+  for (let seconds = 0; seconds < 300; seconds += 15) {
+    if (seconds % 60 === 0) events.opened(BY_PERSON);
+    await home.wait(15);
+  }
+  expect(titles('2027-01-12', '2027-01-13')).toEqual(['2027-01-12T15:00 Later']);
+  expect(google.asked.filter((one) => one === 'work everything')).toHaveLength(1);
+  await events.look_now(account_id, { by: null });
+  expect(google.asked.filter((one) => one === 'work everything')).toHaveLength(2);
 });

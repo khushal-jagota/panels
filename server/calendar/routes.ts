@@ -95,6 +95,7 @@ export function create_calendar_routes(events: Events): FastifyPluginAsync<AreaS
     app.get<Asked>('/calendar/days', async (request, reply) => {
       const question = days_question(request.query.question);
       const viewer = viewer_of(request);
+      events.look_at(question);
       return answer(reply, 'calendar_days', { viewer, question, now: events.now() });
     });
     app.get<Asked>('/calendar/event', async (request, reply) => {
