@@ -272,12 +272,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Sign in one time at the home for the agents of machines without their own sign-in.',
     'data',
   );
-  const SIGN_IN_AGENT = () => argument('backend', '<AGENT>', text, {});
+  const SIGN_IN_AGENT = () => [
+    argument('backend', '<AGENT>', text, {}),
+    option('account', '--account <NAME>', text, {
+      description: 'The account of the agent program.',
+    }),
+  ];
   command('agent-sign-in list', 'Show the agents that the home can keep a sign-in for.', [
     json_output(),
   ]);
   command('agent-sign-in start', 'Print the link that the User opens to sign in.', [
-    SIGN_IN_AGENT(),
+    ...SIGN_IN_AGENT(),
     option('another_account', '--another-account', boolean, {
       default: false,
       description: 'Use another account than the last one.',
@@ -287,13 +292,13 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command(
     'agent-sign-in finish',
     'Finish the sign-in with the address where the browser ended. Give it on stdin.',
-    [SIGN_IN_AGENT(), ...text_input('value'), json_output()],
+    [...SIGN_IN_AGENT(), ...text_input('value'), json_output()],
   );
   command(
     'agent-sign-in key',
     'Test and save the key that the User made for one agent. Give it on stdin.',
     [
-      SIGN_IN_AGENT(),
+      ...SIGN_IN_AGENT(),
       option('body_file', '--body-file <FILE>', readable_file, {
         description: 'Read the key from this file, or - for stdin. Default: stdin.',
       }),
@@ -301,7 +306,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
   );
   command('agent-sign-in sign-out', 'End the sign-in of the home for one agent.', [
-    SIGN_IN_AGENT(),
+    ...SIGN_IN_AGENT(),
     json_output(),
   ]);
 

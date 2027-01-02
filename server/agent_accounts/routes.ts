@@ -87,7 +87,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get<OneAccount>('/agent-accounts/:account_id/use', (request) =>
     database.read((sql) => account_use(sql, request.params.account_id)),
   );
-  app.post<OneAccount>('/agent-accounts/:account_id/remove', (request, reply) => {
+  app.post<OneAccount>('/agent-accounts/:account_id/remove', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     require_user(request);
     if (Object.keys(request.body).some((key) => key !== 'new_default'))
@@ -100,6 +100,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         now: clock.nowUnix(),
       },
     );
+    await services.agent_sign_ins?.forget_removed(request.params.account_id);
     return {};
   });
   app.post<{ Params: { notice_id: string } }>(

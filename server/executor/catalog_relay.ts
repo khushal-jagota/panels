@@ -271,8 +271,10 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     by_ms: number,
     answered: (snapshot: BackendSnapshot) => void,
   ): Promise<BackendSnapshot> {
-    if (this.database.read((sql) => home_answers_for(sql, this.machine_id, backend_key)))
-      return this.read_from_home(backend_key, signal);
+    if (
+      this.database.read((sql) => home_answers_for(sql, this.machine_id, backend_key, account_id))
+    )
+      return this.read_from_home(backend_key, account_id, signal);
     let command_id: string | null = null;
     let timed_out = false;
     let failure = 'The agent did not answer in time, or its model list could not be read.';
@@ -357,11 +359,12 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   /** The machine cannot ask for the sign-in of an agent that does not work there. */
   private async read_from_home(
     backend_key: BackendInstanceId,
+    account_id: string,
     signal: AbortSignal,
   ): Promise<BackendSnapshot> {
-    const card = await card_from_home(this.database, backend_key).catch(() => null);
+    const card = await card_from_home(this.database, backend_key, account_id).catch(() => null);
     aborted(signal);
-    if (card !== null) return this.keep(backend_key, backend_key, card);
+    if (card !== null) return this.keep(backend_key, account_id, card);
     this.admit();
     this.database.write((tx) =>
       keep_backend_card_failure(
@@ -369,10 +372,10 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         this.machine_id,
         backend_key,
         'The home could not read the models of this agent.',
-        backend_key,
+        account_id,
       ),
     );
-    return this.answer(backend_key, this.retained(backend_key, backend_key));
+    return this.answer(backend_key, this.retained(backend_key, account_id));
   }
   private begin_cleanup(): CatalogCleanup {
     const cleanup = {

@@ -102,7 +102,7 @@
     <NeedCard {icon} label={words.title} reason={words.line} {alsoWaiting} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
       action={{ label: "Connect", press: connect }} onDecline={() => answer("decline")} onRetry={retry} />
   {:else if card.type === "cloud_setup"}
-    <CloudSetupCard task={card.ticket_title} agent={card.backend_key} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
+    <CloudSetupCard task={card.ticket_title} agent={card.account_id ?? card.backend_key} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
       {onanswer} onDecline={() => answer("decline")} onRetry={retry} />
   {:else}
     <PermissionCard title={words.title} subtitle={words.line}

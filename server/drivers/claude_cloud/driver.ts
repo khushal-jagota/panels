@@ -33,6 +33,7 @@ export const claude_cloud_driver: AgentDriver<null> = {
       leave_default_unset: true,
     },
     accounts: 'one',
+    accounts_from: 'claude',
     launcher_environment_names: ['REGULAR_STAFF_CLAUDE_EXECUTABLE'],
     cli_floor: {
       minimum_version: '2.1.354',

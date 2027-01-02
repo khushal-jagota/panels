@@ -22,7 +22,7 @@ import type { TrackedWaitHandle } from '../../stalls/contracts.ts';
 import { WAITS } from '../../stalls/registry.ts';
 import { may_start_turn } from '../../tickets/data/index.ts';
 import type { WorkMoveOwner } from '../../work_moves/contracts.ts';
-import { read_work } from '../../work_moves/data.ts';
+import { move_account, read_work } from '../../work_moves/data.ts';
 import { read_active_operations } from '../../work_moves/operations.ts';
 import { work_on_machine, work_on_machines } from '../../work_moves/removed_machine.ts';
 import type { CloudParts, HomeLink } from '../contracts.ts';
@@ -248,14 +248,16 @@ export class CloudLife {
     if (owner === undefined || !accounts_connected(sql)) return null;
     const failed = this.failed_without_sign_in(sql, owner);
     if (failed === null && !waiting_work(sql, machine_id)) return null;
-    const { backend } = read_work(sql, owner);
+    const backend = move_account(read_work(sql, owner));
     const state = this.parts.sign_ins.state(sql, backend);
     if (state === 'signed_in' && (failed === null || failed.has_new_sign_in)) return null;
     return state === 'none' ? { kind: 'first_sign_in' } : { kind: 'sign_in', account: backend };
   }
   /** Null after each later message, and while the agent must not work. */
   private failed_without_sign_in(sql: ReadSql, owner: WorkMoveOwner) {
-    const { conversation_id, backend } = read_work(sql, owner);
+    const work = read_work(sql, owner);
+    const { conversation_id } = work;
+    const backend = move_account(work);
     if (conversation_id === null) return null;
     const failure = sign_in_failure(sql, conversation_id);
     if (

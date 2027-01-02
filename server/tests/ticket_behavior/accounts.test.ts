@@ -125,22 +125,20 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   await refused('could not start (account_removed): The account "Team 2" was removed.');
 
   // The machine of a Ticket with an added account becomes a cloud computer. A restart keeps the
-  // account of the person, and the reason names the account that can run there.
+  // account of the person. Old cloud machine code must not use a different login.
   expect((await owner.restart_worker(ticket, run_on(work))).status).toBe(200);
   await world.settle();
   world.take();
   world.machine_is_in_the_cloud();
-  const reason =
-    'could not start (account_not_in_cloud): A cloud computer cannot use the account "Work". ' +
-    'Choose the account "Personal" (--account "Personal").';
+  const reason = `could not start (machine_code_old): Update Regular Staff on ${machine} first.`;
   expect((await owner.restart_worker(ticket)).status).toBe(200);
-  await refused(reason, reason);
+  await refused(reason);
   expect(await world.ticket(ticket)).toMatchObject({ employee_account_id: work });
   expect(
     (await owner.restart_worker(ticket, { ...run_on(null), employee_account_id: undefined }))
       .status,
   ).toBe(200);
-  await refused(reason, reason);
+  await refused(reason);
   expect(await world.ticket(ticket)).toMatchObject({ employee_account_id: work });
   expect((await owner.restart_worker(ticket, run_on('codex'))).status).toBe(200);
   await world.settle();

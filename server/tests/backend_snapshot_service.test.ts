@@ -1,3 +1,4 @@
+import { add_account, add_first_accounts } from '../agent_accounts/index.ts';
 import { import_records } from '../core/testing/records.ts';
 import { bind_cloud_computers } from '../cloud/bound.ts';
 import { insert_cloud_computer } from '../cloud/data.ts';
@@ -1417,6 +1418,32 @@ test('a Ticket whose machine is not connected gets a sentence, not a bare 400', 
     });
     expect(waits.json()).toMatchObject({
       backends: [{ backend_key: 'codex', available_models: [{ model_id: 'offered' }] }],
+    });
+    // Before the computer starts, a second sign-in must not supply models to the original.
+    const added = database.write((tx) => {
+      add_first_accounts(tx, 0);
+      return add_account(tx, { program: 'codex', name: 'Studio', now: 1 });
+    });
+    bind_cloud_computers(database, {
+      offers: async () => [
+        { backend_key: 'codex', account_id: added.account_id, models: [offered] },
+      ],
+    } as never);
+    const named = await app.inject({
+      method: 'POST',
+      url: '/api/conversation/backends?versioned=true',
+      payload: { ticket_id: ticket.id },
+    });
+    expect(named.json().body).toMatchObject({
+      backends: [
+        {
+          backend_key: 'codex',
+          accounts: [
+            { account_id: 'codex', identity: { status: 'unauthenticated' } },
+            { account_id: added.account_id, available_models: [{ model_id: 'offered' }] },
+          ],
+        },
+      ],
     });
   } finally {
     await app.close();

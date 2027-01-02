@@ -25,6 +25,7 @@ export interface NewTicket {
   readonly title: string;
   readonly machine_id: string;
   readonly employee_backend: string;
+  readonly employee_account_id: string | null;
 }
 
 export class CloudSetup {
@@ -39,7 +40,8 @@ export class CloudSetup {
     const conversation = current_conversation(tx, ctx.principal);
     if (conversation === null || conversation !== ctx.conversationId) return [];
     if (!is_cloud_computer(tx, ticket.machine_id)) return [];
-    if (!this.is_missing(tx, ticket.employee_backend)) return [];
+    const id = ticket.employee_account_id;
+    if (!id || !this.is_missing(tx, id)) return [];
     const { payloads } = this.runtime.cards.create_once(
       tx,
       {
@@ -51,10 +53,11 @@ export class CloudSetup {
           ticket_id: ticket.id,
           ticket_title: ticket.title,
           backend_key: ticket.employee_backend,
+          account_id: id,
         },
       },
       // One setup starts all Tickets of this agent.
-      (card) => card.type === 'cloud_setup' && card.backend_key === ticket.employee_backend,
+      (card) => card.type === 'cloud_setup' && (card.account_id ?? card.backend_key) === id,
     );
     return [...payloads];
   }
@@ -95,7 +98,8 @@ export class CloudSetup {
   }
   /** Null: the card is still right. */
   private correction(sql: ReadSql, conversation_id: string, card: SetupCard) {
-    if (!this.is_missing(sql, card.backend_key)) return { state: 'connected' as const };
+    if (!this.is_missing(sql, card.account_id ?? card.backend_key))
+      return { state: 'connected' as const };
     const ticket = this.waiting_ticket(sql, conversation_id, card);
     if (ticket === undefined) return { state: 'canceled' as const };
     if (ticket.id === card.ticket_id) return null;
@@ -105,11 +109,11 @@ export class CloudSetup {
   private waiting_ticket(sql: ReadSql, conversation_id: string, card: SetupCard) {
     return sql
       .all<{ id: string; title: string; machine_id: string }>(
-        `SELECT id,title,machine_id FROM tickets WHERE employee_backend=? AND (id=? OR id IN (
+        `SELECT id,title,machine_id FROM tickets WHERE employee_account_id=? AND (id=? OR id IN (
            SELECT json_extract(payload,'$.ticket_id') FROM conversation_events
            WHERE conversation_id=? AND kind='ticket_created'))
          ORDER BY id<>?,created_at,id`,
-        [card.backend_key, card.ticket_id, conversation_id, card.ticket_id],
+        [card.account_id ?? card.backend_key, card.ticket_id, conversation_id, card.ticket_id],
       )
       .find(
         ({ id, machine_id }) =>

@@ -61,8 +61,9 @@
   /** One row for each account. A program with one account has no name on its row. */
   type Row = { id: string; key: ConversationBackendKey; label: string; checksForUpdates: boolean; account: AgentAccount | null; first: boolean };
   const accountsOf = (key: string) => accounts.data?.accounts.filter(account => account.program === key) ?? [];
+  const offersAccounts = (key: string) => driverFor(key, drivers.data?.drivers)?.several_accounts === true;
   const rows = $derived(backends.flatMap((backend): Row[] => {
-    const own = accountsOf(backend.key);
+    const own = offersAccounts(backend.key) ? accountsOf(backend.key) : [];
     return own.length > 1
       ? own.map(account => ({ ...backend, id: account.account_id, account, first: account.account_id === backend.key }))
       : [{ ...backend, id: backend.key, account: null, first: true }];

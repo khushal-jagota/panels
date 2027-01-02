@@ -8,13 +8,13 @@ import { agentReviewerChoice } from '../shared/agentReviewer.ts';
  * there and did not stop.
  */
 export function agents_on(sql: ReadSql, machine_id: string): ReadonlySet<string> {
-  const working = sql.all<{ backend_key: string }>(
-    `SELECT employee_backend AS backend_key FROM tickets WHERE machine_id=?
+  const working = sql.all<{ account_id: string | null }>(
+    `SELECT employee_account_id AS account_id FROM tickets WHERE machine_id=?
      UNION
-     SELECT m.manager_backend FROM managers m
+     SELECT m.manager_account_id FROM managers m
        JOIN agents a ON a.agent_key='manager_'||m.id WHERE a.machine_id=?
      UNION
-     SELECT c.backend_key FROM machine_runs r JOIN conversations c USING(conversation_id)
+     SELECT c.account_id FROM machine_runs r JOIN conversations c USING(conversation_id)
        WHERE r.machine_id=? AND r.stop_state NOT IN ('stopping','closed')`,
     [machine_id, machine_id, machine_id],
   );
@@ -24,7 +24,11 @@ export function agents_on(sql: ReadSql, machine_id: string): ReadonlySet<string>
   );
   const reviewers = reviews.flatMap(({ stage, stage_reviewers }) => {
     const reviewer = (JSON.parse(stage_reviewers) as Record<string, Principal | null>)[stage];
-    return reviewer?.kind === 'agent' ? [agentReviewerChoice(reviewer.id)!.backend_key] : [];
+    const id = reviewer?.kind === 'agent' ? agentReviewerChoice(reviewer.id)?.account_id : null;
+    return id ? [id] : [];
   });
-  return new Set([...working.map(({ backend_key }) => backend_key), ...reviewers]);
+  return new Set([
+    ...working.flatMap(({ account_id }) => (account_id ? [account_id] : [])),
+    ...reviewers,
+  ]);
 }

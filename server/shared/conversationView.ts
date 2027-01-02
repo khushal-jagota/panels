@@ -439,6 +439,7 @@ export type ConnectionCard =
   | {
       /** A Ticket in the cloud waits for the one setup of cloud computers. */
       type: 'cloud_setup';
+      account_id?: string;
       ticket_id: string;
       ticket_title: string;
       /** The agent of the Ticket. Its sign-in is the last step. */

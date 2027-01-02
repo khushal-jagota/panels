@@ -1,4 +1,3 @@
-import { is_marked as uses_home_sign_ins } from '../../agent_sign_ins/data.ts';
 import { list_accounts } from '../../agent_accounts/index.ts';
 import { list_readings, read_account } from '../account_readings/index.ts';
 import { createHash } from 'node:crypto';
@@ -23,6 +22,7 @@ export function account_cards(
   machine_id: string,
   card: BackendCard,
   state: ReturnType<typeof backend_card_state>,
+  offered?: ReadonlyMap<string, BackendSnapshot>,
 ) {
   const program = card.backend_key;
   const readings = new Map(
@@ -30,13 +30,14 @@ export function account_cards(
       .filter((row) => row.machine_id === machine_id)
       .map((row) => [row.account_id, row]),
   );
-  const machine_too_old = machine_takes_accounts(sql, machine_id)
-    ? null
-    : read_machine(sql, machine_id).name;
+  const machine_too_old =
+    offered || machine_takes_accounts(sql, machine_id) ? null : read_machine(sql, machine_id).name;
   return list_accounts(sql, program).map((account) =>
     account_json(account, card, {
       loading: runtime.machine_catalog(machine_id)?.reading?.(program, account.account_id),
-      snapshot: readings.get(account.account_id)?.snapshot ?? null,
+      snapshot:
+        (offered ? offered.get(account.account_id) : readings.get(account.account_id)?.snapshot) ??
+        null,
       machine_too_old,
       state,
       driver: runtime.driver_of(program),
@@ -50,6 +51,7 @@ export function picker_cards(
   machine_id: string,
   cards: readonly BackendCard[],
   state = backend_card_state(sql, runtime.backend_state?.usage_refresh.view() ?? null),
+  offered?: ReadonlyMap<string, BackendSnapshot>,
 ) {
   const used = new Set(
     sql
@@ -59,8 +61,6 @@ export function picker_cards(
       )
       .map((row) => row.backend_key),
   );
-  // A cloud computer has the sign-in of the home, and none of the accounts of a person.
-  const from_home = uses_home_sign_ins(sql, machine_id);
   const source = runtime.machine_catalog(machine_id);
   return cards.map((saved) => {
     const card = source?.reading?.(saved.backend_key, saved.backend_key)
@@ -69,8 +69,8 @@ export function picker_cards(
     return {
       ...card,
       used_in_conversation: used.has(card.backend_key),
-      ...(!from_home && list_accounts(sql, card.backend_key).length > 1
-        ? { accounts: account_cards(runtime, sql, machine_id, card, state) }
+      ...(list_accounts(sql, card.backend_key).length > 1
+        ? { accounts: account_cards(runtime, sql, machine_id, card, state, offered) }
         : {}),
     };
   });

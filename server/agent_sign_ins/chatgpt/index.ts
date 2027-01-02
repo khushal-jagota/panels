@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { PrivateTexts } from '../../connections/private_texts.ts';
+import type { PrivateTexts, PrivateTextName } from '../../connections/private_texts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { SIGN_IN_NEEDED_CODE, not_renewed_here } from '../contracts.ts';
@@ -34,8 +34,9 @@ interface Attempt {
 const refused = (message: string): PlannerError => new PlannerError('validation', message);
 const random = (): string => randomBytes(32).toString('base64url');
 
-/** The one lasting "Sign in with ChatGPT" of this home. */
+/** One lasting ChatGPT sign-in. */
 export class ChatGptSignIn implements PageSignIn {
+  private readonly storage_key: PrivateTextName;
   private readonly texts: PrivateTexts;
   private readonly now_ms: () => number;
   private readonly addresses: OpenAiAddresses;
@@ -50,8 +51,10 @@ export class ChatGptSignIn implements PageSignIn {
     now_ms: () => number,
     addresses: OpenAiAddresses,
     may_renew: () => boolean,
+    storage_key: PrivateTextName = 'chatgpt_sign_in',
   ) {
     this.may_renew = may_renew;
+    this.storage_key = storage_key;
     this.texts = texts;
     this.now_ms = now_ms;
     this.addresses = addresses;
@@ -228,11 +231,11 @@ export class ChatGptSignIn implements PageSignIn {
     return tokens;
   }
   private read(sql?: ReadSql): Saved | null {
-    const text = this.texts.open('chatgpt_sign_in', sql);
+    const text = this.texts.open(this.storage_key, sql);
     return text === null ? null : (JSON.parse(text) as Saved);
   }
   private save(saved: Saved): void {
-    this.texts.save('chatgpt_sign_in', JSON.stringify(saved));
+    this.texts.save(this.storage_key, JSON.stringify(saved));
   }
 }
 const sign_in_needed = (): PlannerError =>

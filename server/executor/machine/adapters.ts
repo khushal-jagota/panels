@@ -150,7 +150,6 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
     folder: LoginFolder,
     account_id?: string,
   ): MachineDriver => {
-    const is_first = account_id === undefined;
     const { name } = driver.manifest.executable;
     const override = overrides.get(driver.driver_kind);
     return {
@@ -167,9 +166,11 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
         one_shot_children: options.one_shot_children,
         worker_supervision: options.worker_supervision,
         get home_sign_in() {
-          return driver.manifest.home_sign_in === undefined || !is_first
+          return driver.manifest.home_sign_in === undefined
             ? undefined
-            : options.agent_sign_ins?.for_agent(default_instance_id_for_driver(driver.driver_kind));
+            : options.agent_sign_ins?.for_agent(
+                account_id ?? default_instance_id_for_driver(driver.driver_kind),
+              );
         },
         get executable() {
           return override !== undefined
@@ -188,7 +189,10 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
     account_id,
     { create } = { create: false },
   ) => {
-    const folder = login_folders[create ? 'create' : 'open'](backend, account_id);
+    const borrowed =
+      driver_of(backend)?.manifest.home_sign_in !== undefined &&
+      options.agent_sign_ins?.for_agent(account_id ?? backend) !== undefined;
+    const folder = login_folders[create || borrowed ? 'create' : 'open'](backend, account_id);
     return in_folder(driver_of(backend)!, folder, account_id === backend ? undefined : account_id);
   };
   return {
