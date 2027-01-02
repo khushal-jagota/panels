@@ -495,6 +495,9 @@
     "ts_20270312_schedule_accounts": [
       "ts_20270311_learning_tries"
     ],
+    "ts_20270313_worker_type_accounts": [
+      "ts_20270312_schedule_accounts"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

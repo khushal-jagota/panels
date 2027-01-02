@@ -443,7 +443,7 @@ export function requested_ticket_launch_configuration(
     );
   const named: NamedChoice = {
     backend_key: o.employee_backend ? require_conversation_backend_key(o.employee_backend) : null,
-    account_id: o.employee_account_id ?? null,
+    account_id: o.employee_account_id ?? undefined,
     model: o.employee_launch_model,
     reasoning_effort: effort,
   };
@@ -464,7 +464,7 @@ export function requested_ticket_launch_configuration(
     const profile = configured_worker_type_registry().require(worker_type).worker_profile;
     base = {
       backend_key: require_conversation_backend_key(profile.default_backend),
-      account_id: null,
+      account_id: profile.default_account_id ?? null,
       model: profile.default_model,
       reasoning_effort: profile.default_reasoning_effort ?? null,
     };

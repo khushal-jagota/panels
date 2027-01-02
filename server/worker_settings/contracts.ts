@@ -4,7 +4,9 @@ import type {
 } from '../drivers/core/launch_configuration.ts';
 import type { ManagedSkill } from '../skills/contracts.ts';
 import type { WorkerTypeManifest } from '../worker_types/contracts.ts';
-export type ManagedWorkerLaunchDefaults = LaunchConfiguration;
+export type ManagedWorkerLaunchDefaults = LaunchConfiguration & {
+  employee_account_id?: string | null;
+};
 export interface ManagedWorkerSettings {
   worker_type: string;
   specialist_skill: ManagedSkill;

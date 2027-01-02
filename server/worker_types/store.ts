@@ -240,6 +240,7 @@ function profile(raw: unknown): WorkerProfile {
       'default_reasoning_effort',
       'toolset_profile',
       'default_backend',
+      ...(record(raw) && 'default_account_id' in raw ? ['default_account_id'] : []),
     ],
     'worker profile',
   );
@@ -252,6 +253,9 @@ function profile(raw: unknown): WorkerProfile {
     default_model: p.default_model === '' ? '' : text(p.default_model, 'default model'),
     default_reasoning_effort: reasoning,
     toolset_profile: text(p.toolset_profile, 'toolset profile'),
+    ...(p.default_account_id === undefined
+      ? {}
+      : { default_account_id: text(p.default_account_id, 'account') }),
     default_backend: text(p.default_backend, 'default backend'),
   };
 }
@@ -283,6 +287,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       default_reasoning_effort: definition.worker_profile.default_reasoning_effort,
       toolset_profile: definition.worker_profile.toolset_profile,
       default_backend: definition.worker_profile.default_backend,
+      default_account_id: definition.worker_profile.default_account_id,
     },
   });
 }

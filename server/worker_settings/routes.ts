@@ -162,7 +162,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         database.read(home_machine_id),
         require_conversation_backend_key(next.employee_backend),
         next.employee_launch_model,
-        null,
+        // Short read: Only the accounts of one program.
+        database.read((sql) =>
+          service.worker_account(sql, next.employee_backend, next.employee_account_id),
+        ),
       );
       return service.update_worker_launch_defaults(
         database,
@@ -200,7 +203,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database.read(home_machine_id),
       require_conversation_backend_key(profile.default_backend),
       profile.default_model,
-      null,
+      // Short read: Only the accounts of one program.
+      database.read((sql) =>
+        service.worker_account(sql, profile.default_backend, profile.default_account_id),
+      ),
     );
     const saved = service.save_worker_type_definition(
       database,

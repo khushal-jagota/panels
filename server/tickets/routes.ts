@@ -367,7 +367,8 @@ export async function discover_ticket_model(database: AreaServices['database'], 
       destination.machine_id,
       backend,
       preference,
-      body_opt_str(raw, 'employee_account_id'),
+      body_opt_str(raw, 'employee_account_id') ??
+        (key === profile?.default_backend ? (profile?.default_account_id ?? null) : null),
     );
     if (!preference && model) body = { ...raw, employee_launch_model: model };
   }
