@@ -72,6 +72,8 @@
   :global(:root[data-theme="light"]) .ev[data-look="quiet"] { --bg:rgb(var(--lift-rgb) / 6%); }
   .ev { display:block; width:100%; height:100%; padding:4px 7px; font-size:12.5px; line-height:16px; }
   .ev-title { display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; font-weight:550; overflow-wrap:anywhere; hyphens:auto; }
+  /* Safari ends a cut title with "sea-…". */
+  @supports (-webkit-hyphenate-limit-lines:2) { .ev-title { hyphens:manual; -webkit-hyphens:manual; } }
   .ev-time { display:block; overflow:hidden; color:var(--ink-soft); font-size:12px; line-height:16px; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .ev-place { text-overflow:ellipsis; }
   .one { display:flex; flex-wrap:wrap; align-items:center; align-content:flex-start; gap:40px 6px; padding-block:0; line-height:var(--h); } .one > :global(*) { max-width:100%; } .one .ev-title, .one .ev-time { line-height:var(--h); }

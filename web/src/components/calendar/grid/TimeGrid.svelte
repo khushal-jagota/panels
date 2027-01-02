@@ -99,7 +99,7 @@
         <div class="strip" style:transform={`translateX(${(page.offset - pages.shift) * 100}%)`} inert={off(page.offset)}>
           <div class="long" style:grid-template-columns={page.days.map((day) => `minmax(0, ${page.offset ? 1 : share(day)}fr)`).join(" ")}>
             {#each top.bars as bar (bar.event.key)}
-              <div class="bar" style:grid-column={`${bar.from + 1} / ${bar.to + 2}`} style:grid-row={bar.lane + 1}>
+              <div class={["bar", { first: !bar.from && !bar.before, last: bar.to === page.days.length - 1 && !bar.after }]} style:grid-column={`${bar.from + 1} / ${bar.to + 2}`} style:grid-row={bar.lane + 1}>
                 <Event event={bar.event} h24={settings.h24} open={open === bar.event.key} line time={false} before={bar.before} after={bar.after} onopen={() => told({ is: "open", key: bar.event.key })} />
               </div>
             {/each}
@@ -126,7 +126,7 @@
               {#if waits(day, day + 1)}{#each SHAPES[(parts(day).w + 6) % 7]! as [top, long] (top)}<i class="shape" style:top={`${top * HOUR + 1}px`} style:height={`${long * HOUR - 2}px`}></i>{/each}{/if}
               {#each list as one (one.event.key)}
                 {@const h = (one.height / 60) * HOUR - 2}
-                <div class="box" style:top={`${(one.top / 60) * HOUR + 1}px`} style:height={`${h}px`} style:left={`calc(${(one.column / one.columns) * 100}% + 1px)`} style:width={`calc(${(one.span / one.columns) * 100}% - 3px)`}>
+                <div class="box" style:top={`${(one.top / 60) * HOUR + 1}px`} style:height={`${h}px`} style:left={`calc(${(one.column / one.columns) * 100}% + var(--left))`} style:width={`calc(${(one.span / one.columns) * 100}% - var(--left) - var(--right))`}>
                   <Event event={one.event} h24={settings.h24} open={open === one.event.key} height={h} join width={room * (one.span / one.columns)} place={mode === "day" || h > 90} onopen={() => told({ is: "open", key: one.event.key })} />
                 </div>
               {/each}
@@ -164,7 +164,8 @@
   .one .name:not(.on, .today) b { color:var(--tone-tertiary); } .one .name.on span { background:rgb(var(--lift-rgb) / 11%); }
   .name:focus-visible { outline:0; } .name:focus-visible span { outline:1.5px solid var(--focus-ring); }
   .long { position:relative; display:grid; grid-auto-rows:24px; min-height:30px; }
-  .bar { min-width:0; height:22px; padding:0 2px 0 1px; }
+  /* The ring round an open event needs 3px, and the page ends at its first and its last day. */
+  .bar { min-width:0; height:22px; padding:0 2px 0 1px; } .bar.first { padding-left:3px; } .bar.last { padding-right:3px; }
   .more { height:22px; padding:0 7px; border:0; border-radius:6px; background:none; color:var(--tone-tertiary); font-family:inherit; font-size:12px; text-align:left; white-space:nowrap; cursor:pointer; }
   .all { display:grid; gap:3px; padding:8px; }
 
@@ -173,7 +174,7 @@
   .hours span { position:absolute; right:10px; translate:0 -50%; color:var(--tone-tertiary); font-size:11px; line-height:14px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .hours .now { color:var(--now-ink); font-weight:600; }
   .days { display:flex; background:repeating-linear-gradient(to bottom, transparent 0 calc(var(--hour) - 1px), var(--line) calc(var(--hour) - 1px) var(--hour)); }
-  .day { position:relative; flex:1 1 0; min-width:0; }
+  .day { --left:1px; --right:2px; position:relative; flex:1 1 0; min-width:0; } .day:first-child { --left:3px; } .day:last-child { --right:3px; }
   .day + .day { box-shadow:inset 1px 0 0 var(--line); } .opening .day { overflow:clip; }
   .day.today { background:rgb(var(--lift-rgb) / 2.5%); }
   .box { position:absolute; } .box:has(:global(.open)) { z-index:7; } .box:focus-within { z-index:8; }
