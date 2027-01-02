@@ -30,11 +30,14 @@ export function same_form(text: string): ContactForm {
     return key ? { kind: 'mail', key } : { kind: 'neither' };
   }
 
-  if (!/^\+?[\d().\s-]+$/.test(value)) return { kind: 'neither' };
-  const digits = value.replace(/\D/g, '');
+  const number = value.replace(/[/\u2010-\u2015\u2212]/g, '-');
+  if (!/^\+?[\d().\s-]+$/.test(number)) return { kind: 'neither' };
+  const digits = number.replace(/\D/g, '');
   if (!digits) return { kind: 'neither' };
-  const international = value.replace(/^00/, '+');
-  if (!international.startsWith('+')) return { kind: 'uncertain', digits };
+  const international = number.replace(/^00/, '+');
+  // A leading zero can be a national dialing prefix. Broaden only the search.
+  if (!international.startsWith('+'))
+    return { kind: 'uncertain', digits: digits.replace(/^0(?=\d)/, '') };
 
   // Search also accepts short examples, so do not require a currently assigned number.
   const phone = parsePhoneNumberFromString(international, { extract: false });

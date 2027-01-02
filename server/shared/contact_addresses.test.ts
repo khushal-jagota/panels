@@ -10,6 +10,8 @@ test('a display name and case do not create a second mailbox', () => {
 });
 
 test('international forms match across separators and national dialing prefixes', () => {
+  for (const separator of '/\u2010\u2011\u2012\u2013\u2014\u2015\u2212')
+    expect(same_form(['+47', '555', '0142'].join(separator))).toEqual(same_form('+47 555 01 42'));
   expect(same_form('+442079460018')).toHaveProperty('key', '+442079460018');
   expect(same_form('0044 (0)20 7946-0018')).toEqual(same_form('+442079460018'));
   expect(same_form('+39 06 1234 5678')).toHaveProperty('key', '+390612345678');
@@ -26,6 +28,16 @@ test('a search can find digits without turning a local number or fragment into a
     if (number.kind === 'phone' && part.kind === 'uncertain')
       expect(number.digits).toContain(part.digits);
   }
+});
+
+test('national dialing prefixes broaden search without establishing identity', () => {
+  const local = same_form('020 7946 0018');
+  const international = same_form('+44 20 7946 0018');
+  expect(local).toEqual({ kind: 'uncertain', digits: '2079460018' });
+  if (local.kind !== 'uncertain' || international.kind !== 'phone')
+    throw new Error('Expected phone forms');
+  expect(international.digits).toContain(local.digits);
+  expect(same_form('0')).toEqual({ kind: 'uncertain', digits: '0' });
 });
 
 test('rejects non-addresses, company domains and lists of mailboxes', () => {
