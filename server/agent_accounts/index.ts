@@ -175,13 +175,10 @@ export function signed_in_accounts(sql: ReadSql, machine_id: string, program: st
  */
 export function account_refusal_for_move(
   sql: ReadSql,
-  named: { program: string; account_id: string | null; machine_id: string },
+  named: { program: string; account_id: string; machine_id: string },
 ): string | null {
   const { program, machine_id } = named;
-  const start = account_for_start(sql, {
-    ...named,
-    account_id: named.account_id ?? initial_account(sql, program, machine_id),
-  });
+  const start = account_for_start(sql, named);
   const refusal =
     'refusal' in start
       ? start.refusal

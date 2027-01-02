@@ -256,6 +256,10 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await form.addScriptTag({ path: join(import.meta.dirname, '../../assets/htmlAnswers.js') });
     const large = form.getByText('Large');
     const extra = form.getByText('Extra');
+    // The page cannot choose Extra for the User. Select it before testing the scripted toggle.
+    await expect(extra).toHaveAttribute('aria-pressed', 'false');
+    await extra.click();
+    await expect(extra).toHaveAttribute('aria-pressed', 'true');
     await large.evaluate(button => button.addEventListener('click', () => {
       document.querySelector<HTMLButtonElement>('[name=Extra]')!.click();
     }, { once: true }));
