@@ -20,6 +20,10 @@ const MERGED = `merged(old,stays) AS MATERIALIZED (
 /** A deleted label. Its pages keep the id and show none. */
 const NO_LABEL = `no_label(id) AS (SELECT label_id FROM notebook_labels WHERE deleted=1)`;
 
+/** Without its name, the database takes an index with all pages that have no label. */
+const AT_TOP = `notebook_pages INDEXED BY idx_notebook_pages_at_top
+  WHERE parent_id IS NULL AND in_list=0`;
+
 /** For each id the one that stays after all merges. */
 export function pages_that_stay(sql: ReadSql, ids: readonly string[]): (id: string) => string {
   const merged = new Map(
@@ -57,17 +61,13 @@ export const pages_with_ids = (sql: ReadSql, ids: readonly string[]): SavedPage[
      WHERE p.page_id IN (SELECT value FROM json_each(?))`,
     [JSON.stringify(ids)],
   );
-/** The name at each place of a JSON list of ids. */
-export function names_at(sql: ReadSql, page_ids: string): string[] {
-  const names: string[] = [];
-  const rows = sql.all<{ at: number; name: string }>(
+/** For a long list: each name with the place of its page in this JSON list of ids. */
+export const names_at = (sql: ReadSql, page_ids: string): { at: number; name: string }[] =>
+  sql.all(
     `SELECT i.key AS at,p.name FROM json_each(?) i
      CROSS JOIN notebook_pages p ON p.page_id=i.value`,
     [page_ids],
   );
-  for (const { at, name } of rows) names[at] = name;
-  return names;
-}
 export const page_with_id = (sql: ReadSql, id: string): SavedPage | null =>
   pages_with_ids(sql, [id])[0] ?? null;
 
@@ -120,10 +120,8 @@ export function pages_in_tree(
          SELECT value FROM json_each(?)
          UNION SELECT old FROM merged WHERE stays IN (SELECT value FROM json_each(?))
        ), ${NO_LABEL}, shown(id) AS MATERIALIZED (
-         SELECT page_id FROM notebook_pages
-           WHERE parent_id IS NULL AND label_id IS NULL AND in_list=0
-         UNION SELECT page_id FROM notebook_pages
-           WHERE parent_id IS NULL AND in_list=0 AND label_id IN (SELECT id FROM no_label)
+         SELECT page_id FROM ${AT_TOP} AND label_id IS NULL
+         UNION SELECT page_id FROM ${AT_TOP} AND label_id IN (SELECT id FROM no_label)
          UNION SELECT parent_id FROM notebook_pages WHERE parent_id IS NOT NULL
          UNION SELECT stays FROM merged
          UNION SELECT page_id FROM notebook_pages WHERE parent_id IN (SELECT id FROM open)

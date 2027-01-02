@@ -22,7 +22,13 @@ import { all_labels, label_with_id } from './data/labels.ts';
 import { list_with_id, pages_of, row_orders } from './data/lists.ts';
 import { merged_pages, names_at, page_with_id, pages_with_ids } from './data/pages.ts';
 import type { KnownField } from './data/fields.ts';
-import { standing_at, standing_in, type Standing } from './data/standing.ts';
+import {
+  many_pages,
+  standing_at,
+  standing_in,
+  type ManyPages,
+  type Standing,
+} from './data/standing.ts';
 import { columns_shown, fields_for } from './lists.ts';
 import * as logic from './logic/rows.ts';
 import { csv_line } from './logic/tables.ts';
@@ -41,8 +47,7 @@ class Rows {
   readonly #fields: ReadonlyMap<string, KnownField>;
   readonly #means = new Map<string, Means>();
   /** All pages of the list, in its own order. */
-  readonly #all: readonly string[];
-  readonly #all_as_json: string;
+  readonly #all: ManyPages;
   /** Those that pass, in the order of the question. */
   readonly passing: readonly number[];
   readonly columns: readonly KnownField[];
@@ -60,15 +65,14 @@ class Rows {
     this.#fields = new Map(
       fields.filter(({ deleted }) => !deleted).map((field) => [field.id, field]),
     );
-    this.#all = there ? this.#without_old(pages_of(sql, of)) : [];
-    this.#all_as_json = JSON.stringify(this.#all);
+    this.#all = many_pages(there ? this.#without_old(pages_of(sql, of)) : []);
     this.columns = of
       ? columns_shown(sql, [of], fields)(of.id).map(({ field_id }) => this.#fields.get(field_id)!)
       : [];
     this.passing = this.#sorted(this.#filtered());
   }
   get left_out(): number {
-    return this.#all.length - this.passing.length;
+    return this.#all.ids.length - this.passing.length;
   }
   /** A page that became one with another gives its place to that one. */
   #without_old(pages: readonly string[]): readonly string[] {
@@ -91,7 +95,7 @@ class Rows {
     const known = this.#means.get(field.id);
     if (known) return known;
     const read = reader(field);
-    const means = standing_at(this.#sql, field, this.#all, this.#all_as_json, this.#merged).map(
+    const means = standing_at(this.#sql, field, this.#all, this.#merged).map(
       (value) => (value && read(value)) ?? undefined,
     );
     this.#means.set(field.id, means);
@@ -101,7 +105,7 @@ class Rows {
     const tests = this.#question.filters.flatMap((filter) => {
       if (filter.field_id === NAME_OF_PAGE) {
         if (filter.test && filter.test.is !== 'has_words') return [];
-        const names = this.#names();
+        const names = this.page_names();
         const pass = logic.passes(filter, { is: 'text' });
         return [(row: number) => pass(named(names[row]))];
       }
@@ -111,14 +115,14 @@ class Rows {
       const pass = logic.passes(filter, field.type);
       return [(row: number) => pass(means[row])];
     });
-    const rows = Array.from(this.#all, (_id, row) => row);
+    const rows = Array.from(this.#all.ids, (_id, row) => row);
     return tests.length ? rows.filter((row) => tests.every((test) => test(row))) : rows;
   }
   #sorted(rows: readonly number[]): readonly number[] {
     const { sort } = this.#question;
     if (!sort) return rows;
     if (sort.field_id === NAME_OF_PAGE) {
-      const names = this.#names();
+      const names = this.page_names();
       const key = logic.sort_key({ type: { is: 'text' }, choices: [] }, () => '');
       return logic.sorted(rows, (row) => key(named(names[row])), sort.down);
     }
@@ -129,8 +133,12 @@ class Rows {
     return logic.sorted(rows, (row) => key(means[row]), sort.down);
   }
   #all_names: readonly string[] | undefined;
-  #names(): readonly string[] {
-    return (this.#all_names ??= names_at(this.#sql, this.#all_as_json));
+  page_names(): readonly string[] {
+    if (this.#all_names) return this.#all_names;
+    const names: string[] = [];
+    for (const { at, name } of names_at(this.#sql, this.#all.sorted))
+      names[this.#all.places[at]!] = name;
+    return (this.#all_names = names);
   }
   names(things: Iterable<ThingAddress>): (thing: ThingAddress) => string {
     return names_of(this.#sql, this.#viewer, this.#kinds, things);
@@ -163,7 +171,7 @@ class Rows {
   }
   /** All that a screen shows of these pages. Each one is read once, also if it stands twice. */
   shown(rows: readonly number[], more: KnownField | undefined): (row: number) => Row {
-    const ids = [...new Set(rows)].map((row) => this.#all[row]!);
+    const ids = [...new Set(rows)].map((row) => this.#all.ids[row]!);
     const pages = new Map(pages_with_ids(this.#sql, ids).map((page) => [page.page_id, page]));
     const labels = new Set(all_labels(this.#sql).map(({ id }) => id));
     const { of } = this.#question;
@@ -175,7 +183,7 @@ class Rows {
       values: standing_in(this.#sql, field, ids, this.#merged),
     }));
     return (row) => {
-      const id = this.#all[row]!;
+      const id = this.#all.ids[row]!;
       const { name, label_id } = pages.get(id)!;
       const values: Record<string, Row['values'][string]> = {};
       for (const field of fields) {
@@ -193,7 +201,7 @@ class Rows {
     };
   }
   on_day(row: number, day: string): RowOnDay {
-    const page_id = this.#all[row]!;
+    const page_id = this.#all.ids[row]!;
     return { page_id, name: page_with_id(this.#sql, page_id)!.name, day };
   }
 }
@@ -315,15 +323,15 @@ export function read_table(
   kinds: Kinds,
 ): string {
   const rows = new Rows(sql, viewer, question, kinds);
-  const all = rows.passing.map(rows.shown(rows.passing, undefined));
-  const name = rows.names(
-    links_in(all.flatMap(({ values }) => Object.values(values).map(({ means }) => means))),
-  );
-  const lines = all.map((row) => [
-    row.name,
-    ...rows.columns.map(({ id, choices }) => {
-      const means = row.values[id]?.means;
-      return means ? said(means, choices, name) : '';
+  const names = rows.page_names();
+  const columns = rows.columns.map((field) => ({ field, means: rows.means(field) }));
+  const linked = columns.flatMap(({ means }) => [...links_in(means)]);
+  const name_of = rows.names(linked);
+  const lines = rows.passing.map((row) => [
+    names[row]!,
+    ...columns.map(({ field, means }) => {
+      const one = means[row];
+      return one ? said(one, field.choices, name_of) : '';
     }),
   ]);
   return [['Name', ...rows.columns.map((field) => field.name)], ...lines].map(csv_line).join('\n');

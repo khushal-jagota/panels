@@ -49,20 +49,19 @@ export const values_of_field = (
       page_ids ? [field_id, JSON.stringify(page_ids)] : [field_id],
     )
     .map((row) => ({ page_id: row.page_id, value: value_of(row), since: row.since }));
-/** For a long list: each value with the place of its page in the JSON list of ids. */
-export function values_at(
+/** For a long list: each value with the place of its page in this JSON list of ids. */
+export const values_at = (
   sql: ReadSql,
   field_id: string,
   page_ids: string,
-  each: (at: number, value: Value) => void,
-): void {
-  const rows = sql.all<Pick<ValueRow, 'form' | 'content'> & { at: number }>(
-    `SELECT i.key AS at,v.form,v.content FROM json_each(?) i
-     CROSS JOIN notebook_values v ON v.field_id=? AND v.page_id=i.value`,
-    [page_ids, field_id],
-  );
-  for (const row of rows) each(row.at, value_of(row));
-}
+): { at: number; value: Value }[] =>
+  sql
+    .all<Pick<ValueRow, 'form' | 'content'> & { at: number }>(
+      `SELECT i.key AS at,v.form,v.content FROM json_each(?) i
+       CROSS JOIN notebook_values v ON v.field_id=? AND v.page_id=i.value`,
+      [page_ids, field_id],
+    )
+    .map((row) => ({ at: row.at, value: value_of(row) }));
 export function value_at(sql: ReadSql, page_id: string, field_id: string): Value | null {
   const row = sql.get<Pick<ValueRow, 'form' | 'content'>>(
     'SELECT form,content FROM notebook_values WHERE page_id=? AND field_id=?',

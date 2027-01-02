@@ -50,24 +50,31 @@ export function standing_in(
   return found;
 }
 
-/**
- * The same for a long list: what stands at each place of `page_ids`. To copy the ids out of the
- * database and to look for them again takes most of the time, so the places come back and not the
- * ids.
- */
+/** The pages of a long list. The database finds them much faster in the order of their ids. */
+export interface ManyPages {
+  readonly ids: readonly string[];
+  /** The place in `ids` for each one of `sorted`. */
+  readonly places: readonly number[];
+  /** As a JSON list. */
+  readonly sorted: string;
+}
+export function many_pages(ids: readonly string[]): ManyPages {
+  const places = Array.from(ids, (_id, place) => place);
+  places.sort((one, other) => (ids[one]! < ids[other]! ? -1 : 1));
+  return { ids, places, sorted: JSON.stringify(places.map((place) => ids[place])) };
+}
+/** What stands on each page, by its place in `ids`. */
 export function standing_at(
   sql: ReadSql,
   field: Pick<KnownField, 'id' | 'type'>,
-  page_ids: readonly string[],
-  ids_as_json: string,
+  { ids, places, sorted }: ManyPages,
   merged: ReadonlyMap<string, string>,
 ): (Value | undefined)[] {
-  const found: (Value | undefined)[] = Array.from({ length: page_ids.length });
   if (field.type.is === 'link_back' || field_has_links(sql, field.id)) {
-    const standing = standing_in(sql, field, page_ids, merged);
-    page_ids.forEach((id, at) => (found[at] = standing.get(id)?.value));
-    return found;
+    const standing = standing_in(sql, field, ids, merged);
+    return ids.map((id) => standing.get(id)?.value);
   }
-  values_at(sql, field.id, ids_as_json, (at, value) => (found[at] = value));
+  const found: (Value | undefined)[] = Array.from({ length: ids.length });
+  for (const { at, value } of values_at(sql, field.id, sorted)) found[places[at]!] = value;
   return found;
 }
