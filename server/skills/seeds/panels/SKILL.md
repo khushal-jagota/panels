@@ -158,6 +158,8 @@ Start a line with plain HTML. Fragments inherit styles. Doctypes opt out. One an
 
 Use a plain `<input type="text">` or `<textarea>` with a name. When dictation is set up, the app adds a microphone automatically. The page gets only the words.
 
+Never mark an answer in advance. Recommend a choice in words and say why. If a script adds a field after the User starts answering, leave it blank too. A preset in that field counts as an answer.
+
 If a page asks about several things, give each its own choices. Where there are more than two realistic options, offer all that fit the question. For example, a visit can be on Monday, on Tuesday or on another day.
 
 ```html
