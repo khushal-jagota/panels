@@ -9,6 +9,9 @@ import type { NavigationPublication } from "./navigation/publication";
 const DATABASE = "panels-saved-session";
 const STORE = "saved";
 const RECORD = "last";
+const META_RECORD = "meta";
+const NAVIGATION_RECORD = "navigation";
+const QUERY_RECORD_PREFIX = "q:";
 const SAVE_DELAY_MS = 2_500;
 const MAX_SAVE_WAIT_MS = 10_000;
 const IDLE_TIMEOUT_MS = 2_000;
@@ -17,10 +20,23 @@ const READ_LIMIT_MS = 1_000;
 // The main chunk's URL carries the build hash, so a copy saved by another build is not used.
 const SCREENS_BUILD = import.meta.url;
 
+type SavedSessionMeta = {
+  build: string;
+  queryHashes: string[];
+};
+
 type SavedSession = {
   build: string;
   queries: DehydratedState;
   navigation: NavigationPublication | null;
+};
+
+type IncrementalWrite = {
+  meta?: SavedSessionMeta;
+  navigation?: NavigationPublication | null;
+  writeNavigation: boolean;
+  queries: Array<{ hash: string; value: DehydratedState["queries"][number] }>;
+  removedHashes: string[];
 };
 
 export function inDesktopApp(): boolean {
@@ -80,28 +96,71 @@ function openDatabase(): Promise<IDBDatabase> {
   return pending;
 }
 
-async function readSaved(): Promise<SavedSession | null> {
+function idbGet<T>(store: IDBObjectStore, key: string): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const request = store.get(key);
+    request.onsuccess = () => resolve(request.result as T | undefined);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function readSaved(): Promise<{ session: SavedSession; incremental: boolean } | null> {
   const database = await openDatabase();
   try {
-    return await new Promise((resolve, reject) => {
-      const request = database.transaction(STORE).objectStore(STORE).get(RECORD);
-      request.onsuccess = () => resolve((request.result as SavedSession | undefined) ?? null);
-      request.onerror = () => reject(request.error);
-    });
+    const tx = database.transaction(STORE);
+    const store = tx.objectStore(STORE);
+    const meta = await idbGet<SavedSessionMeta>(store, META_RECORD);
+    if (meta && meta.build === SCREENS_BUILD && Array.isArray(meta.queryHashes)) {
+      const [navigation, ...entries] = await Promise.all([
+        idbGet<NavigationPublication | null>(store, NAVIGATION_RECORD),
+        ...meta.queryHashes.map((hash) => idbGet<DehydratedState["queries"][number]>(store, QUERY_RECORD_PREFIX + hash)),
+      ]);
+      const queries = entries.filter((entry): entry is DehydratedState["queries"][number] => entry !== undefined);
+      return {
+        incremental: true,
+        session: {
+          build: meta.build,
+          queries: { mutations: [], queries },
+          navigation: navigation ?? null,
+        },
+      };
+    }
+    const legacy = await idbGet<SavedSession>(store, RECORD);
+    return legacy ? { incremental: false, session: legacy } : null;
   } catch (error) {
     closeDatabase();
     throw error;
   }
 }
 
-async function writeSaved(session: SavedSession): Promise<void> {
+async function writeIncremental(patch: IncrementalWrite): Promise<void> {
   const database = await openDatabase();
   try {
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(STORE, "readwrite");
-      transaction.objectStore(STORE).put(session, RECORD);
-      transaction.oncomplete = () => resolve();
+      const store = transaction.objectStore(STORE);
+      let completed = false;
+      const done = () => {
+        if (completed) return;
+        completed = true;
+        resolve();
+      };
+      transaction.oncomplete = done;
       transaction.onerror = () => reject(transaction.error);
+      for (const { hash, value } of patch.queries) {
+        store.put(value, QUERY_RECORD_PREFIX + hash);
+      }
+      if (typeof store.delete === "function") {
+        for (const hash of patch.removedHashes) {
+          store.delete(QUERY_RECORD_PREFIX + hash);
+        }
+      }
+      if (patch.writeNavigation) {
+        store.put(patch.navigation ?? null, NAVIGATION_RECORD);
+      }
+      if (patch.meta) {
+        store.put(patch.meta, META_RECORD);
+      }
     });
   } catch (error) {
     closeDatabase();
@@ -127,6 +186,11 @@ let dirty = false;
 let firstDirtyAt: number | null = null;
 let detachLifecycle: (() => void) | undefined;
 let unsubscribeCache: (() => void) | undefined;
+const dirtyQueries = new Set<string>();
+const removedQueries = new Set<string>();
+const savedHashes = new Set<string>();
+let navigationDirty = false;
+let metaWritten = false;
 
 function cancelIdle(): void {
   if (idleHandle === undefined) return;
@@ -188,12 +252,57 @@ function saveNow(): void {
   if (!client || !dirty) return;
   dirty = false;
   firstDirtyAt = null;
-  const session: SavedSession = {
-    build: SCREENS_BUILD,
-    queries: dehydrate(client, { shouldDehydrateQuery: savedForNextLaunch }),
-    navigation: latestNavigation,
-  };
-  void writeSaved(session).catch(() => undefined);
+
+  const queriesToWrite: Array<{ hash: string; value: DehydratedState["queries"][number] }> = [];
+  const hashesToRemove: string[] = [];
+  let metaChanged = !metaWritten;
+
+  if (dirtyQueries.size > 0) {
+    const batch = new Set(dirtyQueries);
+    dirtyQueries.clear();
+    const dehydrated = dehydrate(client, {
+      shouldDehydrateQuery: (query) => batch.has(query.queryHash) && savedForNextLaunch(query),
+    });
+    const written = new Set<string>();
+    for (const entry of dehydrated.queries) {
+      written.add(entry.queryHash);
+      queriesToWrite.push({ hash: entry.queryHash, value: entry });
+      if (!savedHashes.has(entry.queryHash)) {
+        savedHashes.add(entry.queryHash);
+        metaChanged = true;
+      }
+    }
+    for (const hash of batch) {
+      if (!written.has(hash) && savedHashes.delete(hash)) {
+        hashesToRemove.push(hash);
+        metaChanged = true;
+      }
+    }
+  }
+
+  if (removedQueries.size > 0) {
+    for (const hash of removedQueries) {
+      if (savedHashes.delete(hash)) {
+        hashesToRemove.push(hash);
+        metaChanged = true;
+      }
+    }
+    removedQueries.clear();
+  }
+
+  const writeNavigation = navigationDirty;
+  navigationDirty = false;
+
+  if (queriesToWrite.length === 0 && hashesToRemove.length === 0 && !writeNavigation && !metaChanged) return;
+  if (metaChanged) metaWritten = true;
+
+  void writeIncremental({
+    meta: metaChanged ? { build: SCREENS_BUILD, queryHashes: [...savedHashes] } : undefined,
+    navigation: writeNavigation ? latestNavigation : undefined,
+    writeNavigation,
+    queries: queriesToWrite,
+    removedHashes: hashesToRemove,
+  }).catch(() => undefined);
 }
 
 function followRestoredReads(queryClient: QueryClient): void {
@@ -217,6 +326,11 @@ export function stopSavingSession(): void {
   cancelIdle();
   dirty = false;
   firstDirtyAt = null;
+  dirtyQueries.clear();
+  removedQueries.clear();
+  savedHashes.clear();
+  navigationDirty = false;
+  metaWritten = false;
   detachLifecycle?.();
   unsubscribeCache?.();
   unsubscribeCache = undefined;
@@ -230,7 +344,8 @@ export async function restoreSavedSession(queryClient: QueryClient): Promise<voi
   client = queryClient;
   attachLifecycleFlush();
   const limit = new Promise<null>((resolve) => setTimeout(() => resolve(null), READ_LIMIT_MS));
-  const saved = await Promise.race([readSaved().catch(() => null), limit]);
+  const loaded = await Promise.race([readSaved().catch(() => null), limit]);
+  const saved = loaded?.session ?? null;
   if (saved && saved.build === SCREENS_BUILD) {
     try {
       hydrate(queryClient, saved.queries);
@@ -239,12 +354,16 @@ export async function restoreSavedSession(queryClient: QueryClient): Promise<voi
         if (!query) continue;
         unrefreshed.set(queryHash, query.state.dataUpdatedAt);
         query.invalidate();
+        if (loaded?.incremental) savedHashes.add(queryHash);
+        else dirtyQueries.add(queryHash);
       }
+      if (loaded?.incremental) metaWritten = true;
       followRestoredReads(queryClient);
       if (saved.navigation) {
         savedNavigation = Object.freeze({ ...saved.navigation, publicationId: 0, admissionToken: "saved-session" });
         latestNavigation = saved.navigation;
         savedNavigationOnScreen.set(true);
+        if (!loaded?.incremental) navigationDirty = true;
       }
     } catch {
     }
@@ -252,7 +371,15 @@ export async function restoreSavedSession(queryClient: QueryClient): Promise<voi
   // A session that only fails keeps the saved copy as it was.
   unsubscribeCache?.();
   unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
-    if (event.type === "updated" && event.action.type === "success" && event.query.meta?.resourceBody === true) scheduleSave();
+    if (event.type === "updated" && event.action.type === "success" && event.query.meta?.resourceBody === true) {
+      dirtyQueries.add(event.query.queryHash);
+      removedQueries.delete(event.query.queryHash);
+      scheduleSave();
+    } else if (event.type === "removed" && savedHashes.has(event.query.queryHash)) {
+      dirtyQueries.delete(event.query.queryHash);
+      removedQueries.add(event.query.queryHash);
+      scheduleSave();
+    }
   });
 }
 
@@ -265,5 +392,6 @@ export function noteNavigationView(publication: NavigationPublication | undefine
   savedNavigationOnScreen.set(false);
   if (!current) return;
   latestNavigation = publication;
+  navigationDirty = true;
   scheduleSave();
 }

@@ -87,6 +87,8 @@ const TICKET_IDS = new RegExp(`(?<![\\w/#-])${TICKET_ID_PATTERN}(?![\\w/-])`, "g
 const DISK_FILE = new RegExp(`^(?:file://)?/(?:[^\\s)]*?/)?(?:data/files|Panels/[^/\\s)]+/artifacts)/((?:tickets/${TICKET_ID_PATTERN}/artifacts|managers/[^/\\s)]+/artifacts|chief)/[^\\s)]+)$`);
 const TICKET_ADDRESS = new RegExp(`^/tickets/(${TICKET_ID_PATTERN})/?$`);
 const BARE_FILE = /(?<![\w/\]("`<])\/files\/(?:tickets|managers|chief)\/[^\s)<>`]*[^\s)<>`.,;:!?'"]/g;
+const MAY_HAVE_LINK_REWRITE = new RegExp(`(?:file:|/files/|/tickets/|data/files|Panels/[^/\\s)]+/artifacts|${TICKET_ID_PATTERN})`, "i");
+const SINGLE_NEWLINE = /(?<=[^\n])\n(?=[^\n])/;
 
 export function ticketAddress(id: string): string {
   return `#/workspace/${id}`;
@@ -107,9 +109,11 @@ function bareFileHref(path: string): string | null {
   }
 }
 
-export function linksThroughRegularStaff(source: string): string {
+function linksThroughRegularStaffWithAst(source: string): { text: string; ast: Node | null } {
+  if (!MAY_HAVE_LINK_REWRITE.test(source)) return { text: source, ast: null };
+  const ast = parse(source);
   const edits: Edit[] = [];
-  walk(parse(source), (node, ancestors) => {
+  walk(ast, (node, ancestors) => {
     const start = node.position?.start.offset, end = node.position?.end.offset;
     if (start === undefined || end === undefined) return;
     if (node.type === "link" || node.type === "image") {
@@ -147,7 +151,11 @@ export function linksThroughRegularStaff(source: string): string {
       edits.push({ start: start + at, end: start + at + match[0].length, value: `[${match[0]}](${ticketAddress(match[0])})` });
     }
   });
-  return applyEdits(source, edits);
+  return edits.length === 0 ? { text: source, ast } : { text: applyEdits(source, edits), ast: null };
+}
+
+export function linksThroughRegularStaff(source: string): string {
+  return linksThroughRegularStaffWithAst(source).text;
 }
 
 function isClosingPunctuation(code: number): boolean {
@@ -172,9 +180,10 @@ function endsSentenceBefore(source: string, cut: number): boolean {
   return code === 0x2e || code === 0x21 || code === 0x3f;
 }
 
-export function lineBreaksKept(source: string): string {
+function lineBreaksKeptWithAst(source: string, preParsed: Node | null): string {
+  if (!SINGLE_NEWLINE.test(source)) return source;
   const edits: Edit[] = [];
-  walk(parse(source), (node, ancestors) => {
+  walk(preParsed ?? parse(source), (node, ancestors) => {
     if (node.type !== "text" || node.value?.includes("\n") !== true) return;
     const start = node.position?.start.offset, end = node.position?.end.offset;
     if (start === undefined || end === undefined) return;
@@ -221,8 +230,14 @@ export function lineBreaksKept(source: string): string {
   return applyEdits(source, edits);
 }
 
+export function lineBreaksKept(source: string): string {
+  return lineBreaksKeptWithAst(source, null);
+}
+
 export function prepareAgentText(source: string): string {
-  return lineBreaksKept(linksThroughRegularStaff(listsAsWritten(source)));
+  const listed = listsAsWritten(source);
+  const linked = linksThroughRegularStaffWithAst(listed);
+  return lineBreaksKeptWithAst(linked.text, linked.ast);
 }
 
 const SHORT_CELL = 16;

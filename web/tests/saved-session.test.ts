@@ -17,6 +17,8 @@ function installFakeIndexedDb() {
   const dbs: FakeDb[] = [];
   let openCalls = 0;
   let putCalls = 0;
+  let writeTxCalls = 0;
+  const putKeys: string[] = [];
 
   const open = vi.fn(() => {
     openCalls += 1;
@@ -35,7 +37,14 @@ function installFakeIndexedDb() {
       close: vi.fn(() => {
         db.closed = true;
       }),
-      transaction: vi.fn((_name: string, _mode?: string) => {
+      transaction: vi.fn((_name: string, mode?: string) => {
+        if (mode === "readwrite") writeTxCalls += 1;
+        let completeScheduled = false;
+        const scheduleComplete = () => {
+          if (completeScheduled) return;
+          completeScheduled = true;
+          queueMicrotask(() => tx.oncomplete?.());
+        };
         const tx: {
           oncomplete: (() => void) | null;
           onerror: (() => void) | null;
@@ -48,6 +57,7 @@ function installFakeIndexedDb() {
               onerror: (() => void) | null;
             };
             put: (value: unknown, key: string) => void;
+            delete: (key: string) => void;
           };
         } = {
           oncomplete: null,
@@ -66,8 +76,13 @@ function installFakeIndexedDb() {
             },
             put: (value: unknown, key: string) => {
               putCalls += 1;
+              putKeys.push(key);
               store.set(key, value);
-              queueMicrotask(() => tx.oncomplete?.());
+              scheduleComplete();
+            },
+            delete: (key: string) => {
+              store.delete(key);
+              scheduleComplete();
             },
           }),
         };
@@ -85,8 +100,10 @@ function installFakeIndexedDb() {
     store,
     dbs,
     open,
+    putKeys,
     get openCalls() { return openCalls; },
     get putCalls() { return putCalls; },
+    get writeTxCalls() { return writeTxCalls; },
   };
 }
 
@@ -141,11 +158,12 @@ describe("savedSession", () => {
     idleCallback!();
     await Promise.resolve();
     await Promise.resolve();
-    expect(idb.putCalls).toBe(1);
+    expect(idb.writeTxCalls).toBe(1);
     expect(idb.openCalls).toBe(1);
     expect(idb.dbs[0].closed).toBe(false);
 
-    // onversionchange closes the cached DB; next write opens a fresh one
+    // onversionchange closes the cached DB; next write opens a fresh one and writes ONLY the changed query
+    const putsBefore = idb.putCalls;
     idb.dbs[0].onversionchange?.(new Event("versionchange"));
     expect(idb.dbs[0].closed).toBe(true);
 
@@ -155,14 +173,15 @@ describe("savedSession", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(idb.openCalls).toBe(2);
-    expect(idb.putCalls).toBe(2);
+    expect(idb.writeTxCalls).toBe(2);
+    expect(idb.putCalls - putsBefore).toBe(1);
 
     // stopSavingSession closes the cached DB and cancels pending work
     client.setQueryData(["item", 1], { v: 5 });
     stopSavingSession();
     expect(idb.dbs[1].closed).toBe(true);
     vi.advanceTimersByTime(5_000);
-    expect(idb.putCalls).toBe(2);
+    expect(idb.writeTxCalls).toBe(2);
   });
 
   it("flushes pending dirty state immediately on pagehide and visibilitychange(hidden)", async () => {
@@ -177,18 +196,18 @@ describe("savedSession", () => {
 
     client.setQueryData(["item", 1], { v: 1 });
     client.setQueryData(["item", 1], { v: 2 });
-    expect(idb.putCalls).toBe(0);
+    expect(idb.writeTxCalls).toBe(0);
 
     window.dispatchEvent(new Event("pagehide"));
     await Promise.resolve();
     await Promise.resolve();
-    expect(idb.putCalls).toBe(1);
+    expect(idb.writeTxCalls).toBe(1);
 
     // Second pagehide with no new changes should not write again
     window.dispatchEvent(new Event("pagehide"));
     await Promise.resolve();
     await Promise.resolve();
-    expect(idb.putCalls).toBe(1);
+    expect(idb.writeTxCalls).toBe(1);
 
     // visibilitychange to hidden flushes dirty state
     client.setQueryData(["item", 1], { v: 3 });
@@ -196,7 +215,45 @@ describe("savedSession", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     await Promise.resolve();
     await Promise.resolve();
-    expect(idb.putCalls).toBe(2);
+    expect(idb.writeTxCalls).toBe(2);
+  });
+
+  it("writes only the single changed query when 64 queries are cached and restores all of them", async () => {
+    const idb = installFakeIndexedDb();
+    vi.stubGlobal("requestIdleCallback", vi.fn((cb: () => void) => { cb(); return 1; }));
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+
+    const { restoreSavedSession, stopSavingSession } = await import("../src/lib/savedSession");
+    const client = new QueryClient();
+    client.setQueryDefaults(["item"], { meta: { resourceBody: true } });
+    await restoreSavedSession(client);
+
+    for (let i = 0; i < 64; i++) {
+      client.setQueryData(["item", i], { id: i, v: 1 });
+    }
+    vi.advanceTimersByTime(2_500);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(idb.writeTxCalls).toBe(1);
+
+    // Now update just 1 of the 64 queries: only 1 IDB put should happen (not 64 + meta)
+    const putsAfterInitial = idb.putCalls;
+    idb.putKeys.length = 0;
+    client.setQueryData(["item", 7], { id: 7, v: 2 });
+    vi.advanceTimersByTime(2_500);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(idb.writeTxCalls).toBe(2);
+    expect(idb.putCalls - putsAfterInitial).toBe(1);
+    expect(idb.putKeys).toEqual(['q:["item",7]']);
+
+    // Restoring into a fresh QueryClient recovers all 64 queries with the updated value for item 7
+    stopSavingSession();
+    const restoredClient = new QueryClient();
+    await restoreSavedSession(restoredClient);
+    expect(restoredClient.getQueryData(["item", 0])).toEqual({ id: 0, v: 1 });
+    expect(restoredClient.getQueryData(["item", 7])).toEqual({ id: 7, v: 2 });
+    expect(restoredClient.getQueryData(["item", 63])).toEqual({ id: 63, v: 1 });
   });
 
   it("flushes by MAX_SAVE_WAIT_MS even under continuous live updates", async () => {
