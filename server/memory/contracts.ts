@@ -20,8 +20,7 @@ export interface SearchKey {
 /** The agent of one model. A null model is the newest one of the family that the agent names. */
 export interface ModelChoice {
   readonly backend_key: BackendInstanceId;
-  /** Absent or null is the default account of the agent. */
-  readonly account_id?: string | null;
+  readonly account_id: string;
   readonly model_id: string | null;
 }
 
@@ -126,7 +125,10 @@ export type MemoryProblem =
   | { readonly kind: 'not_in_package' }
   | { readonly kind: 'signed_out'; readonly agent_label: string }
   | { readonly kind: 'did_not_answer'; readonly agent_label: string }
+  /** The sentence of a chat for it: which account, and when it has room again. */
+  | { readonly kind: 'usage_limit'; readonly said: string }
   /** The agent is gone, or a model of it is switched off. Searches and saves still work. */
+  | { readonly kind: 'no_account'; readonly agent_label: string }
   | { readonly kind: 'no_model' }
   /** With a time when the copy of that time did not load. */
   | { readonly kind: 'did_not_start'; readonly copied_at: string | null }

@@ -271,6 +271,7 @@ export const queries = {
       `/api/workers/${encodeURIComponent(workerType)}`
     ),
   skillsHome: () => jsonQuery<SkillsHomeResponse>(["skills-home"], "/api/skills"),
+  startingFiles: () => jsonQuery<{ starting_files: import("../../../server/starting_files/contracts").StartingFile[] }>(["starting-files"], "/api/starting-files"),
   notificationSettings: () =>
     jsonQuery<NotificationSettingsResponse>(
       ["notification-settings"],

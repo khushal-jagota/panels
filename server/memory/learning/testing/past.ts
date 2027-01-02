@@ -339,7 +339,11 @@ async function stop_during_load(undo: boolean) {
   ).toEqual({ rollback: null });
   extract.mockResolvedValue(undefined);
   const folder = new MemoryFolder(fixture_path(database) + '-restart/home.db');
-  const model = { backend_key: parse_backend_instance_id('first'), model_id: null };
+  const model = {
+    backend_key: parse_backend_instance_id('first'),
+    account_id: 'first',
+    model_id: null,
+  };
   folder.write_choices({
     enabled: true,
     notes_model: model,
@@ -382,9 +386,12 @@ async function stop_during_load(undo: boolean) {
       night,
     },
     agents: {
-      without_removed_accounts: (choices: MemoryChoices) => choices,
       models,
-      options: async () => [{ backend_key: 'other' }],
+      options: async () => [
+        { accounts: [{ account_id: 'other', is_default: true }], backend_key: 'other' },
+      ],
+      in_use: () => '',
+      waits_for_room: async () => false,
       start: async () => ({}),
       stop: async () => {},
     },

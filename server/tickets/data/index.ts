@@ -1,7 +1,7 @@
 import { has_user_rights } from '../../core/authority/user_rights.ts';
 import { remove_watches } from '../../watches/lifecycle.ts';
 import { isReviewerKind, reviewerLabel } from '../../shared/identity.ts';
-import { require_account } from '../../agent_accounts/choice.ts';
+import { account_choice, require_account } from '../../agent_accounts/choice.ts';
 import { agentReviewerChoice, reviewedStage } from '../../shared/agentReviewer.ts';
 import {
   CHIEF_ID,
@@ -500,8 +500,14 @@ export function resolve_ticket_draft_context(
   const launch_configuration = requested_ticket_launch_configuration(o.worker_type, o);
   const backend = require_conversation_backend_key(launch_configuration.employee_backend);
   const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null, backend);
-  const { employee_account_id } = launch_configuration;
-  if (employee_account_id !== null) require_account(sql, backend, employee_account_id, machine_id);
+  const employee_account_id = account_choice(
+    sql,
+    launch_configuration.employee_account_id,
+    backend,
+    null,
+    machine_id,
+  );
+  launch_configuration.employee_account_id = employee_account_id;
   require_usable_model(
     sql,
     backend,
@@ -1539,6 +1545,20 @@ export function record_told_stages(
     o.conversation_id,
     id,
   ]);
+}
+/** The folder of this Ticket gets its stages as files, or its Worker gets them in a message. */
+export function put_stages_in_files(
+  tx: TransactionSql,
+  id: string,
+  o: { in_files: boolean; now: number },
+): void {
+  const { workflow } = load_ticket_for_write(tx, id);
+  tx.run('DELETE FROM ticket_stage_files WHERE ticket_id=?', [id]);
+  if (o.in_files)
+    tx.run('INSERT INTO ticket_stage_files(ticket_id,stages) VALUES(?,?)', [
+      id,
+      stages_for_worker(workflow),
+    ]);
 }
 export function write_ticket_conversation_start(
   tx: TransactionSql,

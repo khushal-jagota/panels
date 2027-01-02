@@ -82,8 +82,11 @@ export async function holdOfficePicture(window: BrowserWindow): Promise<() => vo
   return release;
 }
 
-/** Setup has its own storage, so the choice of Light or Dark in the screens reaches it as the system's. */
+/**
+ * The start of the entry's name belongs to the home and can change. The newest name sorts last.
+ * Setup has its own storage, so the choice of Light or Dark in the screens reaches it as the system's.
+ */
 export async function showScreensAppearanceInSetup(window: BrowserWindow): Promise<void> {
-  const choice = await within(window.webContents.executeJavaScript(`localStorage.getItem('regularstaff.appearance') ?? localStorage.getItem('panels.appearance')`), PICTURE_LIMIT_MS);
+  const choice = await within(window.webContents.executeJavaScript(`localStorage.getItem(Object.keys(localStorage).filter(name => name.endsWith('.appearance')).sort().at(-1))`), PICTURE_LIMIT_MS);
   nativeTheme.themeSource = choice === 'light' || choice === 'dark' ? choice : 'system';
 }

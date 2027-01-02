@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
+import type { AccountLimit } from '../../conversation/backends/contracts.ts';
+import { account_limit_message } from '../../conversation/logic/account_limit.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../../conversation/snapshot/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import {
@@ -14,11 +16,11 @@ import type {
   ChosenModels,
   MemoryAccountModels,
   MemoryAgentOption,
-  MemoryChoices,
   MemoryProblem,
   ModelChoice,
   ModelChoices,
 } from '../contracts.ts';
+import type { MachineAdapterHost } from '../../executor/machine/adapters.ts';
 import { MemoryAnswers } from './answers.ts';
 import { ask_agent } from './ask.ts';
 import type { HomeAgents } from './home.ts';
@@ -29,6 +31,9 @@ import type { MemoryTools, Picture } from './tools.ts';
 const CHECK_LIMIT_SECONDS = 120;
 export const question_group = new AsyncLocalStorage<object>();
 const AGENT_LIMIT_SECONDS = 1800;
+/** A person can also give a used-up account more room before its reset. */
+const LOOK_FOR_ROOM_MS = 900_000;
+const SHORT_QUESTION = 'Answer with the one word: yes';
 
 export interface MemoryAgentsOptions extends HomeAgents {
   readonly backend_ids: readonly BackendInstanceId[];
@@ -65,6 +70,10 @@ export class MemoryAgents {
   /** GBrain names only a model, so this holds the agent of each name that it got. */
   readonly #asked = new Map<string, Asked & { readonly model_id: string }>();
   #small_agent: Asked | null = null;
+  /** The models that are used up on an account, until they answer again. */
+  readonly #used_up = new Map<string, { limit: AccountLimit; refused_at: number }>();
+  #times_used_up = 0;
+  #times_with_room_again = 0;
   #last_read = 0;
   #answers: Promise<MemoryAnswers> | null = null;
   constructor(options: MemoryAgentsOptions, limit: 4 | 12 = 4) {
@@ -93,6 +102,9 @@ export class MemoryAgents {
     choices: ModelChoices,
   ): Promise<{ readonly models: ChosenModels | null; readonly problem: MemoryProblem | null }> {
     const read = ++this.#last_read;
+    for (const choice of [choices.small, choices.middle, choices.deep, choices.subagent])
+      if (choice && !this.#available(choice))
+        return { models: null, problem: { kind: 'no_account', agent_label: this.#label(choice) } };
     const [small, middle, deep, subagent] = await Promise.all([
       this.#find(choices.small, 'newest_small_model'),
       this.#find(choices.middle, 'newest_middle_model'),
@@ -100,7 +112,7 @@ export class MemoryAgents {
       this.#find(choices.subagent ?? null, 'newest_middle_model'),
     ]);
     const signed_out = [small, middle, deep, subagent].find((found) => found?.option.signed_out);
-    const problem: MemoryProblem | null = signed_out
+    const signed_out_problem: MemoryProblem | null = signed_out
       ? { kind: 'signed_out', agent_label: this.#label(signed_out.choice) }
       : null;
     // A slower read of older choices must not bring the old account back.
@@ -113,12 +125,12 @@ export class MemoryAgents {
       (choices.deep && !deep?.model_id) ||
       (choices.subagent && !subagent?.model_id)
     )
-      return { models: null, problem: problem ?? { kind: 'no_model' } };
+      return { models: null, problem: signed_out_problem ?? { kind: 'no_model' } };
     const names = new Map<string, string>();
     const route = (size: string, { choice, account_id, model_id }: FoundModel): AgentModel => {
       const id = model_id!;
       const { backend_key } = choice;
-      const target = `${backend_key}/${account_id}/${id}`;
+      const target = target_of({ backend_key, account_id }, id);
       const known = [...names].find(([, other]) => other === target)?.[0];
       // The name has no account, so GBrain goes on with it when only the account changes.
       const name = known ?? (names.has(id) ? `${id}@${size}` : id);
@@ -141,51 +153,137 @@ export class MemoryAgents {
         small_model_takes_facts:
           takes_facts === true && small.model_id === small.option.newest_small_model,
       },
-      problem,
+      problem: signed_out_problem ?? this.#limit_problem([...names.keys()]),
     };
+  }
+  #target(name: string): string | null {
+    const asked = this.#asked.get(name);
+    return asked ? target_of(asked, asked.model_id) : null;
+  }
+  #limit_problem(names: readonly string[]): MemoryProblem | null {
+    const said = names.flatMap((name) => {
+      const asked = this.#asked.get(name);
+      const found = this.#used_up.get(this.#target(name) ?? '');
+      if (!asked || !found) return [];
+      const { label, account } = this.#names(asked);
+      return [account_limit_message(label, account, found.limit, new Date())];
+    });
+    return said.length ? { kind: 'usage_limit', said: [...new Set(said)].join(' ') } : null;
+  }
+  /** Rises each time a model of an account turns out to be used up. */
+  get times_used_up(): number {
+    return this.#times_used_up;
+  }
+  /**
+   * True while a chosen model is used up. One short question finds out when it has room again, also
+   * when no work asks it.
+   */
+  async waits_for_room(choices: ModelChoices, signal: AbortSignal): Promise<boolean> {
+    const { models } = await this.models(choices);
+    if (models === null) return false;
+    const { small, middle, deep, subagent } = models;
+    const used_up = () =>
+      [small, middle, deep, subagent].flatMap((model) => {
+        const found = model && this.#used_up.get(this.#target(model.name) ?? '');
+        return found ? [{ name: model.name, ...found }] : [];
+      });
+    const due = used_up().filter(({ limit, refused_at }) => {
+      const resets_at = limit.resets_at === null ? Infinity : Date.parse(limit.resets_at);
+      const wait =
+        resets_at > refused_at
+          ? Math.min(resets_at - refused_at, LOOK_FOR_ROOM_MS)
+          : LOOK_FOR_ROOM_MS;
+      return Date.now() >= refused_at + wait;
+    });
+    await Promise.all(
+      [...new Set(due.map(({ name }) => name))].map((model) =>
+        this.#ask({
+          model,
+          text: SHORT_QUESTION,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_LIMIT_SECONDS * 1000)]),
+        }).catch(() => {}),
+      ),
+    );
+    return used_up().length > 0;
+  }
+  async #answer(
+    host: MachineAdapterHost,
+    asked: Parameters<typeof ask_agent>[1],
+    question: AgentQuestion,
+  ): Promise<AgentAnswer> {
+    const target = target_of(asked, question.model);
+    const started_at = Date.now();
+    try {
+      const answer = await ask_agent(host, this.#require_account(asked), question);
+      const found = this.#used_up.get(target);
+      // An answer that began before the refusal says nothing about the room now.
+      if (found && found.refused_at <= started_at) {
+        this.#used_up.delete(target);
+        this.#times_with_room_again++;
+      }
+      return answer;
+    } catch (error) {
+      const found = this.#used_up.get(target);
+      if (error instanceof AgentAnswerRefused && error.refusal === 'usage_limit' && error.limit) {
+        this.#used_up.set(target, { limit: error.limit, refused_at: Date.now() });
+        this.#times_used_up++;
+      } else if (found) this.#used_up.set(target, { ...found, refused_at: Date.now() });
+      throw error;
+    }
   }
 
   did_not_answer(asked: Asked): { kind: 'did_not_answer'; agent_label: string } {
     return { kind: 'did_not_answer', agent_label: this.#label(asked) };
   }
-  /** Changes when another agent, account or model answers, also because the default account changed. */
+  /**
+   * Changes when another agent, account or model answers, when an account disappears,
+   * and when a used-up account has room again.
+   */
   in_use({ small, middle, deep, subagent }: ModelChoices): string {
-    return JSON.stringify(
-      [small, middle, deep, subagent].map(
-        (choice) => choice && [choice.backend_key, this.#account_of(choice), choice.model_id],
+    return JSON.stringify([
+      this.#times_with_room_again,
+      ...[small, middle, deep, subagent].map(
+        (choice) =>
+          choice && [
+            choice.backend_key,
+            choice.account_id,
+            this.#available(choice),
+            choice.model_id,
+          ],
       ),
-    );
+    ]);
   }
-  /** A choice whose account was removed goes on with the default one. */
-  without_removed_accounts(choices: MemoryChoices): MemoryChoices {
-    const shown = (choice: ModelChoice | null | undefined) =>
-      choice?.account_id && this.#account_of(choice) !== choice.account_id
-        ? { ...choice, account_id: null }
-        : choice;
-    return {
-      ...choices,
-      notes_model: shown(choices.notes_model) ?? null,
-      memory_model: shown(choices.memory_model) ?? null,
-      ...(choices.deep_model && { deep_model: shown(choices.deep_model) }),
-      ...(choices.subagent_model && { subagent_model: shown(choices.subagent_model) }),
-    };
+  accounts(program: string) {
+    return this.#options.accounts(program);
   }
-  #account_of({ backend_key, account_id }: Asked): string {
-    return this.#options.account_of(backend_key, account_id);
+  #available({ backend_key, account_id }: Parameters<typeof ask_agent>[1]) {
+    return this.accounts(backend_key).some((one) => one.account_id === account_id);
+  }
+  #require_account(choice: Parameters<typeof ask_agent>[1]) {
+    if (!this.#available(choice))
+      throw new AgentAnswerRefused(
+        'failed',
+        'The saved memory account is missing. Choose another account.',
+      );
+    return { backend_key: choice.backend_key, account_id: choice.account_id };
   }
   /** With the name of the account only while the agent has several. */
   #label(asked: Asked): string {
+    const { label, account } = this.#names(asked);
+    return account === null ? label : `${label} (${account})`;
+  }
+  #names(asked: Asked): { readonly label: string; readonly account: string | null } {
     const { backend_key } = asked;
     const label = this.#options.driver_of(backend_key)?.client.label ?? backend_key;
     const accounts = this.#options.accounts(backend_key);
-    const account_id = this.#account_of(asked);
+    const account_id = asked.account_id;
     const name = accounts.find((account) => account.account_id === account_id)?.name;
-    return accounts.length > 1 && name ? `${label} (${name})` : label;
+    return { label, account: accounts.length > 1 && name ? name : null };
   }
   /** Asks each chosen model one short question. Null when they answer. */
   async check(choices: ModelChoices): Promise<MemoryProblem | null> {
     const { models, problem } = await this.models(choices);
-    if (models === null || problem !== null) return problem;
+    if (models === null || problem?.kind === 'signed_out') return problem;
     const asked = new Map<string, Asked>([
       [models.middle.name, choices.middle!],
       [models.small.name, choices.small!],
@@ -199,11 +297,13 @@ export class MemoryAgents {
       [...asked].map(async ([model, chosen]): Promise<MemoryProblem | null> => {
         const signal = AbortSignal.timeout(CHECK_LIMIT_SECONDS * 1000);
         try {
-          await this.#ask({ model, text: 'Answer with the one word: yes', signal });
+          await this.#ask({ model, text: SHORT_QUESTION, signal });
           return null;
         } catch (error) {
           console.error(`${model} of ${chosen.backend_key} did not answer the memory`, error);
           const signed_out = error instanceof AgentAnswerRefused && error.refusal === 'signed_out';
+          const limit = error instanceof AgentAnswerRefused && error.limit;
+          if (limit) return this.#limit_problem([model]);
           const problem = this.did_not_answer(chosen);
           return signed_out ? { ...problem, kind: 'signed_out' } : problem;
         }
@@ -267,7 +367,7 @@ export class MemoryAgents {
       ...(work.web ? { web: true } : {}),
       signal: work.signal,
     };
-    if (!work.uses_memory) return ask_agent(host, asked, question);
+    if (!work.uses_memory) return this.#answer(host, asked, question);
     const answers = await this.#open();
     const session = answers.session(
       work.use ?? this.#options.tools.use,
@@ -275,7 +375,7 @@ export class MemoryAgents {
       work.pictures,
     );
     try {
-      const answer = await ask_agent(host, asked, {
+      const answer = await this.#answer(host, asked, {
         ...question,
         tools: { address: answers.tools_address, pass: session.pass },
       });
@@ -351,7 +451,7 @@ export class MemoryAgents {
     newest: 'newest_small_model' | 'newest_middle_model' | 'newest_deep_model',
   ): Promise<FoundModel | null> {
     if (choice === null || !this.#families(choice.backend_key)) return null;
-    const account_id = this.#account_of(choice);
+    const { account_id } = this.#require_account(choice);
     const option = await this.#models_of(choice.backend_key, account_id);
     if (option === null || (option.models.length === 0 && !option.signed_out)) return null;
     return { choice, account_id, option, model_id: choice.model_id ?? option[newest] ?? null };
@@ -364,15 +464,23 @@ export class MemoryAgents {
       const known = this.#asked.get(question.model);
       const asked = known ?? this.#small_agent;
       if (!asked) throw new AgentAnswerRefused('failed', `${question.model} is not known`);
-      const { backend_key } = asked;
-      return ask_agent(
-        machine,
-        { backend_key, account_id: this.#account_of(asked) },
-        { ...question, model: known?.model_id ?? question.model, folder },
-      );
+      return this.#answer(machine, asked, {
+        ...question,
+        model: known?.model_id ?? question.model,
+        folder,
+      });
     });
   }
 }
+
+/** An account can have room for one model and none for another. */
+const target_of = (
+  {
+    backend_key,
+    account_id,
+  }: { readonly backend_key: string; readonly account_id?: string | null },
+  model_id: string,
+) => `${backend_key}/${account_id}/${model_id}`;
 
 class Questions {
   readonly #limit: number;

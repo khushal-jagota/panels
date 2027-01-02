@@ -28,10 +28,10 @@ export const MEMORY_NAME = "Self-improving staff";
 export const SETUP_HREF = settingsHref("self-improving", "setup");
 
 const newest = (agent: MemoryAccountModels, use: ModelUse) => use === "notes" ? agent.newest_small_model : use === "deep" ? agent.newest_deep_model ?? null : agent.newest_middle_model;
-/** The models of the chosen account, or else of the default one. */
+/** An unavailable account has no models. */
 export const modelsOf = (agents: readonly MemoryAgentOption[], chosen: Pick<ModelChoice, "backend_key" | "account_id"> | null): MemoryAccountModels | undefined => {
   const agent = agentOf(agents, chosen?.backend_key);
-  return agent?.accounts?.find(({ account_id }) => account_id === chosen?.account_id) ?? agent;
+  return agent?.accounts ? agent.accounts.find(({ account_id }) => account_id === chosen?.account_id) : agent;
 };
 const agentOf = (agents: readonly MemoryAgentOption[], key: string | undefined) => agents.find(({ backend_key }) => backend_key === key);
 
@@ -47,7 +47,7 @@ export function chosenModel(view: MemoryView, use: ModelUse): ModelChoice | null
     return { ...middle, model_id: middle.model_id ?? agent?.newest_middle_model ?? null };
   }
   const agent = agents.find(one => !one.signed_out && newest(one, use)) ?? agents.find(one => !one.signed_out) ?? agents[0];
-  return agent ? { backend_key: agent.backend_key, model_id: null } : null;
+  return agent ? { backend_key: agent.backend_key, account_id: agent.accounts?.find(one => one.is_default)?.account_id ?? agent.backend_key, model_id: null } : null;
 }
 /** Null when the agent has no such model, so the person must choose one. */
 export function modelIdOf(agents: readonly MemoryAgentOption[], chosen: ModelChoice | null, use: ModelUse): string | null {
@@ -56,12 +56,11 @@ export function modelIdOf(agents: readonly MemoryAgentOption[], chosen: ModelCho
   return chosen.model_id ?? newest(agent, use);
 }
 /** Null is the start of Writing, so that a newer model of that family takes over by itself. */
-export function pickModel(view: MemoryView, use: ModelUse, program: string, account_id: string | null, model_id: string): ModelChoice | null {
+export function pickModel(view: MemoryView, use: ModelUse, program: string, account_id: string, model_id: string): ModelChoice | null {
   const { backend_key } = agentOf(view.agents, program)!;
   const models = modelsOf(view.agents, { backend_key, account_id })!;
   const middle = view.choices?.memory_model;
-  const usual = agentOf(view.agents, program)!.accounts?.find(({ is_default }) => is_default)?.account_id;
-  if (use === "deep" && backend_key === middle?.backend_key && (account_id ?? usual) === (middle.account_id ?? usual) && model_id === models.newest_middle_model) return null;
+  if (use === "deep" && backend_key === middle?.backend_key && account_id === middle.account_id && model_id === models.newest_middle_model) return null;
   return { backend_key, account_id, model_id: newest(models, use) === model_id ? null : model_id };
 }
 /** Each selected account that must sign in first. */

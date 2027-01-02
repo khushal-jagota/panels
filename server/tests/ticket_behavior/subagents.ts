@@ -31,7 +31,12 @@ export async function check_subagents(
   const all = () => world.services().database.read((sql) => subagents(sql));
   const start = async (title: string, program = 'codex') => {
     const { subagent_id } = await ok(
-      worker.request('POST', '/subagents', { program, title, task: `Task of ${title}` }),
+      worker.request('POST', '/subagents', {
+        program,
+        account_id: program,
+        title,
+        task: `Task of ${title}`,
+      }),
       201,
     );
     const { conversation_id } = all().find((one) => one.subagent_id === subagent_id)!;
@@ -80,8 +85,21 @@ export async function check_subagents(
       await soon(async () => expect(await system.is_running(conversation_id)).toBe(false));
   };
   expect(all()).toEqual([]);
+  // The HTTP route must not select a login for an incomplete or mismatched order.
+  for (const account_id of [undefined, '', 'acc_missing']) {
+    const response = await worker.request('POST', '/subagents', {
+      program: 'codex',
+      account_id,
+      title: 'Missing',
+      task: 'Read',
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.message).toMatch(/account/i);
+    expect(all()).toEqual([]);
+  }
   await stop_beside('start_conversation', '/subagents', {
     program: 'codex',
+    account_id: 'codex',
     title: 'x',
     task: 'x',
   });
@@ -95,7 +113,7 @@ export async function check_subagents(
   expect(await works()).toEqual([one.subagent_id, two.subagent_id]);
   for (const { agent } of [one, two])
     for (const [route, body] of [
-      ['/subagents', { program: 'codex', title: 'x', task: 'x' }],
+      ['/subagents', { program: 'codex', account_id: 'codex', title: 'x', task: 'x' }],
       [`/subagents/${one.subagent_id}/stop`, {}],
       [`/tickets/${ticket}/propose`, { body: 'x' }],
       ['/messages/send', { target: { kind: 'owner', id: 'owner' }, message: 'x' }],
@@ -168,8 +186,14 @@ export async function check_subagents(
   await start('Third');
   await start('Fourth');
   expect(
-    (await worker.request('POST', '/subagents', { program: 'codex', title: 'x', task: 'x' }))
-      .status,
+    (
+      await worker.request('POST', '/subagents', {
+        program: 'codex',
+        account_id: 'codex',
+        title: 'x',
+        task: 'x',
+      })
+    ).status,
   ).toBe(400);
 
   // A stop of the agent that asked ends them all, and so does the end of its Ticket.
@@ -201,6 +225,7 @@ export async function check_subagents(
     (
       await worker.request('POST', '/subagents', {
         program: 'pi_coding_agent',
+        account_id: 'pi_coding_agent',
         title: 'x',
         task: 'x',
       })

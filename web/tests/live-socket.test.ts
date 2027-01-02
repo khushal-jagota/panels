@@ -24,7 +24,7 @@ function desktopWakeFixture() {
   vi.stubGlobal("removeEventListener", network.removeEventListener.bind(network));
   vi.stubGlobal("navigator", navigator);
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false })));
-  vi.stubGlobal("panels", {
+  vi.stubGlobal("regularStaff", {
     liveConnection,
     onResume: (listener: (at: number) => void) => {
       onResume = listener;
@@ -176,8 +176,8 @@ describe("live socket", () => {
 
   it("opens the desktop socket at the address and with the identity that the bridge gives", async () => {
     const identity = { kind: "desktop", device_id: "d1", version: "1.2.3", bridge_version: 3 };
-    vi.stubGlobal("panels", { liveConnection: async () => ({ address: "https://panels-vps.example.ts.net", identity }) });
-    vi.stubGlobal("location", { href: "panels://app/index.html" });
+    vi.stubGlobal("regularStaff", { liveConnection: async () => ({ address: "https://panels-vps.example.ts.net", identity }) });
+    vi.stubGlobal("location", { href: "regularstaff://app/index.html" });
     const { socket } = await open();
     expect(socket.url).toBe("wss://panels-vps.example.ts.net/api/live");
     socket.open();

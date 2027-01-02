@@ -85,7 +85,7 @@ const switched = () => argument('state', '<ON_OR_OFF>', choice(['on', 'off']));
 const PROGRAM = () =>
   id('program', 'PROGRAM', 'The agent program, as agent-program list shows it.');
 const NAMED = () => id('account', 'ACCOUNT', 'The name of the account in staff account list.');
-async function account(inv: Invocation, program: string, name: string): Promise<string> {
+async function account(inv: Invocation, program: string, name: string | null): Promise<string> {
   const { account_id_for } = await import('../agent_accounts/cli/names.ts');
   return account_id_for(inv, program, name, null);
 }
@@ -94,13 +94,14 @@ const account_path = async (inv: Invocation, v: Values) =>
 
 // Programs on a machine
 const MACHINE = () => may('machine_id', '--machine <MACHINE_ID>', 'Default: the home machine.');
-const ACCOUNT = () => may('account', '--account <NAME>', 'Default: the first account.');
+const ACCOUNT = () =>
+  may('account', '--account <NAME>', 'Name the account when the program has several.');
 const backend = (v: Values) => `/api/conversation/backends/${q(v.program)}`;
 const on_machine = (v: Values) => given({ machine_id: v.machine_id });
 const sign_in_place = async (inv: Invocation, v: Values) =>
   given({
     machine_id: v.machine_id,
-    account_id: v.account == null ? null : await account(inv, v.program, v.account),
+    account_id: await account(inv, v.program, v.account),
   });
 const SESSION = () => id('session_id', 'SIGN_IN_ID', 'The ID that agent-program sign-in printed.');
 
@@ -169,7 +170,7 @@ const model_choice = (v: Values) => ({
 });
 const chosen_with_account = async (inv: Invocation, v: Values) => ({
   ...model_choice(v),
-  ...(v.account == null ? {} : { employee_account_id: await account(inv, v.backend, v.account) }),
+  employee_account_id: await account(inv, v.backend, v.account),
 });
 /** A chat takes another account with the next message, as in the app. */
 const use_account = (kind: 'tickets' | 'managers') => async (inv: Invocation, v: Values) =>

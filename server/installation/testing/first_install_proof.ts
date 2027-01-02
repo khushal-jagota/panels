@@ -1270,7 +1270,8 @@ try {
       'home',
       '--port',
       String(port),
-      ...(qualifying ? [] : ['--time-zone', 'Asia/Tokyo']),
+      // Linux takes the zone of the computer, which the workflow sets.
+      ...(qualifying || system === 'linux' ? [] : ['--time-zone', 'Asia/Tokyo']),
       '--archive',
       archive,
       '--receipt',
@@ -1300,13 +1301,13 @@ try {
       assert.equal(
         record.prepare('SELECT owner_time_zone FROM attention_history_metadata').get()
           ?.owner_time_zone,
-        'Asia/Tokyo',
+        system === 'linux' ? 'Asia/Calcutta' : 'Asia/Tokyo',
       );
     } finally {
       record.close();
     }
     report.install_defaults =
-      'The selected reporting time zone was saved and no update token was written.';
+      'The expected reporting time zone was saved and no update token was written.';
   }
   // The package can boot without its shared styles, and a fallback page is HTML, so check the
   // actual CSS output.

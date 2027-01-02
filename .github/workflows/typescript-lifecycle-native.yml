@@ -278,6 +278,8 @@ jobs:
           scripts/dev npm --prefix server run test -- \
             installation/home.native.test.ts --reporter=junit \
             --outputFile "$NATIVE_EVIDENCE/first-home-darwin.xml"
+          # A skipped test passes, but only a test that ran writes this report.
+          test -s "$NATIVE_EVIDENCE/first-home-darwin.json"
           NATIVE
       - name: Preserve native ABI evidence
         if: always()

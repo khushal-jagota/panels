@@ -26,6 +26,7 @@ export function bind_conversation_origin(
 export function resolve_conversation_start_request(
   request: ConversationStartRequest,
 ): ResolvedConversationStart {
+  if (!request.account_id?.trim()) throw new Error('an account is required');
   if (!request.conversation_id || request.conversation_id !== request.conversation_id.trim())
     throw new Error('conversation id must be non-empty and trimmed');
   if (typeof request.model !== 'string' || request.model !== request.model.trim())
@@ -35,7 +36,7 @@ export function resolve_conversation_start_request(
   return new ResolvedConversationStart({
     conversation_id: request.conversation_id,
     backend_key: request.backend_key ?? DEFAULT_BACKEND_INSTANCE_ID,
-    account_id: request.account_id ?? undefined,
+    account_id: request.account_id,
     model: request.model,
     reasoning_effort: request.reasoning_effort ?? null,
     role_materials: bind_conversation_origin(

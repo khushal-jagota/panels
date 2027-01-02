@@ -24,6 +24,8 @@ A matching local folder stays in place. On the source machine, Codex disables th
 
 ## Regular Staff skills
 
+A new agent gets its standing instructions as [starting files](starting-files.md) if its set holds any. The role skills below serve the agents without them.
+
 - Skill rows in the database. Structured preset guidance generates the specialist skill rows.
 - Published copies. Regular Staff writes each row to a skill folder, and machine code puts links to its own copies in the account folder of each agent. fx follows no links, so it gets real copies.
 - A seed packaged with the code. It fills only a new database, so an edit there reaches no running agent.

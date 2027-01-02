@@ -1,3 +1,4 @@
+import { read_records } from '../../../core/record_stream.ts';
 /** A session stays in its native folder until the first switch. Only the machine knows the path. */
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, open, readdir, rename, rm } from 'node:fs/promises';
@@ -78,7 +79,7 @@ async function publish_copy(
       }
       const { cursor, format, first_copy, copy_output } = transcript;
       let id: unknown;
-      for await (const line of input.readLines({ autoClose: false })) {
+      for await (const line of read_records(input.createReadStream({ autoClose: false }))) {
         if (!line.trim()) continue;
         id ??= format.session_id(JSON.parse(line));
         const portable = format.portable_history(line, first_copy);

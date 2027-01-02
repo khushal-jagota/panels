@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../core/record_stream.ts';
 import { fileURLToPath } from 'node:url';
 import * as backend from '../backends/contracts.ts';
 import type {
@@ -63,8 +63,8 @@ export class ScriptedChild implements BackendChild {
     this.#child.stderr.on('data', (data: string) => {
       this.#stderr += data;
     });
-    const lines = createInterface({ input: this.#child.stdout });
-    lines.on('line', (line) => {
+    const lines = read_records(this.#child.stdout);
+    lines.on('data', (line) => {
       try {
         const frame = JSON.parse(line) as ScriptedFrame;
         if ('event' in frame) {

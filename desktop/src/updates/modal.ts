@@ -1,5 +1,6 @@
-import { WebContentsView, type BrowserWindow, type Input, type Event } from 'electron';
+import { dialog, WebContentsView, type BrowserWindow, type Input, type Event } from 'electron';
 import { join } from 'node:path';
+import { words } from '../this_computer/system';
 import { DESKTOP_UPDATE_URL, UPDATE_OPEN_MS } from './configuration';
 
 export function updateModal(window: BrowserWindow, dismiss: (failed: boolean) => void) {
@@ -66,8 +67,13 @@ export function updateModal(window: BrowserWindow, dismiss: (failed: boolean) =>
           document.documentElement.inert = false;
           globalThis.updateFocus?.focus({ preventScroll: true });
           delete globalThis.updateFocus;
-          ${failed ? "for (const name of ['regular-staff', 'panels']) window.dispatchEvent(new Event(name + '-update-open-failed'));" : ''}
-        `).catch(error => console.warn('Restore workspace focus:', error));
+          ${failed ? "!window.dispatchEvent(new Event('regular-staff-update-open-failed', { cancelable: true }));" : 'true;'}
+        `).then(said => {
+          // The screens of a home from before this app do not hear it.
+          if (!said && !window.isDestroyed()) return dialog.showMessageBox(window, {
+            type: 'error', message: `Regular Staff could not open the ${words.computer} update. Try again.`, buttons: ['OK'],
+          });
+        }).catch(error => console.warn('Restore workspace focus:', error));
       }
       if (!contents.isDestroyed()) contents.close();
     },

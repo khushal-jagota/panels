@@ -18,7 +18,7 @@ const CREATE: Record<Exclude<TicketCreateKey, 'employee_account_id'> | 'employee
     employee_launch_model:
       'Model on that backend, for example the one that you run on. A workflow without a Worker type needs a backend and a model.',
     employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
-    employee_account: `Account of that backend, by its name from ${CLI_COMMAND} account list. Default: the default account, also with null.`,
+    employee_account: `Account of that backend, by its name from ${CLI_COMMAND} account list. Name one when the program has several and you specify a backend or model.`,
     machine_id: `Destination from ${CLI_COMMAND} machine list. Default: the home.`,
     title: 'Required. A short title.',
     brief:

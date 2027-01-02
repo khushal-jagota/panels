@@ -40,6 +40,7 @@ import type {
   ChildCommandArguments,
   ChildOperation,
   OldCopyAccounts,
+  StartingHome,
 } from './wire.generated.ts';
 
 // Measure the complete start with the wire defaults and room for the largest sequence.
@@ -164,9 +165,10 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
 const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced';
 /** Says when the machine must bring a moved Ticket's files or a moved home before the start. */
 type TicketFilesSupplier = (start: ResolvedConversationStart) =>
-  | ReturnType<typeof moved_files_request>
+  | (ReturnType<typeof moved_files_request> & { starting_home?: StartingHome })
   | (ReturnType<typeof awaited_home_request> & {
       manager_frame?: string;
+      starting_home?: StartingHome;
       old_copies?: OldCopyAccounts;
     });
 export class MachineRemoteChild implements BackendChild {

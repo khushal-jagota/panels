@@ -76,7 +76,7 @@ export async function waitForHomeScreens(page: Page, server: ServerHandle): Prom
   const script = /<script[^>]+src="([^"]+)"/.exec(await (await fetch(server.base)).text())?.[1];
   assert(script, 'The test home must serve built screens.');
   await page.waitForFunction(src => !!document.querySelector(`script[src="${src}"]`), script);
-  await page.locator('html[data-panels-ready]').waitFor();
+  await page.locator('html[data-regular-staff-ready]').waitFor();
 }
 
 const chat = (page: Page) => page.locator('[data-conversation-input]');

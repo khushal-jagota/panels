@@ -516,7 +516,7 @@ async function remote_fixture(
     const { ConversationStartRequest } = await import('../conversation/contracts.ts');
     await f.core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: 'core',
         model: '',
         workspace_folder: '/workspace',
@@ -2318,7 +2318,7 @@ test('Send now on a later message leaves the earlier one queued across two home 
   };
   await f.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: 'codex',
       conversation_id: 'other',
       model: 'model',
       workspace_folder: '/workspace',

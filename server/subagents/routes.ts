@@ -23,7 +23,7 @@ export function create_subagent_routes(subagents: Subagents): FastifyPluginAsync
         program: text(body, 'program'),
         model: optional_text(body, 'model') ?? '',
         reasoning_effort: optional_text(body, 'reasoning_effort'),
-        account_id: optional_text(body, 'account_id'),
+        account_id: text(body, 'account_id'),
         title: text(body, 'title'),
         task: text(body, 'task'),
       });

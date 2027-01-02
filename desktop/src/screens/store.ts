@@ -110,12 +110,15 @@ export class ScreenStore {
       };
       walk(root);
       let size = 0;
+      // The app before this one can have kept the screens of an older home. They do not find this app.
+      let knowsThisApp = false;
       for (const file of checked.files) {
         const bytes = readFileSync(join(root, file.path));
         size += bytes.length;
         if (size > MAX_SCREEN_BYTES || hash(bytes) !== file.sha256) return false;
+        knowsThisApp ||= bytes.includes('regularStaffReady');
       }
-      return true;
+      return knowsThisApp;
     } catch { return false; }
   }
   install(value: unknown, digest: string): void {
