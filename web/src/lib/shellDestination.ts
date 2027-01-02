@@ -1,12 +1,13 @@
 import { canonicalShellHash } from "./shellRouting";
 import { parseWorkspaceAddress, workspaceAddress, type WorkspaceAddress } from "./workspaceAddress";
 import { parseSettingsPath } from "./settings/address";
+import { read_address, type ThingAddress, type ThingKind } from "../../../server/shared/thing_address";
 
-type DestinationName = "workspace" | "review" | "settings" | "preview" | "what-has-changed" | "unknown";
+type OtherName = "workspace" | "review" | "settings" | "preview" | "what-has-changed" | "docs" | "unknown";
 /** Pane keys never key the persistent shell. */
 export type ShellDestination = {
-  [Name in DestinationName]: { name: Name; params: Record<string, string>; key: string; hash: string; workspace?: WorkspaceAddress }
-}[DestinationName];
+  [Name in OtherName]: { name: Name; params: Record<string, string>; key: string; hash: string; workspace?: WorkspaceAddress }
+}[OtherName] | { name: "thing"; params: Record<string, string>; key: string; hash: string; workspace?: undefined; thing: ThingAddress & { kind: ThingKind } };
 
 export function parseShellDestination(incoming: string): ShellDestination {
   const hash = canonicalShellHash(incoming);
@@ -35,15 +36,23 @@ export function parseShellDestination(incoming: string): ShellDestination {
     if (!address) return unknown();
     return workspace(address);
   }
+  // All pages with one label. A label is a setting, and no thing.
+  if (name === "docs" && segments[1] === "label" && segments.length === 3) {
+    try { params.label = decodeURIComponent(segments[2]!); } catch { return unknown(); }
+    return { name, params, key: segments.join("/"), hash };
+  }
+  const thing = read_address(hash);
+  // Another part of the same thing keeps the page.
+  if (thing) return { name: "thing", params: {}, key: `thing/${thing.kind}/${thing.id}`, hash, thing };
   if (name === "settings") {
     const place = parseSettingsPath(segments.slice(1));
     if (!place) return unknown();
     params.section = place.section;
     if (place.detail !== null) params.detail = place.detail;
     if (place.chosen) params.chosen = "true";
-  } else if (!["review", "preview", "what-has-changed"].includes(name) || segments.length > 1) return unknown();
+  } else if (!["review", "preview", "what-has-changed", "docs"].includes(name) || segments.length > 1) return unknown();
   // The tabs of Usage are one page, which keeps the period and the filter.
   // Review with a file open is still Review.
   const key = params.section === "usage" ? "settings/usage" : name === "review" ? "review" : `${segments.join("/")}${query}`;
-  return { name: name as Exclude<DestinationName, "workspace">, params, key, hash };
+  return { name: name as Exclude<OtherName, "workspace">, params, key, hash };
 }

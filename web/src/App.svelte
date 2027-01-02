@@ -25,6 +25,8 @@
   import { shownConnection } from "./lib/connectionSign";
   import { movedAddress, openMovedServer } from "./lib/serverMove";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
+  import { LabelPage, NotebookStart } from "./lib/notebook";
+  import { screenOf, ThingPage } from "./lib/things";
   import { parseReviewAddress, workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
   import AddIPhone from "./components/AddIPhone.svelte";
@@ -428,6 +430,10 @@
       default: return null;
     }
   });
+  // An address that this window does not know can come from a newer home.
+  $effect(() => {
+    if ((route.name === "unknown" || route.name === "thing" && !screenOf(route.thing.kind)) && $releaseState.pageBehindServer) requestReleaseReload();
+  });
   let routeShape = $derived(route.name === "review" ? "block" as const : "document" as const);
 
   function selectReview(event: MouseEvent): void {
@@ -561,7 +567,7 @@
 {#snippet destinationPane(settled: Snippet)}
   {#key route.key}
     <div class="destination-pane" class:destination-pane--settings={route.name === "settings"}
-      class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen && !storyOpen}>
+      class:destination-pane--document={!["review", "preview", "what-has-changed", "thing", "docs"].includes(route.name) && !memorySetupOpen && !storyOpen}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await reviewView() then view}<view.default selection={reviewSelection} file={parseReviewAddress(route.hash)} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
@@ -573,6 +579,9 @@
           {#await changesView() then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "preview"}
           {#await previewView() then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
+        {:else if route.name === "thing" && screenOf(route.thing.kind)}<ThingPage address={route.thing} />
+        {:else if route.name === "docs" && route.params.label}<LabelPage id={route.params.label} />
+        {:else if route.name === "docs"}<NotebookStart />
         {:else if route.name !== "settings" || $selfImprovingStaffIsShown === false}<div class="quiet-line">no such screen</div>{/if}
       {/snippet}
       {#if routeModule}<LazyRegion promise={routeModule} shape={routeShape} layout="fill">{@render selectedRoute()}</LazyRegion>{:else}{@render selectedRoute()}{/if}

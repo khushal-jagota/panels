@@ -2,14 +2,18 @@
   import DestinationIcon from "../DestinationIcon.svelte";
   import SettingsSectionList from "../settings/SettingsSectionList.svelte";
   import type { SettingsSection } from "../../lib/settings/address";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { lastPlace, PageList, rememberPlaceInNotebook } from "../../lib/notebook";
+  import { entryKey } from "../../lib/pageMove/steps";
+  import { opensInPlace } from "../../lib/workspaceRailInteraction";
+  import { visit } from "../../lib/pageMove/visit";
   import type { StageDrawer } from "../../lib/stage/frame.svelte";
   import { chooseInSidebar, phonePlace } from "../../lib/pageMove/travel.svelte";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
   import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
 
   const destinations = [
-    ["customers", "Customers"], ["calendar", "Calendar"], ["docs", "Docs and files"], ["mail", "Mail"]
+    ["calendar", "Calendar"], ["docs", "Docs and files"], ["mail", "Mail"]
   ] as const;
   type Destination = typeof destinations[number][0];
   let more: HTMLButtonElement;
@@ -23,13 +27,32 @@
     drawer?: StageDrawer | null;
   } = $props();
 
+  const isIn = (href: string | undefined): boolean => href !== undefined && (place === href || place.startsWith(`${href}/`));
+  /** Where the list of pages stood open, by the entry of the window's history. Back brings it up again. */
+  const withPages = new Map<string | undefined, boolean>();
+  let started = false;
   $effect(() => {
     void place;
-    drawer = restingDrawer();
+    drawer = untrack(restingDrawer);
+    started = true;
   });
-  /** The wide layout keeps the Settings list open while a Settings page is. A phone has a page for it. */
+  $effect(() => {
+    if (!isIn(pages.docs)) return;
+    rememberPlaceInNotebook(place);
+    withPages.set(entryKey(), drawer === "docs");
+  });
+  /** The wide layout keeps the Settings list open while a Settings page is. A phone has a page for it.
+   *  The list of pages stays from page to page. A link from elsewhere does not bring it up. */
   function restingDrawer(): StageDrawer | null {
+    if (isIn(pages.docs)) return drawer === "docs" || (withPages.get(entryKey()) ?? !started) ? "docs" : null;
     return settingsSection !== null && !phonePlace.on ? "settings" : null;
+  }
+  function docsPressed(event: MouseEvent): void {
+    if (!opensInPlace(event)) return;
+    event.preventDefault();
+    drawer = drawer === "docs" ? null : "docs";
+    // On a phone the person first chooses a page, because the sidebar covers it.
+    if (!phonePlace.on && !isIn(pages.docs)) visit(lastPlace());
   }
 
   let shown = $state<StageDrawer | null>(null);
@@ -47,7 +70,8 @@
   });
 
   $effect(() => registerEscapeCloser(() => {
-    if (!drawer) return false;
+    // The list of pages stays. Escape is Back there.
+    if (drawer !== "settings") return false;
     if (content?.contains(document.activeElement)) more.focus();
     drawer = null;
     return true;
@@ -95,7 +119,8 @@
   <div class="stage-drawer" style:height={drawer ? `${contentHeight}px` : "0px"} inert={!drawer} aria-hidden={!drawer} data-stage-drawer-box
     ontransitionend={(event) => { if (event.propertyName === "height" && !drawer) shown = null; }}>
     <div class="stage-drawer-content" bind:this={content}><div class="stage-drawer-card stage-card">
-      {#if shown}
+      {#if shown === "docs"}<PageList {place} />
+      {:else if shown}
         <div class="stage-drawer-scroll"><SettingsSectionList section={settingsSection} /></div>
       {/if}
     </div></div>
@@ -119,7 +144,8 @@
       {#each destinations as [key, label] (key)}
         {@const href = pages[key]}
         {#if href}
-          <a class="stage-place" {href} aria-label={label} title={label} data-stage-place={key} aria-current={place === href ? "page" : undefined}>
+          <a class="stage-place" {href} aria-label={label} title={label} data-stage-place={key} aria-current={isIn(href) ? "page" : undefined}
+            {...key === "docs" ? { onclick: docsPressed, "aria-expanded": drawer === "docs" } : {}}>
             {@render icon(key)}
           </a>
         {/if}
@@ -132,8 +158,7 @@
 
 {#snippet icon(key: Destination | "more")}
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    {#if key === "customers"}<circle cx="9.25" cy="8.75" r="3"/><path d="M3.5 18.75a5.75 5.75 0 0 1 11.5 0"/><path d="M15.25 5.95a3 3 0 0 1 0 5.6M17.25 13.6a5.75 5.75 0 0 1 3.25 5.15"/>
-    {:else if key === "calendar"}<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.25 3.75v3.5M15.75 3.75v3.5"/>
+    {#if key === "calendar"}<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.25 3.75v3.5M15.75 3.75v3.5"/>
     {:else if key === "docs"}<path d="M7.25 4h6.5L18.5 8.75v9.5A1.75 1.75 0 0 1 16.75 20h-9.5a1.75 1.75 0 0 1-1.75-1.75V5.75A1.75 1.75 0 0 1 7.25 4z"/><path d="M13.5 4.25V9h4.75M9 13h6M9 16.25h4"/>
     {:else if key === "mail"}<rect x="3.75" y="5.75" width="16.5" height="12.5" rx="2"/><path d="M4.5 7.5l7.5 5.75 7.5-5.75"/>
     {:else if key === "more"}<path d="M6.5 12h.01M12 12h.01M17.5 12h.01" stroke-width="2.4"/>
@@ -192,7 +217,6 @@
   .stage-places { margin-left:auto; flex:none; display:flex; align-items:center; gap:2px; padding:6px; }
   .stage-place { position:relative; flex:none; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
   .stage-place :global(svg) { width:18px; height:18px; }
-  .stage-place[data-stage-place="customers"] { --tile:var(--place-tile-settled); --glyph:var(--place-tile-settled-glyph); }
   .stage-place[data-stage-place="calendar"] { --tile:#d8262c; --glyph:#fbf3e1; }
   .stage-place[data-stage-place="docs"] { --tile:var(--place-tile-usage); --glyph:var(--place-tile-usage-glyph); }
   .stage-place[data-stage-place="mail"] { --tile:#6b2fd6; --glyph:#ffd23f; }

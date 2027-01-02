@@ -19,6 +19,7 @@ export function pageLevel(hash: string, managerOf: (ticketId: string) => string 
   }
   if (destination.name === "preview") return { parent: "#/review", label: null, file: true };
   if (destination.name === "what-has-changed") return { parent: settingsHref("devices"), label: null, file: false };
+  if (destination.name === "thing" || destination.name === "docs") return { parent: workspaceAddress({ kind: "chief" }), label: null, file: false };
   const address = destination.workspace;
   if (!address) return ROOT;
   const { selection } = address;

@@ -39,6 +39,19 @@ describe("persistent shell addresses", () => {
     expect(parseShellDestination(input)).toMatchObject({ name: "workspace", hash: input, workspace: { openFile: { kind: "ticket-file", ticketId: "t_00000001", path: "artifacts/report.html" } } });
   });
 
+  // Risk: another day of the same series draws the page again, and half-typed words are lost.
+  it("keeps one page for the parts of a thing, and leaves a Ticket on its own page", () => {
+    const whole = parseShellDestination("#/calendar/event/ev_1"), day = parseShellDestination("#/calendar/event/ev_1?at=2027-01-05");
+    expect(day).toMatchObject({ name: "thing", thing: { kind: "event", id: "ev_1", part: "2027-01-05" }, key: whole.key });
+    expect(parseShellDestination("#/workspace/t_00000001").name).toBe("workspace");
+  });
+
+  // Risk: a label is no thing, so its screen shows "no such screen" or opens the first page.
+  it("opens all pages with one label at an address of the notebook", () => {
+    expect(parseShellDestination("#/docs/label/l_1")).toMatchObject({ name: "docs", params: { label: "l_1" } });
+    expect(parseShellDestination("#/docs").params).toEqual({});
+  });
+
   it.each(["#/settings/unknown", "#/settings/config/unknown", "#/backends/config/unknown", "#/vps/unknown", "#/review/unknown", "#/day/2026-07-29", "#/sprint", "#/feedback", "#/workspace/utility/feedback", "#/dev", "#/dev/goal-components", "#/dev/conversation", "#/dev/file-preview-gallery", "#/dev/goal-components/unknown"])("keeps an unavailable destination explicit: %s", hash => {
     expect(parseShellDestination(hash).name).toBe("unknown");
   });

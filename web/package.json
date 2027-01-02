@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node scripts/check-query-imports.mjs && node scripts/check-doors.mjs && ./node_modules/.bin/svelte-check --tsconfig ./tsconfig.json",
+    "check": "node scripts/check-query-imports.mjs && node scripts/check-module-doors.mjs && ./node_modules/.bin/svelte-check --tsconfig ./tsconfig.json",
     "build": "./node_modules/.bin/vite build",
     "preview": "./node_modules/.bin/vite preview --host 127.0.0.1",
     "test:vitest": "npm run test --",

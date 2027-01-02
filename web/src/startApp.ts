@@ -1,3 +1,4 @@
+import "./thingParts";
 import AppWithQueryClient from "./AppWithQueryClient.svelte";
 import UpdateCover from "./components/UpdateCover.svelte";
 

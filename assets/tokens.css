@@ -354,8 +354,6 @@
   --place-tile-review-ink: #fbf3e1;
   --review-pending: var(--place-tile-review-glyph);
   --review-pending-open: var(--place-tile-review-glyph);
-  --place-tile-settled: #0b6b3a;
-  --place-tile-settled-glyph: #ffa3c4;
   --place-tile-usage: #ff5a1f;
   --place-tile-usage-glyph: #1c2a8a;
   --place-tile-settings: #f5cc00;

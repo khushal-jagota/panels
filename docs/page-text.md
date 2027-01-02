@@ -19,7 +19,7 @@ Rules for a change:
 
 ## The editor
 
-`web/src/lib/pageWords/` is the text of a page in a window. Other code imports only its `index.ts`, and `web/scripts/check-doors.mjs` refuses anything else. The other files can change without notice, also the editor library (Tiptap).
+`web/src/lib/pageWords/` is the text of a page in a window. Other code imports only its `index.ts`, and `web/scripts/check-module-doors.mjs` refuses anything else. The other files can change without notice, also the editor library (Tiptap).
 
 - **`PageWords`** shows the text and lets a person write in it. `form="page"` is a whole page. `form="block"` is a block on the page of a Manager: it has no handle beside the lines, and a long one is folded. With `readonly`, nobody can write in it.
 - **`PageMenu`** is the menu "…" of a page. It has "Copy as Markdown" and takes more rows from the caller.
