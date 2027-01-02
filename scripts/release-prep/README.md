@@ -215,3 +215,19 @@ Run these commands from the checkout under the same isolated Linux network and p
 - For the old saved-key schema, run `node scripts/release-prep/key_rehearsal.mjs SOURCE_DATA_DIRECTORY`. This opens the specified source read-only. Only the saved rows enter an in-memory database. It tests conversion and opening again with and without the files. It prints counts and removes its temporary vault. Use `node scripts/release-prep/restore_keys.mjs` to test actual backups and restores with nine fictional rows.
 - Run `node scripts/release-prep/opencode_signout.mjs OLD_CHECKOUT NEW_CHECKOUT` with absolute paths and dependencies installed. The fixture models two provider logins and another provider. Check that the selected logins disappear and the other one remains.
 - Keep the sanitized input at ROOT/data/planner.db. Put its disposable copy at ROOT/replay/planner.db and run schema_timed.mjs on that copy only. On Linux the report includes start and end CPU counters, disk bytes read and load. Run `python3 -I scripts/release-prep/compare_rehearsal.py ROOT` for the upgrade from ts_20270208_retire_paired through ts_20270220_command_approvals. Keep only the counts after cleanup.
+
+## Compare saved accounts across the upgrade
+
+Use Node from the release. Both source directories need their server dependencies. Run the fixture from the repository root with the source from before the saved account migration.
+
+```sh
+node scripts/release-prep/saved_accounts_test.mjs OLD_SOURCE
+```
+
+On the isolated rehearsal, keep the verified pre-upgrade snapshot of the sanitized database. Before any test sends, compare it with the upgraded copy.
+
+```sh
+node scripts/release-prep/saved_accounts.mjs OLD_SOURCE BEFORE_DB NEW_SOURCE AFTER_DB
+```
+
+The check opens both databases read-only. For each Worker, Manager, launch default and conversation it compares the program, machine, effective account and whether the start accepts that account. It uses each version's own account lookup. The output contains counts only. Missing, extra, changed or blank choices fail the check. It does not test a real sign-in.
