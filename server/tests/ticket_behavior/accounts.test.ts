@@ -136,14 +136,16 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   expect((await owner.restart_worker(ticket)).status).toBe(200);
   await refused(reason, reason);
   expect(await world.ticket(ticket)).toMatchObject({ employee_account_id: work });
-  for (const chosen of [undefined, 'codex']) {
-    expect(
-      (await owner.restart_worker(ticket, { ...run_on(null), employee_account_id: chosen })).status,
-    ).toBe(200);
-    await world.settle();
-    expect(await world.ticket(ticket)).toMatchObject({
-      needs: 'working',
-      employee_account_id: 'codex',
-    });
-  }
+  expect(
+    (await owner.restart_worker(ticket, { ...run_on(null), employee_account_id: undefined }))
+      .status,
+  ).toBe(200);
+  await refused(reason, reason);
+  expect(await world.ticket(ticket)).toMatchObject({ employee_account_id: work });
+  expect((await owner.restart_worker(ticket, run_on('codex'))).status).toBe(200);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({
+    needs: 'working',
+    employee_account_id: 'codex',
+  });
 }, 20_000);

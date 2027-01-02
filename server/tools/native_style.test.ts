@@ -150,3 +150,14 @@ test('reads a server diff larger than the 1 MiB child-process default', () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a fixed account can override the selected model account only in a fixture', () => {
+  const diff = `+++ b/server/run.ts
+@@ -0,0 +1,2 @@
++start({ account_id: 'acc_fixed' });
++start({ account_id: choice.account_id });
++++ b/server/run.test.ts
+@@ -0,0 +1 @@
++start({ account_id: 'acc_fixture' });`;
+  expect(native_style_findings(diff)).toMatchObject([{ path: 'server/run.ts', line: 1 }]);
+});

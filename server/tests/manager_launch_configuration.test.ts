@@ -228,24 +228,28 @@ test('Manager configuration updates choices, pins existing backends, and applies
     expect(await save('sample-primary', named)).toEqual(saved('sample-primary', work.account_id));
     expect(await save('sample-secondary', {})).toEqual(saved('sample-secondary', work.account_id));
     expect((await save('sample-primary', { employee_account_id: 'acc_none' })).status).toBe(400);
-    const default_account = { employee_account_id: null };
-    expect(await save('sample-secondary', default_account)).toEqual(
+    expect(await save('sample-primary', { employee_account_id: null })).toEqual(
+      saved('sample-primary', work.account_id),
+    );
+    const first_account = { employee_account_id: 'codex' };
+    expect(await save('sample-secondary', first_account)).toEqual(
       saved('sample-secondary', 'codex'),
     );
 
-    // A cloud computer runs only the first account. Its menu shows none, so a choice there means it.
+    // A machine change cannot silently change the saved account.
     await save('sample-primary', named);
     const chief = { ...choice, employee_launch_model: 'sample-primary' };
     database.write((tx) => {
       write_chief_launch_defaults(tx, { ...chief, ...named });
       mark(tx, HOME_MACHINE_ID);
     });
-    expect(await save('sample-secondary', {})).toEqual(saved('sample-secondary', 'codex'));
+    expect(await save('sample-secondary', {})).toEqual(saved('sample-secondary', work.account_id));
+    await save('sample-secondary', first_account);
     expect((await save('sample-primary', named)).status).toBe(400);
     const boss = (account: { employee_account_id?: string }) =>
       database.read((sql) => resolve_chief_launch_defaults(sql, { ...chief, ...account }));
-    expect(boss({})).toMatchObject({ employee_account_id: 'codex' });
-    database.write((tx) => write_chief_launch_defaults(tx, boss({})));
+    expect(boss({})).toMatchObject(named);
+    database.write((tx) => write_chief_launch_defaults(tx, boss(first_account)));
     expect(() => boss(named)).toThrow('A cloud computer cannot use the account "Work".');
 
     const backend_change = await app.inject({
