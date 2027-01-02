@@ -2633,15 +2633,22 @@ async function filer_has_web_tools() {
   expect(pages.get('concepts/slideshow-ads')).toContain('Short captions.');
 }
 
-test('the offline fallback reads HTML text without script, style or attribute contents', () => {
+test('the offline fallback keeps nested documents and excludes page code and hidden values', () => {
   expect(
     static_page(
       '<head><title>Tab</title></head><style>body{color:red}</style><p onclick="go()">Oak &amp; ash</p><script>hidden()</script><div hidden>Hazel</div><p>Elm</p>',
     ),
   ).toBe('Oak & ash\nHazel\nElm');
+  expect(static_page('<span>First</span><span>17</span><span>Second</span>')).toBe(
+    'First 17 Second',
+  );
   expect(static_page('<!doctype html><head><title>Tab</title><h1>Maple</h1><p>Oak</p>')).toBe(
     'Maple\nOak',
   );
+  expect(
+    static_page(`<iframe srcdoc="<style>p{color:red}</style><p>First</p><iframe srcdoc='&lt;p&gt;Second&lt;/p&gt;'></iframe><script>noise()</script>"></iframe>
+    <input type=submit value="Approve plan"><input value="Prefilled"><input type=hidden value="Omit"><input type=password value="Omit">`),
+  ).toBe('First\nSecond\nApprove plan\nPrefilled');
 });
 
 test('memory keeps inactive screens and adds script text once', async (context) => {
@@ -2662,8 +2669,22 @@ test('memory keeps inactive screens and adds script text once', async (context) 
     <details><summary>Conifers</summary>Pine</details>
     <p id="output">Oak</p>
     <div id="seeds"></div><div id="leaves"></div><div id="roots"></div><div id="offline"></div>
+    <iframe srcdoc="<p>Poplar</p><iframe srcdoc='&lt;p&gt;Juniper&lt;/p&gt;'></iframe><style>p{color:teal}</style><script>document.body.append('Holly')</script>"></iframe>
+    <iframe id="panel"></iframe><div id="grove"></div><div id="shelf"></div>
+    <input type="submit" value="Approve plan"><input value="Prefilled"><input id="edited">
+    <img alt=""><input hidden value="Concealed"><input type="hidden" value="Concealed"><input type="password" value="Masked">
     <script src="data:text/javascript,seeds.textContent='Birch'"></script>
     <script>
+      document.body.append(document.createTextNode(''));
+      localStorage.setItem('first','Larch');
+      sessionStorage.setItem('second','Fir');
+      document.cookie='tree=Rowan';
+      if(document.cookie==='tree=Rowan') shelf.textContent=localStorage.getItem('first')+' '+sessionStorage.getItem('second');
+      panel.srcdoc='<p>Aspen</p><iframe srcdoc="&lt;p&gt;Ash&lt;/p&gt;"></iframe>';
+      grove.attachShadow({mode:'closed'}).innerHTML='<style>p{color:teal}</style><p>Sycamore</p>';
+      edited.value='Cypress';
+      const worker = new Worker(URL.createObjectURL(new Blob(["postMessage('Magnolia')"],{type:'text/javascript'})));
+      worker.onmessage = event => { document.body.append(event.data); worker.terminate(); };
       document.getElementById('output').textContent = 'Spruce';
       eval("leaves.textContent='Cedar'");
       const script = document.createElement('script');
@@ -2672,14 +2693,33 @@ test('memory keeps inactive screens and adds script text once', async (context) 
       fetch('https://outside.invalid/').catch(()=> offline.textContent='Willow');
     </script>`;
   writeFileSync(join(folder, 'plants.html'), html);
-  // The isolated test home normally has no Chromium. Supply the same DOM after the script runs.
+  const rendered = [
+    'Maple',
+    'Hazel',
+    'Elm',
+    'Alder',
+    'Conifers',
+    'Pine',
+    'Spruce',
+    'Birch',
+    'Cedar',
+    'Beech',
+    'Willow',
+    'Poplar',
+    'Juniper',
+    'Holly',
+    'Aspen',
+    'Ash',
+    'Sycamore',
+    'Larch Fir',
+    'Approve plan',
+    'Prefilled',
+    'Cypress',
+    'Magnolia',
+  ];
+  // The isolated test home normally has no Chromium. Supply the same text after the script runs.
   if (!existsSync(chromium.executablePath())) {
-    const render = vi
-      .spyOn(browser, 'rendered_page')
-      .mockResolvedValue(
-        html.replace('>Oak<', '>Spruce<') +
-          '<div>Birch</div><div>Cedar</div><div>Beech</div><div>Willow</div>',
-      );
+    const render = vi.spyOn(browser, 'rendered_page').mockResolvedValue(rendered);
     context.onTestFinished(() => {
       render.mockRestore();
     });
@@ -2689,23 +2729,9 @@ test('memory keeps inactive screens and adds script text once', async (context) 
   const reading = await trial.learning.read_note(queue.next(START)[0]!, 'UTC');
   await trial.learning.save_note(reading);
   for (const copy of [reading.points.join(' '), JSON.stringify([...trial.originals])]) {
-    for (const word of [
-      'Maple',
-      'Hazel',
-      'Elm',
-      'Alder',
-      'Conifers',
-      'Pine',
-      'Oak',
-      'Spruce',
-      'Birch',
-      'Cedar',
-      'Beech',
-      'Willow',
-    ])
-      expect(copy.split(word)).toHaveLength(2);
+    for (const word of ['Oak', ...rendered]) expect(copy.split(word)).toHaveLength(2);
     expect(copy).not.toMatch(
-      /getElementById|textContent|inactive|display:none|Plant list|createObjectURL|outside.invalid/,
+      /getElementById|textContent|inactive|display:none|Plant list|createObjectURL|outside.invalid|Concealed|Masked|color:teal|attachShadow|document.cookie/,
     );
   }
 });
