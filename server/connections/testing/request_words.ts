@@ -1,8 +1,91 @@
 import { expect } from 'vitest';
+import { card_words } from '../cards/logic/card_words.ts';
 import { request_words } from '../cards/logic/request_words.ts';
 
-/** Risk: a person allows a message on the closed row and does not see who else gets it. */
+/** A request must keep every destination and value, even when the label changes. */
 export function check_request_words(): void {
+  const request = (
+    input: object,
+    tool: string | null = null,
+    service = 'notes',
+    done_by: 'connector' | 'agent' = 'connector',
+  ) =>
+    card_words({
+      state: 'pending',
+      card: {
+        type: 'action',
+        service,
+        service_name: 'Notes',
+        account_name: 'Sam',
+        account_id: 'one',
+        tool,
+        input: JSON.stringify(input),
+        tools: [],
+        description: null,
+        effect: 'unknown',
+        used: false,
+        outcome: null,
+        failure: null,
+        done_by,
+      },
+    });
+  const endpoint = '/v1/entries/123?mode=all';
+  const date = '2027-01-08T13:00:00+03:15';
+  expect(
+    request({
+      method: 'PATCH',
+      endpoint,
+      headers: { 'X-Name': 'a\u200Bb' },
+      query: { active: false },
+      body: {
+        start: { dateTime: date },
+        subject: 'Next visit',
+        people: [{ ids: [0, ''] }, { ids: [] }],
+        note: null,
+        extra: {},
+        text: 'one\ntwo',
+      },
+    }),
+  ).toMatchObject({
+    title: 'Change entry',
+    line: 'Notes, Sam',
+    parts: [
+      { code: 'PATCH ' + endpoint },
+      { strong: 'Next visit' },
+      { row: 'Active', v: 'false' },
+      { row: 'Start', v: '8 January 2027, 13:00 (UTC+03:15)', date },
+      { row: 'People 1 ids', v: '0, Empty' },
+      { row: 'People 2 ids', v: 'Empty' },
+      { row: 'Note', v: 'null' },
+      { row: 'Extra', v: 'Empty' },
+      { row: 'Headers X name', v: 'a[U+200B]b' },
+      { text: 'one\ntwo', label: '' },
+    ],
+  });
+  expect(request({ method: 'POST', endpoint, body: [] }).title).toBe('Send a request to Notes');
+  expect(request({ method: 'GET', endpoint: '/v2/me' }).title).toBe('Send a request to Notes');
+  expect(request({ method: 'DELETE', endpoint }).title).toBe('Delete entry');
+  expect(request({ method: 'GET', endpoint: '/v1/entries' }).title).toBe('Read entries');
+  expect(request({}, 'list_notes')).toMatchObject({ title: 'List notes', parts: [] });
+  expect(request({}, 'list_Notes', 'mcp:added').title).toBe('list_Notes');
+  const push = request(
+    {
+      repository: 'oak/shop',
+      changes: [
+        { ref: 'refs/heads/main', before: 'a1', after: 'b2' },
+        { ref: 'refs/heads/old', before: 'c3', after: null },
+      ],
+    },
+    'push_with_git',
+    'github',
+    'agent',
+  );
+  expect(push.title).toBe('Push to oak/shop');
+  expect(push.parts).toMatchObject([
+    { row: 'main\na1 → b2', v: 'New commits' },
+    { row: 'old\nc3', v: 'Deleted' },
+  ]);
+  // Older apps still read the summary of a closed card.
   const words = (input: object, direct = false) => {
     const { about, recipients } = request_words(JSON.stringify(input), direct);
     return { about, recipients: recipients?.replaceAll('\u00a0', ' ') ?? null };

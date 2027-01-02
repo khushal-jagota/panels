@@ -1,3 +1,5 @@
+export const DOCKED_PERMISSION = Symbol("permission shown above the message box");
+
 export interface AskEntranceContext {
   source: object | null;
   ready: boolean;

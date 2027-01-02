@@ -9,8 +9,7 @@
   import KeyIcon from "./KeyIcon.svelte";
   import NeedCard from "./NeedCard.svelte";
 
-  /* "Needs a key": a program needs the key itself. In the chat, or in Review. */
-  let { request, inReview = false, onanswer }: {
+  let { request, onanswer }: {
     request: CredentialRequestRowBody;
     inReview?: boolean;
     /** The owner saves the key or declines. The queue can drop the request before the answer comes back. */
@@ -107,18 +106,14 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div bind:this={root} onkeydown={keydown} data-conversation-row="credential_request" data-credential-request={current.request_id} data-credential-state={current.state}>
-  <NeedCard inChat={!inReview} {icon} label="Needs a key" name={current.name} reason={current.use} {readOnly} busy={draft.busy} error={draft.error || null}
+  <NeedCard {icon} label={"Add a key from " + current.provider} reason={current.use} {readOnly} busy={draft.busy} error={draft.error || null}
     settled={outcome && `${current.credential?.reference.name ?? current.name} ${outcome}`} delivery={current.delivery} start={help}
     action={draft.stale ? null : { label: draft.busy ? "Saving…" : draft.saveFailed ? "Retry" : replacement ? "Replace key" : "Save key", disabled: !complete || !draft.name.trim(), press: save }}
     onDecline={() => void send("reject")} onRetry={() => void send("retry-delivery")}>
     {#if draft.stale}
       <button type="button" class="button button--secondary review" data-key-focus disabled={draft.busy} onclick={() => void send("review")}>Review current key</button>
     {:else}
-      {#if !replacement}
-        <label class="field">Key name<input class="box" autocomplete="off" spellcheck="false" disabled={draft.busy} bind:value={draft.name} oninput={edited} /></label>
-      {/if}
       {#if fields}
-        <span class="from">From {current.provider}</span>
         {#each fields as field, index (field.name)}
           {#if field.file}
             <div class="field"><span aria-hidden="true">{field.name}</span>
@@ -138,13 +133,16 @@
           {/if}
         {/each}
       {:else}
-        <div class="field"><label for={`${uid}-key`}>{replacement ? "New key" : "Key"} from {current.provider}</label>
+        <div class="field"><label for={`${uid}-key`}>{replacement ? "New key" : "Key"}</label>
           <span class="secret">
             <input id={`${uid}-key`} class="box" type={draft.revealed ? "text" : "password"} data-credential-secret data-key-focus autocomplete="off" spellcheck="false" disabled={draft.busy} bind:value={draft.secret} oninput={edited} />
             <button type="button" class="reveal" aria-label={draft.revealed ? "Hide key" : "Show key"} aria-pressed={draft.revealed} disabled={draft.busy} onclick={() => { draft.revealed = !draft.revealed; }}><ItemIcon name="eye" /></button>
           </span>
           {@render note(draft.secret, current.auth_kind === "bearer")}
         </div>
+      {/if}
+      {#if !replacement}
+        <label class="field">Key name<input class="box" autocomplete="off" spellcheck="false" disabled={draft.busy} bind:value={draft.name} oninput={edited} /></label>
       {/if}
       {#if replacement}<span class="note">{draft.reviewed ? "This is the current key, updated just now. " : ""}Replaces this key everywhere it is used.</span>{/if}
     {/if}
@@ -156,7 +154,6 @@
 
 <style>
   .field { display:grid; grid-template-columns:minmax(0, 1fr); gap:6px; color:var(--cv-t2); font:var(--cv-weight-label) var(--cv-type-code)/var(--cv-leading-meta) var(--cv-font); }
-  .from { color:var(--cv-t3); font-size:var(--cv-type-code); }
   .box { box-sizing:border-box; width:100%; height:36px; padding:0 var(--cv-s3); border:0; border-radius:var(--cv-r-md); background:var(--cv-field); color:var(--cv-t1); font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono); }
   .box:focus-visible { outline:var(--cv-focus-width) solid var(--cv-accent); outline-offset:0; }
   .secret { position:relative; display:block; }

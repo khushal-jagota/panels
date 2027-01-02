@@ -21,6 +21,12 @@
 
 <script lang="ts">
   import LinkedText from "../../LinkedText.svelte";
+  import { copyToClipboard } from "../../../lib/clipboard";
+  import { COPIED_MARK_MS } from "../../../lib/copiedMark";
+  import ItemIcon from "./ItemIcon.svelte";
+  import PermissionDetail from "../PermissionDetail.svelte";
+  import PermissionCard from "../../PermissionCard.svelte";
+  import { visible } from "../../../lib/conversation/connectionCard";
   import ConversationItem from "./ConversationItem.svelte";
   import MessagePieces from "../MessagePieces.svelte";
   import { askDeadSentence, type TranscriptRow } from "../../../lib/conversation/transcript";
@@ -42,7 +48,7 @@
 
   const machine = $derived(destinationName ?? "the machine");
   const waiting = $derived(row.state === "live" && !row.answerFate);
-  const isPermission = $derived(row.kind === "permission_ask");
+
 
   const preview = $derived.by(() => {
     if (row.kind === "permission_ask") return row.title;
@@ -88,6 +94,12 @@
     ? row.failureDetail ?? "The answer could not be delivered."
     : null);
 
+  let copied = $state(false);
+  $effect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => copied = false, COPIED_MARK_MS);
+    return () => clearTimeout(timer);
+  });
   const command = $derived(row.kind === "permission_ask" ? readableConversationDetail(row.detail) : null);
   const answers = $derived(row.kind === "user_input" && row.state === "answered" ? row.answers : null);
   const words = $derived([deadSentence, failure, fateSentence].filter((line): line is string => line !== null));
@@ -111,14 +123,26 @@
 {/snippet}
 
 {#snippet details()}
-  {#if row.kind === "permission_ask"}<div class="cv-item-words"><LinkedText text={row.title} /></div>{/if}
   {#each asked as question (question.question_id)}<div class="cv-item-words"><LinkedText text={question.question} /></div>{/each}
   {#if answers !== null || words.length > 0}<div class="cv-item-words">{@render record()}</div>{/if}
-  {#if command !== null}<pre data-conversation-ask-detail>{command}</pre>{/if}
+  {#if command !== null && row.kind === "permission_ask"}
+    <PermissionDetail title={row.title} detail={command} />
+    <button type="button" class="copy" aria-label={copied ? "Copied" : "Copy"} data-conversation-item-copy
+      onclick={async () => { copied = await copyToClipboard(command ?? ""); }}>
+      <ItemIcon name={copied ? "check" : "copy"} size={14} />
+    </button>
+  {/if}
 {/snippet}
 
+{#if row.kind === "permission_ask"}
+  <PermissionCard linked title={visible(row.title)} subtitle={row.reason && visible(row.reason)}
+    result={waiting ? null : label} request={command || words.length ? details : undefined}
+    data-conversation-row={row.kind} data-conversation-ask-state={row.state}>
+    {#snippet aside()}{#if ended}<span>{ended}</span>{/if}{/snippet}
+  </PermissionCard>
+{:else}
 <ConversationItem
-  icon={isPermission ? "shield" : "question"}
+  icon="question"
   status={waiting ? "waiting" : "done"}
   turning={!activityUncertain}
   {label}
@@ -126,13 +150,13 @@
   {ended}
   failed={failure !== null}
   {details}
-  copyText={command !== null ? () => command : undefined}
   data-conversation-row={row.kind}
-  data-conversation-ask-state={row.kind === "permission_ask" ? row.state : undefined}
   data-conversation-user-input-state={row.kind === "user_input" ? row.state : undefined}
 />
+{/if}
 
 <style>
+  .copy { justify-self:end; padding:4px; border:0; background:none; cursor:pointer; color:var(--tone-secondary); }
   .cv-ask-given { margin-inline-start: var(--cv-s2); color: var(--cv-t2); }
   .cv-ask-answer + .cv-ask-answer { margin-top: var(--cv-s1); }
 </style>

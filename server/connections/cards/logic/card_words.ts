@@ -1,17 +1,10 @@
 import { FILE_ACCEPTED, IMESSAGE, personal_reply } from '../../../shared/message_replies.ts';
-import type { ConnectionPermission, ToolChoice } from '../../../shared/connections.ts';
+import { actionRequest, cardParts, visible } from '../../../shared/connection_answers.ts';
 import type {
   ConnectionCardRowBody,
   ConnectionCardWords,
 } from '../../../shared/conversationView.ts';
 import { request_words } from './request_words.ts';
-
-const PERMISSION_WORDS: Record<ConnectionPermission, string> = {
-  none: 'no permissions',
-  changes: 'ask before changes',
-  custom: 'custom',
-};
-const CHOICE_WORDS: Record<ToolChoice, string> = { allow: 'Allow', ask: 'Ask', off: 'Off' };
 
 const tool_words = (tool: string): string[] =>
   tool
@@ -37,10 +30,14 @@ export function card_words(
       ? request_words(card.input, card.tool === null)
       : { about: null, recipients: null };
   const words = own_words(body);
-  const asker = body.subagent && `The sub-agent “${body.subagent.name}” asks.`;
+  const asker = body.subagent && `Sub-agent “${visible(body.subagent.name)}”`;
   return {
     ...words,
-    ...(asker && { line: [asker, words.line].filter(Boolean).join(' ') }),
+    parts: words.parts ?? cardParts(card),
+    title: visible(words.title),
+    line: [asker, words.line && visible(words.line)].filter(Boolean).join(' ') || null,
+    detail: words.detail && visible(words.detail),
+    settled: words.settled && visible(words.settled),
     ...request,
   };
 }
@@ -53,8 +50,8 @@ function own_words({
 > {
   if (card.type === 'cloud_setup')
     return {
-      title: 'Needs a setup',
-      line: 'Cloud computers',
+      title: 'Set up cloud computers',
+      line: `“${card.ticket_title}” waits for this.`,
       detail: null,
       settled:
         state === 'pending'
@@ -67,24 +64,16 @@ function own_words({
     };
   if (card.type === 'command') {
     const what = card.runs === 'command' ? 'command' : 'script';
-    const keys = card.secret_names.join(', ');
-    const uses = card.accounts.map(
-      ({ service_name, account_name }) =>
-        `It uses ${service_name}${account_name ? ` with ${account_name}` : ''}.`,
-    );
-    const parts = uses.length ? `${what} or an account` : what;
     return {
-      title: `Let Regular Staff run the ${what} “${card.name}”`,
+      title: `Run the ${what} “${card.name}”`,
       line: [
         card.place,
-        `If the ${parts} changes, it asks again.`,
-        card.counts_later && 'A yes also counts in later Tickets of this agent.',
+        'With full access.',
+        card.counts_later && 'Also counts in later Tickets of this agent.',
       ]
         .filter(Boolean)
         .join(' '),
-      detail: ['It runs with full access.', keys && `Its saved keys: ${keys}.`, ...uses]
-        .filter(Boolean)
-        .join(' '),
+      detail: null,
       settled:
         state === 'pending'
           ? null
@@ -106,7 +95,7 @@ function own_words({
     return {
       title: card.title,
       line: card.reason,
-      detail: card.detail,
+      detail: null,
       settled:
         state === 'pending'
           ? null
@@ -118,11 +107,11 @@ function own_words({
                 ? 'Allowed while Dangerous mode is on.'
                 : 'Canceled. The sub-agent does not wait for this now.',
     };
-  const who = card.account_name ?? card.service_name;
+  const account = [card.service_name, card.account_name].filter(Boolean).join(', ');
   if (card.type === 'sign_in')
     return {
-      title: 'Needs a sign-in',
-      line: card.account_name ? `${card.service_name}, ${card.account_name}` : card.service_name,
+      title: `Connect ${card.service_name}`,
+      line: [card.account_name, card.reason].filter(Boolean).join(' · '),
       detail: null,
       settled:
         state === 'pending'
@@ -134,32 +123,17 @@ function own_words({
               : `The sign-in to ${card.service_name} did not happen.`,
     };
   if (card.type === 'permission_change') {
-    const [first] = card.tools;
-    const now =
-      card.before !== card.after || !first
-        ? PERMISSION_WORDS[card.after]
-        : card.tools.length === 1
-          ? `${tool_label(card.service, first.tool)} is on ${CHOICE_WORDS[first.after]}`
-          : `${card.tools.length} tools`;
     return {
-      title: 'Changed permissions',
-      line: `${who}: ${now}`,
-      detail: [
-        `Before: ${PERMISSION_WORDS[card.before]}.`,
-        ...card.tools.map(
-          ({ tool, after }) => `${tool_label(card.service, tool)}: ${CHOICE_WORDS[after]}`,
-        ),
-      ].join('\n'),
+      title: 'The Boss changed a permission',
+      line: account,
+      detail: null,
       settled: state === 'undone' ? 'Undone' : null,
     };
   }
-  const account = card.account_name && `With ${card.account_name}.`;
   if (card.type === 'script') {
-    // The name of a script reads like the other names on a card.
-    const { about } = request_words(JSON.stringify({ name: card.script_name }), false);
     return {
-      title: `Let the script ${about ?? 'without a name'} use ${card.service_name}`,
-      line: [account, 'If the script changes, it asks again.'].filter(Boolean).join(' '),
+      title: `Let the script “${card.script_name}” use ${card.service_name}`,
+      line: account,
       detail: null,
       settled:
         state === 'pending'
@@ -174,10 +148,16 @@ function own_words({
     };
   }
   if (personal_reply(card)) {
-    const message = card.service === IMESSAGE ? JSON.parse(card.input) : null;
+    const message = JSON.parse(card.input);
     return {
-      title: 'Send this message in ' + card.service_name + '?',
-      line: message ? 'Goes out as ' + message.route + '.' : 'Check the recipient and the message.',
+      title: 'Send a message to ' + (message.name || message.to),
+      line: [
+        message.to,
+        message.from && 'from ' + message.from,
+        card.service === IMESSAGE && 'Goes out as ' + message.route + '.',
+      ]
+        .filter(Boolean)
+        .join(', '),
       detail: card.failure,
       settled:
         state === 'pending'
@@ -194,12 +174,6 @@ function own_words({
   }
   const sends =
     card.tool !== null && tool_words(card.tool).some((word) => /^(send|reply)$/.test(word));
-  const note =
-    card.tool === null
-      ? 'This request is not one of the listed tools.'
-      : card.effect === 'unknown'
-        ? `${card.service_name} does not say if this changes anything.`
-        : null;
   const nothing = sends ? 'Nothing was sent.' : 'Nothing was done.';
   const allowed = {
     allowed_once: 'Allowed once.',
@@ -214,13 +188,8 @@ function own_words({
     unknown: `${card.service_name} gave no clear answer. Check there if it happened.`,
   };
   return {
-    title:
-      card.tool === null
-        ? `Send a request to ${card.service_name}`
-        : is_added(card.service)
-          ? `Use ${card.tool} in ${card.service_name}`
-          : `${tool_label(card.service, card.tool)} in ${card.service_name}`,
-    line: [account, note].filter(Boolean).join(' ') || null,
+    ...actionRequest(card),
+    line: account,
     detail: card.failure,
     settled:
       state === 'pending'

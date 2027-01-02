@@ -168,8 +168,8 @@ export async function check_subagents(
   looks.mockRestore();
   expect(looked_at).toContain(two.conversation_id);
   expect(looked_at).not.toContain(one.conversation_id);
-  expect(card.words).toMatchObject({ title: 'Run a command', detail: 'npm test' });
-  expect(card.words.line).toMatch(/^The sub-agent “.*Second look” asks\./);
+  expect(card.words).toMatchObject({ title: 'Run a command', parts: [{ code: 'npm test' }] });
+  expect(card.words.line).toMatch(/^Sub-agent “.*Second look”/);
   await ok(
     world.owner.request('POST', `/connections/cards/${card.card_id}/answer`, { answer: 'once' }),
   );

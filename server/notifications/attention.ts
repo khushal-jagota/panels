@@ -1,13 +1,12 @@
 import { CHIEF_AGENT_KEY, ticket_is_archived } from '../managers/supervisors.ts';
 import type { ConversationAttention } from '../conversation/contracts.ts';
-import { shown_question } from '../conversation/activity.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
 import { has_connection_permission_ask, has_key_request } from '../connections/waiting.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { notice_after_commit } from '../core/database/index.ts';
 import { ATTENTION_CHANGED } from '../core/changes/index.ts';
 import { capture_gate } from '../attention/history.ts';
-import { optional_edge_context_json } from './context.ts';
+import { ask_context, optional_edge_context_json } from './context.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
 import { ticket_actions, derive_ticket_status } from '../tickets/logic/status_presentation.ts';
 import { URGENT_MESSAGE_TYPE, URGENT_SUBJECT_KEY, type EdgeKey } from './contracts.ts';
@@ -56,7 +55,8 @@ export function record_attention(
   conversation?: ConversationAttention,
   connection_permission_ask = false,
   alerts = true,
-  new_sign_in = false,
+  new_sign_in?: string,
+  conversation_id?: string | null,
 ): void {
   const prior = sql.get<{ active: number; generation: number }>(
     `SELECT active,generation FROM notification_attention_state
@@ -120,21 +120,15 @@ export function record_attention(
         notification_type,
         generation,
         now,
-        notification_type === 'awaiting_answer' && for_sign_in
-          ? JSON.stringify({ sign_in: true })
-          : notification_type === 'awaiting_answer' &&
-              !only_sign_in_is_new &&
-              (conversation?.open_questions.length
-                ? shown_question(conversation.open_questions)?.kind === 'permission'
-                : connection_permission_ask)
-            ? JSON.stringify({ permission: true })
-            : optional_edge_context_json(
-                sql,
-                subject_kind,
-                subject_id,
-                notification_type,
-                urgent_message,
-              ),
+        notification_type === 'awaiting_answer'
+          ? ask_context(sql, conversation_id, conversation, new_sign_in, connection_permission_ask)
+          : optional_edge_context_json(
+              sql,
+              subject_kind,
+              subject_id,
+              notification_type,
+              urgent_message,
+            ),
         // The delivery pass reads only undecided edges.
         Number(!alerts),
       ],
@@ -233,7 +227,7 @@ export function capture_ticket_attention(
   now: number,
   conversation_result?: ConversationAttention,
   returning: readonly string[] = [],
-  new_sign_in = false,
+  new_sign_in?: string,
 ): void {
   const row = sql.get<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} WHERE tickets.id=?`, [id]);
   if (!row) return;
@@ -257,6 +251,7 @@ export function capture_ticket_attention(
       connection_ask,
       !returning.includes(kind),
       new_sign_in,
+      row.conversation_id,
     );
 }
 export function agent_attention_flags(
@@ -290,9 +285,9 @@ export function capture_conversation_attention(
   before?: ConversationAttention,
 ): void {
   // The User already had an alert for a sign-in that waited here before it got the row.
-  const new_sign_in = attention.review_sign_ins.some(
+  const new_sign_in = attention.review_sign_ins.find(
     ({ card_id }) => !before?.waiting_sign_ins.includes(card_id),
-  );
+  )?.card_id;
   const returning =
     attention.review_ask?.kind === 'sign_in' && !new_sign_in ? ['awaiting_answer'] : [];
   for (const row of sql.all<{ id: string }>(
@@ -324,6 +319,7 @@ export function capture_conversation_attention(
         connection_ask,
         !returning.includes(kind),
         new_sign_in,
+        conversation_id,
       );
   }
 }
@@ -336,6 +332,7 @@ export function reconcile_attention(
     active: boolean;
     occurred_at: number;
     conversation?: ConversationAttention;
+    conversation_id?: string | null;
   }[],
 ): void {
   for (const row of desired)
@@ -348,5 +345,9 @@ export function reconcile_attention(
       row.occurred_at,
       true,
       row.conversation,
+      false,
+      true,
+      undefined,
+      row.conversation_id,
     );
 }

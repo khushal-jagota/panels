@@ -103,9 +103,9 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   await finish_work(ticket);
   const asked = await question(world);
   expect(asked.words).toMatchObject({
-    title: 'Let Regular Staff run the command “Checks”',
-    line: 'If the command changes, it asks again. A yes also counts in later Tickets of this agent.',
-    detail: 'It runs with full access.',
+    title: 'Run the command “Checks”',
+    line: 'With full access. Also counts in later Tickets of this agent.',
+    parts: [{ code: 'npm test' }],
   });
   expect(asked.card).toMatchObject({ text: 'npm test', runs: 'command' });
   expect(runs(ticket)).toEqual([]);
@@ -148,7 +148,7 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   await ok(manager.rerun(refused));
   await world.settle();
   const again = await question(world);
-  expect(again.words.detail).toBe('It runs with full access. Its saved keys: deploy.');
+  expect(again.words.parts?.[0]).toEqual({ row: 'deploy', v: 'Key' });
   expect(runs(refused)).toEqual([]);
 
   // Dangerous mode answers what waits, and leaves nothing allowed behind.
@@ -316,14 +316,14 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   for (const { runs, title, write, run, passed } of [
     {
       runs: 'watch',
-      title: 'Let Regular Staff run the script “news”',
+      title: 'Run the script “news”',
       write: write_watch,
       run: look,
       passed: { state: 'passed' },
     },
     {
       runs: 'chart',
-      title: 'Let Regular Staff run the script “Sales”',
+      title: 'Run the script “Sales”',
       write: write_chart,
       run: collect,
       passed: { status: 'succeeded' },

@@ -12,27 +12,6 @@ import type { TranscriptRow } from "./transcript";
 import { messageNotDelivered, refusalSentence, startRefusal } from "./transcript";
 import { latestMessageOutcomes } from "./messageOutcome";
 
-/** Reserve key 1 for one-time approval. A broader grant never inherits that shortcut. */
-export function permissionAnswerRows(ask: { options: readonly PermissionAskOption[] }) {
-  const options = ask.options;
-  const once = options.filter(option => option.option_kind === "allow_once");
-  const other = options.filter(option => option.option_kind !== "allow_once" && !isReject(option));
-  const ordered = [...once, ...other, ...options.filter(isReject)];
-  return ordered.map((option, index) => {
-    const digit = index + (once.length ? 1 : 2);
-    return {
-      optionId: option.option_id,
-      label: option.label,
-      emphasis: option.option_kind === "allow_once" ? "primary" : isReject(option) ? "decline" : "option",
-      shortcutDigit: digit <= 9 ? digit : null
-    };
-  });
-}
-
-function isReject(option: PermissionAskOption): boolean {
-  return option.option_kind.startsWith("reject");
-}
-
 export type RunValues = {
   backendKey: ConversationBackendKey | null;
   accountId?: string | null;

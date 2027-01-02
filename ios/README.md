@@ -1060,19 +1060,22 @@ local thumbnail remains until its stored replacement loads. Other files retain
 their filename and system preview. Video intake belongs to the composer upload flow.
 
 Chat and Review share the same answer cards. The conversation dock opens the current
-request above the message box. A permission keeps its own choices. The box holds a message for the end of the turn.
+request above the message box. A permission opens with the request visible. The header folds the request. Show all reveals
+the rest after 180 points in chat or 360 in Review. The home supplies the ordered lines.
+The phone compares each dated row with its own time zone. The first two answers are the
+negative and primary choices when both exist. The menu holds all other scopes. Cloud setup
+opens the waiting Worker on the web. The box holds a message for the end of the turn.
 A free-text question uses the box for an answer. Each answer has its own text and files.
 The chat draft returns when the question closes. [Review](Review.md) describes how the phone saves and sends answers.
 
 A credential request uses the same form in the thread and in Review. A pending card asks for the key name and the
 key in secure text entry, or one entry per named field, and a file field takes a file from
 Files and keeps only its text. Under each typed key it shows the length that the server's
-save rule keeps. Save and Decline call the owner's credential request path directly, never
+save rule keeps. Save and No call the owner's credential request path directly, never
 the outbox. A replacement whose key changed offers Review before a new save. A settled card
 is one item, such as "API key saved", with the result's delivery. If the agent refused
-delivery, Retry delivery sends the outcome again without the key. An uncertain result asks
-the owner to check the conversation. In the thread, a pending request is a "Needs a key"
-item that opens onto the form.
+delivery, Retry sends the outcome again without the key. An uncertain result asks
+the owner to check the conversation. The form opens immediately in both places.
 Typed values live only in the memory of the open conversation or Review card. They clear
 on save, on decline, when the request settles elsewhere, and when the owner leaves it. They survive
 a visit to another app, so a key can be copied from Safari. `--review` with

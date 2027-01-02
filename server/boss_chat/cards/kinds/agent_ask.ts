@@ -186,9 +186,9 @@ function readable(detail: string): string {
 }
 const permission_text = (who: string, ask: Permission): string =>
   paragraphs(
-    `**Allow this?** ${who}`,
-    ask.reason && visible(ask.reason),
-    visible(ask.title),
+    [`**${visible(ask.title)}**`, ask.reason && visible(ask.reason), who]
+      .filter(Boolean)
+      .join('\n'),
     ask.detail?.trim() && code(visible(readable(ask.detail))),
   );
 const is_no = ({ option_kind }: { option_kind: string }) => option_kind.startsWith('reject');

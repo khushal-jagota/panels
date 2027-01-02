@@ -40,7 +40,7 @@ describe("the question for a command", () => {
   } as const;
   it("shows the whole text with its hidden characters, and two answers", () => {
     const { body } = render(withQueries, { props: { onPage: true, card: { ...card, card: { ...card.card, secret_names: [] } } } });
-    const order = [card.words.title, card.words.line, "npm test[U+202E] &amp;&amp; ls", card.words.detail, "Allow this command", ">No<"].map(text => body.indexOf(text));
+    const order = [card.words.title, card.words.line, "npm test[U+202E] &amp;&amp; ls", ">No<", "Allow this command"].map(text => body.indexOf(text));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(count(body, "data-connection-answer=")).toBe(2);
@@ -59,7 +59,7 @@ describe("the permission ask", () => {
   it("says what a preview can do, before the command and apart from the agent's reason", () => {
     const reason = "I show the page. ".repeat(200).trim();
     const { body } = render(PermissionAskCard, { props: { ask: { ...ask, title: "Run a command", detail: "staff preview register --port 4000", reason }, onAnswer: () => {} } });
-    const order = ["Run a command", "<strong>Regular Staff:</strong> If you allow this, the preview opens with your login and can act as you.", "data-conversation-ask-detail", reason].map(text => body.indexOf(text));
+    const order = ["Run a command", reason, "<strong>Regular Staff:</strong> If you allow this, the preview opens with your login and can act as you.", "data-conversation-ask-detail"].map(text => body.indexOf(text));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(render(PermissionAskCard, { props: { ask, onAnswer: () => {} } }).body).not.toContain("Regular Staff:");
@@ -72,28 +72,21 @@ describe("the permission ask", () => {
     expect(body).not.toContain('data-conversation-ask-action="always"');
   });
 
-  it("answers with one list of numbered tiles, allow once first, none pre-chosen; Deny is option row 3, docked too", () => {
-    const { body } = render(PermissionAskCard, { props: { ask, onAnswer: () => {}, docked: true } });
-    const order = [...body.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map((match) => match[1]);
-    expect(order).toEqual(["allow", "always", "deny"]);
-    expect(body).toMatch(/data-conversation-ask-action="deny"[^>]*aria-keyshortcuts="3"/);
-    const alone = render(PermissionAskCard, { props: { ask, onAnswer: () => {} } }).body;
-    expect([...alone.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map((match) => match[1])).toEqual(["allow", "always", "deny"]);
-    expect(alone).toMatch(/data-conversation-ask-action="deny"[^>]*aria-keyshortcuts="3"/);
-    expect(body).not.toContain("cv-button--primary");
-    expect(body).not.toContain("cv-button--outline");
-    expect(count(body, "is-selected")).toBe(0);
-    expect(body).not.toContain("aria-pressed");
-    expect(count(body, "is-quiet")).toBe(0);
-    expect(body).toMatch(/data-conversation-ask-action="allow"[^>]*aria-keyshortcuts="1"/);
-    expect(body.indexOf("xcrun altool")).toBeLessThan(body.indexOf('data-conversation-ask-action="allow"'));
+  it("puts Deny first and keeps session grants behind the menu, without permission shortcuts", () => {
+    for (const docked of [true,false]) {
+      const { body } = render(PermissionAskCard, { props: { ask, onAnswer: () => {}, docked } });
+      expect([...body.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map(match => match[1])).toEqual(["deny","allow"]);
+      expect(body).toContain('aria-label="More answers"');
+      expect(body).not.toContain("aria-keyshortcuts");
+      expect(body).not.toContain("aria-pressed");
+      expect(body.indexOf("xcrun altool")).toBeLessThan(body.indexOf('data-conversation-ask-action="allow"'));
+    }
   });
 
-  it("offers Stop turn as a small button (stop square + label) in its header when the waiting turn can be stopped", () => {
+  it("offers Stop turn before the answers when the turn can be stopped", () => {
     const { body } = render(PermissionAskCard, { props: { ask, onAnswer: () => {}, onStop: () => {} } });
     expect(count(body, "data-conversation-stop")).toBe(1);
-    expect(body).toMatch(/<button type="button" class="cv-ask-stop[^"]*"[^>]*data-conversation-stop[^>]*><svg class="cv-ask-stop-mark[^"]*" viewBox="0 0 16 16"[^>]*><rect[^>]*><\/rect><\/svg>Stop turn<\/button>/);
-    expect(body.indexOf("data-conversation-ask-stop")).toBeLessThan(body.indexOf(ask.title));
+    expect(body).toContain(">Stop turn</button>");
     expect(body.indexOf("data-conversation-ask-stop")).toBeLessThan(body.indexOf('data-conversation-ask-action="allow"'));
   });
 
@@ -111,7 +104,8 @@ describe("the permission ask", () => {
     ];
     const { body } = render(PermissionAskCard, { props: { ask: { ...ask, options }, onAnswer: () => {} } });
     expect([...body.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map(match => match[1]))
-      .toEqual(["plan_bypass", "always", "deny"]);
+      .toEqual(["deny"]);
+    expect(body).toContain('aria-label="More answers"');
     expect(body).not.toContain('aria-keyshortcuts="1"');
     expect(body).not.toContain('data-conversation-ask-emphasis="primary"');
   });
@@ -125,7 +119,7 @@ describe("the permission ask in the thread", () => {
     detail: command, options: ask.options, state: "answered" as const, deadReason: null, answeredOptionLabel: "Deny"
   };
 
-  it("waits as one closed accent line, then records what the chosen option granted, by its kind", () => {
+  it("starts open, then records what the chosen option granted, by its kind", () => {
     const said = (answeredOptionLabel: string, options: typeof ask.options = ask.options) =>
       render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, options, answeredOptionLabel } } }).body;
     expect(said("Allow once")).toContain(">Permission allowed once<");
@@ -135,16 +129,16 @@ describe("the permission ask in the thread", () => {
       .toContain(">Permission: Bypass plan once<");
     const live = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, state: "live" as const, answeredOptionLabel: null } } }).body;
     expect(live).toMatch(/data-conversation-row="permission_ask"[^>]*data-conversation-ask-state="live"/);
-    expect(live).toContain("is-waiting");
-    expect(live).toContain(">Needs your permission<");
-    expect(live).toContain('aria-expanded="false"');
-    expect(live).not.toContain(command);
+
+    expect(live).not.toContain(">Needs your permission<");
+    expect(live).toContain('aria-expanded="true"');
+    expect(live).toContain(command);
     const answered = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, answerFate: "saved" } } }).body;
     expect(answered).toContain(">Not delivered yet<");
-    expect(answered).not.toContain("Answer saved at home");
+    expect(answered).toContain('aria-expanded="false"');
     expect(answered).toMatch(/data-conversation-ask-state="answered"/);
     expect(answered).toContain(`>${ask.title}<`);
-    expect(answered).toMatch(/<button type="button" class="cv-item-row[^"]*" aria-expanded="false"/);
+    expect(answered).toMatch(/<button type="button" class="toggle[^"]*"[^>]*aria-expanded="false"/);
   });
 });
 
@@ -240,13 +234,13 @@ describe("the credential request", () => {
 
   it("has a title saying what the key is for, labelled fields, a worded help toggle, and Save held until there is a key", () => {
     const { body } = render(KeyRequestCard, { props: { request, inReview: true } });
-    expect(body).toContain("Key from Sentry");
+    expect(body).toContain(">Key</label>");
     expect(body).toContain(request.use);
     expect(body.indexOf(request.use)).toBeLessThan(body.indexOf("<form"));
     expect(body).toContain("Key name");
     expect(body).toContain("How to get a key");
     expect(body).not.toMatch(/>\?<\/button>/);
-    expect(body).toMatch(/aria-expanded="true"[^>]*>[^]*>Needs a key<\/span>/);
+    expect(body).toContain("Add a key from Sentry");
     expect(body).toMatch(/<button type="submit"[^>]*disabled[^>]*data-need-action[^>]*>Save key</);
   });
 
@@ -277,7 +271,8 @@ describe("the credential request", () => {
     expect(body).not.toContain(">Needs a key<");
     expect(body).not.toContain("<input");
     expect(body).not.toContain("<button");
-    expect(body).toMatch(new RegExp(`role="status"[^>]*>[^]*>${request.name} declined</span>`));
+    expect(body).toContain('role="status"');
+    expect(body).toContain(`${request.name} declined`);
     expect(body).not.toContain("Rejected");
   });
 });

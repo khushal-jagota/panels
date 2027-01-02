@@ -5,6 +5,8 @@ import { connection_cards, pending_cards, pending_sign_ins } from './cards/data.
 import type { CredentialRequestRowBody } from './keys/requests/contracts.ts';
 import { connection_key_requests } from './keys/requests/data.ts';
 
+export { with_words } from './cards/data.ts';
+
 /** A database that an update did not reach yet has no such table. */
 const has_tables = (sql: ReadSql): boolean =>
   sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connection_key_requests'") !==

@@ -15,18 +15,29 @@ struct ConnectionCard: Equatable, Codable, Sendable {
     var runs: String? = nil
     var text: String? = nil
 
+    var detail: String? = nil
+    var outcome: String? = nil
+    var ticketId: String? = nil
     var isCommand: Bool { type == "command" }
 }
 
 extension ConnectionCard {
     /// The home can get a new type before this app does. Its card then shows only the words of the home.
-    var isKnown: Bool { ["action", "script", "sign_in", "permission_change", "command"].contains(type) }
+    var isKnown: Bool { ["action", "script", "sign_in", "permission_change", "command", "cloud_setup", "subagent_ask"].contains(type) }
     static let elsewhere = "Do this on the web or in the Mac app."
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         self.init(type: try values.decode(String.self, forKey: .type), service: "", serviceName: "", accountId: nil, accountName: nil)
         guard isKnown else { return }
+        if type == "cloud_setup" {
+            ticketId = try values.decode(String.self, forKey: .ticketId)
+            return
+        }
+        if type == "subagent_ask" {
+            detail = try values.decodeIfPresent(String.self, forKey: .detail)
+            return
+        }
         if isCommand {
             runs = try values.decode(String.self, forKey: .runs)
             text = try values.decode(String.self, forKey: .text)
@@ -35,12 +46,12 @@ extension ConnectionCard {
         self.init(type: type, service: try values.decode(String.self, forKey: .service), serviceName: try values.decode(String.self, forKey: .serviceName),
                   accountId: try values.decodeIfPresent(String.self, forKey: .accountId), accountName: try values.decodeIfPresent(String.self, forKey: .accountName),
                   reason: try values.decodeIfPresent(String.self, forKey: .reason), tool: try values.decodeIfPresent(String.self, forKey: .tool),
-                  input: try values.decodeIfPresent(String.self, forKey: .input))
+                  input: try values.decodeIfPresent(String.self, forKey: .input), outcome: try values.decodeIfPresent(String.self, forKey: .outcome))
     }
 }
 
 extension ConversationBody {
-    var isConnectionAsk: Bool { kind == "connection_card" && state == "pending" && ["action", "script", "command"].contains(card?.type) }
+    var isConnectionAsk: Bool { kind == "connection_card" && state == "pending" && ["action", "script", "command", "subagent_ask"].contains(card?.type) }
 
     /// A connection ask takes the same way as every permission: the same card, the outbox and Review.
     var connectionPermission: ReviewAskState.Permission? {
@@ -48,12 +59,12 @@ extension ConversationBody {
         func option(_ id: String, _ label: String, _ kind: String) -> ReviewAskState.PermissionOption { .init(optionId: id, label: label, optionKind: kind) }
         let options: [ReviewAskState.PermissionOption]
         switch card.type {
-        case "sign_in": options = [option("decline", "Decline", "reject_once")]
+        case "sign_in", "cloud_setup": options = [option("decline", "No", "reject_once")]
         // The home gives a script and a request outside the tool list one approval only.
         case "action" where card.tool != nil:
             options = [option("once", "Allow once", "allow_once"), option("always", "Always allow", "allow_always"),
                        option("everything", "Always allow everything in \(card.serviceName)", "allow_always"), option("decline", "No", "reject_once")]
-        case "action": options = [option("once", "Allow once", "allow_once"), option("decline", "No", "reject_once")]
+        case "action", "subagent_ask": options = [option("once", "Allow once", "allow_once"), option("decline", "No", "reject_once")]
         case "script": options = [option("once", "Allow this script", "allow_once"), option("decline", "No", "reject_once")]
         case "command": options = [option("allow_command", card.runs == "command" ? "Allow this command" : "Allow this script", "allow_once"), option("decline", "No", "reject_once")]
         default: return nil
@@ -78,6 +89,50 @@ struct ConnectionCardWords: Equatable, Codable, Sendable {
     /// What the request is about, and who gets it: "To ada@example.com, bcc eve@example.com".
     var about: String? = nil
     var recipients: String? = nil
+    var parts: [PermissionPart]? = nil
+}
+
+struct PermissionPart: Equatable, Codable, Sendable {
+    var row, v, strong, text, label, code, date: String?
+    var mono: Bool?
+
+    static func agentRequest(title: String, detail: String?) -> [Self] {
+        guard let detail, !detail.isEmpty else { return [] }
+        let shown = HiddenCharacters.visible(detail)
+        guard title == "Change files" else { return [.init(code: shown)] }
+        let labels = ["update": "Changed", "add": "New", "delete": "Deleted"]
+        return shown.components(separatedBy: "\n").map { line in
+            guard let space = line.firstIndex(of: " "), let label = labels[String(line[..<space])] else {
+                return .init(code: line)
+            }
+            return .init(row: String(line[line.index(after: space)...]), v: label)
+        }
+    }
+
+    func value(in zone: TimeZone = .current) -> String {
+        guard let date, let v else { return v ?? "" }
+        let raw = date.replacing(/(T\d\d:\d\d)(Z|[+-]\d\d:\d\d)$/) { $0.1 + ":00" + $0.2 }
+        guard let instant = (try? Date(raw, strategy: .iso8601)) ?? (try? Date(raw, strategy: .iso8601.time(includingFractionalSeconds: true))),
+              let offset = TimeZone(identifier: date.hasSuffix("Z") ? "GMT" : "GMT" + date.suffix(6)) else { return v }
+        let base = v.components(separatedBy: " (UTC")[0]
+        let seconds = offset.secondsFromGMT()
+        if zone.secondsFromGMT(for: instant) == seconds { return base }
+        if seconds == 0 { return base + " (UTC)" }
+        let label = seconds % 3600 == 0 ? String(format: "%+d", seconds / 3600) : String(date.suffix(6))
+        return base + " (UTC" + label + ")"
+    }
+}
+
+extension ConversationBody {
+    var requestParts: [PermissionPart] {
+        if let parts = words?.parts { return parts }
+        if let text = card?.text ?? card?.detail {
+            return [PermissionPart(code: HiddenCharacters.visible(text))] + [words?.detail].compactMap { $0.map { PermissionPart(text: $0) } }
+        }
+        guard let card else { return [] }
+        if card.type == "permission_change", let detail = words?.detail { return [.init(text: detail)] }
+        return ConnectionRequestData(card).fields.map { .init(row: $0.name, v: $0.value) }
+    }
 }
 
 /// The whole request, field by field. A value and a name stay apart, so no value can look like a field.
