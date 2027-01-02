@@ -68,8 +68,14 @@ export interface ReadValue {
 
 export type FieldType =
   | { readonly is: 'text' | 'number' | 'choice' | 'check' | 'mail' | 'phone' }
-  /** Euros. */
-  | { readonly is: 'money' }
+  | {
+      readonly is: 'money';
+      /**
+       * An ISO code, such as `EUR`. Words with the sign of another currency do not fit, so they
+       * show as written and no sum counts them.
+       */
+      readonly currency: string;
+    }
   | {
       readonly is: 'date';
       /** Such as a birthday: it is sorted and shown without its year. */
@@ -121,6 +127,8 @@ export interface Field extends FieldSettings {
   /** It keeps its values and can come back. */
   readonly deleted: boolean;
 }
+/** What a new field of the type money starts with. */
+export const FIRST_CURRENCY = 'EUR';
 /** Stands in place of a field id in a filter and a sort. */
 export const NAME_OF_PAGE = 'name';
 
@@ -472,14 +480,24 @@ export interface NotebookReads {
   /** All rows of the question as a CSV file. `window` does not count. */
   readonly table: { readonly question: RowsQuestion; readonly answer: string };
 }
-/** For a GET. */
-export function notebook_path<Read extends keyof NotebookReads>(
+/** As `fetchJson` of the web app takes it. */
+export interface NotebookRequest {
+  readonly path: string;
+  readonly options: { readonly method?: 'POST'; readonly body?: unknown };
+}
+/** The revision check takes no longer key than this, and a server refuses a very long address. */
+const LONGEST_PATH = 2048;
+/** Each read goes through this. The home answers a long question, which stands in the body, the same. */
+export function notebook_request<Read extends keyof NotebookReads>(
   read: Read,
   question: NotebookReads[Read]['question'],
-): string {
-  const asked =
-    question === null ? '' : `?question=${encodeURIComponent(JSON.stringify(question))}`;
-  return `/api/notebook/${read}${asked}`;
+): NotebookRequest {
+  const start = `/api/notebook/${read}`;
+  if (question === null) return { path: start, options: {} };
+  const path = `${start}?question=${encodeURIComponent(JSON.stringify(question))}`;
+  return path.length <= LONGEST_PATH
+    ? { path, options: {} }
+    : { path: start, options: { method: 'POST', body: question } };
 }
 /** For a POST of `BringInTable`. It answers `BroughtIn`. All other changes go through Things. */
 export const BRING_IN_PATH = '/api/notebook/bring-in';
