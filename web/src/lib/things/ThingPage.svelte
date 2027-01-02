@@ -1,7 +1,6 @@
 <script lang="ts">
   /* The opened thing. Its view draws the thing, and this draws what is the same for each kind. */
   import { setContext, untrack } from "svelte";
-  import { cubicOut } from "svelte/easing";
   import type { TransitionConfig } from "svelte/transition";
   import Button from "../../components/Button.svelte";
   import ErrorLine from "../../components/ErrorLine.svelte";
@@ -15,7 +14,7 @@
   import { isTextBox } from "../keyboard/shortcuts";
   import { cachedImport } from "../lazyViews";
   import { linkLabels } from "../markdownLinks";
-  import { cssTiming } from "../motion/timings";
+  import { timingProgress } from "../motion/timings";
   import { goBy } from "../pageMove/steps";
   import { phonePlace } from "../pageMove/travel.svelte";
   import type { ThingAddress, ThingKind } from "./contracts";
@@ -57,7 +56,7 @@
   const low = $derived(width < LOW_UNDER);
   function grow(_place: Element): TransitionConfig {
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    return { duration: still ? 0 : cssTiming("move").milliseconds, easing: cubicOut, css: (at) => low ? `height:${at * LOW_SHARE}%` : `width:${at * RIGHT_WIDTH}px` };
+    return { ...timingProgress("move"), ...still && { duration: 0 }, css: (at) => low ? `height:${at * LOW_SHARE}%` : `width:${at * RIGHT_WIDTH}px` };
   }
 
   $effect(() => registerEscapeCloser(() => {
