@@ -75,7 +75,7 @@ export function createMarkdownPresentation(host: HTMLElement) {
       if (!identity || failed || !parsed) return null;
       let best: { location: MarkdownTextLocation; rect: DOMRectReadOnly } | null = null;
       for (const leaf of leaves.values()) {
-        if (!leaf.node.isConnected || !leaf.node.data.trim() || presentationPending(leaf.node)) continue;
+        if (!leaf.node.isConnected || !leaf.node.data.trim()) continue;
         const range = leaf.node.ownerDocument.createRange(); range.selectNodeContents(leaf.node);
         const boxes = Array.from(range.getClientRects());
         let minTop = Infinity;
@@ -91,6 +91,7 @@ export function createMarkdownPresentation(host: HTMLElement) {
           continue;
         }
         if (best && minTop > best.rect.top) continue;
+        if (presentationPending(leaf.node)) continue;
         let low = 0; let high = leaf.node.length;
         while (low < high) {
           let mid = (low + high) >>> 1;
