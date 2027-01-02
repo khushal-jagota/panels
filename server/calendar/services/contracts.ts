@@ -28,6 +28,10 @@ import type {
  * The way to one account. Who calls a service hands it in, so a service never knows who asks, and
  * never opens a login. Who hands it in also deals with a permission card. A service therefore never
  * hears "waiting".
+ *
+ * For a change, it also carries who allowed it. The waiting row makes one `Speak` for each entry,
+ * for `send` and for `find`, and Connections lets only the tools of that entry through. A service
+ * hands this on because it asks in no other way. So never keep a `Speak` for a later call.
  */
 export interface Speak {
   /** The mail address of the account, to find the own line among the guests. */
@@ -258,11 +262,20 @@ export type TheirDaysAnswer =
 
 // ---- The service ----------------------------------------------------------------------------
 
-/** The same seven functions for each service. None of them stores anything. */
+/** The same seven functions for each service, and what it says without them. None stores anything. */
 export interface CalendarService {
   readonly name: ServiceName;
   /** A limit of one calendar or of one person stands at the calendar or the event, and not here. */
   readonly cannot: readonly Cannot[];
+  /**
+   * Each tool that this change can use at the service, also to read, and also those of `find`. A
+   * change asks for these before it waits, and a tool that is missing here is refused when it goes
+   * out. So a change uses only tools that have a name, and never `tool: null`. This function asks
+   * the service nothing.
+   */
+  tools_for(
+    change: { readonly step: Step } | { readonly calendar: CalendarChange },
+  ): readonly string[];
   /** The calendars of an account, and what it can do with each. */
   calendars(speak: Speak): Promise<CalendarsAnswer>;
   set_calendar(speak: Speak, change: CalendarChange): Promise<CalendarChanged>;

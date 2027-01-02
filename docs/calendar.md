@@ -34,6 +34,8 @@ A change of an event goes through the one way in of [`server/things/`](things.md
 ## A service
 
 - It gets a `Speak` for each call, and asks only through it. So it does not know who asks, and it opens no login. The way to speak comes from Connections, whose `run` can also throw, for example when an account is not approved. Who makes the `Speak` turns that into a failed answer.
+- Who allowed a change goes with the `Speak`. The waiting row keeps it with each entry, and makes the `Speak` for `send` and `find` of that entry from it. `set_calendar` gets its `Speak` from its caller in the same way. A service never asks for a permission, and never reads who gave it.
+- `tools_for` names each tool that a change can use, so that Connections lets exactly these through. Changes that go out as one entry need the tools of all of them.
 - `signed_out` and `try_later` mean that nothing went out. `cannot_tell` means that it perhaps did, and then nobody sends it again before `find` gave an answer.
 - `changed_since` gives a mark only with the last part. Only then can the home take an event away because it did not come, and only inside the dates of the mark.
 - What a service can never do stands in `cannot`, and a screen hides it. What one calendar cannot do stands at the calendar, such as `makes_calls`.
