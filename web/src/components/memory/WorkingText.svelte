@@ -2,7 +2,8 @@
   import { createQuery } from "../../lib/createQuery";
   import type { WorkingText, WorkingTextChange } from "../../../../server/memory/contracts";
   import { changeWorkingText, WORKING_TEXT_NAME } from "../../lib/memory/memory";
-  import { renderMarkdownToElement, serializeMarkdownDomToSource } from "../../lib/markdownPipeline";
+  import { renderMarkdownToElement } from "../../lib/markdownPipeline";
+  import { serializeMarkdownDomToSource } from "../../lib/markdownSerialize";
   import { queries } from "../../lib/queryCatalogue";
   import { PlannerFetchError } from "../../lib/api";
   import { saveFailureText } from "../../lib/settings/saveFailure";

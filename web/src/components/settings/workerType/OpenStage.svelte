@@ -2,7 +2,8 @@
   import { PAIRED, WORKER_STATUS_LABEL } from "../../../../../server/tickets/logic/status_presentation";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import type { InlineEditDraft } from "../../../lib/inlineEditDraft";
-  import { renderMarkdownToElement, serializeMarkdownDomToSource } from "../../../lib/markdownPipeline";
+  import { renderMarkdownToElement } from "../../../lib/markdownPipeline";
+  import { serializeMarkdownDomToSource } from "../../../lib/markdownSerialize";
   import { EVERY_STAGE } from "../../../lib/settings/workflowEdits";
   import type { WorkflowSaves } from "../../../lib/settings/workflowSaves.svelte";
   import type { StageOwnershipMode, WorkerTypeRecordStage } from "../../../lib/types";
