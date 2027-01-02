@@ -3,7 +3,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
-import { account_for_start, runs_on_first_account } from './index.ts';
+import { account_for_start, initial_account, runs_on_first_account } from './index.ts';
 
 type Saved = Pick<AccountLaunchConfiguration, 'employee_backend' | 'employee_account_id'>;
 
@@ -18,13 +18,11 @@ export function account_choice(
   program: string,
   saved: Saved | null,
   runs_on?: string,
-): string | null {
+): string {
   const kept = saved?.employee_backend === program ? saved.employee_account_id : null;
-  if (named === undefined)
-    return kept !== null && runs_on !== undefined && runs_on_first_account(sql, runs_on)
-      ? program
-      : kept;
-  if (named === null) return null;
+  if (named === undefined && kept !== null)
+    return runs_on !== undefined && runs_on_first_account(sql, runs_on) ? program : kept;
+  if (named == null) return initial_account(sql, program, runs_on);
   if (typeof named !== 'string')
     throw new PlannerError('validation', 'employee_account_id must be an account ID or null');
   // A person can still change the model of a choice whose account was removed.
@@ -37,7 +35,11 @@ export function require_account(
   account_id: string | null,
   runs_on?: string,
 ): void {
-  const answer = account_for_start(sql, { program, account_id, runs_on });
+  const answer = account_for_start(sql, {
+    program,
+    account_id: account_id ?? initial_account(sql, program, runs_on),
+    runs_on,
+  });
   if ('refusal' in answer)
     throw new PlannerError('validation', answer.refusal, { employee_account_id: account_id });
 }

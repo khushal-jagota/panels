@@ -70,6 +70,7 @@ export async function joined_computer_works(
   await call(conversations, {
     conversation_id,
     backend_key: DEFAULT_BACKEND_INSTANCE_ID,
+    account_id: DEFAULT_BACKEND_INSTANCE_ID,
     model: 'TEST',
     workspace_folder,
     machine_id,

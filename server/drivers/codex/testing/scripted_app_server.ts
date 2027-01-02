@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../../core/record_stream.ts';
 
 if (process.argv.includes('--version')) {
   process.stdout.write('codex-cli 0.166.0\n');
@@ -609,8 +609,8 @@ function providerMessage(message: Record<string, unknown>): boolean {
   return true;
 }
 
-const reader = createInterface({ input: process.stdin });
-reader.on('line', (line) => {
+const reader = read_records(process.stdin);
+reader.on('data', (line) => {
   const message = JSON.parse(line) as Record<string, unknown>;
   appendFileSync(
     trace,

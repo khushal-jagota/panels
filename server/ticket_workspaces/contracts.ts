@@ -1,3 +1,4 @@
+import type { StartingHome } from '../executor/wire.generated.ts';
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 
 export { TICKET_ID_PATTERN } from './ticket_id_pattern.ts';
@@ -54,6 +55,9 @@ export interface FurtherRepository {
 export interface WorkspaceOptions {
   staff_command?: boolean;
   memory_enabled?: boolean;
+  starting_home?: StartingHome;
+  /** A command run comes before the Worker, whose own start writes the instructions. */
+  without_instructions?: boolean;
   signal?: AbortSignal;
   admit_path?: (path: string) => string;
   mirror_root?: string;

@@ -4,8 +4,9 @@
 // serves the bundle that ships inside the app and forwards `/api` and `/files` to the one
 // server address. The screens never need that address. Requests reach the server from the
 // native side with no Origin header.
-import { APP_PROTOCOL, APP_SCHEME, EARLIER_APP_SCHEME } from './app_address';
-import { SAVED_DATA_PATH, savedDataPage } from './saved_data_move';
+import { APP_SCHEME } from './app_address';
+import { OLD_APP_SCHEME } from './old_app_data/names';
+import { SAVED_DATA_PATH, savedDataPage } from './old_app_data/saved_data';
 import { words } from './this_computer/system';
 import { app, net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
@@ -63,7 +64,7 @@ const KEPT_FILES_BYTES = 500 * 1024 * 1024;
 /** Call before the app is ready. */
 export function registerAppScheme(): void {
   app.commandLine.appendSwitch('disk-cache-size', String(KEPT_FILES_BYTES));
-  protocol.registerSchemesAsPrivileged([APP_SCHEME, EARLIER_APP_SCHEME].map(scheme => ({
+  protocol.registerSchemesAsPrivileged([APP_SCHEME, OLD_APP_SCHEME].map(scheme => ({
     scheme,
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
   })));
@@ -85,12 +86,9 @@ let server: ServerComparison = { compare: async () => 'same', lost: () => {} };
 /** Call once the app is ready. */
 export function handleAppScheme(comparison: ServerComparison): void {
   server = comparison;
-  // An older home writes the films and pictures of a page with the earlier scheme.
-  protocol.handle(EARLIER_APP_SCHEME, (request) => {
+  protocol.handle(OLD_APP_SCHEME, (request) => {
     const url = new URL(request.url);
-    if (url.host !== SCREENS_HOST) return notFound();
-    if (url.pathname === SAVED_DATA_PATH) return savedDataPage(url.protocol);
-    return /^\/files\/page-(films|pictures)\//.test(url.pathname) ? forward(request, url) : notFound();
+    return url.host === SCREENS_HOST && url.pathname === SAVED_DATA_PATH ? savedDataPage(url.protocol) : notFound();
   });
   protocol.handle(APP_SCHEME, (request) => {
     const url = new URL(request.url);
@@ -107,7 +105,6 @@ export function handleAppScheme(comparison: ServerComparison): void {
     return notFound();
   });
   refuseWritesFromOtherSites();
-  connectToOlderHomes();
 }
 
 function isForwarded(url: URL): boolean {
@@ -115,23 +112,11 @@ function isForwarded(url: URL): boolean {
 }
 
 /**
- * An older home refuses a live connection from an address that it does not know, and no home answers
- * requests on a connection with no address. Every home knows the earlier one. A sealed frame keeps
- * its own address, `null`.
- */
-function connectToOlderHomes(): void {
-  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://*/*', 'wss://*/*'] }, ({ requestHeaders }, callback) => {
-    if (requestHeaders.Origin === `${APP_SCHEME}://${SCREENS_HOST}`) requestHeaders.Origin = `${EARLIER_APP_SCHEME}://${SCREENS_HOST}`;
-    callback({ requestHeaders });
-  });
-}
-
-/**
  * Requests from artifact frames carry no Origin header, so writes from frames outside
  * regularstaff://app must be cancelled here.
  */
 function refuseWritesFromOtherSites(): void {
-  session.defaultSession.webRequest.onBeforeRequest({ urls: [APP_SCHEME, EARLIER_APP_SCHEME].map(scheme => `${scheme}://${SCREENS_HOST}/*`) }, (details, callback) => {
+  session.defaultSession.webRequest.onBeforeRequest({ urls: [`${APP_SCHEME}://${SCREENS_HOST}/*`] }, (details, callback) => {
     const path = new URL(details.url).pathname;
     if (path.startsWith('/files/page-pictures/'))
       return callback({ cancel: details.method !== 'GET' || details.resourceType !== 'image' });
@@ -211,16 +196,12 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
   if (!file.startsWith(root + sep)) return notFound();
   try {
     let body = await readFile(file);
-    // The screens of an older home know only the earlier scheme.
-    if (root !== PACKED && /\.(js|html)$/.test(file))
-      body = Buffer.from(body.toString('utf8').replaceAll(`"${EARLIER_APP_SCHEME}:"`, `"${APP_PROTOCOL}"`)
-        .replaceAll(`"${EARLIER_APP_SCHEME}://`, `"${APP_SCHEME}://`));
     if (relative === 'web/dist/index.html' && appSha) {
       const escaped = appSha.replace(/[&<>"']/g, value => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[value]!);
       // The screens use it only to name what they save for this server.
       const address = (serverScope() ?? "").replace(/[&<>"']/g, value => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[value]!);
-      body = Buffer.from(body.toString('utf8').replace('</head>', ['regular-staff', 'panels'].map(name =>
-        `<meta name="${name}-app-sha" content="${escaped}"><meta name="${name}-server-address" content="${address}">`).join('') + '</head>'));
+      body = Buffer.from(body.toString('utf8').replace('</head>',
+        `<meta name="regular-staff-app-sha" content="${escaped}"><meta name="regular-staff-server-address" content="${address}"></head>`));
     }
     return new Response(body, {
       headers: {

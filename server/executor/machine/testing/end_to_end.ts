@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../../core/record_stream.ts';
 import { request as ipc_request } from '../ipc_client.ts';
 import { executor_link_socket_path } from '../../../core/http/executor_link.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
@@ -681,7 +681,7 @@ async function publish_refusals() {
     following: as_object(following, 'QueuedEnvelope'),
   };
 }
-const lines = createInterface({ input: process.stdin });
+const lines = read_records(process.stdin);
 try {
   await service.start();
   write({ ready: true });
@@ -839,7 +839,7 @@ try {
     }
   }
 } finally {
-  lines.close();
+  lines.destroy();
   release_holds();
   try {
     await service.stop(options());

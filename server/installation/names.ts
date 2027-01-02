@@ -60,7 +60,7 @@ export const INSTALLED_NAMES = {
   },
   mac_app_data: {
     newest: 'Library/Application Support/Regular Staff',
-    earlier: ['Library/Application Support/Panels'],
+    earlier: [],
   },
   linux_app_data: { newest: '.local/share/regular-staff', earlier: [] },
   linux_app_versions: { newest: 'versions', earlier: [] },
@@ -111,7 +111,7 @@ export const INSTALLED_NAMES = {
   // In the temporary folder of the system.
   app_temporary_folder_prefix: {
     newest: 'regular-staff-this-mac-',
-    earlier: ['panels-this-mac-'],
+    earlier: [],
   },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },
 } satisfies Record<string, InstalledName>;

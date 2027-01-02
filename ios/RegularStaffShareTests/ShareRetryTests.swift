@@ -293,6 +293,84 @@ import XCTest
         XCTAssertNotEqual(try identity(ShareRequestStub.sends[0]), try identity(ShareRequestStub.sends[1]))
     }
 
+    /// A read that fails after Send must stop the pending message. Retry only reads the link.
+    func testSendWaitsForLinkAndRetryRestoresItOnce() async throws {
+        var finishes = 0
+        let (model, session) = await model { finishes += 1 }
+        defer { session.invalidateAndCancel() }
+        let provider = NSItemProvider()
+        let (reads, pending) = AsyncStream<@Sendable (Data?) -> Void>.makeStream()
+        provider.registerDataRepresentation(for: .url, visibility: .all) { done in
+            nonisolated(unsafe) let done = done
+            pending.yield { data in done(data, data == nil ? CocoaError(.fileReadUnknown) : nil) }
+            return nil
+        }
+        await model.load([provider])
+        model.message = "Read this"
+        var requests = reads.makeAsyncIterator()
+        let first = await requests.next()
+        let send = Task { await model.send() }
+        while model.phase != .waiting { await Task.yield() }
+        first?(nil)
+        await send.value
+        XCTAssertTrue(model.hasUnreadableLink)
+        XCTAssertEqual(model.message, "Read this")
+        XCTAssertEqual(model.destination, .chief)
+        XCTAssertEqual(finishes, 0)
+        XCTAssertTrue(ShareRequestStub.sends.isEmpty)
+
+        let retry = Task { await model.retryLinks() }
+        let second = await requests.next()
+        second?(try XCTUnwrap(URL(string: "https://example.org/post")).dataRepresentation)
+        await retry.value
+        XCTAssertTrue(model.canSend)
+        XCTAssertTrue(ShareRequestStub.sends.isEmpty)
+        await model.send()
+        XCTAssertEqual(finishes, 1)
+        XCTAssertEqual(ShareRequestStub.sends.count, 1)
+        let body = try XCTUnwrap(ShareRequestStub.sends.first)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let content = try XCTUnwrap(sent["content"] as? [[String: String]])
+        XCTAssertEqual(content.map { $0["text"] }, ["Read this\n\nhttps://example.org/post"])
+    }
+
+    /// A ready file or second link must never authorize dropping a missing address.
+    func testOnlyExplicitChoiceSendsNoteAndOtherItemsAfterLinkFailure() async throws {
+        var finished = false
+        let (model, session) = await model { finished = true }
+        defer { session.invalidateAndCancel(); ShareFiles.clear() }
+        let missing = ShareItem(kind: .link, name: "Title")
+        model.items = [missing]
+        model.message = "  \n"
+        await model.send(withoutUnreadableLinks: true)
+        XCTAssertFalse(model.canSendWithoutLink)
+        let good = ShareItem(kind: .link, name: "Another link")
+        good.text = "https://example.org/keep"
+        let file = try FileAttachments.piece(Data("file".utf8), type: .pdf, fileName: "note.pdf", in: ShareFiles.directory)
+        model.items = [good, missing, ShareItem(kind: .file, name: "note.pdf", piece: file)]
+        await model.send()
+        model.message = "A note"
+        for address in ["", "  ", "relative", "https://"] {
+            missing.text = address
+            await model.send()
+            XCTAssertFalse(model.canSend)
+        }
+        missing.fail(CocoaError(.fileReadUnknown))
+        await model.send()
+        XCTAssertFalse(finished)
+        XCTAssertEqual(ShareRequestStub.reservations, 0)
+        XCTAssertTrue(ShareRequestStub.sends.isEmpty)
+        XCTAssertTrue(model.canSendWithoutLink)
+        await model.send(withoutUnreadableLinks: true)
+        XCTAssertTrue(finished)
+        XCTAssertEqual(ShareRequestStub.sends.count, 1)
+        let body = try XCTUnwrap(ShareRequestStub.sends.first)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let content = try XCTUnwrap(sent["content"] as? [[String: String]])
+        XCTAssertEqual(content.first?["text"], "A note\n\nhttps://example.org/keep")
+        XCTAssertEqual(content.last?["upload_id"], "upload_1")
+    }
+
     /// Risk: the button stays on "Preparing", and the share cannot be sent.
     func testNewTextWhileItemsPrepareLeavesTheSheetReadyToSend() async throws {
         let (model, session) = await model { }

@@ -11,8 +11,9 @@
 
   /* Some stored skill bodies begin with copies of their frontmatter, which are stripped for
    * editing and written back as they were. */
-  let { skill, first = false, rowIdPrefix, descriptionAriaLabel, bodyAriaLabel, bodyPlaceholder, onSave }: {
+  let { skill, note, first = false, rowIdPrefix, descriptionAriaLabel, bodyAriaLabel, bodyPlaceholder, onSave }: {
     skill: ManagedSkill;
+    note?: string;
     first?: boolean;
     rowIdPrefix: string;
     descriptionAriaLabel: string;
@@ -87,7 +88,7 @@
   </div>
 {/snippet}
 
-<SettingsSection title="Skill" {first}>
+<SettingsSection title="Skill" {note} {first}>
   <SettingsRow label="Name" value={{ text: skill.name }} rowId={`${rowIdPrefix}:name`} />
   {#if description.draft === null}
     <SettingsRow label="Description" description={skill.description} rowId={`${rowIdPrefix}:description`}>

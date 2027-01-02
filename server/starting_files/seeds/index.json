@@ -1,0 +1,160 @@
+[
+  {
+    "sets": [
+      "chief"
+    ],
+    "path": "AGENTS.md",
+    "read_when": "",
+    "seed": "chief/home.md"
+  },
+  {
+    "sets": [
+      "chief"
+    ],
+    "path": "rules/taste.md",
+    "read_when": "",
+    "seed": "chief/taste.md"
+  },
+  {
+    "sets": [
+      "chief"
+    ],
+    "path": "rules/what-matters-now.md",
+    "read_when": "",
+    "seed": "chief/what-matters-now.md"
+  },
+  {
+    "sets": [
+      "chief"
+    ],
+    "path": "rules/working-with-the-user.md",
+    "read_when": "",
+    "seed": "chief/working-with-the-user.md"
+  },
+  {
+    "sets": [
+      "chief"
+    ],
+    "path": "guide/your-job.md",
+    "read_when": "At the start",
+    "seed": "chief/your-job.md"
+  },
+  {
+    "sets": [
+      "worker",
+      "manager",
+      "chief"
+    ],
+    "path": "guide/build-what-they-said.md",
+    "read_when": "At the start",
+    "seed": "guide/build-what-they-said.md"
+  },
+  {
+    "sets": [
+      "worker",
+      "manager",
+      "chief"
+    ],
+    "path": "guide/files.md",
+    "read_when": "Before you make or open a file for somebody else",
+    "seed": "guide/files.md"
+  },
+  {
+    "sets": [
+      "worker",
+      "manager",
+      "chief"
+    ],
+    "path": "guide/messages.md",
+    "read_when": "Before a message, a recap or a proposal",
+    "seed": "guide/messages.md"
+  },
+  {
+    "sets": [
+      "worker",
+      "manager",
+      "chief"
+    ],
+    "path": "guide/regular-staff.md",
+    "read_when": "At the start",
+    "seed": "guide/regular-staff.md"
+  },
+  {
+    "sets": [
+      "manager",
+      "chief"
+    ],
+    "path": "guide/supervise-tickets.md",
+    "read_when": "At the start",
+    "seed": "guide/supervise-tickets.md"
+  },
+  {
+    "sets": [
+      "worker",
+      "manager",
+      "chief"
+    ],
+    "path": "guide/think-from-the-idea-down.md",
+    "read_when": "At the start",
+    "seed": "guide/think-from-the-idea-down.md"
+  },
+  {
+    "sets": [
+      "worker",
+      "manager",
+      "chief"
+    ],
+    "path": "guide/writing.md",
+    "read_when": "At the start",
+    "seed": "guide/writing.md"
+  },
+  {
+    "sets": [
+      "manager"
+    ],
+    "path": "AGENTS.md",
+    "read_when": "",
+    "seed": "manager/home.md"
+  },
+  {
+    "sets": [
+      "manager"
+    ],
+    "path": "guide/your-job.md",
+    "read_when": "At the start",
+    "seed": "manager/your-job.md"
+  },
+  {
+    "sets": [
+      "manager",
+      "chief"
+    ],
+    "path": "rules/start-rules.md",
+    "read_when": "",
+    "seed": "rules/start-rules.md"
+  },
+  {
+    "sets": [
+      "worker"
+    ],
+    "path": "AGENTS.md",
+    "read_when": "",
+    "seed": "worker/home.md"
+  },
+  {
+    "sets": [
+      "worker"
+    ],
+    "path": "guide/this-computer.md",
+    "read_when": "At the start",
+    "seed": "worker/this-computer.md"
+  },
+  {
+    "sets": [
+      "worker"
+    ],
+    "path": "guide/your-job.md",
+    "read_when": "At the start",
+    "seed": "worker/your-job.md"
+  }
+]

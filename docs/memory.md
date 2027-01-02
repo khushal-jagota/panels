@@ -55,7 +55,7 @@ Ticket is Done, or a day ends
 - **What slowed the Worker** is a short list on each finished Ticket. It uses the cleaned work in a separate question with up to five results. A failure here does not stop filing. It never goes into the memory.
 - **Each Sunday** the agent uses GBrain’s concept synthesis skill to join related pages. On the first Sunday of a month it also follows Phase 5 of the skill: it tries a few clusters, reads the result itself and then does the rest. Each removed page has a copy under `_merged/`, and `restore_page` brings it back for 72 hours.
 
-The work stands in the table `learning_work`, one row for each piece, and runs up to four different finished Workers at a time. When one finishes, the next can start while the others continue. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". This tries only that work, and starts no night. At a usage limit or a login that ended, the work waits 15 minutes and loses nothing. Another account, agent or model ends this wait at once. Work that finished before the memory was on is not read.
+The work stands in the table `learning_work`, one row for each piece, and runs up to four different finished Workers at a time. When one finishes, the next can start while the others continue. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". This tries only that work, and starts no night. At a usage limit or a login that ended, the work waits 15 minutes and uses no try, for however long that lasts. This also holds for a picture, a meeting, the missing links and a page from a connected account. Another account, agent or model ends this wait at once. Work that finished before the memory was on is not read.
 
 What the User writes in a Ticket after it is Done is read once more at the end of that day, if the memory knows the Ticket. The note of the Ticket then changes. A Ticket has one note, also when its first filing failed. The day of a Manager counts also when the Manager was settled or archived on that day. A deleted Manager stays out.
 
@@ -161,6 +161,8 @@ GBrain's own night, `gbrain dream`, tidies the pages. It starts at a quiet momen
 
 GBrain counts the failures of a step and stops asking after three in a day. The page then shows "Try again", which clears that count.
 
+No night starts while an account of the memory is used up. A night that meets a used-up account counts as not finished, and runs again when the account has room.
+
 ## The claims of the night
 
 A claim says who believes what, and how sure they are. The switch "Suggest claims" in Settings is off at first, and GBrain then skips the step and uses no tokens for it. With the switch on, the night reads new and changed pages of the types in `CLAIM_PAGE_TYPES` (`server/memory/brain/claims.ts`): email, Slack, iMessage, conversations, meetings, people and companies. The notes, the lessons, the taste and the guidance are not among them.
@@ -193,11 +195,13 @@ If the agent goes away or the owner switches its model off, searches and saves g
 
 An agent that is signed in on another machine only cannot answer. The questions run on the home machine, in an empty folder.
 
-Each choice can name an account of its agent, with the same picker as elsewhere. All work with that model then runs on this account: the notes, the filing, the night, GBrain's own questions, the check in the setup and the list of models. Without a name, or after the account was removed, it is the default account of the agent. The account is looked up for each question, so GBrain needs no restart for another account. `Memory` compares the accounts in use at each change of the server. If one is new, a start, a failed night, the learning and the failed meetings are tried again at once. The memory never changes the account by itself.
+Each choice can name an account of its agent, with the same picker as elsewhere. All work with that model then runs on this account: the notes, the filing, the night, GBrain's own questions, the check in the setup and the list of models. The first start after the update saves the previous account for each unnamed choice. If an account disappears, learning waits for a new choice. Searches and saves still work. The account is looked up for each question, so GBrain needs no restart for another account. `Memory` compares the accounts in use at each change of the server. If one is new, a start, a failed night, the learning and the failed meetings are tried again at once. The memory never changes the account by itself.
 
 GBrain has no accounts of an agent: it has one key for each provider. So this choice belongs to Regular Staff alone.
 
-At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once.
+At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once. GBrain counts each 429 as a try of its own job, so a long limit ends the job. When there is room again, and before each night, the server sends the jobs that ended like this back with `gbrain jobs retry`. GBrain does not do this itself.
+
+`AgentAnswerRefused` (`server/drivers/core/question.ts`) says if an account is used up. Claude Code gives fields for this in its stream, and they count before its words. `codex exec` gives only a sentence. `MemoryAgents` keeps which model of which account is used up, and when it resets. Settings then shows the sentence of a chat for it. While it is used up, one short question goes to it every 15 minutes, or at its reset if that is sooner. When it answers, all waiting work starts again, in the same way as for another account. A restart forgets this, and the next question finds it out again.
 
 By day, GBrain asks the small model one question for each page that the learning or an account saved, to read its facts. Pages an agent saves can now also trigger fact extraction. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
 

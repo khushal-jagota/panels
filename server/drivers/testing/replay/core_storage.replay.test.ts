@@ -96,7 +96,7 @@ test(
     try {
       await core.start_conversation(
         new ConversationStartRequest({
-          account_id: null,
+          account_id: parse_backend_instance_id('codex'),
           conversation_id: CONVERSATION_ID,
           model: prepared.transcript.model,
           backend_key: parse_backend_instance_id('codex'),

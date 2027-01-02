@@ -26,6 +26,7 @@ export interface ScreenPayload {
 }
 
 export interface ScreenMeta {
+  ios_home_compatibility_level?: unknown;
   screens: ScreenDescriptor | null;
   waiting_screens: ScreenDescriptor | null;
 }

@@ -12,7 +12,7 @@ import { answerOverlays, centeredOn, openOverlay, overlayOf, topOf, type Overlay
 import { isScreensDocument } from './screens/observer';
 import { readJson, writeJson } from './stored_json';
 import { serverScope } from './server_address';
-import { screenRecordingReason } from './earlier_app';
+import { screenRecordingReason } from './permissions_before_move';
 import { holdFirstShow } from './window_activation';
 
 const PERMISSION_PAGE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture';

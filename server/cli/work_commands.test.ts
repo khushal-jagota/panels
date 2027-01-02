@@ -437,7 +437,17 @@ test('send-message names its message and prints acceptance and older answers', a
 // Risk: The Boss has no command for a setting of the memory, or a command sends
 // a choice that nobody passed.
 async function memory_commands_send_only_what_changes() {
-  const page = { choices: { enabled: true }, activity: 'on', problem: null, agents: [] };
+  const page = {
+    choices: { enabled: true },
+    activity: 'on',
+    problem: null,
+    agents: [],
+    accounts: ['claude', 'codex'].map((program) => ({
+      program,
+      account_id: program,
+      name: 'Personal',
+    })),
+  };
   const request = vi.spyOn(http, 'send').mockResolvedValue(page);
   const memory = async (args: string) => {
     const output = await run(['memory', ...args.split(' ')], SERVER);
@@ -456,16 +466,16 @@ async function memory_commands_send_only_what_changes() {
     ]);
     const every_choice = {
       '--notes-model claude': {
-        notes_model: { backend_key: 'claude', account_id: null, model_id: null },
+        notes_model: { backend_key: 'claude', account_id: 'claude', model_id: null },
       },
       '--memory-model codex/a/b': {
-        memory_model: { backend_key: 'codex', account_id: null, model_id: 'a/b' },
+        memory_model: { backend_key: 'codex', account_id: 'codex', model_id: 'a/b' },
       },
       '--writing-model claude/c': {
-        deep_model: { backend_key: 'claude', account_id: null, model_id: 'c' },
+        deep_model: { backend_key: 'claude', account_id: 'claude', model_id: 'c' },
       },
       '--helpers-model codex': {
-        subagent_model: { backend_key: 'codex', account_id: null, model_id: null },
+        subagent_model: { backend_key: 'codex', account_id: 'codex', model_id: null },
       },
       '--only-my-taste true': { only_my_taste: true },
       '--save-during-chats true': { saves_during_chat: true },
@@ -490,7 +500,7 @@ async function memory_commands_send_only_what_changes() {
       { account_id: 'acc_work', program: 'claude', name: 'Work', is_default: false, models: [] },
     ];
     const notes_model = { backend_key: 'claude', account_id: 'acc_work', model_id: 'c' };
-    const memory_model = { ...notes_model, account_id: null };
+    const memory_model = { ...notes_model, account_id: 'claude' };
     request.mockResolvedValue({
       ...page,
       choices: { notes_model, memory_model },
@@ -502,7 +512,7 @@ async function memory_commands_send_only_what_changes() {
     const named = await run('memory choices --notes-model claude@Work/c'.split(' '), SERVER);
     expect(request.mock.lastCall![3]).toEqual({ json_body: { notes_model } });
     expect(named.stdout).toContain('notes_model: claude@Work/c\n');
-    expect(named.stdout).toContain('memory_model: claude/c (the default account, now Personal)');
+    expect(named.stdout).toContain('memory_model: claude@Personal/c');
     request.mockResolvedValue(page);
     for (const [args, method, path] of [
       ['try-again', 'POST', 'memory/try-again'],
@@ -1055,7 +1065,11 @@ test('manager reset, chief reset and manager order post to their own routes', as
 });
 
 test('manager create and configure send complete launch choices and reject partial choices', async () => {
-  const request = vi.spyOn(http, 'send').mockResolvedValue({ id: 'si_created', startup: null });
+  const request = vi.spyOn(http, 'send').mockResolvedValue({
+    id: 'si_created',
+    startup: null,
+    accounts: [{ program: 'codex', account_id: 'codex', name: 'Personal' }],
+  });
   try {
     const created = await run(
       [
@@ -1084,17 +1098,13 @@ test('manager create and configure send complete launch choices and reject parti
           project_id: 'project_vylo',
           frame: '',
           employee_backend: 'codex',
+          employee_account_id: 'codex',
           employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
         },
       },
     ]);
 
-    request.mockResolvedValueOnce({
-      employee_backend: 'codex',
-      employee_launch_model: 'sample-secondary',
-      employee_launch_reasoning_effort: 'high',
-    });
     const configured = await run(
       [
         'manager',
@@ -1116,6 +1126,7 @@ test('manager create and configure send complete launch choices and reject parti
       {
         json_body: {
           employee_backend: 'codex',
+          employee_account_id: 'codex',
           employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
         },
@@ -1211,6 +1222,23 @@ test('a named account becomes its ID, and a wrong or signed-out one is refused b
   };
   const agent = (id: string) => ({ kind: 'agent', id });
   try {
+    const sole = await panels(['ticket', 'create'], {
+      employee_backend: 'codex',
+      employee_launch_model: 'sample',
+      stage_reviewers: { needs_work: agent('codex/sample/high') },
+    });
+    expect(sole.writes).toEqual([
+      [
+        'POST',
+        '/api/tickets',
+        {
+          employee_backend: 'codex',
+          employee_launch_model: 'sample',
+          employee_account_id: 'codex',
+          stage_reviewers: { needs_work: agent('codex@codex/sample/high') },
+        },
+      ],
+    ]);
     const saved = { ...choice, employee_account_id: 'acc_work' };
     const restarted = await panels(['ticket', 'restart-worker', 't_1', '--account', 'work']);
     expect(restarted.writes).toEqual([['POST', '/api/tickets/t_1/restart-worker', saved]]);
@@ -1241,6 +1269,28 @@ test('a named account becomes its ID, and a wrong or signed-out one is refused b
       ],
     ]);
     for (const [args, input, reason] of [
+      [['ticket', 'create'], choice, 'Choose an account for claude'],
+      [
+        ['ticket', 'edit', 't_1'],
+        { stage_reviewers: { needs_work: agent('claude/sample/') } },
+        'Choose an account for claude',
+      ],
+      [
+        ['subagent', 'start', '--backend', 'claude', '--title', 'Help', '--message', 'Read'],
+        undefined,
+        'Choose an account for claude',
+      ],
+      [
+        ['manager', 'create', '--title', 'Help', '--backend', 'claude', '--model', 'sample'],
+        undefined,
+        'Choose an account for claude',
+      ],
+      [['memory', 'choices', '--notes-model', 'claude'], undefined, 'Choose an account for claude'],
+      [
+        ['schedule', 'edit', 'nightly', '--input-json', '-'],
+        choice,
+        'Choose an account for claude',
+      ],
       [['ticket', 'restart-worker', 't_1', '--account', 'Nobody'], undefined, '"Personal", "Work"'],
       [
         ['ticket', 'restart-worker', 't_1', '--account', 'Team 2'],

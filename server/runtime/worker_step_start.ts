@@ -42,6 +42,7 @@ import { has_current_filed_text } from '../tickets/data/filed_texts.ts';
 import { stage_before } from '../tickets/logic/rules/rounds.ts';
 import { stage_ownership_mode } from '../tickets/logic/rules/stages.ts';
 import * as conversation_start from './conversation_start.ts';
+import { read_stages_in_files } from '../starting_files/homes.ts';
 import * as worker_memory from './worker_memory.ts';
 import * as needs from '../needs/data.ts';
 import { can_execute_machine, machine_was_away_since } from '../tickets/locale_configuration.ts';
@@ -319,6 +320,7 @@ async function _admitted_start_ready_worker_step(
                   step_attempts.current_decision(sql, current_ticket),
                 ),
                 has_last_text: has_current_filed_text(sql, current_ticket),
+                stages_in_files: read_stages_in_files(sql, ticket_id),
                 previous_command_run:
                   before?.ownership_mode === 'command'
                     ? latest_ended_stage_run(sql, ticket_id, before.id)
@@ -499,6 +501,7 @@ export async function tell_a_worker_it_lost_its_memory(
               ticket,
               database.read((sql) => has_current_filed_text(sql, ticket)),
               database.read((sql) => ticket_repositories_text(sql, ticket)),
+              database.read((sql) => read_stages_in_files(sql, ticket_id)),
             ),
           ),
           {

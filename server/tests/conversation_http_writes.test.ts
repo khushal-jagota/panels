@@ -12,7 +12,7 @@ test('sealed HTTP scope drains a real owner-read after BUSY and propagates seman
   store.create_conversation(
     resolve_conversation_start_request(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: 'http',
         model: 'model',
         workspace_folder: '/workspace',

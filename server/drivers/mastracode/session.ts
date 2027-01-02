@@ -2,7 +2,7 @@
 import '../../core/take_settings.ts';
 import { readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../core/record_stream.ts';
 import { pathToFileURL } from 'node:url';
 import { dangerous_mode_policy } from './dangerous_mode_policy.ts';
 const [entry, resource, choice, saved, access, skills] = process.argv.slice(2);
@@ -144,8 +144,8 @@ async function main() {
       throw new Error(result.error?.message ?? 'MastraCode did not confirm completion.');
     emit({ type: 'result', thread, text: result.text });
   }
-  const input = createInterface({ input: process.stdin });
-  input.on('line', (line) => {
+  const input = read_records(process.stdin);
+  input.on('data', (line) => {
     const msg = JSON.parse(line);
     if (msg.stop) session.abort();
     else void prompt(msg.text).catch(fail);

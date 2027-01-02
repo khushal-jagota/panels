@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { mkdir, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
-import { prepare_agent_home } from '../../agent_homes/agent_home.ts';
+import { LOGS_DIRECTORY, prepare_agent_home } from '../../agent_homes/agent_home.ts';
 import { dirname, join, resolve } from 'node:path';
 import { OWNERSHIP_FILE } from '../contracts.ts';
 import {
@@ -201,13 +201,16 @@ async function prepare_main_checkout(
   if (entry?.isSymbolicLink()) throw new Error('Ticket workspace must not be a symlink');
   const marker = await json<WorkspaceMarker>(marker_path);
   if (marker.ticket_id !== ticket_id) throw new Error('Ticket workspace ownership does not match');
-  await prepare_agent_home(
-    root,
-    'worker',
-    undefined,
-    options.staff_command,
-    options.memory_enabled,
-  );
+  if (options.without_instructions) await mkdir(join(root, LOGS_DIRECTORY), { recursive: true });
+  else
+    await prepare_agent_home(
+      root,
+      'worker',
+      undefined,
+      options.staff_command,
+      options.memory_enabled,
+      options.starting_home,
+    );
   await mkdir(ticket_artifacts_folder(root), { recursive: true });
   const repository_url = repository?.repository_url ?? null;
   let default_branch = repository?.starting_branch ?? repository?.default_branch ?? null;

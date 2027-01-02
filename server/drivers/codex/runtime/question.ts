@@ -3,11 +3,13 @@ import {
   ask_program,
   json_lines,
   refusal_from_words,
+  used_up_from_words,
   TOOLS_PASS,
   type AgentAnswer,
   type AgentQuestion,
 } from '../../core/question.ts';
 import type { ExecutorDriverHost } from '../../core/executor.ts';
+import { codex_account_limit } from './account_limit.ts';
 import { CodexAuthReading, read_a_failed_turn } from './auth_failure.ts';
 
 /** GBrain takes the tools of Claude away in the same way when it asks a question. */
@@ -90,9 +92,14 @@ export async function answer_codex_question(
   if (code !== 0 || text === undefined || usage === undefined) {
     const words = failure || err.trim().slice(-1000) || 'Codex gave no answer';
     const reading = read_a_failed_turn({ error_summary: words, standard_error_this_turn: err });
+    if (reading === CodexAuthReading.login_is_rejected)
+      throw new AgentAnswerRefused('signed_out', words);
+    // `codex exec` gives only the sentence. The field for the cause is in its app server alone.
+    const error = { message: words, codexErrorInfo: 'usageLimitExceeded', additionalDetails: null };
     throw new AgentAnswerRefused(
-      reading === CodexAuthReading.login_is_rejected ? 'signed_out' : refusal_from_words(words),
+      refusal_from_words(words),
       words,
+      codex_account_limit(error, new Date()) ?? used_up_from_words(words),
     );
   }
   return {
