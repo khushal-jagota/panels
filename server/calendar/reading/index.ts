@@ -13,7 +13,6 @@ import {
   DAYS_IN_ONE_QUESTION,
   EVENTS_IN_ONE_WRITE,
   FAILING_SECONDS,
-  FARTHEST_DAYS,
   LONGEST_WAIT_SECONDS,
   LOOK_MILLISECONDS,
   NEAREST_DAYS,
@@ -72,21 +71,42 @@ interface Failing {
   /** In words of the service. Null if it did not answer. */
   readonly why: string | null;
 }
-/** Dates that the readings of a calendar do not follow, and that somebody looks at. */
-interface FarDates {
+/** Dates that the readings of a calendar do not follow, in parts that the service can answer. */
+interface FarPart {
   readonly dates: DayRange;
+  /** -Infinity while somebody waits for it. */
   read_at: number;
+  /** The service refuses these dates. This says nothing of the others. */
+  refused: Failing | null;
+}
+interface FarLook {
+  readonly dates: DayRange;
+  /** The nearest ones first. */
+  readonly parts: readonly FarPart[];
+  /** Null if no screen asked. Then the home reads them once, and does not follow them. */
+  on_screen_at: number | null;
 }
 interface CalendarWork {
   read_at: number;
-  /** The newest complete reading. */
-  whole_at: number;
-  /** The last one stays, and the home asks again while a calendar is on a screen. */
-  far: FarDates[];
+  far: FarLook[];
+  far_failing: Failing | null;
+  /** New dates are in, and no screen heard it. */
+  far_to_tell: boolean;
+  /** The two kinds of reading take turns, so a long one does not hold the other up. */
+  far_was_last: boolean;
+  /** False if the service refused the newest mark, so each reading is a whole one. */
+  marks_last: boolean;
   running: 'long' | 'short' | null;
   failing: Failing | null;
-  /** Newer than the saved one. An answer with no news writes nothing, also not its mark. */
-  mark: string | null;
+  /**
+   * Counts before the saved one, because an answer with no news writes nothing, also not its mark.
+   * Undefined: the saved one counts. Null: the next reading is a whole one.
+   */
+  mark: string | null | undefined;
+  /** What the home could not take in, with its version. To try the same again changes nothing. */
+  readonly broken: Map<string, string | null>;
+  /** What far dates have and the home cannot read. A whole reading of the others says nothing of it. */
+  readonly far_left_out: Set<string>;
 }
 /** Somebody asked for a look at once, and waits for it. */
 interface Asked {
@@ -113,6 +133,8 @@ export class Reading {
   private readonly work = new Map<string, AccountWork>();
   private readonly running = new Set<Promise<void>>();
   private screen_until = 0;
+  /** Until then the open windows said themselves which dates they show. */
+  private named_until = 0;
   private timer: ReturnType<typeof setInterval> | undefined;
   private closed = false;
   constructor(runtime: ReadingRuntime) {
@@ -136,26 +158,31 @@ export class Reading {
   // ---- What others ask --------------------------------------------------------------------------
 
   /** A calendar is on a screen. The first word of it asks all accounts at once. */
-  on_screen(): void {
+  on_screen(dates: DayRange | null): void {
     const now = this.runtime.now_ms();
     const was_open = now < this.screen_until;
     this.screen_until = now + SCREEN_LASTS_SECONDS * 1000;
+    if (dates) {
+      this.named_until = this.screen_until;
+      this.look_at_dates(dates, null, true);
+    }
     if (was_open) return;
     for (const { account_id } of this.runtime.database.read(accounts_on))
       void this.look_now(account_id, { by: null });
   }
-  /** Somebody looks at these dates. What the readings do not follow there is asked at once. */
-  look_at_dates(dates: DayRange, calendar_ids: readonly string[] | null): void {
+  /**
+   * Somebody looks at these dates. What the readings do not follow there is asked at once, and a
+   * calendar on a screen goes on to follow them.
+   */
+  look_at_dates(
+    dates: DayRange,
+    calendar_ids: readonly string[] | null,
+    is_on_screen: boolean,
+  ): void {
     const { database, now_ms } = this.runtime;
     const now = now_ms();
     const today = day_in(this.now(), 'UTC');
-    const is_open_end = days_apart(dates.from, dates.until) > 2 * FARTHEST_DAYS;
-    const asked = is_open_end
-      ? {
-          from: later(dates.from, add_days(today, -FARTHEST_DAYS)),
-          until: earlier(dates.until, add_days(today, FARTHEST_DAYS)),
-        }
-      : dates;
+    const lasts = is_on_screen && now < this.screen_until ? ON_SCREEN_SECONDS : OTHERWISE_SECONDS;
     let is_new = false;
     for (const account of database.read(accounts_on))
       for (const calendar of database.read((sql) => calendars_of(sql, account.account_id))) {
@@ -163,24 +190,52 @@ export class Reading {
         const followed = followed_dates(calendar);
         if (!complete || followed === null || !can_reach(fields.access, 'busy_times')) continue;
         if (calendar_ids && !calendar_ids.includes(calendar_id)) continue;
+        const gaps = without(dates, followed);
+        if (!gaps.length) continue;
         const one = this.calendar_work(this.work_of(account), calendar_id);
-        for (const gap of without(asked, followed))
-          for (const part of parts_of(gap)) {
-            const known = one.far.find(
-              ({ dates: { from, until } }) => from <= part.from && until >= part.until,
-            );
-            const newest = known ?? { dates: part, read_at: -Infinity };
-            if (now >= newest.read_at + OTHERWISE_SECONDS * 1000) {
-              newest.read_at = -Infinity;
-              is_new = true;
-            }
-            one.far = [
-              ...one.far.filter((other) => other !== known && other.read_at === -Infinity),
-              newest,
-            ];
-          }
+        const known = one.far.find((other) => is_same_range(other.dates, dates));
+        const look: FarLook = known ?? {
+          ...{ dates, on_screen_at: null },
+          parts: gaps
+            .flatMap(parts_of)
+            .sort((a, b) => days_between(a, today) - days_between(b, today))
+            .map((part) => ({
+              ...{ dates: part, refused: null },
+              read_at: Math.max(
+                -Infinity,
+                ...one.far
+                  .flatMap(({ parts }) => parts)
+                  .filter((other) => !without(part, [other.dates]).length)
+                  .map(({ read_at }) => read_at),
+              ),
+            })),
+        };
+        if (is_on_screen) look.on_screen_at = now;
+        for (const part of look.parts) {
+          if (now >= part.read_at + lasts * 1000) part.read_at = -Infinity;
+          if (part.read_at === -Infinity) is_new = true;
+        }
+        one.far = [...one.far.filter((other) => other !== known), look];
+        this.forget_looks(one, now);
       }
     if (is_new) this.look();
+  }
+  /** A window that does not name its dates shows those that a screen asked for last. */
+  private newest_look(far: readonly FarLook[], now: number): FarLook | undefined {
+    if (now < this.named_until) return undefined;
+    return far.findLast(({ on_screen_at }) => on_screen_at !== null);
+  }
+  /** Of the looks that are read, the home follows only the newest of a screen and the open ones. */
+  private forget_looks(one: CalendarWork, now: number): void {
+    const newest = this.newest_look(one.far, now);
+    one.far = one.far.filter(
+      (look) =>
+        look === newest ||
+        is_open(look, now) ||
+        look.parts.some(
+          ({ read_at }) => read_at === -Infinity || now < read_at + OTHERWISE_SECONDS * 1000,
+        ),
+    );
   }
   /** Ends when each calendar of the account was asked once, or could not answer. */
   async look_now(account_id: string, { by, outside_event_ids = [] }: LookCause): Promise<void> {
@@ -272,8 +327,15 @@ export class Reading {
     let one = work.calendars.get(calendar_id);
     if (!one) {
       one = {
-        ...{ read_at: -Infinity, whole_at: -Infinity, far: [] },
-        ...{ running: null, failing: null, mark: null },
+        ...{ read_at: -Infinity, running: null, failing: null, mark: undefined },
+        ...{
+          far: [],
+          far_failing: null,
+          far_to_tell: false,
+          far_was_last: false,
+          marks_last: true,
+        },
+        ...{ broken: new Map(), far_left_out: new Set() },
       };
       work.calendars.set(calendar_id, one);
     }
@@ -305,17 +367,22 @@ export class Reading {
     for (const calendar of calendars) {
       const one = this.calendar_work(work, calendar.calendar_id);
       const is_asked = work.asked.some(({ left }) => left?.has(calendar.calendar_id));
-      if (one.running || !can_ask(one.failing, is_asked, now)) continue;
+      if (one.running) continue;
       const far = calendar.complete ? this.far_due(one, now) : undefined;
-      if (!one.failing && !is_asked && !far && !this.is_due(calendar, one, now)) continue;
-      if (nearest_first && !calendar.complete && !needs_nearest(calendar)) continue;
-      const size =
-        !far && calendar.complete && (one.mark ?? calendar.mark) !== null ? 'short' : 'long';
+      const is_due =
+        can_ask(one.failing, is_asked, now) &&
+        (one.failing !== null || is_asked || this.is_due(calendar, one, now)) &&
+        !(nearest_first && !calendar.complete && !needs_nearest(calendar));
+      if (!far && !is_due) continue;
+      const takes_far = far && (!is_due || (!is_asked && !one.far_was_last));
+      const has_mark = calendar.complete && mark_of(calendar, one) !== null && one.marks_last;
+      const size = !takes_far && has_mark ? 'short' : 'long';
       const same = [...work.calendars.values()].filter(({ running }) => running === size);
       if (same.length >= (size === 'long' ? LONG_AT_ONCE : SHORT_AT_ONCE)) continue;
       one.running = size;
+      one.far_was_last = Boolean(takes_far);
       this.run(
-        (far
+        (takes_far
           ? this.read_far(account, work, calendar, one, far)
           : this.read_calendar(account, work, calendar, one)
         ).finally(() => (one.running = null)),
@@ -335,8 +402,6 @@ export class Reading {
   }
   private is_due(calendar: CalendarRow, one: CalendarWork, now: number): boolean {
     if (!calendar.complete) return true;
-    // Some calendars have no mark that lasts, and a complete reading each time is long.
-    if ((one.mark ?? calendar.mark) === null) return now >= one.whole_at + OTHERWISE_SECONDS * 1000;
     const seconds =
       calendar.fields.holds !== 'events'
         ? SELDOM_SECONDS
@@ -345,9 +410,28 @@ export class Reading {
           : OTHERWISE_SECONDS;
     return now >= one.read_at + seconds * 1000;
   }
-  private far_due({ far }: CalendarWork, now: number): FarDates | undefined {
-    const again = now < this.screen_until ? now - OTHERWISE_SECONDS * 1000 : -Infinity;
-    return far.find(({ read_at }) => read_at <= again);
+  /** The one that waited longest. */
+  private far_due({ far, far_failing }: CalendarWork, now: number): FarPart | undefined {
+    if (!can_ask(far_failing, false, now)) return undefined;
+    const newest = this.newest_look(far, now);
+    const screen_is_open = now < this.screen_until;
+    let due: FarPart | undefined;
+    for (const look of far.toReversed()) {
+      const is_visible = screen_is_open && (look === newest || is_open(look, now));
+      const seconds = is_visible
+        ? ON_SCREEN_SECONDS
+        : look === newest
+          ? OTHERWISE_SECONDS
+          : Infinity;
+      for (const part of look.parts)
+        if (
+          can_ask(part.refused, false, now) &&
+          (part.read_at === -Infinity || now >= part.read_at + seconds * 1000) &&
+          (!due || part.read_at < due.read_at)
+        )
+          due = part;
+    }
+    return due;
   }
   private run(work: Promise<void>): void {
     const one: Promise<void> = work
@@ -402,8 +486,8 @@ export class Reading {
     const asked = work.asked.filter(({ left }) => left?.has(calendar_id));
     const causes = asked.map(({ cause }) => cause).filter((cause) => cause !== null);
     const came = needs_nearest(calendar)
-      ? await this.read_nearest(account, calendar)
-      : await this.read_changes(account, calendar, one, causes, asked.length > 0);
+      ? await this.read_nearest(account, calendar, one)
+      : await this.read_changes(account, calendar, one, causes);
     if (came.is === 'read') {
       one.failing = null;
       // The first import has a second part, which is due at once.
@@ -422,27 +506,77 @@ export class Reading {
     work: AccountWork,
     calendar: CalendarRow,
     one: CalendarWork,
-    far: FarDates,
+    far: FarPart,
   ): Promise<void> {
-    const came = await this.take_far(account, calendar, far.dates);
-    if (came.is === 'read') {
-      one.failing = null;
-      far.read_at = this.runtime.now_ms();
-      if (far !== one.far.at(-1)) one.far = one.far.filter((other) => other !== far);
-    } else if (came.is !== 'off') one.failing = this.failed(one.failing, came);
-    this.show_failing(account, work);
+    const came = await this.take_far(account, calendar, one, far.dates);
+    const now = this.runtime.now_ms();
+    if (came.is === 'refused') {
+      console.error('a calendar service refused dates', calendar.calendar_id, came.why);
+      far.refused = this.failed(far.refused, came);
+    } else if (came.is !== 'off' && came.is !== 'read')
+      one.far_failing = this.failed(one.far_failing, came);
+    if (came.is !== 'read') return;
+    one.far_failing = null;
+    for (const { parts } of one.far)
+      for (const part of parts)
+        if (!without(part.dates, [far.dates]).length) [part.read_at, part.refused] = [now, null];
+    this.forget_looks(one, now);
+    this.note_far_read(account, calendar, one, far.dates);
+  }
+  /** The open screens hear of it once, when all the dates of one look are there. */
+  private note_far_read(
+    account: AccountRow,
+    { calendar_id }: CalendarRow,
+    one: CalendarWork,
+    dates: DayRange,
+  ): void {
+    const now = this.runtime.database.read((sql) => calendar_of(sql, calendar_id));
+    const is_first = now !== undefined && without(dates, now.read_once).length > 0;
+    if (is_first) one.far_to_tell = true;
+    const is_ready = one.far.some(
+      ({ parts }) =>
+        parts.some((part) => is_same_range(part.dates, dates)) &&
+        !parts.some(({ read_at, refused }) => read_at === -Infinity && !refused),
+    );
+    const tells = one.far_to_tell && is_ready;
+    if (!is_first && !tells) return;
+    const save = (tx: TransactionSql): void => {
+      const row = calendar_of(tx, calendar_id);
+      if (row) save_read_once(tx, row, [dates]);
+    };
+    if (tells) this.write(account, (tx) => with_revision(tx, () => save(tx)));
+    else this.write(account, save, 'silent');
+    if (tells) one.far_to_tell = false;
   }
   private async take_far(
     account: AccountRow,
     calendar: CalendarRow,
+    one: CalendarWork,
     dates: DayRange,
   ): Promise<Came> {
-    const { calendar_id, outside_id } = calendar;
     const act: FarAct = { id: randomUUID(), count: 0 };
-    const answer = await this.take_all(account, calendar, { is: 'dates', dates }, [], act);
-    if (answer.is !== 'complete') return answer.is === 'mark_too_old' ? LATER : answer;
+    const answer = await this.take_all(account, calendar, one, { is: 'dates', dates }, [], act);
+    const came =
+      answer.is === 'complete'
+        ? await this.take_far_missing(account, calendar, answer.seen, dates, act)
+        : answer.is === 'mark_too_old'
+          ? LATER
+          : answer;
+    if (!act.count) return came;
+    const ended = this.write(account, (tx, row) => end_far_act(tx, row, act, this.runtime.apply));
+    return ended === OFF ? { is: 'off' } : came;
+  }
+  /** Each event that did not come is asked for by itself, because it can have moved. */
+  private async take_far_missing(
+    account: AccountRow,
+    calendar: CalendarRow,
+    seen: ReadonlySet<string>,
+    dates: DayRange,
+    act: FarAct,
+  ): Promise<Came> {
+    const { calendar_id, outside_id } = calendar;
     const followed = followed_dates(calendar) ?? [];
-    const missing = this.missing(calendar_id, answer.seen, dates).filter(
+    const missing = this.missing(calendar_id, seen, dates).filter(
       (copy) => !followed.some((range) => missing_copies([copy], range).length),
     );
     const service = calendar_services.get(account.service)!;
@@ -464,27 +598,25 @@ export class Reading {
       );
       if (taken === OFF) return { is: 'off' };
     }
-    const saved = this.write(account, (tx, row) => {
-      end_far_act(tx, row, act, this.runtime.apply);
-      const now = calendar_of(tx, calendar_id);
-      if (!now || !without(dates, now.read_once).length) return;
-      with_revision(tx, () => save_read_once(tx, now, [dates]));
-    });
-    return saved === OFF ? { is: 'off' } : { is: 'read' };
+    return { is: 'read' };
   }
   private answer_asked(work: AccountWork, one: Asked): void {
     if (one.left?.size !== 0) return;
     work.asked = work.asked.filter((other) => other !== one);
     one.done.resolve();
   }
-  private async read_nearest(account: AccountRow, calendar: CalendarRow): Promise<Came> {
+  private async read_nearest(
+    account: AccountRow,
+    calendar: CalendarRow,
+    one: CalendarWork,
+  ): Promise<Came> {
     const zone = this.runtime.database.read((sql) => home_time_zone(sql, account.person_id));
     const today = day_in(this.now(), zone);
     const dates: DayRange = {
       from: add_days(today, -NEAREST_DAYS.before),
       until: add_days(today, NEAREST_DAYS.after),
     };
-    const answer = await this.take_all(account, calendar, { is: 'dates', dates }, []);
+    const answer = await this.take_all(account, calendar, one, { is: 'dates', dates }, []);
     if (answer.is !== 'complete') return answer.is === 'mark_too_old' ? LATER : answer;
     const saved = this.write(account, (tx) =>
       with_revision(tx, () =>
@@ -502,43 +634,39 @@ export class Reading {
     calendar: CalendarRow,
     one: CalendarWork,
     causes: readonly Cause[],
-    somebody_waits: boolean,
   ): Promise<Came> {
     const { calendar_id } = calendar;
-    const mark = one.mark ?? calendar.mark;
+    const mark = mark_of(calendar, one);
     const what = mark === null ? ({ is: 'everything' } as const) : ({ is: 'since', mark } as const);
-    const answer = await this.take_all(account, calendar, what, causes);
+    const answer = await this.take_all(account, calendar, one, what, causes);
     if (answer.is === 'mark_too_old') {
       if (what.is === 'everything') return LATER;
-      one.mark = null;
-      const forgotten = this.write(account, (tx) => set_mark(tx, calendar_id, null), 'silent');
-      if (forgotten === OFF) return { is: 'off' };
-      return somebody_waits
-        ? this.read_changes(account, { ...calendar, mark: null }, one, causes, false)
-        : { is: 'read' };
+      // The saved one stays, because after a start the service only refuses it again.
+      [one.mark, one.marks_last] = [null, false];
+      return this.read_changes(account, calendar, one, causes);
     }
     if (answer.is !== 'complete') return answer;
     if (answer.mark === null) throw new Error('The service gave no mark with a whole calendar.');
-    if (what.is === 'everything') {
-      const ended = await this.end_whole_reading(account, calendar, answer.seen, answer.mark);
-      if (ended.is === 'read') [one.mark, one.whole_at] = [null, this.runtime.now_ms()];
-      return ended;
-    }
+    if (what.is === 'everything')
+      return this.end_whole_reading(account, calendar, one, answer.seen, answer.mark);
+    one.marks_last = true;
     if (!answer.had_news) {
       one.mark = answer.mark.mark;
       return { is: 'read' };
     }
-    one.mark = null;
-    // Without a mark, the next reading is a complete one.
     const next = answer.needs_complete ? null : answer.mark.mark;
-    if (answer.needs_complete) one.whole_at = -Infinity;
     const saved = this.write(account, (tx) => set_mark(tx, calendar_id, next), 'silent');
-    return saved === OFF ? { is: 'off' } : { is: 'read' };
+    if (saved === OFF) return { is: 'off' };
+    one.mark = answer.needs_complete ? null : undefined;
+    return answer.needs_complete
+      ? this.read_changes(account, calendar, one, causes)
+      : { is: 'read' };
   }
   /** Only here does an event go because it did not come. */
   private async end_whole_reading(
     account: AccountRow,
     calendar: CalendarRow,
+    one: CalendarWork,
     seen: ReadonlySet<string>,
     mark: Mark,
   ): Promise<Came> {
@@ -547,34 +675,49 @@ export class Reading {
     // A series goes before its days, or each day would first follow the rule again.
     missing.sort((a, b) => (a.day === '' ? 0 : 1) - (b.day === '' ? 0 : 1));
     for (const some of in_parts(missing, () => 1)) {
-      const taken = this.take(account, calendar_id, [], (one) => one.take_missing(some));
+      const taken = this.take(account, calendar_id, [], (into) => into.take_missing(some));
       if (taken === OFF) return { is: 'off' };
       await next_turn();
+    }
+    const over = this.runtime.database
+      .read((sql) =>
+        sql.all<{ outside_event_id: string; day: string }>(
+          'SELECT outside_event_id,day FROM calendar_left_out WHERE calendar_id=?',
+          [calendar_id],
+        ),
+      )
+      .filter(({ outside_event_id, day }) => {
+        const key = copy_key(outside_event_id, day);
+        return !seen.has(key) && !one.far_left_out.has(key);
+      });
+    const [from, until] = [mark.dates?.from ?? null, mark.dates?.until ?? null];
+    const is_known =
+      calendar.complete && calendar.read_from === from && calendar.read_until === until;
+    if (is_known && !over.length) {
+      one.mark = mark.mark;
+      return { is: 'read' };
     }
     const now = this.runtime.now_ms();
     const saved = this.write(account, (tx) =>
       with_revision(tx, () => {
-        const left_out = tx.all<{ outside_event_id: string; day: string }>(
-          'SELECT outside_event_id,day FROM calendar_left_out WHERE calendar_id=?',
-          [calendar_id],
-        );
-        for (const { outside_event_id, day } of left_out)
-          if (!seen.has(copy_key(outside_event_id, day)))
-            tx.run(
-              'DELETE FROM calendar_left_out WHERE calendar_id=? AND outside_event_id=? AND day=?',
-              [calendar_id, outside_event_id, day],
-            );
+        for (const { outside_event_id, day } of over)
+          tx.run(
+            'DELETE FROM calendar_left_out WHERE calendar_id=? AND outside_event_id=? AND day=?',
+            [calendar_id, outside_event_id, day],
+          );
         tx.run(
           `UPDATE calendar_calendars SET mark=?,complete=1,read_from=?,read_until=?,
              compared_at=coalesce(compared_at,?) WHERE calendar_id=?`,
-          [mark.mark, mark.dates?.from ?? null, mark.dates?.until ?? null, now, calendar_id],
+          [mark.mark, from, until, now, calendar_id],
         );
         // The dates move on with the calendar, and the old ones stay here.
         const before = calendar_of(tx, calendar_id);
         if (before && mark.dates) save_read_once(tx, before, followed_dates(calendar) ?? []);
       }),
     );
-    return saved === OFF ? { is: 'off' } : { is: 'read' };
+    if (saved === OFF) return { is: 'off' };
+    one.mark = undefined;
+    return { is: 'read' };
   }
   /** The copies with something on these dates that an answer did not bring. */
   private missing(
@@ -591,10 +734,14 @@ export class Reading {
       );
     });
   }
-  /** Asks for all parts of one answer and takes each in as it comes. */
+  /**
+   * Asks for all parts of one answer. In the first import each part shows as it comes, and only what
+   * went waits for the end. Later all of it waits, so an answer that breaks changes nothing.
+   */
   private async take_all(
     account: AccountRow,
     calendar: CalendarRow,
+    work: CalendarWork,
     first: ChangesQuestion['what'],
     causes: readonly Cause[],
     far_act: FarAct | null = null,
@@ -613,6 +760,27 @@ export class Reading {
     const service = calendar_services.get(account.service)!;
     const seen = new Set<string>();
     let [had_news, needs_complete] = [false, false];
+    let waiting: Found[] = [];
+    const take = async (news: readonly Found[]): Promise<boolean> => {
+      for (const some of in_parts(news, size_of)) {
+        const taken = this.take(
+          ...[account, calendar_id, causes],
+          (one) => {
+            one.take(some);
+            return one;
+          },
+          far_act,
+        );
+        if (taken === OFF) return false;
+        for (const [key, version] of taken.broken) {
+          work.broken.set(key, version);
+          if (far_act) work.far_left_out.add(key);
+        }
+        needs_complete ||= taken.needs_complete;
+        await next_turn();
+      }
+      return true;
+    };
     for (let what = first; ;) {
       const question: ChangesQuestion = { calendar_id: outside_id, access: fields.access, what };
       const speak = speak_for(this.runtime.connections, account);
@@ -620,26 +788,31 @@ export class Reading {
       if (this.closed) return { is: 'off' };
       if (answer.is !== 'part' && answer.is !== 'complete') return answer;
       if (first.is !== 'since') for (const one of answer.found) note_seen(seen, one);
-      const { database } = this.runtime;
-      const news = database.read((sql) =>
-        answer.found.filter((one) => is_news(sql, calendar_id, one)),
+      if (far_act)
+        for (const one of answer.found)
+          if (one.is === 'unreadable') work.far_left_out.add(key_of(one));
+      // The database does not know yet what waits, so a later word on the same event is news.
+      const touched = new Set(waiting.map((one) => outside_of(one).event_id));
+      const news = this.runtime.database.read((sql) =>
+        answer.found.filter((one) => {
+          const { event_id } = outside_of(one);
+          const is_one = touched.has(event_id) || is_news(sql, calendar_id, one, work.broken);
+          if (is_one) touched.add(event_id);
+          return is_one;
+        }),
       );
       had_news ||= news.length > 0;
-      for (const some of in_parts(news, size_of)) {
-        const taken = this.take(
-          ...[account, calendar_id, causes],
-          (one) => {
-            one.take(some);
-            return one.needs_complete;
-          },
-          far_act,
-        );
-        if (taken === OFF) return { is: 'off' };
-        needs_complete ||= taken;
-        await next_turn();
+      if (calendar.complete) waiting.push(...news);
+      else {
+        const back = new Set(news.map((one) => key_of(one)));
+        const went = news.filter(({ is }) => is === 'deleted');
+        waiting = [...waiting.filter((one) => !back.has(key_of(one))), ...went];
+        if (!(await take(news.filter(({ is }) => is !== 'deleted')))) return { is: 'off' };
       }
-      if (answer.is === 'complete')
+      if (answer.is === 'complete') {
+        if (!(await take(waiting))) return { is: 'off' };
         return { is: 'complete', mark: answer.mark, seen, had_news, needs_complete };
+      }
       what = { is: 'next_part', next: answer.next };
     }
   }
@@ -806,6 +979,9 @@ export class Reading {
       write: (change: (tx: TransactionSql) => void, signal?: 'silent') =>
         this.write(account, change, signal) !== OFF,
       newest_mark: (calendar_id: string) => work.calendars.get(calendar_id)?.mark ?? null,
+      read_whole: (calendar_id: string) => {
+        this.calendar_work(work, calendar_id).mark = null;
+      },
     };
   }
   private now(): string {
@@ -827,15 +1003,27 @@ const needs_nearest = ({ complete, read_from }: CalendarRow): boolean =>
 /** The own calendars come first. */
 const order = ({ fields, position }: CalendarRow): number =>
   (fields.main ? 0 : 1000) + (fields.followed ? 1000 : 0) + position;
-const earlier = (one: string, other: string): string => (one < other ? one : other);
-const later = (one: string, other: string): string => (one > other ? one : other);
-function* parts_of({ from, until }: DayRange): Generator<DayRange> {
+function parts_of({ from, until }: DayRange): DayRange[] {
+  const parts: DayRange[] = [];
   for (let start = from; start < until;) {
-    const end = earlier(add_days(start, DAYS_IN_ONE_QUESTION), until);
-    yield { from: start, until: end };
+    const is_last = days_apart(start, until) <= DAYS_IN_ONE_QUESTION;
+    const end = is_last ? until : add_days(start, DAYS_IN_ONE_QUESTION);
+    parts.push({ from: start, until: end });
     start = end;
   }
+  return parts;
 }
+const days_between = ({ from, until }: DayRange, day: string): number =>
+  day < from ? days_apart(day, from) : day > until ? days_apart(until, day) : 0;
+const is_same_range = (one: DayRange, other: DayRange): boolean =>
+  one.from === other.from && one.until === other.until;
+const is_open = ({ on_screen_at }: FarLook, now: number): boolean =>
+  on_screen_at !== null && now < on_screen_at + SCREEN_LASTS_SECONDS * 1000;
+const mark_of = (calendar: CalendarRow, one: CalendarWork): string | null =>
+  calendar.complete && one.mark !== undefined ? one.mark : calendar.mark;
+const outside_of = (found: Found) => ('outside' in found ? found.outside : found.event.outside);
+const key_of = (found: Found): string =>
+  copy_key(outside_of(found).event_id, outside_of(found).day);
 const save_read_once = (
   tx: TransactionSql,
   { calendar_id, read_once }: CalendarRow,
@@ -848,7 +1036,7 @@ const save_read_once = (
 const set_mark = (tx: TransactionSql, calendar_id: string, mark: string | null) =>
   tx.run('UPDATE calendar_calendars SET mark=? WHERE calendar_id=?', [mark, calendar_id]);
 function note_seen(seen: Set<string>, found: Found): void {
-  const { event_id, day } = 'outside' in found ? found.outside : found.event.outside;
+  const { event_id, day } = outside_of(found);
   if (found.is === 'deleted' && day === null) return;
   seen.add(copy_key(event_id, day));
   if (found.is !== 'series_with_days') return;

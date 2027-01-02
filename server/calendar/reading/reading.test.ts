@@ -142,11 +142,43 @@ test('an event goes only when a whole answer does not have it', async () => {
 
   google.before_part = () => {};
   google.fails.clear();
-  await home.wait(300);
+  await home.wait(15);
   expect(titles('2027-01-12', '2027-01-13')).toEqual([
     '2027-01-12T15:00 Stays',
     '2027-01-12T17:00 New',
   ]);
+});
+
+// Risk: a deletion on the first page counts, although the second page never came. Gap: the test
+// before breaks a whole reading, and this one a reading of what is new.
+test('a deletion waits until the whole answer is there, and the retry then takes it', async () => {
+  const home = await small_home(invented_calendar('work', { main: true }));
+  const { google, titles, database } = home;
+  google.put(invented_event('work', 'Meeting', TUESDAY));
+  await home.open();
+  const mark = () =>
+    database.read((sql) => sql.get<{ mark: string }>('SELECT mark FROM calendar_calendars')!.mark);
+  const old_mark = mark();
+  const id = { calendar_id: 'work', event_id: 'Meeting', day: null };
+  google.put({ is: 'deleted', outside: id }, invented_event('work', 'New', '2027-01-12T17:00:00Z'));
+  google.part_size = 1;
+  const parts: number[] = [];
+  google.before_part = (_, part) => {
+    parts.push(part);
+    if (part === 1) google.fails.set('work', { is: 'try_later', after_seconds: null });
+  };
+  [google.asked.length, home.writes] = [0, 0];
+  await home.wait(15);
+  expect([google.asked, parts]).toEqual([['work since'], [0, 1]]);
+  expect(titles('2027-01-12', '2027-01-13')).toEqual(['2027-01-12T15:00 Meeting']);
+  expect([mark(), home.writes]).toEqual([old_mark, 0]);
+
+  google.before_part = () => {};
+  google.fails.clear();
+  await home.wait(15);
+  expect(titles('2027-01-12', '2027-01-13')).toEqual(['2027-01-12T17:00 New']);
+  expect(google.asked).toEqual(['work since', 'work since']);
+  expect(mark()).not.toBe(old_mark);
 });
 
 // Risk: one bad event or one bad calendar hides all others, or a short break shows as a fault.
@@ -394,48 +426,102 @@ test('dates that the service does not follow are read when somebody looks there'
   ]);
   expect(list({ not_over: true }).not_read).toMatchObject([{ from: '2028-02-01' }]);
 
-  // No single date is too far away, and a question with no end does not ask for ever.
+  // The dates on the screen follow every 15 seconds. What is gone is asked for by itself.
+  const party = { calendar_id: 'work', event_id: 'Party', day: null };
+  google.put({ is: 'deleted', outside: party });
   google.asked.length = 0;
-  titles('1931-01-01', '1931-02-01');
-  await events.settled();
-  expect(google.asked).toEqual(['work dates']);
-  titles('2027-01-12', '9999-12-31');
-  await events.settled();
-  expect(google.asked.length).toBeLessThan(30);
-  titles('1995-06-01', '1995-07-01');
-  await events.settled();
-
-  // While it is open the home looks again every five minutes, and asks for each event that is gone.
-  google.put({ is: 'deleted', outside: { calendar_id: 'work', event_id: 'Party', day: null } });
-  google.asked.length = 0;
-  for (let time = 0; time < 5; time++) {
-    events.opened(BY_PERSON);
-    await home.wait(60);
-  }
+  await home.wait(14);
+  expect(google.asked).toEqual([]);
+  await home.wait(1);
   expect(titles('1995-06-01', '1995-07-01')).toEqual(both.slice(0, 1));
-  expect(google.asked.filter((one) => /dates|find/.test(one))).toEqual([
-    'work dates',
-    'work find Party',
-  ]);
+  expect(google.asked.toSorted()).toEqual(['work dates', 'work find Party', 'work since']);
+  // Closed, they follow every five minutes, and no news writes nothing.
+  [google.asked.length, home.writes] = [0, 0];
+  await home.wait(299);
+  expect(google.asked).toEqual(['list']);
+  await home.wait(1);
+  expect(google.asked.toSorted()).toEqual(['list', 'work dates', 'work since']);
+  expect(home.writes).toBe(0);
+  // Each open window names its dates, so two of them both follow.
+  const June_1996 = { from: '1996-06-01', until: '1996-07-01' };
+  events.opened(BY_PERSON, June_1996);
+  events.opened(BY_PERSON, June_1995);
+  await events.settled();
+  google.asked.length = 0;
+  await home.wait(15);
+  expect(google.asked.filter((one) => one === 'work dates')).toHaveLength(2);
+  // Dates that no window names any more are not asked for.
+  for (let time = 0; time < 7; time++) {
+    events.opened(BY_PERSON, { from: '2027-01-11', until: '2027-01-18' });
+    google.asked.length = 0;
+    await home.wait(15);
+  }
+  expect(google.asked).toEqual(['work since']);
   expect(titles('2027-01-12', '2027-01-13')).toEqual(['2027-01-12T15:00 Today']);
 });
 
-// Risk: a calendar without a lasting mark, such as a second one of Outlook, is read as a whole all
-// the time, and the service then refuses the account.
-test('a calendar without a lasting mark is read as a whole every five minutes', async () => {
+// Risk: a question over many years leaves out a part of them, and says "not read" for ever.
+test('a question over 100 years is read as a whole, in parts', async () => {
   const home = await small_home(invented_calendar('work', { main: true }));
-  const { google, titles, events, account_id } = home;
-  google.put(invented_event('work', 'Review', TUESDAY));
+  const { google, events } = home;
+  google.follows = { from: '2026-01-01', until: '2028-01-01' };
+  google.put(
+    invented_event('work', 'Birth', '1931-03-01T11:00:00Z'),
+    invented_event('work', 'Far plan', '2030-12-30T11:00:00Z'),
+  );
+  await home.open();
+  const ask = () =>
+    events.days(PERSON, {
+      ...{ dates: { from: '1930-01-01', until: '2031-01-01' }, time_zone: 'Europe/London' },
+      calendar_ids: null,
+    });
+  expect(ask().not_read.map(({ from, until }) => [from, until])).toEqual([
+    ['1930-01-01', '2026-01-01'],
+    ['2028-01-01', '2031-01-01'],
+  ]);
+  await events.settled();
+  const answer = ask();
+  expect(answer.events.map(({ title }) => title)).toEqual(['Birth', 'Far plan']);
+  expect(answer.not_read).toEqual([]);
+  // The same question again asks the service for nothing new.
+  google.asked.length = 0;
+  ask();
+  await events.settled();
+  expect(google.asked).toEqual([]);
+});
+
+// Risk: a second calendar of Outlook, which has no lasting mark, shows an old time on the screen,
+// or each of its whole readings wakes all screens.
+test('a calendar without a lasting mark follows as fast, and no news writes nothing', async () => {
+  const home = await small_home(invented_calendar('work', { main: true }));
+  const { google, titles, database } = home;
+  google.put(invented_event('work', 'Review', TUESDAY), {
+    is: 'unreadable',
+    outside: { calendar_id: 'work', event_id: 'x', day: null },
+    why: 'No time.',
+  });
   google.forgets_marks = true;
   await home.open();
-  google.asked.length = 0;
+  const revision = () => database.read((sql) => sql.get('SELECT number FROM calendar_revision'));
+  const whole = () => google.asked.filter((one) => one === 'work everything').length;
   google.change(google.event('work', 'Review'), { title: 'Later' });
-  for (let seconds = 0; seconds < 300; seconds += 15) {
-    if (seconds % 60 === 0) events.opened(BY_PERSON);
-    await home.wait(15);
-  }
+  google.asked.length = 0;
+  await home.wait(14);
+  expect(whole()).toBe(0);
+  await home.wait(1);
+  expect(whole()).toBe(1);
   expect(titles('2027-01-12', '2027-01-13')).toEqual(['2027-01-12T15:00 Later']);
-  expect(google.asked.filter((one) => one === 'work everything')).toHaveLength(1);
-  await events.look_now(account_id, { by: null });
-  expect(google.asked.filter((one) => one === 'work everything')).toHaveLength(2);
+
+  const before = revision();
+  [google.asked.length, home.writes] = [0, 0];
+  for (let time = 0; time < 4; time++) await home.wait(15);
+  expect(whole()).toBe(4);
+  await home.wait(30);
+  // Closed: every five minutes.
+  google.asked.length = 0;
+  await home.wait(269);
+  expect(whole()).toBe(0);
+  await home.wait(31);
+  expect(whole()).toBe(1);
+  expect([home.writes, revision()]).toEqual([0, before]);
 });

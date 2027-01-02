@@ -83,6 +83,11 @@ export function days_question(text: unknown): DaysQuestion {
     ...(at_most !== undefined && { at_most: at_most as number }),
   };
 }
+/** The dates that an open calendar shows, if it names them. */
+export function open_dates(body: unknown): DayRange | null {
+  const { dates } = parsed(body ?? {}, ['dates']);
+  return dates == null ? null : dates_in(dates);
+}
 const day_name = (value: unknown): string | null => {
   if (value == null) return null;
   if (is_day(value)) return value;

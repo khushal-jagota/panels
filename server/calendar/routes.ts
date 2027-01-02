@@ -6,7 +6,7 @@ import type { ReadInput, ReadName } from '../database_readers/reads.ts';
 import type { SetupChange } from '../shared/calendar.ts';
 import type { By, Viewer } from '../things/index.ts';
 import type { EventFile, Events } from './index.ts';
-import { days_question, event_question, free_times_question } from './questions.ts';
+import { days_question, event_question, free_times_question, open_dates } from './questions.ts';
 
 const id = { type: 'string', minLength: 1, maxLength: 200 } as const;
 const text = { type: 'string', minLength: 1, maxLength: 1000 } as const;
@@ -95,7 +95,7 @@ export function create_calendar_routes(events: Events): FastifyPluginAsync<AreaS
     app.get<Asked>('/calendar/days', async (request, reply) => {
       const question = days_question(request.query.question);
       const viewer = viewer_of(request);
-      events.look_at(question);
+      events.look_at(viewer, question);
       return answer(reply, 'calendar_days', { viewer, question, now: events.now() });
     });
     app.get<Asked>('/calendar/event', async (request, reply) => {
@@ -138,9 +138,9 @@ export function create_calendar_routes(events: Events): FastifyPluginAsync<AreaS
         return events.set_up(by(request), request.body.change);
       },
     );
-    /** An open calendar calls this each minute, and once when it opens. */
+    /** An open calendar calls this each minute, and once when it opens. It can name its dates. */
     app.post('/calendar/open', async (request) => {
-      events.opened(by(request));
+      events.opened(by(request), open_dates(request.body));
       return { ok: true };
     });
     app.post('/calendar/free-times', async (request) =>

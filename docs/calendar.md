@@ -45,29 +45,29 @@ A change of an event goes through the one way in of [`server/things/`](things.md
 
 `server/calendar/index.ts` is the one door, the class `Events`. Every screen, agent and reminder asks there, and none of them asks Google or Outlook.
 
-| Function | Gives |
-| --- | --- |
-| `days`, `event`, `event_file`, `setup` | The events on days, one event, the same as a file (.ics), and the accounts and calendars with their state |
-| `dates_of`, `guests` | The date of many events with the time until which it holds, and everybody who stands on an event. Both are plain reads, also outside the class as `read_dates` and `read_guests` |
-| `free_times` | When all are free, and who is busy. Our copy answers for the own calendars, and the service for the others |
-| `set_up`, `opened` | A choice of a person, and "a calendar is open" |
-| `write` | Puts a change into the copy, inside a write that is open already |
-| `look_now` | Asks the service at once, and says who caused it |
-| `days_of`, `cut` | The days of a series, and its two parts after "this and following". For "Saving" only |
+| Function                               | Gives                                                                                                                                                                            |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `days`, `event`, `event_file`, `setup` | The events on days, one event, the same as a file (.ics), and the accounts and calendars with their state                                                                        |
+| `dates_of`, `guests`                   | The date of many events with the time until which it holds, and everybody who stands on an event. Both are plain reads, also outside the class as `read_dates` and `read_guests` |
+| `free_times`                           | When all are free, and who is busy. Our copy answers for the own calendars, and the service for the others                                                                       |
+| `set_up`, `opened`                     | A choice of a person, and "a calendar is open"                                                                                                                                   |
+| `write`                                | Puts a change into the copy, inside a write that is open already                                                                                                                 |
+| `look_now`                             | Asks the service at once, and says who caused it                                                                                                                                 |
+| `days_of`, `cut`                       | The days of a series, and its two parts after "this and following". For "Saving" only                                                                                            |
 
 Over HTTP these are `/api/calendar/days`, `event`, `event.ics`, `setup`, `open` and `free-times`. A question stands as JSON in `?question=`. Each answer has a version in the [live updates](live-updates.md), so a screen asks again only after a change.
 
 **The first opening.** Nothing is copied before the person opens the calendar. The first `opened` is their yes: it approves the script "Calendar" for the accounts that are connected then, and [Connections](connections.md) lets that script only read. An account that they connect later stays off until `set_up` turns it on. An agent or a program is no person, so its `opened` does nothing.
 
-**The reading.** `reading/` asks each calendar every 15 seconds while a calendar is on a screen, every 5 minutes otherwise, and once a day for holidays and birthdays. An open calendar calls `opened` each minute. It counts as closed after 90 seconds.
+**The reading.** `reading/` asks each calendar every 15 seconds while a calendar is on a screen, every 5 minutes otherwise, and once a day for holidays and birthdays. An open calendar calls `opened` each minute with the dates that it shows. It counts as closed after 90 seconds.
 
 - The first import reads the days near today in all calendars, and then everything. `setup` and `not_read` say how far it is. After a stop it goes on with what is missing. All of it is one act.
-- An event goes only when a complete reading does not have it. A reading that breaks in the middle takes nothing away.
+- An event goes only when a complete reading does not have it. A reading that breaks in the middle takes nothing away and keeps its old mark. After the first import, the news of an answer goes in only when all its pages are there.
 - An event that cannot be read stays out, and the calendar counts it in `events_left_out`. A calendar that fails shows it after one minute, and does not stop the others.
-- A reading with no news writes nothing, so no screen wakes up.
+- A reading with no news writes nothing, so no screen wakes up. Its new mark stays in memory, and a stop loses only that.
 - What an agent changes at the service through Connections is from this agent, because Connections tells `agent_actions` before and after. All else is from "Google" or "Outlook".
 
-**No limit on dates.** A series stands as its rule, and `logic/series.ts` works its days out at each question. Google gives all dates. Outlook gives only a year to each side of today. When somebody asks `days` for other dates there, the answer names them in `not_read`, the home reads them at once, and the screen hears it. It looks again every 5 minutes while a calendar is open. There is no date that it does not read. Only one question over more than 100 years reads 50 years to each side of today. A list without dates, such as all meetings with one person, holds for Outlook only what was read, and `not_read` names the rest. Only the main calendar of Outlook has a mark that lasts. The home reads each other one as a whole every 5 minutes.
+**No limit on dates.** A series stands as its rule, and `logic/series.ts` works its days out at each question. Google gives all dates. Outlook gives only a year to each side of today. When somebody asks `days` for other dates there, the answer names them in `not_read`, the home reads them at once in parts of two years, the nearest first, and the screen hears it. There is no date that it does not read. What a person looked at follows as fast as the other dates: every 15 seconds while the calendar is open, and every 5 minutes otherwise. If the windows name their dates in `opened`, those follow. If not, the dates of the last question do. A question of an agent is read once. A list without dates, such as all meetings with one person, holds for Outlook only what was read, and `not_read` names the rest. Only the main calendar of Outlook has a mark that lasts. The home reads each other one as a whole each time.
 
 **Ids.** An id of ours is random. `calendar_outside_ids` keeps it with a hash of the outside id, and this pair stays when an account is turned off. So old links work after a new sign-in.
 

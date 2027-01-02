@@ -97,15 +97,26 @@ test('an Outlook account comes in through Connections, also an event of 1995', a
       ...{ cancelledOccurrences: ['OID.Run.2027-01-19'], exceptionOccurrences: [] },
     }),
   );
+  const team_events = ['2027-01-12'];
   const asked: string[] = [];
+  const team = { id: 'team', name: 'Team', isDefaultCalendar: false, canEdit: true };
   const calendar = { id: 'work', name: 'Calendar', isDefaultCalendar: true, canEdit: true };
   home.outlook_accounts.set('lee@harbour.example', (endpoint, query) => {
     asked.push(endpoint);
     const [, event] = /^\/me\/events\/(\w+)$/.exec(endpoint) ?? [];
-    if (event) return events.get(event);
-    if (endpoint === '/me/calendars') return { value: [calendar] };
+    const team_day = () =>
+      row('Team', team_events[0]!, { subject: 'Team day', changeKey: team_events[0] });
+    if (event) return event === 'Team' ? team_day() : events.get(event);
+    if (endpoint === '/me/calendars') return { value: [calendar, team] };
     if (endpoint === '/me/calendars/work') return calendar;
+    if (endpoint === '/me/calendars/team') return team;
     const { startDateTime: from, endDateTime: until } = query;
+    if (endpoint === '/me/calendars/team/calendarView')
+      return {
+        value: [team_day()].filter(
+          ({ start }) => start.dateTime >= from! && start.dateTime < until!,
+        ),
+      };
     const there = [...events.values()].filter(
       ({ type, start, end }) =>
         !from || (start.dateTime < until! && (type === 'seriesMaster' || end.dateTime > from)),
@@ -128,27 +139,36 @@ test('an Outlook account comes in through Connections, also an event of 1995', a
   };
   expect(home.events.setup(PERSON).accounts).toMatchObject([{ state: { is: 'ready' } }]);
   expect(shown('2027-01-11', '2027-01-27')).toEqual({
-    titles: ['2027-01-12T09:00 Lunch', '2027-01-12T09:00 Run', '2027-01-26T09:00 Run'],
+    titles: [
+      '2027-01-12T09:00 Lunch',
+      '2027-01-12T09:00 Run',
+      '2027-01-12T09:00 Team day',
+      '2027-01-26T09:00 Run',
+    ],
     not_read: 0,
   });
-  expect(shown('1995-06-01', '1995-07-01')).toEqual({ titles: [], not_read: 1 });
+  expect(shown('1995-06-01', '1995-07-01')).toEqual({ titles: [], not_read: 2 });
   await home.events.settled();
   expect(shown('1995-06-01', '1995-07-01')).toEqual({
     titles: ['1995-06-10T10:00 Wedding'],
     not_read: 0,
   });
-  // The rule of a series is known, so its days show before the answer for these dates comes.
-  expect(shown('2060-01-05', '2060-01-12')).toEqual({
-    titles: ['2060-01-06T09:00 Run'],
-    not_read: 1,
-  });
-  await home.events.settled();
 
   asked.length = 0;
   events.delete('Lunch');
+  team_events[0] = '2027-01-14';
   put(row('Lunch', '2027-01-13', { changeKey: 'Lunch 2' }));
   await home.wait(15);
   expect(shown('2027-01-13', '2027-01-14').titles).toEqual(['2027-01-13T09:00 Lunch']);
   expect(asked).toContain('/me/calendarView/delta');
   expect(asked).not.toContain('/me/events/Run');
+  // The second calendar has no mark that lasts, and it follows as fast as the first.
+  expect(shown('2027-01-14', '2027-01-15').titles).toEqual(['2027-01-14T09:00 Team day']);
+
+  // The rule of a series is known, so its days show before the answer for these dates comes.
+  expect(shown('2060-01-05', '2060-01-12')).toEqual({
+    titles: ['2060-01-06T09:00 Run'],
+    not_read: 2,
+  });
+  await home.events.settled();
 });

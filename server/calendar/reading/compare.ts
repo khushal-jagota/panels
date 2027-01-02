@@ -30,6 +30,8 @@ export interface Comparing {
   /** False if the account is off now. */
   write(change: (tx: TransactionSql) => void, signal?: 'silent'): boolean;
   newest_mark(calendar_id: string): string | null;
+  /** The next reading of this calendar is a whole one. */
+  read_whole(calendar_id: string): void;
 }
 /** True until the next night. A calendar that is not complete yet has nothing to compare. */
 export function is_compared(
@@ -96,6 +98,7 @@ export async function compare_days(
       );
     }, 'silent');
     if (!saved) return;
+    if (needs_complete) home.read_whole(calendar_id);
   }
 }
 interface AtHome {

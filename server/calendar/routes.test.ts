@@ -46,7 +46,11 @@ test('a screen turns the calendar on, asks for days and hears of a change', asyn
 
   await app.inject({ method: 'POST', url: '/api/calendar/open' });
   expect((await setup()).accounts).toMatchObject([{ state: { is: 'off' } }]);
-  await app.inject({ method: 'POST', url: '/api/calendar/open', headers });
+  const dates = { from: '2027-01-11', until: '2027-01-18' };
+  const opening = { method: 'POST', url: '/api/calendar/open', headers } as const;
+  expect((await app.inject({ ...opening, payload: { dates: 'January' } })).statusCode).toBe(400);
+  expect((await setup()).accounts).toMatchObject([{ state: { is: 'off' } }]);
+  await app.inject({ ...opening, payload: { dates } });
   await events.settled();
   expect((await setup()).accounts).toMatchObject([{ state: { is: 'ready' } }]);
   const [event] = (await app.inject(days)).json().events;

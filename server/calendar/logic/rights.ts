@@ -69,10 +69,12 @@ export function rights_of(event: RightsFacts): EventRights {
     };
   const name = organizer.name ?? organizer.contact_address ?? 'the organizer';
   const only = no(`Only ${name} can change this`);
+  const only_answers = no('In Outlook a guest can only answer');
+  const is_outlook = service === 'outlook';
   const invites = guests_can.invite && !cannot.has('let_guests_invite');
   return {
     ...all(only),
-    change_own_fields: YES,
+    change_own_fields: is_outlook ? only_answers : YES,
     change_details: guests_can.change && !cannot.has('let_guests_change') ? YES : only,
     invite: !guests_can.see_guests
       ? no('You cannot see the guests, so you cannot add one')
@@ -80,6 +82,6 @@ export function rights_of(event: RightsFacts): EventRights {
         ? YES
         : no(`Only ${name} can add guests`),
     answer: guests.some(({ me }) => me) ? YES : no('You are not invited'),
-    delete: YES,
+    delete: is_outlook ? only_answers : YES,
   };
 }

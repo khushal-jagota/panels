@@ -151,9 +151,10 @@ function rights_of(event: SampleEvent, calendar: SampleCalendar): EventRights {
       set_what_guests_can: outlook ? no('Outlook does not have this') : YES,
     };
   const only = no(`Only ${organizer.name} can change this`);
+  const copy = outlook ? no('In Outlook a guest can only answer') : YES;
   return {
     ...all(only),
-    change_own_fields: YES,
+    change_own_fields: copy,
     change_details: guests_can.change ? YES : only,
     invite: !guests_can.see_guests
       ? no('You cannot see the guests, so you cannot add one')
@@ -161,7 +162,7 @@ function rights_of(event: SampleEvent, calendar: SampleCalendar): EventRights {
         ? YES
         : no(`Only ${organizer.name} can add guests`),
     answer: guests.some(({ me }) => me) ? YES : no('You are not invited'),
-    delete: YES,
+    delete: copy,
   };
 }
 const others = (event: SampleEvent) => event.fields.guests.filter(({ me, room }) => !me && !room);

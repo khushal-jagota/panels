@@ -7,6 +7,7 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
   BusyPerson,
   BusyTimes,
+  DayRange,
   DaysAnswer,
   DaysQuestion,
   EventAnswer,
@@ -79,15 +80,16 @@ export class Events {
   // ---- Reads ------------------------------------------------------------------------------------
 
   days(viewer: Viewer, question: DaysQuestion): DaysAnswer {
-    this.look_at(question);
+    this.look_at(viewer, question);
     return this.read((sql) => read_days(sql, viewer, question, this.now()));
   }
   /**
    * Asks the service for dates that its readings do not follow, which only Outlook has. The answer
-   * says that they are not read, and a screen hears when they are in.
+   * says that they are not read, and a screen hears when they are in. For a person the home goes on
+   * to follow them, because a person asks from a screen.
    */
-  look_at({ dates, calendar_ids = null }: Partial<DaysQuestion>): void {
-    if (dates) this.reading.look_at_dates(dates, calendar_ids);
+  look_at(viewer: Viewer, { dates, calendar_ids = null }: Partial<DaysQuestion>): void {
+    if (dates) this.reading.look_at_dates(dates, calendar_ids, viewer.kind === 'person');
   }
   /** Without a day, a series gives its day that is nearest to now. */
   event(viewer: Viewer, question: EventQuestion): EventAnswer {
@@ -108,7 +110,7 @@ export class Events {
     return this.read((sql) => read_guests(sql, viewer, this.now()));
   }
   async free_times(viewer: Viewer, question: FreeTimesQuestion): Promise<FreeTimesAnswer> {
-    this.look_at({ dates: question.dates });
+    this.reading.look_at_dates(question.dates, null, false);
     const known = this.read((sql) => read_busy(sql, viewer, question, this.now()));
     const range = range_of_days(question.dates, question.time_zone);
     const asked = question.contact_addresses.filter((address) => !(address in known.people));
@@ -183,8 +185,11 @@ export class Events {
       void this.look_now(change.account_id, { by: null });
     return answer;
   }
-  /** An open calendar says so each minute. The first opening of all is the yes of this person. */
-  opened(by: By): void {
+  /**
+   * An open calendar says so each minute, with the dates that it shows. The first opening of all is
+   * the yes of this person.
+   */
+  opened(by: By, dates: DayRange | null = null): void {
     const person_id = person_of(by);
     if (by.who.kind !== 'person' || person_id === null) return;
     const { database, connections, now_ms } = this.runtime;
@@ -196,7 +201,7 @@ export class Events {
     );
     if (is_new)
       database.write((tx) => note_opening(tx, connections, person_id, Math.trunc(now_ms() / 1000)));
-    this.reading.on_screen();
+    this.reading.on_screen(dates);
   }
   /** Ends when each calendar of the account was asked once, or could not answer. */
   async look_now(account_id: string, cause: LookCause): Promise<void> {

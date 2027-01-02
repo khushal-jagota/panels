@@ -92,6 +92,8 @@ export class TakeIn {
   private import_number: number;
   /** A series went and left changed days, so only a complete reading can say if they are there. */
   needs_complete = false;
+  /** What could not be taken in, with its version. */
+  readonly broken = new Map<string, string | null>();
   constructor(tx: TransactionSql, options: TakeInOptions) {
     this.tx = tx;
     this.options = options;
@@ -126,6 +128,7 @@ export class TakeIn {
         return readable();
       } catch (error) {
         why = `The home cannot read it: ${error instanceof Error ? error.message : String(error)}`;
+        this.broken.set(copy_key(event_id, day), version_of(found));
         console.error('a calendar event was left out', this.options.calendar.calendar_id, error);
       }
     const known = this.tx.get<{ why: string }>(
@@ -440,21 +443,40 @@ const start_only = (day: OriginalStart): When =>
   day.length === 10
     ? { is: 'whole_days', first: day, until: add_days(day, 1) }
     : { is: 'times', start: { at: day, time_zone: null }, end: { at: day, time_zone: null } };
-/** False if the home has all of this already, as it is with most answers. */
-export function is_news(sql: ReadSql, calendar_id: string, found: Found): boolean {
-  if (found.is === 'series_with_days' || found.is === 'unreadable') return true;
+/** False for what the home has already, and for what it could not take in before. */
+export function is_news(
+  sql: ReadSql,
+  calendar_id: string,
+  found: Found,
+  broken: ReadonlyMap<string, string | null>,
+): boolean {
   const { event_id, day } = 'outside' in found ? found.outside : found.event.outside;
-  const old = sql.get<{ version: string | null; deleted: number }>(
-    `SELECT version, deleted FROM calendar_copies
-     WHERE calendar_id=? AND outside_event_id=? AND day=?`,
+  const left_out = sql.get<{ why: string }>(
+    'SELECT why FROM calendar_left_out WHERE calendar_id=? AND outside_event_id=? AND day=?',
     [calendar_id, event_id, day ?? ''],
   );
-  return found.is === 'event'
-    ? old?.version !== found.event.version || old.deleted === 1
-    : day === null
-      ? old !== undefined
-      : old?.deleted !== 1;
+  if (found.is === 'unreadable') return left_out?.why !== found.why;
+  if (left_out) return broken.get(copy_key(event_id, day)) !== version_of(found);
+  const copies = copies_where(sql, 'calendar_id=? AND outside_event_id=?', [calendar_id, event_id]);
+  const has = (event: ServiceEvent): boolean =>
+    copies.some(
+      (one) =>
+        one.day === (event.outside.day ?? '') && !one.deleted && one.version === event.version,
+    );
+  const is_without = (gone: string): boolean =>
+    copies.some((one) => one.day === gone && one.deleted);
+  if (found.is === 'event') return !has(found.event);
+  if (found.is === 'deleted')
+    return day === null ? copies.some((one) => one.day === '') : !is_without(day);
+  const told = 1 + found.changed.length + found.deleted.length;
+  return !(
+    copies.length === told &&
+    has(found.event) &&
+    found.changed.every(has) &&
+    found.deleted.every(is_without)
+  );
 }
+const version_of = (found: Found): string | null => ('event' in found ? found.event.version : null);
 const facts_of = ({ account_id, calendar_ids, shared_uid, day_alone, facts }: EventRow) => ({
   ...{ account_id, calendar_ids, shared_uid, day_alone, facts },
 });
