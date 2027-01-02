@@ -363,7 +363,13 @@ export async function connect_whatsapp(
   }
   connect();
   return {
-    resolveParticipant: chatOf,
+    async lookupPhone(lid) {
+      const known = phoneFromChat(chatOf(lid));
+      if (known) return known;
+      // Baileys reads its local reverse table. It makes no network request.
+      const mapped = await socket.signalRepository.lidMapping.getPNForLID(lid);
+      return mapped ? phoneFromChat(jidNormalizedUser(mapped)) : undefined;
+    },
     account: () => (connected && self() ? '+' + self() : null),
     save: () =>
       JSON.stringify({ ...state, aliases: Object.fromEntries(aliases) }, BufferJSON.replacer),
@@ -468,7 +474,7 @@ export async function connect_whatsapp(
 }
 
 // Older encrypted entries still carry the original envelope.
-export async function envelopeReader(resolve?: (jid: string) => string) {
+export async function envelopeReader() {
   const { proto, normalizeMessageContent, jidNormalizedUser } = await import('baileys');
   return (item: Entry) => {
     if (!item.raw) return {};
@@ -481,9 +487,8 @@ export async function envelopeReader(resolve?: (jid: string) => string) {
         content?.audioMessage ??
         content?.videoMessage;
       const participant = jidNormalizedUser(row.key?.participant || row.participant || undefined);
-      const phone = phoneFromChat(resolve?.(participant) ?? participant);
       return {
-        participant: phone,
+        participant,
         sender: row.pushName ?? undefined,
         answers: (media ?? content?.extendedTextMessage)?.contextInfo?.stanzaId ?? undefined,
         type: media?.mimetype ?? undefined,

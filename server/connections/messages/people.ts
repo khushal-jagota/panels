@@ -28,7 +28,7 @@ function phone(value?: string) {
 export async function peopleRead(
   history: History,
   query: ReadQuery,
-  resolve?: (jid: string) => string,
+  lookupPhone?: (lid: string) => Promise<string | undefined>,
 ): Promise<PeoplePage> {
   if (query.kind === 'sent') return history.get(query.chat, query.id)?.fromMe === true;
   const cursor = (n: number) => history.source + ':' + n;
@@ -42,7 +42,16 @@ export async function peopleRead(
   const addresses = new Set(older ? query.addresses.map(phone).filter(Boolean) : []);
   if (older && !addresses.size) return { messages, next: null };
   const peers = new Map<string, ReturnType<History['contact']>>();
-  const details = await envelopeReader(resolve);
+  const details = await envelopeReader();
+  const numbers = new Map<string, string>();
+  async function address(jid?: string) {
+    if (!jid) return '';
+    if (!numbers.has(jid)) {
+      const value = jid.endsWith('@lid') ? await lookupPhone?.(jid) : phoneFromChat(jid);
+      numbers.set(jid, phone(value));
+    }
+    return numbers.get(jid)!;
+  }
   let last = after;
   const own = { address: phone(query.own) };
   for (const { item, position: index } of history.arrivals(after, before, older)) {
@@ -50,9 +59,7 @@ export async function peopleRead(
     const peer = peers.get(item.chat);
     const group = peer?.group || item.chat.endsWith('@g.us');
     const remote = {
-      address: group
-        ? ''
-        : phone(phoneFromChat(resolve?.(item.chat) ?? item.chat) ?? peer?.recipient),
+      address: group ? '' : (await address(item.chat)) || phone(peer?.recipient),
       name: peer?.name,
     };
     if (
@@ -67,7 +74,7 @@ export async function peopleRead(
       ? own
       : group
         ? {
-            address: phone(item.participantPhone ?? info.participant),
+            address: phone(item.participantPhone) || (await address(info.participant)),
             name: info.sender ?? (item.sender?.includes('@') ? undefined : item.sender),
           }
         : { ...remote, name: remote.name ?? item.sender };

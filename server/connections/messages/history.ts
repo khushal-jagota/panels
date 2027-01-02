@@ -216,14 +216,21 @@ export class History {
     return (this.db.prepare('SELECT last FROM arrival').get() as { last: number }).last;
   }
   *arrivals(after: number, before: number, descending: boolean) {
-    const rows = this.db
-      .prepare(
-        'SELECT rowid,body FROM messages WHERE rowid>? AND rowid<? ORDER BY rowid ' +
-          (descending ? 'DESC' : 'ASC'),
-      )
-      .iterate(after, before);
-    for (const row of rows as Iterable<{ rowid: number; body: string }>)
-      yield { position: row.rowid, item: this.decode<Entry>(row) };
+    // Close the SQLite read before an asynchronous phone lookup lets an import write.
+    const select = this.db.prepare(
+      'SELECT rowid,body FROM messages WHERE rowid>? AND rowid<? ORDER BY rowid ' +
+        (descending ? 'DESC' : 'ASC') +
+        ' LIMIT ?',
+    );
+    while (true) {
+      const rows = select.all(after, before, page) as { rowid: number; body: string }[];
+      for (const row of rows) {
+        if (descending) before = row.rowid;
+        else after = row.rowid;
+        yield { position: row.rowid, item: this.decode<Entry>(row) };
+      }
+      if (rows.length < page) return;
+    }
   }
   downloaded(file: string) {
     if (!this.db.open) return false;

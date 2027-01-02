@@ -9,6 +9,7 @@ export interface Start {
 }
 export type Request =
   | { kind: 'send'; args: Parameters<Device['send']> }
+  | { kind: 'lookupPhone'; lid: string }
   | { kind: 'people'; query: ReadQuery }
   | { kind: 'search'; args: Parameters<History['read']> }
   | { kind: 'older' | 'download'; item: Entry }
@@ -109,6 +110,8 @@ export const open_whatsapp: OpenDevice = async (saved, events, store) => {
     },
     save: () => saved ?? 'stored',
     send: (...args) => call<'sent' | 'unknown' | 'changed'>({ kind: 'send', args }),
+    lookupPhone: async (lid) =>
+      (await call<string | null>({ kind: 'lookupPhone', lid })) ?? undefined,
     people: (query) => call<PeoplePage>({ kind: 'people', query }),
     search: (...args) => call<ReturnType<History['read']>>({ kind: 'search', args }),
     older: (item) => call<string>({ kind: 'older', item }),

@@ -60,8 +60,10 @@ async function act(request: Request) {
       if (content.file) content.file.bytes = Buffer.from(content.file.bytes);
       return device.send(...request.args);
     }
+    case 'lookupPhone':
+      return (await device.lookupPhone?.(request.lid)) ?? null;
     case 'people':
-      return peopleRead(history, request.query, device.resolveParticipant);
+      return peopleRead(history, request.query, device.lookupPhone);
     case 'search':
       return history.read(...request.args);
     case 'download':

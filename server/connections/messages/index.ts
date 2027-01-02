@@ -16,7 +16,7 @@ import type { AccountRow } from '../accounts/data.ts';
 import { find_account, save_renewed_login, stop_account } from '../accounts/data.ts';
 
 export interface Device {
-  resolveParticipant?(jid: string): string;
+  lookupPhone?(lid: string): Promise<string | undefined>;
   account(): string | null;
   save(): string;
   send(
@@ -275,15 +275,23 @@ export class Messages implements WaysToSignIn {
     };
     return { body, quote, file };
   }
-  draft(row: AccountRow, input: Input, owner?: Owner, attempt?: { id: string; address: string }) {
+  async draft(
+    row: AccountRow,
+    input: Input,
+    owner?: Owner,
+    attempt?: { id: string; address: string },
+  ) {
     if (
       Object.keys(input).some((k) => !['chat', 'message', 'fileId', 'format', 'text'].includes(k))
     )
       throw invalid('Use the listed message fields.');
     const link = this.active(row);
     const { body } = this.details(link, input, owner);
-    if (attempt && (attempt.address || body.chat) !== body.to)
-      throw invalid('The address does not match the chat.');
+    if (attempt && (attempt.address || body.chat) !== body.to) {
+      const mapped = body.to.endsWith('@lid') && (await link.device.lookupPhone?.(body.to));
+      if (!mapped || mapped !== attempt.address)
+        throw invalid('The address does not match the chat.');
+    }
     const messageId = attempt?.id;
     const value = JSON.stringify(body);
     const prior = link.drafts.get(body.chat);
@@ -352,7 +360,8 @@ export class Messages implements WaysToSignIn {
     });
     if (people && name === 'search_messages') {
       const query = { ...(input.query as ReadQuery), account: row.account_id, own: row.name! };
-      const result = await (link.device.people?.(query) ?? peopleRead(history, query));
+      const result = await (link.device.people?.(query) ??
+        peopleRead(history, query, link.device.lookupPhone));
       if (this.links.get(link.id) !== link || link.lost)
         return failed('changed', 'The link changed.');
       return { state: 'done', result };

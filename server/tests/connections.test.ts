@@ -2330,6 +2330,13 @@ async function check_personal_replies(
     { from: { address: peer.recipient } },
   ]);
   expect((await people.older([hidden.chat, group.chat], null)).messages).toEqual([]);
+  phone.numbers.set(hidden.chat, '+12025550123');
+  phone.numbers.set('5678@lid', '+12025550124');
+  const resolved = await people.older([...phone.numbers.values()], null);
+  expect(resolved.messages).toMatchObject([
+    { id: 'hidden', from: { name: 'Sam', address: '+12025550123' } },
+    { id: 'unknown', from: { name: 'Alex', address: '+12025550124' } },
+  ]);
   const raw = Buffer.from(
     proto.WebMessageInfo.encode({
       key: { participant: '12025550111@s.whatsapp.net' },
@@ -2402,6 +2409,16 @@ async function check_personal_replies(
     }),
   ).toMatchObject({ state: 'sent' });
   expect(send.mock.calls.at(-1)?.[0]).toBe(group.chat);
+  expect(
+    await people.write({
+      ...outgoing,
+      attempt: 'mapped',
+      conversation: hidden.chat,
+      to: [{ address: '+12025550123' }],
+      answers: 'hidden',
+    }),
+  ).toMatchObject({ state: 'sent' });
+  expect(send.mock.calls.at(-1)?.[0]).toBe(hidden.chat);
   send.mockResolvedValueOnce('unknown');
   expect(await people.write({ ...outgoing, attempt: 'two' })).toEqual({ state: 'cannot tell' });
   expect(await people.isItThere({ ...outgoing, attempt: 'two' })).toBe('cannot tell');
@@ -2418,7 +2435,7 @@ async function check_personal_replies(
   await answer(lost);
   await operations.cards.settled();
   expect(operations.accounts.show(account).state).toBe('signed_out');
-  expect(send).toHaveBeenCalledTimes(9);
+  expect(send).toHaveBeenCalledTimes(10);
   phone.number = '+12025550155';
   const second = await link();
   expect(second).not.toBe(account);
@@ -2443,6 +2460,7 @@ function invented_phone() {
     const linked = phone.number;
     const history = new History(store.directory, store.id, store.key);
     return {
+      lookupPhone: async (lid) => phone.numbers.get(lid),
       account: () => (phone.running ? linked : null),
       check: () => {
         phone.running = true;
@@ -2460,6 +2478,7 @@ function invented_phone() {
   };
   const phone = {
     running: true,
+    numbers: new Map<string, string>(),
     number: '+12025550144',
     events: () => events,
     open,
