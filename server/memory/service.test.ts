@@ -394,6 +394,12 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     expect(await chat()).toContain('visibility "private"');
     expect(await chat()).toContain('Regular Staff then leaves that message out too');
     expect(await chat()).toMatch(
+      /"do not save this".*that message.*For both the single message and the whole chat.*Only if something was already saved in that scope, take it back.*use forget for each fact/,
+    );
+    expect(await chat()).toMatch(
+      /If nothing was saved, skip withdrawal and any warning about retained text.*If you withdrew a fact from a page, explain.*readable/,
+    );
+    expect(await chat()).toMatch(
       /correction-pipeline.*forget.*do not use correct.*out of messages.*revert_version.*restore_page/,
     );
     expect(await brings('message', [{ by: 'assistant', text: 'A draft.' }])).toBeNull();
@@ -402,7 +408,9 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     expect(await all()).toEqual([null, null, null]);
     memory.importing = false;
     memory.import_read_only = false;
-    expect(await chat()).toMatch(/reads each chat after[^]*take back the pages[^]*signal-detector/);
+    expect(await chat()).toMatch(
+      /reads each chat after[^]*forget for each fact[^]*Never delete a page to withdraw facts[^]*signal-detector/,
+    );
     choose({});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     hangs = true;

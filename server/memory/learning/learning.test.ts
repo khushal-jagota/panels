@@ -845,6 +845,42 @@ async function a_used_up_account_costs_no_try(tool: 'claude' | 'codex', answers:
   }
 }
 
+test('a whole-chat request in the last part excludes earlier parts and leaves another day intact', async () => {
+  const { database, pages, originals, asked, work_after, state } = learning_with(
+    ({ size, text }) => {
+      if (size !== 'small') return 'DONE';
+      if (text.includes('Leave our entire discussion out.'))
+        return { things: [], not_saved: 'chat' };
+      return READING;
+    },
+  );
+  const talk = [
+    { by: 'user', text: 'Plant roses. ' + 'x'.repeat(16_000) },
+    { by: 'user', text: 'Leave our entire discussion out.' },
+  ] as const;
+  const id = add_invented_ticket(database, ticket({ talk }));
+  add_invented_day(database, [{ by: 'user', text: 'Plant thyme.' }], START - DAY);
+  await work_after();
+  expect(state(id)).toMatchObject({ state: 'done' });
+  expect(
+    asked.some(
+      ({ text }) =>
+        text.includes('Plant roses.') && !text.includes('Leave our entire discussion out.'),
+    ),
+  ).toBe(true);
+  expect(pages.size).toBe(1);
+  add_invented_day(database, talk, START);
+  await work_after(DAY);
+  const saved = JSON.stringify([
+    [...pages],
+    [...originals],
+    asked.filter(({ size }) => size === 'large'),
+  ]);
+  expect(saved).toContain('Plant thyme.');
+  expect(saved).not.toMatch(/Plant roses|Leave our entire discussion out/);
+  expect(pages.size).toBe(1);
+});
+
 /** Risk: a message that the User does not want saved comes into the memory by another way. */
 async function a_message_that_is_not_saved() {
   const { database, pages, originals, asked, work_after } = learning_with(({ size, text }) => {
