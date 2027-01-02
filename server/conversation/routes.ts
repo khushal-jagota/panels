@@ -1,5 +1,5 @@
 import { offline_page, wants_offline_page } from '../files/offline_page.ts';
-import { account_for_start, initial_account } from '../agent_accounts/index.ts';
+import { account_for_start } from '../agent_accounts/index.ts';
 import { DEFAULT_BACKEND_INSTANCE_ID } from '../drivers/built_in.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { attachment_size } from './views/linked_media.ts';
@@ -85,7 +85,7 @@ function start_request(raw: unknown, runtime: ConversationHttpRuntime): Conversa
   const conversation_id = fields.text('conversation_id');
   const model = fields.text('model');
   const backend_key = fields.choice('backend_key', KNOWN_BACKEND_INSTANCE_IDS, true, false);
-  const account_id = fields.text('account_id', true, false);
+  const account_id = fields.text('account_id');
   const reasoning_effort = fields.text('reasoning_effort', true, false);
   const role_text = fields.text('role_text', true, false);
   const identity: [string, string][] = [];
@@ -120,13 +120,13 @@ function start_request(raw: unknown, runtime: ConversationHttpRuntime): Conversa
   else if (workspace_folder?.startsWith('~/'))
     workspace_folder = join(homedir(), workspace_folder.slice(2));
   const program = backend_key ?? DEFAULT_BACKEND_INSTANCE_ID;
-  // Short read: the machine, its sign-in marker, the program default and the account use unique indexes.
+  // Short read: the machine, its sign-in marker and the account use unique indexes.
   const account = runtime.record.database.read((sql) => {
     if (machine_id !== null) read_machine(sql, machine_id);
     const runs_on = machine_id ?? undefined;
     return account_for_start(sql, {
       program,
-      account_id: account_id ?? initial_account(sql, program, runs_on),
+      account_id: account_id!,
       runs_on,
     });
   });
