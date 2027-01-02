@@ -938,8 +938,20 @@ test('another search service gets all pages once, and one that is away stops not
   for (const photo of refused) writeFileSync(photo, 'too large');
   folder.change_state({ applied_picture_key: null });
   const imports = () => calls().filter((call) => call.startsWith('gbrain import'));
-  await search('voyage', 'pass');
-  await vi.waitFor(() => expect(imports()).toHaveLength(4));
+  // Imports log when they start, but the batch reports refused pictures only after it finishes.
+  const logged = vi.spyOn(console, 'error');
+  try {
+    await search('voyage', 'pass');
+    await vi.waitFor(() =>
+      expect(logged).toHaveBeenCalledWith(
+        'Better search does not have all pages yet',
+        new Error('GBrain could not index the picture'),
+      ),
+    );
+  } finally {
+    logged.mockRestore();
+  }
+  expect(imports()).toHaveLength(4);
   for (const photo of refused) rmSync(photo);
   expect(folder.read_state()).toMatchObject({
     applied_search_key: 'pass',
