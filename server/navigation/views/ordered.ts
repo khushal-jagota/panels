@@ -60,25 +60,51 @@ function moveMember(
       else free = last + 1;
     }
   } else if (free - first < last - free) hole = first;
-  if (old !== undefined)
-    tx.run(`DELETE FROM navigation_view_ordered WHERE ${where} AND position=?`, [...group, old]);
-  if (free !== hole) {
-    const step = free < hole ? -1 : 1;
+  const shift = (from: number, to: number, step: -1 | 1): void => {
+    if (from > to) return;
     // Positions are unique, so the rows between pass through numbers that no list reaches.
     tx.run(
       `UPDATE navigation_view_ordered SET position=position+? WHERE ${where} AND position BETWEEN ? AND ?`,
-      [FAR + step, ...group, Math.min(free + 1, hole), Math.max(free - 1, hole)],
+      [FAR + step, ...group, from, to],
     );
     tx.run(`UPDATE navigation_view_ordered SET position=position-? WHERE ${where} AND position>?`, [
       FAR,
       ...group,
       FAR / 2,
     ]);
+  };
+  let insertAt = hole;
+  if (old !== undefined)
+    tx.run(`DELETE FROM navigation_view_ordered WHERE ${where} AND position=?`, [...group, old]);
+  if (old !== undefined && row) {
+    const low = hole - first;
+    const directCost = Math.abs(hole - old);
+    const closeLeft = old - first <= last - old;
+    const closeCost = closeLeft ? old - first : last - old;
+    const openLeft = low <= kept - low;
+    const openCost = openLeft ? low : kept - low;
+    if (closeCost + openCost < directCost) {
+      if (closeLeft) shift(first, old - 1, 1);
+      else shift(old + 1, last, -1);
+      const newFirst = closeLeft ? first + 1 : first;
+      const newLast = closeLeft ? last : last - 1;
+      if (openLeft) {
+        shift(newFirst, newFirst + low - 1, -1);
+        insertAt = newFirst + low - 1;
+      } else {
+        shift(newFirst + low, newLast, 1);
+        insertAt = newFirst + low;
+      }
+    } else if (free !== hole) {
+      shift(Math.min(free + 1, hole), Math.max(free - 1, hole), free < hole ? -1 : 1);
+    }
+  } else if (free !== hole) {
+    shift(Math.min(free + 1, hole), Math.max(free - 1, hole), free < hole ? -1 : 1);
   }
   if (row)
     tx.run('INSERT INTO navigation_view_ordered VALUES(?,?,?,?,?,?,?,?,?)', [
       ...group,
-      hole,
+      insertAt,
       row.kind,
       row.id,
       row.rank,

@@ -20,6 +20,9 @@ export const JOURNAL_SCHEMA = [
  * Keep this metadata additive in format one, so a rolled-back runtime still queues settlements.
  */
 export const JOURNAL_COMPACTION_SCHEMA = [
+  'CREATE INDEX IF NOT EXISTS commands_sequence ON commands(command_sequence)',
+  "CREATE INDEX IF NOT EXISTS commands_recorded ON commands(command_sequence) WHERE phase='recorded'",
+  "CREATE INDEX IF NOT EXISTS commands_unpublished ON commands(recorded_at_ms) WHERE phase='finished' AND outputs_published=0",
   'CREATE TABLE IF NOT EXISTS command_compaction_queue (command_id TEXT PRIMARY KEY NOT NULL)',
   `CREATE TABLE IF NOT EXISTS command_compaction_scan (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),

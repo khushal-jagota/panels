@@ -1,5 +1,54 @@
-import type { TransactionSql } from '../../core/database/contracts.ts';
+import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { DELIVERY } from './configuration.ts';
+
+interface RetentionState {
+  epoch: string;
+  lastRevision: number;
+  count: number;
+  size: number;
+}
+
+/** Tracks journal count and bytes incrementally so idle 30s ticks avoid scanning 64 MiB under a write lock. */
+export class RetentionTracker {
+  private state: RetentionState | null = null;
+
+  needsPrune(sql: ReadSql): boolean {
+    const current = sql.get<{ epoch: string; revision: number }>(
+      'SELECT epoch,revision FROM navigation_meta WHERE singleton=1',
+    );
+    if (!current) return true;
+    if (!this.state || this.state.epoch !== current.epoch) {
+      const totals = sql.get<{ count: number; size: number; max_rev: number | null }>(
+        'SELECT COUNT(*) AS count,COALESCE(SUM(length(CAST(body AS BLOB))),0) AS size,MAX(revision) AS max_rev FROM navigation_journal',
+      )!;
+      this.state = {
+        epoch: current.epoch,
+        lastRevision: totals.max_rev ?? current.revision,
+        count: totals.count,
+        size: totals.size,
+      };
+    } else {
+      const delta = sql.get<{ count: number; size: number; max_rev: number | null }>(
+        'SELECT COUNT(*) AS count,COALESCE(SUM(length(CAST(body AS BLOB))),0) AS size,MAX(revision) AS max_rev FROM navigation_journal WHERE revision>?',
+        [this.state.lastRevision],
+      )!;
+      if (delta.count > 0) {
+        this.state.count += delta.count;
+        this.state.size += delta.size;
+        this.state.lastRevision = delta.max_rev ?? this.state.lastRevision;
+      }
+    }
+    return (
+      this.state.count > DELIVERY.retainedBatchCount || this.state.size > DELIVERY.retainedBytes
+    );
+  }
+
+  prune(tx: TransactionSql): number {
+    this.state = null;
+    return prune(tx);
+  }
+}
+
 export function prune(tx: TransactionSql): number {
   const current = tx.get<{ epoch: string; revision: number }>(
     'SELECT epoch,revision FROM navigation_meta WHERE singleton=1',

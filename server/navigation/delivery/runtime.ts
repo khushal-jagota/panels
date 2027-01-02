@@ -11,7 +11,7 @@ import { compact, rowText } from '../logic/json.ts';
 import { windowKey } from '../logic/view.ts';
 import { coverage } from '../data/registry.ts';
 import { DELIVERY } from './configuration.ts';
-import { prune } from './retention.ts';
+import { RetentionTracker } from './retention.ts';
 import { HttpRequestScope } from '../../core/http/lifetime.ts';
 import type { LiveFrame, LiveSink } from '../../live_updates/contracts.ts';
 type Coverage = CurrentViewSnapshot['coverage'];
@@ -301,6 +301,8 @@ export class ScopedDelivery {
   private readonly lifetime: HttpRequestScope;
   private previous: Coverage | null = null;
   private readonly streams = new Set<ScopedStream>();
+  private readonly snapshotCache = new Map<string, CurrentViewSnapshot>();
+  private readonly retentionTracker = new RetentionTracker();
   private timer: ReturnType<typeof setInterval> | undefined;
   private unsubscribe?: () => void;
   private pendingPoll?: ReturnType<typeof setTimeout>;
@@ -312,7 +314,7 @@ export class ScopedDelivery {
   }
   start(changes?: AreaServices['changes']): void {
     if (this.timer) throw new Error('scoped navigation delivery already started');
-    this.database.write(prune, { changeSignal: 'silent' });
+    this.database.write((tx) => this.retentionTracker.prune(tx), { changeSignal: 'silent' });
     this.previous = this.database.read((sql) => coverage(sql));
     // A burst of commits needs one journal read for all open sidebars.
     // The periodic poll still covers silent writes and missed announcements.
@@ -329,7 +331,8 @@ export class ScopedDelivery {
     );
     this.retention = setInterval(() => {
       try {
-        this.database.write(prune, { changeSignal: 'silent' });
+        if (this.database.read((sql) => this.retentionTracker.needsPrune(sql)))
+          this.database.write((tx) => this.retentionTracker.prune(tx), { changeSignal: 'silent' });
       } catch (error) {
         console.error('navigation retention failed; retry next interval', error);
       }
@@ -343,6 +346,7 @@ export class ScopedDelivery {
       const changed = compact(this.previous) !== compact(value.coverage);
       if (changed) {
         this.previous = value.coverage;
+        this.snapshotCache.clear();
         for (const stream of this.streams) stream.notify(value);
       }
       for (const stream of this.streams) stream.heartbeat();
@@ -350,6 +354,27 @@ export class ScopedDelivery {
       console.error('navigation coverage poll failed; closing streams', error);
       for (const stream of [...this.streams]) stream.close();
     }
+  }
+  private cachedSnapshot(
+    token: CurrentAuthority,
+    request: ViewRequest,
+    snapshot: () => CurrentViewSnapshot,
+  ): () => CurrentViewSnapshot {
+    const requestKey = `${compact(token)}:${compact(request)}`;
+    return () => {
+      if (!this.previous) return snapshot();
+      const key = `${this.previous.epoch}:${this.previous.revision}:${requestKey}`;
+      let value = this.snapshotCache.get(key);
+      if (!value) {
+        value = snapshot();
+        if (
+          value.coverage.epoch === this.previous.epoch &&
+          value.coverage.revision === this.previous.revision
+        )
+          this.snapshotCache.set(key, value);
+      }
+      return value;
+    };
   }
   open(
     sink: LiveSink,
@@ -360,15 +385,16 @@ export class ScopedDelivery {
     windowDeltas = false,
   ): { close(): void; rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void } {
     let stream: ScopedStream | undefined;
+    const read = this.cachedSnapshot(token, request, snapshot);
     try {
-      const initial = snapshot();
+      const initial = read();
       stream = new ScopedStream(
         sink,
         authority,
         token,
         request,
         initial,
-        snapshot,
+        read,
         () => {
           if (stream) this.streams.delete(stream);
         },
@@ -382,7 +408,8 @@ export class ScopedDelivery {
     }
     return {
       close: () => stream?.close(),
-      rescope: (request, next) => stream?.rescope(request, next),
+      rescope: (nextRequest, next) =>
+        stream?.rescope(nextRequest, this.cachedSnapshot(token, nextRequest, next)),
     };
   }
   close(): void {

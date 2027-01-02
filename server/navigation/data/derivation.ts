@@ -448,7 +448,7 @@ export function derive(
     if (id === 'workspace') {
       children = sql.get<{ value: number }>('SELECT COUNT(*) AS value FROM tickets')!.value;
       conversations = sql.get<{ value: number }>(
-        "SELECT COUNT(DISTINCT json_extract(value,'$.conversation_id')) AS value FROM navigation_records WHERE kind='address'",
+        "SELECT COUNT(DISTINCT json_extract(value,'$.conversation_id')) AS value FROM navigation_records INDEXED BY navigation_address_conversation WHERE kind='address'",
       )!.value;
     } else {
       const split = id.indexOf(':'),
