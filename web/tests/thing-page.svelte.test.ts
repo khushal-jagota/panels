@@ -2,6 +2,7 @@
 import { QueryClient } from "@tanstack/svelte-query";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { importSettled } from "../src/lib/lazyViews";
 import { handInThings, type ThingAddress, type ThingState } from "../src/lib/things";
 import Below from "./fixtures/things/Below.svelte";
 import RightButton from "./fixtures/things/RightButton.svelte";
@@ -9,6 +10,7 @@ import RightPanel from "./fixtures/things/RightPanel.svelte";
 import ThingPageInApp from "./fixtures/things/ThingPageInApp.svelte";
 
 let states: Record<string, ThingState>;
+let answers: Promise<void>;
 let page: Record<string, unknown> | null = null;
 let client: QueryClient;
 const traverseTo = vi.fn(() => ({ committed: Promise.resolve(), finished: Promise.resolve() }));
@@ -18,10 +20,11 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 } } });
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduced-motion"), addEventListener() {}, removeEventListener() {} }));
+  answers = Promise.resolve();
   states = { "event:ev_1": { is: "there", name: "Lunch", line: "" }, "ticket:t_00000001": { is: "there", name: "Paint the door", line: "" } };
   handInThings({
     screens: { event: { name: "event", view: () => import("./fixtures/things/NoteView.svelte") }, ticket: { no: "It has a page" } },
-    describe: ({ kind, id }) => ({ queryKey: ["thing", kind, id], queryFn: () => states[`${kind}:${id}`] ?? { is: "gone" } as ThingState }),
+    describe: ({ kind, id }) => ({ queryKey: ["thing", kind, id], queryFn: async (): Promise<ThingState> => { await answers; return states[`${kind}:${id}`] ?? { is: "gone" }; } }),
     right: { button: RightButton, panel: RightPanel },
     below: Below,
   });
@@ -93,4 +96,23 @@ it("says that a thing is in the Bin and puts it back, and says that one is gone"
   await expect.poll(() => find("[data-thing-gone]")?.textContent).toBe("This event is not here any more.");
   expect(find("[data-note]")).toBeNull();
   expect(find("[data-show-older]")).toBeNull();
+});
+
+// Risk: the code of the view is there before the home answers, and a person types words that are then lost.
+it.each<ThingState["is"]>(["there", "in_bin", "gone"])("takes no words before the home answers that the thing is %s", async (is) => {
+  cameFrom(null);
+  let answer = () => {};
+  answers = new Promise((resolve) => { answer = resolve; });
+  if (is === "in_bin") states["event:ev_1"] = { is, name: "Lunch", line: "", putBack: async () => {} };
+  if (is === "gone") delete states["event:ev_1"];
+  open();
+  await expect.poll(() => importSettled("thing:event")).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 50)); flushSync();
+  expect(find(".thing-scroll [aria-busy='true']")).not.toBeNull();
+  for (const part of ["[data-note]", "[data-below]", "[data-thing-gone]", "[data-thing-in-bin]"]) expect(find(part)).toBeNull();
+  answer();
+  if (is === "gone") await expect.poll(() => find("[data-thing-gone]")).not.toBeNull();
+  else await expect.poll(() => find<HTMLInputElement>("[data-note] input")?.readOnly, { timeout: 3000 }).toBe(is === "in_bin");
+  expect(find("[data-note]") === null).toBe(is === "gone");
+  expect(find("[data-below]") === null).toBe(is === "gone");
 });

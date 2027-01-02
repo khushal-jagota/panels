@@ -97,15 +97,15 @@
           {@const { putBack: run } = described.data}
           <p class="thing-words" data-thing-in-bin>This {screen.name} is in the Bin. <Button disabled={puttingBack} onclick={() => void putBack(run)}>Put back</Button></p>
         {/if}
-        <!-- The view loads beside this read and does not wait for it. -->
-        <ResourceState shape="document" error={described.error} hasData={described.data !== undefined} loadingText="Loading...">
+        <!-- Nobody can type before the first answer, because the thing can be gone or in the Bin. The code of the view loads meanwhile. -->
+        <ResourceState shape="document" error={described.error} loading={described.isPending} hasData={described.data !== undefined} loadingText="Loading...">
           <LazyRegion promise={view} shape="document">
             {#await view then { default: View }}
               <View id={thing.id} part={address.part} readOnly={described.data?.is === "in_bin" || version !== null} {version} />
             {:catch failed}<div class="thing-words"><ErrorLine error={failed} /></div>{/await}
           </LazyRegion>
         </ResourceState>
-        {#if parts.below && !added?.noMessageBox}
+        {#if parts.below && described.data && !added?.noMessageBox}
           <div class="thing-below"><parts.below {address} /></div>
         {/if}
       {/if}

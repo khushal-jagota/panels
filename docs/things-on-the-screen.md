@@ -14,7 +14,7 @@ The one way to open a thing, such as an event, a page or a list, and to come bac
 
 `thingParts.ts` hands in the screens, the query that describes a thing and the two places, once and before the first page. Each kind of the list needs an entry, or the type check fails. A kind that does not open gives its reason in `no`.
 
-`App.svelte` shows `ThingPage` for the address of a kind that has a screen. The view loads beside the question to the home and does not wait for it. The home answers that the thing is there, in the Bin or gone. In the Bin, the view is read only and a line above it offers "Put back". A thing that is gone has one line in place of the view.
+`App.svelte` shows `ThingPage` for the address of a kind that has a screen. The code of the view loads beside the question to the home. The view and the message box stand there only after the first answer, so nobody types into a thing that is gone or in the Bin. The home answers that the thing is there, in the Bin or gone. In the Bin, the view is read only and a line above it offers "Put back". A thing that is gone has one line in place of the view.
 
 Another part of the same thing keeps the page and its view, so half-typed words stay. The same is true when a person looks at an older state, and the view is read only until they leave it.
 
