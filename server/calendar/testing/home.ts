@@ -13,6 +13,7 @@ import { Events } from '../index.ts';
 import type { EventsRuntime } from '../index.ts';
 import { InventedGoogle } from '../services/google/invented.ts';
 import { google_calendar_reads } from '../services/google/reads.ts';
+import { outlook_calendar_reads } from '../services/outlook/reads.ts';
 import { calendar_services } from '../services/index.ts';
 import { apply_without_record } from '../without_record.ts';
 import type { ServiceCalendar } from '../services/contracts.ts';
@@ -26,10 +27,15 @@ export const PERSON = FIRST_PERSON;
 export const BY_PERSON: By = { who: PERSON, for_whom: null };
 
 type Connector = ReturnType<Parameters<typeof create_connections>[2] & object>;
-/** Keeps the logins that a test connects. Only an account in `google` answers a tool. */
-function invented_connector(google: ReadonlyMap<string, InventedGoogle>) {
+/** What Microsoft answers to one address. */
+export type InventedMicrosoft = (endpoint: string, query: Record<string, string>) => unknown;
+/** Keeps the logins that a test connects. Only these accounts answer a tool. */
+function invented_connector(
+  google: ReadonlyMap<string, InventedGoogle>,
+  outlook: ReadonlyMap<string, InventedMicrosoft>,
+) {
   const logins: Array<Record<string, unknown>> = [];
-  const listed = google_calendar_reads.tools.map((name) => ({
+  const listed = [...google_calendar_reads.tools, ...outlook_calendar_reads.tools].map((name) => ({
     ...{ name, description: name, operationType: 'read', inputSchema: {} },
   }));
   const said = (status: number, body: object) => ({
@@ -60,6 +66,9 @@ function invented_connector(google: ReadonlyMap<string, InventedGoogle>) {
       if (answer.state === 'failed') throw new Error(answer.message);
       return data(tool ? answer.result : { status: 200, headers: {}, data: answer.result });
     }
+    const microsoft = outlook.get(String(login?.displayName));
+    if (microsoft && path === '/v1/proxy/outlook_calendar' && sent.method === 'GET')
+      return data({ status: 200, headers: {}, data: microsoft(sent.endpoint, sent.query) });
     throw new Error(`unexpected ${method} ${path}`);
   };
   return { call, rest: async () => {}, stop: async () => {} };
@@ -87,6 +96,7 @@ export interface TestHome {
   readonly outside: Map<string, InventedAccount>;
   /** Accounts that the real service for Google reads, through the real Connections. */
   readonly google_accounts: Map<string, InventedGoogle>;
+  readonly outlook_accounts: Map<string, InventedMicrosoft>;
   connect(service: string, address: string): Promise<string>;
   /** Lets this time go by, and waits until the home read all that was due. */
   wait(seconds: number): Promise<void>;
@@ -94,11 +104,14 @@ export interface TestHome {
   restart(): Promise<void>;
 }
 export function test_home(accounts_to_come: number, now = NOW): TestHome {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  vi.useFakeTimers({
+    ...{ toFake: ['setInterval', 'clearInterval', 'Date'], now: Date.parse(now) },
+  });
   const { core, database, database_path } = setup();
   const db_path = `${database_path}.home/db.sqlite`;
   let now_ms = Date.parse(now) - accounts_to_come * 1000;
   const google_accounts = new Map<string, InventedGoogle>();
+  const outlook_accounts = new Map<string, InventedMicrosoft>();
   const connections = create_connections(
     {
       ...{ database, core, now: () => Math.trunc(now_ms / 1000) },
@@ -108,7 +121,7 @@ export function test_home(accounts_to_come: number, now = NOW): TestHome {
       saved_keys: saved_keys_at(database, db_path),
     },
     {},
-    () => invented_connector(google_accounts),
+    () => invented_connector(google_accounts, outlook_accounts),
   );
   const outside = new Map<string, InventedAccount>();
   const { accounts } = new SampleHome().setup();
@@ -138,7 +151,7 @@ export function test_home(accounts_to_come: number, now = NOW): TestHome {
     return events;
   };
   const home = {
-    ...{ database, connections, outside, google_accounts, acts },
+    ...{ database, connections, outside, google_accounts, outlook_accounts, acts },
     writes: 0,
     events: undefined! as Events,
     async connect(service: string, person: string) {
