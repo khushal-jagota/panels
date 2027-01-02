@@ -61,4 +61,4 @@ export function stageTopLineNameShown(): boolean {
   return !!stageTopLineName.text && (stageTopLineName.titleGone || stageConversation.opened);
 }
 
-export type StageDrawer = "settled" | "usage" | "settings";
+export type StageDrawer = "settings";

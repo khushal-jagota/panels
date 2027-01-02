@@ -77,8 +77,6 @@ const isButton = (row: HTMLElement): boolean => !row.getAttribute("href")?.start
 /** Go into the page of the row. */
 function open(row: HTMLElement): void {
   clearTimeout(following);
-  if (row.dataset.stagePlace === "settings") { leaveSidebar(); walkTo("#/settings"); return; }
-  // Usage and Settled open in the list, so the keys stay there.
   if (isButton(row)) { row.click(); return; }
   const back = row === cardRow;
   leaveSidebar();
@@ -97,7 +95,7 @@ export function sidebarKey(event: KeyboardEvent): boolean {
   else if (key === "ArrowRight" && all[at] === cardRow) { clearTimeout(following); leaveSidebar(); walkTo(from); }
   else if (key === "ArrowRight" || key === "Enter") { if (!event.repeat && all[at]) open(all[at]!); }
   else if (key === "Escape") {
-    if (document.querySelector("[data-stage-drawer=usage], [data-stage-drawer=settled]")) return false;
+    if (document.querySelector("[data-stage-drawer=settings]")) return false;
     clearTimeout(following);
     leaveSidebar();
     walkTo(from);

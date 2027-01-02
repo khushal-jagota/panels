@@ -208,7 +208,8 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await settings.click();
   await page.setViewportSize(viewport);
   await page.locator('[data-phone-top-button="sidebar"]:not([data-page-copy] *)').click();
-  const settled = page.locator('[data-stage-bottom-card] [data-stage-place="settled"]');
+  await settings.click();
+  const settled = page.getByRole('link', { name: 'Settled', exact: true });
   await expect(settled).toBeVisible();
   await settled.click();
   const row = page.locator(`[data-settled-item="${item.id}"]`);

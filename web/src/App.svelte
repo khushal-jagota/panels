@@ -7,7 +7,7 @@
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "./lib/compactLayout";
   import LazyRegion from "./components/LazyRegion.svelte";
   import ErrorLine from "./components/ErrorLine.svelte";
-  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { decisions as decisionOutbox, returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
   import { leftBehindLine, waitingLine } from "./lib/review/decisionWords";
   import { returnSign } from "./lib/review/returnSign";
@@ -451,6 +451,7 @@
       registerShortcut({ id: "sheet", run: () => toggleOverlay("sheet") }),
       // Review, and pressed on Review, back to where the owner was.
       registerShortcut({ id: "review", run: () => { visit(route.name === "review" ? reviewReturnPlace() : "#/review"); } }),
+      registerShortcut({ id: "usage", run: () => { visit(settingsHref("usage")); } }),
       registerShortcut({ id: "settings", run: () => { visit(settingsSection !== null ? returnPlace() : settingsHref(null)); } }),
       registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
       registerShortcut({ id: "focus", run: cycleRailFocus }),
@@ -562,7 +563,7 @@
     onretry={retryFromCard} />
 {/snippet}
 
-{#snippet destinationPane()}
+{#snippet destinationPane(settled: Snippet)}
   {#key route.key}
     <div class="destination-pane" class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen}>
       {#snippet selectedRoute()}
@@ -571,7 +572,7 @@
         {:else if route.name === "settings" && !(route.params.section === "self-improving" && !$selfImprovingStaffIsShown)}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
-          {:else}{#await settingsView() then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
+          {:else}{#await settingsView() then view}<view.default {settled} section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
         {:else if route.name === "what-has-changed"}
           {#await changesView() then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "preview"}
