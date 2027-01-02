@@ -46,8 +46,8 @@
     if (!(event.target instanceof HTMLInputElement)) { moveMenuFocus(event, items(panel)); return; }
     if (event.key === "Enter" && !event.isComposing) {
       event.preventDefault();
-      const first = rows[0];
-      if (words.trim() && first) press(first); else onclose(true);
+      if (!words.trim()) onclose(true);
+      else if (rows[0]) press(rows[0]);
     } else if (event.key.startsWith("Arrow") && !/Left|Right/.test(event.key)) moveMenuFocus(event, items(panel));
   }
 </script>

@@ -38,7 +38,9 @@
   const isSame = (one: ThingAddress, other: ThingAddress) => one.kind === other.kind && one.id === other.id && one.part === other.part;
   const rows = $derived.by((): MenuRow[] => {
     const linked: MenuRow[] = typed ? [] : links.map((thing) => ({ name: host.nameOf(thing), checked: true, run: () => ontakeout(thing) }));
-    const others: MenuRow[] = found.filter(({ thing }) => !links.some((one) => isSame(one, thing)))
+    // Until the answer is here, a quick Enter must not take a row of the words before.
+    const fitting = answered === typed ? found : found.filter(({ name }) => name.toLowerCase().includes(typed.toLowerCase()));
+    const others: MenuRow[] = fitting.filter(({ thing }) => !links.some((one) => isSame(one, thing)))
       .map(({ thing, name, line }, index) => ({ name, line: list ? "" : line, newGroup: !index, run: () => onadd(thing, []) }));
     // Only after the answer, or a second page with this name comes too easily.
     const isNew = list && typed && answered === typed && !found.some(({ name }) => name.toLowerCase() === typed.toLowerCase());
