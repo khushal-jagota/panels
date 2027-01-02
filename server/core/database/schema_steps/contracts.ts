@@ -1,3 +1,4 @@
+import { watch_accounts_step } from './ts_20270315_watch_accounts.ts';
 import { reviewer_accounts_step } from './ts_20270314_reviewer_accounts.ts';
 import { schedule_accounts_step } from './ts_20270312_schedule_accounts.ts';
 import { worker_type_accounts_step } from './ts_20270313_worker_type_accounts.ts';
@@ -327,6 +328,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   schedule_accounts_step,
   worker_type_accounts_step,
   reviewer_accounts_step,
+  watch_accounts_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

@@ -79,15 +79,16 @@ function home() {
     calls: [] as { caller: Caller; request: ActionRequest }[],
     answer: NO_NEWS as () => Promise<ActionAnswer>,
   };
-  const asked: { model: string; reasoning: string; instructions: string }[] = [];
+  const asked: { login?: string; model: string; reasoning: string; instructions: string }[] = [];
   const driver = {
-    manifest: { access: { name: 'Sample' } },
+    driver_kind: 'sample',
+    client: { label: 'Sample' },
     async answer_question(
       call: (typeof asked)[number] & { message: string },
-      host: { report_cost?: (cost: number) => void },
+      host: { environment: { LOGIN: string }; report_cost?: (cost: number) => void },
     ) {
       if (call.model !== 'unpriced') host.report_cost?.(0.001);
-      asked.push(call);
+      asked.push({ ...call, login: host.environment.LOGIN });
       if (call.message.includes('Can the wait end?'))
         return call.message.includes('Odd answer') ? 'Maybe later' : 'stuck';
       return call.message.includes('broken') ? 'Yes.' : 'no';
@@ -103,7 +104,15 @@ function home() {
     config,
     changes: new ChangeSignal(),
     saved_keys: saved_keys_at(database, config.db_path, 100),
-    small_agent: create_small_agent([driver], new OneShotChildren(), {}),
+    small_agent: create_small_agent(
+      [driver],
+      new OneShotChildren(),
+      () => [
+        { account_id: 'sample', name: 'Home' },
+        { account_id: 'second', name: 'Studio' },
+      ],
+      async (_, id) => ({ LOGIN: id }),
+    ),
     connections: {
       only_reads: () => Promise.reject(new Error('A look does not ask this.')),
       accounts: {
@@ -177,12 +186,37 @@ const NO_NEWS = async () => NEWS([]);
 // Risk: news comes two times, or it is lost, or a test already acts.
 test('a script wakes its Manager one time for the same news, and a test does nothing', async () => {
   const h = home();
+  for (const field of ['', "account_id:'gone',"]) {
+    h.save(
+      `export default async ({ask_agent})=>{await ask_agent({${field}model:'small',reasoning:'low',text:'Notice',question:'Has it arrived?'})}`,
+      'missing',
+    );
+    expect(await h.try_it('missing')).toMatchObject({
+      state: 'failed',
+      fault: { code: 'small_agent_failed' },
+      usage: { calls: 0 },
+    });
+  }
+  expect(h.asked).toHaveLength(0);
+  const old = home();
+  const question =
+    "export default async ({ask_agent})=>{await ask_agent({model:'small',reasoning:'low',text:'Notice',question:'Has it arrived?'})}";
+  old.save(question);
+  old.database.write((tx) =>
+    tx.run("UPDATE watch_scripts SET legacy_account_id='sample' WHERE name='news'"),
+  );
+  expect(await old.try_it()).toMatchObject({ state: 'passed' });
+  old.turn(true);
+  old.save(question.replace('Notice', 'Edited'));
+  expect(await old.try_it()).toMatchObject({ state: 'failed', usage: { calls: 0 } });
+  await old.run(START + 61);
+  expect(old.asked.map((call) => call.login)).toEqual(['sample', 'sample']);
   h.service.answer = async () => NEWS([{ id: '9007199254740993', text: 'It is broken' }]);
   h.save(`export default async ({memory, read, ask_agent, wake}) => {
     const { events } = await read('mail', 'check:new_mail', {});
     const seen = memory.seen ?? [];
     for (const mail of events.filter((mail) => !seen.includes(mail.id))) {
-      const { answer } = await ask_agent({ model: 'small', reasoning: 'low', text: mail.text,
+      const { answer } = await ask_agent({ account_id:'second', model: 'small', reasoning: 'low', text: mail.text,
         question: 'Is it a fault?', answers: ['yes', 'no'] });
       if (answer === 'yes') await wake('Fault in mail ' + mail.id);
       seen.push(mail.id);
@@ -204,7 +238,7 @@ test('a script wakes its Manager one time for the same news, and a test does not
   h.turn(true);
   await h.run();
   expect(h.show().usage).toEqual({
-    account: 'Home Sample account',
+    account: 'Sample Studio',
     calls: 1,
     models: ['small'],
     cost_usd: 0.001,
@@ -221,7 +255,7 @@ test('a script wakes its Manager one time for the same news, and a test does not
     caller: { principal: h.manager, conversationId: null },
     request: { only_reads: true, script: { sha256: watches.text_sha(h.show().text) } },
   });
-  expect(h.asked[0]).toMatchObject({ model: 'small', reasoning: 'low' });
+  expect(h.asked[0]).toMatchObject({ login: 'second', model: 'small', reasoning: 'low' });
 
   // After hours away there is one look, and the rhythm starts again.
   await h.run(START + 9000);
@@ -230,7 +264,7 @@ test('a script wakes its Manager one time for the same news, and a test does not
 
   h.turn(false);
   h.save(`export default async ({ask_agent, wake, finish}) => {
-    const ask = model => ask_agent({ model, reasoning: 'low', text: 'It is broken',
+    const ask = model => ask_agent({ account_id:'sample',model, reasoning: 'low', text: 'It is broken',
       question: 'Is it a fault?', answers: ['yes','no'] });
     await ask('small');
     await ask('small');
@@ -263,7 +297,7 @@ test('a script wakes its Manager one time for the same news, and a test does not
   h.save(
     `export default async ({ask_agent,finish}) => {
     finish();
-    try { await ask_agent({model:'unpriced',reasoning:'low',text:'hello',
+    try { await ask_agent({account_id:'sample',model:'unpriced',reasoning:'low',text:'hello',
       question:'Does it fit?',answers:['a','b']}); } catch {}
     return {lost:true};
   }`,
@@ -335,7 +369,7 @@ test('a script wakes its Manager one time for the same news, and a test does not
       'once',
       {
         text: `export default async ({ask_agent,read}) => {
-      await ask_agent({model:'small',reasoning:'low',text:'Notice',question:'Has it arrived?'});
+      await ask_agent({account_id:'sample',model:'small',reasoning:'low',text:'Notice',question:'Has it arrived?'});
       await read('mail','list');
     }`,
         timing: { once: '2026-10-14', times: ['12:01'], zone: 'UTC' },
@@ -724,7 +758,7 @@ test('a script runs only while the User and the state of its owner allow it', as
   // The guide itself can run. A trial has no effect, and the same wait costs no second call.
   const odd = create(h.database, { manager_id: h.manager.id, title: 'Odd answer' });
   const before_sweep = h.notes().length;
-  await h.start(IDLE_SWEEP, 'idle');
+  await h.start(IDLE_SWEEP.replace('ACCOUNT_ID', 'sample'), 'idle');
   expect(h.notes()).toHaveLength(before_sweep);
   await h.run();
   expect(h.notes()).toHaveLength(before_sweep + 1);
