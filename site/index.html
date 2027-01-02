@@ -1011,8 +1011,17 @@ async function loadWorkspace() {
     if (event.source !== frame.contentWindow || event.data !== "workspace-drawn" || !event.ports[0]) return;
     display?.close();
     display = event.ports[0];
-    display.onmessage = ({ data }) => {
+    display.onmessage = async ({ data, ports }) => {
       if (data === "workspace-hidden") showWorkspace(false);
+      // The sandbox cannot fetch files. Only share the site's public character drawings.
+      const reply = ports[0];
+      if (!reply || typeof data !== "string" || !/^[a-z]+\.felt$/.test(data)) return;
+      try {
+        const image = await fetch("./characters/" + data);
+        reply.postMessage(image.ok ? await image.arrayBuffer() : null);
+      } catch {
+        reply.postMessage(null);
+      }
     };
     showWorkspace(true);
   });

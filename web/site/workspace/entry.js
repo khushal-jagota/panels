@@ -1,4 +1,4 @@
-import "./local";
+import { connectRoom } from "./local";
 import { setAppearance } from "../../src/lib/appearance.svelte";
 import { sampleSettings } from "./settings";
 import { drivers, boss, managers } from "./models";
@@ -95,6 +95,7 @@ addEventListener("pageshow", async () => {
   if (screen()?.offsetHeight && getComputedStyle(app).getPropertyValue("--rail-default-width")) {
     const channel = new MessageChannel();
     display = channel.port1;
+    connectRoom(display);
     parent.postMessage("workspace-drawn", "*", [channel.port2]);
   }
 });

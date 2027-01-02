@@ -1,3 +1,4 @@
+import { shown_catalog } from "../../../server/connections/catalog/index.ts";
 import { build } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { usageAliases } from "../../usage-aliases.mjs";
@@ -20,9 +21,15 @@ export async function workspace(files) {
     root,
     base: "./",
     configFile: false,
+    define: { __SERVICE_CATALOG__: JSON.stringify(shown_catalog(new Set())) },
     logLevel: "error",
     resolve: {
       alias: [
+        // Serve the app's two icon sheets relative to this preview, only when used.
+        {
+          find: "/assets/connections",
+          replacement: fileURLToPath(new URL("../../../assets/connections", import.meta.url)),
+        },
         ...Object.entries(usageAliases).map(([find, replacement]) => ({ find, replacement })),
         // Desk supplies BoardRoute's external pane, including all destinations the sample can open.
         {
@@ -44,7 +51,11 @@ export async function workspace(files) {
       target: "es2022",
       modulePreload: false,
       assetsInlineLimit: (file) =>
-        file.endsWith(".felt") ? /\/(centurion|wizard|toadstool|diver|officer)\.felt$/.test(file) : undefined,
+        file.endsWith(".webp")
+          ? false
+          : file.endsWith(".felt")
+            ? /\/(centurion|wizard|toadstool|diver|officer|terminal)\.felt$/.test(file)
+            : undefined,
       rollupOptions: {
         input: root + "entry.js",
         output: {
@@ -52,7 +63,11 @@ export async function workspace(files) {
           format: "iife",
           entryFileNames: "workspace.js",
           assetFileNames: (asset) =>
-            asset.names.includes("grain.png") ? "pictures/grain.png" : "characters/[name][extname]",
+            asset.names.some((name) => name.endsWith(".webp"))
+              ? "pictures/[name][extname]"
+              : asset.names.includes("grain.png")
+                ? "pictures/grain.png"
+                : "characters/[name][extname]",
         },
       },
     },
@@ -67,6 +82,7 @@ export async function workspace(files) {
   for (const part of result.output) {
     if (part.type === "chunk") files.set(part.fileName, part.code);
     else if (part.fileName.endsWith(".css")) styles += part.source;
+    else if (part.fileName.endsWith(".webp")) files.set(part.fileName, part.source);
   }
   files.set("workspace.css", styles + read("desk.css"));
   files.set("workspace.html", read("workspace.html"));

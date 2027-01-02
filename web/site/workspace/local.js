@@ -4,13 +4,28 @@ import { coding } from "./settings";
 import { CODING_PACKAGE } from "../../../server/packages/coding/package";
 import { backends } from "./models";
 
-// The app also preloads details on hover. Only embedded artwork leaves the local adapter.
+// The room already serves the drawing files for the avatar editor. Ask only when it opens.
+let room;
+export function connectRoom(port) {
+  room = port;
+}
+
 const read = window.fetch.bind(window);
 window.fetch = async (url, options) => {
   if (String(url).startsWith("data:")) return read(url, options);
   if (String(url).includes("/api/artifact-catalog/"))
     return Response.json({ files: 0, entries: [], total: 0, offset: 0, directory: "", revision: "1" });
   const { pathname, searchParams } = new URL(url, location.href);
+  if (room && pathname.endsWith(".felt")) {
+    const { port1, port2 } = new MessageChannel();
+    return new Promise((resolve) => {
+      port1.onmessage = ({ data }) => {
+        port1.close();
+        resolve(new Response(data, { status: data ? 200 : 404 }));
+      };
+      room.postMessage(pathname.split("/").pop(), [port2]);
+    });
+  }
   // The app warms pages again after ten seconds. Serve the same local records
   // on a second read, so a failed refresh cannot dismiss the sidebar menu.
   if (pathname === "/api/cloud-computers") return Response.json({ on: false, computers: [] });
@@ -20,6 +35,13 @@ window.fetch = async (url, options) => {
     return Response.json(
       queryClient.getQueryData(queries.managerConversationStartValues(manager[1]).queryKey).body,
     );
+  if (pathname === "/api/resource-versions") {
+    const keys = JSON.parse(searchParams.get("keys"));
+    return Response.json({ epoch: "sample", resources: keys.map((key) => ({ key, revision: "1" })) });
+  }
+  if (pathname === "/api/packages")
+    return Response.json(queryClient.getQueryData(queries.packages().queryKey).body);
+  if (pathname === "/api/managers/chief/conversation") return Response.json({ conversation_id: null });
   if (pathname === "/api/packages/coding") return Response.json({ ...coding, package: CODING_PACKAGE });
   if (pathname.startsWith("/api/sidebar/stories/")) return Response.json({});
   const key = searchParams.get("key");

@@ -1,3 +1,6 @@
+import { claude_manifest } from "../../../server/drivers/claude/manifest";
+import { codex_manifest } from "../../../server/drivers/codex/manifest";
+import { antigravity_manifest } from "../../../server/drivers/antigravity/manifest";
 import { queries } from "../../src/lib/queryCatalogue";
 import { backends, boss, managers, workers as sampleWorkers, launchDefaults } from "./models";
 
@@ -59,6 +62,7 @@ export function sampleSettings(client, projects) {
   seed(queries.supportedWorkerTypeManifests(), { worker_types: types });
   for (const record of types) {
     const type = record.worker_type;
+    seed(queries.workerTypeLearning(type), { advice: "", stages: {} });
     seed(queries.worker(type), {
       manifest: record,
       settings: { worker_type: type, launch_defaults: defaults, specialist_skill: skill(type, record.label) },
@@ -74,12 +78,37 @@ export function sampleSettings(client, projects) {
   seed(queries.startingFiles(), { starting_files: [] });
   seed(queries.managerLaunchDefaults(), launchDefaults(managers[0]));
   seed(queries.backends(), backends);
+  const manifests = { claude: claude_manifest, codex: codex_manifest, antigravity: antigravity_manifest };
+  seed(queries.agentAccess(), {
+    programs: backends.map(({ backend_key: program, display_name, installed }) => {
+      const { name, modes, starts_with: mode } = manifests[program].access;
+      return {
+        program,
+        label: name ?? display_name,
+        installed,
+        modes,
+        mode,
+        detail: modes.find((item) => item.id === mode)?.detail,
+        working: 0,
+        takes_change: "now",
+        missing_sandbox: [],
+      };
+    }),
+  });
   seed(queries.agentAccounts(), { accounts: [] });
   seed(queries.dangerousMode(), { enabled: false });
   seed(queries.agentSignIns(), { sign_ins: [] });
   seed(queries.connections(), { accounts: [], cloud_accounts: [] });
   seed(queries.connectionDangerousMode(), { enabled: false });
-  client.setQueryData(queries.connectionCatalog().queryKey, { groups: [], services: [], suggested: [] });
+  client.setQueryData(queries.bossInSlack().queryKey, { state: "not_connected" });
+  client.setQueryData(queries.bossInTelegram().queryKey, { state: "not_connected" });
+  client.setQueryData(queries.savedKeys().queryKey, []);
+  const catalog = __SERVICE_CATALOG__;
+  client.setQueryData(queries.connectionCatalog().queryKey, {
+    ...catalog,
+    byId: new Map(catalog.services.map((item) => [item.service, item])),
+  });
+  seed(queries.memoryTokens(), { tokens: null });
   seed(queries.memory(), { available: false, activity: "off", choices: null, agents: [] });
   seed(queries.notificationSettings(), {
     subjects: NOTIFICATION_SUBJECTS.map(({ key, label, notification_type_ids }) => ({
