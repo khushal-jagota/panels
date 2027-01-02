@@ -124,6 +124,7 @@ test('a pasted artifact reply stays anchored', async ({ signalServer, newContext
     await page.locator('a[href*="reply.md"]').first().click();
     const input = page.locator('[data-artifact-bar] [data-review-reply]');
     await input.waitFor();
+    if (viewport.width > 720) await page.locator('[data-stage-sidebar-button]').click();
     await settleAnimations(page);
     await input.click();
     await page.evaluate(async () => navigator.clipboard.writeText(Array.from({ length: 150 }, (_, i) => `Pasted line ${i}: words in a reply.`).join('\n')));
