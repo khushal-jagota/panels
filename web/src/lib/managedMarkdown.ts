@@ -77,18 +77,20 @@ const EDITABLE_CARET_GUARD = "\u200b";
 const SOURCE_UNSET = Symbol("source-unset");
 let nextChartIdentity = 0;
 
+const STREAMING_ROW_SELECTOR = '.c2-streaming, [data-conversation-row="streaming"]';
+
 export function presentsCodeBlocks(host: Pick<Element, "closest">): boolean {
   return host.closest(".chat-thread") !== null;
 }
 
 export function presentsAgentText(host: Pick<Element, "closest">): boolean {
-  return host.closest(".chat-thread .chat-a") !== null;
+  return host.closest('.chat-thread .chat-a, .chat-thread [data-conversation-row="streaming"]') !== null;
 }
 
 export function presentedSource(host: Pick<Element, "closest">, source: string): string {
   if (!presentsAgentText(host)) return source;
   const agent = prepareAgentText(source);
-  return host.closest(".c2-streaming") !== null ? repairStreamingText(agent) : agent;
+  return host.closest(STREAMING_ROW_SELECTOR) !== null ? repairStreamingText(agent) : agent;
 }
 
 /** Where the last block starts that no text before it can hold. A list item can join a list above a blank line. */
@@ -152,7 +154,6 @@ export function createManagedMarkdownSurface(
   function renderLargeDocument(target: HTMLElement, document: ParsedMarkdown, presentation: ReadOnlyRenderInput): void {
     const root = globalThis.document.createElement("div");
     root.className = "markdown markdown-block";
-    target.appendChild(root);
     const groups: { element: HTMLElement; nodes: MarkdownTreeNode[]; mounted: boolean; start: number; end: number }[] = [];
     let blockIndex = 0;
     const stops: (() => void)[] = [];
@@ -166,6 +167,18 @@ export function createManagedMarkdownSurface(
       root.appendChild(element);
       const group = { element, nodes, mounted: false, start: blockIndex, end: blockIndex + nodes.length }; groups.push(group);
       blockIndex += nodes.length;
+    };
+    for (const node of document.children) {
+      const size = markdownWeight(node);
+      if (weight && weight + size > MARKDOWN_GROUP_WEIGHT) admit();
+      pending.push(node); weight += size;
+    }
+    admit();
+    // Attach the complete window tree once before observeVisibleContent reads geometry,
+    // avoiding one forced synchronous layout per window.
+    target.appendChild(root);
+    for (const group of groups) {
+      const { element, nodes } = group;
       stops.push(registerMarkdownCopyRange(element, () => group.mounted ? null : nodes.map(markdownText).join("")));
       stops.push(observeVisibleContent(element, visible => {
         if (group.mounted === visible || destroyed) return;
@@ -183,13 +196,7 @@ export function createManagedMarkdownSurface(
           options.presentation?.prune();
         }
       }));
-    };
-    for (const node of document.children) {
-      const size = markdownWeight(node);
-      if (weight && weight + size > MARKDOWN_GROUP_WEIGHT) admit();
-      pending.push(node); weight += size;
     }
-    admit();
     options.presentation?.setGroups(groups);
     stopVirtualDocument = () => {
       stops.forEach(stop => stop());
@@ -199,7 +206,7 @@ export function createManagedMarkdownSurface(
 
   /** Draws only the blocks of a streamed reply that can still change. False if the text needs a whole paint. */
   function repaintStreaming(input: ReadOnlyRenderInput): boolean {
-    if (options.presentation || !presentsAgentText(host) || host.closest(".c2-streaming") === null || !input.source.trim() || rendersInWindows(input.source)) return false;
+    if (options.presentation || !presentsAgentText(host) || host.closest(STREAMING_ROW_SELECTOR) === null || !input.source.trim() || rendersInWindows(input.source)) return false;
     // A definition can change a reference in any block before it.
     const hasDefinition = input.source.includes("]:");
     const kept = finishedBlocks !== null && !hasDefinition && input.source.startsWith(finishedBlocks.source)
@@ -250,7 +257,7 @@ export function createManagedMarkdownSurface(
     if (repaintStreaming(input)) { pendingStreamingInput = null; rendered(); return; }
     finishedBlocks = null;
     const agentText = presentsAgentText(host);
-    const streaming = host.closest(".c2-streaming") !== null;
+    const streaming = host.closest(STREAMING_ROW_SELECTOR) !== null;
     const rawWindowed = agentText && rendersInWindows(input.source);
     if (rawWindowed && streaming && parsing !== null) {
       pendingStreamingInput = input;

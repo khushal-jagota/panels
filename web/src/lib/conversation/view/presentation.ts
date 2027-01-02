@@ -94,9 +94,17 @@ export function happened(event: ViewRestEvent | null, sender: string): {
 }
 
 /** Full shows what the agent wrote during its work. The last words of a settled turn are its reply. */
-export function isWorkingNote(reader: { lens: ConversationViewLens; pages: readonly { items: readonly ConversationViewItem[] }[] }, item: ConversationViewRow): boolean {
+export function isWorkingNote(
+    reader: { lens: ConversationViewLens; pages: readonly { items: readonly ConversationViewItem[] }[] },
+    item: ConversationViewRow,
+    itemsByKey?: ReadonlyMap<string, ConversationViewItem>,
+): boolean {
     if (reader.lens !== 'full' || item.row_kind !== 'agent_message') return false;
     if (item.turn_key === null) return true;
+    if (itemsByKey !== undefined) {
+        const turn = itemsByKey.get(item.turn_key);
+        return turn?.kind === 'turn' ? !turn.settled || turn.latest_message_key !== item.key : true;
+    }
     for (const page of reader.pages)
         for (const each of page.items)
             if (each.kind === 'turn' && each.key === item.turn_key)

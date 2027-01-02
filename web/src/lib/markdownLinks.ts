@@ -7,8 +7,31 @@ function label(node: MarkdownTreeNode): string {
   return node.value ?? String(node.properties?.alt ?? node.children?.map(label).join("") ?? "");
 }
 
+const LINK_CACHE_LIMIT = 512;
+const AUTOLINK_PATTERN = /https?:\/\/|www\.|@/i;
+const linksCache = new Map<string, readonly Part[]>();
+const labelsCache = new Map<string, string>();
+
+function mayContainMarkdownLink(source: string): boolean {
+  if (!source.includes("[")) return false;
+  return (
+    source.includes("](") ||
+    source.includes("][") ||
+    source.includes("]:") ||
+    source.includes("<") ||
+    AUTOLINK_PATTERN.test(source)
+  );
+}
+
+function cacheSet<V>(cache: Map<string, V>, key: string, value: V): void {
+  if (cache.size >= LINK_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+  cache.set(key, value);
+}
+
 export function markdownLinks(source: string): Part[] {
-  if (!source.includes("[")) return [{ text: source }];
+  if (!mayContainMarkdownLink(source)) return [{ text: source }];
+  const cached = linksCache.get(source);
+  if (cached) return cached.slice();
   const { children, definitions } = parseMarkdown(source);
   const links: MarkdownTreeNode[] = [];
   function collect(node: MarkdownTreeNode) {
@@ -16,7 +39,11 @@ export function markdownLinks(source: string): Part[] {
     else node.children?.forEach(collect);
   }
   children.forEach(collect);
-  if (!links.length) return [{ text: source }];
+  if (!links.length) {
+    const plain: readonly Part[] = [{ text: source }];
+    cacheSet(linksCache, source, plain);
+    return plain.slice();
+  }
 
   const parts: Part[] = [];
   let cursor = 0;
@@ -39,9 +66,15 @@ export function markdownLinks(source: string): Part[] {
     cursor = end;
   }
   if (cursor < source.length) parts.push({ text: source.slice(cursor) });
-  return parts;
+  cacheSet(linksCache, source, parts);
+  return parts.slice();
 }
 
 export function linkLabels(source: string): string {
-  return source.includes("[") ? markdownLinks(source).map(part => part.text).join("") : source;
+  if (!mayContainMarkdownLink(source)) return source;
+  const cached = labelsCache.get(source);
+  if (cached !== undefined) return cached;
+  const result = markdownLinks(source).map(part => part.text).join("");
+  cacheSet(labelsCache, source, result);
+  return result;
 }
