@@ -18,6 +18,26 @@ test('international forms match across separators and national dialing prefixes'
   expect(same_form('+1 202 555 0142')).not.toEqual(same_form('+44 202 555 0142'));
 });
 
+test('parentheses can surround an international prefix or a national dialing zero', () => {
+  for (const prefix of ['(+47)', '(0047)', 'tel:+47'])
+    expect(same_form(prefix + ' 555 01 42')).toEqual(same_form('+475550142'));
+  expect(same_form('+44 (0)20 7946 0018')).toEqual(same_form('+442079460018'));
+});
+
+test('invisible formatting copied with a phone number or mailbox does not change it', () => {
+  for (const text of ['+47 555 01 42', 'Mara@example.org']) {
+    expect(same_form('\u202a' + text + '\u202c')).toEqual(same_form(text));
+    expect(same_form('\u200e' + text)).toEqual(same_form(text));
+  }
+});
+
+test('unfinished international prefixes and fragments keep search digits without a key', () => {
+  for (const digits of ['00', '0018', '0042', '001'])
+    expect(same_form(digits)).toEqual({ kind: 'uncertain', digits });
+  expect(same_form('+47')).toEqual({ kind: 'uncertain', digits: '47' });
+  expect(same_form('+44 20 7946 0018')).toHaveProperty('digits', expect.stringContaining('0018'));
+});
+
 test('a search can find digits without turning a local number or fragment into an ID', () => {
   const number = same_form('+47 555 01 42');
   expect(number).toEqual({ kind: 'phone', key: '+475550142', digits: '475550142' });

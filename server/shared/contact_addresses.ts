@@ -1,4 +1,4 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
+import { parsePhoneNumberFromString, validatePhoneNumberLength } from 'libphonenumber-js/min';
 
 type ContactForm =
   | { kind: 'mail'; key: string }
@@ -24,23 +24,27 @@ function mailbox(text: string): string | undefined {
 
 /** Compare keys only when both exist. Digits are for substring search, even without a country. */
 export function same_form(text: string): ContactForm {
-  const value = text.trim();
+  const value = text.replace(/\p{Cf}/gu, '').trim();
   if (value.includes('@')) {
     const key = mailbox(value);
     return key ? { kind: 'mail', key } : { kind: 'neither' };
   }
 
-  const number = value.replace(/[/\u2010-\u2015\u2212]/g, '-');
-  if (!/^\+?[\d().\s-]+$/.test(number)) return { kind: 'neither' };
-  const digits = number.replace(/\D/g, '');
-  if (!digits) return { kind: 'neither' };
+  const number = value.replace(/^tel:/i, '').replace(/[\s().\[\]\/\u2010-\u2015\u2212-]/g, '');
+  if (!/^\+?\d+$/.test(number)) return { kind: 'neither' };
+
   const international = number.replace(/^00/, '+');
   // A leading zero can be a national dialing prefix. Broaden only the search.
   if (!international.startsWith('+'))
-    return { kind: 'uncertain', digits: digits.replace(/^0(?=\d)/, '') };
+    return { kind: 'uncertain', digits: number.replace(/^0(?=\d)/, '') };
 
-  // Search also accepts short examples, so do not require a currently assigned number.
+  // A fragment such as 0018 can be the end of a number instead of a dialing prefix.
   const phone = parsePhoneNumberFromString(international, { extract: false });
+  if (
+    validatePhoneNumberLength(international) === 'TOO_SHORT' ||
+    (!phone && number.startsWith('00'))
+  )
+    return { kind: 'uncertain', digits: number.replace(/^\+/, '') };
   if (!phone) return { kind: 'neither' };
   return { kind: 'phone', key: phone.number, digits: phone.number.slice(1) };
 }
