@@ -69,6 +69,10 @@ People excludes the person's own addresses before it matches pages or finds new 
 - The Mac marks outgoing iMessages but gives no list of the person's addresses. Its account ID is not a contact address.
 - A future personal setting can let a person enter missing addresses, for example those selected in Messages settings on the Mac. These entries stay with the person when an account goes away. There is no entry screen yet.
 
+The Gmail adapter in `server/people/messages/gmail/` reads the current mark from the profile and follows mailbox history for received and sent mail. It searches older mail by sender and recipients. Treat marks, page tokens, message IDs and file IDs as opaque. An expired mark requires a fresh history read. The adapter skips newsletters with list or bulk headers before it requests bodies. Both reads skip spam, trash and drafts before fetching bodies. When a file opens, Connections streams separate attachments into temporary files. People reads the bytes and removes the temporary file.
+
+Give each outgoing message a unique attempt ID and keep it for delivery checks. The adapter uses it to find the mail in Sent after an uncertain result. A pending action in Connections also leaves delivery uncertain. Never repeat a send automatically.
+
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `staff service permissions`, and the chat shows the change with "Undo".
 
 A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.

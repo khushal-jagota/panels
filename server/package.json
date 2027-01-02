@@ -17,6 +17,9 @@
     "baileys": { "better-sqlite3": "$better-sqlite3" }
   },
   "dependencies": {
+    "nodemailer": "10.6.11",
+    "mailparser": "3.15.10",
+    "html-to-text": "10.0.1",
     "baileys": "7.3.1",
     "@agentclientprotocol/sdk": "2.6.0",
     "@anthropic-ai/claude-agent-sdk": "0.3.334",
@@ -44,6 +47,9 @@
     "playwright-core": "1.61.0"
   },
   "devDependencies": {
+    "@types/nodemailer": "8.0.2",
+    "@types/mailparser": "3.9.0",
+    "@types/html-to-text": "9.0.4",
     "@types/better-sqlite3": "7.6.13",
     "@types/node": "26.6.12",
     "typescript": "5.9.3",
