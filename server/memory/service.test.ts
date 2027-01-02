@@ -394,6 +394,9 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     expect(await chat()).toContain('visibility "private"');
     expect(await chat()).toContain('Regular Staff then leaves that message out too');
     expect(await chat()).toMatch(
+      /"do not save this".*that message.*For both the single message and the whole chat, take back only what was saved from that scope.*use forget for each fact/,
+    );
+    expect(await chat()).toMatch(
       /correction-pipeline.*forget.*do not use correct.*out of messages.*revert_version.*restore_page/,
     );
     expect(await brings('message', [{ by: 'assistant', text: 'A draft.' }])).toBeNull();
