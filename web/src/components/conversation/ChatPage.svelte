@@ -15,13 +15,15 @@
   import PageReply from "../PageReply.svelte";
   import LivePage from "../proposalCard/LivePage.svelte";
 
-  let { page, conversationId, message, file, small = false, onlarge }: {
+  let { page, conversationId, message, file, measuring = false, small = false, onlarge }: {
     /** It stands in the bubble among the words. */
     small?: boolean;
     /** A script made small HTML large. */
     onlarge?: (html: string, height: number) => void;
     /** The same read that determined whether the file fits in the bubble. */
     file?: PageRead;
+    /** Reserve the page while the first part arrives, without flashing an Open button. */
+    measuring?: boolean;
     page: ChatPage;
     conversationId: string;
     /** The saved message with this page, or null while the agent still writes it. */
@@ -47,13 +49,12 @@
   let source = $state(untrack(() => page.html));
   /** The home said whether the page is closed. */
   let wasRead = $state(false);
-  let firstRead = untrack(() => file);
+  let firstRead = untrack(() => file?.pending);
   async function read(): Promise<string> {
     try {
       const pending = firstRead;
       firstRead = undefined;
-      if (pending && "error" in pending) throw pending.error;
-      const html = pending?.html ?? await readCopy(address!, reads.signal);
+      const html = await (pending ?? readCopy(address!, reads.signal));
       closed = isClosedPage(address!);
       wasRead = true;
       return source = html;
@@ -146,7 +147,7 @@
   let wasMeasured = $state(false);
   $effect(() => {
     if (!box || wasMeasured) return;
-    const html = file && "html" in file ? file.html : page.html;
+    const html = file?.measured ?? page.html;
     if (html !== undefined) height = pageHeight(html, box.clientWidth, small);
     wasMeasured = true;
   });
@@ -160,7 +161,7 @@
   {#if owner && key && (kind === "form" || kind === "review") && !answered}<PageReply {owner} {conversationId} />{/if}
 {/snippet}
 
-<div class="chat-page" class:small bind:this={box} data-chat-page data-small={small ? "" : undefined} data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
+<div class="chat-page" class:measuring class:small bind:this={box} data-chat-page data-small={small ? "" : undefined} data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
   <!-- A press sends the answer, and a message that still arrives has nowhere to send it. -->
   <div inert={kind === "press" && !key}>
     {#if wasMeasured}<LivePage bind:this={live} {onreview} {height} {small} {onsettled} {id} {address} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />{/if}
@@ -176,6 +177,7 @@
 
 <style>
   .chat-page { width:100%; min-width:0; }
+  .measuring :global(.sp-label) { visibility:hidden; }
   /* The end of a long form can scroll under the expansion button. Keep
      the height limit, but leave the last row visible and reachable. */
   .chat-page :global(.sp-html[data-more] .sp-frame) { mask:none; }
