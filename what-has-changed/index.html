@@ -54,6 +54,8 @@ h2 { font-size:clamp(30px,5vw,40px); letter-spacing:-.02em }
 .picker button { display:flex; align-items:center; justify-content:space-between; text-align:left; width:100%; border-radius:10px; min-height:54px }
 .picker button[aria-pressed=true] { background:#d2edbf }
 .picker button[aria-pressed=true]::after { content:'✓'; font-size:20px }
+.accounts [hidden] { display:none }
+.spent { padding:10px 14px; color:#56655b }
 .picker small { font-weight:400 }
 .retry { display:flex; justify-content:space-between; gap:10px; align-items:center; margin-top:18px }
 .retry button { background:#ebffcf; color:#14372b; flex:none }
@@ -140,15 +142,15 @@ li { margin:10px 0 }
 <div class="sample accounts">
   <div class="notice"><span class="ring">0</span><div><b>Studio ran out. It resets at 4 pm.</b><small>Example · Choose a model on another account.</small></div></div>
   <div class="picker" role="group" aria-label="Example models and accounts">
-    <button aria-pressed="true"><span>Finch<small>Studio · 0% left</small></span></button>
-    <button aria-pressed="false"><span>Finch<small>Orchard · 68% left</small></span></button>
+    <div class="spent">Finch<small>Studio · 0% left</small></div>
+    <button aria-pressed="true"><span>Finch<small>Orchard · 68% left</small></span></button>
     <button aria-pressed="false"><span>Lark<small>Orchard · 68% left</small></span></button>
   </div>
-  <div class="retry"><span aria-live="polite">Finch · Studio</span><button>Try again</button></div>
+  <div class="retry"><span aria-live="polite">Finch · Orchard</span><button>Try again</button></div>
 </div>
 </section>
 <section>
-<h2>Keep each draft with its chat.</h2>
+<h2>The message box moves with its chat.</h2>
 <p>The message box now slides with the page when you switch chats. In Review, the note and buttons travel with their card.</p>
 <div class="sample travel">
   <div class="window">
@@ -205,10 +207,15 @@ let selected = 0;
 const result = document.querySelector('.retry span');
 choices('.picker', index => {
   selected = index;
-  result.textContent = ['Finch · Studio', 'Finch · Orchard', 'Lark · Orchard'][index];
+  result.textContent = ['Finch · Orchard', 'Lark · Orchard'][index];
 });
 document.querySelector('.retry button').onclick = () => {
-  result.textContent = selected ? 'Continuing with ' + (selected === 1 ? 'Finch' : 'Lark') + ' on Orchard.' : 'Studio is still at its limit.';
+  document.querySelector('.notice').hidden = true;
+  document.querySelector('.retry button').hidden = true;
+  document.querySelector('.picker').hidden = true;
+  result.textContent = 'Continuing with ' + (selected === 0 ? 'Finch' : 'Lark') + ' on Orchard.';
+  result.tabIndex = -1;
+  result.focus({preventScroll:true});
 };
 choices('.tabs', index => {
   document.querySelector('.track').style.transform = 'translateX(-' + index * 100 + '%)';
