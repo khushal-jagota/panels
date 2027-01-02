@@ -156,6 +156,37 @@ test('an agent changes only its lines, and never a line that somebody changed si
   expect(read()).toEqual(now);
 });
 
+test('an agent takes out no space that Markdown does not show', () => {
+  const line_texts = (page: string): string[] => {
+    const lines: string[] = [];
+    page_schema
+      .nodeFromJSON(read(undefined, page)!.document)
+      .descendants((node) => void (node.isTextblock && lines.push(node.textContent)));
+    return lines;
+  };
+  for (let seed = 1; seed <= 40; seed++) {
+    const random = seeded_random(seed);
+    const page = `page_${seed}`;
+    write(change({ markdown: 'One. two.\n\n- three. four.\n- five.\n' }, START_OF_PAGE, page));
+    // The random words stand between spaces, also at the ends of a line.
+    write_at_random(
+      {
+        save: (_author, sent) => write(change({ sent }, undefined, page)).stopped.size === 0,
+        since: (place) => database.read((sql) => saves_after(sql, page, place))!,
+        page: (place) => page_schema.nodeFromJSON(read(place, page)!.document),
+      },
+      { seed, edits: 25, sync: 0.5 },
+    );
+    const before = line_texts(page);
+    const words = before.join(' ').match(/\w+\./g)!;
+    const word = words[Math.floor(random() * words.length)]!;
+    const now = read(undefined, page)!;
+    if (text_of(now.document).split(word).length !== 2) continue;
+    expect(write(change({ replace: word, with: 'new.' }, now.place, page)).stopped.size).toBe(0);
+    expect(line_texts(page), page).toEqual(before.map((line) => line.replace(word, 'new.')));
+  }
+});
+
 test('a new text goes in as it is, whatever stood there', () => {
   const random = seeded_random(3);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
