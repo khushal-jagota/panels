@@ -169,6 +169,22 @@ it("starts blank, keeps the answers for the next opening, writes them under the 
   expect(answersIn(scope).text).toBe(text.replace("One\n  Two", "Three"));
   close();
 
+  // A drag or a key can finish after the event. An untouched form on the same page stays out.
+  for (const gesture of ["pointerdown", "keydown"]) {
+    const custom = scope + gesture;
+    close = await open(custom, `<form data-answers><div tabindex="0">Sort</div>
+      <input type="hidden" name="Order"><input type="hidden" name="Preset" value="Yes"></form>
+      <form data-answers><input type="hidden" name="Other"></form>`);
+    userEvent(one("div"), gesture);
+    await settle();
+    one<HTMLInputElement>('[name="Order"]').value = "Lake, Park";
+    one<HTMLInputElement>('[name="Other"]').value = "Automatic";
+    await settle();
+    expect(answersIn(custom).text).toBe("Answers in “Settings”:\n- Order: Lake, Park");
+    close();
+    forgetAnswers(custom);
+  }
+
   // A multi-step form can create its first named field at the end. Its submit button opens a draft.
   const form = '<form data-answers><button type="button">Friday</button><button>Review</button></form>';
   expect(answersKind(form)).toBe("review");

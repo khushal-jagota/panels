@@ -79,6 +79,16 @@
     else if (one.options) one.selectedIndex = -1;
     else if (one.type !== "range" && one.type !== "color" && one.value) one.value = "";
   };
+  const readHidden = (found) => {
+    for (const one of found) {
+      if (one.type !== "hidden") continue;
+      const values = hiddenValues.get(one.form);
+      if (!values || values.get(one) === one.value) continue;
+      values.set(one, one.value);
+      answers.set(one, valuesOf(one));
+      used.add(one.name);
+    }
+  };
   const look = () => {
     const found = controls();
     markOwnFills(found.filter(isButton));
@@ -87,8 +97,9 @@
       if (one.type !== "button") one.type = "button";
     }
     if (state === "locked") lock(found);
+    else readHidden(found);
     for (const one of found) {
-      if (!answers.has(one)) blank(one);
+      if (!answers.has(one) && one.type !== "hidden") blank(one);
       if (one.type === "range" || one.type === "color") one.toggleAttribute("data-unanswered", !answers.has(one));
     }
     if (state === "locked" || state === "asked" || (!found.length && !document.querySelector("form[data-answers]"))) return;
@@ -163,7 +174,10 @@
     }
     if (state !== "asked") return;
     state = "open";
-    if (data.fields) fill(data.fields, [...used]);
+    if (data.fields) {
+      readHidden(controls());
+      fill(data.fields, [...used]);
+    }
     // A kept answer can have no place in the page. What the page holds now is what counts.
     last = "";
     look();
@@ -189,15 +203,20 @@
   });
   // The page sends the form nowhere.
   addEventListener("submit", (event) => { if (event.target.hasAttribute?.("data-answers")) { event.preventDefault(); later(); } }, true);
-  const hidden = (form) => [...form.elements].filter((field) => field.name && field.type === "hidden");
-  const prior = new WeakMap();
-  for (const type of ["click", "input", "change"]) {
+  // Custom controls can write long after a gesture. Remember what was already there
+  // before the first interaction with each form, including defaults set by scripts.
+  const hiddenValues = new WeakMap();
+  for (const type of ["pointerdown", "keydown", "click", "input", "change"]) {
     addEventListener(type, (event) => {
-      const form = event.target.closest?.("form[data-answers]");
-      const control = event.target.closest?.("input, textarea, select, button");
-      if (!event.isTrusted || !form || state === "locked" || control?.name || control?.type === "submit") return;
-      prior.set(event, { form, values: new Map(hidden(form).map((field) => [field, field.value])) });
+      if (!event.isTrusted || state === "locked" || event.key === "Tab") return;
+      const form = event.target.form ?? event.target.closest?.("form[data-answers]");
+      if (!form?.hasAttribute("data-answers") || hiddenValues.has(form)) return;
+      const values = new WeakMap();
+      for (const field of form.elements) if (field.type === "hidden") values.set(field, field.value);
+      hiddenValues.set(form, values);
     }, true);
+  }
+  for (const type of ["click", "input", "change"]) {
     addEventListener(type, (event) => {
       const one = event.target;
       if (state !== "locked" && one.form?.hasAttribute("data-answers") && one.name &&
@@ -207,12 +226,6 @@
         }
         answers.set(one, valuesOf(one));
         used.add(one.name);
-      }
-      // A custom control writes its answer into a hidden field during the User's gesture.
-      const before = prior.get(event);
-      if (before) for (const field of hidden(before.form)) if (before.values.get(field) !== field.value) {
-        answers.set(field, valuesOf(field));
-        used.add(field.name);
       }
       later();
     });
