@@ -16,6 +16,7 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
   const path = '/tickets/:ticket_id/decision-operations/:operation_id';
   app.get<{ Params: { ticket_id: string; operation_id: string } }>(path, async (request) => {
     const principal = services.identity(request).principal;
+    // Short read: one Worker and one decision receipt by primary key after access checks.
     return services.database.read((sql) =>
       operations.lookup(sql, request.params.ticket_id, request.params.operation_id, principal),
     );

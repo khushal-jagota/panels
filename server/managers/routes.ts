@@ -686,6 +686,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     });
     for (const path of ['/managers/:item_id/page', '/managers/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
+        // Short read: one Manager by primary key, with HTML and readings stored separately.
         database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
       );
       pageApp.patch<{ Params: { item_id?: string } }>(path, async (request, reply) => {
