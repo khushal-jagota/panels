@@ -7,7 +7,7 @@ Agents write more code in a day than a person can read. If you read all of it, t
 
 ## Photos from the match
 
-You look after the website of your club, and want a page with photos from the matches. You add the [[Packages|Coding package]] and tell the [[Managers|Manager]] what you want.
+You look after the website of your club, and want a page with photos from the matches. You hire the [[Managers to hire|Coding Manager]] and tell the [[Managers|Manager]] what you want.
 
 1. **The plan.** A [[Workers|Worker]] plans to put the photos on a paid photo service. You did not want a new bill, so you press **Send back**: "Keep the photos with the website." Nothing is built yet.
 2. **The check.** The Worker builds the page on its own copy of your code. Another agent opens it, sees that the photos are slow to appear on a phone, and sends it back.

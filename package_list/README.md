@@ -1,13 +1,13 @@
-# The list of packages
+# The list of ready Managers
 
-This is the service at `packages.regularstaff.com`. A connected home reads the packages of other people from it, and Publish sends a package to it. The website reads the same list. The [Managers page](../docs/managers.md#packages) says what a package is.
+This is the service at `packages.regularstaff.com`. A connected home reads the list of ready Managers. Publish sends a Manager’s draft to the list. The website reads the same list. The [Managers page](../docs/managers.md#packages) says what a ready Manager is.
 
 It is a Cloudflare Worker with one D1 database, in the Cloudflare account that also holds the website. It is separate from the website, so a publish of one never touches the other.
 
-- `GET /packages`: the cards. `GET /packages/ID`: one whole package.
+- `GET /packages`: the cards. `GET /packages/ID`: one complete ready Manager.
 - `PUT /packages/ID`: publish, or replace with the same key. A Panels makes the ID and the key. The list keeps only a hash of the key.
-- The official packages come from `server/packages/official.ts`. Only that file gives the mark.
-- It accepts at most 256 KB for a package, and 10 publishes a day from one network address. It refuses a package that a home cannot read, with the same check. It accepts proposal parts and built-in layouts. It refuses custom HTML designs and commands. It does not judge the text. When a package gets a new part, deploy the list before a release of Panels that publishes it.
+- The official ready Managers come from `server/packages/official.ts`. Only that file gives the mark.
+- It accepts at most 256 KB for a ready Manager, and 10 publishes a day from one network address. It refuses a ready Manager that a home cannot read, with the same check. It accepts proposal parts and built-in layouts. It refuses custom HTML designs and commands. It does not judge the text. When a ready Manager gets a new part, deploy the list before a release of Panels that publishes it.
 - It keeps the address of a sender for that count only. A daily job at 00:05 UTC deletes the addresses of earlier days. The restore history of D1 (Time Travel) can hold them for 7 days on the free plan and 30 days on the paid plan, and nobody can turn it off.
 
 ## First setup
@@ -41,11 +41,11 @@ npx wrangler deploy
 
 If Wrangler asks to replace an existing record, stop. The deploy creates the address, certificate and daily cleanup.
 
-4. Run the check below. Start a private home with `REGULAR_STAFF_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Packages and check that the list has no error.
+4. Run the check below. Start a private home with `REGULAR_STAFF_PACKAGE_LIST_URL=https://packages.regularstaff.com`. Open Settings → Managers to hire and check that the list has no error.
 
 ## Check the list
 
-This publishes one temporary package. For a private copy, replace the address on the first line with `http://127.0.0.1:PORT`. Run from `package_list/`. The check removes the package even if a later step fails. It keeps the publishing key in memory.
+This publishes one temporary listing. For a private copy, replace the address on the first line with `http://127.0.0.1:PORT`. Run from `package_list/`. The check removes the listing even if a later step fails. It keeps the publishing key in memory.
 
 ```sh
 REGULAR_STAFF_PACKAGE_LIST_URL=https://packages.regularstaff.com node --input-type=module <<'JS'
@@ -83,15 +83,15 @@ JS
 
 ## Publish a change
 
-Run `npx wrangler deploy` in this folder, from an approved revision of `staging`. Do this also when an official package changes, so that the website shows it.
+Run `npx wrangler deploy` in this folder, from an approved revision of `staging`. Do this also when an official ready Manager changes, so that the website shows it.
 
-## Remove a package
+## Remove a ready Manager from the list
 
 ```sh
-node package_list/remove.ts PACKAGE_ID
+node package_list/remove.ts READY_ID
 ```
 
-The package leaves the list for good, within about two minutes. Its Manager cannot publish it again, so a removal stays a removal. Managers that people already added stay.
+The listing leaves the list for good, within about two minutes. Its author cannot publish it again, so a removal stays a removal. Managers that people already added stay.
 
 ## A private copy
 

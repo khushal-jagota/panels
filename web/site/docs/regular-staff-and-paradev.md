@@ -7,7 +7,7 @@ Ten branches are ten half-finished thoughts. You open one and ask yourself: what
 
 ## Invoices, the way your customers need them
 
-You add the [[Packages|Coding package]], and write to the Manager of your app:
+You hire the [[Managers to hire|Coding Manager]], and write to the Manager of your app:
 
 > Let people download their invoices. Show me the plan, and show me the finished change before you merge it.
 

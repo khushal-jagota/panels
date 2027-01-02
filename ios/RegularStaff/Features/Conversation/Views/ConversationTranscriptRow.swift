@@ -408,7 +408,7 @@ struct ConversationTranscriptRow: View {
                 }
                 .accessibilityIdentifier("conversation-proposal")
             case "package_drafted":
-                itemWithWords(.init(mark: .icon(.regularStaff), label: "Package", preview: body.title), words: body.title)
+                itemWithWords(.init(mark: .icon(.regularStaff), label: "Manager draft", preview: body.title), words: body.title)
             case "agent_turn_started":
                 itemWithWords(.init(mark: .icon(.clock), label: "Turn started", preview: body.reason), words: body.reason)
             case "model_changed":

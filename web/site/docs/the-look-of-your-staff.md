@@ -5,7 +5,7 @@ Each [[Managers|Manager]] has its own character and color, and so does [[The Bos
 
 ## Everyone starts with a look
 
-A new Manager comes with a character, eyes and a color. Regular Staff picks the ones that your staff uses least, so you can tell your Managers apart from the first day. A Manager from a [[Packages|package]] brings a look of its own.
+A new Manager comes with a character, eyes and a color. Regular Staff picks the ones that your staff uses least, so you can tell your Managers apart from the first day. A [[Managers to hire|ready Manager]] comes with its own look.
 
 The look is there so that you have less to read and remember. [[How Regular Staff reduces cognitive load]] says more.
 

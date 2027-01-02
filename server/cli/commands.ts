@@ -846,23 +846,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('package', 'Find, add and write packages. A package is a ready Manager.', 'supervisor');
-  command('package list', 'List the packages that this Regular Staff installation can add.', [
+  group('manager ready', 'Find, hire and share ready Managers.', 'supervisor');
+  command('manager ready list', 'List ready Managers and show which ones the User has hired.', [
     json_output(),
   ]);
-  command('package show', 'Read everything in one package.', [
-    argument('package_id', '<PACKAGE_ID>', text),
+  command('manager ready show', 'Read all the instructions and Worker types for a ready Manager.', [
+    argument('package_id', '<READY_ID>', text),
     json_output(),
   ]);
   command(
-    'package add',
-    'Add the Manager of a package and its types of Ticket. User and The Boss only.',
-    [argument('package_id', '<PACKAGE_ID>', text), json_output()],
+    'manager ready hire',
+    'Hire a ready Manager with its Worker types. User and The Boss only.',
+    [argument('package_id', '<READY_ID>', text), json_output()],
   );
-  command('package guide', 'Print how a Manager turns itself into a package.', [json_output()]);
+  command('manager ready guide', 'Show how to write a draft for others to hire.', [json_output()]);
   command(
-    'package draft',
-    'Save your own package as a draft, from a folder. The User or The Boss publishes it.',
+    'manager ready draft',
+    'Save a draft of your way of working from a folder. The User or The Boss publishes it.',
     [argument('folder', '<FOLDER>', readable_path('directory', true)), json_output()],
   );
 

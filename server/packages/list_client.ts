@@ -18,7 +18,7 @@ async function request(
   init: RequestInit = {},
   max_bytes = ANSWER_MAX_BYTES,
 ): Promise<unknown> {
-  if (!base) throw unavailable('This Regular Staff installation has no list of packages.');
+  if (!base) throw unavailable('This Regular Staff installation has no list of ready Managers.');
   let response: Response;
   let text: string | null;
   try {
@@ -26,23 +26,23 @@ async function request(
     text = await limited_text(response.body, max_bytes);
   } catch (cause) {
     throw unavailable(
-      'The list of packages did not answer. Try again later.',
+      'The list of ready Managers did not answer. Try again later.',
       { answered: false },
       { cause },
     );
   }
-  if (text === null) throw unavailable('The answer from the list of packages is too large.');
+  if (text === null) throw unavailable('The answer from the list of ready Managers is too large.');
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch (cause) {
-    throw unavailable('The list of packages sent an answer that is not JSON.', {}, { cause });
+    throw unavailable('The list of ready Managers sent an answer that is not JSON.', {}, { cause });
   }
   if (response.ok) return body;
   const reason =
     is_record(body) && typeof body.error === 'string'
       ? body.error
-      : 'The list of packages refused the request.';
+      : 'The list of ready Managers refused the request.';
   if (response.status >= 500) throw unavailable(reason);
   throw new PlannerError(response.status === 404 ? 'not_found' : 'validation', reason);
 }
@@ -75,7 +75,7 @@ export async function read_listed(
   id: string,
 ): Promise<{ official: boolean; package: unknown }> {
   const body = await request(base, `/packages/${encodeURIComponent(id)}`);
-  if (!is_record(body)) throw unavailable('The list sent an answer without a package.');
+  if (!is_record(body)) throw unavailable('The list sent an answer without a ready Manager.');
   return { official: body.official === true, package: body.package };
 }
 export async function publish_to_list(
@@ -94,7 +94,7 @@ export async function publish_to_list(
     // The service can save the package and still not answer in time.
     if (error instanceof PlannerError && error.detail.answered === false)
       throw unavailable(
-        'No answer came from the list, so the package can be public or not. Publish it again. That is safe, because it replaces the same package.',
+        'The list did not answer. The Manager’s draft can already be public. Publish it again to replace the same entry.',
         {},
         { cause: error },
       );
