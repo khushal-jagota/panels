@@ -481,6 +481,7 @@ export class Learning {
       has_points || (results && whole.said.length)
         ? await extract(whole, time_zone, ask, has_points ? candidates : [])
         : null;
+    if (reading?.found === null) return { work, points: [], note: null };
     const found = reading?.found ?? whole;
     const points = has_points && reading ? reading.points : [];
     const is_kept = results || found.said.length > 0 || points.length > 0;
