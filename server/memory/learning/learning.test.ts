@@ -13,7 +13,7 @@ import {
 } from './testing/past.ts';
 import { hidden, hidden_forms, visible, visible_forms } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
-import { readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { basename, join, dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OWNER, type Principal } from '../../core/contracts.ts';
@@ -54,6 +54,7 @@ import { original_lines } from './guidance.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
+import * as browser from './rendered_page.ts';
 import { static_page } from './html.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
@@ -2635,9 +2636,47 @@ async function filer_has_web_tools() {
 test('the offline fallback reads HTML text without script, style or attribute contents', () => {
   expect(
     static_page(
-      '<head><title>Tab</title></head><style>body{color:red}</style><p onclick="go()">Oak &amp; ash</p><script>hidden()</script><div hidden>Secret</div><p>Elm</p>',
+      '<head><title>Tab</title></head><style>body{color:red}</style><p onclick="go()">Oak &amp; ash</p><script>hidden()</script><div hidden>Hazel</div><p>Elm</p>',
     ),
-  ).toBe('Oak & ash\nElm');
+  ).toBe('Oak & ash\nHazel\nElm');
+});
+
+test('memory keeps inactive screens and adds script text once', async (context) => {
+  const { chromium } = await import('playwright-core');
+  const trial = learning_with(() => READING);
+  vi.useRealTimers();
+  const id = add_invented_ticket(
+    trial.database,
+    ticket({ proposals: { what_changes: '[Plants](artifacts/plants.html)' } }),
+  );
+  const folder = join(filesRoot(fixture_path(trial.database), 'ticket'), id, 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  const html = `
+    <style>.inactive { display:none }</style>
+    <p>Maple</p><section hidden>Hazel</section>
+    <div class="inactive">Elm</div><div style="display:none">Alder</div>
+    <details><summary>Conifers</summary>Pine</details>
+    <p id="output">Oak</p>
+    <script>document.getElementById('output').textContent = 'Spruce'</script>`;
+  writeFileSync(join(folder, 'plants.html'), html);
+  // The isolated test home normally has no Chromium. Supply the same DOM after the script runs.
+  if (!existsSync(chromium.executablePath())) {
+    const render = vi
+      .spyOn(browser, 'rendered_page')
+      .mockResolvedValue(html.replace('>Oak<', '>Spruce<'));
+    context.onTestFinished(() => {
+      render.mockRestore();
+    });
+  }
+  const queue = new LearningQueue(trial.database);
+  queue.add({ kind: 'ticket', subject_id: id, moment: String(START - 3600) }, START);
+  const reading = await trial.learning.read_note(queue.next(START)[0]!, 'UTC');
+  await trial.learning.save_note(reading);
+  for (const copy of [reading.points.join(' '), JSON.stringify([...trial.originals])]) {
+    for (const word of ['Maple', 'Hazel', 'Elm', 'Alder', 'Conifers', 'Pine', 'Oak', 'Spruce'])
+      expect(copy.split(word)).toHaveLength(2);
+    expect(copy).not.toMatch(/getElementById|textContent|inactive|display:none/);
+  }
 });
 
 // A checkpoint can leave only the middle of a page and an unrelated remark.
