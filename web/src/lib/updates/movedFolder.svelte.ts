@@ -46,7 +46,7 @@ export function keptFolderCard(status?: UpdateStatus): SidebarCard | null {
     close: () => close("folder", kept.id) };
 }
 
-/** A program on a Mac keeps its sign-in under the path of its folder, so a move can lose it. */
+/** A program on a Mac keeps its sign-in under the path of its folder. The move copies it, but not from a locked keychain. */
 export function lostSignInCard(status?: UpdateStatus): SidebarCard | null {
   const lost = status?.lost_sign_ins ?? [];
   const id = `${status?.attempt?.attempt_id} ${lost.map(({ machine_id, account_id }) => machine_id + account_id).join(" ")}`;

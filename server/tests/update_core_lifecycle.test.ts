@@ -905,7 +905,7 @@ test('a retained installer keeps startup health-only and orphan recovery retries
       attempt: join(root, 'data/update-attempt.json'),
       barrier: join(root, 'data/update-barrier.json'),
     });
-    // On a Mac a program can lose the sign-in of an added account when its folder moves.
+    // The move of a Mac cannot copy the sign-in of an added account from a locked keychain.
     const program = parse_backend_instance_id('claude');
     let account_id = '';
     const sign_in = (tx: TransactionSql, status: 'authenticated' | 'unauthenticated') =>
