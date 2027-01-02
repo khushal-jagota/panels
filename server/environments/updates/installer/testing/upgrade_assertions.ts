@@ -2605,6 +2605,44 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: fresh,
     };
   },
+  ts_20270321_notebook_lists() {
+    // Each label that stands there gets its facts as columns, and one table to look at.
+    return {
+      read: (sql) => ({
+        lists: sql.all('SELECT * FROM notebook_lists'),
+        rows: sql.all('SELECT * FROM notebook_rows'),
+        links: sql.all('SELECT * FROM notebook_links'),
+        columns: sql
+          .all<{ column: string }>(
+            `SELECT l.name||': '||f.name AS column FROM notebook_columns c
+              JOIN notebook_labels l ON l.label_id=c.source_id
+              JOIN notebook_fields f ON f.field_id=c.field_id ORDER BY l.number,c.place`,
+          )
+          .map(({ column }) => column),
+        views: sql
+          .all<{ view: string }>(
+            `SELECT l.name||': '||v.name AS view FROM notebook_views v
+              JOIN notebook_labels l ON l.label_id=v.source_id ORDER BY l.number`,
+          )
+          .map(({ view }) => view),
+      }),
+      expected: {
+        lists: [],
+        rows: [],
+        links: [],
+        columns: [
+          'Person: Email',
+          'Person: Phone',
+          'Person: City',
+          'Person: Birthday',
+          'Company: Email',
+          'Company: Phone',
+          'Company: City',
+        ],
+        views: ['Person: Table', 'Company: Table'],
+      },
+    };
+  },
   ts_20270306_chief_changes(tx) {
     // A script that the User turned off stays off by the User.
     if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))
