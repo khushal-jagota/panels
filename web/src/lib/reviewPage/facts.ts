@@ -33,11 +33,27 @@ export function reviewPageFacts(summary: ReviewSummary, working: number | null, 
 }
 
 const FACE_PX = 300;
+const portraitCache = new Map<string, Promise<string>>();
+
 async function portrait(look: FeltLook): Promise<string> {
   await loadFelt(look.character);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = canvasPixels(FACE_PX);
   return paintFelt(canvas, FACE_PX, "hero", look) ? canvas.toDataURL("image/webp", 0.9) : "";
+}
+
+function cachedPortrait(key: string, look: FeltLook): Promise<string> {
+  const cached = portraitCache.get(key);
+  if (cached) return cached;
+  const pending = portrait(look).then((url) => {
+    if (!url && portraitCache.get(key) === pending) portraitCache.delete(key);
+    return url;
+  }, (error) => {
+    if (portraitCache.get(key) === pending) portraitCache.delete(key);
+    throw error;
+  });
+  portraitCache.set(key, pending);
+  return pending;
 }
 
 /** A navigation update can replace the Manager list while the same pictures are still loading. */
@@ -52,7 +68,7 @@ export function staffFaces(show: (faces: Record<string, string>) => void) {
       const look = feltLook(drawn.avatar, drawn.colour, drawn.black_and_white);
       const key = JSON.stringify(look);
       const kept = current.get(id);
-      next.set(id, kept?.key === key ? kept : { key, picture: portrait(look) });
+      next.set(id, kept?.key === key ? kept : { key, picture: cachedPortrait(key, look) });
     }
     if (next.size === current.size && [...next].every(([id, face]) => current.get(id) === face)) return;
     current = next;

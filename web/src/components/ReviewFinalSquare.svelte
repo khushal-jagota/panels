@@ -7,25 +7,58 @@
     { size: 210, dye: "colour-5" },
   ];
 
+  type Rgb = readonly [number, number, number];
+  const DARK_GRAIN = [[30, 0, 10], .24, 2.8, 150, 3, .14] as const;
+  const LIGHT_GRAIN = [[255, 240, 230], .16, 4, 210, 9, 0] as const;
+
   const grains = new Map<string, string>();
-  function grain(rgb: [number, number, number], alpha: number, power: number, size: number, seed: number, fibres = 0): string {
-    const key = JSON.stringify([rgb, alpha, power, size, seed, fibres]);
+  const grainPending = new Map<string, Promise<string>>();
+
+  function grainKey(rgb: Rgb, alpha: number, power: number, size: number, seed: number, fibres = 0): string {
+    return JSON.stringify([rgb, alpha, power, size, seed, fibres]);
+  }
+
+  function encodeCanvas(canvas: HTMLCanvasElement): Promise<string> {
+    if (typeof canvas.toBlob === "function" && typeof URL.createObjectURL === "function") {
+      return new Promise((resolve) => {
+        canvas.toBlob((blob) => {
+          resolve(blob ? `url(${URL.createObjectURL(blob)})` : "none");
+        });
+      });
+    }
+    return Promise.resolve(`url(${canvas.toDataURL()})`);
+  }
+
+  function grain(rgb: Rgb, alpha: number, power: number, size: number, seed: number, fibres = 0): Promise<string> {
+    const key = grainKey(rgb, alpha, power, size, seed, fibres);
     const cached = grains.get(key);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) return Promise.resolve(cached);
+    const inFlight = grainPending.get(key);
+    if (inFlight) return inFlight;
+
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     const context = canvas.getContext("2d");
-    if (!context) { grains.set(key, "none"); return "none"; }
+    if (!context) {
+      grains.set(key, "none");
+      return Promise.resolve("none");
+    }
     const image = context.createImageData(size, size);
+    const { data } = image;
+    const [r, g, b] = rgb;
+    const scale = alpha * 255;
     let state = seed;
     const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
-    for (let index = 0; index < size * size; index++) {
-      image.data.set([...rgb, Math.pow(random(), power) * alpha * 255], index * 4);
+    for (let offset = 0, total = size * size * 4; offset < total; offset += 4) {
+      data[offset] = r;
+      data[offset + 1] = g;
+      data[offset + 2] = b;
+      data[offset + 3] = Math.pow(random(), power) * scale;
     }
     context.putImageData(image, 0, 0);
     if (fibres) {
       context.globalAlpha = fibres;
-      context.strokeStyle = `rgb(${rgb.join(",")})`;
+      context.strokeStyle = `rgb(${r},${g},${b})`;
       context.lineWidth = .6;
       for (let index = 0; index < size * 1.2; index++) {
         const x = random() * size, y = random() * size, angle = random() * Math.PI, length = 3 + random() * 9;
@@ -35,9 +68,22 @@
         context.stroke();
       }
     }
-    const url = `url(${canvas.toDataURL()})`;
-    grains.set(key, url);
-    return url;
+    const promise = encodeCanvas(canvas).then((url) => {
+      grains.set(key, url);
+      grainPending.delete(key);
+      return url;
+    });
+    grainPending.set(key, promise);
+    return promise;
+  }
+
+  function scheduleGrain(task: () => void): () => void {
+    if (typeof globalThis.requestIdleCallback === "function") {
+      const id = globalThis.requestIdleCallback(task);
+      return () => globalThis.cancelIdleCallback(id);
+    }
+    const id = setTimeout(task, 0);
+    return () => clearTimeout(id);
   }
 </script>
 
@@ -86,9 +132,27 @@
   });
 
   onMount(() => {
-    if (!square) return;
-    square.style.setProperty("--final-square-grain-dark", grain([30, 0, 10], .24, 2.8, 150, 3, .14));
-    square.style.setProperty("--final-square-grain-light", grain([255, 240, 230], .16, 4, 210, 9));
+    const el = square;
+    if (!el) return;
+    const darkKey = grainKey(...DARK_GRAIN);
+    const lightKey = grainKey(...LIGHT_GRAIN);
+    const cachedDark = grains.get(darkKey);
+    const cachedLight = grains.get(lightKey);
+    if (cachedDark !== undefined && cachedLight !== undefined) {
+      el.style.setProperty("--final-square-grain-dark", cachedDark);
+      el.style.setProperty("--final-square-grain-light", cachedLight);
+      return;
+    }
+    let active = true;
+    const cancel = scheduleGrain(() => {
+      if (!active) return;
+      void Promise.all([grain(...DARK_GRAIN), grain(...LIGHT_GRAIN)]).then(([dark, light]) => {
+        if (!active) return;
+        el.style.setProperty("--final-square-grain-dark", dark);
+        el.style.setProperty("--final-square-grain-light", light);
+      });
+    });
+    return () => { active = false; cancel(); };
   });
 </script>
 
