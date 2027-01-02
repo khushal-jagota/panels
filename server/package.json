@@ -45,6 +45,7 @@
     "playwright-core": "1.61.0"
   },
   "devDependencies": {
+    "fflate": "0.8.4",
     "@types/better-sqlite3": "7.6.13",
     "@types/node": "26.6.12",
     "typescript": "5.9.3",

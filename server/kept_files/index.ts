@@ -8,6 +8,7 @@ import { validate_filename } from '../conversation/attachment_uploads/logic/rule
 import { PlannerError, type RequestIdentity } from '../core/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { file_type } from '../files/mime.ts';
+import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
 import { address_of } from '../shared/thing_address.ts';
 import type { By, Description, Kind, Viewer, WayIn } from '../things/index.ts';
 import { file_words } from './words.ts';
@@ -41,6 +42,7 @@ export function kept_files(
   database: Database,
   uploads: AttachmentUploadService,
   changes: () => Pick<WayIn, 'change'>,
+  children: Pick<OwnedChildProcesses, 'spawn'>,
 ) {
   const folder = join(dirname(uploads.db_path), 'files', 'kept');
   const prepared = new Map<string, Prepared>();
@@ -78,7 +80,7 @@ export function kept_files(
     await copyFile(upload.path, path, constants.COPYFILE_EXCL);
     try {
       // A damaged or encrypted document still has a name and can be downloaded.
-      const words = await file_words(path, name, media_type).catch(() => '');
+      const words = await file_words(path, name, media_type, children).catch(() => '');
       prepared.set(id, { file, upload_id, words });
       const about = [{ kind: 'file', id, part: null, field: null }];
       const answers = await changes().change({ id: randomUUID(), by }, [

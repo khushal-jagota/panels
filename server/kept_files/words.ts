@@ -1,40 +1,30 @@
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { extname } from 'node:path';
-import { PDFiumLibrary } from '@hyzyla/pdfium';
-import WordExtractor from 'word-extractor';
+import { fileURLToPath } from 'node:url';
 import { file_type } from '../files/mime.ts';
+import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
+import { run_command } from '../memory/command.ts';
+import { read_pdf } from '../memory/pdf/pdf.ts';
 
-async function pdf_words(path: string) {
-  const library = await PDFiumLibrary.init();
-  try {
-    const pdf = await library.loadDocument(await readFile(path));
-    try {
-      const pages = [];
-      for (const page of pdf.pages()) {
-        pages.push(page.getText());
-        page.close();
-      }
-      return pages.join('\n');
-    } finally {
-      pdf.destroy();
-    }
-  } finally {
-    library.destroy();
-  }
-}
+const WORD_READER = fileURLToPath(new URL('./word_reader.ts', import.meta.url));
 
-export async function file_words(path: string, name: string, media_type: string) {
-  if (media_type === 'application/pdf') return pdf_words(path);
+export async function file_words(
+  path: string,
+  name: string,
+  media_type: string,
+  children: Pick<OwnedChildProcesses, 'spawn'>,
+) {
+  if (media_type === 'application/pdf')
+    return (await read_pdf({ children, temporary: tmpdir() }, path, { most: 0 })).text;
   if (['.doc', '.docx', '.docm'].includes(extname(name).toLowerCase())) {
-    const word = await new WordExtractor().extract(path);
-    return [
-      word.getHeaders(),
-      word.getBody(),
-      word.getTextboxes(),
-      word.getFootnotes(),
-      word.getEndnotes(),
-      word.getAnnotations(),
-    ].join('\n');
+    const result = await run_command(
+      children,
+      [process.execPath, '--max-old-space-size=512', WORD_READER, path],
+      {},
+      { limit_seconds: 60 },
+    );
+    return result.code === 0 ? result.out : '';
   }
   if (
     media_type.startsWith('text/') ||

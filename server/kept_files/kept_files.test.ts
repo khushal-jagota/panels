@@ -1,3 +1,5 @@
+import { strToU8, zipSync } from 'fflate';
+import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { expect, test } from 'vitest';
@@ -20,7 +22,7 @@ function home() {
   const uploads = new AttachmentUploadService(db, fixture_path(db), {
     disk_free_bytes: () => 10 * 1024 ** 3,
   });
-  const files = kept_files(db, uploads, () => way);
+  const files = kept_files(db, uploads, () => way, new ChildProcesses());
   const way: Pick<WayIn, 'change'> = {
     async change(act: Act, changes: readonly Change[]) {
       const own = changes as Change<string>[];
@@ -31,10 +33,10 @@ function home() {
       return new Map([[0, { is: 'saved' as const, things: result.things }]]);
     },
   };
-  async function send(body: string) {
+  async function send(body: string | Buffer, filename = 'draft.txt') {
     const source = uploads.reserve(principal, {
       destination: { kind: 'ticket', id: principal.id, expected_conversation_id: null },
-      filename: 'draft.txt',
+      filename,
       byte_count: Buffer.byteLength(body),
     });
     return uploads.transfer(source.upload_id, Readable.from([Buffer.from(body)]));
@@ -89,4 +91,24 @@ test('undo can bring a file back until the bin forgets it', async () => {
   move(true);
   await files.kind.forget(viewer, [id]);
   expect(move(false).stopped.get(0)?.is).toBe('stays');
+});
+
+test('a compressed Word document reaches search through its last paragraph', async () => {
+  const { db, files, send } = home();
+  const paragraphs = Array.from(
+    { length: 40000 },
+    (_, i) => `<w:p><w:r><w:t>Field notes between the two islands ${i}</w:t></w:r></w:p>`,
+  ).join('');
+  const docx = zipSync({
+    '[Content_Types].xml': strToU8(
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    ),
+    'word/document.xml': strToU8(
+      `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs}</w:body></w:document>`,
+    ),
+  });
+  const source = await send(Buffer.from(docx), 'notes.docx');
+  const file = await files.keep(identity, source, source.filename);
+  const words = db.read((sql) => files.kind.words(sql, identity.who, file.id)?.text[0]?.words);
+  expect(words).toContain('Field notes between the two islands 39999');
 });
