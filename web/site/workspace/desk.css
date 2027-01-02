@@ -59,9 +59,6 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-[data-ceiling-rail] .picker-rail-row-copy {
-  font-family: var(--font-ui);
-}
 @media (max-width: 720px) {
   .sample .review-keys[data-hand-hints] {
     display: none;
