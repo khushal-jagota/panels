@@ -31,12 +31,13 @@ import type {
   TimeRange,
   When,
 } from '../../shared/calendar.ts';
+import type { Person } from '../../shared/identity.ts';
 import { ACCOUNTS, CALENDARS, EVENTS, MADE_AT, NOW, SERIES_DATES } from './sample_events.ts';
 import type { SampleCalendar, SampleEvent } from './sample_events.ts';
 import { add_days, clock_in, days_between, instant_of, weekday_of } from './sample_time.ts';
 
 export { NOW, SERIES_DATES, TIME_ZONE, TODAY } from './sample_events.ts';
-export const PERSON_ID = 'sample-person';
+export const PERSON: Person = { kind: 'person', id: 'sample-person' };
 
 /** What is wrong in the sample now, by id. Nothing is wrong without it. */
 export interface Wrong {
@@ -197,7 +198,7 @@ export class SampleHome {
     return {
       accounts: ACCOUNTS.map((one): Account => ({
         ...one,
-        person_id: PERSON_ID,
+        person: PERSON,
         state: this.wrong.accounts?.[one.id] ?? { is: 'ready' },
         cannot:
           one.service === 'outlook'
@@ -300,7 +301,14 @@ export class SampleHome {
           my_answer: one.fields.my_answer,
         }),
       ),
-      refused_change: on_day.state.is === 'refused' ? { title: `${own.title}, again` } : null,
+      refused_change:
+        on_day.state.is === 'refused'
+          ? {
+              day,
+              days: day === null ? null : 'only_this',
+              fields: { title: `${own.title}, again` },
+            }
+          : null,
       made_at: MADE_AT,
       changed_at: MADE_AT,
     };

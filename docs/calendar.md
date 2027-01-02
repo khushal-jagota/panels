@@ -24,6 +24,10 @@ Regular Staff keeps a fast copy of Google and Outlook calendars in the home. Goo
 - `colour_in_service` is the color of an event at the service. `colour_here` is a color that one person gives it only in Regular Staff. Nothing sets `colour_here` yet, because it is not decided if that color goes to Google. Colors of calendars stay in Regular Staff.
 - What a person can do with an event depends on who looks, so no table stores it. Each refusal says why.
 
+## A change
+
+A change of an event goes through the one way in of [`server/things/`](things.md), as each change does. That form says who, when and the state. `EventData` is the part inside: the fields that change, and which days of a series. To make an event, `saw` is null and `wants` has the fields. To delete one, or one day, `wants` is null and `saw` names the day. If it is not clear which days or which account is meant, the writer asks, and the answer comes back as `EventWords`.
+
 ## A service
 
 - It gets a `Speak` for each call, and asks only through it. So it does not know who asks, and it opens no login. The way to speak comes from Connections, whose `run` can also throw, for example when an account is not approved. Who makes the `Speak` turns that into a failed answer.

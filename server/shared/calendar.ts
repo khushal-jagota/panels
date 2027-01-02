@@ -2,6 +2,7 @@
  * The form of an event, for the home, its services and the screens. No word of Google or Outlook
  * stands here. `docs/calendar.md` explains it.
  */
+import type { Person } from './identity.ts';
 
 // ---- Times ----------------------------------------------------------------------------------
 
@@ -174,10 +175,24 @@ export interface EventFields extends MeetingFields, OwnFields {
   /** Null if nobody asked this account. */
   readonly my_answer: Answer | null;
 }
-/** What stands inside a change. A field that is left out stays as it is. */
+/** A field that is left out stays as it is. */
 export type ChangedFields = Partial<EventFields>;
 /** Which days a change of a series means. */
 export type SeriesDays = 'only_this' | 'this_and_following' | 'whole_series';
+/**
+ * What `saw`, `wants`, `before` and `after` of a shared change hold for an event, so the change is a
+ * `Change<EventData>` of `server/things/`. The days stand in it and not only in the words of the
+ * change, because an undo has no words.
+ */
+export interface EventData {
+  /** Null for an event that is no day of a series. */
+  readonly day: OriginalStart | null;
+  /** Null if `day` is null, or if the author did not say. Then the writer asks with `choose`. */
+  readonly days: SeriesDays | null;
+  readonly fields: ChangedFields;
+}
+/** The words of a shared change that a choice gives back: which copy, and which days. */
+export type EventWords = { readonly account_id: string } | { readonly days: SeriesDays };
 
 // ---- What a screen reads of an event --------------------------------------------------------
 
@@ -260,7 +275,7 @@ export interface OpenEvent extends EventOnDay, EventFields {
   /** The same meeting in other accounts. Each copy has an id of its own. */
   readonly copies: readonly EventCopy[];
   /** What the person wanted when the service refused, for "Try again". */
-  readonly refused_change: ChangedFields | null;
+  readonly refused_change: EventData | null;
   readonly made_at: Instant | null;
   readonly changed_at: Instant | null;
 }
@@ -308,8 +323,8 @@ export type AccountState =
 /** One sign-in at a service. */
 export interface Account {
   readonly id: string;
-  /** Whose account it is, by the id of the person who uses the app. */
-  readonly person_id: string;
+  /** Whose account it is. */
+  readonly person: Person;
   readonly service: ServiceName;
   /** Such as the mail address. */
   readonly name: string;
