@@ -2317,6 +2317,7 @@ async function check_personal_replies(
           proto.WebMessageInfo.encode({
             key: { participant: '5678@lid' },
             pushName: 'Alex',
+            message: { conversation: question.original },
           }).finish(),
         ).toString('base64'),
       },
@@ -2451,7 +2452,12 @@ async function check_personal_replies(
 function invented_phone() {
   let events!: DeviceEvents;
   const send = vi.fn(
-    async (_chat: string, _text: string, _recipient: string): Promise<'sent' | 'unknown'> => 'sent',
+    async (
+      _chat: string,
+      _text: string,
+      _recipient: string,
+      _content: { messageId?: string },
+    ): Promise<'sent' | 'unknown'> => 'sent',
   );
   const close = vi.fn(async (_unlink: boolean) => true);
   const older = vi.fn(async (_item: Entry) => 'unavailable');
@@ -2763,3 +2769,80 @@ async function check_imessage(
   expect((await run('read_chat', { chat })).message).toContain('away');
   await call('DELETE', '/accounts/' + account);
 }
+
+test('People respects the sender on a new WhatsApp account', async () => {
+  const phone = invented_phone();
+  const { call, f, operations, ticket_id } = await home({}, phone.open);
+  const start = await call('POST', '/sign-ins', { service: 'whatsapp_personal' });
+  const account = (await call('GET', '/sign-ins/' + start.json().attempt_id)).json().account_id;
+  const chat = '12025550111@s.whatsapp.net';
+  const recipient = '+12025550111';
+  phone.events().save({ contacts: [{ chat, recipient }] });
+  f.database.write((tx) =>
+    operations.permissions.approve_built_in(
+      tx,
+      account,
+      { built_in: 'people', name: 'People' },
+      'reading',
+    ),
+  );
+  const user = whatsapp(operations, account, {
+    principal: { kind: 'owner', id: 'owner' },
+    conversationId: null,
+  });
+  const agent = whatsapp(operations, account, {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  });
+  const message = { attempt: 'agent', to: [{ address: recipient }], text: 'Tomorrow?' };
+  const first = await agent.readSince(null);
+  const event = { chat, fromMe: false, at: 1, original: '' };
+  phone.events().save({
+    messages: [
+      {
+        ...event,
+        message: 'reaction',
+        raw: Buffer.from(
+          proto.WebMessageInfo.encode({ message: { reactionMessage: { text: '❤️' } } }).finish(),
+        ).toString('base64'),
+      },
+      {
+        ...event,
+        message: 'notice',
+        raw: Buffer.from(
+          proto.WebMessageInfo.encode({
+            messageStubType: proto.WebMessageInfo.StubType.GROUP_PARTICIPANT_ADD,
+          }).finish(),
+        ).toString('base64'),
+      },
+    ],
+  });
+  const skipped = await agent.readSince(first.mark);
+  expect(skipped.messages).toEqual([]);
+  expect(skipped.mark).not.toBe(first.mark);
+  expect((await agent.older([recipient], null)).messages).toEqual([]);
+
+  const direct = await user.write({ ...message, attempt: 'user' });
+  const pending = await agent.write(message);
+  const card = f.database.read((sql) =>
+    sql.get<{ card_id: string }>('SELECT card_id FROM connection_cards WHERE account_id=?', [
+      account,
+    ]),
+  )!;
+  const before = await agent.isItThere(message);
+  expect(direct).toMatchObject({
+    state: 'refused',
+    reason: expect.stringContaining('only an agent'),
+  });
+  expect(pending.state).toBe('cannot tell');
+  expect(before).toBe('cannot tell');
+  expect(phone.send).not.toHaveBeenCalled();
+  await call('POST', '/cards/' + card.card_id + '/answer', { answer: 'once' });
+  await operations.cards.settled();
+  const send = phone.send.mock.calls.at(-1)!;
+  phone.events().save({
+    messages: [{ chat, message: send[3].messageId!, original: message.text, fromMe: true, at: 1 }],
+  });
+  expect(await agent.isItThere(message)).toBe('yes');
+  expect(phone.send).toHaveBeenCalledTimes(1);
+});

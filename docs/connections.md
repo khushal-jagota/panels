@@ -279,11 +279,11 @@ The home requests full sync at link time. WhatsApp decides which messages and fi
 
 The normal Connections rules apply to tools, scripts and Dangerous mode. If the action asks, Review shows the account, recipient, exact words, any quoted message and the attachment. Each attempt uses a single permit. If WhatsApp does not confirm the send, check the chat before sending again. The home never retries the message.
 
-People needs its own read approval for each personal WhatsApp account. It reads private and group messages from the same encrypted history. A new mark starts at the current position. Later pages follow arrival order, including old messages that the phone sends late. An address lookup pages backward through available history. It does not ask the phone to repeat a sync. A new link starts its own sequence.
+People needs its own read approval for each personal WhatsApp account. It reads private and group messages from the same encrypted history. It skips reactions and system notices. A new mark starts at the current position. Later pages follow arrival order, including old messages that the phone sends late. An address lookup pages backward through available history. It does not ask the phone to repeat a sync. A new link starts its own sequence.
 
 People uses the shared phone comparison for contact addresses. For private chats and group senders it checks linked contacts and the local Baileys number table. If neither supplies a number, the address stays empty and the name remains. Internal WhatsApp IDs stay in the conversation field. A reply can still use that conversation. Old messages can lack a group sender or a reply ID. An empty file type or a size of -1 means unknown. Only opening the file requests its contents.
 
-The read approval cannot send. Each send uses the caller’s Connections permissions. People uses the same WhatsApp message ID for one attempt and its later checks. If confirmation is missing and history cannot prove the send, the answer is unknown. A check never sends.
+The read approval cannot send. Each send uses the caller’s Connections permissions. People uses the same WhatsApp message ID for one attempt and its later checks. If confirmation is missing and history cannot prove the send, the answer is unknown. A check never sends. On a new account the adapter alone reports a refusal for a User without a conversation. For a pending agent card it reports “cannot tell” until history confirms the send. The shared change record must supply the authority before dispatch.
 
 The shared tools, history and draft checks live in `server/connections/messages`. Only `whatsapp.ts` speaks to Baileys. The home uses its existing vault and SQLite library.
 

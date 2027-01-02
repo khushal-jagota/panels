@@ -475,12 +475,23 @@ export async function connect_whatsapp(
 
 // Older encrypted entries still carry the original envelope.
 export async function envelopeReader() {
-  const { proto, normalizeMessageContent, jidNormalizedUser } = await import('baileys');
+  const { proto, normalizeMessageContent, jidNormalizedUser, getContentType } =
+    await import('baileys');
   return (item: Entry) => {
     if (!item.raw) return {};
     try {
       const row = proto.WebMessageInfo.decode(Buffer.from(item.raw, 'base64'));
       const content = normalizeMessageContent(row.message);
+      const kind = getContentType(content);
+      if (
+        row.messageStubType ||
+        !kind ||
+        kind === 'protocolMessage' ||
+        kind === 'reactionMessage' ||
+        kind === 'encReactionMessage' ||
+        kind === 'statusNotificationMessage'
+      )
+        return null;
       const media =
         content?.documentMessage ??
         content?.imageMessage ??

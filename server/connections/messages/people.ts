@@ -70,6 +70,10 @@ export async function peopleRead(
     )
       continue;
     const info = details(item);
+    if (!info) {
+      if (!older) last = index;
+      continue;
+    }
     const from = item.fromMe
       ? own
       : group
