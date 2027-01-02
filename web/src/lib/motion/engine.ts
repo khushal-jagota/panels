@@ -161,11 +161,6 @@ export function valueNow(node: Element, property: Property): number {
   return channel ? sample(channel, now()) : REST[property] ?? 0;
 }
 
-/** The animation that moves this element now. */
-export function runningMove(node: Element): Animation | null {
-  return tracks.get(node)?.get("")?.animation ?? null;
-}
-
 export function isMoving(node: Element, pseudoElement = ""): boolean {
   return (tracks.get(node)?.get(pseudoElement)?.channels.size ?? 0) > 0;
 }

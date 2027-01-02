@@ -280,7 +280,7 @@
   {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context" inert={!!ended}><BriefConfiguration detail={briefDetail} /></div>{/if}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   <p class="answers-spoken" role="status">{#if answers.count && !made}{answers.count === 1 ? "1 answer goes" : `${answers.count} answers go`} with your decision{/if}</p>
-  <div class="revision" data-deck-still hidden={!!made} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
+  <div class="revision" hidden={!!made} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note, tile)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:intakeBusy={attachmentReadBusy}
         attachmentsHidden={commandStage} beforeAttachments={tile}
@@ -288,7 +288,7 @@
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
   </div>
-  <div class="actions" data-deck-still data-made={made ? "" : undefined}>
+  <div class="actions" data-made={made ? "" : undefined}>
     {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="decision" class:choosing={choosing !== null} data-decision-row bind:this={decisionRow} onfocusin={chosen} onfocusout={() => { choosing = null; }} onpointermove={pointed}>

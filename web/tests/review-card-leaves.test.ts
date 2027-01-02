@@ -91,6 +91,17 @@ it("shows the newest page's line and one title with a recap that holds still, gi
   expect(press(2_200, approve!, approve!, "mouse"), "the mouse went to the other button").toBe(false);
   mouseTo(2_210, approve!, 40);
   expect(press(2_220, approve!, approve!, "mouse"), "the mouse went to this button").toBe(true);
+  now = 3_000;
+  const sendBack = record!;
+  sendBack.getBoundingClientRect = () => new DOMRect(-60, 60, 40, 40);
+  newOnPage();
+  slidesIn(document.querySelector("div")!, { x: 600 });
+  mouseTo(3_080, document.body, 10);
+  expect(press(3_170, approve!, approve!, "mouse"), "Send back crossed a stationary pointer").toBe(false);
+  mouseTo(3_180, sendBack, 20);
+  expect(press(3_200, approve!, approve!, "mouse"), "Approve replaced Send back under the mouse").toBe(false);
+  expect(press(3_260, approve!), "a tap aimed at Send back just before the slide ended").toBe(false);
+  expect(press(3_600, approve!), "Approve is clear to press").toBe(true);
   stop();
   clock.mockRestore();
 });
