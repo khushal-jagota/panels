@@ -7,6 +7,7 @@ import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
 import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
 import TurnEndingItem from "../src/components/conversation/TurnEndingItem.svelte";
 import { promptOutcomeStatus, turnEndingStatus, turnFailureSentence, type TranscriptRow } from "../src/lib/conversation/transcript";
+import { LIMIT_RETRY, resetTime } from "../src/lib/conversation/limitRetry";
 import { SvelteSet } from "svelte/reactivity";
 import { openedRowsOf, placeInTranscript } from "../src/lib/conversation/openedRows";
 import ProjectedTranscript from "../src/components/conversation/view/ProjectedTranscript.svelte";
@@ -92,11 +93,27 @@ describe("a turn's status line", () => {
     expect(missing).toContain("The saved session is missing");
     expect(missing).toMatch(/data-conversation-status-next[^>]*>If this is the active conversation, use Edit.*without this history\./);
     expect(missing).not.toMatch(/data-conversation-status-choose-model|try again/i);
-    const limited = turn(turnEndingStatus("failed", "Codex is at its usage limit. It resets on 26 December at 14:00 UTC."), true);
-    expect(limited).toContain("Codex is at its usage limit. It resets on 26 December at 14:00 UTC");
-    expect(limited).toMatch(/data-conversation-status-next[^>]*>Send a message after the limit resets\./);
-    expect(limited).not.toContain("data-conversation-status-choose-model");
     expect(turn(turnEndingStatus("failed", "401 Unauthorized"), true)).toMatch(/data-conversation-status-sign-in[^>]*>Sign in</);
+  });
+
+  it("opens only the current limit and offers a retry without repeating the message", () => {
+    const status = turnEndingStatus("failed", 'Codex account "Studio" is at its usage limit.')!;
+    const show = (latest: string) => render(TurnEndingItem, {
+      props: { status, turn: "failed", createdAt: 1 },
+      context: new Map([[LIMIT_RETRY, { latest, accounts: [], accountId: "codex" }]])
+    }).body;
+    const active = show("failed");
+    expect(active).toContain('aria-expanded="true"');
+    expect(active).toContain("Account used up");
+    expect(active).toContain("Codex, Studio");
+    expect(active).toContain("Codex does not say when it resets.");
+    expect(active).toContain("Try again");
+    expect(active).not.toContain('aria-haspopup="menu"');
+    const history = show("another");
+    expect(history).toContain('aria-expanded="false"');
+    expect(history).not.toContain("Try again");
+    expect(resetTime("It resets on 1 January at 00:01 UTC.", Date.UTC(2026, 11, 31) / 1000))
+      .toBe(Date.UTC(2027, 0, 1, 0, 1));
   });
 
   it("keeps the backend's words closed when they are the only explanation", () => {
