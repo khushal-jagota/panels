@@ -61,7 +61,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
     tx.run(
-      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+      "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-manager','high')",
     );
     return create_manager(tx, {
       title: 'Repeat Manager',
@@ -149,6 +149,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
                   device_id: 'phone',
                   version: '1',
                   build: iosBuild,
+                  closed_pages: 1,
+                  page_links: 1,
                 }),
               }),
         },
@@ -401,7 +403,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await offline.text()).toBe(question);
     await writeFile(join(artifacts, 'plan.html'), 'Second');
     expect(await copy(1)).toBe(plan);
-    // The released iPhone app shows code for a page, so it gets a link that opens the copy.
+    // A client that requests page links gets the saved copies in message order.
     const on_phone = (await rows(MINIMUM_SUPPORTED_BUILD)).find(
       (item: { source_sequence: number }) => item.source_sequence === message.source_sequence,
     );

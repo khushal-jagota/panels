@@ -36,7 +36,7 @@ const CASES: Record<ViewRowKind, Record<string, Case> | typeof none> = {
     "from an agent": { body: { kind: "prompt_refused", content, ...sender, reason: "backend_rejected_prompt", refusal_detail: null }, says: "Not delivered", card: content[0]!.text },
     "that opens a step": { body: { kind: "prompt_refused", content, ...sender, reason: "backend_did_not_start", refusal_detail: "The sample agent did not start.", worker_step: { ...step, brief: "" } }, says: "Not delivered", card: "The sample agent did not start." },
   },
-  prompt_uncertain: { "from an agent": { body: { kind: "prompt_uncertain", content, ...sender }, says: "Not confirmed", card: content[0]!.text } },
+  prompt_uncertain: { "from an agent": { body: { kind: "prompt_uncertain", content, ...sender }, says: "Message", card: content[0]!.text } },
   prompt_discarded: { "from an agent": { body: { kind: "prompt_discarded", content, ...sender }, says: "Discarded", card: content[0]!.text } },
   agent_message: { "to the owner": message({ kind: "agent_message", content, to_owner: true }) },
   message_to_agent: {
@@ -58,19 +58,19 @@ const CASES: Record<ViewRowKind, Record<string, Case> | typeof none> = {
     stopped: { body: { kind: "background_task_ended", task_id: "b1", task_description: "Watch the sample build", task_status: "stopped" }, says: "Stopped", card: "Watch the sample build" },
   },
   permission_ask: {
-    waiting: { body: { kind: "permission_ask", ask_id: "p1", title: "Run a command", detail: "npm publish", options: [], state: "live", dead_reason: null, answered_option_label: null }, says: "Needs your permission", card: "npm publish" },
+    waiting: { body: { kind: "permission_ask", ask_id: "p1", title: "Run a command", detail: "npm publish", options: [], state: "live", dead_reason: null, answered_option_label: null }, says: "Run a command", card: "npm publish" },
     answered: { body: { kind: "permission_ask", ask_id: "p1", title: "Run a command", detail: "npm publish", options: [], state: "answered", dead_reason: null, answered_option_label: "Deny", answer_fate: "applied" }, says: "Permission denied", card: "npm publish" },
   },
   user_input: { waiting: { body: { kind: "user_input", request_id: "q1", questions: [{ question_id: "q", header: "Tone", question: "Which tone?", options: [], multi_select: false, allow_other: true }], state: "live", dead_reason: null, answers: null, failure_detail: null }, says: "Needs your answer", card: "Which tone?" } },
   credential_request: {
-    waiting: { body: { kind: "credential_request", request_id: "k1", name: "SAMPLE_KEY", provider: "Sample", use: "Read the sample data.", auth_kind: "bearer", header_name: null, help: null, help_url: null, replacement: null, state: "pending", credential: null, delivery: null }, says: "Needs a key", card: "Read the sample data." },
+    waiting: { body: { kind: "credential_request", request_id: "k1", name: "SAMPLE_KEY", provider: "Sample", use: "Read the sample data.", auth_kind: "bearer", header_name: null, help: null, help_url: null, replacement: null, state: "pending", credential: null, delivery: null }, says: "Add a key from Sample", card: "Read the sample data." },
     declined: { body: { kind: "credential_request", request_id: "k1", name: "SAMPLE_KEY", provider: "Sample", use: "Read the sample data.", auth_kind: "bearer", header_name: null, help: null, help_url: null, replacement: null, state: "rejected", credential: null, delivery: { status: "refused", refusal_reason: null } }, says: "Not delivered", card: "Read the sample data." },
   },
   connection_card: {
-    "sign-in": { body: { kind: "connection_card", card_id: "c1", state: "pending", delivery: null, words: { ...words, title: "Needs a sign-in" }, card: { ...service, type: "sign_in", reason: "To read the sample mail." } }, says: "Needs a sign-in", card: "To read the sample mail." },
-    action: { body: { kind: "connection_card", card_id: "c2", state: "pending", delivery: null, words, card: { ...service, type: "script", script_id: "s", script_name: "Sample", script_sha256: "0" } }, says: "Needs your permission", card: "Allow this script" },
+    "sign-in": { body: { kind: "connection_card", card_id: "c1", state: "pending", delivery: null, words: { ...words, title: "Connect Sample", line:"To read the sample mail." }, card: { ...service, type: "sign_in", reason: "To read the sample mail." } }, says: "Connect Sample", card: "To read the sample mail." },
+    action: { body: { kind: "connection_card", card_id: "c2", state: "pending", delivery: null, words, card: { ...service, type: "script", script_id: "s", script_name: "Sample", script_sha256: "0" } }, says: words.title, card: "Allow this script" },
     settled: { body: { kind: "connection_card", card_id: "c3", state: "declined", delivery: null, words: { ...words, settled: "Not allowed" }, card: { type: "command", approval_id: "a", runs: "command", name: "Checks", text: "npm run sample", secret_names: [], place: null, counts_later: false, accounts: [] } }, says: "Not allowed", card: "npm run sample" },
-    "permission change": { body: { kind: "connection_card", card_id: "c4", state: "changed", delivery: null, words, card: { ...service, type: "permission_change" } }, says: "Send a mail", card: "It sends one mail." },
+    "permission change": { body: { kind: "connection_card", card_id: "c4", state: "changed", delivery: null, words, card: { ...service, type: "permission_change", before:"changes", after:"custom", tools:[] } }, says: "Send a mail", card: "Undo" },
   },
   agent_turn_started: { started: { body: { kind: "agent_turn_started", reason: "A sample task ended." }, says: "Turn started", card: "A sample task ended." } },
   model_changed: { changed: { body: { kind: "model_changed", model: "sample-primary", reasoning_effort: null }, says: "Model changed", card: "Sample Primary" } },
@@ -155,6 +155,21 @@ it("draws each kind that is not a message as one closed line that opens its card
       for (const [name, each] of Object.entries(cases ?? {})) {
         const redraw = () => draw(lens, `${kind}:${name}`, each.body as ViewRowBody, kind);
         try {
+          if (["permission_ask","credential_request","connection_card"].includes(kind)) {
+            await redraw();
+            const card = document.querySelector(".permission-card")!;
+            expect(card.textContent).toContain(each.says);
+            const toggle = card.querySelector<HTMLButtonElement>("button[aria-expanded]");
+            if (toggle) {
+              const open = !["answered","settled"].includes(name);
+              expect(toggle.getAttribute("aria-expanded")).toBe(String(open));
+              toggle.click();
+              await tick();
+              expect(toggle.getAttribute("aria-expanded")).toBe(String(!open));
+            }
+            expect(card.textContent).toContain(each.card);
+            continue;
+          }
           if (each.link) {
             await redraw();
             const link = document.querySelector("a.cv-item-row");
@@ -183,7 +198,7 @@ it("folds what an agent wrote during its work, and never its reply", async () =>
   expect(lines()).toEqual([]);
 });
 
-it("a request that waits is marked while closed, and closes itself when it is answered", async () => {
+it("a request that waits starts open, and closes itself when it is answered", async () => {
   const requests: [ViewRowKind, string, object][] = [
     ["credential_request", "waiting", { state: "rejected" }],
     ["connection_card", "sign-in", { state: "declined", words: { ...words, settled: "Not connected" } }],
@@ -192,15 +207,12 @@ it("a request that waits is marked while closed, and closes itself when it is an
   ];
   for (const [kind, name, answer] of requests) {
     const body = CASES[kind]![name]!.body as ViewRowBody;
-    const marked = () => document.querySelector(".cv-item")!.classList.contains("is-waiting");
     const key = `answer:${kind}:${name}`;
     await draw("team", key, body, kind);
-    expect(marked()).toBe(true);
-    lines()[0]!.click();
-    await tick();
-    expect(lines()[0]!.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector(".permission-card .done")).toBeNull();
+    expect(document.querySelector(".permission-card [aria-expanded=false]")).toBeNull();
     await draw("team", key, { ...body, ...answer } as ViewRowBody, kind);
-    expect(marked()).toBe(false);
-    expect(lines()[0]!.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector(".permission-card .done")).not.toBeNull();
+    expect(document.querySelector(".permission-card [aria-expanded=true]")).toBeNull();
   }
 });

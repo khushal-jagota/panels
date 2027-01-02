@@ -732,7 +732,7 @@ const MAC_INSTALL_DIRECTORY = INSTALLED_NAMES.mac_joined_machine_program_folder.
 const MAC_SUPERVISOR_NODE = 'supervisor/node/bin/node';
 const MAC_SUPERVISOR_BOOTSTRAP = 'supervisor/server/executor/mac/entrypoint.ts';
 export const MAC_APP_NAME = INSTALLED_NAMES.mac_joined_machine_app.newest;
-const MAC_BUNDLE_ID = 'com.panels.executor.typescript.app';
+const MAC_BUNDLE_ID = INSTALLED_NAMES.mac_joined_machine_app_identifier.newest;
 export { MAC_RUNTIME_LAUNCHER_APP };
 export function mac_joined_machines(home: string) {
   return every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((folder) =>

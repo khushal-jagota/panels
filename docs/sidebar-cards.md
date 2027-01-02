@@ -21,14 +21,35 @@ Use the first applicable entry. Break ties in request order.
 4. A quiet status notice, such as a saved session.
 5. Setup for this device, then setup for other devices.
 6. Cleanup.
-7. An offer: the month that ended, or the stickers.
-8. The offer to show your staff what you mean.
+7. Work in progress, such as a month being wrapped.
+8. On desktop and web, a story or an offer. On iPhone, the existing offers.
 
 A Mac or Linux app that is too old for its home shows no card. The page [One more update](desktop.md#app-updates) covers the window, sidebar included.
 
-A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the app opens again. A width change or a new screen keeps the same choice.
+A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the next visit. A width change or a new screen keeps the same choice.
 
-Keep the × visible on setup and cleanup steps and on offers, even on touch screens. An offer that runs has none. Dismissal permanently hides that request on the device. Keep the action in Settings. Give each device its own stable request ID. Versions have no ×. A problem has none either, except a stopped connection.
+Keep the × visible on setup and cleanup steps and on offers, even on touch screens. An offer that runs has none. Dismissal permanently hides that request on the device. Stories leave on every device as soon as the card appears. Keep the action in Settings. Give each device its own stable request ID. Versions have no ×. A problem has none either, except a stopped connection.
+
+## Stories and offers on desktop and web
+
+Opening or reloading starts a visit. If the app stays open, start another visit on the first return on a later local day. A return means bringing the window or tab back, reopening the sidebar, or pressing a key or clicking outside the card after 30 minutes without a key or click. Midnight alone never switches cards. Closing a card keeps the slot clear of other offers for the rest of that visit.
+
+Wait for the sidebar to be visible and the offers to answer. Give the first available turn to the oldest relevant story that the home has not shown. After a story, give the next turn to an offer if one applies. Allow seven full days between stories, even when there are no offers. A busy sidebar or a closed phone drawer spends no turn.
+
+On offer turns, each device cycles through eligible offers in stable key order, starting after its last choice. It skips dismissed offers. Each month of Wrapped has its own dismissal, but all months share one place in the rotation. The queue in `web/src/lib/sidebarCards.ts` keeps the choice across page and width changes. Closing it leaves the place empty until another visit.
+
+The home records stories and the next offer turn in `sidebar-stories.json` beside its database. Even an ignored story leaves the rotation across devices. A press opens the page on the right. Settings, Stories lists all stories, including ones outside the current audience. Opening one there also removes it from the rotation without starting the seven days. The list appears with the first story.
+
+To ship a story, append an entry to `server/sidebar/stories.ts` in publication order. Give it a permanent lowercase slug, a title, a line and a relevance rule. The rule receives the number of active Managers and whether the layout is wide. Beside that file, add a folder named for the slug. Give it a self-contained `index.html` and `picture.webp` with the same layout rules as [a release page](what-has-changed.md). The home serves the page in the same isolated viewer. The story fills the right pane below the title, with no Settings padding.
+
+### Rebuild the explainers
+
+Start with `web/stories/explainers/manager.ts`. A new explainer needs one file with its story ID as the name and one entry in the list above. Long drawings can go in a separate `<id>.scenes.ts`. Only listed stories ship. Keep `pocket` out of the list until Slack and Telegram are available to everyone. The Pages card needs at least one active Manager. Anyone can open it in Settings.
+
+Install the dependencies in `web` and `tests/e2e` and the Chromium version for Playwright. From the repository root, run `node web/stories/build.mjs`. Commit the generated pages and pictures with their source. The build uses the Wrapped drawing tools and embeds the fonts and characters in each page.
+
+The app gives the story keyboard focus when it opens. The last cards are links. A Settings link opens that section. A direct press on `/#/ask-the-boss?words=…` in a sealed page appends plain text to the saved draft and opens The Boss. Only the User can send it. Loading that address or simulating a click cannot fill the box.
+
 
 ## What has changed
 
@@ -48,11 +69,11 @@ A connected service that signed out shows a problem card. One account: “Gmail 
 
 ## Self-improving staff
 
-This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app after the steps for this device and the iPhone, while nobody has set the memory up. The iPhone app does not show it.
+This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app in the offer rotation while setup is new or unfinished. The iPhone app does not show it.
 
 ## Show your staff what you mean
 
-This offer starts [pointing at the window](conversations.md#attachments-in-composers). It is the last of all cards. It shows in the Mac app and in a browser that can take the picture, not at phone width. It leaves for good after the first picture that the User sends or attaches, or after the ×. `web/src/lib/capture/offer.ts` holds the rule.
+This offer starts [pointing at the window](conversations.md#attachments-in-composers). It takes its turn with the other offers. It shows in the Mac app and in a browser that can take the picture, not at phone width. It leaves for good after the first picture that the User sends or attaches, or after the ×. `web/src/lib/capture/offer.ts` holds the rule.
 
 ## On a phone
 
@@ -86,4 +107,4 @@ Publish a request in `sidebarRequests` from `web/src/lib/sidebarCards.ts`. Set i
 
 See [four fictional requests](../web/tests/owner-updates.test.ts). Each request names its picture without the extension. A new use needs a new felt scene in the same room, with an empty wall on the left.
 
-Keep Review, conversations, failed sends, toasts, tips, tours and other news out of this place. The page of a new release is the one piece of news that has a card. Do not put these cards above the message box.
+Keep Review, conversations, failed sends, toasts, tips, tours and other news out of this place. The page of a new release and the designed HTML stories have cards. Do not put these cards above the message box.

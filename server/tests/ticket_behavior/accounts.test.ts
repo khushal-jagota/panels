@@ -8,10 +8,10 @@ import { open_world } from './driver.ts';
 test('a Ticket runs on its account, and a start or turn that the account ends says why', async () => {
   const world = await open_world();
   const { owner } = world;
-  const add = async (name: string): Promise<string> =>
-    (await owner.add_account('codex', name)).body.account_id;
-  const work = await add('Work');
-  const team = await add('Team 2');
+  expect((await owner.add_account('codex', 'Work')).status).toBe(400);
+  expect((await owner.add_account('codex', 'Work', 'work')).status).toBe(400);
+  const work = (await owner.add_account('codex', 'Work', 'Personal')).body.account_id;
+  const team = (await owner.add_account('codex', 'Team 2')).body.account_id;
   const create = (account?: string) =>
     world.create({
       supervisor: 'chief',
@@ -59,15 +59,17 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   });
   world.take();
 
-  // Without a named account, a new conversation takes the default of that moment and keeps it.
+  // A program-wide default cannot override the account of the Worker type.
   const plain = await create();
   await world.settle();
   expect(world.started_on(plain)).toEqual([null]);
-  expect((await owner.make_default_account(work)).status).toBe(200);
-  expect((await owner.make_default_account(team)).status).toBe(200);
+  expect(await world.ticket(plain)).toMatchObject({ employee_account_id: 'codex' });
+  expect((await owner.make_default_account(work)).status).toBe(400);
   const later = await create();
   await world.settle();
-  expect(world.started_on(later)).toEqual([team]);
+  expect(world.started_on(later)).toEqual([null]);
+  expect(await world.ticket(plain)).toMatchObject({ employee_account_id: 'codex' });
+  expect(await world.ticket(later)).toMatchObject({ employee_account_id: 'codex' });
   world.take();
 
   // An agent that reviews names an account too. The supervisor hears why it could not start.
@@ -115,7 +117,6 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   world.take();
 
   // A removal stops the agent that runs. The Ticket does not wait in silence.
-  expect((await owner.make_default_account('codex')).status).toBe(200);
   expect(await world.ticket(ticket)).toMatchObject({ agent_state: 'working' });
   expect(await world.remove_running_account(team)).toMatchObject({ status: 200, body: {} });
   await refused('could not start (account_removed): The account "Team 2" was removed.');
@@ -124,25 +125,25 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   await refused('could not start (account_removed): The account "Team 2" was removed.');
 
   // The machine of a Ticket with an added account becomes a cloud computer. A restart keeps the
-  // account of the person, and the reason names the account that can run there.
+  // account of the person. Old cloud machine code must not use a different login.
   expect((await owner.restart_worker(ticket, run_on(work))).status).toBe(200);
   await world.settle();
   world.take();
   world.machine_is_in_the_cloud();
-  const reason =
-    'could not start (account_not_in_cloud): A cloud computer cannot use the account "Work". ' +
-    'Choose the account "Personal" (--account "Personal").';
+  const reason = `could not start (machine_code_old): Update Regular Staff on ${machine} first.`;
   expect((await owner.restart_worker(ticket)).status).toBe(200);
-  await refused(reason, reason);
+  await refused(reason);
   expect(await world.ticket(ticket)).toMatchObject({ employee_account_id: work });
-  for (const chosen of [undefined, 'codex']) {
-    expect(
-      (await owner.restart_worker(ticket, { ...run_on(null), employee_account_id: chosen })).status,
-    ).toBe(200);
-    await world.settle();
-    expect(await world.ticket(ticket)).toMatchObject({
-      needs: 'working',
-      employee_account_id: 'codex',
-    });
-  }
+  expect(
+    (await owner.restart_worker(ticket, { ...run_on(null), employee_account_id: undefined }))
+      .status,
+  ).toBe(200);
+  await refused(reason);
+  expect(await world.ticket(ticket)).toMatchObject({ employee_account_id: work });
+  expect((await owner.restart_worker(ticket, run_on('codex'))).status).toBe(200);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({
+    needs: 'working',
+    employee_account_id: 'codex',
+  });
 }, 20_000);

@@ -1,3 +1,4 @@
+import type { GroupVisit } from "../groupsLeft";
 import { tick } from "svelte";
 import { layerIsOpen, sidewaysRoom } from "../pageSwipe/pageState";
 import { BROWSER_EDGE_PX } from "./config";
@@ -18,7 +19,7 @@ function keepsItsFinger(target: Element, frame: HTMLElement, way: "back" | "forw
  *  that move, and the finger that moves both. */
 export function startPhoneFrame({ sidebar: panel, scrim, frame, page, copies }: {
   sidebar: HTMLElement; scrim: HTMLElement; frame: HTMLElement; page: HTMLElement; copies: HTMLElement;
-}, copyStands: (hash: string) => boolean): () => void {
+}, copyStands: (hash: string, groups?: GroupVisit) => boolean): () => void {
   const pages = createPhonePages({ frame, page, layer: copies, copyStands, isPushed: ({ hash }) => phonePageLevel(hash).parent !== null });
   const sidebar = createPhoneSidebar(panel, scrim, (open) => { if (open) openSidebar(); else closeSidebar(); });
 

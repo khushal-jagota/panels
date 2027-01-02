@@ -111,16 +111,16 @@ async function home({ id, trusts = null, onSettings } = {}) {
     for await (const part of request) text += part;
     const answer = (code, body) => response.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     const refuse = (code, message) => answer(400, { error: { code, message } });
-    if (request.headers['x-panels-client'] && JSON.parse(request.headers['x-panels-client']).device_id === state.removed)
+    if (request.headers['x-regular-staff-client'] && JSON.parse(request.headers['x-regular-staff-client']).device_id === state.removed)
       return answer(410, { error: { code: 'device_removed', message: 'Removed.' } });
     if (state.movedTo) {
       const location = { server_id: state.id, move_number: 0, server_url: state.movedTo, state: 'moved' };
-      response.setHeader('x-panels-server-location', Buffer.from(JSON.stringify(location)).toString('base64url'));
+      response.setHeader('x-regular-staff-server-location', Buffer.from(JSON.stringify(location)).toString('base64url'));
       return answer(503, location);
     }
     // A shared home answers only to its own name.
     if (state.trusts && request.headers['x-name'] && request.headers['x-name'] !== state.trusts.origin) return answer(403, { error: { code: 'agent_forbidden', message: 'This home does not answer to the name.' } });
-    if (request.url === '/api/devices') return answer(200, JSON.parse(request.headers['x-panels-client']));
+    if (request.url === '/api/devices') return answer(200, JSON.parse(request.headers['x-regular-staff-client']));
     if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
     if (request.url === '/api/messages') { if (request.method === 'POST') state.messages.push(text); return answer(200, {}); }
     if (request.url.startsWith('/files/')) return answer(state.fileStatus, {});

@@ -7,12 +7,14 @@
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "./lib/compactLayout";
   import LazyRegion from "./components/LazyRegion.svelte";
   import ErrorLine from "./components/ErrorLine.svelte";
-  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { decisions as decisionOutbox, returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
   import { leftBehindLine, waitingLine } from "./lib/review/decisionWords";
   import { returnSign } from "./lib/review/returnSign";
   import { startMessageSending } from "./lib/outbox/messageSender";
   import { selectMessageHome } from "./lib/outbox/storage";
+  import { opensInPlace } from "./lib/workspaceRailInteraction";
+  import { forgetReviewPlace } from "./lib/review/returnPlace";
   import { reviewSkips } from "./lib/review/skipStore.svelte";
   import { readMarks } from "./lib/review/readMarks.svelte";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
@@ -23,7 +25,7 @@
   import { shownConnection } from "./lib/connectionSign";
   import { movedAddress, openMovedServer } from "./lib/serverMove";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
-  import { workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
+  import { parseReviewAddress, workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
   import AddIPhone from "./components/AddIPhone.svelte";
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
@@ -33,7 +35,10 @@
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { offerWrapped, openMonth } from "./lib/wrapped/month.svelte";
   import { agentProgramCard } from "./lib/updates/agentPrograms.svelte";
+  import { homeMove, keptFolderCard, lostSignInCard, movingHomeCard, watchHomeMove } from "./lib/updates/movedFolder.svelte";
   import { releasePageCard } from "./lib/updates/releasePage.svelte";
+  import { stories } from "../../server/sidebar/stories";
+  import { storyTurn } from "./lib/sidebarStories";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ConnectionLine from "./components/phone/ConnectionLine.svelte";
   import InstallSteps from "./components/phone/InstallSteps.svelte";
@@ -43,7 +48,6 @@
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import UpdateCover from "./components/UpdateCover.svelte";
-  import OutsideLinkDialog from "./components/OutsideLinkDialog.svelte";
   import { picturesAskFirst } from "./lib/markdown/outsidePictures";
   import { forgetHtml } from "./lib/proposalCard/filedHtml";
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
@@ -79,7 +83,7 @@
   import { scrollPage } from "./lib/keyboard/scrollPage";
   import { enterSidebar } from "./lib/keyboard/sidebar";
   import HeldKeys from "./components/keyboard/HeldKeys.svelte";
-  import { toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
+  import { stageSidebar, toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
   import CommandMenu from "./components/keyboard/CommandMenu.svelte";
   import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
   import Tooltip from "./components/Tooltip.svelte";
@@ -314,7 +318,12 @@
   $effect(() => { if (updateError && !updateErrorStays(updateError, updatePlace)) updateError = null; });
   const isConnected = $derived($connectionStatus === "connected");
   $effect(() => { if (isConnected) updateError = null; });
+  let foreground = $state(typeof document !== "undefined" && !document.hidden);
   const sidebar = sidebarQueue();
+  const sidebarVisible = $derived(foreground && (wideLayout.current ? !stageSidebar.hidden : phonePlace.layer === "sidebar"));
+  $effect(() => {
+    if (sidebarVisible) untrack(() => sidebar.activity(true, () => false));
+  });
   onDestroy(sidebar.destroy);
   let iPhoneOffered = $state(false);
   let stickersOffered = false;
@@ -339,21 +348,22 @@
   $effect(() => offerMemory(memory.data, memorySetupOpen));
   const wrapped = createQuery(() => ({ ...queries.wrapped(), enabled: iPhoneOffered && !!presented }));
   $effect(() => offerWrapped(wrapped.data));
-  // The last of the offers: it takes the place only after every other card had its turn.
+  // Wait for every source before rotating offers. Problems and setup never wait.
   const answered = (query: { isSuccess: boolean; failureCount: number }) => query.isSuccess || query.failureCount > 0;
   let othersAnswered = $state(false);
   $effect(() => {
     // The query library reports only the fields that were read before they changed, so read both from the start.
-    const wrap = answered(wrapped), staff = answered(memory);
+    const wrap = answered(wrapped), staff = answered(memory), services = answered(connections), version = answered(updates);
     // A failed question that runs again counts as open, and must not take the card away.
-    if (iPhoneOffered && presented && wrap && ($selfImprovingStaffIsShown === false || staff)) othersAnswered = true;
+    if (iPhoneOffered && presented && services && version && wrap && ($selfImprovingStaffIsShown === false || staff)) othersAnswered = true;
   });
-  $effect(() => offerPointing(othersAnswered && wideLayout.current));
+  $effect(() => offerPointing(wideLayout.current));
   blockPointing(() => shellBlocked || officeOpen);
   onDestroy(startPhoneTravel());
   let route = $state(currentPage());
   let reviewTicket = $state<string | null>(null);
-  /** The setup of the memory has the whole pane. */
+  /** The story reader and memory setup use the whole pane. */
+  const storyOpen = $derived(route.name === "settings" && route.params.section === "stories" && !!route.params.detail);
   const memorySetupOpen = $derived(route.hash === SETUP_HREF);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
   const avatars = createQuery(() => queries.avatars());
@@ -377,15 +387,16 @@
     const ticket = presented?.ticketsById.get(ticketId);
     return ticket ? ticket.awaiting_approval || ticket.awaiting_agent_approval : "not_shown";
   }
+  $effect(() => { if (update.state === "unreachable") return watchHomeMove(); });
   $effect(() => {
     const cards: SidebarCard[] = [];
     const state = update.state;
     const health = navigation.state.health?.state ?? ($savedSessionOnScreen ? "saved_session" : null);
     if (state === "unreachable" || state === "offline") {
-      connectionCard = updateCard(state, updates.data);
+      connectionCard = movingHomeCard(updateCard(state, updates.data));
       const address = $movedAddress;
       if (address && state === "unreachable") connectionCard = movedServerCard(() => openMovedServer(address), $waitingDecisions.length ? leftBehindLine($waitingDecisions) : null);
-      else if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
+      else if ($waitingDecisions.length && !homeMove.now) connectionCard.line = waitingLine($waitingDecisions);
       decisions.dropped($waitingDecisions);
     } else if (shellBlocked || (state && state !== "check_unavailable")) {
       connectionCard = null;
@@ -397,13 +408,21 @@
     }
     if (connectionCard) cards.push(connectionCard);
     const programs = agentProgramCard(updates.data);
-    if (programs && !(route.name === "settings" && route.params.section === "backends")) cards.push(programs);
+    const lost = lostSignInCard(updates.data);
+    for (const card of [lost, programs])
+      if (card && !(route.name === "settings" && route.params.section === "backends")) cards.push(card);
+    const kept = keptFolderCard(updates.data);
+    if (kept) cards.push(kept);
     const news = releasePageCard(updates.data, state);
     if (news) cards.push(news);
     else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));
     if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
-    sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
+    const wide = wideLayout.current;
+    const visible = sidebarVisible && !shellBlocked && !officeOpen && !openMonth.month;
+    const managers = stories.length ? presented?.managers.filter(manager => !manager.settled).length ?? 0 : 0;
+    sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)],
+      othersAnswered && visible && sidebarRead, stories.length ? hasOffer => storyTurn(managers, wide, hasOffer, sidebar.dismiss) : undefined);
   });
   let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {
@@ -418,7 +437,11 @@
   let routeShape = $derived(route.name === "review" ? "block" as const : "document" as const);
 
   function selectReview(event: MouseEvent): void {
-    if (route.name !== "review" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!opensInPlace(event)) return;
+    if (route.name !== "review") {
+      forgetReviewPlace();
+      return;
+    }
     event.preventDefault();
     closeSidebar();
     reviewSelection += 1;
@@ -435,7 +458,15 @@
     lastNavigationFocus = desktopFoot()?.contains(element) ? element : null;
   }
 
+  function sidebarActivity(event: Event): void {
+    // A click that brings the app to the front must still reach the card under the pointer.
+    sidebar.activity(event.type === "focus", () =>
+      (event.target instanceof Element && !!event.target.closest("[data-shell-status]")) ||
+      !!document.querySelector("[data-shell-status]:is(:hover, :focus-within)"));
+  }
+
   function onWindowPointerDown(event: PointerEvent): void {
+    sidebarActivity(event);
     const target = event.target as Node;
     if (!desktopFoot()?.contains(target)) lastNavigationFocus = null;
   }
@@ -452,6 +483,7 @@
       registerShortcut({ id: "sheet", run: () => toggleOverlay("sheet") }),
       // Review, and pressed on Review, back to where the owner was.
       registerShortcut({ id: "review", run: () => { visit(route.name === "review" ? reviewReturnPlace() : "#/review"); } }),
+      registerShortcut({ id: "usage", run: () => { visit(settingsHref("usage")); } }),
       registerShortcut({ id: "settings", run: () => { visit(settingsSection !== null ? returnPlace() : settingsHref(null)); } }),
       registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
       registerShortcut({ id: "focus", run: cycleRailFocus }),
@@ -501,8 +533,12 @@
       // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
     });
-    const updateFailed = () => { showUpdateError(updatePlace, `Regular Staff could not open the ${computer} update. Try again.`); };
-    window.addEventListener("panels-update-open-failed", updateFailed);
+    const updateFailed = (event: Event) => {
+      // The app says it itself if nobody prevents that.
+      event.preventDefault();
+      showUpdateError(updatePlace, `Regular Staff could not open the ${computer} update. Try again.`);
+    };
+    window.addEventListener("regular-staff-update-open-failed", updateFailed);
     startChangeStream();
     startReleaseMonitor();
     return () => {
@@ -510,7 +546,7 @@
       stopHandoff();
       for (const stop of stopOutbox) stop();
       media.removeEventListener("change", syncCompact);
-      window.removeEventListener("panels-update-open-failed", updateFailed);
+      window.removeEventListener("regular-staff-update-open-failed", updateFailed);
       stopPages();
       stopChangeStream();
       stopReleaseMonitor();
@@ -518,8 +554,9 @@
   });
 </script>
 
-<svelte:window onpointerdown={onWindowPointerDown} onfocusin={onWindowFocusIn} />
+<svelte:window onfocus={sidebarActivity} onkeydown={sidebarActivity} onpointerdown={onWindowPointerDown} onfocusin={onWindowFocusIn} />
 
+<svelte:document onvisibilitychange={() => foreground = !document.hidden} />
 <div class="shell" inert={shellBlocked || officeOpen} aria-busy={shellBlocked}>
   <ConnectionLine />
   <main class="shell-content">
@@ -537,7 +574,6 @@
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
 {#if openMonth.month !== null}{#key openMonth.month}{#await import("./components/WrappedMonth.svelte") then page}<page.default month={openMonth.month} />{/await}{/key}{/if}
 {#if installSteps.open}<InstallSteps onclose={() => installSteps.open = false} />{/if}
-<OutsideLinkDialog />
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmed.action, status, confirmed.place); }} />
 <UpdateCover view={cover} boot={coverBoot} error={updateError?.card === "cover" ? updateError.text : null} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />
@@ -560,16 +596,17 @@
     onretry={retryFromCard} />
 {/snippet}
 
-{#snippet destinationPane()}
+{#snippet destinationPane(settled: Snippet)}
   {#key route.key}
-    <div class="destination-pane" class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen}>
+    <div class="destination-pane" class:destination-pane--settings={route.name === "settings"}
+      class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen && !storyOpen}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
-          {#await reviewView() then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
+          {#await reviewView() then view}<view.default selection={reviewSelection} file={parseReviewAddress(route.hash)} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings" && !(route.params.section === "self-improving" && !$selfImprovingStaffIsShown)}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
-          {:else}{#await settingsView() then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
+          {:else}{#await settingsView() then view}<view.default {settled} section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
         {:else if route.name === "what-has-changed"}
           {#await changesView() then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "preview"}

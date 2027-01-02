@@ -347,7 +347,7 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
         console.warn(
-          'Check the owner, permissions and contents of /etc/panels/backend-updates.json.',
+          'Check the owner, permissions and contents of /etc/regular-staff/backend-updates.json.',
         );
     }
     return undefined;

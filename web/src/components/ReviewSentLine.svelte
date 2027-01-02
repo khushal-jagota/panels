@@ -46,7 +46,7 @@
             <button type="button" data-review-sent-line-remove disabled={busy} onclick={() => void act(() => composer.removeFromLine(message))}>Remove</button>
           </span>
         {:else}
-          <MessageState {message} {busy} review again={() => void act(() => composer.sendAgain(message))}/>
+          <MessageState {message} review/>
         {/if}
       </li>
     {/each}

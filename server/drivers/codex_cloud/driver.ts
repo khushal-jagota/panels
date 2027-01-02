@@ -26,6 +26,7 @@ export const codex_cloud_driver: AgentDriver<null> = {
       skills: { directory: 'skills', form: 'links' },
     },
     accounts: 'one',
+    accounts_from: 'codex',
     launcher_environment_names: [],
     cli_floor: {
       minimum_version: '0.180.0',

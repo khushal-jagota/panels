@@ -54,6 +54,7 @@ export type SentMessage = {
   uploads?: PendingAttachment[];
   composerAttempt?: ComposerSendAttempt;
   postedAtUnixMilliseconds?: number;
+  retryLostAnswer?: true;
   failedChecks?: number;
   /** Where the conversation holds the delivered message, once a receipt said so. */
   rowSequence?: number;
@@ -64,12 +65,6 @@ import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, MESSAGE_OUTCOME_ROW_KIN
 export { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, MESSAGE_OUTCOME_ROW_KINDS, type MessageOutcomeRowKind };
 
 export const NOT_DELIVERED = "The message did not reach the backend.";
-
-export function confirmationMissing(message: SentMessage): boolean {
-  return message.fate.kind === "uncertain" ||
-    ((message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived))
-      && (message.failedChecks ?? 0) >= 5 && Date.now() >= message.sentAtUnixMilliseconds + 60_000);
-}
 
 export function sentMessageNote(message: SentMessage): string | null {
   switch (message.fate.kind) {
@@ -164,7 +159,7 @@ export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): Sen
     case "queued": return { kind: "held", heldPromptId: null, position: answer.queue_position, count: 0, queueReason: null };
     case "started":
     case "injected": return { kind: "delivered" };
-    case "uncertain": return { kind: "uncertain" };
+    case "uncertain": return { kind: "accepted" };
     // A suppression the send itself answered is a refusal. One read later is a message home
     // accepted and then dropped on purpose, and its row says so.
     case "suppressed": if (laterRead) return null;
@@ -180,7 +175,7 @@ export function fateOfOwnerSend(outcome: OwnerSendOutcome): SentMessageFate | nu
   switch (outcome.outcome) {
     case "pending": return { kind: "accepted" };
     case "delivered": return { kind: "delivered" };
-    case "uncertain": return { kind: "uncertain" };
+    case "uncertain": return null;
     case "discarded": return null;
     case "refused": {
       const fate = fateOfAnswer({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason, saved_session_missing: outcome.saved_session_missing });
@@ -191,7 +186,7 @@ export function fateOfOwnerSend(outcome: OwnerSendOutcome): SentMessageFate | nu
 
 function fateOfReceipt(kind: MessageOutcomeRowKind): SentMessageFate | null {
   if (kind === "prompt") return { kind: "delivered" };
-  if (kind === "prompt_uncertain") return { kind: "uncertain" };
+  if (kind === "prompt_uncertain") return null;
   if (kind === "prompt_refused") return { kind: "refused", reason: NOT_DELIVERED, rowOnly: true };
   return null;
 }
@@ -295,6 +290,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         // way may yet arrive, so it is left to its own answer.
         if (input.outcome === null && isKnownFromItsRowOnly(message))
           return state.settledIds.includes(message.messageId) ? null : { ...message, fate: { kind: "refused", reason: NOT_DELIVERED } };
+        if (input.outcome === null && message.retryLostAnswer && message.request &&
+          (message.fate.kind === "checking" || message.fate.kind === "no_answer"))
+          return { ...message, fate: { kind: "waiting" } };
         if (input.outcome === null) return message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)
           ? { ...message, fate: { kind: "no_answer", neverArrived: true } } : message;
         const fate = fateOfOwnerSend(input.outcome);
@@ -406,7 +404,7 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
     }
     case "record_read": {
       if (!messages.some(message => message.fate.kind === "checking" && message.conversationId === input.conversationId)) return state;
-      return { ...state, messages: messages.map(message => message.fate.kind === "checking" && message.conversationId === input.conversationId
+      return { ...state, messages: messages.map(message => !message.retryLostAnswer && message.fate.kind === "checking" && message.conversationId === input.conversationId
         ? { ...message, fate: { kind: "no_answer", neverArrived: true } } : message) };
     }
     case "deadline": {

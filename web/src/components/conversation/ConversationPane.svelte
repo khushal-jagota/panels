@@ -14,7 +14,7 @@
   import { registerShortcut } from "../../lib/keyboard/layer.svelte";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
-  import { AskEntranceTracker } from "../../lib/conversation/askEntrance";
+  import { AskEntranceTracker, DOCKED_PERMISSION } from "../../lib/conversation/askEntrance";
   import AccountLine from "./AccountLine.svelte";
   import ConversationComposer from "./ConversationComposer.svelte";
   import "./focus.css";
@@ -186,7 +186,7 @@
     destinationName?: string;
     accountId?: string | null;
     runsOnFirstAccount?: boolean;
-    onSaveAccount?: (accountId: string) => void;
+    onSaveAccount?: (accountId: string, model: string, effort: string | null) => void;
     /** What the next conversation runs on, or that the account of this one was removed. */
     accountLine?: { text: string; undo?: () => Promise<void> } | null;
     current?: RunValues;
@@ -221,7 +221,7 @@
     ownerReadThroughSequence?: number;
     lens?: ConversationLens;
     conversationState?: ConversationState | null;
-    waitingOnPage?: "approval" | null;
+    waitingOnPage?: "approval" | "answer" | null;
     /** The page shows what the message changes, so a sent message must not cover it. */
     answerShowsOnPage?: boolean;
     emptyState?: Snippet;
@@ -247,6 +247,7 @@
     onNewConversation?: () => void;
   } = $props();
 
+  setContext(DOCKED_PERMISSION, () => readOnly || userInput ? null : ask?.askId);
   setContext(CREDENTIAL_REQUEST_READ_ONLY, () => readOnly);
   const credentialDrafts = $derived.by(() => { conversationId; return new Map() as CredentialRequestDrafts; });
   setContext(CREDENTIAL_REQUEST_DRAFTS, () => credentialDrafts);

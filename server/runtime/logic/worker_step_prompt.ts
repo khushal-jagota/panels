@@ -1,3 +1,4 @@
+import { DISCUSSION_RULE } from '../../tickets/logic/discussion.ts';
 import { CHIEF_LABEL, reviewerLabel } from '../../shared/identity.ts';
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import type { Ticket } from '../../tickets/contracts.ts';
@@ -17,6 +18,7 @@ import {
   change_instructions,
   filing_instructions,
 } from '../../tickets/logic/proposal_parts/filing.ts';
+import { where_stage_stands, type StagesInFiles } from '../../starting_files/stage_files.ts';
 import { render_workflow_guide, stage_owner_label } from '../../worker_types/guidance.ts';
 function first_read(ticket: Ticket): string {
   const brief = brief_field(ticket);
@@ -99,6 +101,7 @@ export function compose_worker_step_prompt(
     last_decision_has_note?: boolean;
     /** Regular Staff has the text that a Send back returned. */
     has_last_text?: boolean;
+    stages_in_files?: StagesInFiles;
   },
 ): WorkerStepPrompt {
   const field = gating_field(options.worker_type_definition, ticket.stage) ?? 'the next step';
@@ -106,15 +109,19 @@ export function compose_worker_step_prompt(
   const owner_label = stage_owner_label(ownership);
   const waits_for_review = ticket.stage_reviewers[ticket.stage] !== null;
   let instruction =
-    `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'; ` +
+    `Work ticket ${ticket.id} — ${ticket.title}. It is at Stage '${ticket.stage}'. ` +
+    (options.last_decision_has_note ? READ_LAST_DECISION + ' ' : '') +
+    (options.last_decision_has_note || options.has_last_text || options.resume_reason != null
+      ? DISCUSSION_RULE + ' '
+      : '') +
     (ownership === 'user'
-      ? `open the collaborative discussion for the '${field}' field. ` +
-        'Ask bounded questions or resume the Stage conversation, and do not file a ' +
-        'proposal until the discussion has enough shared understanding. ' +
+      ? `Unless already waiting for the User, open or resume the collaborative discussion for the '${field}' field. ` +
+        'Ask bounded questions as needed. Do not file a ' +
+        'proposal until the discussion has enough shared understanding and any User request to wait has ended. ' +
         (waits_for_review
           ? 'The Reviewer decides on the proposal. '
           : 'Regular Staff accepts the proposal automatically after the discussion. ')
-      : `take the next step and propose the '${field}' field. ` +
+      : `Outside a discussion, complete and propose the '${field}' field. ` +
         (waits_for_review
           ? 'The Reviewer decides on the proposal. '
           : 'Regular Staff accepts the proposal automatically. ')) +
@@ -154,10 +161,13 @@ export function compose_worker_step_prompt(
   instruction += include_brief
     ? ` Read the complete Brief below first. If you suspect later edits, read ${first_read(ticket)} in full.`
     : ` Read your Ticket first: ${first_read(ticket)}. Read the entire result in sections if needed.`;
-  if (ticket.workflow.specialist_skill)
-    instruction += ` Specialist skill: ${ticket.workflow.specialist_skill}. Read it in full if missing from context.`;
-  instruction += ` ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
-  if (options.last_decision_has_note) instruction += ` ${READ_LAST_DECISION}`;
+  if (options.stages_in_files)
+    instruction += ` ${where_stage_stands(ticket.workflow, ticket.stage, options.stages_in_files)}`;
+  else {
+    if (ticket.workflow.specialist_skill)
+      instruction += ` Specialist skill: ${ticket.workflow.specialist_skill}. Read it in full if missing from context.`;
+    instruction += ` ${FOLLOW_YOUR_WORKFLOW_GUIDE}`;
+  }
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
   const help = proposal_help(ticket, options.has_last_text ?? false);
@@ -196,18 +206,29 @@ export function worker_step_memory_loss_prompt(
   ticket: Ticket,
   has_last_text = false,
   repositories_text = '',
+  stages_in_files: StagesInFiles = null,
 ): string {
   const help = proposal_help(ticket, has_last_text);
   return (
     'Your context was compacted, so the conversation you were working from is gone. ' +
-    `Re-read your Ticket with ${first_read(ticket)}, read the full result and reload panels and panels-worker. ` +
-    (ticket.workflow.specialist_skill
-      ? `Reload ${ticket.workflow.specialist_skill} in full. `
-      : '') +
-    `Follow this Ticket’s workflow guide, then continue this step. ${READ_LAST_DECISION}${agent_reviewer_text(ticket)}` +
-    '\n\n[Ticket workflow guidance]\n' +
-    render_workflow_guide(ticket.workflow) +
-    '\n[/Ticket workflow guidance]\n\n' +
+    `Re-read your Ticket with ${first_read(ticket)}, read the full result` +
+    (stages_in_files
+      ? `. Then read again the files that your home marks "At the start", and the file of your stage. ${where_stage_stands(ticket.workflow, ticket.stage, stages_in_files)} `
+      : ' and reload panels and panels-worker. ' +
+        (ticket.workflow.specialist_skill
+          ? `Reload ${ticket.workflow.specialist_skill} in full. `
+          : '') +
+        'Follow this Ticket’s workflow guide. ') +
+    READ_LAST_DECISION +
+    ' ' +
+    DISCUSSION_RULE +
+    agent_reviewer_text(ticket) +
+    (stages_in_files
+      ? ''
+      : '\n\n[Ticket workflow guidance]\n' +
+        render_workflow_guide(ticket.workflow) +
+        '\n[/Ticket workflow guidance]') +
+    '\n\n' +
     new_stage_request(ticket) +
     (help ? `\n\n[How to file this proposal]\n${help}\n[/How to file this proposal]` : '') +
     (ticket.starting_branch
@@ -221,9 +242,10 @@ export function mid_step_memory_loss_prompt(
   ticket: Ticket,
   has_last_text = false,
   repositories_text = '',
+  stages_in_files: StagesInFiles = null,
 ): string {
   return (
     `You are part-way through a step on ticket ${ticket.id} — ${ticket.title}, at Stage '${ticket.stage}'. ` +
-    worker_step_memory_loss_prompt(ticket, has_last_text, repositories_text)
+    worker_step_memory_loss_prompt(ticket, has_last_text, repositories_text, stages_in_files)
   );
 }

@@ -23,7 +23,9 @@ If the instructions ask for an explicit yes of the User, get it before you propo
 
 ## Work until you propose
 
-Do not end a turn with the stage unfinished. If a check, a tool or a command fails, work around it, or ask for help and continue with what you can. Stop only if you cannot continue at all, if going on will do damage, or if you need an answer first. Then say why.
+Read any note and later User messages first. If context is missing, check the recap and staff ticket history. After a restart, also read staff ticket history --previous. If the User asks to talk or says to hold the proposal, do not propose, even on a Worker owned stage. Discuss it with staff send-message --owner. Keep each recap within 80 characters. Start the waiting recap (staff recap) with "Waiting for the User to reply about" and name the topic in a few words. End your turn and wait. Do not repeat a question that already waits. Only clear User agreement on the way forward or a request to propose ends the discussion. An answer to one question alone does not count. Neither does a restart or a reminder. Update the recap when work resumes. Outside a discussion, make ordinary edits and file without asking once the stage requirements are met. Ask about intent only if the words can really mean a request to talk.
+
+Otherwise, do not end a turn with the stage unfinished. If a check, a tool or a command fails, work around it, or ask for help and continue with what you can. Stop only if you cannot continue at all, if going on will do damage, or if you need an answer first. Then say why.
 
 - **If the request has two readings, ask which one is right before you build.**
 - **If your Brief and a document that it names disagree, stop.** Send both texts to the person who decides, and wait.
@@ -68,5 +70,17 @@ Other agents work on the same computer. Run only the tests that your change need
 Never list the environment (`env`, `printenv`, `set`). Read one variable by its name. Never print, copy or save a password, key or token.
 
 If the repository is public, everything that you push is public: branch names, commits, the pull request, pictures and logs. Use invented names and data. Describe a security repair in plain words, with no steps that a stranger can misuse.
+
+A test that starts an agent program, such as Claude or Codex, runs with an empty settings folder and stand-in servers, and stops if the program lists a tool that the test did not give it. Never open, copy or print a real sign-in file.
+
+You can read the live home and its database with short queries. Never change them. If a test writes data, use a separate test home with invented data.
+
+**On a Mac that the User works on**
+
+- Never take over the screen or ask for control of their apps. Run everything in the background and muted. A window can open behind theirs, but it never comes to the front, takes the focus, moves the pointer or types. Send no clicks or keys to the screen with a script (`osascript`, System Events, `cliclick`). Make a test copy of an app a background app (`LSUIElement`), and end it at once if it comes to the front.
+- Never quit, start, focus or signal their own Regular Staff app, and never touch the files of its updater.
+- Raise no macOS permission question, and never read the keychain. Search only in the Ticket folder and `TMPDIR`. Start headless Chromium with `--use-mock-keychain --password-store=basic --mute-audio`.
+- Play no video or sound in a player, and open no page with media in headless WebKit. Use a headless browser. Use a signed-in account there only if the Ticket names it. Buy, send or change nothing without permission.
+- Shut the simulator down at the end.
 
 If the Brief can mean another place or thing than the one that you found, say so at your first proposal.

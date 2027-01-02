@@ -103,7 +103,7 @@ test('preset saves keep independent model and workflow edits and reject competin
       ),
     );
     for (const employee_backend of ['codex_cloud', 'claude_cloud']) {
-      const payload = { ...defaults, employee_backend };
+      const payload = { ...defaults, employee_backend, employee_account_id: employee_backend };
       expect(
         (await pick({ ...payload, edited_from: (await settings()).launch_defaults })).statusCode,
       ).toBe(200);
@@ -140,6 +140,20 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect(
       (await pick({ ...next, edited_from: (await settings()).launch_defaults })).statusCode,
     ).toBe(200);
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at) VALUES ('research_work',?,'Work','person','owner',0,1)",
+        [next.employee_backend],
+      ),
+    );
+    expect(
+      (await pick({ ...next, employee_account_id: 'research_work', edited_from: next })).statusCode,
+    ).toBe(200);
+    const later = create(database, { worker_type: 'research' });
+    const accountOf = (id: string) =>
+      database.read((sql) => sql.get('SELECT employee_account_id FROM tickets WHERE id=?', [id]));
+    expect(accountOf(later.id)).toEqual({ employee_account_id: 'research_work' });
+    expect(accountOf(ticket.id)).toEqual({ employee_account_id: defaults.employee_account_id });
     database.write((tx) =>
       tx.run("UPDATE manager_launch_defaults SET employee_backend='codex_cloud'"),
     );

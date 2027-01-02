@@ -233,6 +233,7 @@ export async function smoke_file_turn(
     {
       conversation_id,
       backend_key: DEFAULT_BACKEND_INSTANCE_ID,
+      account_id: DEFAULT_BACKEND_INSTANCE_ID,
       model: options.model,
       workspace_folder: options.workspace,
       ...(machine_id ? { machine_id } : {}),

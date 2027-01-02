@@ -28,8 +28,8 @@
     officeLater.step = null;
     await client.invalidateQueries({ queryKey: queries.firstTask().queryKey });
   }
-  async function agentChosen(backendKey: string, chosen: string): Promise<void> {
-    await mutateJson("/api/home-setup/agent", { method: "PUT", body: { backend_key: backendKey, model: chosen, after_setup: true } });
+  async function agentChosen(backendKey: string, chosen: string, accountId: string): Promise<void> {
+    await mutateJson("/api/home-setup/agent", { method: "PUT", body: { backend_key: backendKey, account_id: accountId, model: chosen, after_setup: true } });
     await done();
   }
 </script>

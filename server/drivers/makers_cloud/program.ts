@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../core/record_stream.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { request } from '../../executor/machine/ipc_client.ts';
@@ -169,8 +169,8 @@ async function answer(method: string, params: Json): Promise<Json> {
       throw new Error(`This program does not know ${method}.`);
   }
 }
-createInterface({ input: process.stdin })
-  .on('line', (line) => {
+read_records(process.stdin)
+  .on('data', (line) => {
     const {
       id,
       method,

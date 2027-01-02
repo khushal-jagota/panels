@@ -24,13 +24,18 @@ import XCTest
         XCTAssertTrue(list.pickerChoices(saved: card.backendKey, worker: false).isEmpty)
         XCTAssertTrue(list.pickerChoices(saved: card.backendKey, worker: false, drivers: drivers).isEmpty)
         XCTAssertEqual(list.pickerChoices().count, 1)
+        func named(_ value: EmployeeConfiguration) -> EmployeeConfiguration {
+            var next = value
+            next.employeeAccountId = "claude"
+            return next
+        }
         let unlisted = setup("family-9")
-        XCTAssertEqual(LaunchModelSave(.boss, opened: unlisted).next(picks(unlisted, card), on: card), unlisted)
+        XCTAssertEqual(LaunchModelSave(.boss, opened: unlisted).next(picks(unlisted, card), on: card), named(unlisted))
         let long = setup("opus-long", "low")
         var level = picks(long, card)
         level.effort = "high"
-        XCTAssertEqual(LaunchModelSave(.boss, opened: long).next(level, on: card), setup("opus-long", "high"))
-        XCTAssertEqual(LaunchModelSave(.manager, opened: setup(nil)).next(picks(setup(nil), card), on: card), setup("opus"))
+        XCTAssertEqual(LaunchModelSave(.boss, opened: long).next(level, on: card), named(setup("opus-long", "high")))
+        XCTAssertEqual(LaunchModelSave(.manager, opened: setup(nil)).next(picks(setup(nil), card), on: card), named(setup("opus")))
     }
 
     func testARefusedOrLostSaveFollowsTheRecordOfTheHome() async throws {

@@ -1,10 +1,17 @@
-import { lstatSync, readFileSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
+
+/** An administrator made this folder, so a file in the earlier one still counts. */
+export function machine_configuration_file(name: string): string {
+  const newest = join('/etc/regular-staff', name);
+  const earlier = join('/etc/panels', name);
+  return !existsSync(newest) && existsSync(earlier) ? earlier : newest;
+}
 
 export function machine_configuration(name: string): unknown {
   if (!/^[a-z-]+\.json$/.test(name)) throw new Error('Invalid machine configuration name.');
-  const file = '/etc/panels/' + name;
-  for (const path of ['/etc/panels', file]) {
+  const file = machine_configuration_file(name);
+  for (const path of [dirname(file), file]) {
     const info = lstatSync(path);
     if (
       info.uid !== 0 ||

@@ -1,7 +1,7 @@
 import { has_user_rights } from '../../core/authority/user_rights.ts';
 import { remove_watches } from '../../watches/lifecycle.ts';
 import { isReviewerKind, reviewerLabel } from '../../shared/identity.ts';
-import { require_account } from '../../agent_accounts/choice.ts';
+import { account_choice, require_account } from '../../agent_accounts/choice.ts';
 import { agentReviewerChoice, reviewedStage } from '../../shared/agentReviewer.ts';
 import {
   CHIEF_ID,
@@ -121,6 +121,7 @@ import type {
   EmployeeLaunchConfiguration,
   ResolvedTicketCreationContext,
   SentFiles,
+  StepAttempt,
   TicketDeletion,
 } from '../contracts.ts';
 const equal = isDeepStrictEqual;
@@ -153,9 +154,13 @@ const terminal = (t: Ticket) => t.workflow.stages[index(t.workflow, t.stage)]!.i
 function position(w: TicketWorkflowDefinition, stage: string, ceiling: string, historical = false) {
   review.validate_ticket_position(w, stage, ceiling, historical);
 }
-function holder(sql: ReadSql, p: Principal) {
-  if (p.kind === 'manager' && !sql.get(`SELECT 1 FROM ${ORDINARY_MANAGERS} WHERE id=?`, [p.id]))
-    throw new PlannerError('validation', 'ceiling holder does not exist', { holder: p });
+function holder(sql: ReadSql, p: Principal, ordinary_manager_ids?: ReadonlySet<string>) {
+  if (p.kind !== 'manager') return;
+  const exists =
+    ordinary_manager_ids !== undefined
+      ? ordinary_manager_ids.has(p.id)
+      : !!sql.get(`SELECT 1 FROM ${ORDINARY_MANAGERS} WHERE id=?`, [p.id]);
+  if (!exists) throw new PlannerError('validation', 'ceiling holder does not exist', { holder: p });
 }
 function review_holder(sql: ReadSql, p: Principal, id: string, manager_id: string) {
   holder(sql, p);
@@ -220,13 +225,53 @@ type Stored = Record<string, unknown> & {
   stage: string;
   ceiling: string;
   has_live_blocker: number;
+  integrity_error_reason: string | null;
 };
+interface OpenAttemptRow {
+  readonly attempt_id: number;
+  readonly ticket_id: string;
+  readonly stage: string;
+  readonly state: string;
+  readonly error_reason: string | null;
+}
+interface TicketAuditBatch {
+  readonly rows: Stored[];
+  readonly open_attempts: Map<string, OpenAttemptRow>;
+  readonly ordinary_manager_ids: Set<string>;
+  readonly workflows: Map<string, ReturnType<typeof workflow_from_row>>;
+}
 const TICKET_ROWS = `SELECT ${TICKET_STORED_COLUMNS.map((c) => 't.' + c).join(',')},
+       t.integrity_error_reason,
        p.name AS project_name, m.title AS manager_title, m.archived_at AS manager_archived_at,
        EXISTS(SELECT 1 FROM ticket_blocks JOIN tickets blocker ON blocker.id=ticket_blocks.blocking_ticket_id
               WHERE ticket_blocks.blocked_ticket_id=t.id AND blocker.stage != 'done') AS has_live_blocker
      FROM tickets t LEFT JOIN ${ORDINARY_MANAGERS} m ON m.id=t.manager_id
      LEFT JOIN projects p ON p.id=t.project_id`;
+function load_ticket_audit_batch(sql: ReadSql): TicketAuditBatch {
+  const rows = sql.all<Stored>(`${TICKET_ROWS} ORDER BY t.id`);
+  const open_attempts = new Map<string, OpenAttemptRow>();
+  const workflows = new Map<string, ReturnType<typeof workflow_from_row>>();
+  if (rows.length === 0) return { rows, open_attempts, ordinary_manager_ids: new Set(), workflows };
+  for (const attempt of sql.all<OpenAttemptRow>(
+    "SELECT attempt_id,ticket_id,stage,state,error_reason FROM ticket_step_attempts WHERE state!='closed'",
+  )) {
+    if (!open_attempts.has(attempt.ticket_id)) open_attempts.set(attempt.ticket_id, attempt);
+  }
+  const ordinary_manager_ids = new Set(
+    sql.all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS}`).map((row) => row.id),
+  );
+  return { rows, open_attempts, ordinary_manager_ids, workflows };
+}
+function step_attempt_from_open_row(row: OpenAttemptRow): StepAttempt {
+  if (!['queued', 'active', 'waiting', 'errored'].includes(row.state))
+    throw new Error('invalid stored Step Attempt state');
+  return {
+    attempt_id: Number(row.attempt_id),
+    stage: row.stage,
+    state: row.state as StepAttempt['state'],
+    error_reason: row.error_reason,
+  };
+}
 export function _ticket_row(sql: ReadSql, id: string): Stored {
   const row = sql.get<Stored>(`${TICKET_ROWS} WHERE t.id=?`, [id]);
   if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
@@ -235,8 +280,12 @@ export function _ticket_row(sql: ReadSql, id: string): Stored {
 export function read_ticket(sql: ReadSql, id: string): Ticket {
   return ticket_from_row(sql, _ticket_row(sql, id));
 }
-function ticket_from_row(sql: ReadSql, r: Stored): Ticket {
-  const workflow = workflow_from_row(r);
+function ticket_from_row(sql: ReadSql, r: Stored, batch?: TicketAuditBatch): Ticket {
+  let workflow = batch?.workflows.get(r.workflow_json);
+  if (!workflow) {
+    workflow = workflow_from_row(r);
+    batch?.workflows.set(r.workflow_json, workflow);
+  }
   position(workflow, r.stage, r.ceiling, true);
   const values = codec.values_from_json(
     r.field_values,
@@ -253,7 +302,14 @@ function ticket_from_row(sql: ReadSql, r: Stored): Ticket {
     throw new PlannerError('validation', 'The next review does not match the saved plan.');
   if (pending && !plan.stage_reviewers[r.stage])
     throw new PlannerError('validation', 'A pending proposal needs a Reviewer.');
-  const step_attempt = step_attempts.read_open_attempt(sql, r.id);
+  const open_row = batch ? batch.open_attempts.get(r.id) : undefined;
+  const step_attempt = batch
+    ? open_row === undefined
+      ? null
+      : open_row.state === 'errored' && open_row.error_reason === 'delivery uncertain'
+        ? step_attempts.read_open_attempt(sql, r.id)
+        : step_attempt_from_open_row(open_row)
+    : step_attempts.read_open_attempt(sql, r.id);
   const status = derive_ticket_status({
     has_pending_proposal: pending !== null,
     step_attempt_state: step_attempt?.state ?? null,
@@ -305,10 +361,15 @@ export function load_ticket_for_write(sql: ReadSql, id: string): Ticket {
     throw new StoredTicketIntegrityError(id, reason.integrity_error_reason);
   return checked_ticket(sql, read_ticket(sql, id), false);
 }
-function checked_ticket(sql: ReadSql, t: Ticket, startup_audit: boolean): Ticket {
+function checked_ticket(
+  sql: ReadSql,
+  t: Ticket,
+  startup_audit: boolean,
+  ordinary_manager_ids?: ReadonlySet<string>,
+): Ticket {
   position(t.workflow, t.stage, t.ceiling, startup_audit);
   // An old, ineligible Reviewer must remain visible for repair. Check eligibility on assignment.
-  for (const p of Object.values(t.stage_reviewers)) if (p) holder(sql, p);
+  for (const p of Object.values(t.stage_reviewers)) if (p) holder(sql, p, ordinary_manager_ids);
   codec.validate_state(t.field_values, t.pending_proposal, t.stage, {
     worker_type_definition: t.workflow,
   });
@@ -443,7 +504,7 @@ export function requested_ticket_launch_configuration(
     );
   const named: NamedChoice = {
     backend_key: o.employee_backend ? require_conversation_backend_key(o.employee_backend) : null,
-    account_id: o.employee_account_id ?? null,
+    account_id: o.employee_account_id ?? undefined,
     model: o.employee_launch_model,
     reasoning_effort: effort,
   };
@@ -464,7 +525,7 @@ export function requested_ticket_launch_configuration(
     const profile = configured_worker_type_registry().require(worker_type).worker_profile;
     base = {
       backend_key: require_conversation_backend_key(profile.default_backend),
-      account_id: null,
+      account_id: profile.default_account_id ?? null,
       model: profile.default_model,
       reasoning_effort: profile.default_reasoning_effort ?? null,
     };
@@ -500,8 +561,14 @@ export function resolve_ticket_draft_context(
   const launch_configuration = requested_ticket_launch_configuration(o.worker_type, o);
   const backend = require_conversation_backend_key(launch_configuration.employee_backend);
   const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null, backend);
-  const { employee_account_id } = launch_configuration;
-  if (employee_account_id !== null) require_account(sql, backend, employee_account_id, machine_id);
+  const employee_account_id = account_choice(
+    sql,
+    launch_configuration.employee_account_id,
+    backend,
+    null,
+    machine_id,
+  );
+  launch_configuration.employee_account_id = employee_account_id;
   require_usable_model(
     sql,
     backend,
@@ -567,7 +634,7 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
     if (!p)
       throw new PlannerError(
         'validation',
-        "Set ceiling_holder to the User or the Ticket's direct supervisor.",
+        "Set ceiling_holder to the User, the Ticket's direct supervisor or an agent.",
         { missing: ['ceiling_holder'] },
       );
     const cap =
@@ -577,9 +644,9 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
       admission.validate_worker_creation(o.brief, cap, m, supervisor(tx, o.principal.id));
     plan = initial_reviews(workflow, cap, p);
     // A Worker must name who reviews its Brief, so its name decides nothing about later stages.
-    if (o.stated_ceiling == null && (o.stated_holder == null || o.principal.kind === 'ticket'))
+    if (o.principal.kind === 'ticket' || (o.stated_ceiling == null && o.stated_holder == null))
       Object.assign(plan, set_reviewers);
-    // Somebody above a Worker always reviews the Brief that it wrote.
+    // The explicit Brief Reviewer takes precedence over the Worker type.
     if (o.principal.kind === 'ticket') plan[initial] = p;
   }
   const { ceiling, ceiling_holder } = review_plan(workflow, initial, plan);
@@ -782,7 +849,7 @@ export function file_current_proposal(
   if (copies_due(t))
     throw new PlannerError(
       'retry_later',
-      'Not filed. Regular Staff still copies the files of the proposal that was sent back. File again in a moment.',
+      'Not filed. Regular Staff still copies the files of the proposal that was sent back. Read staff ticket show --decision first. Wait for any User discussion to end before retrying.',
     );
   const wrong_stage =
     o.expected_stage != null &&
@@ -1540,6 +1607,20 @@ export function record_told_stages(
     id,
   ]);
 }
+/** The folder of this Ticket gets its stages as files, or its Worker gets them in a message. */
+export function put_stages_in_files(
+  tx: TransactionSql,
+  id: string,
+  o: { in_files: boolean; now: number },
+): void {
+  const { workflow } = load_ticket_for_write(tx, id);
+  tx.run('DELETE FROM ticket_stage_files WHERE ticket_id=?', [id]);
+  if (o.in_files)
+    tx.run('INSERT INTO ticket_stage_files(ticket_id,stages) VALUES(?,?)', [
+      id,
+      stages_for_worker(workflow),
+    ]);
+}
 export function write_ticket_conversation_start(
   tx: TransactionSql,
   id: string,
@@ -2076,9 +2157,12 @@ export class TicketIntegrityAuditFailure extends Error {
   }
 }
 export function audit_ticket_registry_integrity(sql: ReadSql): void {
-  for (const row of sql.all<{ id: string }>('SELECT id FROM tickets ORDER BY id'))
+  const batch = load_ticket_audit_batch(sql);
+  for (const row of batch.rows)
     try {
-      load_ticket_for_write(sql, row.id);
+      if (row.integrity_error_reason)
+        throw new StoredTicketIntegrityError(row.id, row.integrity_error_reason);
+      checked_ticket(sql, ticket_from_row(sql, row, batch), false, batch.ordinary_manager_ids);
     } catch (error) {
       throw new TicketIntegrityAuditFailure(row.id, error);
     }
@@ -2087,19 +2171,13 @@ export function changed_integrity_errors(
   sql: ReadSql,
 ): { ticket_id: string; reason: string | null }[] {
   const changed: { ticket_id: string; reason: string | null }[] = [];
-  const recorded = new Map(
-    sql
-      .all<{ id: string; integrity_error_reason: string | null }>(
-        'SELECT id,integrity_error_reason FROM tickets',
-      )
-      .map((row) => [row.id, row.integrity_error_reason]),
-  );
+  const batch = load_ticket_audit_batch(sql);
   // One read of every row. A read for each Ticket took most of the time of this check.
-  for (const row of sql.all<Stored>(`${TICKET_ROWS} ORDER BY t.id`)) {
+  for (const row of batch.rows) {
     let reason: string | null = null;
     try {
       // The backend is a launch choice, not structure: a launch refuses one this build lacks.
-      checked_ticket(sql, ticket_from_row(sql, row), true);
+      checked_ticket(sql, ticket_from_row(sql, row, batch), true, batch.ordinary_manager_ids);
     } catch (error) {
       reason =
         error instanceof PlannerError
@@ -2110,7 +2188,7 @@ export function changed_integrity_errors(
               ? 'TypeError: invalid stored Ticket member type'
               : 'ValueError: invalid stored Ticket member value';
     }
-    if (recorded.get(row.id) !== reason) changed.push({ ticket_id: row.id, reason });
+    if (row.integrity_error_reason !== reason) changed.push({ ticket_id: row.id, reason });
   }
   return changed;
 }

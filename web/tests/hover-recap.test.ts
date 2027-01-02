@@ -36,7 +36,6 @@ describe("a requested recap", () => {
       // The server behind the proxy possibly did the work.
       ["t_00000003", failed("HTTP 502", "http_error", { status: 502 }), `HTTP 502. ${advice}`],
       ["t_00000004", failed("HTTP 504", "http_error", { status: 504 }), `HTTP 504. ${advice}`],
-      ["t_00000005", () => Promise.resolve({ fate: "uncertain" }), "delivery uncertain, do not resend"],
     ] as const) {
       const target = { kind: "ticket", id } as const;
       vi.mocked(mutateJson).mockImplementation(answer as never);
@@ -56,7 +55,9 @@ describe("a requested recap", () => {
     }
 
     const manager = { kind: "manager", id: "m_00000001" } as const;
-    vi.mocked(mutateJson).mockResolvedValue({ fate: "uncertain" });
+    vi.mocked(mutateJson).mockResolvedValueOnce({ fate: "uncertain" });
+    expect(await requestRecap(manager, undefined)).toEqual({ sent: true, note: null });
+    vi.mocked(mutateJson).mockRejectedValueOnce(new Error("Offline"));
     // A Review card does not know when the recap was written, so only the time ends its block.
     await requestRecap(manager, undefined);
     expect(unansweredRecapNote(manager, 500)).not.toBeNull();

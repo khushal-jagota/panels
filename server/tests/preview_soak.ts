@@ -33,7 +33,7 @@ import { createServer as httpsServer, request as httpsRequest } from 'node:https
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
-import { createInterface } from 'node:readline';
+import { read_records } from '../core/record_stream.ts';
 import type { Duplex } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import WebSocket from 'ws';
@@ -417,7 +417,7 @@ class Companion {
         { stdio: ['pipe', 'pipe', 'pipe'] },
       );
     }
-    createInterface({ input: this.child.stdout!, crlfDelay: Infinity }).on('line', (line) => {
+    read_records(this.child.stdout!).on('data', (line) => {
       try {
         const response = JSON.parse(line);
         if (typeof response.request === 'number') this.pending.get(response.request)?.(response);
@@ -515,7 +515,7 @@ async function addWorker(peer: Companion, ordinal: number) {
   const conversation = 'preview_load_' + randomUUID().replaceAll('-', '');
   await core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: parse_backend_instance_id('codex'),
       conversation_id: conversation,
       backend_key: parse_backend_instance_id('codex'),
       model: 'sample-primary',

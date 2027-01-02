@@ -131,6 +131,21 @@ export class MemoryFolder {
       }
     );
   }
+  /** Only old files can have a model without its account. Keep even a removed ID. */
+  upgrade_accounts(previous: (program: string) => string): void {
+    const saved = read_json<MemoryChoices>(this.choices_file);
+    if (!saved) return;
+    const updated = { ...saved };
+    let changed = false;
+    for (const key of ['notes_model', 'memory_model', 'deep_model', 'subagent_model'] as const) {
+      const choice = saved[key];
+      if (choice && choice.account_id == null) {
+        updated[key] = { ...choice, account_id: previous(choice.backend_key) };
+        changed = true;
+      }
+    }
+    if (changed) this.write_choices(updated);
+  }
   read_state(): MemoryState | null {
     return read_json<MemoryState>(this.state_file);
   }

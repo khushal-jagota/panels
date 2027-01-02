@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
+import { NO_RULES } from '../commands.ts';
 import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
 export interface Picture {
@@ -88,6 +89,7 @@ async function use_tool(
   const answer = (value: string) => ({ is_error: false, text: value, notices: [] });
   if (name === 'read_skill')
     return answer(await read_skill(tools.skills_folder, String(given.path)));
+  if (name === 'use_command' && given.name === NO_RULES.command) return NO_RULES.answer;
   const commands = await tools.commands();
   const wanted = given.name === undefined ? null : String(given.name);
   const found = commands.find((command) => command.name === wanted);

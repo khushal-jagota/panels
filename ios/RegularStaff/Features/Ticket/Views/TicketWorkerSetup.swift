@@ -32,7 +32,7 @@ struct TicketWorkerSetup: View {
                 if await action.run({
                     guard let selected else { return }
                     try await store.client.setTicketWorkerConfiguration(ticket.id, backend: selected.backendKey, model: savedModel, effort: choice.effort.isEmpty ? nil : choice.effort,
-                                                                        account: selected.accountToSave(replacing: ticket.employeeAccountId, of: ticket.employeeBackend, in: store.agentAccounts))
+                                                                        account: selected.selectedAccountID)
                     await refresh()
                 }) { dismiss() }
             }

@@ -49,7 +49,7 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "prompt_uncertain":
       return {
         who: senderOf(row.senderLabel, ownSenderLabel),
-        text: "delivery uncertain, do not resend"
+        text: oneLine(messageContentText(row.content))
       };
     case "prompt_discarded":
       return { who: senderOf(row.senderLabel, ownSenderLabel), text: PROMPT_DISCARDED_SENTENCE };

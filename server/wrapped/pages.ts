@@ -1,5 +1,5 @@
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import type { WrappedPage } from './contracts.ts';
+import type { WrappedChoice, WrappedPage } from './contracts.ts';
 
 export function read_page(sql: ReadSql, month: string): WrappedPage | null {
   const row = sql.get<{ page: string | null }>('SELECT page FROM wrapped_months WHERE month=?', [
@@ -49,3 +49,16 @@ export const first_message_at = (sql: ReadSql): number | null =>
      WHERE e.kind IN ('prompt','agent_turn_started') AND d.kind='prompt' AND d.sender_kind='owner'
      ORDER BY e.created_at LIMIT 1`,
   )?.at ?? null;
+
+export function read_writer(sql: ReadSql): WrappedChoice | null {
+  return (
+    sql.get<WrappedChoice>('SELECT backend_key,account_id,model_id FROM wrapped_writer') ?? null
+  );
+}
+
+export function save_writer(tx: TransactionSql, choice: WrappedChoice) {
+  tx.run(
+    'INSERT OR REPLACE INTO wrapped_writer(singleton,backend_key,account_id,model_id) VALUES(1,?,?,?)',
+    [choice.backend_key, choice.account_id, choice.model_id],
+  );
+}

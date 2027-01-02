@@ -37,7 +37,7 @@ class Reader {
   constructor(path: string, heap_mb: number, rests = false) {
     this.#rests = rests;
     this.#thread = new RequestWorker(new URL('./reader_thread.ts', import.meta.url), {
-      workerData: { path },
+      workerData: { path, cacheSizeKiB: rests ? undefined : 65536 },
       resourceLimits: { maxOldGenerationSizeMb: heap_mb },
     });
   }

@@ -42,6 +42,18 @@ export function returningConversationAnchor(id: string): ViewReaderAnchor | null
   return place?.id === id ? place.anchor : null;
 }
 
+const openConversations = new Set<(state: ConversationState) => void>();
+/** A page whose conversation opens and closes lets a return put it back. */
+export function offerConversation(set: (state: ConversationState) => void): () => void {
+  openConversations.add(set);
+  return () => { openConversations.delete(set); };
+}
+/** Back from a file to the page that it opened from: the page is still there, and only its conversation moved. */
+export function returnConversation(place: PagePlace | null): void {
+  const state = place?.conversation?.state;
+  if (state) for (const set of openConversations) set(state);
+}
+
 export function setReturningPlace(place: PagePlace | null): void {
   returning = place;
 }

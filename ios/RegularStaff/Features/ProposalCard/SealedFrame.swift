@@ -18,8 +18,6 @@ import WebKit
     private(set) var takesDrag: Bool?
     private(set) var isClosed = false
     private(set) var leftOut: SealedPage.LeftOut?
-    /// A closed page asks before it opens a link.
-    var asksToOpen: URL?
     /// The modes that the page was last read for.
     @ObservationIgnored private var access: AgentsAskFirst?
     private(set) var attempt = 0
@@ -43,7 +41,12 @@ import WebKit
     var lockedAnswers: [PageAnswers.Field]? {
         didSet {
             guard oldValue != lockedAnswers else { return }
-            if lockedAnswers != nil { lock() }
+            if lockedAnswers != nil {
+                #if os(iOS)
+                (webView as? SealedWebView)?.showMicrophones([], api: APIClient(baseURL: home))
+                #endif
+                lock()
+            }
             else { webView?.callAsyncJavaScript("regularStaffLock(null, false)", in: nil, in: Self.world) }
         }
     }
@@ -161,6 +164,9 @@ import WebKit
 
     func sleep() {
         guard !isAsleep, isFull?.wrappedValue != true else { return }
+        #if os(iOS)
+        (webView as? SealedWebView)?.cancelDictation()
+        #endif
         isAsleep = true
         // A page that still loads keeps the turn from the others.
         if isShown { webView?.removeFromSuperview() } else { close() }
@@ -175,17 +181,21 @@ import WebKit
         let height = placeHeight
         webView.removeFromSuperview()
         stop("closed")
-        expected = height; pressed = nil; phase = .loading
+        expected = height; pressed = nil; changed = nil; phase = .loading
     }
 
     private func lock() {
         guard let lockedAnswers else { return }
         webView?.callAsyncJavaScript("regularStaffLock(fields, true)", arguments: ["fields": Optional(lockedAnswers).forPage], in: nil, in: Self.world)
     }
-    /// The last press, once the page has a new answer too.
-    var press: PageAnswers.Press? {
-        guard let pressed, let changed, max(pressed.at.duration(to: .now), changed.duration(to: .now)) < .seconds(1) else { return nil }
-        return pressed.answer
+    /// Unlocking a refused answer can report the selection again before the press expires.
+    func takePressedAnswer(named name: String) -> String? {
+        guard let pressed, let changed, max(pressed.at.duration(to: .now), changed.duration(to: .now)) < .seconds(1),
+              let answersScope, let address,
+              let text = KeptAnswers.shared.answers(answersScope, page: address)?.text(after: pressed.answer, named: name) else { return nil }
+        self.pressed = nil
+        self.changed = nil
+        return text
     }
 
     func runAgain() { didRestart = false; restart() }
@@ -275,6 +285,9 @@ import WebKit
         view.navigationDelegate = door
         view.uiDelegate = door
         #if os(iOS)
+        view.returnWords = { [weak self] field, words in
+            self?.sendVoice(["field": field, "words": words])
+        }
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
@@ -284,7 +297,31 @@ import WebKit
         return view
     }
 
+    func sendVoice(_ data: [String: Any]) {
+        webView?.callAsyncJavaScript("regularStaffVoice(data)", arguments: ["data": data], in: nil, in: Self.world)
+    }
+
+    #if os(iOS)
+    fileprivate func hearVoice(_ body: [String: Any], in view: SealedWebView) {
+        guard view === webView else { return }
+        let api = APIClient(baseURL: home)
+        if let boxes = body["boxes"] as? [[String: Double]] {
+            if lockedAnswers == nil { view.showMicrophones(boxes, api: api) }
+        } else {
+            Task { [weak self, weak view] in
+                struct Setup: Decodable, Sendable { let configured: Bool }
+                let setup: Setup? = try? await api.get("/api/conversation/voice-transcriptions")
+                guard let self, let view, view === webView, setup?.configured == true else { return }
+                sendVoice(["voiceEnabled": true])
+            }
+        }
+    }
+    #endif
+
     private func stop(_ reason: String) {
+        #if os(iOS)
+        (webView as? SealedWebView)?.cancelDictation()
+        #endif
         webView = nil; height = nil; takesDrag = nil; turn = nil
         isTall = false; isShown = !isPart
         pendingHeight = nil; pressing = false; grown = nil; settling?.cancel()
@@ -331,11 +368,10 @@ import WebKit
             }
             if pressing { pendingHeight = height } else { fit(height) }
         case .act(var act):
-            // A press on a closed page asks before it does anything.
+            // An action button on a closed page asks before it runs.
             if isClosed { act.isDirect = false; act.isClosed = true }
             presses?.press(act)
         case .link(let url):
-            if isClosed { asksToOpen = url; return }
             isFull?.wrappedValue = false
             openURL?(url)
         }
@@ -392,6 +428,12 @@ import WebKit
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         #if os(iOS)
+        if message.frameInfo.isMainFrame, let view = message.webView as? SealedWebView,
+           let body = message.body as? [String: Any], let kind = body["kind"] as? String,
+           kind == "voiceFields" || kind == "voiceBoxes" {
+            frame?.hearVoice(body, in: view)
+            return
+        }
         if message.name == SealedFrame.fieldDoor { frame?.hearField(message.body); return }
         #endif
         if message.name == SealedFrame.touchDoor { if let takes = message.body as? Bool { frame?.hearTouch(takes) } }

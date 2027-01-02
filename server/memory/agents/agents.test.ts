@@ -3,7 +3,8 @@ import { connect } from 'node:net';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import type { AccountLimit } from '../../conversation/backends/contracts.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { AgentAnswerRefused, type AgentQuestion } from '../../drivers/core/question.ts';
 import { MemoryAgents, question_group, type MemoryAgentsOptions } from './agents.ts';
@@ -18,6 +19,8 @@ function agents(
       models: string[];
       /** True, or the models that answer. */
       answers?: boolean | string[];
+      /** What is used up when it does not answer. */
+      limit?: AccountLimit;
       signed_out?: boolean;
       keeps_its_tools?: boolean;
       /** A one-question driver. Null when the server has no key for it. */
@@ -52,7 +55,11 @@ function agents(
         identity: { status: lists[name]!.signed_out ? 'unauthenticated' : 'authenticated' },
         available_models: lists[name]!.models.map((model_id) => ({ model_id })),
       }),
+      accounts: (name: string) => [{ account_id: name, name: 'Personal', is_default: true }],
       machine: async () => ({
+        account(name: string) {
+          return this.drivers.find(({ instance_id }) => instance_id === name);
+        },
         drivers: Object.keys(lists).map((name) => ({
           instance_id: name,
           manifest: manifest_of(name),
@@ -78,7 +85,7 @@ function agents(
               await lists[name]!.asked_with?.(tools, web);
               const { answers } = lists[name]!;
               if (!answers || (answers !== true && !answers.includes(model)))
-                throw new AgentAnswerRefused('usage_limit', 'limit');
+                throw new AgentAnswerRefused('usage_limit', 'limit', lists[name]!.limit);
               return { text: `from ${name}`, input_tokens: 1, output_tokens: 1 };
             },
           },
@@ -129,11 +136,11 @@ test('the newest model is found by its version, and each of two agents answers f
     });
     const first = key('first');
     await route.memory.run(
-      {
+      () => ({
         small: null,
-        middle: { backend_key: first, model_id: 'large-1' },
-        ...(chosen && { deep: { backend_key: first, model_id: null } }),
-      },
+        middle: { backend_key: first, account_id: first, model_id: 'large-1' },
+        ...(chosen && { deep: { backend_key: first, account_id: first, model_id: null } }),
+      }),
       {
         size: 'large',
         uses_memory: false,
@@ -155,8 +162,8 @@ test('the newest model is found by its version, and each of two agents answers f
   });
   try {
     const { models, problem } = await memory.models({
-      small: { backend_key: key('first'), model_id: 'shared-1' },
-      middle: { backend_key: key('second'), model_id: 'shared-1' },
+      small: { backend_key: key('first'), account_id: key('first'), model_id: 'shared-1' },
+      middle: { backend_key: key('second'), account_id: key('second'), model_id: 'shared-1' },
     });
     expect(problem).toEqual({ kind: 'signed_out', agent_label: 'SECOND' });
     const { address, key: pass } = await memory.start();
@@ -178,25 +185,25 @@ test('the newest model is found by its version, and each of two agents answers f
     ]);
     // Both kinds of driver use the same question limit.
     const { models: started } = await memory.models({
-      small: { backend_key: key('fourth'), model_id: 'tiny-4' },
-      middle: { backend_key: key('fifth'), model_id: 'tiny-5' },
+      small: { backend_key: key('fourth'), account_id: key('fourth'), model_id: 'tiny-4' },
+      middle: { backend_key: key('fifth'), account_id: key('fifth'), model_id: 'tiny-5' },
     });
     expect(started?.small).toEqual({ name: 'tiny-4' });
     expect(started?.middle).toEqual({ name: 'tiny-5' });
     // Without a model of the middle family, writing uses the memory model.
     expect(started?.deep).toEqual({ name: 'tiny-5' });
     const custom = await memory.models({
-      small: { backend_key: key('fourth'), model_id: 'tiny-4' },
-      middle: { backend_key: key('fifth'), model_id: 'tiny-5' },
-      deep: { backend_key: key('fifth'), model_id: 'deep-4' },
-      subagent: { backend_key: key('fourth'), model_id: 'tiny-4' },
+      small: { backend_key: key('fourth'), account_id: key('fourth'), model_id: 'tiny-4' },
+      middle: { backend_key: key('fifth'), account_id: key('fifth'), model_id: 'tiny-5' },
+      deep: { backend_key: key('fifth'), account_id: key('fifth'), model_id: 'deep-4' },
+      subagent: { backend_key: key('fourth'), account_id: key('fourth'), model_id: 'tiny-4' },
     });
     await memory.run(
-      {
+      () => ({
         small: null,
-        middle: { backend_key: key('fourth'), model_id: 'tiny-4' },
-        deep: { backend_key: key('fifth'), model_id: 'deep-4' },
-      },
+        middle: { backend_key: key('fourth'), account_id: key('fourth'), model_id: 'tiny-4' },
+        deep: { backend_key: key('fifth'), account_id: key('fifth'), model_id: 'deep-4' },
+      }),
       {
         size: 'large',
         uses_memory: false,
@@ -210,8 +217,8 @@ test('the newest model is found by its version, and each of two agents answers f
     expect((await ask('tiny-4')).body.choices[0].message.content).toBe('from fourth');
     const checked = (middle: string, model_id: string) =>
       memory.check({
-        small: { backend_key: key('first'), model_id: 'shared-1' },
-        middle: { backend_key: key(middle), model_id },
+        small: { backend_key: key('first'), account_id: key('first'), model_id: 'shared-1' },
+        middle: { backend_key: key(middle), account_id: key(middle), model_id },
       });
     expect(await checked('first', 'shared-1')).toBe(null);
     expect(await checked('first', 'silent-1')).toEqual({
@@ -222,11 +229,53 @@ test('the newest model is found by its version, and each of two agents answers f
       kind: 'did_not_answer',
       agent_label: 'THIRD',
     });
+    await a_used_up_account_has_room_again(folder);
   } finally {
     await memory.stop();
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+/** Risk: the memory waits on after the reset, or asks a used-up account each minute. */
+async function a_used_up_account_has_room_again(folder: string) {
+  let now = Date.parse('2026-03-01T12:00:00Z');
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  const limit = { resets_at: '2026-03-01T12:05:00.000Z', this_model_only: false };
+  const first = { models: ['tiny-1'], answers: false, limit };
+  const { memory, asked } = agents(folder, { first });
+  const choice = { backend_key: key('first'), account_id: 'first', model_id: 'tiny-1' };
+  const choices = { small: choice, middle: choice };
+  const waits = () => memory.waits_for_room(choices, AbortSignal.timeout(5000));
+  const wait_minutes = (minutes: number) => {
+    now += minutes * 60_000;
+    return waits();
+  };
+  try {
+    expect(await waits()).toBe(false);
+    const in_use = memory.in_use(choices);
+    expect(await memory.check(choices)).toMatchObject({
+      kind: 'usage_limit',
+      said: expect.stringContaining('FIRST is at its usage limit.'),
+    });
+    expect(memory.times_used_up).toBe(1);
+    expect(await wait_minutes(4)).toBe(true);
+    expect(asked).toHaveLength(1);
+    // The reset came, and the account has no room yet. The next look waits its full time.
+    expect(await wait_minutes(1)).toBe(true);
+    expect(asked).toHaveLength(2);
+    expect(await wait_minutes(14)).toBe(true);
+    expect(asked).toHaveLength(2);
+    expect(memory.in_use(choices)).toBe(in_use);
+    first.answers = true;
+    expect(await wait_minutes(1)).toBe(false);
+    expect(asked).toHaveLength(3);
+    expect(memory.in_use(choices)).not.toBe(in_use);
+    expect((await memory.models(choices)).problem).toBeNull();
+  } finally {
+    clock.mockRestore();
+    await memory.stop();
+  }
+}
 
 // Risk: a text from outside brings an agent of the memory to another file or command of this machine.
 // Risk: the agents share one address, and one request changes the answer to the next one.
@@ -270,7 +319,10 @@ test('an agent that works in the memory has only the commands and the skills', a
   try {
     expect((await memory.options()).map(({ backend_key }) => backend_key)).toEqual(['first']);
     const running = memory.run(
-      { small: null, middle: { backend_key: key('first'), model_id: null } },
+      () => ({
+        small: null,
+        middle: { backend_key: key('first'), account_id: key('first'), model_id: null },
+      }),
       {
         size: 'middle',
         text: 'File it.',
@@ -285,7 +337,10 @@ test('an agent that works in the memory has only the commands and the skills', a
       question_group.run(worker, async () => {
         for (let part = 0; part < 14; part++)
           await memory.run(
-            { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
+            () => ({
+              small: { backend_key: key('first'), account_id: key('first'), model_id: 'large-1' },
+              middle: null,
+            }),
             {
               size: 'small',
               text: part + ' Garden notes. '.repeat(1900),
@@ -404,7 +459,10 @@ test('an agent that works in the memory has only the commands and the skills', a
       await Promise.all(
         workers.concat(workers).map(() =>
           separate.memory.run(
-            { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
+            () => ({
+              small: { backend_key: key('first'), account_id: key('first'), model_id: 'large-1' },
+              middle: null,
+            }),
             {
               size: 'small',
               text: 'Read.',
@@ -421,10 +479,10 @@ test('an agent that works in the memory has only the commands and the skills', a
     expect(new Set(turns.slice(3, 11)).size).toBe(8);
     expect(await call('list_commands', {})).toBe(403);
     nested = true;
-    const choice = { backend_key: key('first'), model_id: 'large-1' };
+    const choice = { backend_key: key('first'), account_id: key('first'), model_id: 'large-1' };
     const choices = { small: choice, middle: choice };
     const filings = Array.from({ length: 4 }, () =>
-      memory.run(choices, {
+      memory.run(() => choices, {
         size: 'middle',
         text: 'Write.',
         uses_memory: true,

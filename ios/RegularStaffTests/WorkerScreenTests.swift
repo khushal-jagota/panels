@@ -63,7 +63,7 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertNil(one.shownName("claude", of: "claude"))
         XCTAssertEqual(one.shownName("acc_s", of: "claude"), "Studio")
         let two = try accounts([("claude", "Personal"), ("acc_w", "Work")], standard: "acc_w")
-        XCTAssertEqual(two.shownName(nil, of: "claude"), "Work")
+        XCTAssertNil(two.shownName(nil, of: "claude"))
         XCTAssertEqual(two.shownName("claude", of: "claude"), "Personal")
         XCTAssertNil(two.shownName(nil, of: "codex"))
         XCTAssertTrue(two.isTaken(" work ", in: "claude"))
@@ -88,9 +88,7 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(cards.map { $0.accountRefusal(machine: "Mac 1") }, ["Not signed in on Mac 1", nil])
         XCTAssertEqual(several.row("claude", account: nil, in: two), "claude@acc_w")
         XCTAssertFalse(cards.contains { $0.id == several.row("claude", account: "acc_s", in: two) })
-        XCTAssertNil(cards[1].accountToSave(replacing: nil, of: "claude", in: two), "The default keeps running")
-        XCTAssertEqual(cards[0].accountToSave(replacing: nil, of: "claude", in: two), "claude")
-        XCTAssertEqual(cards[1].accountToSave(replacing: "claude", of: "claude", in: two), "acc_w")
+        XCTAssertEqual(cards.map(\.selectedAccountID), ["claude", "acc_w"])
         var picks = ModelChoice(backend: "claude@claude", model: "opus", effort: "high")
         picks.selectBackend("claude@acc_w", in: cards)
         XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude@acc_w", "opus", "high"])
@@ -104,13 +102,7 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(card.accountCards.map(\.id), ["claude"])
         XCTAssertEqual(single.row("claude", account: "claude", in: one), "claude")
         XCTAssertEqual(single.row("claude", account: "acc_s", in: one), "claude@acc_s")
-        XCTAssertEqual(card.accountToSave(replacing: "acc_s", of: "claude", in: one), "claude")
-        XCTAssertNil(card.accountToSave(replacing: nil, of: "claude", in: nil), "An older home gets no account")
-        // A pick of only the model names no account, so the choice still follows the default.
-        XCTAssertNil(cards[1].accountToSend(replacing: nil, of: "claude", in: two))
-        XCTAssertEqual(cards[0].accountToSend(replacing: nil, of: "claude", in: two), "claude")
-        XCTAssertEqual(card.accountToSend(replacing: "acc_s", of: "claude", in: one), "claude")
-        XCTAssertNil(card.accountToSend(replacing: "acc_w", of: "claude", in: two), "A cloud computer has only the first account")
+        XCTAssertEqual(card.selectedAccountID, "claude")
         // The open conversation lost its account, and one is left: no row is the present one.
         XCTAssertNil(single.card("claude", account: "acc_s", in: one))
         XCTAssertEqual(single.card("claude", account: "claude", in: one)?.id, "claude")
@@ -152,7 +144,6 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(one.lines.last, "Its login and settings are deleted.")
         let codex = try use(#"{"running_agents":[],"managers":[],"open_ticket_count":0,"reviewing_agent_count":0,"new_default_choices":[],"can_sign_out":true,"sign_out_warning":"This can also sign you out of Codex on your other computers."}"#)
         XCTAssertEqual(codex.lines.last, "Its login and settings are deleted. This can also sign you out of Codex on your other computers.")
-        XCTAssertFalse(one.needsChoice, "The only account left becomes the default")
         let notices = try APIClient.decoder().decode(AgentAccounts.self, from: Data(#"{"accounts":[],"removal_notices":[{"notice_id":"n1","program":"claude","account_name":"Work","machine_name":"Mac 1","text":"The sign-out failed."},{"notice_id":"n2","program":"claude","account_name":"Work","machine_name":"Gone Mac","text":"The sign-out failed."}]}"#.utf8))
         XCTAssertEqual(notices.removalNotices?.first.map { [$0.noticeId, $0.machineName, $0.text] }, ["n1", "Mac 1", "The sign-out failed."])
         // A removed machine has no page, so its notice shows on the page of each other machine.
@@ -163,11 +154,9 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(busy.stops?.names, "Fix login and Write docs.")
         XCTAssertEqual(busy.lines.first, "Website, 3 tasks, 1 schedule and 1 reviewing agent use this account and cannot start until you choose another.")
         XCTAssertEqual(busy.lines.last, "Its login and settings are deleted. The provider can still list the login.")
-        XCTAssertTrue(busy.needsChoice)
         let idle = try use(#"{"running_agents":[],"managers":[],"open_ticket_count":0,"reviewing_agent_count":0,"new_default_choices":[]}"#)
         XCTAssertNil(idle.stops)
         XCTAssertEqual(idle.lines.count, 2)
-        XCTAssertFalse(idle.needsChoice)
     }
 
     /// Risk: the page says that an open conversation changes its account.
@@ -183,8 +172,8 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertNil(note(present: "claude", saved: nil))
         XCTAssertNil(note(.ticket("t"), present: "claude", saved: "acc_w"))
         XCTAssertNil(note(program: "codex", present: "codex", saved: "acc_w"), "The saved choice is for another program")
-        // Undo follows the default again, and keeps any other account.
-        XCTAssertEqual(["claude", "acc_w", "acc_s"].map(two.accountToRestore), [nil, "acc_w", nil])
+        // Undo keeps the account of the conversation, including the former default.
+        XCTAssertEqual(["claude", "acc_w", "acc_s"].map(two.accountToRestore), ["claude", "acc_w", nil])
         XCTAssertEqual(note(present: "acc_s", saved: "acc_s")?.text, "The account \"Studio\" was removed. Choose another one in the model menu.")
         XCTAssertEqual(note(present: "acc_s", saved: "acc_w")?.text, "The next one uses Work.")
         XCTAssertEqual(note(open: false, present: nil, saved: "acc_s")?.hasNext, false)
@@ -354,7 +343,7 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertFalse(refused.accepted)
         XCTAssertEqual(refused.recapNote, "Not delivered. The backend did not start")
         let uncertain = try await api.requestRecap(target: Principal(kind: "manager", id: "uncertain"))
-        XCTAssertFalse(uncertain.accepted)
+        XCTAssertTrue(uncertain.accepted)
         XCTAssertNil(uncertain.recapNote, "An uncertain delivery shows no connection note")
     }
 
@@ -370,8 +359,7 @@ final class WorkerScreenTests: XCTestCase {
         // Undo to the default account sends null, because a missing field keeps the saved one.
         try await api.saveNextConversation(.init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: nil), for: "boss")
         // Risk: a removal names a new default that nobody chose, or closes another notice.
-        try await api.removeAccount("acc_w", newDefault: nil)
-        try await api.removeAccount("acc_d", newDefault: "claude")
+        try await api.removeAccount("acc_w")
         try await api.closeRemovalNotice("n1")
         let use = try await api.accountUse("acc_w")
         XCTAssertEqual(use.openTicketCount, 0)
@@ -431,7 +419,7 @@ private final class WorkerScreenMockProtocol: URLProtocol, @unchecked Sendable {
                 data = Data(#"{"running_agents":[],"managers":[],"open_ticket_count":0,"reviewing_agent_count":0,"new_default_choices":[]}"#.utf8)
             } else if url.path.hasPrefix("/api/agent-accounts/") {
                 let object = try XCTUnwrap(try bodyObject() as? [String: String])
-                let expected = ["/api/agent-accounts/acc_w/remove": [:], "/api/agent-accounts/acc_d/remove": ["new_default": "claude"],
+                let expected = ["/api/agent-accounts/acc_w/remove": [:],
                                 "/api/agent-accounts/removal-notices/n1/close": [:]] as [String: [String: String]]
                 guard request.httpMethod == "POST", object == expected[url.path] else { throw URLError(.badServerResponse) }
                 data = Data("{}".utf8)

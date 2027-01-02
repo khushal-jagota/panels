@@ -2,7 +2,7 @@
 
 An agent can give a part of its work to a sub-agent of any program and model that its computer has. The sub-agents of the programs stay as they are, and an agent can use both.
 
-A Worker, a Manager or The Boss runs `staff subagent start` with a program, a title and a task. It can also choose the model, the reasoning effort and the [account](conversations.md#several-accounts-of-one-agent). The command answers at once. The report comes later as a message and wakes the agent.
+A Worker, a Manager or The Boss runs `staff subagent start` with a program, a title and a task. With several accounts, it must name one with `--account`. With one, the command sends that account. The server refuses an order without an account or with an account of another program. The model and reasoning effort are optional. The command answers at once. The report comes later as a message and wakes the agent.
 
 ## What it is
 
@@ -12,7 +12,7 @@ A Worker, a Manager or The Boss runs `staff subagent start` with a program, a ti
 - **Its memory stays.** `staff subagent message` reaches it during its work. After a report the same command lets it go on. A program that takes no message during a turn gets it after the turn.
 - **A background task in the chat of the agent that asked.** So the web and the iPhone show it as they show every sub-agent, with its model before the title.
 
-An agent can have three at work at the same time. `staff subagent list` shows those and the last ten that started, and it says how many older ones it leaves out.
+`staff subagent list` shows those and the last ten that started, and it says how many older ones it leaves out.
 
 ## What it can do
 

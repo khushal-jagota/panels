@@ -1,3 +1,4 @@
+import { require_records } from '../core/testing/records.ts';
 import { read_account } from '../conversation/account_readings/index.ts';
 /** The real machine catalog, home relay and saved card, with one scripted agent process. */
 import {
@@ -85,7 +86,7 @@ if (process.argv.includes('add') && process.argv[1].endsWith('/hermes')) {
   const select = (id, category, currentValue, values) =>
     ({ id, name: id, category, type: 'select', currentValue, options: values.map((value) => ({ value, name: value })) });
   const session = (current, models) => [select('model', 'model', current, models), select('effort', 'thought_level', 'low', ['low', 'high'])];
-  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  ${require_records}(process.stdin).on('data', (line) => {
     const { id, method, params, type } = JSON.parse(line);
     if(type==='get_available_models' || type==='get_state') {
       const models = plan().models.map(id=>({id,name:id,provider:'openai-codex'}));

@@ -170,6 +170,7 @@ async function send_owned(
         throw new Error('owner read boundary is outside this conversation');
     }
     return {
+      retry_lost_answer: true,
       requested_mode: mode,
       content,
       sender_label: options.sender_label,
@@ -429,7 +430,11 @@ async function deliver_accepted(
     if (fate instanceof PromptDeliveryQueued && state.phase === 'idle' && !state.dispatch_blocked)
       host.schedule_drain(state);
     settle_message_without_row(database, conversation_id, message_id, fate);
-    return fate;
+    return fate instanceof PromptDeliveryUncertain &&
+      message.retry_lost_answer &&
+      !host.save_gave_up(state)
+      ? queued_fate(state, message)
+      : fate;
   } catch (error) {
     await host.persist(state, () => host.start_admission.failed_sender(database, message_id));
     if (!is_shutdown_business_cancellation(error)) {
@@ -642,10 +647,7 @@ export function defer_start_drain(
       });
       for (const current of pending) {
         const identity = current.record.conversation_id;
-        if (
-          host.deferred_start_preparing.has(identity) ||
-          host.deferred_start_preparing.size >= host.start_admission.limit
-        ) {
+        if (host.deferred_start_preparing.has(identity)) {
           host.defer_start_drain(current);
           continue;
         }
@@ -737,6 +739,13 @@ export async function drain_held_prompts(
       if (state.being_killed || state.dispatch_blocked || queue.length === 0) {
         set_phase(state, 'idle');
         host.mark_eligible_held(state);
+        return null;
+      }
+      const retry = queue[0]!.delivery_retry;
+      if (retry && Date.now() < retry.after_ms) {
+        set_phase(state, 'idle');
+        deprioritize_held(host, state);
+        host.defer_start_drain(state);
         return null;
       }
       const batch = leading_run_that_can_share_a_turn(queue);

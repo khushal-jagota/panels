@@ -34,7 +34,6 @@ struct ArtifactViewerView: View {
     @State private var isFresh = false
     @State private var serverPageFailed = false
     @State private var browser = ArtifactBrowser()
-    @State private var linkToOpen: URL?
     @Environment(ReviewSession.self) private var reviewSession: ReviewSession?
     private var answersGo: AnswersGo? {
         AnswersGo(dock, file: .artifact(owner.conversationOwner), session: reviewSession, store: store, conversationID: conversationID)
@@ -73,7 +72,7 @@ struct ArtifactViewerView: View {
     private func artifactContent(textEntry: ScreenTextEntryContext) -> some View {
         VStack(spacing: 0) {
             if let htmlURL {
-                htmlContent(htmlURL)
+                htmlContent(htmlURL, textEntry: textEntry)
             } else if let document {
                 content(document)
                     .environment(\.openURL, OpenURLAction { url in follow(url, textEntry: textEntry); return .handled })
@@ -100,7 +99,6 @@ struct ArtifactViewerView: View {
         )) {
             Button("OK", role: .cancel) { shareError = nil }
         } message: { Text(shareError ?? "").textSelection(.enabled) }
-        .asksToOpen($linkToOpen) { follow($0, textEntry: textEntry) }
         .sheet(isPresented: $sharePresented) {
             if let shareDocument { ArtifactShareSheet(document: shareDocument).presentationDetents([.medium, .large]) }
             else if let shareURL { ArtifactURLShareSheet(url: shareURL).presentationDetents([.medium, .large]) }
@@ -125,7 +123,7 @@ struct ArtifactViewerView: View {
         .task(id: "\(target.id)|\(loadVersion)|\(isFresh ? 0 : isPage ? store.connectionSession : wait.read)") { await load() }
     }
 
-    private func htmlContent(_ url: URL) -> some View {
+    private func htmlContent(_ url: URL, textEntry: ScreenTextEntryContext) -> some View {
         VStack(spacing: 0) {
             Picker("Preview width", selection: Binding(get: { desktopPreview }, set: { desktopPreview = $0; Haptics.play(.selection) })) {
                 Text("Phone width").tag(false)
@@ -136,12 +134,12 @@ struct ArtifactViewerView: View {
                 Text("Some parts are left out without a connection.").regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, RegularStaffTheme.Space.md).padding(.bottom, 8)
             }
-            ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { wait.fail(APIError(status: 0, message: $0)) }, arriving: { wait.answer(load: wait.load) }, textReady: { webReady = true; pageDrawn = true }, ready: { webReady = true; pageDrawn = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { if pageSource?.isClosed == true { linkToOpen = $0 } else { UIApplication.shared.open($0) } }, edgeSwipe: { back() },
+            ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { wait.fail(APIError(status: 0, message: $0)) }, arriving: { wait.answer(load: wait.load) }, textReady: { webReady = true; pageDrawn = true }, ready: { webReady = true; pageDrawn = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { UIApplication.shared.open($0) }, edgeSwipe: { back() },
                             pageFailed: { pageFailed($0) }, otherFailed: { otherFailed($0) }, processEnded: { pageStopped() }, loaded: { saveCopy(page: $0, files: $1) },
                             heard: { message, page in
                                 guard let answersGo else { return nil }
                                 return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: page.lastPathComponent)
-                            }, asksToOpen: { linkToOpen = $0 })
+                            }, pressed: { follow($0, textEntry: textEntry) })
                 .id(renderVersion)
                 .fileWait($wait, place: pageWait, name: pageName, covers: true) { reloadPreview() }
         }

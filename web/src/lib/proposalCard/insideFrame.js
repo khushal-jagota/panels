@@ -52,12 +52,97 @@
   const shiftOf = getter(KeyboardEvent, "shiftKey");
   const repeatOf = getter(KeyboardEvent, "repeat");
   const composingOf = getter(KeyboardEvent, "isComposing");
+  // Not every browser has each of these.
+  const wheelOf = (name) => (name in WheelEvent.prototype ? getter(WheelEvent, name) : () => undefined);
+  const deltaXOf = wheelOf("deltaX");
+  const deltaYOf = wheelOf("deltaY");
+  const momentumOf = wheelOf("momentum");
+  const wheelDeltaXOf = wheelOf("wheelDeltaX");
+  const ctrlAtWheel = getter(MouseEvent, "ctrlKey");
+  const shiftAtWheel = getter(MouseEvent, "shiftKey");
   const now = performance.now.bind(performance);
   // True only after a press in this document or in a frame in it, and not after one on the page.
   const activation = navigator.userActivation;
   const isPressed = activation
     ? Object.getOwnPropertyDescriptor(UserActivation.prototype, "isActive").get.bind(activation)
     : () => false;
+
+  // Only the app draws and operates microphones. A number identifies the same element
+  // across scrolls, reordering and edits, even when several fields share a name.
+  const editable = (field) => field.isConnected && !field.closest("[inert]") && !field.matches(":disabled, [readonly]") &&
+    (field.type === "textarea" || (field.tagName === "INPUT" && ["text", "search"].includes(field.type)) ||
+      (field.isContentEditable && !field.parentElement?.isContentEditable));
+  const fields = new Map();
+  let nextField = 0;
+  let enabled = false;
+  let askedForVoice = false;
+  let pending = 0;
+  let previous = "";
+  const scheduleFields = () => { pending ||= requestAnimationFrame(measureFields); };
+  const resized = new ResizeObserver(scheduleFields);
+  function measureFields() {
+    pending = 0;
+    const boxes = [];
+    if (askedForVoice && !enabled) return;
+    for (const [field, info] of fields) {
+      if (editable(field)) continue;
+      resized.unobserve(field);
+      field.style.paddingRight = info.padding;
+      fields.delete(field);
+    }
+    for (const field of document.querySelectorAll("input,textarea,[contenteditable]")) {
+      if (!editable(field)) continue;
+      if (!enabled) {
+        sayPressed({ voiceFields: true });
+        askedForVoice = true;
+        return;
+      }
+      if (!fields.has(field)) {
+        fields.set(field, { id: ++nextField, padding: field.style.paddingRight });
+        resized.observe(field);
+        if (parseFloat(getComputedStyle(field).paddingRight) < 44) field.style.paddingRight = "44px";
+      }
+      const { right, top, width, height } = field.getBoundingClientRect();
+      if (!width || !height || getComputedStyle(field).visibility !== "visible") continue;
+      const x = right - Math.min(22, width / 2), y = top + Math.min(22, height / 2);
+      if (x >= 0 && x < innerWidth && y >= 0 && y < innerHeight && !field.contains(document.elementFromPoint(x, y))) continue;
+      boxes.push({ id: fields.get(field).id, x, y, height: Math.min(44, height) });
+    }
+    const layout = JSON.stringify(boxes);
+    if (layout !== previous && enabled) sayPressed({ voiceBoxes: boxes });
+    previous = layout;
+  }
+  addEventListener("DOMContentLoaded", () => {
+    new MutationObserver(scheduleFields).observe(root, { subtree: true, childList: true, attributes: true,
+      attributeFilter: ["type", "contenteditable", "disabled", "readonly", "inert", "hidden", "class", "style"] });
+    scheduleFields();
+  });
+  // A page must never receive the event itself. Its target is the private port.
+  const messageData = getter(MessageEvent, "data");
+  presses.port1.addEventListener("message", (event) => {
+    const data = messageData(event);
+    if (data.voiceEnabled && !enabled) {
+      enabled = true;
+      resized.observe(root);
+      addEventListener("scroll", scheduleFields, true);
+      addEventListener("resize", scheduleFields);
+      addEventListener("load", scheduleFields, true);
+      measureFields();
+    }
+    if (typeof data.words !== "string" || !data.words) return;
+    for (const [field, info] of fields) {
+      if (info.id !== data.field || !editable(field)) continue;
+      const text = field.isContentEditable ? field.innerText : field.value;
+      const words = (text && !/\s$/.test(text) ? " " : "") + data.words;
+      if (field.isContentEditable) field.append(words);
+      else field.value += words;
+      sayPressed({ edited: true });
+      field.dispatchEvent(new CustomEvent("input", { bubbles: true, detail: "regularStaffDictation" }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      break;
+    }
+  });
+  presses.port1.start();
 
   // A press on a button that names an action: <button data-regular-staff="name">. This only says what was
   // pressed. The page finds the name in its saved actions and decides.
@@ -70,11 +155,20 @@
   const buttonOf = (event) => closestTo(apply(targetOf, event, [])[0], marked(""));
   const linkOf = (event) => closestTo(apply(targetOf, event, [])[0], "a[href], area[href]");
   const wordsOn = (button) => { try { return wordsOf(button); } catch { return ""; } };
+  const keyOn = (event) => ({ key: keyOf(event), metaKey: metaOf(event), ctrlKey: ctrlOf(event), shiftKey: shiftOf(event), repeat: repeatOf(event) });
+  /** ⌘[ and ⌘← go back, and ⌘] and ⌘→ go forward. In a field, the arrows move the caret. */
+  const isStep = (event) => {
+    if (parent === window || !metaOf(event) || ctrlOf(event) || altOf(event) || shiftOf(event)) return false;
+    const key = keyOf(event);
+    return key === "[" || key === "]" || ((key === "ArrowLeft" || key === "ArrowRight") &&
+      !closestTo(apply(targetOf, event, [])[0], "input, textarea, select, [contenteditable]"));
+  };
   /** A key that the card has no use for goes to the page: a click in a card must not turn the keys off. */
   const forThePage = (event) => {
     const key = keyOf(event);
     // In the iPhone app nothing stands around this page, so a key keeps its own use.
     if (parent === window || altOf(event) || composingOf(event)) return false;
+    if (isStep(event)) return true;
     const target = apply(targetOf, event, [])[0];
     const field = closestTo(target, "input, textarea, select, audio, video, [contenteditable]");
     if (metaOf(event) || ctrlOf(event)) return key === "Enter" || "k,/o".includes(key.toLowerCase()) || ("iub".includes(key.toLowerCase()) && !field);
@@ -103,7 +197,34 @@
     if (isInside) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
     else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: home !== null && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
   });
-  if (home !== null) return;
+
+  // Two fingers that move sideways here go back or forward in the app. Whatever can still scroll here keeps them.
+  const sideways = (target) => {
+    const room = { back: false, forward: false };
+    for (let one = closestTo(target, "*"); one; one = one.parentElement) {
+      const most = one.scrollWidth - one.clientWidth;
+      if (most <= 1) continue;
+      const overflow = getComputedStyle(one).overflowX;
+      if (overflow !== "auto" && overflow !== "scroll" && (one !== document.scrollingElement || overflow === "hidden")) continue;
+      room.back ||= one.scrollLeft > 0;
+      room.forward ||= one.scrollLeft < most - 1;
+    }
+    return room;
+  };
+  addEventListener("wheel", (event) => {
+    if (parent === window || !event.isTrusted || event.defaultPrevented || ctrlAtWheel(event) || shiftAtWheel(event)) return;
+    const wheelDeltaX = wheelDeltaXOf(event) ?? 0;
+    sayPressed({ scroll: { deltaX: deltaXOf(event), deltaY: deltaYOf(event), age: now() - timeOf(event), momentum: momentumOf(event) === true,
+      wheelSteps: wheelDeltaX !== 0 && wheelDeltaX % 120 === 0, room: sideways(apply(targetOf, event, [])[0]) } });
+  }, { passive: true });
+  if (home !== null) {
+    addEventListener("keydown", (event) => {
+      if (!event.isTrusted || event.defaultPrevented || !(keyOf(event) === "Escape" ? !closestTo(apply(targetOf, event, [])[0], "input, textarea, select, [contenteditable]") : isStep(event))) return;
+      apply(preventDefault, event, []);
+      sayPressed(keyOf(event) === "Escape" ? { close: true } : { key: keyOn(event) });
+    });
+    return;
+  }
 
   addEventListener("click", (event) => {
     if (!event.isTrusted) return;
@@ -133,7 +254,9 @@
   // The same picture can stand in more than one place. Enlarge all copies with one read.
   if (isDesign) {
     const requested = new Set();
-    presses.port1.onmessage = ({ data }) => {
+    presses.port1.onmessage = (event) => {
+      const data = messageData(event);
+      if (data.index === undefined) return;
       for (const image of document.querySelectorAll(`img:is(${marked("-preview")}):is(${marked("-picture", `="${data.index}"`)})`)) {
         for (const name of ["data-regular-staff-preview", "data-panels-preview"]) image.removeAttribute(name);
         image.src = data.src;
@@ -265,7 +388,8 @@
       started.add(source);
       ports[0].onmessage = ({ data: press }) => {
         if (press.edited) return;
-        if (press.close) sayPressed({ close: true });
+        if (press.scroll) sayPressed({ scroll: press.scroll });
+        else if (press.close) sayPressed({ close: true });
         else if (press.hold) sayPressed({ hold: press.hold });
         else if (press.key) { if (isPressed()) sayPressed({ key: press.key }); }
         else if (isPressed()) sayPressed({ age: press.age, href: press.href, direct: press.direct === true });
@@ -282,7 +406,7 @@
     if (event.isTrusted && keyOf(event) === "Escape" && !event.defaultPrevented) sayPressed({ close: true });
     else if (event.isTrusted && !event.defaultPrevented && forThePage(event)) {
       apply(preventDefault, event, []);
-      sayPressed({ key: { key: keyOf(event), metaKey: metaOf(event), ctrlKey: ctrlOf(event), shiftKey: shiftOf(event), repeat: repeatOf(event) } });
+      sayPressed({ key: keyOn(event) });
     }
   });
 

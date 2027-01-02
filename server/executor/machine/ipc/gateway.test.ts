@@ -165,11 +165,16 @@ test('a command run reads its credentials and uses services as itself, and an ag
     capability: 'run-secret',
     payload: { path: '/api/tickets' },
   });
-  expect(command.error).toMatchObject({
-    code: 'validation',
-    message:
-      'A command run can only read its declared credentials and use connected services (Ticket t_one, attempt a_one).',
-  });
+  expect(command.result).toEqual({ accounts: [] });
+  expect(service_call).toHaveBeenLastCalledWith(
+    {
+      child: null,
+      command_run: { ticket_id: 't_one', attempt_id: 'a_one' },
+      path: '/api/tickets',
+      body: null,
+    },
+    expect.anything(),
+  );
   const as_run = { child: null, command_run: { ticket_id: 't_one', attempt_id: 'a_one' } };
   for (const [operation, payload, sent] of [
     [

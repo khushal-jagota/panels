@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { command_note } from "../../../server/shared/commandNote";
   import LinkedText from "./LinkedText.svelte";
   import { linkLabels } from "../lib/markdownLinks";
   import { NOT_DONE_UNREACHABLE, reachRegularStaff } from "../lib/connectionSign";
@@ -16,6 +15,7 @@
   import { onMount, untrack } from "svelte";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
+  import PermissionAskCard from "./conversation/PermissionAskCard.svelte";
   import ReviewEndedLine from "./ReviewEndedLine.svelte";
   import type { EndedPart } from "../lib/review/endedPart";
   import SkeletonRegion from "./SkeletonRegion.svelte";
@@ -45,7 +45,6 @@
   } from "../lib/conversation/wire";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { executorAnswerSentence } from "../lib/conversation/executorEvidence";
-  import { readableConversationDetail } from "../lib/conversation/conversationDetail";
   import {
     completeUserInputAnswers,
     declineLosesAnswer,
@@ -108,8 +107,6 @@
   let answerAttachments = $derived(Object.fromEntries(Object.entries(attachmentDrafts).map(([id, entry]) => [id, pendingUploadsAsPieces(entry.uploads)])));
   let answers = $derived(userInput ? completeUserInputAnswers(draft, userInput.questions, answerAttachments) : null);
   let filesNote = $derived(userInput ? filesRefusedNote(userInput.questions, answerAttachments) : null);
-  let detail = $derived(readableConversationDetail(permission?.detail));
-  let commandNote = $derived(command_note(permission?.detail));
   $effect(() => {
     const active = busy || attachmentReadBusy;
     untrack(() => onBusy?.(active, partId));
@@ -262,19 +259,15 @@
 
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   <SkeletonRegion shape="block" loading={!loaded && !error} loadingText="Loading question...">
-    {#if permission || userInput}
-      <section class="ask page-card-inset" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={partId}>
-        <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2></div>
-        {#if permission}
-          <p class="ask-lead"><LinkedText text={permission.title} /></p>
-          {#if commandNote}<p class="ask-from-app" data-review-ask-from-app><strong>Regular Staff:</strong> {commandNote}</p>{/if}
-          {#if detail}<pre class="ask-detail" data-review-ask-detail>{detail}</pre>{/if}
-          <div class="ask-actions" data-deck-still>
-            {#each permission.options as option (option.option_id)}
-              <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available || !!ended} onclick={() => void answerPermission(option.option_id)}>{linkLabels(option.label)}</Button>
-            {/each}
-          </div>
-        {:else if userInput}
+    {#if permission}
+      <div data-review-card data-review-ask="permission" data-artifact-origin={partId}>
+        <PermissionAskCard review ask={{ ...permission, askId:permission.ask_id }} {busy}
+          answerAvailable={available && !ended} note={displayedNote} onAnswer={answerPermission} />
+        {#if error}<ErrorLine {error} />{/if}
+      </div>
+    {:else if userInput}
+      <section class="ask page-card-inset" data-review-card data-review-ask="question" data-artifact-origin={partId}>
+        <div class="ask-line"><h2>Question</h2></div>
           {#each userInput.questions as question, step (question.question_id)}
             <div class="ask-question" data-review-ask-question={question.question_id}>
               {#if question.header}<div class="ask-header">{linkLabels(question.header)}</div>{/if}
@@ -295,7 +288,7 @@
               {#if question.allow_other || question.options.length === 0}
                 {@const attachmentDraft = attachmentDrafts[question.question_id]}
                 {#if attachmentDraft}
-                <div class="ask-own-words" data-deck-still>
+                <div class="ask-own-words">
                   <DraftComposer
                     draftKey={reviewUploadDraftKey(conversationId, draftRequestId, question.question_id)}
                     uploadDestination={{ kind: "conversation", id: conversationId, expected_conversation_id: conversationId }}
@@ -316,14 +309,13 @@
             </div>
           {/each}
           {#if filesNote}<p class="ask-note" role="alert" data-review-ask-files-refused>{filesNote}</p>{/if}
-          <div class="ask-actions" data-deck-still style:visibility={ended ? "hidden" : undefined}>
+          <div class="ask-actions" style:visibility={ended ? "hidden" : undefined}>
             <Button variant="secondary" data-review-ask-send disabled={busy || attachmentReadBusy || !available || !answers} onclick={() => void submitUserInput()}>Send answer</Button>
             {#if userInput.can_decline}
               <Button variant="secondary" data-review-ask-decline disabled={busy || attachmentReadBusy || !available} onclick={() => void declineQuestion()}>Decline</Button>
             {/if}
           </div>
           {#if userInput.can_decline}<DeclineConfirm bind:this={declineConfirm} subject={`${conversationId}:${userInput.request_id}`} />{/if}
-        {/if}
         {#if displayedNote}<p class="ask-note" data-review-ask-note>{displayedNote}</p>{/if}
         {#if error}<ErrorLine {error} />{/if}
       </section>
@@ -337,7 +329,7 @@
       </div>
     {:else if error}
       <ErrorLine {error} />
-      <div class="ask-actions" data-deck-still><Button variant="secondary" onclick={() => void load()}>Retry</Button></div>
+      <div class="ask-actions"><Button variant="secondary" onclick={() => void load()}>Retry</Button></div>
     {:else}
       <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} needs your input. Open the conversation to see what it asks.</p>
     {/if}
@@ -347,16 +339,12 @@
 
 <style>
   .ask { background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
-  /* In a conversation this card stands wider than the words. */
-  .ask-credential :global(:is(.need-card, .connection-card) > .card-row) { margin-inline:0; }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
   /* The question fills the card, as the proposal text does (owner's choice). */
   .ask-lead { margin:var(--space-2) 0 0; color:var(--tone-primary); font-size:var(--type-body); line-height:var(--leading-body); overflow-wrap:anywhere; }
   .ask-header { margin-top:var(--space-4); color:var(--tone-tertiary); font-size:var(--type-small); }
   .ask-question + .ask-question { margin-top:var(--space-4); }
-  .ask-detail { margin:var(--space-3) 0 0; max-height:calc(var(--type-xs) * 12); overflow:auto; color:var(--tone-secondary); font-family:var(--font-mono); font-size:var(--type-xs); white-space:pre-wrap; overflow-wrap:anywhere; }
-  .ask-from-app { margin:var(--space-3) 0 0; color:var(--tone-primary); font-size:var(--type-small); }
   .ask-choices { display:grid; gap:var(--space-1); margin-top:var(--space-4); }
   .ask-choice { display:flex; align-items:center; gap:var(--space-3); width:100%; background:transparent; border:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-sm); color:var(--accent-text); cursor:pointer; font:inherit; font-size:var(--type-sm); padding:var(--space-2) var(--space-3); text-align:start; }
   .ask-choice:hover:not(:disabled), .ask-choice:focus-visible { border-color:var(--accent-bright); }

@@ -1,3 +1,4 @@
+import { account_for_start } from '../agent_accounts/index.ts';
 /**
  * The sub-agents that Regular Staff starts for an agent. Each one has its own conversation, process
  * and identity, as an agent that reviews has. Its row is a background task in the conversation of
@@ -58,7 +59,6 @@ import { access_of_subagent } from './access.ts';
 import * as data from './data.ts';
 import { SUBAGENT_ROLE_TEXT } from './role_text.ts';
 
-export const MAXIMUM_WORKING = 3;
 const MAXIMUM_TITLE_CHARACTERS = 80;
 /** The home changes often, and most changes are not about a sub-agent. */
 const LOOK_AGAIN_MS = 500;
@@ -74,8 +74,7 @@ export interface SubagentOrder {
   /** Empty: the default of the program. */
   readonly model: string;
   readonly reasoning_effort: string | null;
-  /** Null: the default account. */
-  readonly account_id: string | null;
+  readonly account_id: string;
   readonly title: string;
   readonly task: string;
 }
@@ -132,9 +131,14 @@ export class Subagents {
       const { database, core } = this.runtime;
       const stops = this.stops.get(asker.conversation_id);
       const machine_id = database.read((sql) => {
-        this.require_a_free_place(sql, asker);
         this.require_access(sql, program, asker);
         const machine = conversation_machine_id(sql, asker.conversation_id)!;
+        const account = account_for_start(sql, {
+          program,
+          account_id: order.account_id,
+          machine_id: machine,
+        });
+        if ('refusal' in account) throw refused(account.refusal);
         // Older machine code would start it as the Worker itself.
         if (read_presence(sql, machine)?.lease?.starts_subagents !== true)
           throw refused('This computer must finish its update before it can start a sub-agent.');
@@ -198,7 +202,6 @@ export class Subagents {
       const { backend_key } = core.options.store.read_conversation(subagent.conversation_id)!;
       const { works, name } = database.read((sql) => {
         const works = data.works(sql, subagent);
-        if (!works) this.require_a_free_place(sql, asker);
         if (
           conversation_machine_id(sql, subagent.conversation_id) !==
           conversation_machine_id(sql, asker.conversation_id)
@@ -265,12 +268,6 @@ export class Subagents {
     );
     if (!own) throw new PlannerError('not_found', `You have no sub-agent ${subagent_id}.`);
     return own;
-  }
-  private require_a_free_place(sql: ReadSql, { conversation_id }: Asker): void {
-    if (data.working(sql, conversation_id).length >= MAXIMUM_WORKING)
-      throw refused(
-        `${MAXIMUM_WORKING} sub-agents work for you now, and that is the limit. Wait for a report, or stop one.`,
-      );
   }
   private require_access(sql: ReadSql, program: string, { conversation_id }: Asker): void {
     if (access_of_subagent(sql, program, conversation_id) === null)

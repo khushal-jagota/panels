@@ -1,4 +1,6 @@
 /** The agents on the home machine, for one question outside a conversation. */
+import { list_accounts } from '../../agent_accounts/index.ts';
+import { read_account } from '../../conversation/account_readings/index.ts';
 import { disabled_models } from '../../conversation/backend_state.ts';
 import { backend_executable_path } from '../../conversation/snapshot/environment.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../../conversation/snapshot/contracts.ts';
@@ -22,10 +24,17 @@ export interface HomeAgentsContext {
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
 }
+export interface HomeAccount {
+  readonly account_id: string;
+  readonly name: string;
+  readonly is_default: boolean;
+}
 export interface HomeAgents {
   machine(): Promise<MachineAdapterHost>;
-  /** The agent with the models that the person left on. */
-  snapshot(key: BackendInstanceId): Promise<BackendSnapshot | null>;
+  /** The agent with the models that the person left on, as this account has them. */
+  snapshot(key: BackendInstanceId, account_id: string): Promise<BackendSnapshot | null>;
+  /** The accounts of an agent. A missing account cannot run a question. */
+  accounts(key: string): readonly HomeAccount[];
 }
 export function home_agents(context: HomeAgentsContext): HomeAgents {
   const { backends, database, one_shot_children } = context;
@@ -44,17 +53,27 @@ export function home_agents(context: HomeAgentsContext): HomeAgents {
           worker_supervision: create_worker_supervision_runtime({ one_shot_children }),
         }),
       )),
-    async snapshot(key) {
+    accounts(key) {
+      return database.read((sql) => list_accounts(sql, key));
+    },
+    async snapshot(key, account_id) {
       let found: BackendSnapshot;
-      try {
-        const catalog =
-          backends.machine_catalog(database.read(home_machine_id)) ?? backends.backend_snapshots;
-        // The question runs on the first account of each agent, and its ID is the key of the agent.
-        found = catalog.retained(key, key) ?? (await catalog.snapshot(key, { account_id: key }));
-      } catch {
-        // The machine code of the home connects some seconds after the server starts.
-        return null;
-      }
+      if (account_id !== key) {
+        // Without its login, the machine keeps no card of an added account and would look each time.
+        const { snapshot: kept } = database.read((sql) =>
+          read_account(sql, { machine_id: home_machine_id(sql), backend_key: key, account_id }),
+        );
+        if (kept === null) return null;
+        found = kept;
+      } else
+        try {
+          const catalog =
+            backends.machine_catalog(database.read(home_machine_id)) ?? backends.backend_snapshots;
+          found = catalog.retained(key, key) ?? (await catalog.snapshot(key, { account_id: key }));
+        } catch {
+          // The machine code of the home connects some seconds after the server starts.
+          return null;
+        }
       const off = database.read((sql) => disabled_models(sql, key));
       const available_models = found.available_models.filter(({ model_id }) => !off.has(model_id));
       return { ...found, available_models };

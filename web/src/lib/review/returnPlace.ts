@@ -4,6 +4,7 @@ import { finishParts, partsOnPage, type PagePart, type ReviewPage } from "./arri
 import { decisionIdentity, decisions, identityOf } from "./decision";
 import type { TicketDetail } from "../types";
 import type { WebReviewCard } from "./queue";
+import { parseReviewAddress } from "../workspaceAddress";
 import type { ReviewShown } from "./shown";
 
 /** All new cards, the skipped ones, or the cards of one agent: a Manager, or "chief". */
@@ -31,6 +32,10 @@ export const reviewPlaceLeft: Readable<ReviewPlace | null> = place;
 const read = new Set<string>();
 const replied = new Set<string>();
 const answered = new Set<string>();
+
+export function forgetReviewPlace(): void {
+  place.set(null);
+}
 
 export function leaveReview(left: ReviewPlace, kept: KeptMessages | null): void {
   place.set(left);
@@ -69,8 +74,14 @@ export function returnToReview(): { place: ReviewPlace; kept: KeptMessages | nul
   return { place: { ...left, page: finishParts({ ...page, groups }, finished) }, kept: messages.length ? { card, messages } : null };
 }
 
+let waitingCards: { has: (key: string) => boolean } | null = null;
+/** The cards of the queue, while Review is open. */
+export function sayWaitingCards(cards: { has: (key: string) => boolean }): void { waitingCards = cards; }
+
 /** Whether the copy of Review shows the card that Review opens on. */
-export function reviewCopyStands(): boolean {
+export function reviewCopyStands(hash: string): boolean {
+  const file = parseReviewAddress(hash);
+  if (file && waitingCards && !waitingCards.has(file.card)) return false;
   return !partsOnPage(get(place)?.page ?? null).some(finishedElsewhere);
 }
 

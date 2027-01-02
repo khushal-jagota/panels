@@ -1,6 +1,5 @@
 import { has_user_rights } from '../core/authority/user_rights.ts';
-import { account_switch_refusal } from '../agent_accounts/index.ts';
-import { account_choice } from '../agent_accounts/choice.ts';
+import { account_switch_refusal, initial_account } from '../agent_accounts/index.ts';
 import { SUBAGENT_KEY_PREFIX } from '../agent_identity/subagents.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { discover_model } from '../conversation/backend_state.ts';
@@ -203,13 +202,17 @@ async function send_message_owned(
       );
       if (refusal) throw new PlannerError('validation', refusal);
     }
-    if (target === null && pick !== null && named.account_id === undefined) {
-      // The iPhone names the saved values on each first message. Only a change of them is a choice.
-      const from = { employee_backend: base.backend_key, employee_account_id: base.account_id };
+    // Older iPhone apps send the new program and model without an account on the first message.
+    if (
+      target === null &&
+      pick &&
+      pick.backend_key !== base.backend_key &&
+      named.account_id === undefined &&
+      caller.kind === 'owner' &&
+      !system_message
+    ) {
       const machine_id = machine();
-      const account_id = database.read((sql) =>
-        account_choice(sql, undefined, pick.backend_key, from, machine_id),
-      );
+      const account_id = database.read((sql) => initial_account(sql, pick.backend_key, machine_id));
       return { ...pick, account_id };
     }
     if (target !== null && pick)

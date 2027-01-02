@@ -4,7 +4,7 @@
 // release, download it, check its checksum and unpack it. Then the release's own Node runs its
 // own installer, server/installation/home_main.ts, which does the real install and starts the
 // home under the system service manager. The home keeps running when the app quits.
-import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { homedir, uptime } from 'node:os';
@@ -36,6 +36,11 @@ function homeTargets() {
   const folders = system.homePackage === 'mac_home' ? INSTALLED_NAMES.mac_home_folder : INSTALLED_NAMES.linux_home_folder;
   const services = every_form(INSTALLED_NAMES.home_service);
   return every_form(folders).map((folder, i) => ({ root: join(homedir(), folder), service: services[i]! }));
+}
+
+/** The earlier name of a home that moved to its new folder is a link to it. */
+function realFolder(path: string): string {
+  try { return realpathSync(path); } catch { return path; }
 }
 
 /** Whether this Mac can work for a home elsewhere: its macOS is new enough, and the account has no home and no machine code. */
@@ -205,11 +210,11 @@ export class ThisMacSetup {
       problem ??= moved?.problem ?? null;
     }
     if (problem) throw new Error(problem);
-    const found = targets.flatMap(({ root }) => {
+    const found = [...new Set(targets.flatMap(({ root }) => {
       const [number] = serverNumbers(root);
-      if (number) return [root + '-' + number];
-      return present(join(root, 'data/planner.db')) ? [root] : [];
-    });
+      if (number) return [realFolder(root + '-' + number)];
+      return present(join(root, 'data/planner.db')) ? [realFolder(root)] : [];
+    }))];
     if (found.length > 1)
       throw new Error('Regular Staff found homes in ' + found.join(' and ') + '. Neither answered. Start the home you want, then try again.');
     const otherHomes = serverNumbers(target.root);
@@ -219,7 +224,7 @@ export class ThisMacSetup {
         problem: 'Regular Staff is off on this computer. Open the install command below. Copy it into Terminal and press Enter. It starts your existing home. Then choose Try again.',
       };
     for (const home of targets) {
-      if (home.root === target.root) continue;
+      if (home.root === target.root || realFolder(home.root) === realFolder(target.root)) continue;
       if (present(home.root) || serverNumbers(home.root).length)
         throw new Error('Setup found ' + home.root + '. Check that folder for an existing home before trying again.');
     }

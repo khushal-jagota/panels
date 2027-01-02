@@ -1,3 +1,4 @@
+import { connection_card, key_request } from '../../connections/waiting.ts';
 import { USER_MESSAGE } from '../../shared/conversation.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationValue, PendingAsk, WaitingAsk } from '../../shared/navigation.ts';
@@ -114,6 +115,20 @@ function messageCards(
   });
 }
 
+/** Large forms have only an ID in navigation. Unlike program asks, they outlive a turn. */
+function reviewAskBody(sql: ReadSql, ask: WaitingAsk): PendingAsk | null {
+  if (ask.body) return ask.body;
+  if (ask.kind === 'connection_card') {
+    const card = connection_card(sql, ask.request_id);
+    if (card?.state === 'pending') return { kind: ask.kind, card };
+  }
+  if (ask.kind === 'credential_request') {
+    const request = key_request(sql, ask.request_id);
+    if (request?.state === 'pending') return { kind: ask.kind, request };
+  }
+  return null;
+}
+
 function askCards(
   sql: ReadSql,
   { conversation_id, address_id }: ReviewQueueAsk,
@@ -130,7 +145,7 @@ function askCards(
       address_id,
       ask_kind: ask.kind,
       request_id: ask.request_id,
-      pending_ask: ask.body,
+      pending_ask: reviewAskBody(sql, ask),
       also_waiting: ask.also_waiting.flatMap((id) => ownerTitle(sql, id) ?? []),
       waiting_since: ask.created_at,
       skipped: isPartSkipped(skip, skip_mark),

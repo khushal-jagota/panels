@@ -137,17 +137,10 @@
       busy = false;
     }
   }
-  async function sendUnconfirmed() {
-    if (busy || resent) return;
-    if (row?.kind !== "prompt_uncertain") return resend();
-    busy = true;
-    try { resent = await resendRecorded?.resend(conversationId, row.content, "steer", row.senderMessageId ?? null) ?? false; }
-    finally { busy = false; }
-  }
   async function resend(): Promise<void> { if (!local || busy) return; busy = true; try { await onSendAgain?.(local.messageId); } finally { busy = false; } }
   const undelivered = $derived(label === null && status?.tone === 'error' ? status : null);
-  const agentOutcome = $derived(label === null || row === null || row.kind === 'prompt' ? null
-    : row.kind === 'prompt_uncertain' ? "Not confirmed" : row.kind === 'prompt_refused' ? "Not delivered" : "Discarded");
+  const agentOutcome = $derived(label === null || row === null || row.kind === 'prompt' || row.kind === 'prompt_uncertain' ? null
+    : row.kind === 'prompt_refused' ? "Not delivered" : "Discarded");
   const agentFailure = $derived(agentOutcome !== null && status ? [status.title, status.detail].filter(Boolean).join(" ") : null);
   let root = $state<HTMLElement | null>(null);
   const uploadFailed = $derived(!!upload?.failed && !!actions);
@@ -219,16 +212,15 @@
     <ConversationItem icon="panels" label={memoryPages === undefined ? "Regular Staff system" : memoryPages === 0 ? "The memory added how to work with you" : `The memory added ${memoryPages} ${memoryPages === 1 ? "page" : "pages"}`} details={panelsMessageWords}
       ended={agentOutcome} failed={agentFailure !== null} data-conversation-message-from="panels"/>
   {:else if label !== null}
-    <AgentMessageItem direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
+    <AgentMessageItem direction={row?.kind === "prompt_uncertain" ? "recorded" : "received"} principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}
       failure={agentFailure} data-conversation-message-from="agent"/>
   {:else}
     <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble footer={uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>
   {/if}
   {#if place}<small class="message-place">{place}</small>{/if}
   <div class="message-status-window" use:statusHeight><div class="message-status">
-    {#if label === null && !resent && (!row || row.kind === 'prompt_uncertain')}
-      <MessageState message={local} uncertain={row?.kind === 'prompt_uncertain'} {busy}
-        again={row ? (resendRecorded?.available() ? sendUnconfirmed : undefined) : onSendAgain ? sendUnconfirmed : undefined}/>
+    {#if label === null && !resent && !row}
+      <MessageState message={local}/>
     {/if}
     {#if undelivered}
       {@render undeliveredLine()}

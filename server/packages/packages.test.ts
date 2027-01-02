@@ -116,8 +116,11 @@ test('a Manager becomes a package, and another person gets it beside their own t
     config.package_list_url = loadConfig(undefined, {
       REGULAR_STAFF_PACKAGE_LIST_URL: LIST,
     }).package_list_url;
-    const coding = (await call('GET', '/worker-types/coding')).body;
+    const localCoding = (await call('GET', '/worker-types/coding')).body;
+    const coding = structuredClone(localCoding);
+    delete coding.profile.default_account_id;
     const research = (await call('GET', '/worker-types/research')).body;
+    delete research.profile.default_account_id;
     const question = 'Does each day have one main thing?';
     const structure = [
       { id: 'route', label: 'Route', kind: 'text', guidance: 'Name each stop.' },
@@ -310,7 +313,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
     // The fixture has two projects, and Add makes and takes none.
     expect(added.manager).toMatchObject({ project_id: null, project_name: null });
     expect(database.read(listProjects)).toHaveLength(2);
-    expect((await call('GET', '/worker-types/coding')).body).toEqual(coding);
+    expect((await call('GET', '/worker-types/coding')).body).toEqual(localCoding);
     expect((await call('GET', '/worker-types/coding-2')).body).toEqual({
       ...trip,
       worker_type: 'coding-2',
@@ -320,6 +323,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
         ...trip.profile,
         specialist_skill: 'panels-worker-coding-2',
         default_backend: 'codex',
+        default_account_id: 'codex',
         default_model: 'sample-primary',
         default_reasoning_effort: 'medium',
       },

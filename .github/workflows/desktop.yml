@@ -2,7 +2,7 @@ name: Desktop app
 # Builds the desktop app from desktop/ with the web/ screens packed inside, and
 # drives it with Playwright under a virtual display against a test server. On a
 # push or a manual run, a Mac also signs, notarizes and staples it. A push to main
-# publishes it as a GitHub Release. A manual run makes four private proof builds.
+# publishes it as a GitHub Release. A manual run makes five private proof builds.
 # For staging, desktop-staging.yml calls this file each night.
 on:
   pull_request:
@@ -20,6 +20,9 @@ on:
         type: string
   workflow_dispatch:
     inputs:
+      public_target:
+        description: Published Mac version to test instead of building (0.0.11466 rehearses the older transition)
+        type: string
       private_feed_url:
         description: Private generic feed for the signed proof builds (no release is published)
         required: true
@@ -33,11 +36,12 @@ concurrency:
 permissions:
   contents: read
 env:
-  # The last release whose app has the old ID. The proof installs its code first.
+  # The last app with the old ID, and the app that brought people from it to the new one. Two proofs start with them.
   LAST_OLD_RELEASE: desktop-v0.0.11442
+  BETWEEN_RELEASE: mac-v0.0.11466
 jobs:
   app-checks:
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && !inputs.public_target
     uses: ./.github/workflows/desktop-checks.yml
     with:
       ref: ${{ inputs.ref || github.sha }}
@@ -45,7 +49,7 @@ jobs:
   signed-mac-app:
     name: Signed and notarized Mac app
     # Pull requests skip it: notarization takes minutes, and the Linux job checks the app.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.public_target
     runs-on: macos-15
     # One group for each branch and build kind, so the builds of a manual run cannot cancel
     # each other or a release. A Mac job that runs is never cancelled. Only the newest job
@@ -58,11 +62,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["proof-old", "proof-a", "proof-b", "proof-c"]' || '["release"]') }}
+        build: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["proof-old", "proof-between", "proof-a", "proof-b", "proof-c"]' || '["release"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ matrix.build == 'proof-old' && env.LAST_OLD_RELEASE || inputs.ref }}
+          ref: ${{ matrix.build == 'proof-old' && env.LAST_OLD_RELEASE || matrix.build == 'proof-between' && env.BETWEEN_RELEASE || inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -81,7 +85,7 @@ jobs:
           set -euo pipefail
           echo "PRODUCT_NAME=$(node -p "require('./desktop/package.json').productName")" >> "$GITHUB_ENV"
           offset=0
-          if [ "$BUILD_KIND" = proof-old ]; then offset=-1; fi
+          if [ "$BUILD_KIND" = proof-old ] || [ "$BUILD_KIND" = proof-between ]; then offset=-1; fi
           if [ "$BUILD_KIND" = proof-b ]; then offset=1; fi
           # Proof C is the newest build and declares the next bridge version.
           if [ "$BUILD_KIND" = proof-c ]; then offset=2; echo "REGULAR_STAFF_PROOF_RAISE_BRIDGE=1" >> "$GITHUB_ENV"; fi
@@ -110,7 +114,7 @@ jobs:
           xcrun stapler staple "$dmg"
           rm -f "$APPLE_API_KEY"
       - name: Check the signature, notarization and Gatekeeper
-        if: matrix.build != 'proof-old'
+        if: matrix.build != 'proof-old' && matrix.build != 'proof-between'
         run: |
           set -euo pipefail
           zip=$(ls "$RUNNER_TEMP"/desktop/dist/*.zip)
@@ -129,7 +133,6 @@ jobs:
             codesign -d --entitlements - --xml "$bundle" > "$RUNNER_TEMP/entitlements.plist"
             test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$RUNNER_TEMP/entitlements.plist")" = true
           done
-          codesign --verify --strict --verbose=2 "$app/Contents/Helpers/rename-app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app" 2>&1 | tee "$RUNNER_TEMP/spctl.txt"
           grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/spctl.txt"
@@ -138,7 +141,7 @@ jobs:
           test -s "$RUNNER_TEMP/desktop/dist/latest-mac.yml"
           node desktop/scripts/check_update_artifacts.mjs "$RUNNER_TEMP/desktop/dist" "$DESKTOP_VERSION"
       - name: Check the DMG and its installation contents
-        if: matrix.build != 'proof-old'
+        if: matrix.build != 'proof-old' && matrix.build != 'proof-between'
         run: |
           set -euo pipefail
           dmg=$(ls "$RUNNER_TEMP"/desktop/dist/*.dmg)
@@ -162,78 +165,18 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app"
           shasum -a 256 "$dmg"
       - name: Check the signed icon and process name
-        if: matrix.build != 'proof-old'
+        if: matrix.build != 'proof-old' && matrix.build != 'proof-between'
         run: |
           spctl --assess --type execute -vv "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app"
           python3 desktop/scripts/check_mac_icon.py "$RUNNER_TEMP/dmg-installed/${PRODUCT_NAME}.app" desktop/resources/icon.icns "$RUNNER_TEMP/icon-proof"
       - name: Upload the signed icon proof
-        if: matrix.build != 'proof-old'
+        if: matrix.build != 'proof-old' && matrix.build != 'proof-between'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: regular-staff-mac-icon-${{ matrix.build }}
           path: ${{ runner.temp }}/icon-proof
           if-no-files-found: error
           retention-days: 30
-      - name: Decide if this release needs the last package under the old app ID
-        id: old-app
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_KIND: ${{ matrix.build }}
-        run: |
-          set -euo pipefail
-          # Proof A brings the old app to the new ID. A release does the same until
-          # a mac-v release and that package are both public.
-          needed=false
-          if [ "$BUILD_KIND" = proof-a ]; then needed=true
-          elif [ "$BUILD_KIND" = release ]; then
-            needed=$(node desktop/scripts/publish_mac.mjs needed)
-          fi
-          echo "needed=$needed" >> "$GITHUB_OUTPUT"
-      - name: Build, sign and notarize the last package under the old app ID
-        if: steps.old-app.outputs.needed == 'true'
-        env:
-          MAC_DEVELOPER_ID_P12_BASE64: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
-          MAC_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
-          APPLE_NOTARY_API_KEY_P8: ${{ secrets.APPLE_NOTARY_API_KEY_P8 }}
-          APPLE_NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
-          APPLE_NOTARY_API_ISSUER_ID: ${{ secrets.APPLE_NOTARY_API_ISSUER_ID }}
-        run: |
-          set -euo pipefail
-          umask 077
-          certificate="$RUNNER_TEMP/developer-id.p12"
-          notary_key="$RUNNER_TEMP/notary-key.p8"
-          keychain="$RUNNER_TEMP/old-app-signing.keychain-db"
-          password=$(openssl rand -hex 24)
-          trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -f "$certificate" "$notary_key"' EXIT
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          printf '%s' "$MAC_DEVELOPER_ID_P12_BASE64" | base64 --decode > "$certificate"
-          security import "$certificate" -k "$keychain" -P "$MAC_DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
-          printf '%s\n' "$APPLE_NOTARY_API_KEY_P8" > "$notary_key"
-          unset MAC_DEVELOPER_ID_P12_BASE64 MAC_DEVELOPER_ID_P12_PASSWORD APPLE_NOTARY_API_KEY_P8
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / { print $2; exit }')
-          test -n "$identity"
-          umask 022
-
-          dist="$RUNNER_TEMP/desktop/dist"
-          check="$RUNNER_TEMP/check/${PRODUCT_NAME}.app"
-          desktop/scripts/package_old_app.sh "$check" "$identity" "$dist/old-app"
-          app="$dist/old-app/Panels.app"
-          # An installed app accepts only this ID from our team.
-          codesign --verify -R '=identifier "com.khushaljagota.panels.desktop" and anchor apple generic and certificate leaf[subject.OU] = FB99BBDJBA' "$app"
-          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/old-app.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/old-app.zip" --key "$notary_key" --key-id "$APPLE_NOTARY_API_KEY_ID" \
-            --issuer "$APPLE_NOTARY_API_ISSUER_ID" --wait --output-format json > "$RUNNER_TEMP/old-app-notarization.json"
-          jq -e '.status == "Accepted"' "$RUNNER_TEMP/old-app-notarization.json"
-          xcrun stapler staple "$app"
-          spctl --assess --type execute --verbose=4 "$app"
-          node desktop/scripts/write_old_app_manifest.mjs "$dist/old-app" "$dist/latest-mac.yml"
-          node desktop/scripts/check_update_artifacts.mjs "$dist/old-app" "$DESKTOP_VERSION"
-          ditto -x -k "$dist/old-app/Panels-mac-arm64.zip" "$RUNNER_TEMP/old-app-check"
-          desktop/scripts/check_app_rights.sh "$RUNNER_TEMP/old-app-check/Panels.app"
       - name: Upload the signed app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -243,21 +186,22 @@ jobs:
             ${{ runner.temp }}/desktop/dist/*.zip
             ${{ runner.temp }}/desktop/dist/*.blockmap
             ${{ runner.temp }}/desktop/dist/latest-mac.yml
-            ${{ runner.temp }}/desktop/dist/old-app/*.zip
-            ${{ runner.temp }}/desktop/dist/old-app/latest-mac.yml
           if-no-files-found: error
-          retention-days: 30
+          # Only a release keeps its signed app, so that its publish job can run again. A test build goes after one day.
+          retention-days: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 30 || 1 }}
           compression-level: 0
   signed-update-proof:
     name: Signed Mac update proof (${{ matrix.scenario }})
     needs: signed-mac-app
-    if: github.event_name == 'workflow_dispatch' && inputs.private_feed_url == 'http://127.0.0.1:18769/'
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      (inputs.public_target || (needs.signed-mac-app.result == 'success' && inputs.private_feed_url == 'http://127.0.0.1:18769/'))
     runs-on: macos-15
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        scenario: [move, move-locked, move-empty-folder, combined, mac-only, failed-signature, quit, late, quit-late, disconnect, iphone]
+        scenario: ${{ fromJSON(inputs.public_target && '["public"]' || '["between","by-hand","combined","mac-only","failed-signature","quit","late","quit-late","disconnect","iphone"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -265,20 +209,31 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
+      # The public home of the same day as 0.0.11466. It gives the app its screens.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: matrix.scenario == 'public' || matrix.scenario == 'between' || matrix.scenario == 'by-hand'
+        with:
+          ref: 5cd3f7c4a4af5bf9ac4756e53078197a6b6b9637
+          path: public-home
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: matrix.scenario != 'public'
         with:
           pattern: regular-staff-mac-proof-*
           path: ${{ runner.temp }}/proof-builds
       - name: Exercise the signed install and relaunch
         env:
+          PUBLIC_TARGET: ${{ inputs.public_target }}
           SCENARIO: ${{ matrix.scenario }}
         run: |
           npm ci --prefix tests/e2e
-          # This run has a real home, which gives the app its screens.
-          if [ "$SCENARIO" = move ]; then
-            npm ci --prefix server
-            npm ci --prefix web
-            (cd web && node node_modules/vite/bin/vite.js build)
+          if [ -d public-home ]; then
+            export REGULAR_STAFF_PUBLIC_HOME="$PWD/public-home"
+            for part in server web tests/e2e; do npm ci --prefix "public-home/$part"; done
+            (cd public-home/web && node node_modules/vite/bin/vite.js build)
+          fi
+          if [ "$SCENARIO" = public ]; then
+            xcrun clang -mmacosx-version-min=12.0 -fobjc-arc -framework AppKit -framework CoreGraphics tests/e2e/desktop/watch_mac.m -o "$RUNNER_TEMP/watch-mac"
           fi
           node --experimental-strip-types tests/e2e/desktop/signed_update_proof.ts "$RUNNER_TEMP/proof-builds" "$RUNNER_TEMP/update-evidence" "$SCENARIO"
       - name: Upload the native install evidence
@@ -306,17 +261,13 @@ jobs:
         with:
           name: regular-staff-mac-release
           path: ${{ runner.temp }}/desktop-release
-      - name: Keep the earlier download name for the same verified disk image
-        run: |
-          cd "$RUNNER_TEMP/desktop-release"
-          cp Regular-Staff.dmg Panels-mac-arm64.dmg
-      - name: Create the Release, after the package for apps with the old ID is public
+      - name: Create the Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           DESKTOP_VERSION="0.0.$((GITHUB_RUN_NUMBER * 3))"
-          node desktop/scripts/publish_mac.mjs publish "$RUNNER_TEMP/desktop-release" "$DESKTOP_VERSION" "$GITHUB_SHA"
+          node desktop/scripts/publish_mac.mjs "$RUNNER_TEMP/desktop-release" "$DESKTOP_VERSION" "$GITHUB_SHA"
 
   linux-build:
     if: github.repository == 'regularstaff/regular-staff' && github.event_name == 'push' && github.ref == 'refs/heads/main'

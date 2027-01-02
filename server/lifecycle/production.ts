@@ -31,6 +31,7 @@ import { create_memory } from '../memory/composition.ts';
 import { bring_memories } from '../memory/bring.ts';
 import type { ProductionBackendBindings } from './production_bindings.ts';
 import type { ShutdownCompletion } from './contracts.ts';
+import { home_agents } from '../memory/agents/home.ts';
 import { create_small_agent } from '../small_agent/index.ts';
 import { create_wrapped_writer } from '../wrapped/composition.ts';
 
@@ -100,8 +101,15 @@ export async function start_production_server(
     createMemory: (context) =>
       create_memory({ ...context, announce: () => context.changes.emit() }),
     createWrappedWriter: create_wrapped_writer,
-    createSmallAgent: (context) =>
-      create_small_agent(bindings.drivers, context.one_shot_children, process.env),
+    createSmallAgent: (context) => {
+      const home = home_agents({ ...context, backends: composed(context).http });
+      return create_small_agent(
+        bindings.drivers,
+        context.one_shot_children,
+        home.accounts,
+        async (program, id) => (await home.machine()).account(program, id).host.environment,
+      );
+    },
     async createEnvironments(context) {
       const operations = await dependencies.environments.factory(context, {
         ...dependencies.environments.dependencies,

@@ -27,6 +27,13 @@ export function leaveLink(): void {
   show(null);
 }
 
+let pageSlides = false;
+/** A page that slides under a still pointer brings its links past it. */
+export function pauseLinkHover(slides: boolean): void {
+  if (slides) leaveLink();
+  pageSlides = slides;
+}
+
 function leaveSoon(): void {
   clearTimeout(leaving);
   leaving = setTimeout(() => show(null), LEAVE_MS);
@@ -53,7 +60,7 @@ export function watchLinkHover(inside: Window, scope: LinkHoverScope, offset: ()
   let y = 0;
   function at(event: PointerEvent): void { x = event.clientX; y = event.clientY; }
   function over(event: PointerEvent): void {
-    if (event.pointerType !== "mouse" || event.buttons !== 0) return;
+    if (pageSlides || event.pointerType !== "mouse" || event.buttons !== 0) return;
     const anchor = linkUnder(event.target);
     if (!anchor || anchor === dismissed || !getsLinkHover(anchor, scope)) return;
     at(event);

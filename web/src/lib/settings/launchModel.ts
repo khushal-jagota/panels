@@ -16,10 +16,11 @@ export function launchModelParts(
 ) {
   const view = resolveModelPicker({
     backendKey: value.employee_backend,
+    accountId: value.employee_account_id,
     drivers,
     model: value.employee_launch_model,
     reasoningEffort: value.employee_launch_reasoning_effort,
     backends
   });
-  return { model: view.modelFace || view.backendName, effort: view.effortFace };
+  return { model: [view.modelFace || view.backendName, view.account].filter(Boolean).join(" "), effort: view.effortFace };
 }

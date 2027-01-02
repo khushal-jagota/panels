@@ -272,6 +272,7 @@ export type AutomaticCompactionResult = 'not_compacted';
 
 export interface TurnEndingRowBody {
   kind: 'turn_ended';
+  limited_model?: string;
   ending: ConversationTurnEnding;
   error_summary: string | null;
   automatic_compaction_result: AutomaticCompactionResult | null;
@@ -438,6 +439,7 @@ export type ConnectionCard =
   | {
       /** A Ticket in the cloud waits for the one setup of cloud computers. */
       type: 'cloud_setup';
+      account_id?: string;
       ticket_id: string;
       ticket_title: string;
       /** The agent of the Ticket. Its sign-in is the last step. */
@@ -476,8 +478,22 @@ export interface CardSubagent {
   name: string;
 }
 
+export interface ConnectionCardPart {
+  service_id?: string;
+  row?: string;
+  v?: string;
+  strong?: string;
+  text?: string;
+  label?: string;
+  mono?: boolean;
+  code?: string;
+  /** The original date with its offset, so a reader in another zone can show it. */
+  date?: string;
+}
+
 /** The home chooses the words of a card, so that each app says the same. */
 export interface ConnectionCardWords {
+  parts?: ConnectionCardPart[];
   title: string;
   line: string | null;
   /** What a person sees when the row opens, such as the reason of a failure. */

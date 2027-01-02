@@ -1,5 +1,7 @@
 import { artifactForPressOnThePage, artifactOriginOfPress } from "../managedArtifactPress";
-import { fadeViewer } from "./artifactViewer.svelte";
+import { changeLayoutAtOnce } from "./artifactViewer.svelte";
+import { fileBeside } from "./steps";
+import { offerConversation, returningConversationState } from "../pageSwipe/pagePlace.svelte";
 import { previewHashHref, type ViewerTarget } from "../filePreview";
 import type { ConversationState } from "../conversation/conversationState";
 
@@ -18,9 +20,11 @@ function keptPlace(file: string): string | null {
 
 export function createArtifactOnThePage(host: {
   shown: () => ViewerTarget | null;
-  keep: (file: ViewerTarget | null) => void;
+  /** Shows this file, or none. The host gives each file its own step in the window's history, so that Back
+   *  closes it. `moves`: the reader goes back to the page, and it slides in. */
+  keep: (file: ViewerTarget | null, moves: boolean) => void;
   conversationState: () => ConversationState;
-  dismissConversation: () => void;
+  setConversation: (state: ConversationState) => void;
   root: () => HTMLElement | null;
 }) {
   let reloadSignal = $state(0);
@@ -28,17 +32,6 @@ export function createArtifactOnThePage(host: {
   let openedFrom = $state<OpenedFrom | null>(null);
   let element = $state<HTMLElement | null>(null);
   let whatHadFocus: HTMLElement | null = null;
-  let places = $state<ViewerTarget[]>([]);
-  let placeIndex = $state(0);
-  function shownPlace(): number {
-    const shown = host.shown();
-    if (!shown) return -1;
-    const key = previewHashHref(shown);
-    const place = places[placeIndex];
-    if (place && previewHashHref(place) === key) return placeIndex;
-    return places.findIndex(candidate => previewHashHref(candidate) === key);
-  }
-
   /**
    * A focus() while the layer is inert is thrown away, so the hand-off waits until the layer
    * releases it.
@@ -68,6 +61,8 @@ export function createArtifactOnThePage(host: {
     };
   }
 
+  $effect(() => offerConversation(host.setConversation));
+
   $effect(() => {
     const target = host.shown() ? element : null;
     if (!target) return;
@@ -86,22 +81,14 @@ export function createArtifactOnThePage(host: {
       ?.focus({ preventScroll: true });
   }
 
-  function show(file: ViewerTarget | null, origin: string | null = null): void {
-    openedFrom = file && origin ? { file: previewHashHref(file), origin } : null;
-    if (file) keepPlace({ file: previewHashHref(file), origin });
-    if (file && !host.shown()) {
+  function show(file: ViewerTarget, origin: string | null): void {
+    openedFrom = origin ? { file: previewHashHref(file), origin } : null;
+    keepPlace({ file: previewHashHref(file), origin });
+    if (!host.shown()) {
+      revealed = false;
       whatHadFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    }
-    places = file ? [file] : [];
-    placeIndex = 0;
-    if (!file || !host.shown()) revealed = false;
-    else if (revealed && host.conversationState() === "opened") host.dismissConversation();
-    host.keep(file);
-    if (!file) {
-      const had = whatHadFocus;
-      whatHadFocus = null;
-      queueMicrotask(() => giveTheKeyboardBack(had));
-    }
+    } else if (revealed && host.conversationState() === "opened") host.setConversation("rest");
+    host.keep(file, false);
   }
 
   function origin(): string | null {
@@ -111,60 +98,43 @@ export function createArtifactOnThePage(host: {
     return openedFrom?.file === file ? openedFrom.origin : keptPlace(file);
   }
 
-  function moveTo(file: ViewerTarget, index: number, next: ViewerTarget[]): void {
-    const from = origin();
-    openedFrom = from ? { file: previewHashHref(file), origin: from } : null;
-    keepPlace({ file: previewHashHref(file), origin: from });
-    places = next;
-    placeIndex = index;
-    host.keep(file);
-  }
-
   function reveal(): void {
     if (revealed || !host.shown()) return;
-    void fadeViewer("in", () => {
-      if (!host.shown()) return;
+    changeLayoutAtOnce(() => {
       revealed = true;
-      if (host.conversationState() === "opened") host.dismissConversation();
+      // Back to a file with the conversation open over it finds both.
+      if (host.conversationState() === "opened" && returningConversationState() !== "opened") host.setConversation("rest");
     });
   }
 
-  function close(fades = true): Promise<void> {
-    if (!host.shown()) return Promise.resolve();
-    if (!revealed || !fades) {
-      show(null);
-      return Promise.resolve();
-    }
-    // A host that keeps the file in the address hears the change a task later and only then takes
-    // the viewer away.
-    return fadeViewer("out", () => show(null));
+  /** `moves`: the reader closes the file. A file that closes by itself, or under a decision, goes at once. */
+  function close(moves = true): void {
+    if (host.shown()) changeLayoutAtOnce(() => host.keep(null, moves && revealed));
   }
 
+  let wasShown = false;
   $effect(() => {
-    if (!host.shown()) revealed = false;
+    const isShown = host.shown() !== null;
+    if (!isShown) {
+      revealed = false;
+      if (wasShown) {
+        const had = whatHadFocus;
+        whatHadFocus = null;
+        queueMicrotask(() => giveTheKeyboardBack(had));
+      }
+    }
+    wasShown = isShown;
   });
 
   const history = {
     follow(file: ViewerTarget): void {
-      const index = shownPlace();
-      const previous = index >= 0 ? places.slice(0, index + 1) : [host.shown()!];
-      moveTo(file, previous.length, [...previous, file]);
+      const from = origin();
+      openedFrom = from ? { file: previewHashHref(file), origin: from } : null;
+      keepPlace({ file: previewHashHref(file), origin: from });
+      host.keep(file, false);
     },
-    get canGoBack(): boolean {
-      return shownPlace() > 0;
-    },
-    get canGoForward(): boolean {
-      const index = shownPlace();
-      return index >= 0 && index < places.length - 1;
-    },
-    back(): void {
-      const index = shownPlace();
-      if (index > 0) moveTo(places[index - 1], index - 1, places);
-    },
-    forward(): void {
-      const index = shownPlace();
-      if (index >= 0 && index < places.length - 1) moveTo(places[index + 1], index + 1, places);
-    }
+    get canGoBack(): boolean { void host.shown(); return fileBeside(-1); },
+    get canGoForward(): boolean { void host.shown(); return fileBeside(1); }
   };
 
   return {
@@ -206,10 +176,10 @@ export function createArtifactOnThePage(host: {
      */
     closeOnEscape(event: KeyboardEvent): void {
       if (event.key !== "Escape" || !host.shown()) return;
-      if (!revealed) { void close(); return; }
+      if (!revealed) { close(); return; }
       if (event.defaultPrevented || host.conversationState() === "opened") return;
       event.preventDefault();
-      void close();
+      close();
     }
   };
 }

@@ -1,6 +1,5 @@
 {
   "iphone": {
-    "limit": 24,
     "cases": {
       "RegularStaffNotificationUITests :: RegularStaffNotificationUITests/ConversationOperationTests.swift :: testOperationsAgainstLocalStub": "Prove image paste, keyboard dismissal, canceled Back and a focused send after identical replacement. Only the native editor can retain sent text after the draft clears.",
       "RegularStaffNotificationUITests :: RegularStaffNotificationUITests/OfflineOperationTests.swift :: testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses": "Prove native message and Review actions stay quiet and land once after dropped requests and replies.",
@@ -29,7 +28,6 @@
     }
   },
   "chromium": {
-    "limit": 64,
     "cases": {
       "action_buttons.spec.ts :: only a press of a person on a button that an agent drew does its action, once": "Prove that agent HTML in a sealed frame cannot press its own button or open its own link to a page of the app in a real browser: only the browser marks an event as trusted and gives the click count of a pointer, and only it sends both clicks of a double click. Check real navigation to a tryout, another site and a file from the same designed card. Check that folding the card restores its height while the pointer stays over the frame. Only a browser lays out both the frame and the card. Prove that a press on a picture in a card that an author drew opens it over the page: only a browser measures the small copy in the frame and shows the original in the viewer or when the design enlarges it. Prove that the box of a button repeats the same press after a proxy error, and keeps the answer without a second send when the button changed under it. Prove that the picture covers the sidebar button without a sidebar, and that one small change restyles only a few elements, also after the sidebar was hidden and shown: only a browser counts restyled elements.",
       "agent_text.spec.ts :: test_agent_text_reads_as_written_in_focus_and_full": "Prove live agent text reaches the expected renderer and that the browser preserves links and both lenses. Prove that a new word restyles only the message around it, not every table cell of the chat: only a browser counts restyled elements. Prove that one key lays the measure of the message field out once: only a browser lays text out.",
@@ -52,7 +50,7 @@
       "conversation_signals.spec.ts :: test_exact_conversation_signals_cross_runtime_stream_and_surfaces": "Prove runtime events cross the real socket and update the browser surfaces that display those signals.",
       "conversation_video_upload.spec.ts :: test_video_upload_early_send_and_native_range_playback": "Prove real upload admission and Chromium range playback while a video is still in the send path.",
       "desktop_sidebar_drag.spec.ts :: the Mac sidebar button stays outside the drag region when the sidebar closes": "Prove Chromium hit testing excludes the Mac Sidebar button from the drag region when the panel closes. Prove that the top line dims without a new style for the whole page when another app takes the focus: only a browser counts restyled elements. Prove that a color change on a card leaves its hidden drawing out: only a browser counts restyled elements.",
-      "driver_marks.spec.ts :: test_driver_marks_load_from_the_live_server_routes": "Prove Chromium accepts the live icon headers both for image tags and for the composer CSS mask.",
+      "driver_marks.spec.ts :: test_driver_marks_load_from_the_live_server_routes": "Prove Chromium accepts the live icon headers both for image tags and for the composer CSS mask. Check that the open menu survives a click on another account and shows its models.",
       "live_update.spec.ts :: test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again": "Prove a sustained socket drop shows one warning, that several Review decisions made in it wait and each go once after automatic reconnection, and that the same page receives a later title change. Check that the same sidebar exposes machine retry after a reload without a transient success cover and shows success after the target arrives.",
       "live_update.spec.ts :: test_composing_survives_a_change_to_the_same_ticket": "Prove a live same-ticket change keeps the browser editor and its draft in place.",
       "mac_sources.spec.ts :: a person connects iMessage once, and both pages show the same Mac": "Prove in one real browser that the sheet opened on one page connects the Mac that the other page then shows as connected, without access or away, that learning turns on only there, and that no request gives the right to send without the press of Allow sending.",
@@ -61,7 +59,7 @@
       "review_ask.spec.ts :: test_review_answers_a_question_and_a_permission_ask": "Prove live question and permission controls submit their own answer through the browser route, and that Decline asks before it loses an answer.",
       "review_credential_request.spec.ts :: test_a_managers_key_request_is_a_review_card_the_badge_counts": "Prove the live badge follows a Manager request, Skip and the menu stay fixed across owners, and Delete targets the Ticket and returns to the summary.",
       "review_deck.spec.ts :: a pasted proposal note keeps the artifact decisions at the bottom": "Prove browser paste in a proposal note does not move the artifact's decision controls off screen, that a card leaves in sight after its file closes, and that the final page comes in over an open file after a change of width.",
-      "review_deck.spec.ts :: test_deck_move_keeps_the_leaving_card_where_it_was": "Prove Skip preserves card position, Approve keeps still while its card slides, Skip reuses a prepared proposal and releases a pending card without hiding the next view.",
+      "review_deck.spec.ts :: test_deck_move_keeps_the_leaving_card_where_it_was": "Prove Skip preserves card position, the note and Approve stay with each card as it enters and leaves, Skip reuses a prepared proposal and releases a pending card without hiding the next view.",
       "review_deck.spec.ts :: test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes": "Prove the browser closes the gap after a partial decision and moves whole cards under the next one after approval, reply and a mid-arrival Skip. Prove a question and a proposal that arrive go below the message on screen without moving it, its half-typed reply, file or focus, and that the page's keys do not approve the proposal below. Prove ⌘↩ and ⇧⌘↩ in a field of a late proposal decide nothing, and that the next press in the page saves the answers with the decision.",
       "review_open_once.spec.ts :: test_review_opens_once_empty_from_another_page": "Prove opening an empty live queue paints one browser deck view without a placeholder flash.",
       "review_open_once.spec.ts :: test_review_opens_once_items_from_another_page": "Prove opening and reselecting a waiting Review queue renders only one deck view, that both presses draw before the server answers, that browser Back returns to the same card at the same scroll position with no other view on the way, and that the keys walk the sidebar only after the left arrow and return to that card.",
@@ -88,17 +86,16 @@
       "ticket_conversation_shared_behaviors.spec.ts :: test_queued_send_survives_a_reload_once_in_the_tray_then_once_in_the_thread": "Prove a persisted queued send survives browser reload and shows once in the tray and final thread.",
       "ticket_conversation_shared_behaviors.spec.ts :: test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_page_menu": "Prove real pointer actions close the conversation from its dock and expose its menu in the page.",
       "ticket_conversation_shared_behaviors.spec.ts :: test_web_link_in_agent_message_opens_in_a_new_tab_and_regular_staff_keeps_its_place": "Prove the browser actually creates a new tab for an external link without moving the Regular Staff tab.",
-      "ticket_file_previews.spec.ts :: test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place": "Prove the browser renders interactive artifacts with real sibling requests, refreshes the same view and keeps live HTML aligned after swipe transforms end.",
+      "ticket_file_previews.spec.ts :: test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place": "Prove the browser renders interactive artifacts with real sibling requests, gives each file its own step back, refreshes the same view, and that live HTML slides in the one way for pages and stays aligned.",
       "ticket_file_previews.spec.ts :: test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer": "Prove real browser URL resolution reaches Markdown siblings and leaves an invalid link in the viewer.",
       "ticket_file_previews.spec.ts :: test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner": "Prove a live authority move keeps the browser artifact and unsent draft open.",
-      "ticket_groups_focus.spec.ts :: test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card": "Compare the unread mark on both surfaces. Prove the same live work renders different Focus visibility in the rail and on the Manager page, and that a Ticket opened from that page while its read is slow comes at the click with its title, never as an empty pane or a placeholder, then whole. Prove that Back and a link bring the Manager page with the group that the person opened.",
+      "ticket_groups_focus.spec.ts :: test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card": "Compare the unread mark on both surfaces. Prove the same live work renders different Focus visibility in the rail and on the Manager page, and that a Ticket opened from that page while its read is slow comes at the click with its title, never as an empty pane or a placeholder, then whole. Prove that links start fresh and browser Back and Forward restore separate visits to the same Manager.",
       "ticket_lifecycle_browser.spec.ts :: test_ticket_backlog_resume_and_settled_discovery": "Prove the actual browser workspace updates as a Ticket backlogs, resumes, and appears in settled discovery, and that the preview card of a wide row opens beside the cursor.",
       "memory_setup.spec.ts :: the setup goes on after a refused key, a reload and a failed start, up to Review": "Prove a person can finish the setup of self-improving staff through a refused key, a reload and a failed start. Only the real app joins the kept step, the change stream, the leaving steps and the address.",
-      "page_access.spec.ts :: a page has the access of the agent that wrote it": "Prove that a real browser keeps a page of an agent that asks first closed: it sends nothing by itself, the person confirms home links and sees each answer before it goes, and one press sends one time. It also proves that HTML that lays out small stands in the bubble and that a larger page keeps its open button. A choice survives another press in the same click, and a small form without a saved copy reaches the reply box."
+      "page_access.spec.ts :: a page has the access of the agent that wrote it": "Prove that a real browser keeps a page of an agent that asks first closed: it sends nothing by itself, a press opens a link directly and sees each answer before it goes, and one press sends one time. It also proves that HTML that lays out small stands in the bubble and that a larger page keeps its open button. A choice survives another press in the same click, and a small form without a saved copy reaches the reply box."
     }
   },
   "electron": {
-    "limit": 6,
     "cases": {
       "desktop_app.spec.ts :: a link in a message opens in the browser, and a page of the connected server opens in the app": "Prove the Electron bridge opens a message's external URL outside the app and a same-home page inside it.",
       "desktop_app.spec.ts :: setup works offline, and the app keeps an address and window place": "Prove actual Electron setup boots offline and durably restores the server address and window placement.",
@@ -107,11 +104,5 @@
       "desktop_app.spec.ts :: the screens reach the server through the app, and links leave it": "Prove Electron's renderer reaches the live server through the app and sends external links to the OS.",
       "screens_delivery.spec.ts :: server screens swap fixed-name assets and recover from an unready copy": "Prove the Electron renderer invalidates a reused native asset name and recovers from an unready screen copy."
     }
-  },
-  "server": {
-    "limit": 1733
-  },
-  "web": {
-    "limit": 945
   }
 }

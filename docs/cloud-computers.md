@@ -4,6 +4,8 @@ A cloud computer is one [box](cloud-boxes.md) that runs the work of one Ticket o
 
 ## The switch
 
+Each Worker or Manager uses the [cloud sign-in for its account](agent-sign-ins.md#the-accounts-of-a-person). A move checks that sign-in before it reserves a computer. When a new Worker waits for setup, the request names its account.
+
 Cloud computers are on in each home. Nothing runs and nothing costs money before a person connects Fly.io. The User or The Boss can turn them off. While they are off, the home makes no cloud computer, gives none new work and offers no agent for them, and the screens do not offer "Cloud". Boxes that exist finish their turn, sleep and keep their work. A person still sees them. A box whose Ticket is Done or deleted costs money, so the home still checks it and deletes it.
 
 ```sh

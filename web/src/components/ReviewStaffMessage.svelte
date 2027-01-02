@@ -37,8 +37,8 @@
   <ReviewSentLine {composer} />
   <ReviewReplyInput bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:text={composer.text}
-    bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.canAttach}
-    sendDisabled={!composer.ready} preserveHeight sending={composer.sending} note={composer.returnedNote ?? composer.heldNote}
+    bind:intakeBusy={composer.intakeBusy} bind:voiceActive
+    preserveHeight sending={composer.sending} note={composer.returnedNote ?? composer.heldNote}
     placeholder={`Message ${name}…`} label={`Message ${name}`} sendLabel={`Send message to ${name}`}
     onSend={() => composer.send(0)} onError={problem => composer.error = problem} />
   {#if composer.error}<div class="review-chief-error"><ErrorLine error={composer.error} /></div>{/if}

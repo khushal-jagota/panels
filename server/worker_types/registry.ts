@@ -120,6 +120,7 @@ export class WorkerTypeRegistry {
       worker_profile_id: profile.specialist_skill,
       creatable: !RETIRED_WORKER_TYPES.has(worker_type),
       default_backend: profile.default_backend,
+      default_account_id: profile.default_account_id,
       default_model: profile.default_model,
       default_reasoning_effort: profile.default_reasoning_effort,
     };

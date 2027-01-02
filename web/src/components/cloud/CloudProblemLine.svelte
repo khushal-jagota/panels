@@ -24,7 +24,7 @@
   const problem = $derived(cloud?.problem ?? null);
   const drivers = createQuery(() => queries.drivers());
   const signIns = createQuery(() => ({ ...queries.agentSignIns(), enabled: problem?.kind === "sign_in" }));
-  const signIn = $derived(problem?.kind === "sign_in" ? signIns.data?.sign_ins.find(({ backend_key }) => backend_key === problem.account) : undefined);
+  const signIn = $derived(problem?.kind === "sign_in" ? signIns.data?.sign_ins.find(item => (item.account_id ?? item.backend_key) === problem.account) : undefined);
   const words = $derived(problem && cloudProblemWords(problem, owner.kind, drivers.data?.drivers, signIn, isDone));
   /** What the home found at a press, when it is not what the person saw. */
   let found = $state<KeptCloudWork | null>(null);
@@ -45,7 +45,7 @@
   const isLink = (step: CloudStep): step is CloudLink => step in hrefs;
   function act(step: CloudAct): unknown {
     switch (step) {
-      case "sign_in": return problem?.kind === "sign_in" ? setUpCloud({ agent, again: problem.account }) : undefined;
+      case "sign_in": return problem?.kind === "sign_in" ? setUpCloud({ agent: problem.account || agent, again: problem.account }) : undefined;
       case "try_again": return tryAgain(machineId);
       case "start_new": return startNew(machineId);
       case "ask_to_push": return askToPush(owner, conversationId);

@@ -6,7 +6,7 @@ import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
 import { save_message_pages } from '../../message_pages/data.ts';
-import { settle_message } from '../../../message_delivery/data/messages.ts';
+import { message_row, settle_message } from '../../../message_delivery/data/messages.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
 import { newest_setting } from '../../../core/setting_names.ts';
@@ -15,6 +15,7 @@ import { conversation_machine_id } from '../../../machines/conversation_machine.
 import { write_bindings } from '../../start_admission/index.ts';
 import type { AdmissionDatabase, StartRequest } from '../../start_admission/contracts.ts';
 import { AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS } from '../../runtime/configuration.ts';
+import { read_stages_in_files } from '../../../starting_files/homes.ts';
 import { read_known_stages, read_ticket, stages_for_worker } from '../../../tickets/data/index.ts';
 import { stage_change_note } from '../../../runtime/logic/stage_change_note.ts';
 import { has_current_filed_text } from '../../../tickets/data/filed_texts.ts';
@@ -730,10 +731,20 @@ export class ConversationStore
     apply_facts(tx, conversation_id, lifecycle);
     const refusal = payloads.find((payload) => payload.kind === 'prompt_delivery_refused');
     const uncertain = payloads.find((payload) => payload.kind === 'prompt_delivery_uncertain');
+    // Keep the interruption notice available for the automatic retry of this prompt.
+    const retrying =
+      uncertain &&
+      message_row(tx, conversation_id, uncertain.sender_message_id)?.state === 'sending';
     this.#settle_delivery(
       tx,
       conversation_id,
-      lifecycle.filter((fact) => fact.status === S.refused || fact.status === S.unknown),
+      lifecycle
+        .filter((fact) => fact.status === S.refused || fact.status === S.unknown)
+        .map((fact) =>
+          retrying && fact.kind === 'attempt' && fact.status === S.unknown
+            ? { ...fact, status: S.suppressed }
+            : fact,
+        ),
       {
         failure_reason: refusal
           ? recovery_refusal(refusal.refusal_reason)
@@ -975,6 +986,7 @@ export class ConversationStore
             ticket,
             has_current_filed_text(sql, ticket),
             ticket_repositories_text(sql, ticket),
+            read_stages_in_files(sql, ticket_id),
           ),
           told_stages: { ticket_id, told: stages_for_worker(ticket.workflow) },
         };

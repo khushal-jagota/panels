@@ -13,10 +13,11 @@ export function prepare_admission(
   return database.read((sql) => {
     if (!current_definition(sql, run))
       throw new PlannerError('stale_claim', 'source admission changed');
-    const script = read_source(sql, run.source_id).active_script!;
+    const source = read_source(sql, run.source_id);
     return {
       run,
-      script_text: script.text,
+      agent: { home: database, principal: source.responsible },
+      script_text: source.active_script!.text,
       previous: latest_observations(
         sql,
         run.required_outputs.map((x) => x.measure_id),

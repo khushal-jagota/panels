@@ -3,7 +3,7 @@ import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 
 export interface RunChoice {
   readonly backend_key: BackendInstanceId;
-  /** Null: nobody named an account, so the default runs. A conversation always has one. */
+  /** An incomplete choice cannot start a conversation. */
   readonly account_id: string | null;
   readonly model: string;
   readonly reasoning_effort: string | null;
@@ -16,7 +16,7 @@ export interface SelectionChange {
 }
 export interface NamedChoice {
   readonly backend_key?: BackendInstanceId | null;
-  /** Null names the default account. Absent names none. */
+  /** Older clients can send null or omit the account. */
   readonly account_id?: string | null;
   readonly model?: string | null;
   readonly reasoning_effort?: string | null;
@@ -38,10 +38,6 @@ export function names_a_choice(named: NamedChoice): boolean {
     named.model != null ||
     named.reasoning_effort !== undefined
   );
-}
-/** A choice that names no account keeps the saved one. Null is a choice too: the default. */
-export function kept_account(named: string | null | undefined, saved: string | null) {
-  return named === undefined ? saved : named;
 }
 export function whole_pick(
   named: NamedChoice,
@@ -73,9 +69,7 @@ export function whole_pick(
     });
   const pick: RunChoice = {
     backend_key,
-    account_id: options.backend_fixed
-      ? (named.account_id ?? base.account_id)
-      : kept_account(named.account_id, same_backend ? base.account_id : null),
+    account_id: named.account_id ?? (same_backend ? base.account_id : null),
     model: named.model != null && named.model.trim() ? named.model : base.model,
     reasoning_effort:
       named.reasoning_effort !== undefined

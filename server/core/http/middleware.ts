@@ -27,7 +27,6 @@ import { ClientLiveStreams, count_live_stream } from './live_streams/index.ts';
 import { track_stream_close, type StreamCloseSink } from './live_streams/records.ts';
 import { SERVER_LOCATION_PATH } from '../../server_link/contracts.ts';
 import { gzip_response } from './gzip.ts';
-import { pages_as_links } from '../../ios_compatibility/shown_pages.ts';
 import { named_work, request_work_name } from '../slow_tasks.ts';
 const SEND_PATHS = [
   /^\/api\/conversation\/conversations\/[^/]+\/send$/,
@@ -387,8 +386,6 @@ export function installMiddleware(
     ).releaseWorkspace?.();
     if (String(reply.getHeader('content-type') ?? '').startsWith('application/json')) {
       reply.header('content-type', 'application/json');
-      if (client?.kind === 'ios' && (typeof payload === 'string' || Buffer.isBuffer(payload)))
-        payload = pages_as_links(client, String(payload));
     }
     if (reply.statusCode === 307 || reply.statusCode === 304) reply.removeHeader('content-type');
     return named_work(

@@ -92,7 +92,7 @@ const message_outcomes: Readonly<Record<MessageStatusOutcome, string>> = {
   preparing_files: 'preparing files on the recipient machine',
   delivered: 'delivered',
   refused: 'delivery refused',
-  uncertain: 'delivery uncertain',
+  uncertain: 'recorded',
   discarded: 'discarded',
   recorded: 'recorded',
 };
@@ -524,6 +524,14 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
       ?.gating_field,
   );
 }
+const starting_file_address = ({ values }: Invocation): string =>
+  `/api/starting-files/${[values.file_set, ...values.path.split('/')].map((part) => quote(part)).join('/')}`;
+async function find_starting_file(inv: Invocation): Promise<Body | undefined> {
+  const { starting_files } = await send(inv, 'GET', '/api/starting-files');
+  return starting_files.find(
+    (file: Body) => file.file_set === inv.values.file_set && file.path === inv.values.path,
+  );
+}
 /** skill edit and worker-type skill: a description, a body, or both. */
 async function skill_patch(inv: Invocation): Promise<Body> {
   const patch: Body = {};
@@ -796,10 +804,13 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
         data.manager.launch_configuration.employee_launch_reasoning_effort,
     });
   const account_id = data.manager?.launch_configuration.employee_account_id;
-  if (account_id != null)
-    header[inv.values.as_json ? 'employee_account_id' : 'employee_account'] = inv.values.as_json
-      ? account_id
-      : await account_name(inv, account_id);
+  if (account_id != null) {
+    if (inv.values.as_json) header.employee_account_id = account_id;
+    else {
+      const account = await account_name(inv, account_id);
+      if (account !== null) header.employee_account = account;
+    }
+  }
   Object.assign(header, {
     page_read: `${CLI_COMMAND} page show --manager ${id}`,
     page_edit: `${CLI_COMMAND} page edit --manager ${id}`,
@@ -916,7 +927,7 @@ function history_note(kind: HistoryMessageRows[string], payload: Body): string {
     case 'prompt_refused':
       return ` [Not delivered · ${payload.refusal_detail ?? payload.refusal_reason.replaceAll('_', ' ')}]`;
     case 'prompt_uncertain':
-      return ' [Delivery unconfirmed]';
+      return '';
     case 'prompt_discarded':
       return ' [Not delivered · no longer applicable]';
     case 'prompt':
@@ -1010,15 +1021,12 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         ),
       );
     case 'subagent start': {
-      const account_id =
-        v.account == null
-          ? null
-          : await account_id_for(
-              inv,
-              v.backend,
-              v.account,
-              (await send(inv, 'GET', '/api/subagents')).machine_id,
-            );
+      const account_id = await account_id_for(
+        inv,
+        v.backend,
+        v.account,
+        v.account == null ? null : (await send(inv, 'GET', '/api/subagents')).machine_id,
+      );
       data = await send(inv, 'POST', '/api/subagents', {
         json_body: {
           program: v.backend,
@@ -1248,6 +1256,40 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           `\n\n${scalar(data.skill_names.length)} skills hold something this build does not have`;
       return emit(data, as_json, human);
     }
+    case 'starting-file list':
+      data = await send(inv, 'GET', '/api/starting-files');
+      return emit(
+        data,
+        as_json,
+        lines(data.starting_files, (file) =>
+          [file.file_set, file.path, file.read_when].filter(Boolean).map(scalar).join('  '),
+        ),
+      );
+    case 'starting-file show': {
+      const file = await find_starting_file(inv);
+      if (!file) return fail_validation(inv, `${v.file_set} has no file ${v.path}`);
+      return as_json ? emit(file, true, '') : raw(file.text);
+    }
+    case 'starting-file save': {
+      const file: Body = {
+        ...(v.read_when == null ? {} : { read_when: v.read_when }),
+        text: await read_text(inv, { inline: 'message', label: 'file text' }),
+      };
+      data = (await find_starting_file(inv))
+        ? await send(inv, 'PATCH', starting_file_address(inv), { json_body: file })
+        : await send(inv, 'POST', '/api/starting-files', {
+            json_body: { file_set: v.file_set, path: v.path, ...file },
+          });
+      return emit(data, as_json, `${scalar(data.path)} saved`);
+    }
+    case 'starting-file rename':
+      data = await send(inv, 'PATCH', starting_file_address(inv), {
+        json_body: { path: v.new_path },
+      });
+      return emit(data, as_json, `${scalar(v.path)} is now ${scalar(data.path)}`);
+    case 'starting-file delete':
+      data = await send(inv, 'DELETE', starting_file_address(inv));
+      return emit(data, as_json, `${scalar(data.path)} deleted`);
     case 'project repositories': {
       data = await send(inv, 'GET', '/api/github/repositories');
       const words = String(v.search ?? '')
@@ -1668,6 +1710,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           detail.machine_id ?? null,
         );
       }
+      if (v.backend != null && v.account == null)
+        body.employee_account_id = await account_id_for(inv, v.backend, null, null);
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/restart-worker`, {
         json_body: body,
       });
@@ -1738,6 +1782,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         );
       }
       if (v.project != null) body.project = v.project;
+      if (v.backend != null && v.account == null)
+        body.employee_account_id = await account_id_for(inv, v.backend, null, null);
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
       let human = `Created manager ${scalar(data.id)}.`;
@@ -1748,13 +1794,14 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         human += ` Startup ${scalar(fate)}.`;
         if (fate === 'queued' && startup.queue_position != null)
           human += ` Queue position: ${scalar(startup.queue_position)}.`;
-        if (['refused', 'uncertain', 'failed'].includes(fate)) {
+        if (['refused', 'failed'].includes(fate)) {
           const reason = startup.refusal_reason || startup.error;
           if (reason) human += ` ${scalar(reason)}`;
           human += `\nThe manager is saved. Inspect: ${CLI_COMMAND} manager show ${scalar(data.id)}`;
-          human += ['uncertain', 'failed'].includes(fate)
-            ? '\nCheck its conversation before any resend. Do not create it again.'
-            : `\nRetry on this manager: ${CLI_COMMAND} send-message --manager ${scalar(data.id)} --message "Start now."`;
+          human +=
+            fate === 'failed'
+              ? '\nCheck its conversation before any resend. Do not create it again.'
+              : `\nRetry on this manager: ${CLI_COMMAND} send-message --manager ${scalar(data.id)} --message "Start now."`;
         }
       }
       return emit(data, as_json, human);
@@ -1790,6 +1837,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           detail.machine_id ?? null,
         );
       }
+      if (v.backend != null && v.account == null)
+        body.employee_account_id = await account_id_for(inv, v.backend, null, null);
       data = await send(inv, 'PUT', settings, { json_body: body });
       return emit(
         data,

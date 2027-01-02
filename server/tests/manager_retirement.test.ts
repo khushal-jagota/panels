@@ -68,7 +68,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   configure_conversation_start(db, { db_path: f.database_path, workspace_root: '/synthetic' });
   db.write((tx) =>
     tx.run(
-      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+      "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-primary',NULL)",
     ),
   );
   const garden = manager(db, 'Garden');

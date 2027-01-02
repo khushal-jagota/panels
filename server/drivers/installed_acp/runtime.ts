@@ -37,7 +37,9 @@ export function machine_agent(machine_id: string): ExecutorDriver | null {
     return configured_agent(machine_id, machine_configuration('installed-acp.json'));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-      console.warn('Check the owner, permissions and contents of /etc/panels/installed-acp.json.');
+      console.warn(
+        'Check the owner, permissions and contents of /etc/regular-staff/installed-acp.json.',
+      );
     return null;
   }
 }
@@ -139,7 +141,7 @@ export function configured_agent(machine_id: string, value: unknown): ExecutorDr
                         latest_version: null,
                         update_available: false,
                         detail:
-                          'Ask the machine administrator to set update_command in /etc/panels/installed-acp.json.',
+                          'Ask the machine administrator to set update_command in /etc/regular-staff/installed-acp.json.',
                       },
               diagnoses: installed ? [] : [missing],
               models_complete: installed,

@@ -112,6 +112,8 @@ export interface DriverManifest {
    * folder, two logins mix. Then, or without proof, say `one`.
    */
   readonly accounts: 'one' | 'several';
+  /** This driver uses the login folders of the named program. */
+  readonly accounts_from?: string;
   /** Absent: the program has no modes here, and it can ask. */
   readonly access?: DriverAccess;
   readonly launcher_environment_names: readonly string[];

@@ -5,7 +5,7 @@ const TRIGGERS =
 const DIRTY =
   "SELECT conversation_id FROM signal_publication_dirty WHERE conversation_id IN ('rose','fern')";
 
-/** Old conversations keep their login, and nobody has named an account yet. */
+/** Old conversations keep their login, and older choices keep the original login. */
 export function agent_accounts_upgrade(tx: TransactionSql) {
   tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at)
     VALUES('rose','claude','garden','full',1),('fern','garden-agent','garden','full',2)`);
@@ -23,8 +23,8 @@ export function agent_accounts_upgrade(tx: TransactionSql) {
         'SELECT count(*) AS count FROM conversations WHERE account_id IS NULL',
       ),
       ticket: sql.get("SELECT title,employee_account_id FROM tickets WHERE id='t_rose'"),
-      managers_with_account: sql.get(
-        'SELECT count(*) AS count FROM managers WHERE manager_account_id IS NOT NULL',
+      managers_without_account: sql.get(
+        'SELECT count(*) AS count FROM managers WHERE manager_account_id IS NULL',
       ),
       accounts: sql.all('SELECT * FROM agent_accounts'),
       update_trigger: sql
@@ -38,8 +38,8 @@ export function agent_accounts_upgrade(tx: TransactionSql) {
         { conversation_id: 'rose', backend_key: 'claude', account_id: 'claude' },
       ],
       without_account: { count: 0 },
-      ticket: { title: 'Prune', employee_account_id: null },
-      managers_with_account: { count: 0 },
+      ticket: { title: 'Prune', employee_account_id: 'claude' },
+      managers_without_account: { count: 0 },
       accounts: [],
       update_trigger: true,
       published_again: [],

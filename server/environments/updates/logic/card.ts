@@ -4,7 +4,6 @@ import type {
   UpdateCardExperience,
   UpdateCardMachine,
   UpdateCardView,
-  UpdateInterruption,
 } from '../view_contracts.d.ts';
 
 export const update_copy = {
@@ -138,18 +137,20 @@ function settled(facts: UpdateCardFacts): Pick<UpdateCardView, 'title' | 'tone' 
   return { title: 'Not checked for updates', tone: 'done', detail: null };
 }
 
+export function working_agents_message(count: number): string | null {
+  if (!count) return null;
+  return `You have ${count} ${count === 1 ? 'agent' : 'agents'} working.`;
+}
+
 function impact(facts: UpdateCardFacts): UpdateCardView['impact'] {
-  const interruption: UpdateInterruption | null | undefined =
-    facts.state === 'available'
+  const interruption =
+    facts.state === 'available' || facts.allowed_actions.includes('retry')
       ? facts.interruption
-      : facts.state === 'updating' ||
-          (facts.state === 'failed' && facts.allowed_actions.includes('retry'))
+      : facts.state === 'updating'
         ? facts.attempt?.interruption
         : null;
-  if (!interruption) return null;
-  return interruption.stops_agents
-    ? { sentence: 'This update stops active work', agents: interruption.agents }
-    : { sentence: 'Work continues', agents: [] };
+  const sentence = working_agents_message(interruption?.agents.length ?? 0);
+  return sentence ? { sentence, agents: [] } : null;
 }
 
 function card_machines(facts: UpdateCardFacts): readonly MachineUpdateState[] {

@@ -132,6 +132,62 @@ def verify_run_commit(run, sha):
         raise ValueError("Native artifact revision is not the recorded run's tested merge")
 
 
+def install_script(old_sha):
+    scripts = {file["name"] for file in github(f"contents/scripts?ref={old_sha}")}
+    # A release from before the new names has only the old script.
+    name = next(name for name in ("regular_staff_install.py", "panels_install.py") if name in scripts)
+    script = github(f"contents/scripts/{name}?ref={old_sha}")
+    (ROOT / "predecessor-install.py").write_bytes(base64.b64decode(script["content"]))
+
+
+def public_mac(start, tag):
+    if not MAC or not all(re.fullmatch(r"server-[a-f0-9]{40}-[0-9]+-[0-9]+", value)
+                          for value in (start, tag)):
+        raise ValueError("Select two public server tags for the Mac proof")
+    old_sha, previous = public_predecessor(start)
+    release = github(f"releases/tags/{tag}")
+    ids = {asset["name"]: asset["id"] for asset in release["assets"]}
+    target = github(f"releases/assets/{ids['publication.json']}")
+    source = target["source_run"]
+    sha = source["source_sha"]
+    if (release["draft"] or release["prerelease"] or release["tag_name"] != tag
+            or tag != f"server-{sha}-{source['run_id']}-{source['run_attempt']}"
+            or source["repository"] != REPO or source["ref"] != "refs/heads/main"
+            or sha != release["target_commitish"] or sha == old_sha
+            or target["mac_home"]["manifest"]["app_sha"] != sha):
+        raise ValueError("Expected a distinct published Mac release from this repository")
+    candidate = {"sha": sha, "tag": tag, "release_id": release["id"]}
+    for name, info, member, dest in [
+        ("mac-home.zip", target["mac_home"], "panels-app.tar.gz", SERVER_ASSET),
+        ("mac.zip", target["mac"], MACHINE_MEMBER, "machine.zip"),
+    ]:
+        if ids[name] != info["artifact_id"]:
+            raise ValueError(f"Wrong release asset for {name}")
+        github(f"releases/assets/{ids[name]}", FEED / dest)
+        archive = ROOT / member
+        extract(FEED / dest, member, archive)
+        if digest(archive) != info["archive_sha256"]:
+            raise ValueError(f"Wrong public archive for {name}")
+        archive.unlink()
+        candidate[name] = info["archive_sha256"]
+    install_script(old_sha)
+    (FEED / "releases.json").write_text(json.dumps([release]))
+    (FEED / "publication.json").write_text(json.dumps(target))
+    (FEED / "public-assets.json").write_text(json.dumps({
+        str(ids[name]): file for name, file in [
+            ("publication.json", "publication.json"), ("mac-home.zip", SERVER_ASSET),
+            ("mac.zip", "machine.zip")]}))
+    (ROOT / "predecessor.sha").write_text(old_sha)
+    (ROOT / "candidate.sha").write_text(sha)
+    evidence = ROOT / "evidence"
+    evidence.mkdir()
+    (evidence / "qualification-inputs.json").write_text(json.dumps({
+        "mode": "public Mac", "harness_sha": os.environ["GITHUB_SHA"],
+        "predecessor": {"sha": old_sha, **previous}, "candidate": candidate,
+    }, indent=2))
+    print(f"Public Mac update from {start} to {tag}")
+
+
 def main():
     FEED.mkdir(parents=True)
     for part in ["server", "machine"]:
@@ -140,6 +196,8 @@ def main():
     if (manual or os.environ.get("REPLAY_FROM")) and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
         raise ValueError("Only an explicit manual rehearsal can reuse another build")
     replay_from = os.environ.get("REPLAY_FROM", "")
+    if os.environ.get("REPLAY_TO", "").startswith("server-"):
+        return public_mac(replay_from, os.environ["REPLAY_TO"])
     if replay_from.startswith("server-"):
         old_sha, prior_evidence = public_predecessor(replay_from)
     elif replay_from:
@@ -186,11 +244,7 @@ def main():
         raise ValueError("Candidate build differs from workflow commit")
     if sha == old_sha:
         raise ValueError("Distinct installed revisions are required")
-    scripts = {file["name"] for file in github(f"contents/scripts?ref={old_sha}")}
-    # A release from before the new names has only the old script.
-    name = next(name for name in ("regular_staff_install.py", "panels_install.py") if name in scripts)
-    script = github(f"contents/scripts/{name}?ref={old_sha}")
-    (ROOT / "predecessor-install.py").write_bytes(base64.b64decode(script["content"]))
+    install_script(old_sha)
     machine_asset = "mac.zip" if MAC else "linux-executor.zip"
     app = {"manifest": manifest, "archive_sha256": home_digest, "artifact_id": 2,
            "artifact_source": "github-release"}

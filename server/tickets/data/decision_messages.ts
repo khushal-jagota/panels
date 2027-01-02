@@ -1,3 +1,4 @@
+import { DISCUSSION_RULE } from '../logic/discussion.ts';
 import { actor_name } from '../../agent_identity/data.ts';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
@@ -137,7 +138,7 @@ export function not_filed_text(options: {
   const missing = unread.filter((decision) => decision.delivery !== 'delivered');
   const files = missing.reduce((count, decision) => count + decision.attachment_count, 0);
   if (names_notes && files === 0)
-    return `${notes}\nChange your work if the note asks for it. Then file again with --read-note ${last.proposal_id}.`;
+    return `${notes}\n${DISCUSSION_RULE} When filing, use --read-note ${last.proposal_id}.`;
   if (missing.some((decision) => !decision.comes_after_turn))
     return (
       `${notes}\n${files > 0 ? `The note has ${files_text(files)}. ` : ''}Its message did not arrive. ` +

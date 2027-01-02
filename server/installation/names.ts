@@ -25,6 +25,8 @@ export const INSTALLED_NAMES = {
     earlier: ['.local/share/panels-home'],
   },
   home_service: { newest: 'com.regularstaff.home', earlier: ['com.panels.home'] },
+  /** It moves a home from the earlier names to the newest ones, and then it goes. */
+  home_move_service: { newest: 'com.regularstaff.home-move', earlier: [] },
   command: { newest: '.local/bin/panels', earlier: [] },
   staff_command: { newest: '.local/bin/staff', earlier: [] },
   linux_home_update_service_prefix: { newest: 'panels-home-update-', earlier: [] },
@@ -46,6 +48,11 @@ export const INSTALLED_NAMES = {
     newest: 'com.regularstaff.machine',
     earlier: ['com.panels.executor.typescript'],
   },
+  /** The bundle identifier of that app. macOS keeps a person's permissions under it. */
+  mac_joined_machine_app_identifier: {
+    newest: 'com.regularstaff.machine.app',
+    earlier: ['com.panels.executor.typescript.app'],
+  },
   /** The bundle identifier of the Messages helper. macOS keeps a person's permissions under it. */
   mac_messages_helper_identifier: {
     newest: 'com.regularstaff.messages-helper',
@@ -58,7 +65,7 @@ export const INSTALLED_NAMES = {
   },
   mac_app_data: {
     newest: 'Library/Application Support/Regular Staff',
-    earlier: ['Library/Application Support/Panels'],
+    earlier: [],
   },
   linux_app_data: { newest: '.local/share/regular-staff', earlier: [] },
   linux_app_versions: { newest: 'versions', earlier: [] },
@@ -77,6 +84,8 @@ export const INSTALLED_NAMES = {
     newest: 'regular-staff-machine',
     earlier: ['panels/executor-typescript'],
   },
+  /** Below `.local/share`: the programs of agents that Regular Staff installed in the account. */
+  agent_programs_folder: { newest: 'regular-staff-agents', earlier: ['panels'] },
   linux_joined_machine_service: {
     newest: 'regular-staff-machine.service',
     earlier: ['panels-executor-typescript.service'],
@@ -107,9 +116,19 @@ export const INSTALLED_NAMES = {
   // In the temporary folder of the system.
   app_temporary_folder_prefix: {
     newest: 'regular-staff-this-mac-',
-    earlier: ['panels-this-mac-'],
+    earlier: [],
   },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },
 } satisfies Record<string, InstalledName>;
+/** Beside the home, so a person can read the report of a move also if the home does not start. */
+export function home_move_folder(root: string): string {
+  const { mac_home_folder: mac, linux_home_folder: linux } = INSTALLED_NAMES;
+  return (
+    [mac, linux].reduce((path, { newest, earlier }) => {
+      const old = earlier.find((name) => path.replace(/-\d+$/, '').endsWith('/' + name));
+      return old ? path.replace('/' + old, () => '/' + newest) : path;
+    }, root) + '.move'
+  );
+}
 /** Every form that a reader must find, with the newest first. */
 export const every_form = (name: InstalledName): string[] => [name.newest, ...name.earlier];

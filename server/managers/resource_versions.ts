@@ -4,8 +4,6 @@ import { admitCommand } from '../core/authority/intake.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import type { FastifyRequest } from 'fastify';
 import type { Clock } from '../core/clock.ts';
-import { declared_client } from '../client_versions/identity.ts';
-import { html_blocks_as_links } from '../ios_compatibility/page_html_blocks.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
 import { manager_workspace_document } from './views.ts';
@@ -39,11 +37,7 @@ export class ManagerDocumentResources implements ResourceProvider {
     if (key === '/api/managers/chief/page') {
       return {
         revision: String(read_page(sql, CHIEF_ID).page_revision),
-        read: () =>
-          html_blocks_as_links(
-            declared_client(request.headers['x-regular-staff-client']),
-            read_page(sql, CHIEF_ID),
-          ),
+        read: () => read_page(sql, CHIEF_ID),
       };
     }
     if (key === '/api/managers/chief/review-page')

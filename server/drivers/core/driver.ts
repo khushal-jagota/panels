@@ -8,6 +8,7 @@ import type { ExecutorDriver } from './executor.ts';
 import type { DriverHost } from './host.ts';
 import type { BackendInstanceId, DriverKind } from './identity.ts';
 import type { DriverManifest } from './manifest.ts';
+import type { DriverSavedPaths } from './saved_paths.ts';
 import type { SelectionTransitionInput, SelectionTransitionPlan } from './selection.ts';
 import type { DriverSignInController } from './sign_in.ts';
 import type { DriverStatus } from './status.ts';
@@ -25,6 +26,8 @@ export interface AgentDriver<Config> {
   readonly capabilities: BackendCapabilities;
   plan_selection_transition(input: SelectionTransitionInput): SelectionTransitionPlan;
   readonly home_instructions_file: string;
+  /** Only for a program that finds something by the path of a folder where an agent works. */
+  saved_paths?(): Promise<DriverSavedPaths>;
   readonly config: { parse(raw: unknown): Config; defaults(host: DriverHost): Config };
   create(
     input: DriverCreateInput<Config>,

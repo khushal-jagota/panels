@@ -9,6 +9,7 @@ const numeric_fields = [
   'outbox_format',
   'failure_records_version',
   'closed_pages',
+  'page_links',
 ] as const;
 
 /** The middleware already checked the header. It names the caller and grants nothing. */

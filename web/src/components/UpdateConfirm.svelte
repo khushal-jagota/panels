@@ -1,20 +1,19 @@
 <script lang="ts">
-  import { updateApp } from "../desktop/computer";
+  import { working_agents_message } from "../../../server/environments/updates/logic/card";
   import { tick } from "svelte";
   import Button from "./Button.svelte";
   import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
   import { updateWords } from "../lib/updates/logic/presentation";
   import type { UpdateStatus } from "../lib/updates/contracts";
 
-  let { onconfirm, oncancel, mac = false, checkWarning = null }: {
+  let { onconfirm, oncancel }: {
     onconfirm: (status: UpdateStatus | undefined) => void;
     oncancel?: () => void;
-    mac?: boolean;
-    checkWarning?: string | null;
   } = $props();
   let dialog: HTMLDialogElement;
   let status = $state.raw<UpdateStatus>();
   const words = $derived(updateWords(status).confirm);
+  const message = $derived(working_agents_message(status?.interruption?.agents?.length ?? 0));
   const heading = $props.id();
 
   export async function open(offer?: UpdateStatus): Promise<void> {
@@ -44,16 +43,7 @@
 <dialog bind:this={dialog} aria-labelledby={heading} data-update-confirm oncancel={cancel}>
   <form onsubmit={confirm}>
     <h2 id={heading}>{words.title}</h2>
-    <p>{mac ? `The ${updateApp} restarts after the update.` : words.lead}</p>
-    {#if status?.interruption?.stops_agents}
-      <p class="warning">{status.detail ?? words.interruption}</p>
-    {/if}
-    {#if checkWarning}
-      <p class="warning">{checkWarning}</p>
-    {/if}
-    {#each status?.card?.warnings ?? [] as warning (warning)}
-      <p class="warning">{warning}</p>
-    {/each}
+    {#if message}<p>{message}</p>{/if}
     <footer>
       <Button variant="ghost" onclick={() => cancel()}>{words.cancel}</Button>
       <Button variant="primary" type="submit">{words.action}</Button>
@@ -67,6 +57,5 @@
   form { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
   h2 { font-size: var(--type-row); font-weight: var(--weight-title); color: var(--tone-strong); margin: 0; }
   p { color: var(--tone-secondary); margin: 0; }
-  .warning { overflow-wrap: anywhere; color: var(--accent-attention); }
   footer { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 </style>

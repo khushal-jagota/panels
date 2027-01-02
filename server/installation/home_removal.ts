@@ -50,7 +50,7 @@ import type { HomeInstallHost, HomePlace, HomeServiceControl, LeftThing } from '
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { home_paths } from './home_work.ts';
 import { remove_leftovers } from './leftovers.ts';
-import { every_form, INSTALLED_NAMES } from './names.ts';
+import { every_form, home_move_folder, INSTALLED_NAMES } from './names.ts';
 import { HomeRefusal, refusal_words } from './refusal_words.ts';
 
 export interface HomeRemovalDependencies {
@@ -400,7 +400,7 @@ async function find_outside(
       usual_links.map(async (path) => ({ path, proof: await proof_of(path) })),
     ),
     comeback_units: starts.comeback_units,
-    scratch,
+    scratch: present(home_move_folder(root)) ? [...scratch, home_move_folder(root)] : scratch,
     simulators: host.system === 'darwin' ? await own_simulators(paths) : [],
     tailscale_port: same_port || port_in_use ? null : port,
     left,
@@ -642,8 +642,10 @@ async function stays_for_others(host: HomeInstallHost, port: number): Promise<Le
   const at_home = (...names: string[]) => join(host.account_home, ...names);
   const administrator = `An administrator put it there, so only an administrator can delete it. This does it: sudo sh regular_staff_keep_running.sh --remove ${username}`;
   const known: [string, string][] = [
-    [at_home('.local/share/panels/backends'), 'The programs of the agents. The agents stay.'],
-    [at_home('.local/share/panels/npm'), 'It updates the programs of the agents.'],
+    ...every_form(INSTALLED_NAMES.agent_programs_folder).flatMap((name): [string, string][] => [
+      [at_home('.local/share', name, 'backends'), 'The programs of the agents. The agents stay.'],
+      [at_home('.local/share', name, 'npm'), 'It updates the programs of the agents.'],
+    ]),
     ...account_driver_folders({ HOME: host.account_home }).map((path): [string, string] => [
       path,
       'The agents use it, also for work outside this home. The agents stay.',

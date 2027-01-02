@@ -546,6 +546,7 @@ enum NativeClientIdentity {
         let build: Int?
         /// This app closes the page of an agent that asks first (`SealedPage`).
         let closed_pages = 1
+        let page_links = 1
         /// The app knows the links and the reply name of Regular Staff. A home then uses them.
         let address_scheme = AppLink.scheme
     }

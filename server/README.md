@@ -4,7 +4,8 @@ This package is the Regular Staff backend. The home server and the machine code 
 
 `server/main.ts` selects the production entry in normal mode. Normal startup requires real backend and environment bindings, and it fails clearly when one is missing. The test-mode switch selects the bare fixture entry in the same file. A test-mode entry does not establish production composition.
 
-`ios_compatibility/check.ts` hashes the accepted production TypeScript inventory, eight fixed JSON inputs and any Python script a built-in driver ships (none today). It includes raw comments and sorts paths component by component. The checker and HTTP middleware share `ios_compatibility/policy.ts` for the native build floor. The agent doing a release writes and commits `ios_compatibility/review.json` after it checks iOS compatibility. Its `contract_sha256` must match the current contract, so any change to these inputs needs a new review. With `server/node_modules` installed, print the current value with `node -e "import('./server/ios_compatibility/check.ts').then(async (m) => console.log(await m.contract_digest('.')))"` from the repository root. Missing fixed inputs, including the generated migration graph, fail the check. The main-only publication workflow reads that review from HEAD in a clean tree and records its commit author. Signed-device evidence remains a separate requirement.
+The [iPhone build policy](../docs/ios-compatibility.md) sets one minimum for reads, actions and streams. Publication includes it in the client versions.
+
 The source CLI at `server/cli/main.ts` connects all seventeen operator commands.
 `environment app-build` uses the release builder. `environment run` replaces its process
 with the prepared repository's CLI and retains its reserved listener. `serve` uses the
@@ -81,7 +82,7 @@ A step receives the same transaction capability as a state transition. It must n
 
 ## Test selection and current boundaries
 
-The browser checks in `tests/e2e/*.spec.ts` run against this server. `typescript-backend.yml` runs them on selected staging pull requests and all staging pushes, on schedule or by hand. Each test builds its database with `server/installation/database_main.ts`, supplies private homes, and passes a bound listener. Tests that need scripted backends or `/api/test` routes start `server/test_host.ts`; the others start `server/main.ts`, which in test mode runs no conversation system.
+The browser checks in `tests/e2e/*.spec.ts` run against this server. `typescript-backend.yml` runs them on staging pushes, on schedule or by hand. Each test builds its database with `server/installation/database_main.ts`, supplies private homes, and passes a bound listener. Tests that need scripted backends or `/api/test` routes start `server/test_host.ts`; the others start `server/main.ts`, which in test mode runs no conversation system.
 
 Registered areas supply their domain routes and projections. The conversation test host supplies a scripted backend through the real core. The installer runs schema steps; startup never does. Embedded `startServer` has unavailable catalog/sign-in providers by default, while an explicit normal-mode embedding still permits generic machine probes. It is not a claim that all machine I/O is disabled.
 
@@ -120,6 +121,7 @@ The test host also supplies ten browser controls: signal `start`, `finish`, `mes
 | GET | `/conversations/:conversation_id/events/:sequence/detail` |
 | POST | `/conversations/:conversation_id/send` |
 | GET, HEAD | `/conversations/:conversation_id/files/:stored_file_id` |
+| GET | `/voice-transcriptions` |
 | POST | `/voice-transcriptions` |
 | POST | `/conversations/:conversation_id/interrupt` |
 | DELETE | `/conversations/:conversation_id/held-prompts/:held_prompt_id` |

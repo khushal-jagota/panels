@@ -383,8 +383,7 @@ Once external TestFlight is open, add every uploaded build to the external
 group after Apple processes it. Enter the build's **What to Test** notes.
 If App Store Connect asks for review, submit the build and wait for approval.
 Confirm that the external group lists the build as available for testing.
-Follow the [iOS compatibility review](../ops/ios/compatibility.md) for the
-server's iPhone version floor and the required TestFlight evidence. See
+Follow the [iPhone release order](../ops/ios/compatibility.md). See
 [Apple's external testing instructions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/).
 
 ## Small verification target
@@ -448,8 +447,8 @@ also sets its mode automatically.
 
 Every screen method needs a native reason in [the test inventory](../scripts/test-inventory.json).
 This applies to opt-in methods and any standalone screen harness as well.
-The required pull request check verifies the inventory and the iPhone ceiling.
-Raising the ceiling requires separate Chief approval. Use the shared fixtures
+The required pull request check verifies the inventory.
+Add a case only for a failure that no other test catches. Use the shared fixtures
 for design reviews, keep the screenshots and recordings, and retire capture-only
 methods when the review ends.
 
@@ -618,10 +617,9 @@ A code and a return address stay in the sheet and go into no log and no error.
 
 A program with several accounts has one row for each account, and only its first row has the
 version and the update. A model picker then lists the accounts in place of the programs, and
-`PickerRow` gives the ID of a row. A program with one account, and a home without
-`/api/agent-accounts`, name no account. "Add account" shows for the programs that the home names
-in `/api/drivers`. The launch argument `--show-add-account` shows it for each other program that can
-keep several logins apart.
+`PickerRow` gives the ID of a row. A program with one account shows only the program name. A model selection always saves the account ID, including for a Reviewer. Undo restores the account in the open conversation. "Add account" shows on the first
+row of each program with `several_accounts` in `/api/drivers`. The same rule controls the advice
+to add an account before replacing a login.
 
 In an open chat with Claude or Codex, the model picker can select another signed-in account on
 that machine. The next message carries the choice in the same conversation. If a turn is running,
@@ -1061,19 +1059,22 @@ local thumbnail remains until its stored replacement loads. Other files retain
 their filename and system preview. Video intake belongs to the composer upload flow.
 
 Chat and Review share the same answer cards. The conversation dock opens the current
-request above the message box. A permission keeps its own choices. The box holds a message for the end of the turn.
+request above the message box. A permission opens with the request visible. The header folds the request. Show all reveals
+the rest after 180 points in chat or 360 in Review. The home supplies the ordered lines.
+The phone compares each dated row with its own time zone. The first two answers are the
+negative and primary choices when both exist. The menu holds all other scopes. Cloud setup
+opens the waiting Worker on the web. The box holds a message for the end of the turn.
 A free-text question uses the box for an answer. Each answer has its own text and files.
 The chat draft returns when the question closes. [Review](Review.md) describes how the phone saves and sends answers.
 
 A credential request uses the same form in the thread and in Review. A pending card asks for the key name and the
 key in secure text entry, or one entry per named field, and a file field takes a file from
 Files and keeps only its text. Under each typed key it shows the length that the server's
-save rule keeps. Save and Decline call the owner's credential request path directly, never
+save rule keeps. Save and No call the owner's credential request path directly, never
 the outbox. A replacement whose key changed offers Review before a new save. A settled card
 is one item, such as "API key saved", with the result's delivery. If the agent refused
-delivery, Retry delivery sends the outcome again without the key. An uncertain result asks
-the owner to check the conversation. In the thread, a pending request is a "Needs a key"
-item that opens onto the form.
+delivery, Retry sends the outcome again without the key. An uncertain result asks
+the owner to check the conversation. The form opens immediately in both places.
 Typed values live only in the memory of the open conversation or Review card. They clear
 on save, on decline, when the request settles elsewhere, and when the owner leaves it. They survive
 a visit to another app, so a key can be copied from Safari. `--review` with
@@ -1550,7 +1551,14 @@ The sheet shows each item at once and prepares one at a time at low priority, so
 A picture stays dimmed until it is ready. If you press Send before that, the preparation gets a higher
 priority, the button shows "Preparing photo" or "Preparing video", and the sheet sends when it ends.
 A link card shows the title that the other app gives. Without a title it shows the site and the address.
-The sheet does not load the page.
+The sheet does not load the page. Before any upload or send, it checks each link after preparation.
+If a link is unreadable, the sheet keeps the note and recipient. Retry reads only the failed links.
+After recovery, tap Send. Cancel closes the sheet. With a nonblank note, “Send note without link”
+omits only unreadable links and keeps the other ready items.
+
+On the next iPhone build, use a test conversation. Paste a sample X link such as
+`https://x.com/example/status/123456789` into Review’s “Message the Boss” box.
+Send it and verify that the conversation receives the exact link once.
 
 Use keyboard dictation to speak a note.
 

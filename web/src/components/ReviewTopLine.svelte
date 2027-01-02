@@ -9,7 +9,7 @@
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import PageLine from "./pageHeader/PageLine.svelte";
   import PageLinePlace from "./pageHeader/PageLinePlace.svelte";
-  import { liftTopLine, wideLayout, windowInactive } from "../lib/stage/frame.svelte";
+  import { wideLayout, windowInactive } from "../lib/stage/frame.svelte";
   import { TOP_LINE_GAP_PX, TOP_LINE_PLACE_MIN_WIDTH_PX } from "../lib/stage/config";
   import type { NavigationReviewItem } from "../lib/navigation/contracts";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
@@ -20,10 +20,8 @@
     controls?: Snippet;
     card?: { item: NavigationReviewItem; onSkip: () => void; skipDisabled: boolean; openDisabled?: boolean; menu?: PageMenuEntry[] };
   } = $props();
-  // The Stage draws the buttons outside the card, so they can read the card after its item is gone.
   const card = $derived(given?.item ? { ...given, href: reviewItemHref(given.item) } : null);
   const place = getContext<ReviewPlaceContext | undefined>(REVIEW_PLACE_CONTEXT);
-  // Read Review's context here, before the Stage renders the line outside Review.
   const pass = getContext<ReviewPassContext | undefined>(REVIEW_PASS_CONTEXT);
   const action = $derived(pass?.action() ?? null);
   const refresh = $derived(pass?.refresh() ?? null);
@@ -34,14 +32,7 @@
   const archiveError = $derived(card?.item.review_item_type === "page" && card.item.owner_kind === "manager"
     ? archiveFailures.get(card.item.owner_id) : undefined);
 
-  // PageLine lifts them in the wide layout.
-  $effect(() => {
-    if (!wideLayout.current) return liftTopLine(phoneLine);
-  });
-
-  let lineWidth = $state(0);
-  let placeWidth = $state(0);
-  const width = $derived(wideLayout.current ? lineWidth : placeWidth);
+  let width = $state(0);
   let fixedWidth = $state(0);
   let refreshWidth = $state(0);
   let openWidth = $state(0);
@@ -49,7 +40,6 @@
   const available = $derived(width - TOP_LINE_PLACE_MIN_WIDTH_PX - TOP_LINE_GAP_PX - fixedWidth - (card ? refreshWidth : 0));
   const foldOpen = $derived(openWidth > available);
   const foldPass = $derived(passWidth + openWidth > available);
-  const actionsWidth = $derived(card ? fixedWidth + refreshWidth + (foldOpen ? 0 : openWidth) + (action && !foldPass ? passWidth : 0) : fixedWidth);
   const line = $derived({ facts: place?.facts() ?? ["Review"], factOwner: place?.owner() ?? null });
   const lead = $derived.by(() => {
     const rows: PageMenuEntry[] = [];
@@ -91,12 +81,14 @@
     <div class="fixed" bind:offsetWidth={fixedWidth}>{@render refreshButton()}{@render actions?.()}</div>
   {/if}
 {/snippet}
-{#snippet phoneLine()}<div class="phone-line">{@render controls()}</div>{/snippet}
-
-<div class="review-place" data-deck-still={wideLayout.current ? undefined : ""} class:dimmed={windowInactive.current} style:--review-actions-width={`${actionsWidth}px`} bind:clientWidth={placeWidth}>
-  <div class="owner" data-review-place><PageLinePlace {...line} /></div>
-</div>
-{#if wideLayout.current}<PageLine {...line} placeOnPage foldControls={!card} bind:width={lineWidth} {controls} />{/if}
+{#if wideLayout.current}
+  <PageLine {...line} onCard foldControls={!card} bind:width {controls} />
+{:else}
+  <div class="review-place" data-review-phone-line class:dimmed={windowInactive.current} bind:clientWidth={width}>
+    <PageLinePlace {...line} />
+    {@render controls()}
+  </div>
+{/if}
 {#if error ?? archiveError}<ErrorLine error={error ?? archiveError} />{:else if cleanupNote}<p role="status" data-worker-cleanup-result>{cleanupNote}</p>{/if}
 
 <style>
@@ -106,19 +98,10 @@
   .optional { padding-right:var(--space-1); }
   .folded { position:absolute; visibility:hidden; }
   .fixed :global([data-work-move]) { display:none; }
-  .review-place { display:flex; align-items:center; height:var(--page-band-height); padding-right:calc(var(--review-actions-width) + var(--space-3)); }
-  .owner { min-width:0; line-height:var(--page-control-height); }
-  .phone-line { display:flex; align-items:center; justify-content:flex-end; height:var(--page-band-height); margin-right:calc((var(--space-4) - var(--button-height)) / 2); }
-  .phone-line > :global(*) { pointer-events:auto; }
-  @media (min-width:721px) {
-    .review-place { position:absolute; z-index:1; top:0; left:0; right:0; height:var(--stage-card-height);
-      padding:0 calc(var(--stage-line-pad-end) + var(--review-actions-width) + var(--space-3)) 0 var(--stage-line-pad-start); background:var(--surface-1); transition:padding-left var(--timing-move-duration) var(--timing-ease); }
-    .review-place::after { content:""; position:absolute; left:0; right:0; top:100%; height:var(--stage-line-fade); background:linear-gradient(to bottom, var(--surface-1), transparent); pointer-events:none; }
-    :global(.board-workspace-shell--rail-hidden) .review-place { padding-left:calc(var(--stage-chip-width) + var(--space-3)); }
-  }
+  .review-place { display:flex; align-items:center; gap:var(--space-3); height:var(--page-band-height); }
+  .review-place > :global(:last-child) { margin-right:calc((var(--space-4) - var(--button-height)) / 2); }
   .review-place.review-place.dimmed :global(*) { color:var(--tone-faint); }
   p { color:var(--tone-tertiary); font-size:var(--type-small); }
-  @media (prefers-reduced-motion: reduce) { .review-place { transition:none; } }
   @media (max-width:720px) {
     .review-actions { --button-pad-x:var(--space-1); }
   }

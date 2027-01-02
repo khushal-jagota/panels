@@ -1,6 +1,6 @@
 /** The private child entrypoint receives no database or credential-key capability. */
 import { Socket } from 'node:net';
-import { createInterface } from 'node:readline';
+import { read_records } from '../core/record_stream.ts';
 import { ScriptFailure } from './child_contracts.ts';
 import type { ChildHelpers, HelperFactory } from './child_contracts.ts';
 import { script_fault } from './contracts.ts';
@@ -8,7 +8,7 @@ import type { ScriptFault, ScriptLimits } from './contracts.ts';
 import { parse_runtime_json, stringify_runtime_json } from './json.ts';
 
 const output = new Socket({ fd: 3, readable: true, writable: true });
-const input = createInterface({ input: output });
+const input = read_records(output);
 let sequence = 0;
 const pending = new Map<number, { resolve(value: unknown): void; reject(reason: unknown): void }>();
 function send(value: unknown): void {
@@ -29,7 +29,7 @@ function call(op: string, values: Record<string, unknown>): Promise<unknown> {
   });
 }
 let initialized = false;
-input.on('line', (line) => {
+input.on('data', (line) => {
   const message = parse_runtime_json(line) as Record<string, unknown>;
   if (!initialized) {
     initialized = true;

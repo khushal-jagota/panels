@@ -1,5 +1,5 @@
 import { visit } from "../pageMove/visit";
-import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim, type WorkingText, type WorkingTextChange } from "../../../../server/memory/contracts";
+import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAccountModels, type MemoryAgentOption, type MemoryChoices, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim, type WorkingText, type WorkingTextChange } from "../../../../server/memory/contracts";
 import { PlannerFetchError } from "../api";
 import { mutateJson } from "../mutate";
 import { saveFailureText } from "../settings/saveFailure";
@@ -27,7 +27,12 @@ export type MemoryTokensView = { tokens: MemoryTokens | null };
 export const MEMORY_NAME = "Self-improving staff";
 export const SETUP_HREF = settingsHref("self-improving", "setup");
 
-const newest = (agent: MemoryAgentOption, use: ModelUse) => use === "notes" ? agent.newest_small_model : use === "deep" ? agent.newest_deep_model ?? null : agent.newest_middle_model;
+const newest = (agent: MemoryAccountModels, use: ModelUse) => use === "notes" ? agent.newest_small_model : use === "deep" ? agent.newest_deep_model ?? null : agent.newest_middle_model;
+/** An unavailable account has no models. */
+export const modelsOf = (agents: readonly MemoryAgentOption[], chosen: Pick<ModelChoice, "backend_key" | "account_id"> | null): MemoryAccountModels | undefined => {
+  const agent = agentOf(agents, chosen?.backend_key);
+  return agent?.accounts ? agent.accounts.find(({ account_id }) => account_id === chosen?.account_id) : agent;
+};
 const agentOf = (agents: readonly MemoryAgentOption[], key: string | undefined) => agents.find(({ backend_key }) => backend_key === key);
 
 /** The saved model, or else the first agent that is signed in and has this model filled in. */
@@ -37,29 +42,36 @@ export function chosenModel(view: MemoryView, use: ModelUse): ModelChoice | null
   if (saved) return saved;
   const middle = view.choices?.memory_model;
   if (middle && (use === "deep" || use === "subagent")) {
-    const agent = agentOf(agents, middle.backend_key);
+    const agent = modelsOf(agents, middle);
     if (use === "deep") return { ...middle, model_id: agent?.newest_middle_model ?? middle.model_id };
     return { ...middle, model_id: middle.model_id ?? agent?.newest_middle_model ?? null };
   }
   const agent = agents.find(one => !one.signed_out && newest(one, use)) ?? agents.find(one => !one.signed_out) ?? agents[0];
-  return agent ? { backend_key: agent.backend_key, model_id: null } : null;
+  return agent ? { backend_key: agent.backend_key, account_id: agent.accounts?.find(one => one.is_default)?.account_id ?? agent.backend_key, model_id: null } : null;
 }
 /** Null when the agent has no such model, so the person must choose one. */
 export function modelIdOf(agents: readonly MemoryAgentOption[], chosen: ModelChoice | null, use: ModelUse): string | null {
-  const agent = agentOf(agents, chosen?.backend_key);
+  const agent = modelsOf(agents, chosen);
   if (!chosen || !agent) return null;
   return chosen.model_id ?? newest(agent, use);
 }
 /** Null is the start of Writing, so that a newer model of that family takes over by itself. */
-export function pickModel(view: MemoryView, use: ModelUse, backend_key: string, model_id: string): ModelChoice | null {
-  const agent = agentOf(view.agents, backend_key)!;
-  if (use === "deep" && backend_key === view.choices?.memory_model?.backend_key && model_id === agent.newest_middle_model) return null;
-  return { backend_key: agent.backend_key, model_id: newest(agent, use) === model_id ? null : model_id };
+export function pickModel(view: MemoryView, use: ModelUse, program: string, account_id: string, model_id: string): ModelChoice | null {
+  const { backend_key } = agentOf(view.agents, program)!;
+  const models = modelsOf(view.agents, { backend_key, account_id })!;
+  const middle = view.choices?.memory_model;
+  if (use === "deep" && backend_key === middle?.backend_key && account_id === middle.account_id && model_id === models.newest_middle_model) return null;
+  return { backend_key, account_id, model_id: newest(models, use) === model_id ? null : model_id };
 }
-/** Each selected agent that must sign in first. */
-export function signedOutAgents(view: MemoryView): readonly MemoryAgentOption[] {
-  const keys = (["notes", "memory", "deep", "subagent"] as const).map(use => chosenModel(view, use)?.backend_key);
-  return view.agents.filter(agent => agent.signed_out && keys.includes(agent.backend_key));
+/** Each selected account that must sign in first. */
+export function signedOutAgents(view: MemoryView): readonly { backend_key: string; account_id?: string; label: string }[] {
+  const found = (["notes", "memory", "deep", "subagent"] as const).flatMap(use => {
+    const chosen = chosenModel(view, use), agent = agentOf(view.agents, chosen?.backend_key);
+    if (!agent || !modelsOf(view.agents, chosen)?.signed_out) return [];
+    const account = agent.accounts?.find(one => chosen?.account_id ? one.account_id === chosen.account_id : one.is_default);
+    return [{ backend_key: agent.backend_key as string, account_id: account?.account_id, label: account && agent.accounts!.length > 1 ? `${agent.label} (${account.name})` : agent.label }];
+  });
+  return [...new Map(found.map(one => [`${one.backend_key}/${one.account_id}`, one])).values()];
 }
 
 export type SetupState = "new" | "unfinished" | "starting" | "failed" | "done";
@@ -108,12 +120,12 @@ export function claimHolder({ holder, weight }: WaitingClaim): string {
   return `${name}, ${weight >= 0.8 ? "very sure" : weight >= 0.65 ? "fairly sure" : weight >= 0.5 ? "not very sure" : "a guess"}`;
 }
 
-/** The card stays until the memory is on or the person closes it. */
+/** Keep offering setup in rotation until memory is on or the person closes the card. */
 export function offerMemory(view: MemoryView | undefined, setupIsOpen: boolean): void {
   const id = "self-improving-staff";
   const state = view?.available && view.agents.length && !setupIsOpen ? setupState(view) : null;
   const card: SidebarCard | null = state === "new" || state === "unfinished" ? {
-    id, kind: "step", size: "medium", picture: "self-improving", title: "Give your staff a memory",
+    id, kind: "offer", size: "medium", picture: "self-improving", title: "Give your staff a memory",
     line: state === "new" ? "Say things once." : "Not on yet.", action: state === "new" ? "Set up" : "Continue",
     press: () => { visit(SETUP_HREF); },
   } : null;

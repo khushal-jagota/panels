@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, writeFileSync, realpathSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
-import { createInterface } from 'node:readline';
+import { read_records } from '../core/record_stream.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { write_credential, credential_path } from '../executor/credential_file.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
@@ -56,7 +56,7 @@ const executorEnvironment = {
 
 let executor: ChildProcess | undefined;
 const applications = new Map<string, ChildProcess>();
-const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const input = read_records(process.stdin);
 async function stop(child: ChildProcess | undefined, signal: NodeJS.Signals = 'SIGTERM') {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exit = once(child, 'close');
@@ -72,7 +72,7 @@ async function cleanup() {
 }
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
-    input.close();
+    input.destroy();
     void cleanup();
   });
 }
@@ -99,7 +99,7 @@ try {
           ['stdout', executor.stdout!],
           ['stderr', executor.stderr!],
         ] as const) {
-          createInterface({ input: pipe, crlfDelay: Infinity }).on('line', (text: string) => {
+          read_records(pipe).on('data', (text: string) => {
             trace({ event: 'executor-log', stream, text });
           });
         }

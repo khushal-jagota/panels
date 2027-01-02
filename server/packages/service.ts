@@ -25,7 +25,7 @@ import {
 import type { Manager } from '../managers/contracts.ts';
 import { write_first_message } from '../needs/data.ts';
 import { read_skill_source_rows } from '../skills/data.ts';
-import { save_worker_type_definition } from '../worker_settings/service.ts';
+import { worker_account, save_worker_type_definition } from '../worker_settings/service.ts';
 import { RETIRED_WORKER_TYPES, type WorkerTypeDefinition } from '../worker_types/contracts.ts';
 import { read_stage_design } from '../worker_types/stage_designs.ts';
 import {
@@ -93,7 +93,12 @@ const as_definition = (record: PackageWorkerType): WorkerTypeDefinition =>
   definition_from_json(JSON.stringify(record));
 function home_names(sql: ReadSql): HomeNames {
   const types = read_definitions(sql).map((type) => {
-    const record = JSON.parse(definition_to_json(type)) as PackageWorkerType;
+    const record = JSON.parse(
+      definition_to_json({
+        ...type,
+        worker_profile: { ...type.worker_profile, default_account_id: undefined },
+      }),
+    ) as PackageWorkerType;
     // A saved stage names its HTML by hash, and a package holds the HTML itself.
     for (const { design } of record.stages as { design?: { html?: string } }[])
       if (design?.html) design.html = read_stage_design(sql, design.html) ?? design.html;
@@ -110,14 +115,15 @@ async function with_usable_model(
   definition: WorkerTypeDefinition,
 ): Promise<WorkerTypeDefinition> {
   const profile = definition.worker_profile;
+  const id = database.read((sql) => worker_account(sql, profile.default_backend));
   try {
     const backend = require_conversation_backend_key(profile.default_backend);
-    await discover_model(database, HOME_MACHINE_ID, backend, profile.default_model, null);
+    await discover_model(database, HOME_MACHINE_ID, backend, profile.default_model, id);
     const usable = database.read((sql) => {
-      require_usable_model(sql, backend, profile.default_model, HOME_MACHINE_ID, null);
+      require_usable_model(sql, backend, profile.default_model, HOME_MACHINE_ID, id);
       return backend_is_ready(sql, HOME_MACHINE_ID, backend);
     });
-    if (usable) return definition;
+    if (usable) return { ...definition, worker_profile: { ...profile, default_account_id: id } };
   } catch (error) {
     if (!(error instanceof PlannerError)) throw error;
   }
@@ -130,13 +136,14 @@ async function with_usable_model(
       own.employee_backend,
       own.employee_launch_model,
       HOME_MACHINE_ID,
-      null,
+      own.employee_account_id,
     );
     return {
       ...definition,
       worker_profile: {
         ...profile,
         default_backend: own.employee_backend,
+        default_account_id: own.employee_account_id ?? undefined,
         default_model: own.employee_launch_model,
         default_reasoning_effort: own.employee_launch_reasoning_effort,
       },

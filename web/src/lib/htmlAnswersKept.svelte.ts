@@ -4,7 +4,7 @@ import script from "../../../assets/htmlAnswers.js?raw";
 import type { PendingTicketProposal } from "./types";
 import { READ_MS } from "./seenAnswers";
 import { watchFrameDocuments } from "./framePage";
-import { answersChanged, answersText, goingAnswers, readAnswersMessage, type AnswerFields, type GoingAnswers, type PageAnswers } from "./htmlAnswers";
+import { answersChanged, answersText, goingAnswers, readAnswersMessage, submittedFields, type AnswerFields, type GoingAnswers, type PageAnswers } from "./htmlAnswers";
 
 type Pages = Record<string, PageAnswers>;
 const PREFIX = "panels:html-answers:";
@@ -93,7 +93,7 @@ export function hearAnswers(scope: string, page: string, name: string, data: unk
   const pages = pagesOf(scope);
   // The agent can write the same file again with other questions. Then the old answers go.
   const before = pages[key]?.form === form ? pages[key] : undefined;
-  const kept: AnswerFields | null = first ? before?.fields ?? null : null;
+  const kept: AnswerFields | null = first && before ? submittedFields(before) : null;
   const sent = first || JSON.stringify(before?.fields) === JSON.stringify(fields) ? before?.sent : undefined;
   keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, form, hidden, sent, to: pages[key]?.to } });
   if (closed && answersText(Object.values(pages)) !== answersIn(scope).text) waitToRead(scope);

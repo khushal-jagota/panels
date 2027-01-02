@@ -73,6 +73,7 @@ export interface WorkerProfile {
   readonly default_reasoning_effort: string | null;
   readonly toolset_profile: string;
   readonly default_backend: string;
+  readonly default_account_id?: string;
 }
 export interface WorkflowDefinition {
   readonly stages: readonly StageDefinition[];
@@ -104,6 +105,7 @@ export interface WorkerTypeManifest extends WorkflowManifest {
   worker_profile_id: string;
   creatable: boolean;
   default_backend: string;
+  default_account_id?: string;
   default_model: string;
   default_reasoning_effort: string | null;
 }

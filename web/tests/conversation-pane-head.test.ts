@@ -94,6 +94,10 @@ describe("the dock's status line", () => {
       { failure: "turn_failed" as const }, { failure: "not_delivered" as const }, { interrupted: true }]) {
       expect(status(facts)).toEqual({ kind: "idle", clock: null });
     }
+    const discussion = { waitingOnPage: "answer" as const };
+    expect(rest(status(discussion))).toContain("Needs your answer");
+    expect(status({ ...discussion, activity: "working" }).kind).toBe("working");
+    expect(status({ ...discussion, activity: "waiting_for_you", waitingFor: "approval" })).toMatchObject({ waitingFor: "approval" });
     const proposal = { waitingOnPage: "approval" as const };
     for (const activity of ["working", "background"] as const) {
       expect(status({ activity, ...proposal })).toEqual({ kind: "working", clock: "2m 14s" });

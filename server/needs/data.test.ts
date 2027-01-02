@@ -140,21 +140,22 @@ test('the mover reopens unsent notices and reaches online Managers while offline
   const clock = new TestClock(new Date(now * 1000).toISOString());
   const starts = new AutomaticStartAdmission({ clock: () => clock.nowUnix() });
   starts.configure_destinations((destination) => destination === HOME_MACHINE_ID);
-  for (let i = 0; i <= starts.limit; i++) {
+  const offline = 5;
+  for (let i = 0; i <= offline; i++) {
     const id = manager(db, `Manager ${i}`);
     db.write((tx) => {
       tx.run('INSERT INTO agents(agent_key,machine_id) VALUES (?,?)', [
         manager_agent_key(id),
-        i < starts.limit ? ORIGINAL_MAC_MACHINE_ID : HOME_MACHINE_ID,
+        i < offline ? ORIGINAL_MAC_MACHINE_ID : HOME_MACHINE_ID,
       ]);
       needs.write_delivery_failure_notice(tx, {
         submission_id: id,
         sender: { kind: 'manager', id },
-        summary: i < starts.limit ? 'Offline' : 'Online',
-        now: now - starts.limit + i,
+        summary: i < offline ? 'Offline' : 'Online',
+        now: now - offline + i,
       });
       // At restart the mover can run before the clock replaces the online Manager's old wake.
-      if (i === starts.limit) {
+      if (i === offline) {
         const actor = { kind: 'manager' as const, id };
         const name = 'Latest only';
         const first = save_schedule(
@@ -205,7 +206,7 @@ test('the mover reopens unsent notices and reaches online Managers while offline
         { now: now - 86400 },
       );
       expect(claimed).not.toBeNull();
-      if (i === starts.limit) expect(claimed!.message).toContain('Old wake');
+      if (i === offline) expect(claimed!.message).toContain('Old wake');
     });
   }
   const system = new InMemoryConversationSystem();
@@ -231,9 +232,7 @@ test('the mover reopens unsent notices and reaches online Managers while offline
   expect(sent).not.toContain('Old wake');
   expect(sent.match(/Failure day \d/g)).toEqual(['Failure day 6']);
   expect(sent).toContain('Other failure');
-  expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 5 }))).toHaveLength(
-    starts.limit,
-  );
+  expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 5 }))).toHaveLength(offline);
 });
 
 // Risk: on 22 December one notice that could not be sent was tried 59,000 times in two hours.
@@ -343,7 +342,7 @@ test('a recipient that fails waits longer each time and hears soon after the cau
     await takes(1, 1);
     await takes(0, 9);
 
-    // With no free start place, the notice stays due and the mover does not spin.
+    // When a start must wait, the notice stays due and the mover does not spin.
     vi.spyOn(starts, 'try_start').mockReturnValue(false);
     notice(healthy!, 'Later');
     vi.spyOn(system, 'is_running').mockResolvedValue(false);
@@ -390,7 +389,7 @@ test('a send-back without guidance stops the turn once across retries', async ()
   const conversation_id = 'c_' + ticket.id;
   await system.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: 'codex',
       conversation_id,
       model: 'fixture',
       workspace_folder: '/workspace',

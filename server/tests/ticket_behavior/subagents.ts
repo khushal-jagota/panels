@@ -31,7 +31,12 @@ export async function check_subagents(
   const all = () => world.services().database.read((sql) => subagents(sql));
   const start = async (title: string, program = 'codex') => {
     const { subagent_id } = await ok(
-      worker.request('POST', '/subagents', { program, title, task: `Task of ${title}` }),
+      worker.request('POST', '/subagents', {
+        program,
+        account_id: program,
+        title,
+        task: `Task of ${title}`,
+      }),
       201,
     );
     const { conversation_id } = all().find((one) => one.subagent_id === subagent_id)!;
@@ -80,8 +85,21 @@ export async function check_subagents(
       await soon(async () => expect(await system.is_running(conversation_id)).toBe(false));
   };
   expect(all()).toEqual([]);
+  // The HTTP route must not select a login for an incomplete or mismatched order.
+  for (const account_id of [undefined, '', 'acc_missing']) {
+    const response = await worker.request('POST', '/subagents', {
+      program: 'codex',
+      account_id,
+      title: 'Missing',
+      task: 'Read',
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.message).toMatch(/account/i);
+    expect(all()).toEqual([]);
+  }
   await stop_beside('start_conversation', '/subagents', {
     program: 'codex',
+    account_id: 'codex',
     title: 'x',
     task: 'x',
   });
@@ -95,7 +113,7 @@ export async function check_subagents(
   expect(await works()).toEqual([one.subagent_id, two.subagent_id]);
   for (const { agent } of [one, two])
     for (const [route, body] of [
-      ['/subagents', { program: 'codex', title: 'x', task: 'x' }],
+      ['/subagents', { program: 'codex', account_id: 'codex', title: 'x', task: 'x' }],
       [`/subagents/${one.subagent_id}/stop`, {}],
       [`/tickets/${ticket}/propose`, { body: 'x' }],
       ['/messages/send', { target: { kind: 'owner', id: 'owner' }, message: 'x' }],
@@ -150,8 +168,8 @@ export async function check_subagents(
   looks.mockRestore();
   expect(looked_at).toContain(two.conversation_id);
   expect(looked_at).not.toContain(one.conversation_id);
-  expect(card.words).toMatchObject({ title: 'Run a command', detail: 'npm test' });
-  expect(card.words.line).toMatch(/^The sub-agent “.*Second look” asks\./);
+  expect(card.words).toMatchObject({ title: 'Run a command', parts: [{ code: 'npm test' }] });
+  expect(card.words.line).toMatch(/^Sub-agent “.*Second look”/);
   await ok(
     world.owner.request('POST', `/connections/cards/${card.card_id}/answer`, { answer: 'once' }),
   );
@@ -164,13 +182,13 @@ export async function check_subagents(
     ),
   );
 
-  // Three at a time.
+  // Start a fourth while three work, then resume one that already reported.
   await start('Third');
   await start('Fourth');
-  expect(
-    (await worker.request('POST', '/subagents', { program: 'codex', title: 'x', task: 'x' }))
-      .status,
-  ).toBe(400);
+  await start('Another look');
+  await soon(async () => expect(await works()).toHaveLength(4));
+  await ok(worker.request('POST', `/subagents/${one.subagent_id}/message`, { text: 'Again.' }));
+  await soon(async () => expect(await works()).toHaveLength(5));
 
   // A stop of the agent that asked ends them all, and so does the end of its Ticket.
   // Their open cards end too, because a late answer would start them again.
@@ -201,6 +219,7 @@ export async function check_subagents(
     (
       await worker.request('POST', '/subagents', {
         program: 'pi_coding_agent',
+        account_id: 'pi_coding_agent',
         title: 'x',
         task: 'x',
       })

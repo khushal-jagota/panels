@@ -292,6 +292,31 @@ final class ConnectionsTests: XCTestCase {
     }
 
     // Risk: the card hides a character of the command, or its answer is one that the home does not take.
+    func testPermissionKeepsServerOrderAndNamesTheZoneForThisPhone() throws {
+        let wire = #"{"kind":"connection_card","card_id":"c","state":"pending","words":{"title":"Change event","parts":[{"strong":"Meeting"},{"row":"Start","v":"8 January 2027, 13:00","date":"2027-01-08T13:00:00+01:00"},{"row":"End","v":"8 January 2027, 12:30 (UTC)","date":"2027-01-08T12:30Z"},{"text":"Notes"}]},"card":{"type":"action","service":"calendar","service_name":"Calendar","input":"{}"}}"#
+        let request = try APIClient.decoder().decode(ConversationBody.self, from: Data(wire.utf8))
+        let parts = request.requestParts
+        XCTAssertEqual(parts.compactMap { $0.strong ?? $0.row ?? $0.text }, ["Meeting", "Start", "End", "Notes"])
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        XCTAssertEqual(parts.first { $0.row == "Start" }?.value(in: utc), "8 January 2027, 13:00 (UTC+1)")
+        XCTAssertEqual(parts.first { $0.row == "End" }?.value(in: utc), "8 January 2027, 12:30")
+    }
+
+    func testFileChangesKeepMovesAndGrantsBesideTheChangedFiles() {
+        let files = PermissionPart.agentRequest(title: "Change files", detail: "update shop/page → new page\nadd shop/cart\ndelete old\nFrom now on, every file in shop")
+        XCTAssertEqual(files, [.init(row: "shop/page → new page", v: "Changed"), .init(row: "shop/cart", v: "New"),
+                               .init(row: "old", v: "Deleted"), .init(code: "From now on, every file in shop")])
+    }
+
+    func testScriptAccountCarriesItsServiceIconThroughTheSavedCard() throws {
+        let wire = #"{"title":"Run the script","parts":[{"row":"Shopify","v":"shop@example.com","service_id":"shopify"},{"row":"SHOP_TOKEN","v":"Key"}]}"#
+        let words = try APIClient.decoder().decode(ConnectionCardWords.self, from: Data(wire.utf8))
+        XCTAssertEqual(words.parts?.compactMap(\.serviceId), ["shopify"])
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        XCTAssertEqual(try APIClient.decoder().decode(ConnectionCardWords.self, from: encoder.encode(words)), words)
+    }
+
     func testACommandCardShowsItsTextAndAllowsOnlyThatCommand() throws {
         func card(_ runs: String, _ state: String) throws -> ConversationBody {
             let json = #"{"kind":"connection_card","card_id":"cc2","state":"\#(state)","words":{"title":"Let Regular Staff run the command “Check”","line":"If the command changes, it asks again.","detail":"It runs with full access.","settled":null},"delivery":null,"card":{"type":"command","approval_id":"a1","runs":"\#(runs)","name":"Check","text":"echo \u202Ehi","secret_names":[],"place":null,"counts_later":false,"accounts":[]}}"#

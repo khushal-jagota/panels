@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ingest_chats } from '../memory/chats.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import { isAbove, searchesConversationsOf, type Target } from '../core/authority/service.ts';
+import { start_script_identity } from '../agent_identity/scripts.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import {
   authenticate_launch_token,
@@ -248,6 +249,17 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               {
                 backend_key: parse_backend_instance_id('claude'),
                 label: 'Claude',
+                accounts: [
+                  {
+                    account_id: 'claude',
+                    name: 'Personal',
+                    is_default: true,
+                    models: [],
+                    signed_out: false,
+                    newest_small_model: 'small',
+                    newest_middle_model: 'middle',
+                  },
+                ],
                 signed_out: false,
                 models: [],
                 keeps_the_memory: true,
@@ -268,7 +280,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
             }
           : { models: null, problem: { kind: 'no_model' } },
       check: async () => null,
-      did_not_answer: (agent_label) => ({ kind: 'did_not_answer', agent_label }),
+      did_not_answer: () => ({ kind: 'did_not_answer', agent_label: 'First' }),
+      in_use: () => '',
+      accounts: () => [{ account_id: 'claude', name: 'Personal', is_default: true }],
+      times_used_up: 0,
+      waits_for_room: async () => false,
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
       run: async (_, work) => {
@@ -362,6 +378,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                 start: () => {},
                 close: async () => {},
                 try_again: () => {},
+                agents_changed: () => {},
                 view: () => ({ waiting: 0, set_aside: 0 }),
                 not_used: () => [],
                 read_note: async () => {
@@ -860,6 +877,25 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       updated_at: null,
     });
     db.write((tx) => tx.run("UPDATE tickets SET manager_id='m' WHERE id='t'"));
+    // Two scripts can overlap the agent. Ending one must retire only its own access.
+    const run = () => start_script_identity({ home: db, principal: CHIEF });
+    const first = run(),
+      second = run();
+    const write = async (headers: Record<string, string>) =>
+      (await app.inject({ method: 'POST', url: '/api/review-skips/order-cards', headers }))
+        .statusCode;
+    const script = (run: ReturnType<typeof start_script_identity>) =>
+      write({ authorization: 'Bearer ' + run.environment.REGULAR_STAFF_LAUNCH_TOKEN });
+    try {
+      expect(await script(first)).toBe(200);
+      first.close();
+      expect(await script(first)).not.toBe(200);
+      expect(await script(second)).toBe(200);
+      expect(await write(chiefHeaders)).toBe(200);
+    } finally {
+      first.close();
+      second.close();
+    }
     // Credential rotation must revoke, and current associations must govern authority.
     const original = chiefHeaders.authorization.slice('Bearer '.length);
     expect(

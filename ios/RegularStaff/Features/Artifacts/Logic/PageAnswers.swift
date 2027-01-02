@@ -49,7 +49,7 @@ struct PageAnswers: Codable, Equatable, Sendable {
     var submitted: [Field] {
         let before = Dictionary(initial.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
         return fields.filter { field in
-            if hidden.contains(field.name), before[field.name]?.values == field.values { return false }
+            if before[field.name]?.values == field.values { return false }
             return !field.written.isEmpty || before[field.name]?.written.isEmpty == false
         }
     }
@@ -251,7 +251,7 @@ enum AnswersGo: Equatable {
         var pages = saved(scope)
         // The agent can write the same file again with other questions. Then the old answers go.
         let before = pages[key].flatMap { $0.form == message.form ? $0 : nil }
-        let fields = message.first ? before?.fields : nil
+        let fields = message.first ? before?.submitted : nil
         let title = message.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = message.first || before?.fields == message.fields ? before?.sent : nil
         pages[key] = PageAnswers(title: title.isEmpty ? name : title, fields: fields ?? message.fields, initial: message.initial, form: message.form, hidden: message.hidden, sent: sent)

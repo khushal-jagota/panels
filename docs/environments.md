@@ -4,7 +4,7 @@ An environment is one running Regular Staff server with its own state: a databas
 
 A Regular Staff home can run on Linux x86_64 or Apple Silicon. Each platform supports the complete home, including joined machines, attachments, conversations, and updates. The VPS layout below describes one installation.
 
-New homes use `com.regularstaff.home`. Linux uses `~/.local/share/regular-staff-home` and reserves `~/.local/share/regular-staff/` for the desktop app. Setup on a rented server creates the account `regularstaff`. A new Linux join uses `regular-staff-machine` under the account's data directory and starts `regular-staff-machine.service`. A new Mac join uses `~/Library/Application Support/RegularStaffMachine` and `com.regularstaff.machine`. Existing homes and joined computers keep their folders and services through updates and repair. An update gives an older join the new service name. The exception on Linux is machine code that works for a home of the same account in a folder that a person chose: it keeps its names until the person moves that home (`server/executor/machine/runtime/machine_service.ts`).
+New homes use `com.regularstaff.home`. Linux uses `~/.local/share/regular-staff-home` and reserves `~/.local/share/regular-staff/` for the desktop app. Setup on a rented server creates the account `regularstaff`. A new Linux join uses `regular-staff-machine` under the account's data directory and starts `regular-staff-machine.service`. A new Mac join uses `~/Library/Application Support/RegularStaffMachine` and `com.regularstaff.machine`. Older installations move to these names, see [the move to the new names](#the-move-to-the-new-names).
 
 Live, staging, and Ticket servers on this VPS run as the existing `vps` account. Each has its own directories and launch environment. Provider logins stay in that user's Codex, Claude, and Antigravity homes.
 
@@ -27,6 +27,30 @@ The [Apple review demo](../ops/panels-demo/README.md) runs as a `vps` user servi
 Live and staging are registered environments. Regular Staff validates them together: one live environment, distinct ports, and no staging root inside the live tree. Ticket servers and local checkouts are outside that registry. Their isolation is the checkout and their private `REGULAR_STAFF_*` paths. [`AGENTS.md`](../AGENTS.md) holds the setup rules agents follow. A second isolated server on one machine is set up with [ops/runbooks/isolated-server.md](../ops/runbooks/isolated-server.md).
 
 Each development checkout installs its own Node dependencies with `npm ci`, separate from the installed release. A Worker's `npm ci` goes through a small wrapper that Regular Staff puts first on the Worker's PATH. It keys the install by the lockfile, `package.json`, `.npmrc`, `patches/`, the flags, and the Node and npm versions. When another checkout on the machine already installed the same inputs, the wrapper hard-links that `node_modules` into this checkout instead of installing again. Otherwise it runs the real `npm ci` and adds the result to the cache. Shared files are read-only, so a tool that edits one in place fails instead of changing other checkouts. Other npm commands, `--dry-run`, npm workspaces, packages with root install scripts other than `patch-package`, and `REGULAR_STAFF_NPM_DEPENDENCY_CACHE=off` run the real npm unchanged. The cache sits in `<executor root>/cache/npm-dependencies`, and workspace cleanup removes entries unused for 30 days. Packaged backend CLIs use the checked-in lockfile.
+
+## The move to the new names
+
+An older home or join has `panels` in its folder and service. Its next Update moves it. A link stays at each old path until the version that removes the old names.
+
+- **A home in its usual folder** moves only at the end of its own Update, after the new version holds (`server/environments/folder_move.ts`). It holds the interrupted turns of its computer until then, so each turn stops one time, and the apps show one Update. It first waits up to five minutes until no computer is in the middle of an update. If that is not enough, the next Update tries.
+- **The work runs in its own service** outside the home, `com.regularstaff.home-move` (`server/installation/home_move.ts`). It writes its list and its report beside the home, in `<new folder>.move/`. After a loss of power it goes on where it stopped. If the home does not answer at its new place in five minutes, it goes back to the old one. The next Update tries one more time. After that the home keeps its old folder, and a card says so.
+- **A joined computer** moves in its own update. The programs of the agents move with it.
+- **The sign-in of an added Claude account on a Mac** is in the keychain, and its entry has the path of the login folder in its name. The move copies the entry to its new name and removes the old one when all works. The way back returns the newest sign-in. From a locked keychain nothing is copied, and the person signs in to that account again. A card names the account (`server/executor/machine/runtime/moved_paths.ts`).
+- **A home in a folder that a person chose** never moves by itself. Machine code of the same account and its agent programs also keep their names until the person moves that home (`server/executor/machine/runtime/chosen_home.ts`).
+
+The move also changes the paths that agents need to find an old chat (`saved_paths.ts` in each driver). It never copies `~/.claude.json` or `~/.codex/config.toml`. The old text of the service files is in the list of the move, in a folder that only the account can read.
+
+A person can move a hand-made home in `Panels/current` on Linux, and can give any home that moved its old names again. Use the Node of that home:
+
+```sh
+NODE HOME/app/server/installation/move_home.ts HOME            # shows the list
+NODE HOME/app/server/installation/move_home.ts HOME --start    # needs a good backup from the last 24 hours
+NODE HOME/app/server/installation/move_home.ts HOME --back     # the way back, on each kind of home
+```
+
+`--start` refuses while a backup runs, because the stop would cut it off. Another service that does not start afterwards never sends the home back. The report names it, and the next service starts. If the program of the move cannot start, its list and its service file are as before, so nothing moves at the next login.
+
+The way back works after later updates too, and refuses while one runs. After it, the home never moves by itself again.
 
 ## The server state folder
 

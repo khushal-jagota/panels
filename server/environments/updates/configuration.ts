@@ -24,3 +24,7 @@ export const ATTEMPT_FILE_NAME = 'update-attempt.json';
 export const PROGRAM_CHECK_SECONDS = 4;
 export const ATTEMPT_OBSERVER_SECONDS = 0.25;
 export const UPDATE_CONFIRMATION_SECONDS = 24 * 60 * 60;
+/** After an Update, this long for the computers that still update. Then the home keeps its folder. */
+export const FOLDER_MOVE_WAIT_SECONDS = 5 * 60;
+/** A home that does not answer in its new folder goes back after five minutes. */
+export const FOLDER_MOVE_SECONDS = 10 * 60;

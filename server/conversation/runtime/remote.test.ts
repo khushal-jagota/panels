@@ -457,7 +457,7 @@ test('a remote event that times out behind earlier work leaves the retry its loc
 
 // Reuse the existing real core/record/process fixture; hold only its native reply.
 // Earlier receipt tests do not kill a retained agent while it holds an unanswered prompt.
-test('kill during an unanswered prompt keeps its result unknown after a late successful reply', async () => {
+test('kill during an unanswered prompt discards it after a late successful reply', async () => {
   let now = 0;
   const f = setup({
     core: {
@@ -546,9 +546,9 @@ test('kill during an unanswered prompt keeps its result unknown after a late suc
     ]);
     expect(state.running_turn).toBeNull();
     release.resolve();
-    expect((await sending).constructor.name).toBe('PromptDeliveryUncertain');
+    expect((await sending).constructor.name).toBe('PromptDeliverySuppressed');
     expect(f.store.sender_message_outcome('core', 'reused-remote')?.payload.kind).toBe(
-      'prompt_delivery_uncertain',
+      'prompt_discarded',
     );
     expect(write).toHaveBeenCalledTimes(1);
     expect(f.children).toHaveLength(1);

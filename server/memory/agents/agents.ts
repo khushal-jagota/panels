@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
+import type { AccountLimit } from '../../conversation/backends/contracts.ts';
+import { account_limit_message } from '../../conversation/logic/account_limit.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../../conversation/snapshot/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import {
@@ -9,17 +11,19 @@ import {
   type AgentAnswer,
   type AgentQuestion,
 } from '../../drivers/core/question.ts';
-import type { MachineAdapterHost } from '../../executor/machine/adapters.ts';
 import type {
   AgentModel,
   ChosenModels,
+  MemoryAccountModels,
   MemoryAgentOption,
   MemoryProblem,
   ModelChoice,
   ModelChoices,
 } from '../contracts.ts';
+import type { MachineAdapterHost } from '../../executor/machine/adapters.ts';
 import { MemoryAnswers } from './answers.ts';
 import { ask_agent } from './ask.ts';
+import type { HomeAgents } from './home.ts';
 import { newest_of_family } from './models.ts';
 import type { MemoryTools, Picture } from './tools.ts';
 
@@ -27,13 +31,13 @@ import type { MemoryTools, Picture } from './tools.ts';
 const CHECK_LIMIT_SECONDS = 120;
 export const question_group = new AsyncLocalStorage<object>();
 const AGENT_LIMIT_SECONDS = 1800;
+/** A person can also give a used-up account more room before its reset. */
+const LOOK_FOR_ROOM_MS = 900_000;
+const SHORT_QUESTION = 'Answer with the one word: yes';
 
-export interface MemoryAgentsOptions {
+export interface MemoryAgentsOptions extends HomeAgents {
   readonly backend_ids: readonly BackendInstanceId[];
   readonly driver_of: BackendHttpRuntime['driver_of'];
-  /** The agent on the home machine with the models that the person left on. */
-  snapshot(key: BackendInstanceId): Promise<BackendSnapshot | null>;
-  machine(): Promise<MachineAdapterHost>;
   /** The agents answer in this empty folder. */
   readonly question_folder: string;
   readonly tools: MemoryTools;
@@ -53,16 +57,24 @@ export interface AgentWork {
   readonly signal: AbortSignal;
 }
 interface FoundModel {
-  readonly option: MemoryAgentOption;
+  readonly choice: ModelChoice;
+  readonly account_id: string;
+  readonly option: MemoryAccountModels;
   readonly model_id: string | null;
 }
+type Asked = Pick<ModelChoice, 'backend_key' | 'account_id'>;
 
 /** Knows which agent gives each model, and answers GBrain. */
 export class MemoryAgents {
   readonly #options: MemoryAgentsOptions;
   /** GBrain names only a model, so this holds the agent of each name that it got. */
-  readonly #asked = new Map<string, { backend_key: BackendInstanceId; model_id: string }>();
-  #small_agent: string | null = null;
+  readonly #asked = new Map<string, Asked & { readonly model_id: string }>();
+  #small_agent: Asked | null = null;
+  /** The models that are used up on an account, until they answer again. */
+  readonly #used_up = new Map<string, { limit: AccountLimit; refused_at: number }>();
+  #times_used_up = 0;
+  #times_with_room_again = 0;
+  #last_read = 0;
   #answers: Promise<MemoryAnswers> | null = null;
   constructor(options: MemoryAgentsOptions, limit: 4 | 12 = 4) {
     this.#questions = new Questions(limit);
@@ -81,7 +93,7 @@ export class MemoryAgents {
       driver_of(backend_key)?.manifest.memory?.one_question_arguments ? 0 : 1;
     // The page fills in the first agent, so keep the existing preference for one-question drivers.
     return found
-      .flatMap((item) => (item === null ? [] : [item.option]))
+      .filter((item) => item !== null)
       .sort((a, b) => takes_one_question(a) - takes_one_question(b));
   }
 
@@ -89,76 +101,210 @@ export class MemoryAgents {
   async models(
     choices: ModelChoices,
   ): Promise<{ readonly models: ChosenModels | null; readonly problem: MemoryProblem | null }> {
+    const read = ++this.#last_read;
+    for (const choice of [choices.small, choices.middle, choices.deep, choices.subagent])
+      if (choice && !this.#available(choice))
+        return { models: null, problem: { kind: 'no_account', agent_label: this.#label(choice) } };
     const [small, middle, deep, subagent] = await Promise.all([
       this.#find(choices.small, 'newest_small_model'),
       this.#find(choices.middle, 'newest_middle_model'),
       this.#find(choices.deep ?? null, 'newest_deep_model'),
       this.#find(choices.subagent ?? null, 'newest_middle_model'),
     ]);
-    const signed_out = [small, middle, deep, subagent].find(
-      (found) => found?.option.signed_out,
-    )?.option;
-    const problem: MemoryProblem | null = signed_out
-      ? { kind: 'signed_out', agent_label: signed_out.label }
+    const signed_out = [small, middle, deep, subagent].find((found) => found?.option.signed_out);
+    const signed_out_problem: MemoryProblem | null = signed_out
+      ? { kind: 'signed_out', agent_label: this.#label(signed_out.choice) }
       : null;
+    // A slower read of older choices must not bring the old account back.
+    const is_last = read === this.#last_read;
     // After a start without a list of models, GBrain asks with a name that is not known here.
-    if (this.#asked.size === 0) this.#small_agent = choices.small?.backend_key ?? null;
+    if (is_last && this.#asked.size === 0) this.#small_agent = choices.small;
     if (
       !small?.model_id ||
       !middle?.model_id ||
       (choices.deep && !deep?.model_id) ||
       (choices.subagent && !subagent?.model_id)
     )
-      return { models: null, problem: problem ?? { kind: 'no_model' } };
+      return { models: null, problem: signed_out_problem ?? { kind: 'no_model' } };
     const names = new Map<string, string>();
-    const route = (found: FoundModel) => {
-      const id = found.model_id!,
-        backend = found.option.backend_key;
-      const previous = names.get(id);
-      if (!previous) names.set(id, backend);
-      return this.#model(found, previous && previous !== backend ? id + '@' + backend : id);
+    const route = (size: string, { choice, account_id, model_id }: FoundModel): AgentModel => {
+      const id = model_id!;
+      const { backend_key } = choice;
+      const target = target_of({ backend_key, account_id }, id);
+      const known = [...names].find(([, other]) => other === target)?.[0];
+      // The name has no account, so GBrain goes on with it when only the account changes.
+      const name = known ?? (names.has(id) ? `${id}@${size}` : id);
+      names.set(name, target);
+      if (is_last)
+        this.#asked.set(name, { backend_key, account_id: choice.account_id, model_id: id });
+      return { name };
     };
-    const takes_facts = this.#options.driver_of(small.option.backend_key)?.manifest.memory
+    const takes_facts = this.#options.driver_of(small.choice.backend_key)?.manifest.memory
       ?.small_model_takes_facts;
     return {
       models: {
-        small: route(small),
-        middle: route(middle),
+        small: route('small', small),
+        middle: route('middle', middle),
         deep: route(
+          'deep',
           deep ?? { ...middle, model_id: middle.option.newest_middle_model ?? middle.model_id },
         ),
-        subagent: route(subagent ?? middle),
+        subagent: route('subagent', subagent ?? middle),
         small_model_takes_facts:
           takes_facts === true && small.model_id === small.option.newest_small_model,
       },
-      problem,
+      problem: signed_out_problem ?? this.#limit_problem([...names.keys()]),
     };
   }
+  #target(name: string): string | null {
+    const asked = this.#asked.get(name);
+    return asked ? target_of(asked, asked.model_id) : null;
+  }
+  #limit_problem(names: readonly string[]): MemoryProblem | null {
+    const said = names.flatMap((name) => {
+      const asked = this.#asked.get(name);
+      const found = this.#used_up.get(this.#target(name) ?? '');
+      if (!asked || !found) return [];
+      const { label, account } = this.#names(asked);
+      return [account_limit_message(label, account, found.limit, new Date())];
+    });
+    return said.length ? { kind: 'usage_limit', said: [...new Set(said)].join(' ') } : null;
+  }
+  /** Rises each time a model of an account turns out to be used up. */
+  get times_used_up(): number {
+    return this.#times_used_up;
+  }
+  /**
+   * True while a chosen model is used up. One short question finds out when it has room again, also
+   * when no work asks it.
+   */
+  async waits_for_room(choices: ModelChoices, signal: AbortSignal): Promise<boolean> {
+    const { models } = await this.models(choices);
+    if (models === null) return false;
+    const { small, middle, deep, subagent } = models;
+    const used_up = () =>
+      [small, middle, deep, subagent].flatMap((model) => {
+        const found = model && this.#used_up.get(this.#target(model.name) ?? '');
+        return found ? [{ name: model.name, ...found }] : [];
+      });
+    const due = used_up().filter(({ limit, refused_at }) => {
+      const resets_at = limit.resets_at === null ? Infinity : Date.parse(limit.resets_at);
+      const wait =
+        resets_at > refused_at
+          ? Math.min(resets_at - refused_at, LOOK_FOR_ROOM_MS)
+          : LOOK_FOR_ROOM_MS;
+      return Date.now() >= refused_at + wait;
+    });
+    await Promise.all(
+      [...new Set(due.map(({ name }) => name))].map((model) =>
+        this.#ask({
+          model,
+          text: SHORT_QUESTION,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_LIMIT_SECONDS * 1000)]),
+        }).catch(() => {}),
+      ),
+    );
+    return used_up().length > 0;
+  }
+  async #answer(
+    host: MachineAdapterHost,
+    asked: Parameters<typeof ask_agent>[1],
+    question: AgentQuestion,
+  ): Promise<AgentAnswer> {
+    const target = target_of(asked, question.model);
+    const started_at = Date.now();
+    try {
+      const answer = await ask_agent(host, this.#require_account(asked), question);
+      const found = this.#used_up.get(target);
+      // An answer that began before the refusal says nothing about the room now.
+      if (found && found.refused_at <= started_at) {
+        this.#used_up.delete(target);
+        this.#times_with_room_again++;
+      }
+      return answer;
+    } catch (error) {
+      const found = this.#used_up.get(target);
+      if (error instanceof AgentAnswerRefused && error.refusal === 'usage_limit' && error.limit) {
+        this.#used_up.set(target, { limit: error.limit, refused_at: Date.now() });
+        this.#times_used_up++;
+      } else if (found) this.#used_up.set(target, { ...found, refused_at: Date.now() });
+      throw error;
+    }
+  }
 
-  did_not_answer(backend_key: string): { kind: 'did_not_answer'; agent_label: string } {
-    const agent_label = this.#options.driver_of(backend_key)?.client.label ?? backend_key;
-    return { kind: 'did_not_answer', agent_label };
+  did_not_answer(asked: Asked): { kind: 'did_not_answer'; agent_label: string } {
+    return { kind: 'did_not_answer', agent_label: this.#label(asked) };
+  }
+  /**
+   * Changes when another agent, account or model answers, when an account disappears,
+   * and when a used-up account has room again.
+   */
+  in_use({ small, middle, deep, subagent }: ModelChoices): string {
+    return JSON.stringify([
+      this.#times_with_room_again,
+      ...[small, middle, deep, subagent].map(
+        (choice) =>
+          choice && [
+            choice.backend_key,
+            choice.account_id,
+            this.#available(choice),
+            choice.model_id,
+          ],
+      ),
+    ]);
+  }
+  accounts(program: string) {
+    return this.#options.accounts(program);
+  }
+  #available({ backend_key, account_id }: Parameters<typeof ask_agent>[1]) {
+    return this.accounts(backend_key).some((one) => one.account_id === account_id);
+  }
+  #require_account(choice: Parameters<typeof ask_agent>[1]) {
+    if (!this.#available(choice))
+      throw new AgentAnswerRefused(
+        'failed',
+        'The saved memory account is missing. Choose another account.',
+      );
+    return { backend_key: choice.backend_key, account_id: choice.account_id };
+  }
+  /** With the name of the account only while the agent has several. */
+  #label(asked: Asked): string {
+    const { label, account } = this.#names(asked);
+    return account === null ? label : `${label} (${account})`;
+  }
+  #names(asked: Asked): { readonly label: string; readonly account: string | null } {
+    const { backend_key } = asked;
+    const label = this.#options.driver_of(backend_key)?.client.label ?? backend_key;
+    const accounts = this.#options.accounts(backend_key);
+    const account_id = asked.account_id;
+    const name = accounts.find((account) => account.account_id === account_id)?.name;
+    return { label, account: accounts.length > 1 && name ? name : null };
   }
   /** Asks each chosen model one short question. Null when they answer. */
   async check(choices: ModelChoices): Promise<MemoryProblem | null> {
     const { models, problem } = await this.models(choices);
-    if (models === null || problem !== null) return problem;
-    const asked = new Map([
-      [models.middle.name, choices.middle!.backend_key],
-      [models.small.name, choices.small!.backend_key],
+    if (models === null || problem?.kind === 'signed_out') return problem;
+    const asked = new Map<string, Asked>([
+      [models.middle.name, choices.middle!],
+      [models.small.name, choices.small!],
     ]);
-    for (const tier of [models.deep, models.subagent])
-      if (tier) asked.set(tier.name, this.#asked.get(tier.name)!.backend_key);
+    for (const [tier, choice] of [
+      [models.deep, choices.deep],
+      [models.subagent, choices.subagent],
+    ] as const)
+      if (tier && !asked.has(tier.name)) asked.set(tier.name, choice ?? choices.middle!);
     const problems = await Promise.all(
-      [...asked].map(async ([model, backend_key]): Promise<MemoryProblem | null> => {
+      [...asked].map(async ([model, chosen]): Promise<MemoryProblem | null> => {
         const signal = AbortSignal.timeout(CHECK_LIMIT_SECONDS * 1000);
         try {
-          await this.#ask({ model, text: 'Answer with the one word: yes', signal });
+          await this.#ask({ model, text: SHORT_QUESTION, signal });
           return null;
         } catch (error) {
-          console.error(`${model} of ${backend_key} did not answer the memory`, error);
+          console.error(`${model} of ${chosen.backend_key} did not answer the memory`, error);
           const signed_out = error instanceof AgentAnswerRefused && error.refusal === 'signed_out';
-          const problem = this.did_not_answer(backend_key);
+          const limit = error instanceof AgentAnswerRefused && error.limit;
+          if (limit) return this.#limit_problem([model]);
+          const problem = this.did_not_answer(chosen);
           return signed_out ? { ...problem, kind: 'signed_out' } : problem;
         }
       }),
@@ -174,10 +320,11 @@ export class MemoryAgents {
   readonly #questions: Questions;
   // A filer can wait for GBrain to ask a question of its own.
   readonly #filers: Questions;
-  run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
+  /** Work can wait for its turn, so it reads the choices when it starts. */
+  run(choices: () => ModelChoices, work: AgentWork): Promise<AgentAnswer> {
     const start = () =>
       this.#questions.run(work.signal, () =>
-        this.#run(choices, {
+        this.#run(choices(), {
           ...work,
           signal: AbortSignal.any([work.signal, AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000)]),
         }),
@@ -199,7 +346,12 @@ export class MemoryAgents {
       large && !choices.deep
         ? (found?.option.newest_middle_model ?? found?.model_id)
         : found?.model_id;
-    if (!found || !model) throw new AgentAnswerRefused('failed', 'The model is not there');
+    if (!found || !model)
+      throw new AgentAnswerRefused(
+        found?.option.signed_out ? 'signed_out' : 'failed',
+        'The model is not there',
+      );
+    const asked = { backend_key: found.choice.backend_key, account_id: found.account_id };
     const { question_folder: folder } = this.#options;
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const host = await this.#options.machine();
@@ -215,7 +367,7 @@ export class MemoryAgents {
       ...(work.web ? { web: true } : {}),
       signal: work.signal,
     };
-    if (!work.uses_memory) return ask_agent(host, found.option.backend_key, question);
+    if (!work.uses_memory) return this.#answer(host, asked, question);
     const answers = await this.#open();
     const session = answers.session(
       work.use ?? this.#options.tools.use,
@@ -223,7 +375,7 @@ export class MemoryAgents {
       work.pictures,
     );
     try {
-      const answer = await ask_agent(host, found.option.backend_key, {
+      const answer = await this.#answer(host, asked, {
         ...question,
         tools: { address: answers.tools_address, pass: session.pass },
       });
@@ -254,19 +406,37 @@ export class MemoryAgents {
     }
     return this.#answers;
   }
-  async #option(
+  /** Null when this agent cannot work for the memory. */
+  #families(key: BackendInstanceId) {
+    const memory = this.#options.driver_of(key)?.manifest.memory;
+    return memory?.works_without_other_tools ? memory : null;
+  }
+  async #option(key: BackendInstanceId): Promise<MemoryAgentOption | null> {
+    if (!this.#families(key)) return null;
+    const accounts = await Promise.all(
+      this.#options.accounts(key).map(async ({ account_id, name, is_default }) => {
+        const models = await this.#models_of(key, account_id);
+        return models && { account_id, name, is_default, ...models };
+      }),
+    );
+    const found = accounts.filter((account) => account !== null);
+    const usual = found.find(({ is_default }) => is_default);
+    if (!usual || found.every(({ models }) => models.length === 0)) return null;
+    const { account_id: _id, name: _name, is_default: _default, ...models } = usual;
+    const label = this.#options.driver_of(key)?.client.label ?? key;
+    return { backend_key: key, label, ...models, accounts: found };
+  }
+  async #models_of(
     key: BackendInstanceId,
-  ): Promise<{ option: MemoryAgentOption; snapshot: BackendSnapshot } | null> {
-    const snapshot = await this.#options.snapshot(key);
-    if (!snapshot?.installed || snapshot.available_models.length === 0) return null;
-    const driver = this.#options.driver_of(key);
-    if (!driver?.manifest.memory?.works_without_other_tools) return null;
-    const families = driver?.manifest.memory;
-    const { available_models: models } = snapshot;
-    const option = {
-      backend_key: snapshot.backend_key,
-      label: driver?.client.label ?? snapshot.backend_key,
-      signed_out: snapshot.identity?.status === 'unauthenticated',
+    account_id: string,
+  ): Promise<MemoryAccountModels | null> {
+    const snapshot = await this.#options.snapshot(key, account_id);
+    const no_login = snapshot === null && account_id !== key;
+    if (!snapshot?.installed && !no_login) return null;
+    const families = this.#families(key);
+    const models = snapshot?.available_models ?? [];
+    return {
+      signed_out: no_login || snapshot?.identity?.status === 'unauthenticated',
       models: models.map(({ model_id, display_name }) => ({
         model_id,
         display_name: display_name ?? model_id,
@@ -275,37 +445,42 @@ export class MemoryAgents {
       newest_middle_model: newest_of_family(models, families?.middle_model_family),
       newest_deep_model: newest_of_family(models, families?.deep_model_family),
     };
-    return { option, snapshot };
   }
   async #find(
     choice: ModelChoice | null,
     newest: 'newest_small_model' | 'newest_middle_model' | 'newest_deep_model',
   ): Promise<FoundModel | null> {
-    const found = choice === null ? null : await this.#option(choice.backend_key);
-    if (found === null) return null;
-    const { option } = found;
-    return { option, model_id: choice!.model_id ?? option[newest] ?? null };
-  }
-  #model({ option, model_id }: FoundModel, name: string): AgentModel {
-    this.#asked.set(name, { backend_key: option.backend_key, model_id: model_id! });
-    return { name };
+    if (choice === null || !this.#families(choice.backend_key)) return null;
+    const { account_id } = this.#require_account(choice);
+    const option = await this.#models_of(choice.backend_key, account_id);
+    if (option === null || (option.models.length === 0 && !option.signed_out)) return null;
+    return { choice, account_id, option, model_id: choice.model_id ?? option[newest] ?? null };
   }
   async #ask(question: Omit<AgentQuestion, 'folder'>): Promise<AgentAnswer> {
     const { question_folder: folder } = this.#options;
-    const { backend_key, model_id } = this.#asked.get(question.model) ?? {
-      backend_key: this.#small_agent ?? '',
-      model_id: question.model,
-    };
     mkdirSync(folder, { recursive: true });
-    return this.#questions.run(question.signal, async () =>
-      ask_agent(await this.#options.machine(), backend_key, {
+    return this.#questions.run(question.signal, async () => {
+      const machine = await this.#options.machine();
+      const known = this.#asked.get(question.model);
+      const asked = known ?? this.#small_agent;
+      if (!asked) throw new AgentAnswerRefused('failed', `${question.model} is not known`);
+      return this.#answer(machine, asked, {
         ...question,
-        model: model_id,
+        model: known?.model_id ?? question.model,
         folder,
-      }),
-    );
+      });
+    });
   }
 }
+
+/** An account can have room for one model and none for another. */
+const target_of = (
+  {
+    backend_key,
+    account_id,
+  }: { readonly backend_key: string; readonly account_id?: string | null },
+  model_id: string,
+) => `${backend_key}/${account_id}/${model_id}`;
 
 class Questions {
   readonly #limit: number;

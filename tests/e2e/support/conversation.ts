@@ -97,6 +97,8 @@ export async function openTicketConversation(
 }
 
 export async function openConversationLayer(page: Page): Promise<void> {
+  // A page that comes back stands under a copy of itself until it has drawn.
+  await page.locator('[data-page-swipe]').waitFor({ state: 'detached', timeout: WAIT_MS });
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
   await page.locator('[data-conversation-state="opened"]').waitFor({ timeout: WAIT_MS });
 }

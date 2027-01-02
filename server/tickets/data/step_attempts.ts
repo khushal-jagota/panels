@@ -514,6 +514,8 @@ export function settle_opener(
     return;
   }
   if (outcome.kind === 'uncertain') return fail(tx, row, 'delivery uncertain', now);
+  if (outcome.kind === 'refused' && outcome.reason === 'delivery_attempts_exhausted')
+    return fail(tx, row, 'The agent did not confirm delivery after three attempts.', now);
   // Somebody stopped the opener, so the step waits, as after a Stop of its turn.
   if (outcome.kind === 'refused' && outcome.reason === 'stopped_before_delivery') {
     set_state(tx, row, 'waiting', now);

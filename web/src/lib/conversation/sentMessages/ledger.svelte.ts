@@ -204,7 +204,7 @@ export class SentMessageLedger {
     return new Promise(resolve => {
       const id = message.messageId;
       void exclusive(nameOf("send", this.key), async () => {
-        const sending = await this.#queue.begin(completeMessage(message), draftKey, committed => {
+        const sending = await this.#queue.begin({ ...completeMessage(message), retryLostAnswer: true }, draftKey, committed => {
           this.#posting.add(id);
           void this.#apply({ kind: "add", message: committed }, false, false);
         });
@@ -228,7 +228,7 @@ export class SentMessageLedger {
     this.#saving++;
     try {
       if (!this.ready && !await this.load()) return NOT_READ_NOTE;
-      message = completeMessage(message);
+      message = { ...completeMessage(message), retryLostAnswer: true };
       const pendingFiles = messageUploads(message).filter(file => file.file);
       if (pendingFiles.length) {
         try {
@@ -568,7 +568,7 @@ export class SentMessageLedger {
   }
 
   /** Ask home again, after a wait, about messages that only home can answer for, until it
-   *  answers. This only asks. It never sends the message again. */
+   *  answers. Only an absent receipt puts a new send back in line. */
   #scheduleAsk(): void {
     const unknown = () => this.#state.messages.filter(message => !message.fromServer && message.request
       && (message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)

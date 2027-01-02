@@ -17,15 +17,16 @@ export const QUIET_MS = 500;
 
 /** Depth: the page beneath moves by this part of the pane's width. */
 export const DEPTH_SHIFT = 0.3;
-/** Short slide: the travel that completes it, and how far the page moves. */
-export const SHORT_REACH_PX = 400;
-export const SHORT_SHIFT_PX = 56;
 /** With no page to go to, the page gives at most this much, and ever more slowly. */
 export const GIVE_PX = 36;
 export const GIVE_SOFTNESS_PX = 160;
 
-/** How many pages keep their place and a copy. */
-export const PAGES_KEPT = 10;
+/** How many pages keep their place and a copy. Each step counts, also to a page seen before. */
+export const PAGES_KEPT = 20;
+/** A page waits for the picture of its HTML for at most this long. It takes 10 to 20 ms. */
+export const PICTURE_WAIT_MS = 120;
+/** A picture from the press still shows the page at the click. */
+export const PICTURE_FRESH_MS = 400;
 /** A copy stands in for its page for at most this long. It is the wait before a page shows its
  *  own placeholder (--skeleton-delay). */
 export const ARRIVAL_WAIT_MS = 1000;

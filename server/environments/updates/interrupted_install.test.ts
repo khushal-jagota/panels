@@ -137,6 +137,8 @@ function running_home(root: string) {
     current_root: root,
     database: database(root),
     current_app_sha: selected_sha(root),
+    // It asks for the accounts that are signed in.
+    runtime: { database: { read: () => [] } },
   } as unknown as UpdateServiceOptions);
   const recover = async () => {
     const released = await service.recover_orphaned_attempt(

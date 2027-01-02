@@ -58,31 +58,9 @@ test('ordinary installed apps, development launches, and other platforms never p
   });
 });
 
-test('a new name moves the previous install and its data once, respects an existing destination and asks for permissions again', async t => {
+test('an install by hand over the old app moves its data once and asks for permissions again', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'personnel-install-'));
-  const original = join(folder, 'Personnel.app');
-  const executable = process.execPath;
-  t.after(() => {
-    process.execPath = executable;
-    rmSync(folder, { recursive: true, force: true });
-  });
-  const native = host({ installed: true });
-  const relaunch = t.mock.fn();
-  native.app.relaunch = relaunch;
-  native.app.exit = t.mock.fn();
-  await withMac(async () => {
-    const prepare = loadInstallation(native);
-    process.execPath = join(original, 'Contents', 'MacOS', 'Panels');
-    assert.equal(await prepare(), false);
-    assert.equal(relaunch.mock.calls[0].arguments[0].execPath, join(original, 'Contents', 'Helpers', 'rename-app'));
-    mkdirSync(join(folder, 'Fictional Studio.app'));
-    assert.equal(await prepare(), true);
-    process.execPath = join(folder, 'Custom.app', 'Contents', 'MacOS', 'Panels');
-    assert.equal(await prepare(), true);
-    assert.equal(relaunch.mock.callCount(), 1);
-    assert.equal(native.app.exit.mock.callCount(), 1);
-  });
-
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
   // The data folder gets the product name as well. Each case lists the files before and after.
   const saved = ['Panels/server.json', 'Panels/Local Storage/text'];
   const moved = ['Regular Staff/Local Storage/text', 'Regular Staff/server.json'];
@@ -134,7 +112,7 @@ test('a new name moves the previous install and its data once, respects an exist
       },
       releaseSingleInstanceLock: () => { locked--; },
     };
-    const { moveDataFolder } = loadBuilt('data_folder.js', { app });
+    const { moveDataFolder } = loadBuilt('old_app_data/data_folder.js', { app });
     if (blocked) {
       // The system refuses to move a folder that the account cannot write.
       chmodSync(join(support, blocked), 0o500);
@@ -158,7 +136,7 @@ test('a new name moves the previous install and its data once, respects an exist
     let record = { notifications: 'changed', microphone: true };
     let access = 'not-determined', asked = 0;
     const lines = [];
-    const load = () => loadBuilt('earlier_app.js', {
+    const load = () => loadBuilt('permissions_before_move.js', {
       dialog: { showMessageBox: async (_window, { detail }) => { lines.push(detail); return { response: 0 }; } },
       Notification: { isSupported: () => { asked++; return true; } },
       systemPreferences: {
@@ -176,7 +154,6 @@ test('a new name moves the previous install and its data once, respects an exist
     await permissions.explainMicrophone();
     await permissions.explainMicrophone();
     assert.equal(lines.length, 2);
-    // The empty record stays, so the old package does not write a new one.
     assert.deepEqual(record, {});
     record = { notifications: 'on', microphone: true, screen: true };
     access = 'granted';
@@ -213,7 +190,7 @@ test('a new name moves the previous install and its data once, respects an exist
       loadURL() { return broken && stops === 'the load' ? never : Promise.resolve(); }
       destroy() { open.delete(this); }
     }
-    const { moveSavedData } = loadBuilt('saved_data_move.js', {
+    const { moveSavedData } = loadBuilt('old_app_data/saved_data.js', {
       app: { getPath: () => userData }, BrowserWindow,
       dialog: { showMessageBox: async options => { questions.push(options); broken = false; return { response: again ? 0 : 1 }; } },
       session: { defaultSession: { clearStorageData: async ({ origin }) => { cleared.push(origin); }, flushStorageData() {} } },
