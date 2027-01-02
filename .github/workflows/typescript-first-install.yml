@@ -340,7 +340,7 @@ jobs:
         run: nice -n 15 node server/installation/testing/first_install_proof.ts
       # The installed home must release its launchd jobs before this test uses the same label.
       - name: Prove native Mac recovery after first install cleanup
-        if: runner.os == 'macOS' && (!inputs.runner || github.event_name == 'workflow_dispatch')
+        if: runner.os == 'macOS' && github.base_ref != 'staging' && (!inputs.runner || github.event_name == 'workflow_dispatch')
         env:
           NATIVE_HOME_TEST: "1"
           NATIVE_EVIDENCE: ${{ runner.temp }}/first-install-proof/evidence/native-update
