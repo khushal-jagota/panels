@@ -1,3 +1,5 @@
+import { PlannerError } from '../core/contracts.ts';
+import { read_setup, change_setup } from './install.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
@@ -14,6 +16,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   const { database } = services;
   type Listed = { Params: { package_id: string } };
   type OfManager = { Params: { item_id: string } };
+  app.get<OfManager>('/managers/:item_id/setup', (request) =>
+    database.read((sql) => read_setup(sql, request.params.item_id)),
+  );
+  app.post<OfManager>('/managers/:item_id/setup', (request, reply) => {
+    if (services.identity(request).principal.kind !== 'owner')
+      throw new PlannerError('agent_forbidden', 'Only the User can change this setup.');
+    const body = request.body;
+    if (!dictionaryBody(body, reply)) return;
+    return database.write((tx) => {
+      const result = change_setup(tx, request.params.item_id, body, services.clock.nowUnix());
+      announce_change_after_commit(tx);
+      return result;
+    });
+  });
   app.get('/packages', () => list_packages(services));
   app.get<Listed>('/packages/:package_id', (request) =>
     read_package(services, request.params.package_id),
@@ -21,7 +37,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.post<Listed>('/packages/:package_id/add', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const { principal } = services.identity(request);
-    return add_package(services, request.params.package_id, principal, request.body.content_hash);
+    return add_package(
+      services,
+      request.params.package_id,
+      principal,
+      request.body.content_hash,
+      request.body,
+    );
   });
   app.get<OfManager>('/managers/:item_id/package', (request) =>
     database.read((sql) => read_manager_package(sql, request.params.item_id, services.config)),

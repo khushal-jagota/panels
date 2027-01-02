@@ -1,3 +1,4 @@
+import { install_setup } from './install.ts';
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -162,6 +163,7 @@ async function add_one(
   id: string,
   author: Principal,
   read_hash?: unknown,
+  options: Record<string, unknown> = {},
 ): Promise<{ manager: Manager; worker_types: string[] }> {
   const { database, clock, config } = services;
   const {
@@ -209,6 +211,7 @@ async function add_one(
       clock,
     });
     record_added_package(tx, created.id, id);
+    install_setup(tx, created.id, fitted, options, now);
     write_first_message(tx, created.id, first_message(fitted), now);
     const home = ownerRoot(config.db_path, 'manager', created.id, true)!;
     try {

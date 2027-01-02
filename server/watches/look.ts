@@ -33,6 +33,7 @@ export interface LookRequest {
   /** On the timer there is no conversation, so no card can appear. */
   caller: RequestContext;
   context: LookContext;
+  bindings?: import('./hired.ts').Hired['bindings'];
 }
 function pause_seconds(retry_after: string | undefined, now: number): number {
   const date = retry_after === undefined ? NaN : Date.parse(retry_after) / 1000 - now;
@@ -71,7 +72,7 @@ export class Looks {
     const until = Math.max(0, ...accounts.map((account) => this.pauses.get(account) ?? 0));
     return until > this.now() ? until : null;
   }
-  async look({ run_id, script, caller, context }: LookRequest): Promise<Look> {
+  async look({ run_id, script, caller, context, bindings }: LookRequest): Promise<Look> {
     const reads: WatchReads = {};
     // These end the look, also when the script catches them. Its memory would skip news.
     let ended: Look | null = null;
@@ -120,7 +121,9 @@ export class Looks {
       const { connections } = this;
       if (!connections) return refuse('not_allowed', 'Connected services are not available here.');
       try {
-        const { account_id, service, service_name } = connections.accounts.find(account);
+        const { account_id, service, service_name } = connections.accounts.find(
+          bindings && Object.hasOwn(bindings, account) ? bindings[account]!.account : account,
+        );
         const until = this.paused_until([account_id]);
         if (until !== null) return pause(until, service_name);
         const seen = (reads[account_id] ??= { service, name: service_name, count: 0 });

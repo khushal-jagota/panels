@@ -1,3 +1,5 @@
+import { hired, changed, resolve_jobs, type Hired } from './hired.ts';
+import { OWNER } from '../core/contracts.ts';
 import { has_user_rights } from '../core/authority/user_rights.ts';
 import { schedule_name_key } from '../schedules/logic/names.ts';
 import { is_record } from '../core/records.ts';
@@ -38,6 +40,7 @@ import { sentence, tells_agent } from './logic/faults.ts';
 import { most_reads, service_reads } from './logic/totals.ts';
 
 export interface WatchRow {
+  hired: string | null;
   id: string;
   actor_kind: WatchOwnerKind;
   actor_id: string;
@@ -91,6 +94,7 @@ export function owner_of(row: Pick<WatchRow, 'actor_kind' | 'actor_id'>): WatchO
   return { kind: row.actor_kind, id: row.actor_id };
 }
 function summary(row: NamedRow): WatchSummary {
+  const info = hired(row);
   const reads: WatchReads = JSON.parse(row.reads);
   return {
     id: row.id,
@@ -103,7 +107,14 @@ function summary(row: NamedRow): WatchSummary {
     completed_at: row.completed_at,
     usage: row.last_usage ? JSON.parse(row.last_usage) : null,
     services: [...new Set(Object.values(reads).map(({ name }) => name))],
-    on: !!row.enabled,
+    on: !!row.enabled || !!info?.pending,
+    ...(info && {
+      hired: {
+        description: info.description,
+        missing: info.missing,
+        state: info.pending ?? (row.enabled ? 'on' : info.failed ? 'failed' : 'off'),
+      },
+    }),
     off_by: row.off_by,
     off_at: row.off_at,
     last_at: row.last_at,
@@ -265,6 +276,7 @@ export function save(
   name: string,
   body: Record<string, unknown>,
   now: number,
+  installation?: Hired,
 ): WatchDetails {
   if (!name.trim() || name.trim() !== name || /[\r\n/]/.test(name) || name === '.' || name === '..')
     fail('Use a script name without slashes or outer whitespace.');
@@ -279,6 +291,7 @@ export function save(
   if (Buffer.byteLength(text) > SCRIPT_TEXT_BYTES)
     fail(`A script can have ${SCRIPT_TEXT_BYTES / 1024} KB.`);
   if (before) {
+    if (hired(before)?.pending && before.text !== text) cancel_start(tx, before, now);
     if ('timing' in body || 'every_minutes' in body) change_timer(tx, before, body, now);
     // Keep using the last tested script until the new text passes.
     tx.run(
@@ -308,11 +321,18 @@ export function save(
     );
   }
   const { id } = find_own(tx, actor, name)!;
-  record_commands(tx, { kind: 'watch_script', owner_id: id }, [script_command(name, text)], {
-    author: actor,
-    now,
-    before: before ? [script_command(name, before.text)] : [],
-  });
+  if (installation) {
+    tx.run("UPDATE watch_scripts SET hired=?,off_by='owner',off_at=? WHERE id=?", [
+      JSON.stringify(installation),
+      now,
+      id,
+    ]);
+  } else if (!before || !hired(before)?.first)
+    record_commands(tx, { kind: 'watch_script', owner_id: id }, [script_command(name, text)], {
+      author: actor,
+      now,
+      before: before ? [script_command(name, before.text)] : [],
+    });
   return show(tx, actor, name);
 }
 /** Null if the script may run. */
@@ -341,6 +361,36 @@ export function approval_fault(
         next_step: 'Ask the User what to change. A changed script asks again.',
       };
 }
+function cancel_start(tx: TransactionSql, row: WatchRow, now: number) {
+  tx.run(
+    "UPDATE watch_scripts SET test=NULL,hired=json_set(hired,'$.pending',NULL,'$.missing',NULL),off_by='owner',off_at=?,timer_revision=timer_revision+1 WHERE id=?",
+    [now, row.id],
+  );
+}
+function begin_start(tx: TransactionSql, row: WatchRow, info: Hired, now: number) {
+  const resolved = resolve_jobs(tx, row, info);
+  const pending = resolved.missing ? 'waiting' : 'testing';
+  const next: Hired = { ...info, ...resolved, pending, failed: false, first: false };
+  tx.run(
+    "UPDATE watch_scripts SET hired=?,enabled=0,next_at=NULL,test=NULL,timer_revision=timer_revision+1,off_by='owner' WHERE id=?",
+    [JSON.stringify(next), row.id],
+  );
+  if (!resolved.missing) queue_test(tx, row, null, now);
+}
+function active_hires(sql: ReadSql) {
+  return sql.all<WatchRow>(
+    "SELECT * FROM watch_scripts WHERE hired IS NOT NULL AND (enabled=1 OR json_extract(hired,'$.pending') IS NOT NULL)",
+  );
+}
+export function needs_refresh(sql: ReadSql) {
+  return active_hires(sql).some((row) => changed(sql, row));
+}
+export function refresh_hired(tx: TransactionSql, now: number, manager?: string) {
+  for (const row of active_hires(tx)) {
+    if (manager && row.actor_id !== manager) continue;
+    if (changed(tx, row)) begin_start(tx, row, hired(row)!, now);
+  }
+}
 export function switch_script(
   tx: TransactionSql,
   actor: Principal,
@@ -350,6 +400,28 @@ export function switch_script(
 ): WatchSummary {
   const row = require_row(tx, actor, named);
   const by_owner = actor.kind === 'owner';
+  const info = hired(row);
+  if (info && on && !row.enabled) {
+    if (info.first && !by_owner)
+      throw new PlannerError('agent_forbidden', 'Only the User can start this script.');
+    if (by_owner) {
+      if (!info.pending) {
+        record_commands(
+          tx,
+          { kind: 'watch_script', owner_id: row.id },
+          [script_command(row.name, row.text)],
+          { author: OWNER, now, before: [] },
+        );
+        begin_start(tx, row, info, now);
+      }
+      return summary(require_row(tx, actor, named));
+    }
+  }
+  if (info?.pending) {
+    if (!by_owner) throw new PlannerError('agent_forbidden', 'The User started this test.');
+    cancel_start(tx, row, now);
+    return summary(require_row(tx, actor, named));
+  }
   if (on && !row.enabled) {
     if (row.off_by === 'owner' && !has_user_rights(actor))
       throw new PlannerError(
@@ -386,6 +458,12 @@ export function ask_for_test(
 ): WatchTest {
   const row = find_own(tx, actor, named);
   if (!row) throw new PlannerError('not_found', 'Script not found.');
+  const info = hired(row);
+  if (info?.first || info?.pending)
+    throw new PlannerError('agent_forbidden', 'The User must start this script first.');
+  return queue_test(tx, row, memory, now);
+}
+function queue_test(tx: TransactionSql, row: WatchRow, memory: string | null, now: number) {
   const test: WatchTest = { state: 'waiting', id: randomUUID(), asked_at: now, memory };
   tx.run('UPDATE watch_scripts SET test=? WHERE id=?', [JSON.stringify(test), row.id]);
   return test;
@@ -487,12 +565,44 @@ export function finish_test(
     [id, text, test.id],
   );
   if (!row) return;
+  const info = hired(row);
+  if (info?.pending && changed(tx, row)) {
+    begin_start(tx, row, info, now);
+    return;
+  }
   tx.run('UPDATE watch_scripts SET test=? WHERE id=?', [JSON.stringify(test), id]);
-  if (test.state !== 'passed') return;
-  tx.run(
-    'UPDATE watch_scripts SET tested_legacy_account_id=legacy_account_id,tested_text=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL WHERE id=?',
-    [text, JSON.stringify(test.reads), id],
-  );
+  if (test.state === 'passed')
+    tx.run(
+      'UPDATE watch_scripts SET tested_legacy_account_id=legacy_account_id,tested_text=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL WHERE id=?',
+      [text, JSON.stringify(test.reads), id],
+    );
+  if (info?.pending) {
+    const passed = test.state === 'passed';
+    const next = passed
+      ? row.timing
+        ? next_time(JSON.parse(row.timing), now)
+        : now + row.every_seconds
+      : null;
+    tx.run(
+      'UPDATE watch_scripts SET hired=?,enabled=?,off_by=?,off_at=?,next_at=?,completed_at=NULL,waits_until=NULL WHERE id=?',
+      [
+        JSON.stringify({ ...info, pending: null, failed: !passed }),
+        Number(passed),
+        passed ? null : 'owner',
+        passed ? null : now,
+        next,
+        id,
+      ],
+    );
+    if (test.state === 'failed')
+      write_watch_notice(
+        tx,
+        id,
+        owner_of(row),
+        'Repair the script “' + row.name + '”. Its test failed. ' + test.fault.message,
+        now,
+      );
+  }
 }
 /** Null if the script changed, stopped or went away during the look. Its result does not count. */
 function still_runs(tx: TransactionSql, looked: WatchRow): WatchRow | null {
