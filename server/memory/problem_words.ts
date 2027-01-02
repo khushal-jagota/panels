@@ -32,6 +32,12 @@ export function problem_words(problem: MemoryProblem, choices: MemoryChoices): P
         '',
         `${problem.agent_label} did not answer on the home machine. Nothing was read.`,
       );
+    case 'no_account':
+      return words(
+        `Learning has stopped. The saved account for ${problem.agent_label} is missing.`,
+        'Choose an account in the memory model settings. Searches and saves still work.',
+        `Choose an available account for ${problem.agent_label}.`,
+      );
     case 'no_model':
       return words(
         'Learning has stopped: its agent has no model for this.',

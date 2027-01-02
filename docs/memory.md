@@ -193,7 +193,7 @@ If the agent goes away or the owner switches its model off, searches and saves g
 
 An agent that is signed in on another machine only cannot answer. The questions run on the home machine, in an empty folder.
 
-Each choice can name an account of its agent, with the same picker as elsewhere. All work with that model then runs on this account: the notes, the filing, the night, GBrain's own questions, the check in the setup and the list of models. Without a name, or after the account was removed, it is the default account of the agent. The account is looked up for each question, so GBrain needs no restart for another account. `Memory` compares the accounts in use at each change of the server. If one is new, a start, a failed night, the learning and the failed meetings are tried again at once. The memory never changes the account by itself.
+Each choice can name an account of its agent, with the same picker as elsewhere. All work with that model then runs on this account: the notes, the filing, the night, GBrain's own questions, the check in the setup and the list of models. The first start after the update saves the previous account for each unnamed choice. If an account disappears, learning waits for a new choice. Searches and saves still work. The account is looked up for each question, so GBrain needs no restart for another account. `Memory` compares the accounts in use at each change of the server. If one is new, a start, a failed night, the learning and the failed meetings are tried again at once. The memory never changes the account by itself.
 
 GBrain has no accounts of an agent: it has one key for each provider. So this choice belongs to Regular Staff alone.
 

@@ -731,12 +731,19 @@ async function another_account_wakes_the_work() {
     expect(state(id)).toMatchObject({ state: 'done' });
     expect(asked().filter((line) => !line.startsWith('first '))).toEqual([]);
 
-    await choose(null);
     change_accounts('work is the default');
-    expect(await ask_all()).toEqual(all('work'));
+    expect(await ask_all()).toEqual(all('first'));
     await choose('work');
     change_accounts('work is removed');
-    expect((await service.view()).choices?.memory_model?.account_id).toBeNull();
+    const page = await service.view();
+    expect(page.choices?.memory_model?.account_id).toBe(accounts.work);
+    expect(page.problem?.kind).toBe('no_account');
+    asked();
+    await expect(
+      service.run_agent({ size: 'small', text: 'Hello', uses_memory: false }),
+    ).rejects.toThrow(/account/i);
+    expect(asked()).toEqual([]);
+    await choose('first');
     expect(await ask_all()).toEqual(all('first'));
   } finally {
     await home.close();

@@ -500,7 +500,7 @@ async function memory_commands_send_only_what_changes() {
       { account_id: 'acc_work', program: 'claude', name: 'Work', is_default: false, models: [] },
     ];
     const notes_model = { backend_key: 'claude', account_id: 'acc_work', model_id: 'c' };
-    const memory_model = { ...notes_model, account_id: null };
+    const memory_model = { ...notes_model, account_id: 'claude' };
     request.mockResolvedValue({
       ...page,
       choices: { notes_model, memory_model },
@@ -512,7 +512,7 @@ async function memory_commands_send_only_what_changes() {
     const named = await run('memory choices --notes-model claude@Work/c'.split(' '), SERVER);
     expect(request.mock.lastCall![3]).toEqual({ json_body: { notes_model } });
     expect(named.stdout).toContain('notes_model: claude@Work/c\n');
-    expect(named.stdout).toContain('memory_model: claude/c (the default account, now Personal)');
+    expect(named.stdout).toContain('memory_model: claude@Personal/c');
     request.mockResolvedValue(page);
     for (const [args, method, path] of [
       ['try-again', 'POST', 'memory/try-again'],

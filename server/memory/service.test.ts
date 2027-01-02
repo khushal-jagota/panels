@@ -14,8 +14,8 @@ import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './
 const CHOICES: WantedChoices = {
   enabled: true,
   only_my_taste: false,
-  notes_model: { backend_key: 'first', account_id: null, model_id: null },
-  memory_model: { backend_key: 'first', account_id: null, model_id: null },
+  notes_model: { backend_key: 'first', account_id: 'first', model_id: null },
+  memory_model: { backend_key: 'first', account_id: 'first', model_id: null },
   days_between_nights: 2,
   time_zone: 'UTC',
   setup_step: null,
@@ -63,8 +63,9 @@ test('the night waits for a quiet moment until five, and for the models', async 
       },
     },
     agents: {
-      without_removed_accounts: (choices: MemoryChoices) => choices,
-      options: async () => [{ backend_key: 'first' }],
+      options: async () => [
+        { accounts: [{ account_id: 'first', is_default: true }], backend_key: 'first' },
+      ],
       models: async () => ({ models: has_models ? {} : null, problem: null }),
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
@@ -167,8 +168,13 @@ test('the setup starts nothing before the last step, and a failed one names the 
       stop: async () => void (activity = 'off'),
     },
     agents: {
-      without_removed_accounts: (choices: MemoryChoices) => choices,
-      options: async () => [{ backend_key: 'first', label: 'First' }],
+      options: async () => [
+        {
+          accounts: [{ account_id: 'first', is_default: true }],
+          backend_key: 'first',
+          label: 'First',
+        },
+      ],
       did_not_answer: () => ({ kind: 'did_not_answer', agent_label: 'First' }),
       models: async () => ({ models: {}, problem: null }),
       check: async () => problem,
@@ -412,8 +418,9 @@ test('the page names the day of a copy that is old or does not load, also when t
       stop: async () => {},
     },
     agents: {
-      without_removed_accounts: (choices: MemoryChoices) => choices,
-      options: async () => [{ backend_key: 'first' }],
+      options: async () => [
+        { accounts: [{ account_id: 'first', is_default: true }], backend_key: 'first' },
+      ],
       models: async () => ({ models: {}, problem: model_problem }),
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
@@ -491,8 +498,9 @@ async function with_clock(
       try_again: async () => {},
     },
     agents: {
-      without_removed_accounts: (choices: MemoryChoices) => choices,
-      options: async () => [{ backend_key: 'first' }],
+      options: async () => [
+        { accounts: [{ account_id: 'first', is_default: true }], backend_key: 'first' },
+      ],
       models: async () => ({ models: {}, problem: null }),
       check: async () => null,
       start: async () => ({ address: '', key: '' }),
