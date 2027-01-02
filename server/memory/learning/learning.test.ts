@@ -2639,6 +2639,9 @@ test('the offline fallback reads HTML text without script, style or attribute co
       '<head><title>Tab</title></head><style>body{color:red}</style><p onclick="go()">Oak &amp; ash</p><script>hidden()</script><div hidden>Hazel</div><p>Elm</p>',
     ),
   ).toBe('Oak & ash\nHazel\nElm');
+  expect(static_page('<!doctype html><head><title>Tab</title><h1>Maple</h1><p>Oak</p>')).toBe(
+    'Maple\nOak',
+  );
 });
 
 test('memory keeps inactive screens and adds script text once', async (context) => {
@@ -2652,18 +2655,31 @@ test('memory keeps inactive screens and adds script text once', async (context) 
   const folder = join(filesRoot(fixture_path(trial.database), 'ticket'), id, 'artifacts');
   mkdirSync(folder, { recursive: true });
   const html = `
+    <!doctype html><head><title>Plant list</title>
     <style>.inactive { display:none }</style>
     <p>Maple</p><section hidden>Hazel</section>
     <div class="inactive">Elm</div><div style="display:none">Alder</div>
     <details><summary>Conifers</summary>Pine</details>
     <p id="output">Oak</p>
-    <script>document.getElementById('output').textContent = 'Spruce'</script>`;
+    <div id="seeds"></div><div id="leaves"></div><div id="roots"></div><div id="offline"></div>
+    <script src="data:text/javascript,seeds.textContent='Birch'"></script>
+    <script>
+      document.getElementById('output').textContent = 'Spruce';
+      eval("leaves.textContent='Cedar'");
+      const script = document.createElement('script');
+      script.src = URL.createObjectURL(new Blob(["roots.textContent='Beech'"],{type:'text/javascript'}));
+      document.body.append(script);
+      fetch('https://outside.invalid/').catch(()=> offline.textContent='Willow');
+    </script>`;
   writeFileSync(join(folder, 'plants.html'), html);
   // The isolated test home normally has no Chromium. Supply the same DOM after the script runs.
   if (!existsSync(chromium.executablePath())) {
     const render = vi
       .spyOn(browser, 'rendered_page')
-      .mockResolvedValue(html.replace('>Oak<', '>Spruce<'));
+      .mockResolvedValue(
+        html.replace('>Oak<', '>Spruce<') +
+          '<div>Birch</div><div>Cedar</div><div>Beech</div><div>Willow</div>',
+      );
     context.onTestFinished(() => {
       render.mockRestore();
     });
@@ -2673,9 +2689,24 @@ test('memory keeps inactive screens and adds script text once', async (context) 
   const reading = await trial.learning.read_note(queue.next(START)[0]!, 'UTC');
   await trial.learning.save_note(reading);
   for (const copy of [reading.points.join(' '), JSON.stringify([...trial.originals])]) {
-    for (const word of ['Maple', 'Hazel', 'Elm', 'Alder', 'Conifers', 'Pine', 'Oak', 'Spruce'])
+    for (const word of [
+      'Maple',
+      'Hazel',
+      'Elm',
+      'Alder',
+      'Conifers',
+      'Pine',
+      'Oak',
+      'Spruce',
+      'Birch',
+      'Cedar',
+      'Beech',
+      'Willow',
+    ])
       expect(copy.split(word)).toHaveLength(2);
-    expect(copy).not.toMatch(/getElementById|textContent|inactive|display:none/);
+    expect(copy).not.toMatch(
+      /getElementById|textContent|inactive|display:none|Plant list|createObjectURL|outside.invalid/,
+    );
   }
 });
 

@@ -1,3 +1,5 @@
+import { LOCAL_SCRIPT_SOURCES } from '../../shared/closedPages.ts';
+
 // The sandbox gives the document an opaque origin. Only the initial request gets a response.
 export async function rendered_page(html: string) {
   const { chromium } = await import('playwright-core');
@@ -26,8 +28,9 @@ export async function rendered_page(html: string) {
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
         headers: {
-          'Content-Security-Policy':
-            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
+          'connection-allowlist': '()',
+          'x-dns-prefetch-control': 'off',
+          'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src ${LOCAL_SCRIPT_SOURCES}; connect-src data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; base-uri 'none'; form-action 'none'`,
         },
         body: html,
       });

@@ -1,5 +1,5 @@
 import { rendered_page } from './rendered_page.ts';
-import { Parser } from 'htmlparser2';
+import { parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { clean_text } from '../secrets.ts';
 
 export const html_path = (path: string) => /\.html?$/i.test(path);
@@ -8,45 +8,49 @@ export const html_path = (path: string) => /\.html?$/i.test(path);
 function read_page(html: string, media?: (link: string) => void, original?: Map<string, number>) {
   const counts = new Map<string, number>();
   const words: string[] = [];
-  let excluded = 0;
-  let node = '';
-  const flush = () => {
-    if (!node) return;
-    const key = node.trim().replace(/\s+/g, ' ');
+  const add = (value: string) => {
+    const key = value.trim().replace(/\s+/g, ' ');
     const remaining = original?.get(key) ?? 0;
-    if (remaining) original!.set(key, remaining - 1);
-    else words.push(node);
+    if (original && remaining) original.set(key, remaining - 1);
+    else words.push(value);
     if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
-    node = '';
   };
-  const parser = new Parser({
-    onopentag(name, attrs) {
-      flush();
-      if (excluded || ['script', 'style', 'head'].includes(name)) {
-        excluded++;
-        return;
-      }
-      for (const link of [attrs.src, attrs.href, attrs.poster]) if (link) media?.(link);
-      if (name === 'img' && attrs.alt) node = attrs.alt;
-      if (name === 'input' && attrs.placeholder) node = attrs.placeholder;
-      if (name === 'br') words.push('\n');
-    },
-    onclosetag(name) {
-      flush();
-      if (excluded) excluded--;
-      else if (
-        /^(p|div|li|section|h[1-6]|tr|td|th|article|button|label|details|summary|main|template)$/.test(
-          name,
-        )
+  // HTML permits an implicit end of the head and an implicit start of the body.
+  const pending: (DefaultTreeAdapterTypes.ChildNode | '\n')[] = parse(html, {
+    scriptingEnabled: false,
+  })
+    .childNodes.slice()
+    .reverse();
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (node === '\n') {
+      words.push(node);
+      continue;
+    }
+    if ('value' in node) {
+      add(node.value);
+      continue;
+    }
+    if (!('tagName' in node)) continue;
+    const name = node.tagName;
+    if (['head', 'script', 'style'].includes(name)) continue;
+    for (const attr of node.attrs) {
+      if (['href', 'src', 'poster'].includes(attr.name)) media?.(attr.value);
+      if (
+        (name === 'img' && attr.name === 'alt') ||
+        (name === 'input' && attr.name === 'placeholder')
       )
-        words.push('\n');
-    },
-    ontext(text) {
-      if (!excluded) node += text;
-    },
-  });
-  parser.end(html);
-  flush();
+        add(attr.value);
+    }
+    if (
+      /^(br|p|div|li|section|h[1-6]|tr|td|th|article|button|label|details|summary|main|template)$/.test(
+        name,
+      )
+    )
+      pending.push('\n');
+    const children = 'content' in node ? node.content.childNodes : node.childNodes;
+    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!);
+  }
   const text = words
     .join('')
     .replace(/[ \t]+/g, ' ')
