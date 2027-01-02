@@ -211,7 +211,7 @@ The app cannot read the list in System Settings. The guide shows both the switch
 
 The app uses the same Regular Staff app icon as the iPhone and the web. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. For the Mac it compiles the square picture as an Icon Composer file with Apple's actool, so macOS 26 and later cut the rounded shape themselves at every size. An icon that came only as a pre-shaped icns got a grey plate at 16 and 32 px. The compiled catalog also holds flat images for earlier macOS, and actool writes a fallback icns. The signed bundle supplies the icon and the Regular Staff name to macOS.
 
-The release publishes `Regular-Staff.dmg`. An identical copy, `Panels-mac-arm64.dmg`, stays until the public website links to the new name. The signed, notarized DMG offers `Regular Staff.app` for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
+The release publishes `Regular-Staff.dmg`. The signed, notarized DMG offers `Regular Staff.app` for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
 
 The signed app and its Electron helpers include the Audio Input entitlement. With permission from macOS, the composer records speech for the server to transcribe into the draft. If the microphone cannot start, the composer shows the error below the editable draft.
 

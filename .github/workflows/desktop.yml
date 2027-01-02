@@ -251,10 +251,6 @@ jobs:
         with:
           name: regular-staff-mac-release
           path: ${{ runner.temp }}/desktop-release
-      - name: Keep the earlier download name for the same verified disk image
-        run: |
-          cd "$RUNNER_TEMP/desktop-release"
-          cp Regular-Staff.dmg Panels-mac-arm64.dmg
       - name: Create the Release
         env:
           GH_TOKEN: ${{ github.token }}

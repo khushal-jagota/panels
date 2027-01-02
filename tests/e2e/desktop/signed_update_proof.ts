@@ -55,7 +55,9 @@ if (scenario === 'failed-signature') {
   const badFolder = join(builds, 'invalid-c');
   execFileSync('/usr/bin/ditto', ['-x', '-k', releases.c.archive, badFolder]);
   appendFileSync(join(badFolder, productName + '.app', 'Contents', 'Resources', 'app.asar'), 'invalid signature proof');
-  const archive = join(builds, 'bad-c.zip');
+  // The feed serves a package only under the name that the release list gives.
+  const archive = join(builds, 'damaged-c', basename(releases.c.archive));
+  mkdirSync(dirname(archive));
   execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(badFolder, productName + '.app'), archive]);
   const digest = createHash('sha512');
   for await (const chunk of createReadStream(archive)) digest.update(chunk);
@@ -72,6 +74,8 @@ let posts = 0;
 let heldChecks: Array<() => void> | null = null;
 let offline = false;
 let missedPolls = 0;
+let updateReads = 0;
+const servedArchives = new Set<string>();
 const runningVersions = new Set<string>();
 const machine = { machine_id: 'proof-machine', name: 'Proof machine', changed: true, target_build_id: 'proof-build' };
 const receipt = { attempt_id: 'private-proof-attempt', from_sha: from, to_sha: to, deadline_at: null, interruption: null,
@@ -108,10 +112,13 @@ const peer = createServer((request, response) => {
       response.end(feed.manifest);
       break;
     case `/${basename(feed.archive)}`:
-      const sentVersion = feed.version;
-      response.once('finish', () => log(`fed ZIP for ${sentVersion}`));
-      response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': statSync(feed.archive).size });
-      createReadStream(feed.archive).pipe(response);
+      const { archive, version: sentVersion } = feed;
+      response.once('finish', () => {
+        servedArchives.add(archive);
+        log(`fed ZIP for ${sentVersion}`);
+      });
+      response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': statSync(archive).size });
+      createReadStream(archive).pipe(response);
       break;
     case '/api/resource-body': {
       const key = new URL(request.url!, 'http://127.0.0.1').searchParams.get('key');
@@ -130,6 +137,7 @@ const peer = createServer((request, response) => {
       break;
     }
     case '/api/updates': {
+      updateReads++;
       if (scenario === 'combined') response.once('finish', () => log('Server update reply sent.'));
       if (offline) {
         missedPolls++;
@@ -267,8 +275,12 @@ try {
     await waitForHomeScreens(page, home!);
     // Only the exit status counts. The command prints no key, and its output is thrown away.
     const checkKeychain = (when: string) => {
-      const found = ['Regular Staff', 'Panels', 'Chromium', 'Electron'].filter(name =>
-        spawnSync('/usr/bin/security', ['find-generic-password', '-s', `${name} Safe Storage`], { stdio: 'ignore' }).status === 0);
+      const found = ['Regular Staff', 'Panels', 'Chromium', 'Electron'].filter(name => {
+        const { status } = spawnSync('/usr/bin/security', ['find-generic-password', '-s', `${name} Safe Storage`], { stdio: 'ignore' });
+        // 44 means that there is no such entry. Another status means that the search itself failed.
+        assert([0, 44].includes(status!), `The Keychain search ended with ${status}.`);
+        return status === 0;
+      });
       log(`Keychain entries ${when}: ${found.join(', ') || 'none'}`);
       assert.deepEqual(found, [], 'An entry of the earlier app brings up a Keychain question.');
     };
@@ -379,12 +391,16 @@ try {
     feed = releases.c;
     stage = 'server';
     log(`the iPhone confirmed ${to} and ${feed.version} is published`);
+    let reads = updateReads;
     await delay(35_000);
+    assert(updateReads > reads, 'The app must read the state of the server while it waits.');
     assert(page.url().startsWith('regularstaff://app/'), 'The Mac app must wait for the server and machine.');
     assertStillA();
     stage = 'machine';
     log('server completed, machine still updates');
+    reads = updateReads;
     await delay(20_000);
+    assert(updateReads > reads, 'The app must read the state of the machine while it waits.');
     assert(page.url().startsWith('regularstaff://app/'), 'The Mac app must wait for the selected machine.');
     stage = 'done';
     log('machine completed selected build');
@@ -491,6 +507,8 @@ try {
     } else if (badRelease) {
       await page.getByRole('button', { name: 'Try again' }).waitFor({ timeout: 120_000 });
       assertStillA();
+      assert(servedArchives.has(badRelease.archive), 'The app must get the damaged package.');
+      assert.match(output(), /The Mac package did not pass verification[^]*Command failed: \/usr\/bin\/codesign --verify/);
       log(`invalid signature kept ${installedVersion()} running and installed`);
       await page.screenshot({ path: join(evidence, 'failed-verification.png') });
       feed = releases.c;
