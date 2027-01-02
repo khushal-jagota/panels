@@ -91,6 +91,11 @@ export type FieldType =
         | { readonly is: 'kind'; readonly kind: string }
         | { readonly is: 'list'; readonly list_id: string }
         | null;
+      /**
+       * The mail of the people in this field shows on the page of the row. The notebook only keeps
+       * it, and People reads it. Null: nobody chose.
+       */
+      readonly brings_messages: boolean | null;
     }
   /**
    * The other side of a field that links: the same links, stored once. A value of it changes like
@@ -343,6 +348,7 @@ export interface ReadPage extends Ordered {
   readonly id: string;
   readonly name: string;
   readonly label_id: string | null;
+  readonly made_at: Instant;
   /** From the top down to the page that holds this one. */
   readonly inside: readonly { readonly id: string; readonly name: string }[];
   /** The facts to show, in order: first those of its label, then each other one with a value. */

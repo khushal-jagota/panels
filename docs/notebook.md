@@ -30,6 +30,10 @@ Each change goes through the one way in of [Things](things.md), with the writer 
 - **Send a change of a value to the `writer` that the field names.** For most fields it is `notebook`. For "works at" it is the part that gives the values, and the change has the same form. If it is null, the field is only to read.
 - **A field of the type money has one currency.** A new one starts with euros, and a column of a CSV file starts with the one of its signs. "$1,200" in a field with euros does not fit: it shows as written and no sum counts it.
 
+## Marks for other parts
+
+A field of the type `link` has `brings_messages`. The notebook keeps the mark and does not know what it does. `message_links` gives the links of these fields, from a page or to it. So no label and no list is special here.
+
 ## A question from a window
 
 `notebook_request` makes the request for each read. It puts a long question into the body, so no other code builds an address here.
@@ -42,7 +46,7 @@ Some values move on when nobody changes anything, such as the next day of a seri
 
 ## What other parts hand in
 
-- **A given field**, such as "last contact". It gives a value for each page, and until when it holds. The notebook shows, sorts and filters it like any other.
+- **A given field**, such as "last contact". It gives a value for each page, and until when it holds. The notebook shows, sorts and filters it like any other. An empty value can also hold only until a time.
 - **Linked dates**, for the kind `event`. A `linked_date` field shows the date of the thing in the field that it follows. The notebook stores none of these dates. It picks the next one, or the last one if all are over.
 - **`days_changed`**, which hears in the same write that a date with "Remind me on the day" changed. The other part then asks `marked_days`. The notebook sends no reminder.
 

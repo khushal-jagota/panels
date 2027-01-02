@@ -28,8 +28,28 @@ export interface Notebook {
     viewer: Viewer,
     page_ids: readonly string[] | null,
   ): readonly MarkedDay[];
-  /** In each way of writing it. Inside an open write it also sees what that write made. */
+  /**
+   * In each way of writing it. What is neither an address nor a number, such as
+   * `@northlight.example` for a whole company, is compared as text, without capital letters and
+   * spaces at the ends. Inside an open write it also sees what that write made.
+   */
   pages_with(sql: ReadSql, viewer: Viewer, contact_address: string): readonly PageWithAddress[];
+  /** All such links that start at these pages, or that lead to them. */
+  message_links(
+    sql: ReadSql,
+    viewer: Viewer,
+    side: 'from' | 'to',
+    page_ids: readonly string[],
+  ): readonly MessageLink[];
+}
+/** One link of a field whose mark `brings_messages` is not false. */
+export interface MessageLink {
+  /** The page of the row, and the page that stands in its field. */
+  readonly from: string;
+  readonly to: string;
+  readonly field_id: string;
+  /** Null: nobody chose. */
+  readonly brings_messages: true | null;
 }
 /** A date with "Remind me on the day". */
 export interface MarkedDay {
@@ -68,7 +88,7 @@ export interface GivenField {
   readonly choices: readonly Choice[];
   /** Takes a `ValueChange` of this field. Null: only to read. */
   readonly writer: string | null;
-  /** By page. A page that is left out is empty. */
+  /** By page. A page that is left out is empty until somebody changes something. */
   values(reading: Reading, page_ids: readonly string[]): ReadonlyMap<string, GivenValue>;
   /** Moves when a value changes, also one that no open list shows. */
   revision(sql: ReadSql): number;
@@ -80,7 +100,8 @@ export interface Reading {
   readonly now: Date;
 }
 export interface GivenValue {
-  readonly means: Meaning;
+  /** Null: empty now, such as "last contact" before the first meeting, which is over on Friday. */
+  readonly means: Meaning | null;
   /** What the writer wants back as `saw`. Null if it has none. */
   readonly value: Value | null;
   /** When it moves on though nobody changes anything. Null: never. */
