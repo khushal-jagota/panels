@@ -8,7 +8,8 @@ import { readFileSync, readdirSync } from "node:fs";
 const root = fileURLToPath(new URL(".", import.meta.url));
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-export async function workspace(files) {
+export async function workspace(inter) {
+  const files = new Map();
   // Office chooses the picture at runtime. Add iPhone shows the Boss in both themes.
   for (const name of ["boss-day.webp", "boss-night.webp"]) {
     files.set(`pictures/${name}`, readFileSync(new URL(`../../../assets/setup-office/${name}`, import.meta.url)));
@@ -76,7 +77,7 @@ export async function workspace(files) {
       },
     },
   });
-  const font = files.get("docs/inter.woff2").toString("base64");
+  const font = inter.toString("base64");
   const tokens = read("../../../assets/tokens.css").replace(/@font-face\s*\{[^}]*\}/g, (face) =>
     face.includes("/InterVariable.woff2")
       ? face.replace("/assets/fonts/InterVariable.woff2", "data:font/woff2;base64," + font)
@@ -90,4 +91,5 @@ export async function workspace(files) {
   }
   files.set("workspace.css", styles + read("desk.css"));
   files.set("workspace.html", read("workspace.html"));
+  return files;
 }
