@@ -3,11 +3,85 @@ import { providers } from './gitleaks.ts';
 
 export const REMOVED = '[secret removed]';
 
+function buildKeywordMatcher(): {
+  transitions: Int32Array;
+  outputs: (number[] | undefined)[];
+} {
+  const trie: { next: Map<number, number>; fail: number; providers: number[] }[] = [
+    { next: new Map(), fail: 0, providers: [] },
+  ];
+  for (let p = 0; p < providers.length; p++) {
+    for (const word of providers[p]![0]) {
+      let state = 0;
+      for (let i = 0; i < word.length; i++) {
+        const ch = word.charCodeAt(i);
+        let next = trie[state]!.next.get(ch);
+        if (next === undefined) {
+          next = trie.length;
+          trie.push({ next: new Map(), fail: 0, providers: [] });
+          trie[state]!.next.set(ch, next);
+        }
+        state = next;
+      }
+      const list = trie[state]!.providers;
+      if (!list.includes(p)) list.push(p);
+    }
+  }
+  const queue: number[] = [];
+  for (const child of trie[0]!.next.values()) queue.push(child);
+  for (let q = 0; q < queue.length; q++) {
+    const state = queue[q]!;
+    for (const [ch, child] of trie[state]!.next) {
+      let fallback = trie[state]!.fail;
+      while (fallback !== 0 && !trie[fallback]!.next.has(ch)) fallback = trie[fallback]!.fail;
+      const fail = trie[fallback]!.next.get(ch) ?? 0;
+      trie[child]!.fail = fail;
+      for (const p of trie[fail]!.providers) {
+        if (!trie[child]!.providers.includes(p)) trie[child]!.providers.push(p);
+      }
+      queue.push(child);
+    }
+  }
+  // Precompute complete ASCII DFA transitions so scanning is one typed-array load per byte.
+  const transitions = new Int32Array(trie.length * 128);
+  const outputs: (number[] | undefined)[] = new Array(trie.length);
+  for (let state = 0; state < trie.length; state++) {
+    const row = state * 128;
+    const node = trie[state]!;
+    if (node.providers.length > 0) outputs[state] = node.providers;
+    for (let ch = 0; ch < 128; ch++) {
+      let next = node.next.get(ch);
+      if (next === undefined) {
+        let fallback = node.fail;
+        while (fallback !== 0 && !trie[fallback]!.next.has(ch)) fallback = trie[fallback]!.fail;
+        next = trie[fallback]!.next.get(ch) ?? 0;
+      }
+      transitions[row + ch] = next;
+    }
+  }
+  return { transitions, outputs };
+}
+
+const KEYWORD_MATCHER = buildKeywordMatcher();
+
 function provider_keys(text: string): string {
-  const lower = text.toLowerCase();
+  const { transitions, outputs } = KEYWORD_MATCHER;
+  let state = 0;
+  let matched: Set<number> | null = null;
+  for (let i = 0; i < text.length; i++) {
+    let ch = text.charCodeAt(i);
+    if (ch >= 65 && ch <= 90) ch += 32;
+    state = ch < 128 ? transitions[(state << 7) | ch]! : 0;
+    const found = outputs[state];
+    if (found !== undefined) {
+      if (matched === null) matched = new Set();
+      for (let j = 0; j < found.length; j++) matched.add(found[j]!);
+    }
+  }
+  if (matched === null) return text;
   const spans: [number, number][] = [];
-  for (const [keywords, pattern] of providers) {
-    if (!keywords.some((word) => lower.includes(word))) continue;
+  for (const index of matched) {
+    const pattern = providers[index]![1];
     for (const match of text.matchAll(pattern)) {
       const ranges = match.indices!;
       spans.push(ranges.slice(1).find(Boolean) ?? ranges[0]!);
