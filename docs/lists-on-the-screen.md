@@ -10,7 +10,7 @@ How a value of a page shows and how a person changes it. The table, the board an
 
 | It gets | What it is |
 |---|---|
-| `pageId`, `field`, `value` | As the home gives them. An empty field has no value |
+| `pageId`, `field`, `value` | As the home gives them. An empty field has no value. Key the component by page and field, because it holds a change that is on its way |
 | `place` | `fact` beside its name on a page, `line` with the name of the field before it, or `table` |
 | `host` | What the place around it knows: how to send a change, and the names of things. The same one serves all values of a screen |
 | `label` | For a screen reader, such as "Stage of Joey Tan" |
@@ -24,7 +24,7 @@ How a value of a page shows and how a person changes it. The table, the board an
 
 ## A change
 
-- **It shows in the first frame.** `meaning_of` in `server/shared/field_types.ts` reads the typed words, and the home uses the same function. The value stays until the home gives another one than before.
+- **It shows in the first frame.** `meaning_of` in `server/shared/field_types.ts` reads the typed words, and the home uses the same function. The edit stays until the home gives another value than before. Then it is gone, so an undo cannot bring it back.
 - **What is new goes in the same act.** That is the choice or the page that the value takes. If another part writes the value, the new page goes first, in a call of its own.
 - **If the writer stops the change, the value asks in its place.** It shows the choices of the writer, or why the change did not go in. Typed words stay until the person decides. The question takes the focus only from the value itself, so it disturbs nobody who types elsewhere. Until there is an answer, the value has a ring, and a press opens the question again.
 

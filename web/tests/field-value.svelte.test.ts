@@ -74,13 +74,26 @@ it("shows a typed value at once, until the home gives a newer one", async () => 
   expect(shown()).toBe("€1,200.50");
   props.value = euros("1,200.50", 1200.5);
   await settle();
+  // An undo brings back the value that stood there before the edits.
+  props.value = euros("400", 400);
+  await settle();
+  expect(shown()).toBe("€400");
+
+  openIt();
+  type("90");
+  expect(calls[2]!.changes[0]).toMatchObject({ saw: written("400"), wants: written("90") });
+  // The home shows the edit and its undo before the answer comes.
   props.value = euros("90", 90);
   await settle();
-  expect(shown()).toBe("€90");
+  props.value = euros("400", 400);
+  await settle();
+  answers[2]!(SAVED);
+  await settle();
+  expect(shown()).toBe("€400");
 
   openIt();
   type("7", "Escape");
-  expect([shown(), calls.length]).toEqual(["€90", 2]);
+  expect([shown(), calls.length]).toEqual(["€400", 3]);
 });
 
 // Risk: a stopped change is lost without a word, or the answer of a person starts a second act.

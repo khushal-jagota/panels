@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import type { Choice, Field, NewPage, NotebookChange, ReadValue, Value, ValueChange } from "../../../../server/shared/notebook.ts";
 import type { Stopped } from "../../../../server/things/contracts.ts";
 import type { Send, WindowChange } from "./contracts";
@@ -30,9 +31,24 @@ export class ValueEdit {
   #mine = $state.raw<{ readonly wants: Value | null; readonly choice: Choice | null; readonly over: ReadValue | undefined } | null>(null);
   #onTheirWay = $state(0);
   #last = "";
+  /** The home showed the newest edit already, while its answer was still on the way. */
+  #arrived = false;
   question = $state.raw<Question | null>(null);
 
-  constructor(given: () => Given) { this.#given = given; }
+  /** Call it while a component starts. */
+  constructor(given: () => Given) {
+    this.#given = given;
+    const home = $derived(JSON.stringify(given().value ?? null));
+    $effect(() => { void home; untrack(() => this.#homeChanged()); });
+  }
+
+  /** Once the home takes over, the edit is gone. Else an undo back to the old value would show it again. */
+  #homeChanged(): void {
+    const mine = this.#mine, { value } = this.#given();
+    if (!mine || this.question) return;
+    if (this.#onTheirWay) this.#arrived ||= same(value?.value, mine.wants);
+    else if (!same(value, mine.over)) this.#mine = null;
+  }
 
   readonly #shown = $derived.by(() => this.#mine && (this.#onTheirWay || this.question || same(this.#mine.over, this.#given().value)) ? this.#mine : null);
   /** Null while the value of the home shows. */
@@ -56,13 +72,13 @@ export class ValueEdit {
     this.question = null;
     this.#mine = { wants: act.wants, choice, over: this.#given().value };
     this.#last = act.id;
+    this.#arrived = false;
     this.#onTheirWay += 1;
     const stopped = await this.#answer(act);
     this.#onTheirWay -= 1;
     // A newer change of the same value speaks for itself.
-    if (this.#last !== act.id) return;
-    this.#mine = { wants: act.wants, choice, over: this.#given().value };
-    if (stopped) this.question = this.#ask(act, choice, ...stopped);
+    if (stopped && this.#last === act.id) this.question = this.#ask(act, choice, ...stopped);
+    if (!this.#onTheirWay && !this.question && this.#mine) this.#mine = this.#arrived ? null : { ...this.#mine, over: this.#given().value };
   }
 
   /** The change that stopped, and its answer. */
