@@ -35,7 +35,6 @@ import { create_executor_routes } from './executor/app_transport.ts';
 import type { HomeGitHubAccess } from './github/access.ts';
 import type { HomeExecutorRegistry } from './executor/registry.ts';
 import { home_machine_id } from './machines/home.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from './execution_identity.ts';
 import { PlannerError } from './core/contracts.ts';
 import type { Area } from './core/authority/register.ts';
 import type { ConversationSystem } from './conversation/contracts.ts';
@@ -170,39 +169,22 @@ export async function createApp(config: Config, services: AppServices): Promise<
     for (const routes of services.executorRoutes ?? []) app.register(routes);
   }
   app.get('/api/executor/health', async (request, reply) => {
-    const named = new URL(request.url, 'http://executor').searchParams.getAll('machine_id').at(-1);
-    // The iPhone app names no machine here and expects Mac 1. This exception can go only when a
-    // build that sends `machine_id` is on Khushal's phone and is the oldest supported build in
-    // `server/ios_compatibility/review.json`.
-    const machine_id = named || ORIGINAL_MAC_MACHINE_ID;
+    const machine_id = new URL(request.url, 'http://executor').searchParams
+      .getAll('machine_id')
+      .at(-1);
+    if (!machine_id) throw new PlannerError('validation', 'Specify a machine_id');
     const endpoint = services.executor?.get(machine_id);
     if (!endpoint) {
-      if (named && named !== services.database.read(home_machine_id))
+      if (machine_id !== services.database.read(home_machine_id))
         throw new PlannerError('not_found', 'Unknown executor destination');
       return { mode: 'local', connection_state: 'disconnected' };
     }
     const health = endpoint.health_payload();
     const present = health.presence === 'present';
-    if (named)
-      return reply.type('application/json').send(
-        JSON.stringify({
-          mode: 'remote',
-          ...health,
-          connection_state: present ? 'ready' : 'disconnected',
-        }),
-      );
-    const identity = endpoint.health().identity;
     return reply.type('application/json').send(
       JSON.stringify({
-        ...health,
         mode: 'remote',
-        identity:
-          identity === null
-            ? null
-            : {
-                ...identity,
-                connection_generation: Math.max(identity.connection_generation, present ? 1 : 0),
-              },
+        ...health,
         connection_state: present ? 'ready' : 'disconnected',
       }),
     );

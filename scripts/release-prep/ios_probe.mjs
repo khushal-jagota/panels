@@ -28,6 +28,7 @@ const device = randomUUID();
 // Build 42 sends both header names to reach earlier homes and names its sign-in return scheme.
 const identity = (build) => ({
   kind: 'ios', device_id: device, version: String(build), build,
+  ...(build >= 43 ? { page_links: 1 } : {}),
   ...(build >= 41 ? { name: 'Test phone', closed_pages: 1 } : {}),
   ...(build >= 42 ? { address_scheme: 'regularstaff' } : {}),
 });
@@ -152,7 +153,7 @@ const reads = {
       window('children', { kind: 'chief', id: 'chief' }),
     ]) },
   ],
-  executor_health: ['/api/executor/health'],
+  executor_health: ['/api/executor/health', { machine_id: ticket.machine_id }],
   updates: ['/api/updates'],
   machines: ['/api/machines'],
   notification_settings: ['/api/notifications/settings'],

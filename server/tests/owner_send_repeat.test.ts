@@ -149,6 +149,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
                   device_id: 'phone',
                   version: '1',
                   build: iosBuild,
+                  closed_pages: 1,
+                  page_links: 1,
                 }),
               }),
         },
@@ -401,7 +403,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await offline.text()).toBe(question);
     await writeFile(join(artifacts, 'plan.html'), 'Second');
     expect(await copy(1)).toBe(plan);
-    // The released iPhone app shows code for a page, so it gets a link that opens the copy.
+    // A client that requests page links gets the saved copies in message order.
     const on_phone = (await rows(MINIMUM_SUPPORTED_BUILD)).find(
       (item: { source_sequence: number }) => item.source_sequence === message.source_sequence,
     );

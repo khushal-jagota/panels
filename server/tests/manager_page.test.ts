@@ -41,10 +41,7 @@ function page_revisions_are_exact_integers() {
   );
 }
 
-// Risk: one tick in an older iPhone app replaces the HTML on a page for everybody, because the app
-// sends the whole page back, and it does not know buttons. The page can also lose its copy, or keep
-// one that nothing shows. The Boss has two pages with HTML, so a save of one can delete the copy of
-// the other.
+// Risk: sending the whole page for one tick loses a saved HTML block or another page’s copy.
 // Risk: a press on a button does its work twice, does more than its Manager can do, or reads as the
 // words of the User. No other route starts work from words that an agent saved on a page.
 // Risk: "Try again" after a restart of the home makes a second Worker, or an answer goes to an agent
@@ -196,14 +193,9 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     const part = (await app.inject({ url: `${address}?${FILE_PART_QUERY}=0` })).json();
     expect(Buffer.from(part.base64, 'base64').toString()).toBe(html);
 
-    // The app shows links, ticks one item and sends everything back.
+    // A tick sends the entire standard document back.
     const seen = (await app.inject({ url, headers: iphone })).json();
-    expect(seen.page.blocks[0].blocks[0]).toEqual({
-      type: 'text',
-      id: 'ideas',
-      text: `[My \\[ideas\\]](${address}?shown=named)`,
-    });
-    expect(seen.page.blocks[1].text).toBe(`[HTML](${address}?shown=unnamed)`);
+    expect(seen.page).toEqual(page(address));
     // The app reads the page of The Boss through its revision.
     const body = { url: `/api/resource-body?key=${url}`, headers: iphone };
     expect((await app.inject(body)).json().body).toEqual(seen);

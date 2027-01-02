@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { readable_decision } from '../../ios_compatibility/agent_reviewers.ts';
 import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
 import { check_subagents } from './subagents.ts';
 import { open_world, type World } from './driver.ts';
@@ -407,12 +406,7 @@ test(
     expect((await world.reviewer(first).edit(ticket, { title: 'Mine' })).status).toBe(400);
     const sent_back = await world.reviewer(first).send_back(ticket, 'Too big.');
     expect(sent_back.status).toBe(200);
-    const next_reviewer = (kind: 'ios' | 'browser') =>
-      readable_decision({ kind, device_id: 'phone', version: '1' }, sent_back.body).receipt
-        .transition.ceiling_holder;
-    expect(next_reviewer('browser')).toEqual(agent);
-    // The released iPhone app refuses the whole receipt if it names an agent.
-    expect(next_reviewer('ios')).toEqual({ kind: 'owner', id: 'owner' });
+    expect(sent_back.body.receipt.transition.ceiling_holder).toEqual(agent);
     await world.settle();
     expect(world.take()).toMatchObject([
       { to: `ticket:${ticket}`, text: expect.stringContaining('GPT 5.5 sent back') },

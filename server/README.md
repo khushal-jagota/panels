@@ -4,7 +4,8 @@ This package is the Regular Staff backend. The home server and the machine code 
 
 `server/main.ts` selects the production entry in normal mode. Normal startup requires real backend and environment bindings, and it fails clearly when one is missing. The test-mode switch selects the bare fixture entry in the same file. A test-mode entry does not establish production composition.
 
-`ios_compatibility/check.ts` hashes the accepted production TypeScript inventory, eight fixed JSON inputs and any Python script a built-in driver ships (none today). It includes raw comments and sorts paths component by component. The checker and HTTP middleware share `ios_compatibility/policy.ts` for the native build floor. The agent doing a release writes and commits `ios_compatibility/review.json` after it checks iOS compatibility. Its `contract_sha256` must match the current contract, so any change to these inputs needs a new review. With `server/node_modules` installed, print the current value with `node -e "import('./server/ios_compatibility/check.ts').then(async (m) => console.log(await m.contract_digest('.')))"` from the repository root. Missing fixed inputs, including the generated migration graph, fail the check. The main-only publication workflow reads that review from HEAD in a clean tree and records its commit author. Signed-device evidence remains a separate requirement.
+The [iPhone build policy](../docs/ios-compatibility.md) sets one minimum for reads, actions and streams. Publication includes it in the client versions.
+
 The source CLI at `server/cli/main.ts` connects all seventeen operator commands.
 `environment app-build` uses the release builder. `environment run` replaces its process
 with the prepared repository's CLI and retains its reserved listener. `serve` uses the
