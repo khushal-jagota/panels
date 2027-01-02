@@ -169,6 +169,38 @@ it("starts blank, keeps the answers for the next opening, writes them under the 
   expect(answersIn(scope).text).toBe(text.replace("One\n  Two", "Three"));
   close();
 
+  // A page can fill visible fields without dispatching input events.
+  const buttons = scope + "buttons";
+  const controls = `<form data-answers><button type="button">+</button>
+    <input name="Count" type="number"><textarea name="Words"></textarea>
+    <input type="radio" name="Pick" value="A"><input type="checkbox" name="Many" value="B"></form>`;
+  close = await open(buttons, controls);
+  one("button").addEventListener("click", () => {
+    const count = one<HTMLInputElement>('[name="Count"]');
+    count.value = String(Number(count.value) + 1);
+  });
+  for (let n = 1; n <= 2; n++) {
+    userEvent(one("button"), "click");
+    await settle();
+    expect(one<HTMLInputElement>('[name="Count"]').value).toBe(String(n));
+  }
+  one<HTMLInputElement>('[name="Pick"]').checked = true;
+  const many = one<HTMLInputElement>('[name="Many"]');
+  many.checked = true;
+  many.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+  one<HTMLTextAreaElement>("textarea").value = "Hello";
+  await settle();
+  const expected = "Answers in “Settings”:\n- Count: 2\n- Words: Hello\n- Pick: A\n- Many: B";
+  expect(answersIn(buttons).text).toBe(expected);
+  close();
+  close = await open(buttons, controls);
+  expect(answersIn(buttons).text).toBe(expected);
+  expect(one<HTMLTextAreaElement>("textarea").value).toBe("Hello");
+  expect(document.querySelectorAll(":checked")).toHaveLength(2);
+  close();
+  forgetAnswers(buttons);
+
   // A drag or a key can finish after the event. An untouched form on the same page stays out.
   for (const gesture of ["pointerdown", "keydown"]) {
     const custom = scope + gesture;
