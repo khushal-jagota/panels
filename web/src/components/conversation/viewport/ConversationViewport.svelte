@@ -831,6 +831,7 @@
    * wraps it is shown with.
    */
   function measureScrollbarGutter(thread: HTMLDivElement): void {
+    if (conversationState === "rest" || thread.hidden || thread.closest(".conversation-reader[hidden]") !== null) return;
     const gutter = `${Math.max(0, thread.offsetWidth - thread.clientWidth)}px`;
     // On the shell, because the two edge fades need it too.
     const shell = thread.parentElement!;
@@ -1317,7 +1318,7 @@
   // past the column by that width.
   $effect(() => {
     const thread = threadElement;
-    if (thread === null) return;
+    if (thread === null || conversationState === "rest") return;
     const measure = (): void => measureScrollbarGutter(thread);
     measure();
     const observer = new ResizeObserver(measure);
