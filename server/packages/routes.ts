@@ -50,7 +50,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     );
   });
   app.post<OfManager>('/managers/:item_id/package/publish', async (request, reply) => {
-    require_user_rights(services, request, 'Only the User or The Boss can publish a package.');
+    require_user_rights(
+      services,
+      request,
+      'Only the User or The Boss can publish a Manager’s draft.',
+    );
     if (!dictionaryBody(request.body, reply)) return;
     await publish_package(services, request.params.item_id, request.body.draft_revision);
     return database.read((sql) =>

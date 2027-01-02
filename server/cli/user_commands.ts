@@ -752,8 +752,8 @@ export const USER_COMMANDS: readonly UserCommand[] = [
   },
   // Packages, Wrapped and pages
   {
-    path: 'package publish',
-    description: 'Publish the package draft of a Manager. User and The Boss only.',
+    path: 'manager ready publish',
+    description: 'Publish a Manager’s draft for others to hire. User and The Boss only.',
     inputs: [
       id('manager_id', 'MANAGER_ID'),
       option('draft_revision', '--draft-revision <INTEGER>', integer(1), {

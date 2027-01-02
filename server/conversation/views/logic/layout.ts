@@ -6,6 +6,7 @@ import type { ToolRunCounts } from '../../../shared/toolRunKind.ts';
 import type { EventEffect } from '../projection_contracts.ts';
 
 export interface Source {
+  memory?: import('../../../shared/conversationView.ts').MemoryActivity;
   sequence: number;
   created_at: number;
   payload: ConversationEventPayload;

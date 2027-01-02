@@ -1023,6 +1023,9 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
+  ts_20270319_person_choices() {
+    return { read: (sql) => sql.all('SELECT * FROM person_choices'), expected: [] };
+  },
   ts_20270317_wrapped_writer() {
     return { read: (sql) => sql.all('SELECT * FROM wrapped_writer'), expected: [] };
   },

@@ -8,18 +8,18 @@ The installer creates the database and writes `unfinished_setup.json` beside it 
 
 `POST /api/home-setup/finish` ends the setup. The last Continue sends it, with the first task as `first_task`. The release checks send it with the body `{}` (`server/environments/release/testing/finish_home_setup.ts`). The browser tests remove the file before their server starts. The request asks for no agent. A release from before the setup answers 404. The file then stays until The Boss has a conversation, because it holds [the first task](#the-first-task).
 
-A new home has no Worker types and none of their skills. The packages bring them. A home that exists keeps its types. The demo, the browser tests and the other test homes add the shipped types with `seed_shipped_worker_types`.
+A new home has no Worker types and none of their skills. Ready Managers bring them. A home that exists keeps its types. The demo, the browser tests and the other test homes add the shipped types with `seed_shipped_worker_types`.
 
 ## The steps
 
-Hello, agents, model, look, packages, GitHub, skills and first task. Each Continue saves its choice in its real place, and then the next step with `PUT /api/home-setup/step`. On a finished home this request and `PUT /api/home-setup/agent` change nothing.
+Hello, agents, model, look, Hire Managers, GitHub, skills and first task. Each Continue saves its choice in its real place, and then the next step with `PUT /api/home-setup/step`. On a finished home this request and `PUT /api/home-setup/agent` change nothing.
 
 - **Hello** is the first page of the Mac app, before the home exists (`DesktopSetup.svelte`). A browser that opens a new home gets it from the home.
 - **Model** saves the program, account and model together for The Boss and new Managers. With one account the button shows the program. With several accounts each button includes its name and opens its own models. The first task waits for the saved account. Each Worker type whose own agent is not ready gets them too. A default is saved as an empty model, which is the agent's own choice.
 - **Look** saves to the same place as the avatar editor.
-- **Packages** shows the packages that ship with Regular Staff, with the card of the Packages page. Continue adds them with `POST /api/home-setup/packages`. Their Worker types follow the rule of the model step.
-- **GitHub** shows only when the home has the Coding package. It [connects GitHub](github.md) and asks for no repositories. Then the setup goes on by itself. A machine without Git does not stop this step. A card says how to install Git, and the page looks for it every five seconds until it is there. A Mac can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac. On Ubuntu and Debian the machine names the command (`server/core/install_command.ts`). Another system, or a machine with older code, gets no command.
-- **Bring your skills** appears only if a computer has skills to offer. It follows Packages when GitHub is absent. A computer that joins an existing home gets this step after its agents. Nothing starts selected. Back keeps the choices. “Start without them” goes straight on. [Skills](skills.md) covers the preview and copy.
+- **Hire Managers** shows the ready Managers that ship with Regular Staff, with the card of the Managers to hire page. Continue hires the selected Managers with `POST /api/home-setup/packages`. Their Worker types follow the rule of the model step.
+- **GitHub** shows only when the home has the Coding Manager. It [connects GitHub](github.md) and asks for no repositories. Then the setup goes on by itself. A machine without Git does not stop this step. A card says how to install Git, and the page looks for it every five seconds until it is there. A Mac can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac. On Ubuntu and Debian the machine names the command (`server/core/install_command.ts`). Another system, or a machine with older code, gets no command.
+- **Bring your skills** appears only if a computer has skills to offer. It follows Hire Managers when GitHub is absent. A computer that joins an existing home gets this step after its agents. Nothing starts selected. Back keeps the choices. “Start without them” goes straight on. [Skills](skills.md) covers the preview and copy.
 - **First task** can be empty.
 
 An agent that installs or waits for its sign-in is enough to go on. A line next to Back shows it, also when its install failed. In the app, a failed install shows as a problem card in the sidebar (`web/src/lib/homeSetup/agentWatch.svelte.ts`).
@@ -49,7 +49,7 @@ The wait holds only while The Boss has no conversation. If the person writes to 
 
 The task is sent once. It has its message ID before the send, and the message record holds each message before an agent gets it. A home that stops between the send and the end of the file finds the ID in the record, and does not send again. A start that failed goes again with a new ID, after 30 seconds at the earliest. The third failed start is the last one, and its refused message stays in the conversation. A Stop ends the task.
 
-Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" opens that step again over the app. Without a task, he asks for one. If the Coding package then has no project with code, and GitHub is not connected, he offers "Connect GitHub".
+Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" opens that step again over the app. Without a task, he asks for one. If the Coding Manager then has no project with code, and GitHub is not connected, he offers "Connect GitHub".
 
 ## Known limits
 

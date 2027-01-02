@@ -36,9 +36,9 @@
   }
 </script>
 
-<PageLine facts={[...place, "Package"]} />
+<PageLine facts={[...place, "Manager draft"]} />
 <div class="package-draft" data-package={`draft-${managerId}`}>
-  <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading the package…">
+  <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading the draft…">
     {#if read.data?.draft}
       {@const draft = read.data.draft}
       <PackageHead id={`draft-${managerId}`} entry={draft} {error}>
@@ -46,7 +46,7 @@
       </PackageHead>
       <PackageContent source={draft} />
     {:else}
-      <p class="none">This Manager has no package yet.</p>
+      <p class="none">This Manager has no draft yet.</p>
     {/if}
   </SettingsRead>
 </div>
