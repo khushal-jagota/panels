@@ -40,8 +40,18 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 - An answer of Claude can take up to 3 minutes more to arrive in a turn of more than 10 minutes. After each 30 minutes, the chat shows the link to the session, and the program asks for the answer. It takes a late answer.
 - The Worker starts from the default branch of the project. If the Ticket has a starting branch, the Worker gets it first.
 - A new first part of a file replaces all old parts. Add each next part in order.
-- Files go as text, at most 200 KB for all results of one message. Pictures and other files do not go in or out.
 - The Worker can push with the link between the maker and GitHub. Regular Staff does not ask there, because it does not see that push.
+- Text results share 200 KB per message. Files travel separately. Both clouds can send and receive pictures, HTML pages, movies and other files.
+
+## Files in both clouds
+
+**Other cloud Workers can read files in the private GitHub project `regular-staff-answers`.** Regular Staff uses the connected GitHub account to create that project if it is missing. Give the cloud access to it. Files never need to go into the work project. The home checks that the answers project is private before each transfer.
+
+- To read a file, ask for `file get /files/...`. Small text comes in the next message. For other files the reply gives Git commands to fetch the file. Add `--download` to get an exact copy of any file.
+- To send a file, ask for `file upload NAME`. Follow the instructions to push the file in numbered parts to its own branch. Ask for `file receive ID COMMIT` with the commit that Git printed. Wait for confirmation that the machine saved the file.
+- In a proposal use `![Title](artifacts/NAME)`. For a message add `--file artifacts/NAME` for each attachment. Short text can still use `file put` and `file add`.
+
+The receiver checks the commit before it joins the parts. The machine asks GitHub to delete an upload branch after saving the file. When the cloud Worker confirms a download with `file received ID`, the machine deletes that branch too. An interrupted transfer can leave a branch behind.
 
 ## How it works
 

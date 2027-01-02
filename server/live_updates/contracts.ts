@@ -7,6 +7,7 @@
  * `LiveEnvelope`. A subscription frame carries today's payload, unchanged, in `data`.
  */
 import type { ClientIdentity } from '../client_versions/contracts.ts';
+import type { Asker } from '../shared/identity.ts';
 
 export const LIVE_SOCKET_PATH = '/api/live';
 
@@ -79,6 +80,7 @@ export interface LiveSubscribeRequest {
   conversation_id: string | null;
   params: Record<string, string>;
   client: ClientIdentity;
+  who: Asker;
 }
 export interface LiveSubscriptionHandle {
   close(): void;

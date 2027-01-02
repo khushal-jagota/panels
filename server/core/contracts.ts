@@ -1,10 +1,16 @@
 /** Shared principal and rejection contracts. */
-import type { Principal } from '../shared/identity.ts';
-export type { Principal };
+import type { Asker, Person, Principal } from '../shared/identity.ts';
+export type { Asker, Person, Principal };
 export type PrincipalKind = Principal['kind'];
 export interface RequestContext {
   principal: Principal;
   conversationId: string | null;
+}
+/** What the home knows about a request. `principal` decides its rights. `who` is its author. */
+export interface RequestIdentity extends RequestContext {
+  who: Asker;
+  /** The person whose message the agent works on. Null if no person wrote to it in this turn. */
+  for_whom: Person | null;
 }
 export const OWNER: Principal = { kind: 'owner', id: 'owner' };
 export const CHIEF: Principal = { kind: 'chief', id: 'chief' };

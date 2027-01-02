@@ -33,6 +33,8 @@ export type Reminded =
   | { readonly state: 'changed' };
 
 export interface Maker {
+  /** Branch prefix for file transfers in the private project. */
+  readonly transfer_prefix?: string;
   /** Such as `Claude's cloud`. */
   readonly label: string;
   /** What a Worker must know only in this cloud. */

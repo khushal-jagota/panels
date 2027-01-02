@@ -1,5 +1,6 @@
 /** The accounts of a person at each agent program. The logins themselves stay on the machines. */
 import { newId } from '../core/ids.ts';
+import { FIRST_PERSON } from '../core/authority/person.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { BUILT_IN_MANIFESTS, built_in_driver_of } from '../drivers/built_in_manifests.ts';
@@ -27,7 +28,7 @@ const FIRST_NAME = 'Personal';
 const NAME = /^[\p{L}\p{N}]+(?:[ -][\p{L}\p{N}]+)*$/u;
 const NAME_MAX_CHARS = 24;
 /** The one owner of today. */
-export const OWNER = ['person', 'owner'] as const;
+export const OWNER = [FIRST_PERSON.kind, FIRST_PERSON.id] as const;
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
