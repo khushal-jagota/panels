@@ -11,7 +11,7 @@ import {
   type StepsToSend,
 } from '../shared/page_steps/index.ts';
 import type { Change, Stopped } from '../things/index.ts';
-import type { PageMarkdown, PagePiece, PagePlace, PageWordsData } from './contracts.ts';
+import type { PageMarkdown, PagePiece, PageWordsData } from './contracts.ts';
 import { steps_to_new_text, type NewText } from './new_text.ts';
 import { new_id, page_at, saves_after, steps_of, type PageAt } from './saves.ts';
 
@@ -63,7 +63,7 @@ function from_window(before: PageAt, sent: StepsToSend): ReadyChange | Stopped<P
 function from_text(
   sql: ReadSql,
   base: PageAt,
-  wants: Exclude<PageMarkdown | PagePiece, PagePlace>,
+  wants: PageMarkdown | PagePiece,
   things: PageThings,
 ): ReadyChange | Stopped<PageWordsData> {
   let markdown: string;
