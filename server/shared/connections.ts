@@ -142,3 +142,12 @@ export interface PermissionSnapshot {
   custom_base: 'none' | 'changes' | null;
   choices: Record<string, ToolChoice>;
 }
+
+declare const made_by_connections: unique symbol;
+/**
+ * Lets one entry of the row of Things use its accounts and its tools. A writer only hands it on
+ * with the call to Connections.
+ */
+export interface EntryPermit {
+  readonly [made_by_connections]: true;
+}

@@ -85,7 +85,7 @@ If two things become one, the old id leads to the one that stays, and no row is 
 
 ## Code
 
-- `server/things/index.ts`: the one door. `server/tools/native_style.ts` refuses a new import of another file of the folder, and a question to its tables.
+- `server/things/index.ts`: the one door. `server/tools/native_style.ts` refuses a new import of another file of the folder, and a question to its tables. The screens take only types, straight from `contracts.ts`, so that file imports little.
 - `server/things/things.ts`: the way in and the reads. `record/` has the acts, the answers and the lines. `ids/` has the outside ids and the merges.
 - `server/tickets/thing_kind.ts`: a Ticket as a kind. Its changes keep their own way in.
 - `server/shared/thing_address.ts`: kinds and addresses.

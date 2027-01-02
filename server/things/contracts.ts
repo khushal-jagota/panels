@@ -3,8 +3,8 @@
  * `Writer`. Each change then goes through `change` or `apply`, and the part notes nothing itself.
  * `docs/things.md` explains it.
  */
-import type { EntryPermit } from '../connections/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { EntryPermit } from '../shared/connections.ts';
 import type { Asker, Person } from '../shared/identity.ts';
 import type { Thing, ThingAddress } from '../shared/thing_address.ts';
 
