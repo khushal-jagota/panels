@@ -319,6 +319,10 @@
   $effect(() => { if (isConnected) updateError = null; });
   let foreground = $state(!document.hidden);
   const sidebar = sidebarQueue();
+  const sidebarVisible = $derived(foreground && (wideLayout.current ? !stageSidebar.hidden : phonePlace.layer === "sidebar"));
+  $effect(() => {
+    if (sidebarVisible) untrack(() => sidebar.activity(true, () => false));
+  });
   onDestroy(sidebar.destroy);
   let iPhoneOffered = $state(false);
   let stickersOffered = false;
@@ -357,7 +361,8 @@
   onDestroy(startPhoneTravel());
   let route = $state(currentPage());
   let reviewTicket = $state<string | null>(null);
-  /** The setup of the memory has the whole pane. */
+  /** The story reader and memory setup use the whole pane. */
+  const storyOpen = $derived(route.name === "settings" && route.params.section === "stories" && !!route.params.detail);
   const memorySetupOpen = $derived(route.hash === SETUP_HREF);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
   const avatars = createQuery(() => queries.avatars());
@@ -408,7 +413,7 @@
     if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
     const wide = wideLayout.current;
-    const visible = foreground && !shellBlocked && !officeOpen && (wide ? !stageSidebar.hidden : phonePlace.layer === "sidebar");
+    const visible = sidebarVisible && !shellBlocked && !officeOpen && !openMonth.month;
     const managers = stories.length ? presented?.managers.filter(manager => !manager.settled).length ?? 0 : 0;
     sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)],
       othersAnswered && visible && sidebarRead, stories.length ? hasOffer => storyTurn(managers, wide, hasOffer, sidebar.dismiss) : undefined);
@@ -447,7 +452,15 @@
     lastNavigationFocus = desktopFoot()?.contains(element) ? element : null;
   }
 
+  function sidebarActivity(event: Event): void {
+    // A click that brings the app to the front must still reach the card under the pointer.
+    sidebar.activity(event.type === "focus", () =>
+      (event.target instanceof Element && !!event.target.closest("[data-shell-status]")) ||
+      !!document.querySelector("[data-shell-status]:is(:hover, :focus-within)"));
+  }
+
   function onWindowPointerDown(event: PointerEvent): void {
+    sidebarActivity(event);
     const target = event.target as Node;
     if (!desktopFoot()?.contains(target)) lastNavigationFocus = null;
   }
@@ -535,7 +548,7 @@
   });
 </script>
 
-<svelte:window onpointerdown={onWindowPointerDown} onfocusin={onWindowFocusIn} />
+<svelte:window onfocus={sidebarActivity} onkeydown={sidebarActivity} onpointerdown={onWindowPointerDown} onfocusin={onWindowFocusIn} />
 
 <svelte:document onvisibilitychange={() => foreground = !document.hidden} />
 <div class="shell" inert={shellBlocked || officeOpen} aria-busy={shellBlocked}>
@@ -579,7 +592,8 @@
 
 {#snippet destinationPane(settled: Snippet)}
   {#key route.key}
-    <div class="destination-pane" class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen}>
+    <div class="destination-pane" class:destination-pane--settings={route.name === "settings"}
+      class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen && !storyOpen}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await reviewView() then view}<view.default selection={reviewSelection} file={parseReviewAddress(route.hash)} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}

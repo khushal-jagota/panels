@@ -30,7 +30,7 @@
   keepsPage(untrack(() => section === "usage" || detail === null ? `settings:${section}` : `settings:${section}/${detail}`));
 </script>
 
-<div class="settings-screen" data-screen="settings" data-settings-section={section}>
+<div class="settings-screen" class:story-reader={section === "stories" && detail !== null} data-screen="settings" data-settings-section={section}>
   {#if section === "settled"}<SettingsPage title="Settled">{@render settled()}</SettingsPage>
   {:else if section === "appearance"}<AppearanceSettings />
   {:else if section === "notifications"}<NotificationSettings />
@@ -54,7 +54,8 @@
 </div>
 
 <style>
+  .story-reader { height:100%; }
   /* The scroller clips at its own edge. It takes the pane's side padding, so that a control
      whose label stands on the text line keeps its full background and focus ring. */
-  :global(.destination-pane--document > .resource > .skeleton-content:has(> :is(.settings-screen, .settings-sections--page))) { inset-inline:calc(-1 * var(--space-4)); padding-inline:var(--space-4); }
+  :global(.destination-pane--settings.destination-pane--document > .resource > .skeleton-content) { inset-inline:calc(-1 * var(--space-4)); padding-inline:var(--space-4); }
 </style>

@@ -35,5 +35,5 @@
 <style>
   .story { display:flex; flex-direction:column; height:100%; min-height:0; }
   .story > :global(.managed-html-document) { flex:1; }
-  :global(.settings-screen:has(> .story)) { height:100%; }
+  .story > :global([data-page-line]) { flex:none; padding-inline:var(--space-4); }
 </style>

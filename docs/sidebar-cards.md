@@ -26,19 +26,21 @@ Use the first applicable entry. Break ties in request order.
 
 A Mac or Linux app that is too old for its home shows no card. The page [One more update](desktop.md#app-updates) covers the window, sidebar included.
 
-A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the app opens again. A width change or a new screen keeps the same choice.
+A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the next visit. A width change or a new screen keeps the same choice.
 
 Keep the × visible on setup and cleanup steps and on offers, even on touch screens. An offer that runs has none. Dismissal permanently hides that request on the device. Stories leave on every device as soon as the card appears. Keep the action in Settings. Give each device its own stable request ID. Versions have no ×. A problem has none either, except a stopped connection.
 
 ## Stories and offers on desktop and web
 
-One visit lasts until the app or tab reloads or closes. Wait for the sidebar to be visible and the offers to answer. Give the first available turn to the oldest relevant story that the home has not shown. After a story, give the next turn to an offer if one applies. Allow seven full days between stories, even when there are no offers. A busy sidebar or a closed phone drawer spends no turn.
+Opening or reloading starts a visit. If the app stays open, start another visit on the first return on a later local day. A return means bringing the window or tab back, reopening the sidebar, or pressing a key or clicking outside the card after 30 minutes without a key or click. Midnight alone never switches cards. Closing a card keeps the slot clear of other offers for the rest of that visit.
+
+Wait for the sidebar to be visible and the offers to answer. Give the first available turn to the oldest relevant story that the home has not shown. After a story, give the next turn to an offer if one applies. Allow seven full days between stories, even when there are no offers. A busy sidebar or a closed phone drawer spends no turn.
 
 On offer turns, each device cycles through eligible offers in stable key order, starting after its last choice. It skips dismissed offers. Each month of Wrapped has its own dismissal, but all months share one place in the rotation. The queue in `web/src/lib/sidebarCards.ts` keeps the choice across page and width changes. Closing it leaves the place empty until another visit.
 
 The home records stories and the next offer turn in `sidebar-stories.json` beside its database. Even an ignored story leaves the rotation across devices. A press opens the page on the right. Settings, Stories lists all stories, including ones outside the current audience. Opening one there also removes it from the rotation without starting the seven days. The list appears with the first story.
 
-To ship a story, append an entry to `server/sidebar/stories.ts` in publication order. Give it a permanent lowercase slug, a title, a line and a relevance rule. The rule receives the number of active Managers and whether the layout is wide. Beside that file, add a folder named for the slug. Give it a self-contained `index.html` and `picture.webp` with the same layout rules as [a release page](what-has-changed.md). The home serves the page in the same isolated viewer.
+To ship a story, append an entry to `server/sidebar/stories.ts` in publication order. Give it a permanent lowercase slug, a title, a line and a relevance rule. The rule receives the number of active Managers and whether the layout is wide. Beside that file, add a folder named for the slug. Give it a self-contained `index.html` and `picture.webp` with the same layout rules as [a release page](what-has-changed.md). The home serves the page in the same isolated viewer. The story fills the right pane below the title, with no Settings padding.
 
 ## What has changed
 

@@ -98,6 +98,44 @@ describe("the update cover and sidebar", () => {
     expect(get(resumed)).toBe(retry);
   });
 
+  it("keeps a single window open for three weeks without swapping cards under the reader", async () => {
+    vi.useFakeTimers();
+    const start = new Date(2027, 0, 4, 10).getTime();
+    vi.setSystemTime(start);
+    const weekly = new Map([[0, "one"], [7, "two"], [14, "three"]]);
+    const queue = sidebarQueue();
+    const offer: SidebarCard = { id: "offer", title: "Offer", kind: "offer", size: "medium" };
+    const choose = async () => {
+      const id = weekly.get(Math.floor((Date.now() - start) / 86_400_000));
+      return id ? { ...offer, id } : null;
+    };
+    try {
+      queue.show([offer], true, choose);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(get(queue)?.id).toBe("one");
+      queue.dismiss(get(queue)!);
+      queue.activity(true, () => false);
+      expect(get(queue)).toBeNull();
+      for (let day = 1; day <= 21; day++) {
+        const before = get(queue);
+        await vi.advanceTimersByTimeAsync(86_400_000);
+        queue.show([offer], true, choose);
+        queue.activity(true, () => true);
+        expect(get(queue)).toBe(before);
+        if (day === 14) {
+          queue.activity(false, () => false);
+          expect(get(queue)).toBe(before);
+          await vi.advanceTimersByTimeAsync(30 * 60_000);
+        }
+        queue.activity(day !== 14, () => false);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(get(queue)?.id).toBe(day === 7 ? "two" : day === 14 ? "three" : "offer");
+      }
+    } finally {
+      queue.destroy();
+    }
+  });
+
   it("shows one sidebar card through an outage, an update, dismissal and completion on another device, dates the sticker offer, and carries a month from its offer to its page", async () => {
     const failed = at("failed", { attempt, allowed_actions: ["retry"] });
     expect(updatePresentation({ ...base, status: undefined }).state).toBeNull();

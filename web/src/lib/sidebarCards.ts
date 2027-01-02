@@ -71,6 +71,8 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
   const visible = writable<SidebarCard | null>(null);
   let requests: SidebarCard[] = [];
 
+  let lastActivity = Date.now();
+  let visitDay = new Date(lastActivity).toDateString();
   let choosing = false;
   // A null answer from the home gives this turn to a device offer.
   let story: SidebarCard | null | undefined;
@@ -127,8 +129,23 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
     }
     visible.set(next);
   }
+  // A clock change alone must never swap the card. Wait for a return on a later day.
+  function activity(returned: boolean, onCard: () => boolean) {
+    const now = Date.now();
+    const idle = now - lastActivity >= 30 * 60_000;
+    lastActivity = now;
+    if ((!returned && !idle) || choosing) return;
+    const day = new Date(now).toDateString();
+    if (day === visitDay || onCard()) return;
+    visitDay = day;
+    step = undefined;
+    story = undefined;
+    render();
+  }
+
   return {
     subscribe: visible.subscribe,
+    activity,
     show(cards: SidebarCard[], canOffer = true, turn?: typeof chooseStory) {
       requests = cards;
       ready = canOffer;
@@ -137,6 +154,7 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
     },
     dismiss(card: SidebarCard) {
       if (!isStep(card)) return;
+      visitDay = new Date().toDateString();
       step = null;
       storage.setItem(dismissedCard(card.id), "1");
       render();
