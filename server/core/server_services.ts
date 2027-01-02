@@ -104,6 +104,9 @@ import { create_wrapped_routes } from '../wrapped/routes.ts';
 import { WrappedMonths } from '../wrapped/service.ts';
 import { MemorySources } from '../memory_sources/index.ts';
 import { create_memory_source_routes } from '../memory_sources/routes.ts';
+import { apply_without_record, Events } from '../calendar/index.ts';
+import { CalendarResources } from '../calendar/resource_versions.ts';
+import { create_calendar_routes } from '../calendar/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
@@ -155,6 +158,7 @@ export class ServerServices {
   readonly recorded_usage_windows = new RecordedUsageWindows();
   readonly areas = createAreasRuntime(() => [
     new RecordedUsageResources(this.recorded_usage_windows),
+    ...(this.calendar.value ? [new CalendarResources(this.calendar.value)] : []),
     ...(this.backend.value
       ? [
           new BackendPickerResources(this.backend.value),
@@ -227,6 +231,11 @@ export class ServerServices {
   );
   readonly memory_sources = this.resources.service<MemorySources>(
     'memory sources',
+    (value) => value.close(),
+    (value) => value.settled(),
+  );
+  readonly calendar = this.resources.service<Events>(
+    'calendar',
     (value) => value.close(),
     (value) => value.settled(),
   );
@@ -452,6 +461,15 @@ export class ServerServices {
       this.memory_sources.own(
         new MemorySources({ database, connections, now: () => clock.nowUnix() }),
       );
+    if (connections) {
+      const calendar = new Events({
+        ...{ database, connections, apply: apply_without_record },
+        now_ms: () => clock.now().getTime(),
+        can_write: () => this.write_admission.admits('write'),
+      });
+      connections.agent_actions = calendar.agent_actions;
+      this.calendar.own(calendar);
+    }
     const github_access = github && connections ? github.connect(database, connections) : undefined;
     this.check_waits = github_access
       ? new CheckWaits({
@@ -806,6 +824,9 @@ export class ServerServices {
         ...(this.memory_sources.value
           ? [{ prefix: '/api', routes: create_memory_source_routes(this.memory_sources.value) }]
           : []),
+        ...(this.calendar.value
+          ? [{ prefix: '/api', routes: create_calendar_routes(this.calendar.value) }]
+          : []),
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },
         {
@@ -1036,6 +1057,7 @@ export class ServerServices {
         if (this.runs_the_agents()) {
           this.cloud.value?.start();
           this.agent_sign_ins.value?.start_keeping();
+          this.calendar.value?.start();
         }
         this.assert_startup_open();
         this.memory.value?.start();

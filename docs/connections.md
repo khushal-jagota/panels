@@ -56,6 +56,8 @@ A built-in script that only reads has its own list in `permissions/logic/built_i
 
 The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time. "Off" and the choices for each tool are for agents. They do not stop the memory, and only its own switch does.
 
+The copy of the calendars at home ([The calendar](calendar.md#the-copy-at-home)) is a built-in script with the name "Calendar". It only reads. The first opening of the calendar approves it, and to turn the account off there takes the approval back. `agent_actions` in `server/connections/service.ts` tells the calendar when an agent changes something at a calendar service, so that the change keeps the name of the agent.
+
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `staff service permissions`, and the chat shows the change with "Undo".
 
 A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.

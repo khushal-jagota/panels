@@ -7,6 +7,7 @@
  * so a person who knows the service must add each one here. A `*` stands for one part of the path,
  * and a `#` for one part with only digits.
  */
+import { google_calendar_reads } from '../../../calendar/services/google/reads.ts';
 import { outlook_calendar_reads } from '../../../calendar/services/outlook/reads.ts';
 import { mutations } from '../../../core/graphql.ts';
 import { is_record } from '../../../core/records.ts';
@@ -92,15 +93,16 @@ const MEMORY: Readonly<Record<string, ServiceReads>> = {
 const BUILT_IN_SCRIPTS: Readonly<
   Record<string, { own_switch: boolean; reads: Readonly<Record<string, ServiceReads>> }>
 > = {
-  calendar: {
-    own_switch: false,
-    reads: { googlecalendar: {}, outlook_calendar: outlook_calendar_reads },
-  },
   memory: { own_switch: true, reads: MEMORY },
   // The same Mac gives the contacts, and the person turns them on by themselves.
   memory_contacts: {
     own_switch: true,
     reads: { imessage: { direct: ['/v1/contacts/changes'] } },
+  },
+  // The copy of the calendars at home. Each folder in `server/calendar/services` names its reads.
+  calendar: {
+    own_switch: false,
+    reads: { googlecalendar: google_calendar_reads, outlook_calendar: outlook_calendar_reads },
   },
 };
 

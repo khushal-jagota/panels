@@ -229,7 +229,10 @@ export interface EventRights {
   readonly set_what_guests_can: Allowed;
   readonly answer: Allowed;
   readonly move_to_calendar: Allowed;
-  /** As organizer, this cancels the event for all. As a guest, it takes only my copy away. */
+  /**
+   * As organizer, this cancels the event for all. As a guest, it takes only my copy away,
+   * and Outlook does not have that.
+   */
   readonly delete: Allowed;
   readonly act_as_organizer: Allowed;
 }

@@ -38,6 +38,7 @@ import type {
   ActionRequest,
   ActionResult,
   Acted,
+  AgentActionWatcher,
   AskedTool,
   Caller,
   ProgramAction,
@@ -85,6 +86,8 @@ export class ConnectionOperations {
   private readonly logins: Logins;
   private readonly runtime: ConnectionRuntime;
   private readonly home_only: AccountsRuntime['home_only'];
+  /** Set once, after the start, because the watcher itself reads through this class. */
+  agent_actions: AgentActionWatcher | null = null;
   private checking: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
 
@@ -101,7 +104,9 @@ export class ConnectionOperations {
         const connectorLinks = !message_service(this.accounts.read(permit.account_id).service);
         return await this.files.hand_over(
           asker.principal,
-          await (by_program ? this.send_by_program(permit, asker) : this.perform(permit, asker)),
+          await (by_program
+            ? this.send_by_program(permit, asker)
+            : this.perform_for_agent(permit, asker, asker)),
           connectorLinks,
         );
       },
@@ -261,15 +266,10 @@ export class ConnectionOperations {
         if (answer.signed_out) return failed(SIGNED_OUT, answer.reason);
         throw new PlannerError('agent_forbidden', answer.reason);
       }
-      const result = await this.perform(
-        answer.permit,
-        null,
-        'principal' in ctx ? ctx.principal : undefined,
-        !('principal' in ctx) && ctx.built_in === 'calendar',
-      );
-      return 'principal' in ctx
-        ? await this.files.hand_over(ctx.principal, result, !messaging)
-        : result;
+      if (!('principal' in ctx))
+        return await this.perform(answer.permit, null, undefined, ctx.built_in === 'calendar');
+      const result = await this.perform_for_agent(answer.permit, ctx);
+      return await this.files.hand_over(ctx.principal, result, !messaging);
     });
   }
   /**
@@ -358,6 +358,19 @@ export class ConnectionOperations {
    */
   private async checked(account_id: string): Promise<void> {
     if (this.accounts.read(account_id).checked_at === null) await this.checking;
+  }
+  private async perform_for_agent(
+    permit: Permit,
+    agent: RequestContext,
+    late: RequestContext | null = null,
+  ): Promise<ActionResult> {
+    const { account_id, actions, input } = permit;
+    const act = async () => await this.perform(permit, late, agent.principal);
+    const watcher = this.agent_actions;
+    if (!watcher?.watches(this.accounts.read(account_id).service)) return await act();
+    const tool = actions === 'request' ? null : actions[0]!;
+    if (await this.only_reads({ account: account_id, tool, input })) return await act();
+    return await watcher.around({ account_id, input, agent }, act);
   }
   /** Only here does an action go to the connector, and only the action of the permit. */
   private async perform(
