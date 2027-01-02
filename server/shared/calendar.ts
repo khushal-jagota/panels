@@ -422,6 +422,7 @@ export interface NotRead extends DayRange {
 
 export interface EventQuestion {
   readonly event_id: string;
+  /** Null on a series takes its day that is nearest to now. */
   readonly day: OriginalStart | null;
   readonly time_zone: TimeZone;
 }

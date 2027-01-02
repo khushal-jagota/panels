@@ -99,6 +99,12 @@ function range_of(when: When, zone: string): TimeRange {
         until: instant_of(when.until, '00:00', zone),
       };
 }
+/** Nearest to now first. */
+function nearest(times: readonly OneTime[], zone: string): readonly OneTime[] {
+  const far = ({ when }: OneTime): number =>
+    Math.abs(Date.parse(range_of(when, zone).from) - Date.parse(NOW));
+  return times.toSorted((a, b) => far(a) - far(b));
+}
 /** An event with no length counts at its start. */
 const meets = (one: TimeRange, other: TimeRange): boolean =>
   one.from < other.until && (one.until > other.from || one.from === other.from);
@@ -235,8 +241,6 @@ export class SampleHome {
       question.calendar_ids ?? CALENDARS.filter(({ shown }) => shown).map(({ id }) => id);
     const words = question.words?.toLowerCase();
     const range = dates && in_zone(dates, time_zone);
-    const far = (time: OneTime): number =>
-      Math.abs(Date.parse(range_of(time.when, time_zone).from) - Date.parse(NOW));
     const found = EVENTS.filter(
       ({ calendar_id, other_calendar_ids, organizer: by, fields }) =>
         [calendar_id, ...other_calendar_ids].some((id) => calendars.includes(id)) &&
@@ -250,10 +254,9 @@ export class SampleHome {
     ).flatMap((event) => {
       const times = times_of(event).filter((time) => this.is_read(time, time_zone));
       if (range) return times.filter(({ when }) => meets(range_of(when, time_zone), range));
-      return times.toSorted((a, b) => far(a) - far(b)).slice(0, 1);
+      return nearest(times, time_zone).slice(0, 1);
     });
-    const kept =
-      at_most === undefined ? found : found.toSorted((a, b) => far(a) - far(b)).slice(0, at_most);
+    const kept = at_most === undefined ? found : nearest(found, time_zone).slice(0, at_most);
     const whole = ({ when }: OneTime): number => (when.is === 'whole_days' ? 0 : 1);
     const start = ({ when }: OneTime): Instant => range_of(when, time_zone).from;
     return {
@@ -265,11 +268,16 @@ export class SampleHome {
     };
   }
 
-  event({ event_id, day, time_zone }: EventQuestion): EventAnswer {
+  event({ event_id, day: asked, time_zone }: EventQuestion): EventAnswer {
     const event = EVENTS.find(({ id }) => id === event_id);
-    const time = event && times_of(event).find((one) => one.day === day);
+    const time =
+      event &&
+      (asked === null
+        ? nearest(times_of(event), time_zone)[0]
+        : times_of(event).find((one) => one.day === asked));
     if (!time) return { is: 'gone' };
     if (!this.is_read(time, time_zone)) return { is: 'not_read' };
+    const { day } = time;
     const calendar = this.calendar(event);
     const own = { ...event.fields, ...(day === null ? {} : event.series?.changed.get(day)) };
     const on_day = this.on_day(time, time_zone);
