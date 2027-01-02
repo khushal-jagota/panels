@@ -390,6 +390,8 @@ async function stop_during_load(undo: boolean) {
       options: async () => [
         { accounts: [{ account_id: 'other', is_default: true }], backend_key: 'other' },
       ],
+      in_use: () => '',
+      waits_for_room: async () => false,
       start: async () => ({}),
       stop: async () => {},
     },

@@ -282,6 +282,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       did_not_answer: () => ({ kind: 'did_not_answer', agent_label: 'First' }),
       in_use: () => '',
       accounts: () => [{ account_id: 'claude', name: 'Personal', is_default: true }],
+      times_used_up: 0,
+      waits_for_room: async () => false,
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
       run: async (_, work) => {

@@ -14,6 +14,7 @@ import { saved_keys_at } from '../testing/saved_keys.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { source_id } from './logic/gbrain_sources.ts';
 import { MemorySources } from './index.ts';
+import { AgentAnswerRefused } from '../drivers/core/question.ts';
 import { failed_items, read_service, ServiceRefused } from './readers/index.ts';
 import type { AskService } from './readers/index.ts';
 
@@ -397,9 +398,10 @@ test('X and Quo are read on their times, and again when a page was not saved', a
   const { account_id: x_id } = await connect('twitter', 'Mira');
   const { account_id: quo_id } = await connect('quo', 'Northwind', { authType: 'api_key' });
   const pages: OutsidePage[] = [];
-  let memory: 'off' | 'full' | 'on' = 'off';
+  let memory: 'off' | 'full' | 'used up' | 'on' = 'off';
   const read = async ({ from }: OutsideSource) => {
     if (memory === 'full') throw new Error('the disk is full');
+    if (memory === 'used up') throw new AgentAnswerRefused('usage_limit', 'limit');
     if ('pages' in from) pages.push(...from.pages);
   };
   sources.start(() =>
@@ -473,6 +475,17 @@ test('X and Quo are read on their times, and again when a page was not saved', a
   expect(pages.map(({ slug }) => slug)).toEqual(
     ['T2', 'T3', 'T4'].map((id) => `quo/${id}/2026-12-24`),
   );
+
+  // A used-up account is no fault of the place. It is read at once when there is room.
+  pages.length = 0;
+  messages_left = Infinity;
+  memory = 'used up';
+  await wait(60);
+  expect(unreadable()).toEqual([false, false]);
+  memory = 'on';
+  sources.agents_changed();
+  await sources.settled();
+  expect(pages).not.toEqual([]);
   await sources.close();
 });
 

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
+import { refusal_from_words } from '../../drivers/core/question.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
@@ -118,6 +119,8 @@ interface RunningBrain {
 }
 const token_in = /gbrain_[A-Za-z0-9_-]+/;
 const OWNER = 'home-owner';
+/** `gbrain jobs list` gives 20 without a number. */
+const ALL_JOBS = 1_000_000;
 const CLAIMS_SWITCH = 'cycle.propose_takes.enabled';
 /** The answers of `gbrain doctor --alert`. */
 const HEALTH_ACT = 17;
@@ -356,11 +359,24 @@ export class Brain {
   /** The steps that GBrain stopped after some failures can run again. */
   async try_again(): Promise<void> {
     if (this.#running === null) return;
+    await this.#retry_jobs_without_room(this.#running.gbrain);
     const { gbrain } = this.#running;
     const { tripped } = JSON.parse(
       await gbrain.must(['dream', 'reset-key', '--list', '--json']),
     ) as { tripped: { base_key: string }[] };
     for (const { base_key } of tripped) await gbrain.must(['dream', 'reset-key', base_key]);
+  }
+  /** A used-up account also takes the tries of GBrain's own jobs, and a dead job stays dead. */
+  async #retry_jobs_without_room(gbrain: GBrain, signal?: AbortSignal): Promise<void> {
+    const dead = JSON.parse(
+      await gbrain.must(
+        ['jobs', 'list', '--status', 'dead', '--limit', String(ALL_JOBS), '--json'],
+        signal && { signal },
+      ),
+    ) as { id: number; error_text: string | null }[];
+    for (const { id, error_text } of dead)
+      if (refusal_from_words(error_text ?? '') === 'usage_limit')
+        await gbrain.run(['jobs', 'retry', String(id)], signal && { signal });
   }
   /** From the record of GBrain itself. It has no failed calls and no search. */
   async tokens(): Promise<MemoryTokens | null> {
@@ -886,6 +902,7 @@ export class Brain {
     const { logs } = this.#options.folder;
     const reports: string[] = [];
     let completed = true;
+    await this.#retry_jobs_without_room(gbrain, signal);
     for (const { id, archived } of await gbrain.sources()) {
       if (archived) continue;
       const phases = night_phases(id, this.#state!.applied_settings[CLAIMS_SWITCH] === 'true');

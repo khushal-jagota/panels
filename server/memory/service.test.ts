@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi, type Mock } from 'vitest';
 import { CHIEF } from '../core/contracts.ts';
+import { AgentAnswerRefused } from '../drivers/core/question.ts';
 import type { MemoryActivity, MemoryChoices, MemoryProblem, Talk } from './contracts.ts';
 import { SilentModel, type BrainSettings } from './brain/brain.ts';
 import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/programs.ts';
@@ -42,6 +43,20 @@ test('the night waits for a quiet moment until five, and for the models', async 
   const found = [7, 8].map((id) => ({ id, text: `Claim ${id}` }));
   let claims_read = Promise.resolve(found);
   const run = vi.fn(async () => void (activity = 'on'));
+  let waits_for_room = false;
+  let rooms = 0;
+  const agents = {
+    times_used_up: 0,
+    waits_for_room: async () => waits_for_room,
+    in_use: () => String(rooms),
+    options: async () => [
+      { backend_key: 'first', accounts: [{ account_id: 'first', is_default: true }] },
+    ],
+    models: async () => ({ models: has_models ? {} : null, problem: null }),
+    start: async () => ({ address: '', key: '' }),
+    stop: async () => {},
+  };
+  const announce = vi.fn();
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const memory = new MemoryService({
     folder,
@@ -53,6 +68,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       check_room: async () => {},
       run,
       stop: async () => void (activity = 'off'),
+      try_again: async () => {},
       night,
       read: synced,
       is_archived: () => false,
@@ -62,20 +78,13 @@ test('the night waits for a quiet moment until five, and for the models', async 
         return true;
       },
     },
-    agents: {
-      options: async () => [
-        { accounts: [{ account_id: 'first', is_default: true }], backend_key: 'first' },
-      ],
-      models: async () => ({ models: has_models ? {} : null, problem: null }),
-      start: async () => ({ address: '', key: '' }),
-      stop: async () => {},
-    },
+    agents,
     search: { refused: false, stop: async () => {} },
     mac: { close: () => {} },
     agents_work: () => agents_work,
     works_without: () => false,
     now: () => new Date(now),
-    announce: () => {},
+    announce,
     save_waiting_claims,
   } as unknown as MemoryServiceOptions);
   const nights_at = async (time: string) => {
@@ -99,6 +108,33 @@ test('the night waits for a quiet moment until five, and for the models', async 
     // The first check finds the models, and the next one starts the night.
     await nights_at('2026-03-04T01:01:00Z');
     expect(await nights_at('2026-03-04T01:02:00Z')).toBe(2);
+    // GBrain can call a night complete although no part of it got an answer.
+    night.mockImplementationOnce(async () => {
+      agents.times_used_up++;
+      waits_for_room = true;
+      return { completed: true, healthy: true };
+    });
+    expect(await nights_at('2026-03-06T02:00:00Z')).toBe(3);
+    expect(folder.read_state()).toMatchObject({
+      last_night: { completed: false },
+      next_night: '2026-03-07',
+    });
+    // The next check finds out that the account is used up.
+    expect(await nights_at('2026-03-06T02:01:00Z')).toBe(3);
+    for (const day of ['07', '08', '09'])
+      expect(await nights_at(`2026-03-${day}T05:00:00Z`)).toBe(3);
+    waits_for_room = false;
+    rooms++;
+    announce.mockClear();
+    await nights_at('2026-03-09T06:00:00Z');
+    expect(announce).toHaveBeenCalled();
+    memory.agents_changed();
+    await memory.settled();
+    expect(night).toHaveBeenCalledTimes(4);
+    expect(folder.read_state()).toMatchObject({
+      last_night: { completed: true },
+      next_night: '2026-03-11',
+    });
     expect(save_waiting_claims).not.toHaveBeenCalled();
     await memory.change({ suggests_claims: true });
     await memory.settled();
@@ -503,6 +539,8 @@ async function with_clock(
       ],
       models: async () => ({ models: {}, problem: null }),
       check: async () => null,
+      waits_for_room: async () => false,
+      in_use: () => '',
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
     },
@@ -940,6 +978,18 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(raw_seen).toEqual(entities.map(() => ({ ok: true, retry: true })));
   for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
   resumes_raw = false;
+  // A used-up account ends the batch at once, and the same meetings come again.
+  revision = 'used-up';
+  pages.clear();
+  second_meeting = true;
+  agent.mockClear();
+  agent.mockRejectedValueOnce(new AgentAnswerRefused('usage_limit', 'limit'));
+  await expect(sync()).rejects.toThrow('limit');
+  expect(agent).toHaveBeenCalledTimes(1);
+  second_meeting = false;
+  await sync();
+  expect(pages.get(meeting)).toContain('We chose blue');
+  expect(draft()).toBeUndefined();
   links_transcript = false;
   asked.mockRestore();
   agent.mockRestore();
