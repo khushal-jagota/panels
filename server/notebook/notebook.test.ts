@@ -150,6 +150,33 @@ describe('pages in the tree', () => {
     expect(page(plan)).toBeNull();
   });
 
+  it('keeps each page in the tree after the top one becomes one with a page deep inside it', async () => {
+    const { send, things, page, tree, database } = home();
+    const [top, middle, deep] = [randomUUID(), randomUUID(), randomUUID()];
+    const inside = (parent_id: string) => ({ place: { before: null, parent_id } });
+    await send([
+      new_page(top, 'Top'),
+      new_page(middle, 'Middle', inside(top)),
+      new_page(deep, 'Deep', { ...inside(middle), label_id: FIRST_LABELS.person }),
+    ]);
+    const one = (id: string) => ({ kind: 'page', id });
+    await things.change(act(), [becomes_one(0, one(top), one(deep))]);
+    const names = (open: string[]) =>
+      tree(open).map(({ name, parent_id, has_pages_inside }) => [
+        name,
+        parent_id,
+        has_pages_inside,
+      ]);
+    expect(names([])).toEqual([['Deep', null, true]]);
+    expect(names([deep, middle]).sort()).toEqual([
+      ['Deep', null, true],
+      ['Middle', deep, false],
+    ]);
+    expect([page(deep).inside, page(middle).inside]).toEqual([[], [{ id: deep, name: 'Deep' }]]);
+    // To delete the inner page does not take along the one that holds it.
+    expect(database.read((sql) => page_answers.goes_with(sql, [middle]))).toEqual([]);
+  });
+
   it('follows two pages that became one, and survives a parent that becomes its own child', async () => {
     const { send, things, page, tree, database } = home();
     const [old, stays, inside] = [randomUUID(), randomUUID(), randomUUID()];
