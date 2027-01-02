@@ -17,10 +17,16 @@
     const context = canvas.getContext("2d");
     if (!context) { grains.set(key, "none"); return "none"; }
     const image = context.createImageData(size, size);
+    const data = image.data;
+    const [r, g, b] = rgb;
     let state = seed;
     const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
-    for (let index = 0; index < size * size; index++) {
-      image.data.set([...rgb, Math.pow(random(), power) * alpha * 255], index * 4);
+    const total = size * size;
+    for (let index = 0, offset = 0; index < total; index++, offset += 4) {
+      data[offset] = r;
+      data[offset + 1] = g;
+      data[offset + 2] = b;
+      data[offset + 3] = Math.pow(random(), power) * alpha * 255;
     }
     context.putImageData(image, 0, 0);
     if (fibres) {
@@ -86,9 +92,22 @@
   });
 
   onMount(() => {
-    if (!square) return;
-    square.style.setProperty("--final-square-grain-dark", grain([30, 0, 10], .24, 2.8, 150, 3, .14));
-    square.style.setProperty("--final-square-grain-light", grain([255, 240, 230], .16, 4, 210, 9));
+    const target = square;
+    if (!target) return;
+    let cancelled = false;
+    const applyGrain = () => {
+      if (cancelled || !target.isConnected) return;
+      target.style.setProperty("--final-square-grain-dark", grain([30, 0, 10], .24, 2.8, 150, 3, .14));
+      target.style.setProperty("--final-square-grain-light", grain([255, 240, 230], .16, 4, 210, 9));
+    };
+    const idle = typeof requestIdleCallback === "function"
+      ? requestIdleCallback(applyGrain)
+      : setTimeout(applyGrain, 0);
+    return () => {
+      cancelled = true;
+      if (typeof cancelIdleCallback === "function" && typeof requestIdleCallback === "function") cancelIdleCallback(idle as number);
+      else clearTimeout(idle as ReturnType<typeof setTimeout>);
+    };
   });
 </script>
 

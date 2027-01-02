@@ -174,8 +174,8 @@ export function sidebarHeader(header: HTMLElement, { large, marked, crewed, titl
     sizeChanged: () => header.clientWidth !== width || name.offsetHeight !== textHeight,
     steps: measureAgain,
   });
-  layOut([measureAgain()]);
-  document.fonts.ready.then(() => { minimum = 0; if (header.isConnected) layOut([measureAgain()]); });
+  layOutTogether(header, measureAgain());
+  document.fonts.ready.then(() => { minimum = 0; if (header.isConnected) layOutTogether(header, measureAgain()); });
   return {
     update(next: { large: boolean; marked: boolean; crewed: boolean; title: string }) {
       if (large === next.large && marked === next.marked && crewed === next.crewed && title === next.title) return;
