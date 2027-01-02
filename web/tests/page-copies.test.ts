@@ -141,4 +141,34 @@ describe("copyPage", () => {
 
     page.remove();
   });
+
+  it("preserves scroll position of a scrolled element inside an on-screen list item", () => {
+    const page = document.createElement("section");
+    document.body.append(page);
+    setRect(page, { top: 0, bottom: 800, width: 600, height: 800 });
+
+    const ul = document.createElement("ul");
+    const li = document.createElement("li");
+    const innerScroller = document.createElement("div");
+    innerScroller.textContent = "wide scrolled table inside list item";
+    li.append(innerScroller);
+    ul.append(li);
+    page.append(ul);
+
+    setRect(ul, { top: 20, bottom: 120, width: 500, height: 100 });
+    setRect(li, { top: 20, bottom: 120, width: 500, height: 100 });
+    setRect(innerScroller, { top: 24, bottom: 116, width: 480, height: 92 });
+    Object.defineProperty(innerScroller, "scrollLeft", { value: 95, configurable: true });
+    Object.defineProperty(innerScroller, "scrollTop", { value: 12, configurable: true });
+
+    const copied = copyPage(page);
+    expect(copied).not.toBeNull();
+    const copiedInner = copied!.node.querySelector("li > div")!;
+    const scrollToSpy = vi.fn();
+    copiedInner.scrollTo = scrollToSpy;
+    copied!.placeScrolls();
+    expect(scrollToSpy).toHaveBeenCalledWith({ top: 12, left: 95, behavior: "instant" });
+
+    page.remove();
+  });
 });

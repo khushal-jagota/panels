@@ -31,7 +31,7 @@ const PRESSES = ["pointerdown", "mousedown", "mouseup", "click", "contextmenu"];
 const RELEASES = ["pointerup", "pointercancel"];
 
 /** The page can leave after one of these, and a press that only taps leaves no time for the picture. */
-const LEADS_AWAY = ["pointerdown", "keydown"];
+const LEADS_AWAY = ["pointerdown", "pointerover", "keydown"];
 
 /** Command-[ and Command-Left go back, and Command-] and Command-Right go forward. The arrows move the
  *  caret in a text field. */
@@ -330,7 +330,7 @@ export function startPageReturns(parts: {
     const around = sidewaysRoom(target);
     room = { back: scroll.room.back || around.back, forward: scroll.room.forward || around.forward };
     // A slide then finds the picture that it needs.
-    if (!gesture.swiping && Math.abs(scroll.deltaX) > Math.abs(scroll.deltaY)) void pictureFrames(page, PICTURE_FRESH_MS, 0);
+    if (!gesture.swiping && Math.abs(scroll.deltaX) > Math.abs(scroll.deltaY)) void pictureFrames(page, PICTURE_FRESH_MS);
     gesture.wheel({ deltaX: scroll.deltaX, deltaY: scroll.deltaY, time: performance.now() - scroll.age, momentum: scroll.momentum, wheelSteps: scroll.wheelSteps });
   }
   function wheel(event: WheelEvent): void {
@@ -424,7 +424,8 @@ export function startPageReturns(parts: {
   const stopSlides = slidesPages(slideTo);
   window.addEventListener("keydown", stepKey);
   const ahead = (event: Event) => {
-    if (event.type === "pointerdown" || !isTextBox(event.target)) void pictureFrames(page, PICTURE_FRESH_MS, 0);
+    const leads = event.type === "pointerdown" || (event.type === "keydown" ? !isTextBox(event.target) : event.target instanceof Element && event.target.closest(PRESSABLE));
+    if (leads) void pictureFrames(page, PICTURE_FRESH_MS);
   };
   for (const kind of LEADS_AWAY) window.addEventListener(kind, ahead, { capture: true, passive: true });
   for (const kind of PRESSES) frame.addEventListener(kind, press, { capture: true });

@@ -57,8 +57,7 @@ const CLONE_WHOLE_TAGS = new Set([
   "P", "SPAN", "A", "CODE", "STRONG", "EM", "B", "I", "U", "S", "SMALL", "MARK",
   "SUB", "SUP", "KBD", "SAMP", "VAR", "ABBR", "CITE", "Q", "TIME", "LABEL",
   "BUTTON", "SUMMARY", "H1", "H2", "H3", "H4", "H5", "H6",
-  "LI", "TR", "TD", "TH", "DT", "DD", "BLOCKQUOTE", "CAPTION", "FIGCAPTION",
-  "IMG", "PICTURE", "BR", "HR",
+  "CAPTION", "FIGCAPTION", "IMG", "PICTURE", "BR", "HR",
 ]);
 
 function shallowClone(source: HTMLElement): HTMLElement {
