@@ -880,7 +880,7 @@ try {
       existsSync(start_file(INSTALLED_NAMES.home_service.newest))
         ? job.replace(service, INSTALLED_NAMES.home_service.newest)
         : job;
-    const jobs =
+    const installed_jobs =
       system === 'linux'
         ? [...(join_attempted ? [joined_job_now()] : []), ...(install_attempted ? linux_jobs : [])]
         : [
@@ -889,9 +889,10 @@ try {
               ? [
                   service + '.machine',
                   ...home_jobs.filter((job) => job !== service + '.machine').reverse(),
-                ].map(cleanup_job)
+                ]
               : []),
           ];
+    const jobs = installed_jobs.map(cleanup_job);
     try {
       const pids = new Set<number>();
       const required_pids = new Set<number>();

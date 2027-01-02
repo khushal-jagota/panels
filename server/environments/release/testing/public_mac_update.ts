@@ -91,9 +91,10 @@ export async function public_mac_update(o: {
     );
     await finish_home_setup(url);
     const before = await status();
-    assert.equal(before?.app_sha, inputs.predecessor.sha);
+    assert.ok(before?.card.experience);
+    assert.equal(before.app_sha, inputs.predecessor.sha);
     assert.ok(
-      before?.machines.some(
+      before.machines.some(
         (m) => m.machine_id === machine_id && m.build_id === previous && m.present,
       ),
     );
@@ -108,6 +109,16 @@ export async function public_mac_update(o: {
     const first = await jobs(service, original.job);
     const summary = ({ label, pid, program }: (typeof first)[number]) => ({ label, pid, program });
     report.before = first.map(summary);
+    report.start_folders = {
+      home: root,
+      state: original.state,
+      program: original.install,
+      app: original.app,
+    };
+    report.previous_build = previous;
+    report.target_build = build;
+    await save('Prove the old machine works');
+    report.before_work = await turn();
     await page.goto(url);
     await save('Check the unchanged joined app and press Update');
     await launcher.verify_unchanged();
@@ -119,7 +130,7 @@ export async function public_mac_update(o: {
     await save('Wait for the home and both machines');
     await wait_for(async () => {
       const now = await status();
-      if (!now || now.attempt?.attempt_id !== attempt.attempt_id) return false;
+      if (!now?.attempt || now.attempt.attempt_id !== attempt.attempt_id) return false;
       const failed = now.machines.find((m) => m.state === 'failed');
       if (now.attempt.state === 'failed' || failed)
         throw Error(failed?.detail || now.attempt.detail || 'Update refused');
@@ -142,6 +153,8 @@ export async function public_mac_update(o: {
     for (const folder of [home, current.state, current.install, current.app])
       assert.equal(await realpath(folder), folder);
     assert.equal(await realpath(root), home);
+    assert.equal(await realpath(original.state), current.state);
+    assert.equal(await realpath(original.install), current.install);
     assert.equal(
       current.state,
       join(original.home, INSTALLED_NAMES.mac_joined_machine_data_folder.newest),
@@ -177,6 +190,12 @@ export async function public_mac_update(o: {
     report.error = String(error);
     const now = await status();
     report.home = now?.app_sha;
+    report.previous_home_healthy =
+      (
+        await fetch(url + '/api/health?expected_sha=' + inputs.predecessor.sha, {
+          signal: AbortSignal.timeout(10000),
+        }).catch(() => null)
+      )?.ok ?? false;
     report.attempt = now?.attempt;
     const joined = now?.machines.find((m) => m.machine_id === machine_id);
     report.joined = joined;
