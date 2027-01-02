@@ -73,6 +73,5 @@
   .split .more { width:30px; padding:0; margin-left:1px; border-radius:0 8px 8px 0; }
   .menu { overflow:auto; border:0; background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); width:max-content; max-width:min(320px,80vw); padding:4px; border-radius:12px; }
   .option { display:block; width:100%; padding:8px 10px; border:0; border-radius:8px; background:none; text-align:left; font-size:13.5px; color:var(--tone-strong); cursor:pointer; }
-  .option:hover,.option:focus-visible { background:var(--button-secondary-fill); }
   @container (max-width:460px) { .button { flex:1; } .group { flex:1.7; } .split .more { flex:none; width:40px; } }
 </style>
