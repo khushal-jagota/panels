@@ -12,7 +12,7 @@ import type {
   RowsQuestion,
   Value,
 } from '../shared/notebook.ts';
-import type { ThingAddress } from '../shared/thing_address.ts';
+import type { Thing, ThingAddress } from '../shared/thing_address.ts';
 import type { Viewer } from '../things/index.ts';
 
 // ---- What others call ------------------------------------------------------------------------
@@ -64,6 +64,36 @@ export interface PageWithAddress {
   readonly page_id: string;
   readonly field_id: string;
   readonly in_bin: boolean;
+}
+
+// ---- What Things will ask ---------------------------------------------------------------------
+
+/**
+ * About one kind of thing. A `Kind` of Things takes each of them when the code that reads it comes.
+ * An id that is gone is left out.
+ */
+export interface ThingAnswers {
+  /** What an agent reads, as Markdown. The text of a page is not in it. */
+  read(sql: ReadSql, viewer: Viewer, ids: readonly string[]): ReadonlyMap<string, string>;
+  preview(sql: ReadSql, viewer: Viewer, ids: readonly string[]): ReadonlyMap<string, Preview>;
+  /** For the search index. */
+  words(sql: ReadSql, ids: readonly string[]): ReadonlyMap<string, SearchWords>;
+  /** What goes into the bin with these things, and is not one of them. */
+  goes_with(sql: ReadSql, ids: readonly string[]): readonly Thing[];
+  /** Deletes for good. */
+  forget(tx: TransactionSql, ids: readonly string[]): void;
+}
+export interface Preview {
+  readonly name: string;
+  readonly lines: readonly { readonly name: string; readonly words: string }[];
+}
+export interface SearchWords {
+  readonly name: string;
+  /** Mail addresses and numbers, as somebody wrote them. */
+  readonly other_names: readonly string[];
+  /** Of each number, to find it in every way of writing it. */
+  readonly digits: readonly string[];
+  readonly text: readonly string[];
 }
 
 // ---- What others hand in ---------------------------------------------------------------------
