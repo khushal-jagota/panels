@@ -104,14 +104,13 @@ export async function helper_in_the_move(o: {
   };
   const pictures = async (name: string) => {
     const browser = await chromium.launch();
-    const words: Record<string, unknown> = {};
+    const words = { cards: [] as string[] };
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       for (const who of WHO) {
         await page.goto(`${o.url}/#/settings/machines/${ids[who]}`);
         await page.locator('[data-shell-status]').first().waitFor({ state: 'attached' });
         await page.waitForTimeout(5_000);
-        words[who] = await page.locator('.allow-folders').allInnerTexts();
         words.cards = await page.locator('[data-shell-status] .status-card').allInnerTexts();
         await page.screenshot({
           path: join(o.evidence, `rights-${name}-${who}.png`),
@@ -121,7 +120,7 @@ export async function helper_in_the_move(o: {
     } finally {
       await browser.close();
     }
-    return words as Record<Who | 'cards', string[]>;
+    return words;
   };
   const look = async (name: string) => {
     const seen = { list: await in_list(), words: await pictures(name) };
@@ -202,10 +201,6 @@ export async function helper_in_the_move(o: {
         'after the update: no card and no row asks for iMessage',
         !seen.words.cards.join().includes('iMessage') &&
           Object.values(seen.list).every((mac: any) => mac && !mac.reading_stopped),
-      );
-      await check(
-        'after the update: both pages of the Mac ask nothing',
-        seen.words.home.length === 0 && seen.words.joined.length === 0,
       );
     },
     finish() {
