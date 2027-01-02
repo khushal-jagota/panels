@@ -795,7 +795,7 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
         needs_brief: { kind: 'agent', id: 'claude/sample/high' },
       },
     }),
-  ).toThrow('Choose an account for claude in the schedule.');
+  ).toThrow('Choose an account for claude.');
   const src = new TicketModelSnapshots();
   src.models = ['newer'];
   src.model = 'newer';
@@ -952,7 +952,7 @@ test('model checks reject disabled models and display names, and only a default 
       sender_label: 'test',
       now,
       pick: pick
-        ? { backend_key: backend, account_id: null, model: pick, reasoning_effort: null }
+        ? { backend_key: backend, account_id: backend, model: pick, reasoning_effort: null }
         : null,
     });
   };
@@ -984,7 +984,7 @@ test('model checks reject disabled models and display names, and only a default 
     shared_workspace_folder: '',
     machine_id: target,
     manager_id: 'synthetic',
-    choice: { backend_key: backend, account_id: null, model: alias, reasoning_effort: null },
+    choice: { backend_key: backend, account_id: backend, model: alias, reasoning_effort: null },
   });
   const result = await send_to_agent_conversation(
     system,

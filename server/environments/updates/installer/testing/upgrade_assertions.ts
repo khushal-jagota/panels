@@ -1023,6 +1023,30 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
+  ts_20270317_wrapped_writer() {
+    return { read: (sql) => sql.all('SELECT * FROM wrapped_writer'), expected: [] };
+  },
+  ts_20270316_watch_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))
+      return {
+        read: (sql) => sql.all('SELECT id FROM watch_scripts WHERE legacy_account_id IS NULL'),
+        expected: [],
+      };
+    tx.run(`INSERT INTO watch_scripts(id,actor_kind,actor_id,name,text,tested_text,every_seconds,created_at)
+      VALUES('old_look','chief','chief','old_look','draft','live',120,1)`);
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT text,tested_text,legacy_account_id,tested_legacy_account_id FROM watch_scripts WHERE id='old_look'",
+        ),
+      expected: {
+        text: 'draft',
+        tested_text: 'live',
+        legacy_account_id: 'claude',
+        tested_legacy_account_id: 'claude',
+      },
+    };
+  },
   ts_20270315_message_history(tx) {
     const present = tx.get("SELECT 1 FROM sqlite_schema WHERE name='messages'");
     if (present) {

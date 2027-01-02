@@ -291,7 +291,7 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   // All clients receive the same Manager without a project.
   const manager = database.write((tx) => {
     tx.run(
-      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+      "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-primary',NULL)",
     );
     return create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) }).id;
   });
@@ -606,7 +606,7 @@ test('a scope change on an open navigation subscription answers with a rescope, 
   await edit('Second');
   database.write((tx) => {
     tx.run(
-      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+      "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-primary',NULL)",
     );
     create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) });
   });

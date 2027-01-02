@@ -617,8 +617,7 @@ A code and a return address stay in the sheet and go into no log and no error.
 
 A program with several accounts has one row for each account, and only its first row has the
 version and the update. A model picker then lists the accounts in place of the programs, and
-`PickerRow` gives the ID of a row. A program with one account, and a home without
-`/api/agent-accounts`, name no account. "Add account" shows on the first
+`PickerRow` gives the ID of a row. A program with one account shows only the program name. A model selection always saves the account ID, including for a Reviewer. Undo restores the account in the open conversation. "Add account" shows on the first
 row of each program with `several_accounts` in `/api/drivers`. The same rule controls the advice
 to add an account before replacing a login.
 

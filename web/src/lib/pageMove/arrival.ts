@@ -1,3 +1,4 @@
+import { groupsOn, type GroupVisit } from "../groupsLeft";
 import { tick } from "svelte";
 import { ARRIVAL_WAIT_MS, PAGES_KEPT, PLACE_WAIT_MS } from "../pageSwipe/config";
 import { copyPage, type PageCopy } from "../pageSwipe/pageCopies";
@@ -11,19 +12,19 @@ export function originChanged(): void {
   window.dispatchEvent(new Event("page-swipe-origin"));
 }
 
-type Saved = { hash: string; place: PagePlace; copy: PageCopy | null };
+type Saved = { groups?: GroupVisit; hash: string; place: PagePlace; copy: PageCopy | null };
 const stores = new WeakMap<HTMLElement, Map<string | number, Saved>>();
 
 /** The pages that the reader left. Each step of the window's history keeps its own, so Back to one of two
  *  visits of the same page finds the right one. */
-export function keptPages(page: HTMLElement, stands: (hash: string) => boolean) {
+export function keptPages(page: HTMLElement, stands: (hash: string, groups?: GroupVisit) => boolean) {
   const pages = stores.get(page) ?? new Map<string | number, Saved>();
   stores.set(page, pages);
   return {
     save(hash: string, entry: string | number = viewAt(hash)) {
       const copy = copyPage(page);
       pages.delete(entry);
-      pages.set(entry, { hash, copy, place: placeOf(page) });
+      pages.set(entry, { hash, groups: groupsOn(pageAt(hash)), copy, place: placeOf(page) });
       if (pages.size > PAGES_KEPT) pages.delete(pages.keys().next().value!);
       return copy;
     },
@@ -31,7 +32,9 @@ export function keptPages(page: HTMLElement, stands: (hash: string) => boolean) 
       const key = viewAt(hash);
       const saved = entry === undefined ? [...pages.values()].reverse().find(item => viewAt(item.hash) === key) : pages.get(entry);
       if (!saved || entry !== undefined && saved.hash !== hash) return null;
-      if (saved.copy && !stands(hash)) saved.copy = null;
+      // A link can reuse the page scroll, but the copy shows another visit’s groups.
+      if (saved.groups && entry === undefined) return { hash, place: saved.place, copy: null };
+      if (saved.copy && !stands(hash, saved.groups)) saved.copy = null;
       return saved;
     },
     forget(entry: number) { pages.delete(entry); },

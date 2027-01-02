@@ -963,7 +963,7 @@ test('decisions split from their Worker brief, keep through storage, and every t
   // A chat did not open after an agent Reviewer decided.
   const reviewer = stageReviewer('t_demo', 'needs_plan', {
     kind: 'agent',
-    id: 'claude/claude-opus-5-6/medium',
+    id: 'claude@claude/claude-opus-5-6/medium',
   });
   const decided_by_label = reviewerLabel(reviewer);
   projected([

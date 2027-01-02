@@ -1,3 +1,5 @@
+import { wrapped_writer_step } from './ts_20270317_wrapped_writer.ts';
+import { watch_accounts_step } from './ts_20270316_watch_accounts.ts';
 import { reviewer_accounts_step } from './ts_20270314_reviewer_accounts.ts';
 import { message_history_step } from './ts_20270315_message_history.ts';
 import { schedule_accounts_step } from './ts_20270312_schedule_accounts.ts';
@@ -329,6 +331,8 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   worker_type_accounts_step,
   reviewer_accounts_step,
   message_history_step,
+  watch_accounts_step,
+  wrapped_writer_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

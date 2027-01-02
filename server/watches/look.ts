@@ -23,7 +23,13 @@ export type WatchConnections = Pick<ConnectionOperations, 'run'> & {
 export interface LookRequest {
   /** The key for `cancel`. */
   run_id: string;
-  script: { script_id: string; name: string; sha256: string; text: string };
+  script: {
+    legacy_account_id?: string | null;
+    script_id: string;
+    name: string;
+    sha256: string;
+    text: string;
+  };
   /** On the timer there is no conversation, so no card can appear. */
   caller: RequestContext;
   context: LookContext;
@@ -172,9 +178,9 @@ export class Looks {
     const stopped = new AbortController();
     const models = new Set<string>();
     const costs: (number | null)[] = [];
-    let account: string | undefined;
+    const accounts = new Set<string>();
     const meter = (model: string, source: string) => {
-      account = source;
+      accounts.add(source);
       models.add(model);
       const index = costs.push(null) - 1;
       return (price: number) => {
@@ -187,7 +193,10 @@ export class Looks {
       try {
         return {
           value: await this.small_agent(
-            values as unknown as SmallAgentQuestion,
+            {
+              ...values,
+              account_id: script.legacy_account_id ?? values.account_id,
+            } as unknown as SmallAgentQuestion,
             stopped.signal,
             meter,
           ),
@@ -212,7 +221,7 @@ export class Looks {
       });
       if (outcome.fault?.code === 'interrupted') return { state: 'interrupted', reads };
       const usage = {
-        account,
+        account: [...accounts].join(', ') || undefined,
         calls: costs.length,
         models: [...models],
         cost_usd: costs.reduce<number | null>(

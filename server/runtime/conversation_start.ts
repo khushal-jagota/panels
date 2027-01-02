@@ -26,7 +26,6 @@ import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id, conversation_machine_id } from '../machines/conversation_machine.ts';
 import { read_start_failure } from '../ticket_workspaces/start_failures.ts';
-import { initial_account } from '../agent_accounts/index.ts';
 import { require_usable_model, stored_default_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
 /** No SQL capability survives an await. */
@@ -311,7 +310,7 @@ export function worker_resolve(
         values.account_id,
       ),
     );
-  return database.read((sql) => complete_choice(sql, values));
+  return complete_choice(values);
 }
 export function reviewer_resolve(
   database: Database,
@@ -338,7 +337,7 @@ export function reviewer_resolve(
       values.role_materials.role_text +
       database.read((sql) => ticket_repositories_text(sql, ticket, true)),
   });
-  return database.read((sql) => complete_choice(sql, values));
+  return complete_choice(values);
 }
 export function agent_resolve_from_sql(
   sql: ReadSql,
@@ -354,7 +353,7 @@ export function agent_resolve_from_sql(
     instructions_in_files: read_starting_files(sql, 'chief').length > 0,
   });
   require_usable_model(sql, values.backend_key, values.model, values.machine_id, values.account_id);
-  return complete_choice(sql, values);
+  return complete_choice(values);
 }
 export function chief_run_choice(sql: ReadSql): RunChoice {
   const launch = read_chief_settings(sql).launch_defaults;
@@ -390,7 +389,7 @@ export function manager_resolve(
     machine_id: database.read((sql) => agent_machine_id(sql, { kind: 'manager', id: item.id })),
     instructions_in_files: database.read((sql) => read_starting_files(sql, 'manager')).length > 0,
   });
-  return database.read((sql) => complete_choice(sql, values));
+  return complete_choice(values);
 }
 export function manager_run_choice(item: Manager): RunChoice {
   const launch = item.manager_launch_configuration;
@@ -442,11 +441,10 @@ async function bring_moved_messages(
       await conversation_message_files(database).copy(moved_from, conversation_id, stored_file_ids);
   return messages;
 }
-function complete_choice(sql: ReadSql, values: ConversationStartValues) {
-  return {
-    ...values,
-    account_id: values.account_id ?? initial_account(sql, values.backend_key, values.machine_id),
-  };
+function complete_choice(values: ConversationStartValues): CompleteStart {
+  if (!values.account_id)
+    throw new PlannerError('validation', 'Choose an account before starting a conversation.');
+  return { ...values, account_id: values.account_id };
 }
 function start_request(
   database: Database,

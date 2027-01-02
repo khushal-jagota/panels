@@ -1,5 +1,5 @@
 import type { Look, MonthLook } from "./looks";
-import { blinks, both, box, chance, clamp, cloth, comes, disc, fitted, goes, headline, inkOn, mix, out, part, person, staff, stitch, TAU, words, type Pen, type Pose, type Who, stirs } from "./draw";
+import { blinks, both, box, chance, clamp, cloth, comes, disc, fitted, goes, headline, inkOn, mix, out, part, person, staff, stitch, TAU, words, type Pen, type Who, stirs } from "./draw";
 
 export type Room = { w: number; h: number; foot: number; wide: boolean; art: { x: number; y: number; w: number; h: number }; at: (selector: string) => { x: number; y: number; w: number; h: number } };
 /** `t` is the time since the words came, and `life` never stops, so that eyes can blink. */
@@ -255,7 +255,7 @@ export const SCENES: Record<string, Scene> = {
   breath: {
     ends: 5.2,
     draw(p, room, { t, life }, look, { draws, lead }) {
-      const { art, foot, wide } = room, size = min(art.w * .44, art.h * .44, 270), me = art.x + art.w * .6, mouth = foot - size * .46, left = art.x + 26, right = art.x + art.w - 26, bottom = foot - size - 12, rows = max(2, min(7, floor((bottom - art.y) / 26))), step = (bottom - art.y - 8) / rows, thick = min(20, step * .64), r = step / 2, v = goes(t, .7, 3.3), ribbon = inkOn(look.bg) === inkOn("#ffffff") ? look.a : "#fff8ea";
+      const { art, foot } = room, size = min(art.w * .44, art.h * .44, 270), me = art.x + art.w * .6, mouth = foot - size * .46, left = art.x + 26, right = art.x + art.w - 26, bottom = foot - size - 12, rows = max(2, min(7, floor((bottom - art.y) / 26))), step = (bottom - art.y - 8) / rows, thick = min(20, step * .64), r = step / 2, v = goes(t, .7, 3.3), ribbon = inkOn(look.bg) === inkOn("#ffffff") ? look.a : "#fff8ea";
       const wave = () => { p.beginPath(); p.moveTo(me, mouth); p.bezierCurveTo(me + size * .3, mouth + size * .22, right - r + size * .12, mouth - size * .05, right - r, bottom - r); for (let i = 0; i < rows; i++) { const y = bottom - r - i * step, end = i % 2 ? right - r : left + r; p.lineTo(end, y); if (i < rows - 1) p.arc(end, y - r, r, i % 2 ? PI / 2 : PI / 2, i % 2 ? -PI / 2 : PI * 1.5, !!(i % 2)); } };
       const long = size * 1.1 + rows * (right - left - 2 * r) + (rows - 1) * PI * r, gone = long * v;
       staff(p, lead, art.x + art.w * .19, foot + (1 - comes(t, .25, .7)) * size, size * .86, { gx: (chance(floor(t * 2.5)) - .5) * (t < 4 ? 1.4 : 0), gy: -.9 * goes(t, .9, .8) * (1 - comes(t, 4.3, .4)), blink: blinks(life, 7) });

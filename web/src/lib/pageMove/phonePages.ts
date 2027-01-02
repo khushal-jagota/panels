@@ -1,3 +1,4 @@
+import type { GroupVisit } from "../groupsLeft";
 import { move, release } from "../motion/engine";
 import { depth } from "../pageSwipe/logic/depth";
 import type { PageCopy } from "../pageSwipe/pageCopies";
@@ -20,7 +21,7 @@ function ground(): PageCopy {
 export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
   frame: HTMLElement; page: HTMLElement; layer: HTMLElement;
   isPushed: (place: PhonePlace) => boolean;
-  copyStands: (hash: string) => boolean;
+  copyStands: (hash: string, groups?: GroupVisit) => boolean;
 }) {
   const kept = keptPages(page, copyStands);
   const arrival = createArrival(page, uncover);

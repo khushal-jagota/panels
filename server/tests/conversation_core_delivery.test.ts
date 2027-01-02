@@ -230,7 +230,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
       [ticket.id],
     );
     tx.run(
-      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','',NULL)",
+      "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','',NULL)",
     );
     return create_manager(tx, { title: 'Fresh', project_id: 'project_other', clock });
   });

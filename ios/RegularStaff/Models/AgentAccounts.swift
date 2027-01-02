@@ -35,16 +35,15 @@ struct AgentAccounts: Decodable, Sendable {
 
     func removedName(_ id: String?) -> String? { id.flatMap { id in removedAccounts?.first { $0.accountId == id }?.name } }
 
-    /// The name that a screen shows. Nil in `id` is a choice that names no account, so the default
-    /// runs. A removed account keeps its name, also when one account is left.
+    /// A removed account keeps its name, also when one account is left.
     func shownName(_ id: String?, of program: String) -> String? {
         if let removed = removedName(id) { return removed }
         guard several(program) else { return nil }
-        return of(program).first { id == nil ? $0.isDefault : $0.accountId == id }?.name
+        return of(program).first { $0.accountId == id }?.name
     }
 
-    /// What Undo saves: the account of the open conversation. A default or removed one saves none, so the default runs.
-    func accountToRestore(_ present: String?) -> String? { accounts.first { $0.accountId == present && !$0.isDefault }?.accountId }
+    /// Undo keeps the exact account of the open conversation.
+    func accountToRestore(_ present: String?) -> String? { accounts.first { $0.accountId == present }?.accountId }
 
     static let nameLimit = 24
     /// The server's rule for a name, as a person types it.
@@ -133,7 +132,6 @@ extension APIClient {
     func saveNextConversation(_ choice: EmployeeConfiguration, for managerID: String) async throws {
         var body: [String: String?] = ["employee_backend": choice.employeeBackend, "employee_launch_model": choice.employeeLaunchModel]
         body["employee_launch_reasoning_effort"] = .some(choice.employeeLaunchReasoningEffort)
-        // Null follows the default account. Without the field, the home keeps the saved one.
         body["employee_account_id"] = .some(choice.employeeAccountId)
         var request = try self.request(try url("/api/managers/\(managerID)/launch-defaults"))
         request.httpMethod = "PUT"
@@ -200,19 +198,8 @@ extension TicketBackend {
         return accounts.map(card(for:))
     }
 
-    /// The account that a save names. Nil keeps a choice without an account, so the default runs.
-    func accountToSave(replacing saved: String?, of program: String, in known: AgentAccounts?) -> String? {
-        guard program == backendKey else { return account?.accountId }
-        if let account { return saved == nil && account.isDefault ? nil : account.accountId }
-        // With one account left, a choice of a removed one moves to the first, which nobody can remove.
-        return known?.removedName(saved) == nil ? saved : backendKey
-    }
-
-    /// The account a message names. Nil lets the home keep the saved one, or take the
-    /// first one on a cloud computer, whose cards show no account.
-    func accountToSend(replacing saved: String?, of program: String, in known: AgentAccounts?) -> String? {
-        account == nil && known?.removedName(saved) == nil ? nil : accountToSave(replacing: saved, of: program, in: known)
-    }
+    /// A sole account uses the program ID even though the row hides its name.
+    var selectedAccountID: String { account?.accountId ?? backendKey }
 
     var signInEmail: String? {
         guard let account, selectable else { return nil }

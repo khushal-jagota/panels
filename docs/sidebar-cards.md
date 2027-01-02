@@ -42,6 +42,15 @@ The home records stories and the next offer turn in `sidebar-stories.json` besid
 
 To ship a story, append an entry to `server/sidebar/stories.ts` in publication order. Give it a permanent lowercase slug, a title, a line and a relevance rule. The rule receives the number of active Managers and whether the layout is wide. Beside that file, add a folder named for the slug. Give it a self-contained `index.html` and `picture.webp` with the same layout rules as [a release page](what-has-changed.md). The home serves the page in the same isolated viewer. The story fills the right pane below the title, with no Settings padding.
 
+### Rebuild the explainers
+
+Start with `web/stories/explainers/manager.ts`. A new explainer needs one file with its story ID as the name and one entry in the list above. Long drawings can go in a separate `<id>.scenes.ts`. Only listed stories ship. Keep `pocket` out of the list until Slack and Telegram are available to everyone. The Pages card needs at least one active Manager. Anyone can open it in Settings.
+
+Install the dependencies in `web` and `tests/e2e` and the Chromium version for Playwright. From the repository root, run `node web/stories/build.mjs`. Commit the generated pages and pictures with their source. The build uses the Wrapped drawing tools and embeds the fonts and characters in each page.
+
+The app gives the story keyboard focus when it opens. The last cards are links. A Settings link opens that section. A direct press on `/#/ask-the-boss?words=…` in a sealed page appends plain text to the saved draft and opens The Boss. Only the User can send it. Loading that address or simulating a click cannot fill the box.
+
+
 ## What has changed
 
 After an update, “What has changed” takes the place of the short “Updated”. Its line and its picture come with the release, and a press opens [the page of the release](what-has-changed.md) on the right. The card stays until somebody opens it or presses the ×. The home saves that beside the update, so the card then leaves each device and stays away after a restart. A release without a page shows “Updated” for eight seconds. The iPhone app always shows “Updated”.

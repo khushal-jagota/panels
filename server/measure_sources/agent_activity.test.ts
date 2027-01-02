@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import Fastify from 'fastify';
 import { registerArea } from '../core/authority/register.ts';
 import type { DatabaseReaders } from '../database_readers/index.ts';
@@ -579,6 +580,7 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
       writer: !is_ready
         ? null
         : {
+            choice: { backend_key: 'sample', account_id: 'second', model_id: 'sample' },
             ...{ key: 'sample', agent_label: 'Sample', model: 'sample', tokens_for: () => 25_000 },
             async ask(text) {
               if (refuses) throw new AgentAnswerRefused('usage_limit', 'Later');
@@ -663,9 +665,12 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
       manifest: { memory: { works_without_other_tools: true } },
       client: { label: 'Sample' },
     };
-    const backends = { backend_ids: [], driver_of: () => driver };
+    const backends = { backend_ids: ['sample'], driver_of: () => driver };
     const find = find_writer_with(
-      { snapshot: async () => null } as never,
+      {
+        accounts: (key: string) => [{ account_id: key, name: 'One' }],
+        snapshot: async () => null,
+      } as never,
       { backends, database } as never,
       '',
     );
@@ -674,11 +679,49 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     clock_of_home.mockReturnValue(61_000);
     expect(await find()).toMatchObject({ looking: false, silent: ['Sample'] });
     clock_of_home.mockRestore();
+    let listed = true;
+    const opened: string[] = [];
+    const on_account = find_writer_with(
+      {
+        accounts: () => [
+          { account_id: 'sample', name: 'Home' },
+          ...(listed ? [{ account_id: 'second', name: 'Studio' }] : []),
+        ],
+        snapshot: async () => ({ installed: true, available_models: [{ model_id: 'sample' }] }),
+        machine: async () => ({
+          drivers: [{ instance_id: 'sample' }],
+          account: (_: string, id: string) => {
+            opened.push(id);
+            return {
+              host: { environment: {} },
+              executor: { answer_question: async () => ({ text: 'Answer' }) },
+            };
+          },
+        }),
+      } as never,
+      { backends, database } as never,
+      dirname(fixture_path(database)),
+    );
+    const offered = await on_account({
+      backend_key: 'sample',
+      account_id: 'second',
+      model_id: 'sample',
+    });
+    expect(offered.writer?.agent_label).toEqual('Sample Studio');
+    const signal = new AbortController().signal;
+    await offered.writer!.ask('A fact', signal);
+    listed = false;
+    await expect(offered.writer!.ask('Another fact', signal)).rejects.toThrow('missing');
+    expect(opened).toEqual(['second']);
     expect(await wrap('2026-10')).toBe(400);
     await wrap('2026-09');
     expect(await months()).toMatchObject({
       offer: { month: '2026-09' },
       failed: { problem: 'usage_limit', agent: 'Sample' },
+    });
+    expect(await on_account()).toMatchObject({
+      writer: null,
+      problem: expect.stringContaining('missing'),
     });
     refuses = false;
     // A judge that also approves the invented private lines gets no trust, so no line is left.

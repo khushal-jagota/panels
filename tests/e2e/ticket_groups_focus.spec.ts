@@ -53,15 +53,20 @@ test('test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_
   await expect(agent.locator('[data-group-count]')).toHaveText('2');
   await expect(agent.locator(`[data-ticket-id="${working}"][data-unread="true"]`)).toBeVisible({ timeout: WAIT_MS });
   await expect(agent.locator(`[data-ticket-id="${quiet}"]`)).toBeVisible({ timeout: WAIT_MS });
-  // Back, and a link, bring the page as it was left.
+  // A link creates a second visit. Each history entry keeps its own groups.
   for (const back of [true, false]) {
     await page.evaluate((id) => { location.hash = `#/workspace/${id}`; }, quiet);
     await expect(page.locator('.ticket-doc')).toBeVisible({ timeout: WAIT_MS });
     if (back) await page.goBack();
     else await page.evaluate((id) => { location.hash = `#/workspace/manager/${id}`; }, item.id);
     await expect(page.locator('.page-copies > *')).toHaveCount(0, { timeout: WAIT_MS });
-    await expect(head).toHaveAttribute('aria-expanded', 'true', { timeout: WAIT_MS });
+    await expect(head).toHaveAttribute('aria-expanded', String(back), { timeout: WAIT_MS });
   }
+  await page.evaluate(() => history.go(-2));
+  await expect(head).toHaveAttribute('aria-expanded', 'true', { timeout: WAIT_MS });
+  await page.evaluate(() => history.go(2));
+  await expect(head).toHaveAttribute('aria-expanded', 'false', { timeout: WAIT_MS });
+  await head.click();
   const awaitingHead = card.locator('[data-workspace-group="status_awaiting_approval"] .group-head');
   await expect(awaitingHead).toBeVisible({ timeout: WAIT_MS });
   if ((await awaitingHead.getAttribute('aria-expanded')) !== 'true') await awaitingHead.click();

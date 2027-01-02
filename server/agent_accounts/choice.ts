@@ -35,9 +35,10 @@ export function require_account(
   account_id: string | null,
   runs_on?: string,
 ): void {
+  if (!account_id) throw new PlannerError('validation', `Choose an account for ${program}.`);
   const answer = account_for_start(sql, {
     program,
-    account_id: account_id ?? initial_account(sql, program, runs_on),
+    account_id,
     runs_on,
   });
   if ('refusal' in answer)

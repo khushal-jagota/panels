@@ -49,7 +49,7 @@ test('each address of a page follows the access of the agents that wrote it', as
   const [ticket, other] = [create(database).id, create(database).id];
   database.write((tx) =>
     tx.run(
-      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+      "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-manager','high')",
     ),
   );
   const new_manager = (title: string) =>

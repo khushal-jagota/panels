@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       replay_from: {description: "Earlier native release build run ID, or a published server- release tag (optional)", type: string}
-      replay_to: {description: "Candidate native release build run ID (optional)", type: string}
+      replay_to: {description: "Candidate native release build run ID, or published server- tag for the signed Mac proof", type: string}
       replay_system:
         description: "Native system for a manual install or replay"
         type: choice
@@ -177,7 +177,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ${{ fromJSON(inputs.replay_system == 'linux' && '["linux"]' || inputs.replay_system == 'darwin' && '["darwin"]' || '["linux","darwin"]') }}
+        system: ${{ fromJSON(startsWith(inputs.replay_to, 'server-') && '["darwin"]' || inputs.replay_system == 'linux' && '["linux"]' || inputs.replay_system == 'darwin' && '["darwin"]' || '["linux","darwin"]') }}
     uses: ./.github/workflows/installed-release-upgrade.yml
     with:
       system: ${{ matrix.system }}

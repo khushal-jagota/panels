@@ -358,7 +358,7 @@ test(
   async () => {
     const world = await open_world();
     const manager = await world.create_manager();
-    const agent = { kind: 'agent', id: 'codex/gpt-5.5/high' };
+    const agent = { kind: 'agent', id: 'codex@codex/gpt-5.5/high' };
     // A Worker can explicitly send another Worker's Brief to an agent.
     const parent = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
     await world.settle();
@@ -393,6 +393,10 @@ test(
     await world.settle();
     world.take();
     const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
+    const missingAccount = await world.owner.edit(ticket, {
+      stage_reviewers: { needs_what_changes: { kind: 'agent', id: 'codex/gpt-5.5/high' } },
+    });
+    expect(missingAccount.body.error.message).toContain('Choose an account');
     for (const program of ['codex_cloud', 'claude_cloud']) {
       const reviewer = { kind: 'agent', id: program + '/model/' };
       const refused = { error: { message: expect.stringContaining('only run Workers') } };
@@ -471,7 +475,7 @@ test(
 async function waits_for_agent(world: World, supervisor: 'chief' | { manager: string }) {
   const ticket = await world.create({ supervisor, ceiling: 'needs_what_changes' });
   const note = { review_note: 'Check it on a phone.\nThen on a Mac.' };
-  const id = 'codex/gpt-5.5/high';
+  const id = 'codex@codex/gpt-5.5/high';
   const chosen = await world.owner.edit(ticket, {
     stage_reviewers: { needs_what_changes: { kind: 'agent', id } },
     ...note,
@@ -498,7 +502,7 @@ async function a_review_that_an_agent_cannot_finish(world: World, manager: strin
 
   const pass_on = (next: object) =>
     world.reviewer(reviewer).edit(ticket, { stage_reviewers: { needs_what_changes: next } });
-  const other_agent = await pass_on({ kind: 'agent', id: 'codex/gpt-5.5/low' });
+  const other_agent = await pass_on({ kind: 'agent', id: 'codex@codex/gpt-5.5/low' });
   expect(other_agent.body.error.message).toContain('only to the User or to the Manager');
   // The Manager gets the reason and what the User asked.
   await world.end_reviewer_turn(reviewer, 'failed');
