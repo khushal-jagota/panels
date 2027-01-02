@@ -45,7 +45,11 @@
     editor.commands.focus("end");
   }
 
-  export function focus(at: "start" | "end" = "start"): void { editor?.commands.focus(at); }
+  export function focus(at: "start" | "end" = "start"): void {
+    editor?.commands.focus(at);
+    // Tiptap waits for the next frame, and a fast letter would go to the old place.
+    editor?.view.focus();
+  }
   /** The page as Markdown, with its name as the title. */
   export function markdown(name = ""): string { return editor ? markdownOf(name, editor.getJSON() as PageDocument, host) : ""; }
 </script>
