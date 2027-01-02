@@ -6,3 +6,9 @@ export const attachment = (id: string, file: string) =>
   message(id) + '/attachments/' + encodeURIComponent(file);
 
 export const gmail_reads = [profile, history, messages, message('*'), attachment('*', '*')];
+
+export const send_as = {
+  method: 'GET',
+  endpoint: '/users/me/settings/sendAs',
+  query: { fields: 'sendAs(sendAsEmail,verificationStatus)' },
+} as const;

@@ -56,11 +56,18 @@ A built-in script that only reads has its own list in `permissions/logic/built_i
 
 The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time. "Off" and the choices for each tool are for agents. They do not stop the memory, and only its own switch does.
 
-Only the User can turn on “Let People read this account” in Connections. It starts off and works independently of memory. Connections shows it for each service in the People read list. The only saved choice is the built-in script approval for that account. Its built-in script can read the Gmail profile, history, messages and attachments. Only the caller can authorize a send.
+Only the User can change People access in Connections. Each account starts with access off. This choice works independently of memory. Connections shows it for each service in the People read list. The only saved choice is the built-in script approval for that account. For Gmail, People can read the profile, addresses the account can send from and their verification status, history, messages and attachments. Only the caller can authorize a send.
 
 Turning People off or disconnecting calls `account_gone` in the same transaction that removes approval. Replacing the login with another person also ends access. An expired login keeps the approval and data. Connections tracks each People read through `run` and cancels it through the connector. For work across several calls, wrap the whole read in `connections.accounts.people.read(account_id, work)`. Check the supplied abort signal before saving a result.
 
 Each People store registers `connections.accounts.people.on_account_gone((tx, account_id) => ...)` at setup. Use that transaction to delete only imports from that account. Keep User writing and imports from other accounts.
+
+People excludes the person's own addresses before it matches pages or finds new contacts. Each person supplies their own list of connected accounts with People on. Switching off or disconnecting an account removes its contribution on the next read.
+
+- Gmail supplies the profile address and verified Send As addresses. People asks only for the address and verification status from Send As. It does not collect signatures or mail server settings. An address that only receives mail can be missing.
+- Linked WhatsApp supplies the account's international number. A contact's internal ID cannot supply a number.
+- The Mac marks outgoing iMessages but gives no list of the person's addresses. Its account ID is not a contact address.
+- A future personal setting can let a person enter missing addresses, for example those selected in Messages settings on the Mac. These entries stay with the person when an account goes away. There is no entry screen yet.
 
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `staff service permissions`, and the chat shows the change with "Undo".
 
@@ -287,6 +294,8 @@ Choose a joined Mac in Connections, or on the page of self-improving staff. It i
 - **Allow names** asks for Contacts. Without it, you see addresses and group titles.
 
 [Memory](memory.md#imessage-and-apple-contacts) learns from the same connection when the person turns that on. The person can remove the app’s permissions in Privacy & Security. If the home could read messages before and macOS now refuses, the card **iMessage stopped** stands above Review, and **Allow** opens the same setup. It goes when the reading is allowed again. Nobody who allowed only names or sending gets it. The home looks at least each 15 minutes.
+
+People has a separate read approval on the iMessage connection. Its reader starts at the current position on the Mac and reads older conversations by address. It opens files on demand. A missing Mac stops the read. The caller keeps its last position. People sends text through Connections with the permissions of the caller. An accepted text without confirmed delivery stays uncertain. The adapter never retries a send.
 
 Agents use the same permission choices and Review card as WhatsApp. Each call reads a page from the Mac. The home keeps no separate history. What an agent reads can stay in its conversation.
 

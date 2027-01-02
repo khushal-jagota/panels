@@ -68,7 +68,7 @@
 {#if account.people_reads !== undefined}
   <div class="people">
     <SettingsSwitchRow label="Let People read this account" rowId={`people:${account.account_id}`} checked={account.people_reads}
-      description="Everyone you wrote to in the last year gets a page. People reads nothing until you turn this on."
+      description={`Everyone you wrote to in the last year gets a page.${account.service === "gmail" ? " People also reads the addresses you send from." : ""} People reads nothing until you turn this on.`}
       save={on => letPeopleRead(account.account_id, on)} />
   </div>
 {/if}
