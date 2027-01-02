@@ -1,13 +1,13 @@
 ---
-description: A way of work that is ready from the start. Coding is the first one.
+description: Hire a Manager with instructions and Worker types for a specific job. Coding is the first one.
 ---
-A package is a way of work for a Manager, ready from the start. Coding is the first one. For everything else, tell [[The Boss]] what you want, and your staff works out its own way and gets better with you. [[You set it up by talking]] shows how.
+A ready Manager comes with instructions and Worker types for one kind of work. Coding is the first one. For everything else, tell [[The Boss]] what you want, and your staff works out its own way and gets better with you. [[You set it up by talking]] shows how.
 
-There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. A newer version of the package never changes your Manager.
+There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. Once you hire a Manager, later versions never change how yours works.
 
 ## What Coding brings
 
-Coding brings a Manager that splits your idea into pieces, gives each one to a [[Workers|Worker]], and checks what comes back. It also brings six types of Worker:
+The Coding Manager splits your idea into pieces, gives each one to a [[Workers|Worker]], and checks what comes back. It comes with six Worker types.
 
 | Type | What it does |
 | --- | --- |
@@ -20,9 +20,9 @@ Coding brings a Manager that splits your idea into pieces, gives each one to a [
 
 And it brings rules for what the Manager must ask you about. You decide what the work is for and how it looks, and the Manager decides how it works. Before a release, or another step that is hard to take back, it asks you.
 
-## Add Coding
+## Hire Coding
 
-Press **Add** on the Coding card. You find it in the setup, and later under **Settings**, **Packages**.
+Press **Hire** on the Coding card. During setup, press **Continue** to finish hiring. Later, find the card in **Settings** → **Managers to hire**.
 
 The new Manager writes to you first. It says how it works, and asks you three things:
 
@@ -34,8 +34,8 @@ Answer in your own words. To let it work on your code, connect the code as [[Pro
 
 ## Share how your Manager works
 
-You never have to do this. But when one of your Managers works well, other people can start from it. Tell it: "Turn yourself into a package." It writes a draft and puts a card in the chat. Open the card to read the draft. Only you can publish it.
+You never have to do this. But when one of your Managers works well, other people can start from it. Tell it: "Write a draft so other people can hire a Manager that works like you." It writes a draft and puts a card in the chat. Open the card to read the draft. Only you can publish it.
 
-Check it well before you press **Publish**. Everyone can read a published package, and you cannot take it back in the app.
+Check it well before you press **Publish**. Everyone can read a published Manager’s instructions and Worker types. You cannot undo publication in the app.
 
-You can also add a package from another person. It is text that your agents follow, so read all of it on its page before you add it.
+You can also hire a Manager that someone else published. Your agents follow its instructions, so read the whole page before you hire it.

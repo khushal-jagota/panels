@@ -242,7 +242,7 @@ The old file stays after the move, because a backup from before the update can o
 
 - **Tools that an agent program brings.** If a person connected a service in their Claude or ChatGPT account, or set up an MCP server on a machine, the agents of that program have those tools too. Such a call does not come to the home, so no permission here covers it, and "Off" does not stop it. See [plugins and MCP connections](conversations.md).
 - **The sign-ins of agent programs**, with their own files, and the model keys `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`. The agent program itself uses them.
-- **The product's own services.** The updates, with an optional token for the release repository. Apple push and web push. The package list, with a key that the home makes. The downloads of agent programs, of `gh` and of prices, without a login. The desktop setup, with the SSH login of a server.
+- **The product's own services.** The updates, with an optional token for the release repository. Apple push and web push. The list of ready Managers, with a key that the home makes. The downloads of agent programs, of `gh` and of prices, without a login. The desktop setup, with the SSH login of a server.
 - **HTML that an agent writes** for a page or a card. It can load from any address, but it has no login and cannot reach Regular Staff.
 - **What the network of a machine needs**, such as a login for a proxy in `HTTPS_PROXY`.
 - **What the machines of Regular Staff use between themselves**, and the login of Tailscale.

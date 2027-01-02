@@ -45,6 +45,20 @@ A change of an event goes through the one way in of [`server/things/`](things.md
 
 "Now" is Tuesday 12 January 2027, as in the approved design, and January has the events of the design. The hard cases stand in the other months. `new SampleHome(ALL_WRONG)` has an account that is signed out, a first import, a calendar that does not sync, and each state of a change.
 
+## Google calendars
+
+The [Google service](../server/calendar/services/google/index.ts) takes one connected account at a time. The home supplies its account and combines the results. The [list of reads](../server/calendar/services/google/reads.ts) covers calendar entries and sharing, events and their colors, individual occurrences and busy times. The home asks when it needs them. The service keeps no copy, opens no login and runs no timer.
+
+Read nearby dates separately. For a lasting mark, read everything, including deleted events, and follow each page to the last. If Google expires the mark, start again. The event version lets the home skip unchanged copies. A day that moves keeps its original start. If Google hides the series, the invitation to that day stands alone.
+
+Saving sends individual steps. For "this and following" it makes the second series and shortens the first, or deletes the first if no day remains. For a move between accounts it makes a copy and deletes the old event. The Google service sends only changed fields. A reply contains one guest. A guest edit starts from a fresh list and keeps other replies. A version refusal returns the current event when it can be read.
+
+Google accepts a chosen ID for a new event. For an [import](https://developers.google.com/workspace/calendar/api/v3/reference/events/import), Google needs the iCalendar UID, so a private property identifies the step. In both cases `find` can recover the event after a lost reply. After a successful write, a failed read never asks Saving to write again.
+
+Google assigns the ID of a [new calendar](https://developers.google.com/workspace/calendar/api/v3/reference/calendars/insert) and has no private field for the step key. Google lists `repeat_calendar_creation` in `cannot`. After an uncertain result, Saving reads the list again. Exactly one new calendar with the requested name identifies the result. Otherwise the person decides whether to try again.
+
+In tests, keep one [InventedGoogle](../server/calendar/services/google/invented.ts) per account across restarts. `stop_after_next_write()` interrupts the caller after the change takes effect. `lose_next_answer()` returns an uncertain result instead. `before` and `after_write` let a test arrange a competing edit or pause a particular step.
+
 ## Outlook
 
 [Outlook](../server/calendar/services/outlook/index.ts) speaks to one connected account at a time through the same seven operations as Google. It keeps no login or copy. The first read asks for this month and next, nearest events first. It then reads a year on each side of the current month. An open date range can be anywhere. Only the main calendar tracks changes inside a range. When that range moves or the mark expires, the home reads it again. Other calendars need a full range each time.

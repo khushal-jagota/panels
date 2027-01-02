@@ -3,7 +3,7 @@ description: Your staff finds the bugs, puts the worst first and repairs them.
 ---
 Your staff finds the bugs in what your users write, puts the worst first and repairs them. It looks for the real cause before it changes your code, so a repair lasts. You see as much of that as you like.
 
-This guide uses the Coding [[Packages|package]]. If you already know what to change, see [[Ship a change to your code]].
+This guide uses the [[Managers to hire|Coding Manager]]. If you already know what to change, see [[Ship a change to your code]].
 
 ## Let your staff find the bugs
 

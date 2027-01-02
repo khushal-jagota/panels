@@ -38,17 +38,17 @@
 {/snippet}
 
 <div>
-  <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading packages…">
+  <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading Managers to hire…">
     {#if official.length}
       <SettingsSection title="By Regular Staff" first rows={false}>{@render cards(official)}</SettingsSection>
     {/if}
     {#if read.data?.list_error && !others.length}
-      <SettingsSection title="More packages"><SettingsReadFailure title="Could not read the packages." error={new Error(read.data.list_error)} disabled={read.isFetching} onRetry={() => void read.refetch()} /></SettingsSection>
+      <SettingsSection title="More Managers"><SettingsReadFailure title="Could not load the list of Managers to hire." error={new Error(read.data.list_error)} disabled={read.isFetching} onRetry={() => void read.refetch()} /></SettingsSection>
     {:else if others.length}
-      <SettingsSection title="More packages" rows={false}>
+      <SettingsSection title="More Managers" rows={false}>
         <label class="settings-search">
           <PageIcon name="search" />
-          <input type="search" aria-label="Find a package" placeholder="Find a package" autocomplete="off" bind:value={packageList.search} />
+          <input type="search" aria-label="Find a Manager to hire" placeholder="Find a Manager to hire" autocomplete="off" bind:value={packageList.search} />
         </label>
         {#if found.length}{@render cards(found)}{:else}<p class="none" role="status">Nothing here for “{packageList.search.trim()}”.</p>{/if}
       </SettingsSection>

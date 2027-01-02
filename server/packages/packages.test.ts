@@ -178,7 +178,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
       ),
     };
     expect(await refused({ ticket_types: [{ line: 'A', definition: runs }] })).toContain(
-      'cannot use the part "command" of a package, in the Worker type "Trip"',
+      'cannot use the part "command" of a ready Manager, in the Worker type "Trip"',
     );
     expect(await refused({ line: 'a\u0001b' })).toContain('U+0001');
     const hidden = async (change: object) =>
@@ -246,7 +246,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
       }),
     ).toContain('at most 64');
     const deep = JSON.parse('['.repeat(40) + ']'.repeat(40));
-    expect(await refused({ questions: deep })).toContain('too many levels');
+    expect(await refused({ questions: deep })).toContain('too many nested levels');
     expect(
       await refused({ ticket_types: Array.from({ length: 21 }, () => text.ticket_types[1]) }),
     ).toContain('The limit is 20');
@@ -303,7 +303,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
     const { status, body: changed } = await call('POST', `/packages/${id}/add`, shown);
     expect([status, changed.error.message]).toEqual([
       409,
-      'This package changed. Read it again before you add it.',
+      'This Manager’s details changed. Read them again before you hire it.',
     ]);
     await call('PUT', own, text, manager);
     await publish(5);
@@ -350,7 +350,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
     const next = database.write((tx) =>
       claim_notice_submission(tx, { kind: 'manager', id: added.manager.id }, { now }),
     )!;
-    expect(next.message).toMatch(/^The User added you from the package "Trips"\./);
+    expect(next.message).toMatch(/^The User hired you as "Trips"\./);
     expect(database.read((sql) => read_unwritten_frame(sql, added.manager.id))).toBe(
       'How it works: Finds the route and plans each day.\n\nResponsible for: The dates and the route.',
     );
@@ -407,7 +407,9 @@ test('a Manager becomes a package, and another person gets it beside their own t
     expect((await call('GET', '/packages')).body.list_error).toContain('did not answer');
     service.online.up = true;
     service.online.answers = false;
-    expect((await publish(5)).body.error.message).toContain('Publish it again. That is safe');
+    expect((await publish(5)).body.error.message).toContain(
+      'Publish it again to replace the same entry',
+    );
     service.online.answers = true;
     expect((await publish(5)).status).toBe(200);
     service.sqlite.prepare('UPDATE packages SET removed = 1 WHERE id = ?').run(id);

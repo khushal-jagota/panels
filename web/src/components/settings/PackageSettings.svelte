@@ -27,7 +27,7 @@
 </script>
 
 {#if detail === null}
-  <SettingsPage title="Packages"><PackageList /></SettingsPage>
+  <SettingsPage title="Managers to hire"><PackageList /></SettingsPage>
 {:else}
   {#snippet head()}
     {#if entry}
@@ -37,8 +37,8 @@
     {/if}
   {/snippet}
   <div data-package={detail}>
-    <SettingsPage title={entry?.title ?? "Package"} parent={{ label: "Packages", href: settingsHref("packages") }} {head}>
-      <SettingsRead error={one.error} hasData={one.data !== undefined} onRetry={() => one.refetch()} loadingText="Loading the package…" failure="Could not read this package." first={!entry}>
+    <SettingsPage title={entry?.title ?? "Ready Manager"} parent={{ label: "Managers to hire", href: settingsHref("packages") }} {head}>
+      <SettingsRead error={one.error} hasData={one.data !== undefined} onRetry={() => one.refetch()} loadingText="Loading this Manager…" failure="Could not load this Manager." first={!entry}>
         {#if one.data}<PackageContent source={one.data.package} />{/if}
       </SettingsRead>
     </SettingsPage>

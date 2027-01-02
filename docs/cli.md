@@ -81,7 +81,7 @@ Use `staff schedule guide` for [scheduled scripts](watches.md). Save a check wit
 
 Use `staff schedule list` for reminders, Worker starts, scripts and chart times. If names match, use `--kind` or the `--id` from `list --json`. Use `off` to pause, `on` to resume and `edit` to change the time. For a chart, give one daily time with `--at HH:MM`. Edit the source and its outputs in Measures.
 
-A Manager writes its own [package](managers.md#packages) with `package guide` and `package draft`. `package list`, `show` and `add` read and add the packages of other people. The User publishes a draft in the app, and The Boss can do it with `package publish`.
+Use `staff manager list` for the Managers who already work here. Use `staff manager ready list`, `staff manager ready show` and `staff manager ready hire` to find, read about and hire [ready Managers](managers.md#packages). A Manager uses `staff manager ready guide` and `staff manager ready draft` to share how it works. The User publishes the draft in the app. The Boss can publish it with `staff manager ready publish`.
 
 When adding a second account, name both in one command, such as `staff account add claude Work --present-name Home`. For later accounts, omit `--present-name`.
 

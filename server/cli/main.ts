@@ -43,6 +43,8 @@ export async function run(
     const { run_user_command, user_command } = await import('./user_commands.ts');
     const for_the_user = user_command(parsed.command.path);
     if (for_the_user) return await run_user_command(invocation, for_the_user);
+    if (parsed.command.path[0] === 'manager' && parsed.command.path[1] === 'ready')
+      return await (await import('../packages/cli.ts')).run_package_command(invocation);
     switch (parsed.command.path[0]) {
       case 'api':
         return await (await import('./api.ts')).run_api_command(invocation);
@@ -69,8 +71,7 @@ export async function run(
         return await (await import('../measures/cli/index.ts')).run_measure_command(invocation);
       case 'attention':
         return await (await import('../attention/cli/index.ts')).run_attention_command(invocation);
-      case 'package':
-        return await (await import('../packages/cli.ts')).run_package_command(invocation);
+
       case 'account':
         return await (
           await import('../agent_accounts/cli/index.ts')
