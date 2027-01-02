@@ -16,7 +16,7 @@ import {
   keep_card,
   keep_allowance,
 } from './account_readings/index.ts';
-import { account_for_start } from '../agent_accounts/index.ts';
+import { account_for_start, accounts_on_machine } from '../agent_accounts/index.ts';
 import { decode_machine_snapshot } from '../executor/backend_snapshot.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import type { BackendCardRead, BackendSnapshot } from './snapshot/contracts.ts';
@@ -40,14 +40,6 @@ import {
 } from './backend_usage/refresh_run.ts';
 function key_of(machine_id: string, backend_key: string, account_id: string): AccountKey {
   return { machine_id, backend_key, account_id };
-}
-/** The card that a choice of a model reads: of the named account, or of the default one. */
-function chosen_card(sql: ReadSql, machine: string, program: string, account_id: string | null) {
-  const answer = account_for_start(sql, { program, account_id, runs_on: machine });
-  return read_account(
-    sql,
-    key_of(machine, program, 'account_id' in answer ? answer.account_id : account_id!),
-  );
 }
 
 export class BackendStateStore {
@@ -322,15 +314,17 @@ export function stored_catalog(
   backend_key: BackendInstanceId,
   account_id: string | null,
 ): BackendSnapshot | null {
-  return chosen_card(sql, machine, backend_key, account_id).snapshot;
+  return account_id ? read_account(sql, key_of(machine, backend_key, account_id)).snapshot : null;
 }
 export function backend_is_ready(
   sql: ReadSql,
   machine: string,
   backend: BackendInstanceId,
 ): boolean {
-  const card = stored_catalog(sql, machine, backend, null);
-  return card !== null && card.installed && card.identity?.status !== 'unauthenticated';
+  return accounts_on_machine(sql, machine, backend).some((id) => {
+    const card = stored_catalog(sql, machine, backend, id);
+    return card !== null && card.installed && card.identity?.status !== 'unauthenticated';
+  });
 }
 export function model_ids(model: Pick<BackendModel, 'model_id' | 'resolved_model_id'>): string[] {
   return model.resolved_model_id && model.resolved_model_id !== model.model_id
@@ -522,10 +516,14 @@ export async function discover_model(
   account_id: string | null,
 ): Promise<string> {
   // A named model needs no list. Only the default comes from one.
-  if (model) return model;
+  if (model || !account_id) return model;
   const source = sources.get(database)?.(machine);
   const account = database.read((sql) =>
-    account_for_start(sql, { program: backend, account_id, machine_id: machine }),
+    account_for_start(sql, {
+      program: backend,
+      account_id,
+      machine_id: machine,
+    }),
   );
   return default_choice(
     source && 'account_id' in account

@@ -26,7 +26,6 @@ import {
   ConversationStartRequest,
   PromptDeliveryQueued,
   PromptDeliveryStarted,
-  PromptDeliveryUncertain,
   PromptDeliveryRefused,
   PromptDeliveryRefusalReason,
   ResolvedConversationStart,
@@ -92,7 +91,7 @@ async function check_replaced_model(): Promise<void> {
   });
   await f.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: 'codex',
       conversation_id: 'core',
       // A release date and a variant do not hide the newer model.
       model: 'south-2-3-20260101[1m]',
@@ -135,7 +134,7 @@ async function check_replaced_model(): Promise<void> {
   // An agent that is stopped at that moment does not go on, and its turn does not say so.
   await f.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: 'codex',
       conversation_id: 'stopped',
       model: 'south-2-3',
       workspace_folder: '/workspace',
@@ -180,7 +179,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   });
   await f.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: backend,
       conversation_id: 'core',
       backend_key: backend,
       model: 'north',
@@ -231,7 +230,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
       [ticket.id],
     );
     tx.run(
-      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','',NULL)",
+      "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','',NULL)",
     );
     return create_manager(tx, { title: 'Fresh', project_id: 'project_other', clock });
   });
@@ -288,7 +287,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   db.write((tx) => write_model_enablement(tx, parse_backend_instance_id('codex'), 'alias', false));
   await f.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: 'codex',
       conversation_id: 'disabled-default',
       model: '',
       workspace_folder: '/workspace',
@@ -415,15 +414,16 @@ test('backend news waits for the accepted prompt receipt and each finished reply
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// Inventory #11: possible emission must retain identity and must not send a retry.
-test('possible emission stays uncertain and a duplicate never writes again', async () => {
+// A second submission must not start a parallel send during recovery.
+test('a lost answer queues the same message once', async () => {
   const f = setup({ behavior: { error: { name: 'PromptWriteFailed', message: 'receipt lost' } } });
   await f.start();
   expect(
     f.core.start_admission.try_start(await f.core.automatic_start_request('sender', 'core')),
   ).toBe(true);
-  expect(await f.send()).toBeInstanceOf(PromptDeliveryUncertain);
-  expect(await f.send()).toBeInstanceOf(PromptDeliveryUncertain);
+  expect(await f.send()).toBeInstanceOf(PromptDeliveryQueued);
+  expect(await f.send()).toBeInstanceOf(PromptDeliveryQueued);
+  expect((await f.core.held_prompts('core')).map((m) => m.sender_message_id)).toEqual(['sender']);
   const child = await f.child;
   expect(
     (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
@@ -435,12 +435,10 @@ test('possible emission stays uncertain and a duplicate never writes again', asy
     'unknown',
   );
   expect(f.core.workspace_activity()).toBe('busy');
-  expect(f.core.start_admission.snapshots()).toMatchObject([
-    { state: 'uncertain', turn: { conversation_id: 'core', turn_number: 1 } },
-  ]);
+  expect(f.core.start_admission.snapshots()).toEqual([]);
   expect(
     f.database.read((sql) => sql.all('SELECT identity FROM automatic_start_bindings')),
-  ).toEqual([{ identity: 'sender' }]);
+  ).toEqual([]);
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 

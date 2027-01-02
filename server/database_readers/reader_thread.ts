@@ -11,10 +11,10 @@ import { READER_STATEMENT_LIMIT } from './configuration.ts';
 import type { ReadJob, ReadReply } from './contracts.ts';
 import { answer } from './reads.ts';
 
-const { path } = workerData as { path: string };
+const { path, cacheSizeKiB } = workerData as { path: string; cacheSizeKiB?: number };
 // The main line already admitted this path. A test root that it registered is unknown here.
 register_test_root(dirname(path));
-const access = createReadAccess(path, { statementLimit: READER_STATEMENT_LIMIT });
+const access = createReadAccess(path, { statementLimit: READER_STATEMENT_LIMIT, cacheSizeKiB });
 function reply(job: ReadJob | 'ready'): ReadReply {
   if (job === 'ready') return 'ready';
   try {

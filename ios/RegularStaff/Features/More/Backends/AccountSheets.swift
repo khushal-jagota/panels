@@ -7,14 +7,9 @@ struct AddAccountSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var present: String
+    @State private var present = ""
     @State private var action = SheetAction()
     @FocusState private var focused: Bool
-
-    init(row: BackendRow, added: @escaping (AgentAccounts.Account) -> Void) {
-        self.row = row; self.added = added
-        _present = State(initialValue: row.account?.name ?? "")
-    }
 
     private var newName: String { AgentAccounts.trimmed(name) }
     private var presentName: String { AgentAccounts.trimmed(present) }
@@ -48,10 +43,9 @@ struct AddAccountSheet: View {
     private func add() {
         let client = store.client, program = row.backend, name = newName, presentName = self.presentName, several = row.several
         action.start(recorded: {
-            try await client.agentAccounts().isTaken(name, in: program)
+            try await client.agentAccounts().isTaken(name, in: program, except: several ? nil : program)
         }, {
-            if !several, let first = row.account, first.name != presentName { try await client.renameAccount(first.accountId, name: presentName) }
-            try await client.addAccount(program, name: name)
+            try await client.addAccount(program, name: name, presentName: several ? nil : presentName)
         }, onSuccess: {
             Task {
                 await store.refreshAgentAccounts()
@@ -65,21 +59,18 @@ private struct AccountNameTaken: View {
     var body: some View { Text("Another account has this name.").foregroundStyle(RegularStaffTheme.error).accessibilityIdentifier("account.name-taken") }
 }
 
-/// What the removal does, and the new default when a person must choose it.
+/// What the removal does.
 struct RemoveAccountSheet: View {
     let account: AgentAccounts.Account
-    /// How much each account has left, for the list of the new default.
-    let left: (String) -> String?
     let removed: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var use: AccountUse?
     @State private var readError: String?
-    @State private var newDefault: String?
     @State private var action = SheetAction()
 
     var body: some View {
-        SheetForm(title: "Remove \(account.name)?", confirmTitle: "Remove", canConfirm: use != nil && (use?.needsChoice != true || newDefault != nil),
+        SheetForm(title: "Remove \(account.name)?", confirmTitle: "Remove", canConfirm: use != nil,
                   confirmColor: RegularStaffTheme.error, action: action, confirm: remove) {
             if let use {
                 Section {
@@ -87,18 +78,9 @@ struct RemoveAccountSheet: View {
                         (Text(stops.bold).fontWeight(.semibold) + Text(" " + stops.names)).foregroundStyle(RegularStaffTheme.text)
                     }
                     ForEach(use.lines, id: \.self) { Text($0) }
-                    if use.newDefaultChoices.count == 1 { Text("\(use.newDefaultChoices[0].name) becomes the default.") }
                 }
                 .foregroundStyle(RegularStaffTheme.muted).textSelection(.enabled)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
-                if use.needsChoice {
-                    Section {
-                        ForEach(use.newDefaultChoices) { choice in
-                            CheckRow(label: choice.name, detail: left(choice.accountId), selected: newDefault == choice.accountId) { newDefault = choice.accountId }
-                                .accessibilityIdentifier("account.new-default.\(choice.accountId)")
-                        }
-                    } header: { SettingsHeading("New default") }
-                }
             } else {
                 ReadPlaceholder(label: "Reading what uses it…", error: readError) { await read() }
             }
@@ -114,8 +96,8 @@ struct RemoveAccountSheet: View {
     }
 
     private func remove() {
-        let client = store.client, id = account.accountId, choice = use?.needsChoice == true ? newDefault : nil
-        action.start({ try await client.removeAccount(id, newDefault: choice) }, onSuccess: {
+        let client = store.client, id = account.accountId
+        action.start({ try await client.removeAccount(id) }, onSuccess: {
             Task { await store.refreshAgentAccounts(); removed() }
             dismiss()
         })

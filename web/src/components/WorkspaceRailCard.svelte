@@ -12,6 +12,7 @@
   import { timingProgress } from "../lib/motion/timings";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
   import { colourStep } from "../lib/stage/seams";
+  import RailMark from "./RailMark.svelte";
   import ConversationSignalMark from "./ConversationSignalMark.svelte";
   import ManagerCrew from "./crew/ManagerCrew.svelte";
   import type { HeaderPlacement } from "../lib/crew/logic/places";
@@ -92,7 +93,7 @@
         <span class="item-name">{linkLabels(title)}</span>
         {#if speech && workingTickets}<span class="crew-words">{staffWorking(workingTickets.length)}</span>{/if}
       </span>
-      <span class="signal" class:speech>
+      <span class="signal" class:speech class:limited={signal?.account_used_up}>
         {#if speech}
           <span bind:this={marks} class="marks" role="img" aria-hidden={!kind} aria-label={kind === "message" ? "Unread message" : kind === "working" ? "Working" : undefined}
             data-conversation-id={kind ? conversationId : undefined} data-conversation-signal={kind}>
@@ -103,6 +104,7 @@
         {:else}
           <ConversationSignalMark {signal} {conversationId} />
         {/if}
+        {#if signal?.account_used_up}<span class="limit-mark" title="Stuck"><RailMark kind="errored" name="Stuck" /></span>{/if}
       </span>
       {#if speech && colour && placement}
         <span class="crew-stage" transition:sceneFade>
@@ -139,6 +141,9 @@
     transform:translate(min(calc(var(--rail-name-x) + var(--drop) * .18), calc(12px + (var(--bend-drop) - var(--drop)) * 4)), calc((var(--rail-head-height) - var(--rail-title-line)) / 2 + var(--drop)));
   }
   .lit .item-name {color:var(--rail-tone-title-bright)}
+  .limit-mark { pointer-events:auto; flex:none; }
+  .limited { gap:var(--space-1); }
+  .speech .limit-mark { position:absolute; right:12px; top:12px; }
   .signal {display:flex;justify-content:flex-end;align-items:center;width:var(--rail-mark-column);height:var(--rail-title-line)}
   .item-head{--letter-ink:var(--surface-ink)}
   :global(html[data-theme=light]) .item-head{--letter-ink:var(--paper-card)}

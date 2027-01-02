@@ -1,5 +1,5 @@
 import { credential_path } from '../credential_file.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +23,12 @@ export function default_executor_root(home: string, xdg_data_home?: string): str
         join(xdg_data_home || join(home, '.local/share'), name, 'data'),
       )
     : every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((name) => join(home, name));
-  const installed = roots.filter((root) => existsSync(credential_path(root)));
+  // After a move, the earlier name is a link to the newest folder.
+  const installed = [
+    ...new Set(
+      roots.filter((root) => existsSync(credential_path(root))).map((root) => realpathSync(root)),
+    ),
+  ];
   if (installed.length > 1)
     throw new ExecutorValidationError(
       'Machine folders exist in ' +

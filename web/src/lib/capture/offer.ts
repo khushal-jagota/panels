@@ -5,7 +5,7 @@ import { canPoint } from "./window";
 
 export const POINT_CARD = "point";
 const CARD: SidebarCard = {
-  id: POINT_CARD, kind: "offer", last: true, size: "medium", picture: "point", title: "Show your staff what you mean", action: "Try it",
+  id: POINT_CARD, kind: "offer", size: "medium", picture: "point", title: "Show your staff what you mean", action: "Try it",
   press: () => { void point(); },
 };
 const leave = () => sidebarRequests.update(({ [POINT_CARD]: _, ...others }) => others);

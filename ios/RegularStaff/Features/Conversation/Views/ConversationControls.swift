@@ -20,14 +20,12 @@ struct ConversationControls: View {
     @State private var composerHeight: CGFloat = 0
     @State private var composerTop: CGFloat = 0
     @State private var controlsHeight: CGFloat = 0
-    @State private var permissionButtonsHeight: CGFloat = 46
     @State private var changingQueue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var decision: ReviewAskDecision? { model.askDecision }
     /// An ask of the running turn comes first.
     private var connectionAsk: ConversationBody? { request == nil ? model.connectionAsk : nil }
-    private var shownDecision: ReviewAskDecision? { connectionAsk == nil ? decision : model.connectionDecision }
     private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
     /// While the request loads, or its answer is on its way, the box says nothing new.
     private var requestLoads: Bool { isPage && decision?.loaded != true && decision?.error == nil }
@@ -49,12 +47,11 @@ struct ConversationControls: View {
     @ViewBuilder private var requestForm: some View {
         if let request, let decision, let id = model.conversationID {
             if isPage {
-                AgentAskForm(decision: decision, textLimit: questionHeight,
+                AgentAskForm(decision: decision, textLimit: questionHeight, machine: store.machines.first { $0.machineId == model.presentedMachineId }?.name,
                              recording: speech.phase == .recording || speech.transcribing || speech.starting,
                              current: { model.conversationID == id && model.askDecision === decision },
                              reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
-                             resolved: { Haptics.play(.success) },
-                             optionsMeasured: { permissionButtonsHeight = $0 })
+                             resolved: { Haptics.play(.success) })
                     .task(id: "\(store.baseURL)|\(id)|\(request.kind)|\(request.requestId)|\(model.askReadRevision)") {
                         guard !decision.loaded else { decision.refreshOperation(); return }
                         await decision.loadChat(request, id: id, owner: owner, api: store.client)
@@ -66,7 +63,7 @@ struct ConversationControls: View {
         } else if let ask = connectionAsk, let permission = ask.connectionPermission, let decision = model.connectionDecision, let id = model.conversationID {
             if isPage {
                 AgentAskForm(decision: decision, textLimit: questionHeight, current: { model.conversationID == id && model.connectionDecision === decision },
-                             reload: {}, resolved: { Haptics.play(.success) }, optionsMeasured: { permissionButtonsHeight = $0 })
+                             reload: {}, resolved: { Haptics.play(.success) })
                     .onChange(of: ask.cardId, initial: true) { _, _ in
                         decision.loadConnection(.init(isRunning: true, pendingPermissionAsk: permission, pendingUserInput: nil), id: id, owner: owner, api: store.client)
                     }
@@ -77,15 +74,13 @@ struct ConversationControls: View {
     }
 
     // The viewport excludes the navigation bar, machine lines and keyboard. Reserve the measured
-    // tray and editor, the card insets and either the picker or the measured permission buttons.
-    // At accessibility sizes the whole request scrolls, so its tall buttons leave the text its room.
+    // tray and editor, the card insets and the question picker.
     private var questionHeight: CGFloat {
-        let actions: CGFloat = shownDecision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : max(46, permissionButtonsHeight) + 4
         let picker: CGFloat = (decision?.userInput?.questions.count ?? 0) > 1 ? 36 : 0
         let buttons: CGFloat = question?.takesWords == false || declines ? 50 : 0
         let filesNote: CGFloat = question.map { decision?.filesRefused(for: $0) == true } == true ? 40 : 0
         guard composerHeight > 0 else { return 48 }
-        let space = viewportHeight - composerHeight - 46 - actions - picker - buttons - filesNote
+        let space = viewportHeight - composerHeight - 46 - picker - buttons - filesNote
         return max(48, min(keyboardUp ? 220 : 280, space))
     }
 
@@ -123,7 +118,7 @@ struct ConversationControls: View {
     }
 
     var body: some View {
-        if isPage && typeSize.isAccessibilitySize {
+        if isPage && (typeSize.isAccessibilitySize || requestScrolls) {
             // At accessibility sizes the actions alone can exceed the keyboard's remaining space.
             ScrollView {
                 controls.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
@@ -169,7 +164,7 @@ struct ConversationControls: View {
     }
 
     /// At accessibility sizes the request scrolls with the box, and the scroll view clips both.
-    private var requestScrolls: Bool { isPage && typeSize.isAccessibilitySize && (request != nil || connectionAsk != nil) }
+    private var requestScrolls: Bool { isPage && (connectionAsk != nil || request?.kind == "permission" || (typeSize.isAccessibilitySize && request != nil)) }
 
     @ViewBuilder private var commands: some View {
         if answer == nil, let query = model.composer.commandQuery, let id = model.conversationID {

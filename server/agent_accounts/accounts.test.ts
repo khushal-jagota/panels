@@ -1,3 +1,4 @@
+import { account_choice } from './choice.ts';
 import { expect, test } from 'vitest';
 import { fixture, now } from '../tests/ticket_fixture.ts';
 import { mark } from '../agent_sign_ins/data.ts';
@@ -8,6 +9,7 @@ import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { drivers_json } from '../drivers/http/presentation.ts';
 import {
   account_for_start,
+  initial_account,
   account_name_to_show,
   accounts_on_machine,
   add_account,
@@ -16,15 +18,17 @@ import {
   list_accounts,
 } from './index.ts';
 
-// Risk: two accounts share one login folder, or a program loses the account that runs by default.
-test('each program has one default account, and only a program that keeps logins apart takes more', () => {
+// Risk: two accounts share one login folder, or a new choice silently picks a login.
+test('a legacy preference cannot fill an ambiguous choice of account', () => {
   const database = fixture();
   const names = (program: string) =>
     database.read((sql) => list_accounts(sql, program)).map((one) => [one.name, one.is_default]);
   const add = (program: string, name: string) =>
     database.write((tx) => add_account(tx, { program, name, now }));
   const runs = (program: string, account_id: string | null = null) =>
-    database.read((sql) => account_for_start(sql, { program, account_id }));
+    database.read((sql) =>
+      account_for_start(sql, { program, account_id: account_id ?? initial_account(sql, program) }),
+    );
 
   // Before the first start of the new server there is no row, and the login of today still runs.
   database.write((tx) => tx.run('DELETE FROM agent_accounts'));
@@ -38,6 +42,12 @@ test('each program has one default account, and only a program that keeps logins
   expect(BUILT_IN_MANIFESTS.some(({ manifest }) => manifest.accounts === 'one')).toBe(true);
   // Risk: "Add account" shows for an agent whose accounts nobody proved to stay apart.
   const { drivers } = drivers_json(BUILT_IN_DRIVERS);
+  expect(
+    drivers
+      .filter((driver) => driver.switches_chat_account)
+      .map((driver) => driver.driver_kind)
+      .sort(),
+  ).toEqual(['claude', 'codex']);
   const offered = drivers.filter((driver) => driver.offers_add_account);
   expect(offered.map((driver) => driver.driver_kind).sort()).toEqual(['claude', 'codex']);
   expect(offered.every((driver) => driver.several_accounts)).toBe(true);
@@ -76,6 +86,15 @@ test('each program has one default account, and only a program that keeps logins
     ['Home', false],
     ['Work', true],
   ]);
+  expect(() => database.read((sql) => account_choice(sql, undefined, 'claude', null))).toThrow(
+    'Home, Work',
+  );
+  const maker = database.read((sql) => list_accounts(sql, 'claude_cloud'));
+  expect(maker.map((one) => one.name)).toEqual(['Home', 'Work']);
+  expect(runs('claude_cloud', maker[1]!.account_id)).toEqual({ account_id: maker[1]!.account_id });
+  expect(runs('codex_cloud', maker[1]!.account_id)).toMatchObject({
+    refusal: expect.stringContaining('another agent'),
+  });
   expect(runs('claude')).toEqual({ account_id: work.account_id });
   expect(runs('claude', 'claude')).toEqual({ account_id: 'claude' });
   expect(runs('codex', work.account_id)).toEqual({
@@ -83,7 +102,7 @@ test('each program has one default account, and only a program that keeps logins
   });
   expect(runs('claude', 'acc_none')).toEqual({ refusal: 'This account does not exist.' });
 
-  // A cloud computer has only the sign-in of the home, whatever the default of the machines is.
+  // A new cloud destination accepts a named account before the computer is paired.
   const box = database.write((tx) => {
     const machine_id = insert_cloud_computer(tx, null, 0);
     mark(tx, machine_id);
@@ -92,15 +111,15 @@ test('each program has one default account, and only a program that keeps logins
   for (const machine_id of [box, 'cloud']) {
     const there = (account_id: string | null) =>
       database.read((sql) =>
-        account_for_start(sql, { program: 'claude', account_id, runs_on: machine_id }),
+        account_for_start(sql, {
+          program: 'claude',
+          account_id: account_id ?? initial_account(sql, 'claude', machine_id),
+          runs_on: machine_id,
+        }),
       );
-    expect(there(null)).toEqual({ account_id: 'claude' });
     expect(there('claude')).toEqual({ account_id: 'claude' });
-    expect(there(work.account_id)).toEqual({
-      refusal:
-        'A cloud computer cannot use the account "Work". Choose the account "Home" (--account "Home").',
-    });
+    expect(there(work.account_id)).toEqual({ account_id: work.account_id });
   }
-  expect([shown(), shown(box)]).toEqual(['Home', null]);
+  expect([shown(), shown(box)]).toEqual(['Home', 'Home']);
   expect(database.read((sql) => accounts_on_machine(sql, box, 'claude'))).toEqual(['claude']);
 });

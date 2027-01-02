@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
+import { visitGroups } from "../src/lib/groupsLeft";
 import type { ViewFrame, ViewRequest, ViewWindow, ViewWindowRequest } from "../src/lib/navigation/contracts";
 import { viewWindow } from "../src/lib/navigation/views/owner";
 import { readPage } from "../src/lib/pageReads";
@@ -43,6 +44,7 @@ function answer(request: ViewRequest): ViewFrame {
 
 it("lets the reader reach every Worker of an open group while Settled takes a share of the rows, keeps each group as it was left, and sees the sidebar's mark on each heading, with the rows of Done after an early read", async () => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  visitGroups("manager:m");
   server.totals = { agent: 30, backlogged: 50, done: 60 };
   const target = document.body.appendChild(document.createElement("div"));
   const app = mount(ManagerChildrenInApp, { target });

@@ -13,6 +13,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Worker types](worker-types.md): the workflows that ship.
 - [Worker steps](worker-steps.md): how a ready Ticket gets its next prompt.
 - [Skills](skills.md): the instructions that agents read.
+- [Starting files](starting-files.md): the instructions that each new agent finds in its home.
 
 ## People, attention and screens
 

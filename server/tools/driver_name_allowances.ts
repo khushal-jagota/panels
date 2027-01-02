@@ -2,6 +2,12 @@
 import type { DriverImportAllowance, DriverNameAllowance } from './check_driver_names.ts';
 
 export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
+  {
+    path: 'server/conversation/snapshot/account_folder.ts',
+    driver_kind: 'installed_acp',
+    reason: 'It moves the folder on the disk that this driver made under an older name.',
+    until: 'Permanent',
+  },
   ...['claude', 'codex'].map((driver_kind) => ({
     path: 'server/executor/machine/skills/discovery.ts',
     driver_kind,

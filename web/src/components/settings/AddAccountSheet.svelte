@@ -3,7 +3,7 @@
   import { tick } from "svelte";
   import Button from "../Button.svelte";
   import SettingsSheet from "./SettingsSheet.svelte";
-  import { addAccount, renameAccount, sameName, SAME_NAME, typedName, type AgentAccount } from "../../lib/agentAccounts";
+  import { addAccount, sameName, SAME_NAME, typedName, type AgentAccount } from "../../lib/agentAccounts";
   import { errorMessage } from "../../lib/ui";
 
   let { onAdded }: { onAdded: (account: AgentAccount) => void } = $props();
@@ -28,7 +28,7 @@
     accounts = present;
     accepted = false;
     name = "";
-    presentName = present[0]?.name ?? "";
+    presentName = "";
     failure = null;
     frame.open();
   }
@@ -43,12 +43,7 @@
     busy = true;
     failure = null;
     try {
-      const present = accounts[0];
-      if (namesPresent && present && present.name !== presentName.trim()) {
-        const renamed = await renameAccount(present.account_id, presentName.trim());
-        accounts = [renamed];
-      }
-      const account = await addAccount(program.key, name.trim());
+      const account = await addAccount(program.key, name.trim(), namesPresent ? presentName.trim() : undefined);
       if (await frame.close()) onAdded(account);
     } catch (error) {
       failure = errorMessage(error);

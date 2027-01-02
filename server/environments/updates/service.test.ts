@@ -223,6 +223,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       request_id: 'old-machine-request',
     });
     expect(offered.available_machines[0]?.state).toBe('available');
+    expect(offered.detail).toBe('You have 1 agent working.');
     expect(offered.interruption.agents).toEqual(['First agent']);
     expect(interrupted).toHaveBeenLastCalledWith([HOME_MACHINE_ID, machine.machine_id]);
     interrupted.mockReturnValue(['Agent that started after the offer']);

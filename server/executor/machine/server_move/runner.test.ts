@@ -488,7 +488,7 @@ test('an installed server or a busy port stops the move before any download; a p
   }
 
   // A folder whose socket path is too long is refused before the copy, not in the pause.
-  for (const length of [24, 25, 26, 27]) {
+  for (const length of [38, 39]) {
     const home = '/Users/' + 'a'.repeat(length);
     const place = place_for_server({
       home,
@@ -496,14 +496,10 @@ test('an installed server or a busy port stops the move before any download; a p
       server_id: 'server-1',
       saved_folders: null,
     });
-    if (length === 27) await expect(place).rejects.toThrow(/too long/);
+    if (length === 39) await expect(place).rejects.toThrow(/too long/);
     else
       expect(await place).toEqual({
-        root: join(
-          home,
-          'Library/Application Support',
-          length === 24 ? 'RegularStaff' : 'PanelsHome',
-        ),
+        root: join(home, 'Library/Application Support/RegularStaff'),
         service: 'com.regularstaff.home',
       });
   }

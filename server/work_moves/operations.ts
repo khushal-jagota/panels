@@ -14,7 +14,7 @@ import { read_manager } from '../managers/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner, WorkMovePhase } from './contracts.ts';
 import { recipients_that_need_a_first_prompt } from '../message_delivery/data/moved_messages.ts';
-import { read_work, unfinished_work, work_move_status } from './data.ts';
+import { move_account, read_work, unfinished_work, work_move_status } from './data.ts';
 import { move_work } from './service.ts';
 import type { WorkMoveServices } from './service.ts';
 
@@ -172,11 +172,13 @@ function refuse_without_setup(database: Database, tx: ReadSql, owner?: WorkMoveO
   const cloud = cloud_computers(database);
   require_cloud_on(tx);
   if (owner !== undefined) {
-    const { backend, account_id } = read_work(tx, owner);
+    const work = read_work(tx, owner);
+    const { backend } = work;
+    const account_id = move_account(work);
     require_home_sign_in(backend);
     require_account(tx, backend, account_id, CLOUD_DESTINATION);
   }
-  if (owner !== undefined && cloud.needs_setup(tx, read_work(tx, owner).backend))
+  if (owner !== undefined && cloud.needs_setup(tx, move_account(read_work(tx, owner))))
     throw new PlannerError(
       'validation',
       'The cloud is not set up yet, so the work stays where it is. A person sets it up in Settings, Machines, Cloud, "Set up". Then try the move again.',

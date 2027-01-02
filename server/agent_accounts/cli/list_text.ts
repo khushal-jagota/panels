@@ -60,7 +60,12 @@ export function account_list_text({ accounts }: AccountList): string {
   let program: string | null = null;
   for (const account of accounts) {
     if (account.program !== program) lines.push((program = account.program));
-    lines.push(`  ${account.name}${account.is_default ? ' (default)' : ''}`);
+    if (
+      accounts.some(
+        (other) => other.program === account.program && other.account_id !== account.account_id,
+      )
+    )
+      lines.push(`  ${account.name}`);
     lines.push(...account.machines.flatMap(machine_lines));
   }
   return lines.length ? lines.join('\n') : 'No accounts.';

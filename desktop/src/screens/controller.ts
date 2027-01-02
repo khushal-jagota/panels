@@ -1,6 +1,6 @@
 import type { ScreenAction, ScreenFailure, ScreenMeta, ScreenPresentation } from './contracts';
 import { ScreenStore, isDigest } from './store';
-import { MAX_SCREEN_BYTES, SCREEN_REQUEST_TIMEOUT_MS, WORKSPACE_STABLE_MS } from './configuration';
+import { MAX_SCREEN_BYTES, MINIMUM_HOME_LEVEL, SCREEN_REQUEST_TIMEOUT_MS, WORKSPACE_STABLE_MS } from './configuration';
 interface ServerMeta extends ScreenMeta {
   app_sha: string | null;
   compatibility?: { desktop_shell?: { minimum_bridge_version?: unknown } };
@@ -68,7 +68,8 @@ export class ScreenController {
       try {
         const meta = await this.meta();
         if (!current()) return;
-        if (!isDigest(meta.screens?.sha256)) {
+        const level = meta.ios_home_compatibility_level;
+        if (!isDigest(meta.screens?.sha256) || typeof level !== 'number' || level < MINIMUM_HOME_LEVEL) {
           this.store.waiting = null;
           this.store.cleanup();
           if (!this.dependencies.canActivate()) return;

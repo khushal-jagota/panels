@@ -19,6 +19,12 @@ import { read_awaited_home, write_awaited_home } from './homes_data.ts';
 import type { AwaitedHome } from './homes_data.ts';
 import type { WorkMoveOwner, WorkMoveProof, WorkMoveStatus } from './contracts.ts';
 
+export function move_account(work: ReturnType<typeof read_work>): string {
+  if (!work.account_id)
+    throw new PlannerError('validation', 'Choose an account before moving this work.');
+  return work.account_id;
+}
+
 export function read_work(sql: ReadSql, owner: WorkMoveOwner) {
   if (owner.kind === 'ticket') {
     const ticket = read_ticket(sql, owner.id);

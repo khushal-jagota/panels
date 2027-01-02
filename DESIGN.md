@@ -246,7 +246,7 @@ starts at speed and slows to a stop on its target.
   transform and opacity where they can, so they run on the compositor at the display's rate.
 - **A swiped page follows the fingers.** In the Mac app, two fingers move the page itself, and the page
   beneath moves by 30% of the width under a shade (`--page-swipe-*`). After the lift it ends on the move
-  timing, from where it is. With no copy of the other page, it moves 56 px and fades.
+  timing, from where it is. Every way back uses this one slide. A page without a copy slides in empty.
 - **Review's cards turn like pages.** The next card covers the last one with the same depth, on the move
   timing from the press. The actions on the top line keep still.
 - **Loading never moves what is shown.** A placeholder takes the size of what is coming when that

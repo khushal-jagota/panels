@@ -77,7 +77,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
     kind: 'desktop',
     device_id: 'desktop-one',
     version: '0.0.1',
-    bridge_version: 3,
+    bridge_version: 11,
   };
   const headers = (value: unknown) => ({ 'x-panels-client': JSON.stringify(value) });
   const saved = () =>
@@ -123,7 +123,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
         .statusCode,
     ).toBe(200);
     expect(saved()).toEqual([identity]);
-    const newer = { ...identity, version: '0.0.2', bridge_version: 4 };
+    const newer = { ...identity, version: '0.0.2', bridge_version: 12 };
     expect(
       (await app.inject({ method: 'POST', url: '/api/write', headers: headers(newer) })).statusCode,
     ).toBe(200);
@@ -311,7 +311,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
   try {
     expect(
       reopened.read(list_client_versions).filter((identity) => identity.kind === 'desktop'),
-    ).toEqual([{ ...identity, version: '0.0.3', bridge_version: 4 }]);
+    ).toEqual([{ ...identity, version: '0.0.3', bridge_version: 12 }]);
   } finally {
     reopened.close();
     rmSync(root, { recursive: true, force: true });

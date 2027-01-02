@@ -329,22 +329,24 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await expect(final).toHaveText('1 new. Ready to review.');
 
   // Read on its own page, the message leaves the queue, and the card still shows it on the way back.
+  // Back can briefly keep the departing part in the same deck item as its replacement.
+  const visibleQuestion = (text: string) => messages.getByText(text, { exact: true }).filter({ visible: true });
   const readOnItsPage = async (text: string) => {
     await startReviewNew(page);
-    await expect(page.locator(FRONT).getByText(text)).toBeVisible();
+    await expect(visibleQuestion(text)).toBeVisible();
     await page.keyboard.press('ControlOrMeta+o');
     await page.locator('[data-conversation-expand]').first().click();
     await expect.poll(async () => latestSequence(await api.get(server, '/api/review/queue'), conversation), { timeout: WAIT_MS }).toBe(0);
   };
   await readOnItsPage('Unseen question three?');
   await page.goBack();
-  await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  await expect(visibleQuestion('Unseen question three?')).toBeVisible();
   // A message that comes while another page is open joins it.
   await page.goto(`${server.base}/#/backlog`);
   await connectedMessage(server, conversation, ticketPrincipal(ticket), 'Unseen question four?');
-  await page.locator('a[href="#/review"]').first().click();
+  await page.goBack();
   await expect(messages.last()).toContainText('Unseen question four?');
-  await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  await expect(visibleQuestion('Unseen question three?')).toBeVisible();
   await expect(cards).toHaveCount(1);
   await expect(heading).toHaveCount(0);
   await arrivesWhileOpen(page, server, conversation, ticket, 'One more in view?');
@@ -356,8 +358,8 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   // Risk: the answers of one message end the other one too, or its card says that another device ended it.
   // The answers of large HTML go with the reply box. A small form has its own Send.
   const form = (name: string, height = 0) => `${name}?\n\n<div style="min-height:${height}px"><form data-answers><label><input type="checkbox" name="${name}" value="Yes">Yes</label><label><input type="checkbox" name="${name} later" value="Yes">Later</label></form></div>`;
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Ferns'));
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses', 400));
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Ferns', 480));
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses', 481));
   await startReviewNew(page);
   await inOneCard('Ferns?', 'Mosses?');
   const mosses = messages.filter({ hasText: 'Mosses?' }), ferns = messages.filter({ hasText: 'Ferns?' });
@@ -385,7 +387,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await expect(final).toHaveText('All clear. Nothing to review.');
 
   // One answer must survive a reload without clearing a second form of the same message.
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Soil') + '\n\n' + 'Garden notes.\n\n'.repeat(40) + form('Water', 400));
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Soil') + '\n\n' + 'Garden notes.\n\n'.repeat(40) + form('Water', 481));
   await startReviewNew(page);
   const pages = cards.locator('[data-chat-page]');
   await pages.first().frameLocator('iframe').getByLabel('Yes').check();

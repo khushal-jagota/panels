@@ -10,7 +10,15 @@ import {
   configure_conversation_start,
   configured_conversation_execution_refusal,
 } from '../runtime/conversation_start.ts';
-import { conversation_machine_refusal } from '../machines/conversation_machine.ts';
+import {
+  conversation_machine_id,
+  conversation_machine_refusal,
+} from '../machines/conversation_machine.ts';
+import { read_machine } from '../machines/data.ts';
+import { PlannerError } from '../core/contracts.ts';
+import type { ReadSql } from '../core/database/contracts.ts';
+import type { Ticket } from '../tickets/contracts.ts';
+import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { StallSource } from '../stalls/contracts.ts';
 import type { ProductionServerDependencies } from './production.ts';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
@@ -57,17 +65,28 @@ export function require_backend_bindings(
     throw new Error('Production backend HTTP and registered stall-source bindings are required');
   return value as ProductionBackendBindings;
 }
+/** Work waits for a computer that is away, and for one that the home holds. */
+export function start_refusals(write_admission: WriteAdmission) {
+  const held = (sql: ReadSql, machine_id: string | null) =>
+    write_admission.holds_computer(machine_id)
+      ? new PlannerError('validation', `Waiting for ${read_machine(sql, machine_id!).name}`)
+      : null;
+  return {
+    execution_refusal: (sql: ReadSql, ticket: Ticket) =>
+      canonical_ticket_execution_refusal(sql, ticket) ?? held(sql, ticket.machine_id),
+    conversation_refusal: (sql: ReadSql, id: string) =>
+      conversation_machine_refusal(sql, id) ?? held(sql, conversation_machine_id(sql, id)),
+  };
+}
 export function compose_production_backends(
   context: ConversationCompositionContext,
   prepared: PreparedProductionBackends,
   bindings: ProductionBackendBindings,
 ) {
-  const policy = canonical_ticket_execution_refusal;
   configure_conversation_start(context.database, {
     db_path: context.config.db_path,
     workspace_root: context.config.workspace_root,
-    execution_refusal: policy,
-    conversation_refusal: conversation_machine_refusal,
+    ...start_refusals(context.write_admission),
   });
   const execution_refusal = (id: string) =>
     context.database.read((sql) =>

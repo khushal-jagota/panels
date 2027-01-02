@@ -129,7 +129,9 @@ test('runtime, asks, background work, unread, and a failure share committed fact
   f.saved((tx) => {
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','c')");
     set_preference(tx, 'chief', 'awaiting_answer', true, 0);
-    tx.run(`INSERT INTO conversation_events VALUES('c',1,'permission_asked','{"ask_id":"ask"}',5)`);
+    tx.run(
+      `INSERT INTO conversation_events VALUES('c',1,'permission_asked','{"ask_id":"ask","title":"Run a command","detail":"ls","options":[]}',5)`,
+    );
     tx.run(
       `INSERT INTO conversation_events VALUES('c',2,'user_input_requested','{"request_id":"question"}',6)`,
     );
@@ -165,7 +167,7 @@ test('runtime, asks, background work, unread, and a failure share committed fact
   const alerts: Parameters<typeof queue_deliveries>[2] = [];
   f.saved((tx) => queue_deliveries(tx, 0, alerts));
   expect(alerts.map(({ intent }) => intent)).toMatchObject([
-    { title: 'Regular Staff', body: 'The Boss needs your permission.' },
+    { title: 'Run a command', body: 'The Boss needs your permission.' },
   ]);
   f.producer.save_attempt(
     'c',
@@ -228,7 +230,21 @@ test('runtime, asks, background work, unread, and a failure share committed fact
 test('a Chief key request keeps attention and one alert active until it is settled', () => {
   const f = setup();
   const card = (state: string) =>
-    JSON.stringify({ kind: 'credential_request', request_id: 'r-1', state });
+    JSON.stringify({
+      kind: 'credential_request',
+      request_id: 'r-1',
+      state,
+      name: 'SAMPLE',
+      provider: 'Sample',
+      use: 'Read the sample data.',
+      auth_kind: 'bearer',
+      header_name: null,
+      help: null,
+      help_url: null,
+      replacement: null,
+      credential: null,
+      delivery: null,
+    });
   f.saved((tx) => {
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','c')");
     tx.run("INSERT INTO connection_key_requests VALUES('r-1','c','chief','chief','{}',?,0,0)", [
@@ -268,6 +284,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
   const allowed: Parameters<typeof queue_deliveries>[2] = [];
   f.saved((tx) => queue_deliveries(tx, 0, allowed));
   expect(allowed.map(({ edge }) => edge.notification_type)).toEqual(['awaiting_answer']);
+  expect(allowed[0]!.intent.title).toBe('Add a key from Sample');
   expect(allowed[0]!.intent.body).toBe('The Boss needs your answer.');
   const current = () => f.database.read((sql) => delivery_is_current(sql, allowed[0]!.edge, 1));
   f.saved((tx) => {
@@ -315,7 +332,7 @@ test('neither a write with an open question nor a start walks the history of a c
     () =>
       f.saved((tx) =>
         tx.run(
-          `INSERT INTO conversation_events VALUES('c',1,'permission_asked','{"ask_id":"ask"}',5)`,
+          `INSERT INTO conversation_events VALUES('c',1,'permission_asked','{"ask_id":"ask","title":"Run a command","detail":"ls","options":[]}',5)`,
         ),
       ),
     [field_mutation(f.runtime, 'turn', turn)],

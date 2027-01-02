@@ -1,10 +1,11 @@
 /** The desktop window (at its own address) cannot read the HTTPS app's history or keys. */
 import { appPreview } from "./appPreview";
-import { EMPTY_FRAME_STATE, frameBack, frameForward, watchArtifactFrame, type FrameState } from "./pageMove/artifactViewer.svelte";
+import { EMPTY_FRAME_STATE, frameBack, frameForward, hearFrame, watchArtifactFrame, type FrameState } from "./pageMove/artifactViewer.svelte";
+import { pageSwipeScroll, stepOfKey, type FrameScroll } from "./pageMove/pageSwipe";
 import { watchFramePage, type FramePage } from "./framePage";
 import { shortcutFor } from "./keyboard/shortcuts";
 
-type PreviewMessage = "back" | "forward" | "close" | "sidebar" | { href?: string; back: boolean; forward: boolean } | { page: FramePage };
+type PreviewMessage = "back" | "forward" | "close" | "sidebar" | { scroll: FrameScroll } | { href?: string; back: boolean; forward: boolean } | { page: FramePage };
 
 export function hostDesktopPreview(event: MessageEvent): void {
   const port = event.ports[0];
@@ -31,13 +32,14 @@ export function hostDesktopPreview(event: MessageEvent): void {
     link(action, url) {
       if (action === "outside") window.open(url.href, "_blank", "noopener");
       else frame.contentWindow?.location.assign(url.href);
-    },
-    key(action, event) {
-      if (action === "back" || action === "forward") send(action);
-      else if (event.key === "Escape") send("close");
-      else if (shortcutFor(event) === "sidebar") send("sidebar");
     }
   });
+  hearFrame(frame, true, (event) => {
+    const step = stepOfKey(event, false);
+    if (step !== null) send(step < 0 ? "back" : "forward");
+    else if (event.key === "Escape") send("close");
+    else if (shortcutFor(event) === "sidebar") send("sidebar");
+  }, (scroll) => send({ scroll }));
 }
 
 export function connectDesktopPreview(frame: HTMLIFrameElement, href: string, controls: {
@@ -64,6 +66,8 @@ export function connectDesktopPreview(frame: HTMLIFrameElement, href: string, co
   port1.onmessage = ({ data }: MessageEvent<PreviewMessage>) => {
     if (data === "back" || data === "forward" || data === "close" || data === "sidebar") {
       controls[data]();
+    } else if ("scroll" in data) {
+      pageSwipeScroll(data.scroll, frame);
     } else if ("page" in data) {
       report(data.page);
     } else if (data.href) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../../core/record_stream.ts';
 
 if (process.argv.includes('--version')) {
   process.stdout.write('codex-cli 0.166.0\n');
@@ -50,7 +50,10 @@ const nativeState: NativeState =
     ? (JSON.parse(readFileSync(statePath, 'utf8')) as NativeState)
     : { nextTurn: 0, resumes: 0, memory: '' };
 const saveNative = () => writeFileSync(statePath, JSON.stringify(nativeState));
-const nativeThread = 'unit17-thread';
+/** Each thread has its own ID, and a new process goes on with it. */
+const ownThreads = process.env.UNIT17_OWN_THREADS === '1';
+let nativeThread = 'unit17-thread';
+const newTurn = () => (ownThreads ? `turn-${process.pid}-` : 'turn-') + ++nativeState.nextTurn;
 let nativeTurn = '';
 let pendingAsk: number | null = null;
 const note = (kind: string) =>
@@ -132,11 +135,13 @@ function coreMessage(message: Record<string, unknown>): boolean {
       rateLimits: { primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 2000000000 } },
     });
   } else if (message.method === 'thread/start') {
+    if (ownThreads) nativeThread = `thread-${process.pid}-${Date.now()}`;
     answer({ thread: { id: nativeThread, ephemeral: false } });
     unconsumedNotifications('thread/started');
   } else if (message.method === 'thread/resume') {
     nativeState.resumes += 1;
     saveNative();
+    if (ownThreads) nativeThread = String(params.threadId);
     if (process.env.UNIT17_LARGE_HISTORY === '1') {
       if (params.excludeTurns === true) {
         answer({ thread: { id: nativeThread, ephemeral: false }, model: 'synthetic-model' });
@@ -153,7 +158,7 @@ function coreMessage(message: Record<string, unknown>): boolean {
     unconsumedNotifications('deprecationNotice', 'thread/status/changed');
     answer({
       thread: {
-        id: nativeState.resumes === 1 ? nativeThread : 'substituted-thread',
+        id: ownThreads || nativeState.resumes === 1 ? nativeThread : 'substituted-thread',
         ephemeral: false,
       },
     });
@@ -231,7 +236,7 @@ function coreMessage(message: Record<string, unknown>): boolean {
       },
     });
   else if (message.method === 'thread/compact/start' || message.method === 'review/start') {
-    nativeTurn = `turn-${++nativeState.nextTurn}`;
+    nativeTurn = newTurn();
     saveNative();
     answer(
       message.method === 'review/start' ? { turn: { id: nativeTurn, status: 'inProgress' } } : {},
@@ -254,7 +259,7 @@ function coreMessage(message: Record<string, unknown>): boolean {
     else nativeText('review output');
     nativeEnded();
   } else if (message.method === 'turn/start') {
-    nativeTurn = `turn-${++nativeState.nextTurn}`;
+    nativeTurn = newTurn();
     saveNative();
     const content = (params.input as { type: string; text?: string }[])
       .map((piece) => piece.text ?? '')
@@ -338,6 +343,15 @@ function coreMessage(message: Record<string, unknown>): boolean {
     unconsumedNotifications('account/updated');
     if (['steer-base', 'steer-race-base', 'queue-base', 'interrupt-base'].includes(scenario))
       return true;
+    if (scenario.startsWith('work-')) {
+      const ending = setInterval(() => {
+        if (!existsSync(`${trace}.end-${scenario.slice('work-'.length)}`)) return;
+        clearInterval(ending);
+        nativeText(`${scenario} output`);
+        nativeEnded();
+      }, 200);
+      return true;
+    }
     if (scenario === 'late') {
       setTimeout(() => {
         nativeText('late output');
@@ -595,8 +609,8 @@ function providerMessage(message: Record<string, unknown>): boolean {
   return true;
 }
 
-const reader = createInterface({ input: process.stdin });
-reader.on('line', (line) => {
+const reader = read_records(process.stdin);
+reader.on('data', (line) => {
   const message = JSON.parse(line) as Record<string, unknown>;
   appendFileSync(
     trace,

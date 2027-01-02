@@ -288,10 +288,10 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   expect(snapshot).toMatchObject({ seq: 2, sub: 'nav', kind: 'snapshot' });
   expect(snapshot.data).toEqual(old);
 
-  // The iPhone app cannot read a Manager with a null project.
+  // All clients receive the same Manager without a project.
   const manager = database.write((tx) => {
     tx.run(
-      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+      "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-primary',NULL)",
     );
     return create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) }).id;
   });
@@ -299,10 +299,10 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
     ...JSON.parse(view),
     selected: { kind: 'manager', id: manager },
   });
-  for (const [identity, project_id] of [
-    [browser, null],
-    [{ kind: 'ios', device_id: 'phone', version: '1', build: MINIMUM_SUPPORTED_BUILD }, ''],
-  ] as const) {
+  for (const identity of [
+    browser,
+    { kind: 'ios', device_id: 'phone', version: '1', build: MINIMUM_SUPPORTED_BUILD },
+  ]) {
     const app_client = connect(headers(), identity);
     await app_client.hello();
     await app_client.next(0);
@@ -316,7 +316,7 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
     );
     const { data } = (await app_client.next(1)) as { data: CurrentViewSnapshot };
     expect(data.content.records.find((row) => row.kind === 'manager')!.value).toMatchObject({
-      project_id,
+      project_id: null,
     });
     app_client.socket.close();
     await app_client.closed;
@@ -606,7 +606,7 @@ test('a scope change on an open navigation subscription answers with a rescope, 
   await edit('Second');
   database.write((tx) => {
     tx.run(
-      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+      "INSERT INTO manager_launch_defaults(singleton,employee_account_id,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','codex','sample-primary',NULL)",
     );
     create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) });
   });

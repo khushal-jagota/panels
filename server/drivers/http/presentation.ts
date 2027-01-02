@@ -61,6 +61,7 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
       ? { sign_out_warning: driver.manifest.sign_out_warning }
       : {}),
     ...(driver.manifest.accounts === 'several' ? { several_accounts: true } : {}),
+    switches_chat_account: driver.client.switches_chat_account === true,
     ...(driver.client.offers_add_account ? { offers_add_account: true } : {}),
   };
 }

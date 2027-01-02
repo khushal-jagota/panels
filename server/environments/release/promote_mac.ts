@@ -21,7 +21,9 @@ import { MAC_RUNTIME_ARCHIVE_NAME } from '../../executor/machine/configuration.t
 import { MAC_RUNTIME_LAUNCHER_APP } from '../../executor/machine/platform.ts';
 import {
   mac_designated_requirement,
+  OUR_APP_IDS,
   stage_signed_launcher,
+  with_newest_app_id,
 } from '../../executor/machine/runtime/launcher_trial.ts';
 import { INSTALLED_NAMES } from '../../installation/names.ts';
 import {
@@ -164,7 +166,8 @@ async function promote(input: string, output: string, identity: string, previous
     const app = join(signed, MAC_RUNTIME_LAUNCHER_APP);
     const verify = async (bundle: string, requirement: string) =>
       run('/usr/bin/codesign', ['--verify', '--strict', '-R', '=' + requirement, bundle]);
-    const identifier = 'identifier "com.panels.executor.typescript.app"';
+    const names = INSTALLED_NAMES.mac_joined_machine_app_identifier;
+    const identifier = `identifier "${names.newest}"`;
     await verify(app, identifier);
     assert.equal(await digest_machine_build(app), qualified.launcher_sha256);
     const helperId = `identifier "${INSTALLED_NAMES.mac_messages_helper_identifier.newest}"`;
@@ -192,13 +195,15 @@ async function promote(input: string, output: string, identity: string, previous
     let notarization_id: string | null = null;
     let team: string | null = null;
     if (production) {
-      const requirement =
-        identifier +
+      const from_apple =
         ' and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists';
-      await verify(previousApp, requirement);
+      await verify(previousApp, OUR_APP_IDS + from_apple);
       const old = await run('/usr/bin/codesign', ['-dv', '--verbose=4', '-r-', previousApp]);
-      await verify(app, mac_designated_requirement(old.stdout + '\n' + old.stderr));
-      await verify(app, requirement);
+      await verify(
+        app,
+        with_newest_app_id(mac_designated_requirement(old.stdout + '\n' + old.stderr)),
+      );
+      await verify(app, identifier + from_apple);
       team = /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(old.stderr)?.[1] ?? null;
       assert.ok(team);
       await verify(
@@ -261,7 +266,9 @@ async function promote(input: string, output: string, identity: string, previous
     const installed = join(work, 'installed.app');
     const staged = join(work, 'staged.app');
     await run('/usr/bin/ditto', [previousApp, installed]);
-    assert.equal(await stage_signed_launcher(finalApp, staged, installed), false);
+    const { stderr: before } = await run('/usr/bin/codesign', ['-dv', previousApp]);
+    const renamed = /^Identifier=(.+)$/m.exec(before)?.[1] !== names.newest;
+    assert.equal(await stage_signed_launcher(finalApp, staged, installed), renamed);
     exchange_names(installed, staged);
     assert.equal(await digest_machine_build(installed), launcherHash);
     const probe = await run(

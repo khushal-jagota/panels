@@ -4,6 +4,7 @@ import { create_database_backup } from '../environments/backup/capture.ts';
 import { applicationRootFromEnvironment } from '../core/config.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Signal } from '../core/changes/index.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { searchesConversationsOf } from '../core/authority/service.ts';
@@ -36,11 +37,11 @@ export interface MemoryContext {
   readonly executor?: HomeExecutorRegistry | null;
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
+  readonly changes?: Pick<Signal, 'subscribe'>;
   announce(): void;
 }
 export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4): Memory {
   const { backends, config, database, executor } = context;
-  const { machine, snapshot } = home_agents(context);
   const folder = new MemoryFolder(config.db_path);
   const programs = shipped_programs(folder, context.announce);
   const brain = new Brain({
@@ -59,10 +60,9 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
     brain,
     agents: new MemoryAgents(
       {
+        ...home_agents(context),
         backend_ids: backends.backend_ids,
         driver_of: (key) => backends.driver_of(key),
-        snapshot,
-        machine,
         question_folder: join(folder.root, 'empty'),
         // The learning can also change its own pages.
         tools: {
@@ -115,5 +115,5 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
       });
     },
   });
-  return new Memory(front, learning, working_text, past);
+  return new Memory(front, learning, working_text, past, context.changes);
 }

@@ -27,7 +27,7 @@ async function idle_conversation(f: ReturnType<typeof setup>, conversation_id: s
   } else {
     await f.core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id,
         model: 'model',
         workspace_folder: '/workspace',

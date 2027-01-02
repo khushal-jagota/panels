@@ -1,7 +1,7 @@
 import { is_setting } from '../../core/setting_names.ts';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, openSync } from 'node:fs';
 import {
   cp,
   lstat,
@@ -9,6 +9,7 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -18,6 +19,8 @@ import { pathToFileURL } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
+import { claude_saved_paths } from '../../drivers/claude/saved_paths.ts';
+import { KEYCHAIN_LOGINS } from '../../executor/machine/runtime/moved_paths.ts';
 import { INSTALLED_NAMES } from '../names.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../lifecycle/configuration.ts';
 import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
@@ -34,10 +37,21 @@ import { run_release_command } from '../../environments/release/process.ts';
 import type { ReleaseExecution } from '../../environments/release/contracts.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { accepted_lease } from '../../environments/linux_executor/logic/lease.ts';
-import { executor_link_socket_path } from '../../core/http/executor_link.ts';
+import { earlier_executor_link_socket_path } from '../../core/http/executor_link.ts';
+import { credential_path, write_credential } from '../../executor/credential_file.ts';
 import { mac_installation_paths } from '../../executor/machine/platform.ts';
+import { public_mac_update } from '../../environments/release/testing/public_mac_update.ts';
 import { installed_mac_launcher } from '../../environments/release/testing/installed_mac_launcher.ts';
 import { finish_home_setup } from '../../environments/release/testing/finish_home_setup.ts';
+import {
+  check_work_ended,
+  home_move_ends,
+  joined_computer_works,
+  let_work_end,
+  manager_works,
+  watch_update,
+} from '../../environments/release/testing/work_during_move.ts';
+import { flock } from '../../core/locks/flock.ts';
 import { qualify_installed_upgrade } from '../../environments/release/testing/installed_upgrade.ts';
 import {
   DEFAULT_BACKEND_PEER_REPLY,
@@ -163,8 +177,8 @@ const primitives =
     : new LinuxWorkerProcesses();
 const execution: ReleaseExecution = {
   child_processes: owner,
-  signal: AbortSignal.timeout((qualifying ? 35 : 12) * 60_000),
-  deadline: performance.now() / 1000 + (qualifying ? 35 : 12) * 60,
+  signal: AbortSignal.timeout((qualifying ? 55 : 12) * 60_000),
+  deadline: performance.now() / 1000 + (qualifying ? 55 : 12) * 60,
 };
 const phases: Record<string, number> = {};
 const report: Record<string, unknown> = {
@@ -175,7 +189,9 @@ const report: Record<string, unknown> = {
   boundary:
     'Real sealed candidate archives, the Python bootstrap, native service managers, first machine local socket, and second machine credential enrollment on the same clean runner account.',
   exclusions:
-    'No provider login, physical sleep or macOS permission consent. The installed qualification uses a local release feed.',
+    process.env.MAC_LAUNCHER_QUALIFICATION === 'public'
+      ? 'No provider login or physical sleep. The public check uses a local release feed and tests Contacts separately.'
+      : 'No provider login, physical sleep or macOS permission consent. The installed qualification uses a local release feed.',
   ...(system === 'darwin'
     ? { launcher_signature: qualifying ? process.env.MAC_LAUNCHER_QUALIFICATION : 'ad-hoc' }
     : {}),
@@ -210,7 +226,8 @@ const port = address.port;
 await new Promise<void>((resolve, reject) =>
   port_server.close((error) => (error ? reject(error) : resolve())),
 );
-const socket = executor_link_socket_path(join(root, 'data/planner.db'));
+// An old release has only this path, and the newest one still has it.
+const socket = earlier_executor_link_socket_path(join(root, 'data/planner.db'));
 const mac = mac_installation_paths(
   home,
   qualifying
@@ -251,6 +268,12 @@ const joined_job =
       ? (names?.linux_joined_machine_service.newest ?? 'panels-executor-typescript.service')
       : 'regular-staff-machine.service'
     : mac.job;
+const newest_folder =
+  system === 'linux' ? INSTALLED_NAMES.linux_home_folder : INSTALLED_NAMES.mac_home_folder;
+/** A home from an earlier release moves by itself after its update. */
+let moved = false;
+const home_job_now = (job: string) =>
+  moved ? job.replace(service, () => INSTALLED_NAMES.home_service.newest) : job;
 const start_file = (job: string) =>
   join(
     home,
@@ -299,7 +322,7 @@ async function capture_processes(roots: Iterable<number>, required: ReadonlySet<
 }
 async function check_comeback_lines() {
   const crontab = await run('comeback-crontab', ['crontab', '-l']);
-  for (const job of [service + '.machine.service', joined_job_now()])
+  for (const job of [home_job_now(service + '.machine.service'), joined_job_now()])
     assert.ok(crontab.includes(`/${job}\n`), `The crontab has no comeback line for ${job}`);
   if (joined_job_now() !== joined_job) assert.ok(!crontab.includes(`/${joined_job}\n`));
 }
@@ -348,6 +371,347 @@ async function survive_manager_end() {
     assert.ok(seconds < 100, `The home did not come back: ${JSON.stringify({ before, now })}`);
   }
 }
+const new_place = join(home, newest_folder.newest);
+const url = `http://127.0.0.1:${port}`;
+const place = { base, url };
+const node = () => join(new_place, 'app/node/bin/node');
+async function home_answers(until = performance.now() + 120_000) {
+  const health = `${url}/api/health?expected_sha=${process.env.GITHUB_SHA}`;
+  while (!(await fetch(health).catch(() => null))?.ok) {
+    assert.ok(performance.now() < until, 'The home does not answer');
+    await delay(500);
+  }
+}
+async function check_place(moves: boolean, ticket_folder: string) {
+  if (moves) assert.equal(await realpath(root), await realpath(new_place));
+  else {
+    await absent(new_place);
+    await directory_identity(root);
+  }
+  for (const job of system === 'linux' ? linux_jobs : home_jobs) {
+    const newest = job.replace(service, () => INSTALLED_NAMES.home_service.newest);
+    assert.equal(existsSync(start_file(job)), !moves, job);
+    assert.equal(existsSync(start_file(newest)), moves, newest);
+  }
+  const response = await fetch(`${url}/api/health?expected_sha=${process.env.GITHUB_SHA}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.ok(response.ok, `The home answers HTTP ${response.status}`);
+  if (ticket_folder) assert.ok(existsSync(join(root, ticket_folder)), 'The files of a Ticket');
+  await check_logins({
+    joined: joined_job_now() === joined_job ? 'old' : 'new',
+    home: moves ? 'new' : 'old',
+  });
+  if (system === 'linux') await check_comeback_lines();
+}
+let page_states: Awaited<ReturnType<typeof watch_update>> = [];
+let update_work: Awaited<ReturnType<typeof manager_works>> | undefined;
+/** The person pressed Update, and the home takes its newest names before that update ends. */
+async function home_moves_in_its_update() {
+  if (moved) return;
+  const { result, text } = await home_move_ends(new_place, 8, async () =>
+    assert.equal(await update_work!.starts(), 1, 'The agent began again before the home moved'),
+  );
+  report.home_move = text;
+  await writeFile(join(evidence, 'update-page.json'), JSON.stringify(page_states, null, 2));
+  assert.equal(result, 'moved', text);
+  moved = true;
+  await home_answers();
+  await check_place(true, '');
+  await let_work_end(place, update_work!);
+  await check_work_ended(place, update_work!, 2);
+  const begun = Date.parse(text.split(' ')[0]!);
+  const ended = Date.parse(text.trim().split('\n').at(-1)!.split(' ')[0]!);
+  report.home_move_seconds = (ended - begun) / 1000;
+  // From the press to the end of the move, a person sees one update.
+  const wrong = page_states.filter(
+    ({ at, cover, card }) =>
+      Date.parse(at) < ended &&
+      (cover === 'done' || card === 'done' || (cover === null && card === 'unreachable')),
+  );
+  assert.deepEqual(wrong, [], 'The page did not show one update until the end of the move');
+}
+async function restart_home() {
+  const job = home_job_now(service);
+  await run(
+    'restart-home',
+    system === 'linux'
+      ? ['systemctl', '--user', 'restart', job + '.service']
+      : ['/bin/launchctl', 'kickstart', '-k', `${domain}/${job}`],
+  );
+}
+/** The first start of a new version, and then the end of its installer. */
+async function update_ends_again() {
+  await rm(new_place + '.move', { recursive: true, force: true });
+  const data = join(root, 'data');
+  const attempt = JSON.parse(await readFile(join(data, 'update-attempt.json'), 'utf8'));
+  assert.equal(attempt.state, 'done');
+  const save = async (state: string) => {
+    const file = join(data, 'update-attempt.json');
+    await writeFile(file + '.proof', JSON.stringify({ ...attempt, state }), { mode: 0o600 });
+    await rename(file + '.proof', file);
+  };
+  const lock = openSync(join(data, 'update-installer.lock'), 'a+');
+  try {
+    assert.equal(flock(lock, 'try-exclusive'), 0, 'An installer still works');
+    await writeFile(join(data, 'update-barrier.json'), attempt.attempt_id, { mode: 0o600 });
+    await save('installing');
+    await restart_home();
+    await home_answers();
+    await save('done');
+    await rm(join(data, 'update-barrier.json'));
+  } finally {
+    closeSync(lock);
+  }
+}
+async function main_pid(job: string): Promise<number> {
+  const answer = await run_release_command(
+    system === 'linux'
+      ? ['systemctl', '--user', 'show', job + '.service', '--property=MainPID', '--value']
+      : ['/bin/launchctl', 'print', `${domain}/${job}`],
+    { environment, timeout_seconds: 10, allow_nonzero: true },
+    execution,
+  );
+  return Number(
+    system === 'linux' ? answer.stdout.trim() : (answer.stdout.match(/\bpid = (\d+)/)?.[1] ?? 0),
+  );
+}
+const move_report = () => readFile(join(new_place + '.move', 'report.txt'), 'utf8').catch(() => '');
+/** The programs of the home stand still at the new place, so it gives no answer there. */
+async function home_hangs() {
+  const until = performance.now() + 8 * 60_000;
+  let stopped = 0;
+  while (stopped === 0 || performance.now() < stopped + 5_000) {
+    assert.ok(performance.now() < until, 'The home did not start at its new place');
+    const first = await main_pid(INSTALLED_NAMES.home_service.newest);
+    if (first > 0) {
+      stopped ||= performance.now();
+      const { stdout } = await run_release_command(
+        ['ps', '-axo', 'pid=,ppid='],
+        { environment, timeout_seconds: 10 },
+        execution,
+      );
+      const processes = stdout
+        .trim()
+        .split('\n')
+        .map((line) => line.trim().split(/\s+/).map(Number));
+      const tree = new Set([first]);
+      for (let size = 0; size !== tree.size;) {
+        size = tree.size;
+        for (const [pid, parent] of processes) if (tree.has(parent!)) tree.add(pid!);
+      }
+      for (const pid of tree)
+        try {
+          process.kill(pid, 'SIGSTOP');
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+        }
+    }
+    await delay(50);
+  }
+}
+const OTHER_COMPUTER = 'other-computer.service';
+let other_joined = false;
+/**
+ * Machine code with its own folder and an address that the home does not know as its own. A move
+ * leaves it alone, as machine code on another computer.
+ */
+async function other_computer_joins(): Promise<string> {
+  const folder = join(base, 'other-computer');
+  const address = join(folder, 'home/link/s.sock');
+  const data = join(folder, 'data');
+  await mkdir(folder, { mode: 0o700 });
+  // The old folder of the home, or the link there, always leads to it.
+  await symlink(join(root, 'data'), join(folder, 'home'));
+  const panels = join(root, 'app/bin/panels');
+  const cli = {
+    ...environment,
+    PLAN_SERVER_URL: url,
+    PLAN_DB_PATH: join(root, 'data/planner.db'),
+    PLAN_CONFIG_PATH: join(root, 'data/config.yaml'),
+  };
+  const output = await run(
+    'issue-other-computer',
+    [panels, 'machine', 'join-command', 'Other computer', '--home', socket],
+    cli,
+    execution,
+    false,
+  );
+  const credential = output.split('\n').find((line) => /^[A-Za-z0-9_-]{43}$/.test(line));
+  assert.ok(credential, 'The other computer needs a private credential');
+  await write_credential(credential_path(data), credential);
+  const { machines } = JSON.parse(
+    await run('machines-with-other', [panels, 'machine', 'list', '--json'], cli),
+  );
+  const { machine_id } = machines.find(({ name }: { name: string }) => name === 'Other computer');
+  const joined = await readFile(start_file(joined_job_now()), 'utf8');
+  const unit = joined
+    .replace(/(EXECUTOR_ROOT=)[^"\n]+/g, (_, name) => name + data)
+    .replace(/("--executor-id" ")[^"]+/, (_, name) => name + machine_id)
+    .replace(/("--panels-server-url" ")[^"]+/, (_, name) => name + address);
+  for (const text of [data, machine_id, address]) assert.ok(unit.includes(text), text);
+  await writeFile(start_file(OTHER_COMPUTER), unit, { flag: 'wx' });
+  other_joined = true;
+  await run('other-computer-reload', ['systemctl', '--user', 'daemon-reload']);
+  await run('other-computer-start', ['systemctl', '--user', 'start', OTHER_COMPUTER]);
+  const until = performance.now() + 120_000;
+  for (;;) {
+    const { code, stdout } = await run_release_command(
+      [panels, 'executor', 'health'],
+      {
+        environment: { ...environment, PLAN_EXECUTOR_ROOT: data },
+        timeout_seconds: 30,
+        allow_nonzero: true,
+      },
+      execution,
+    );
+    if (code === 0 && accepted_lease(JSON.parse(stdout), process.env.GITHUB_SHA!, started_ms))
+      return machine_id;
+    assert.ok(performance.now() < until, `The other computer did not connect: ${stdout}`);
+    await delay(1_000);
+  }
+}
+/** One more update, with an agent at work on the computer of the home and on the joined one. */
+async function move_with_work(
+  name: string,
+  machine_id: string,
+  other_id: string | null,
+  fault: () => Promise<void>,
+  wanted: 'moved' | 'went back',
+) {
+  const workspace = join(base, 'workspace-' + name);
+  await mkdir(workspace, { mode: 0o700 });
+  const at_home = await manager_works(place, name + '-home');
+  const joined = await joined_computer_works(place, name + '-joined', machine_id, workspace);
+  const other =
+    other_id && (await joined_computer_works(place, name + '-other', other_id, workspace));
+  const other_pid = other && (await main_pid('other-computer'));
+  await update_ends_again();
+  const started = performance.now();
+  await fault();
+  // The home is away, and the agent on the other computer ends its work in that time.
+  const answer = await fetch(url, { signal: AbortSignal.timeout(1_000) }).catch(() => null);
+  assert.equal(answer, null, 'The home answers in the middle of its move');
+  if (other) await let_work_end(place, other);
+  const { result, text } = await home_move_ends(new_place, 14, async () =>
+    assert.equal(await at_home.starts(), 1, 'The agent began again before the move ended'),
+  );
+  report['move_' + name] = { seconds: (performance.now() - started) / 1000, text };
+  assert.equal(result, wanted, text);
+  moved = wanted === 'moved';
+  await home_answers();
+  if (other) {
+    // Its agent never stopped, and the home gets the result after the pause.
+    await check_work_ended(place, other, 1);
+    assert.equal(await main_pid('other-computer'), other_pid);
+  }
+  // The joined machine of this account stops with the home, so its agent goes on one time.
+  await let_work_end(place, joined);
+  await check_work_ended(place, joined, 2);
+  await let_work_end(place, at_home);
+  await check_work_ended(place, at_home, 2);
+}
+async function home_goes_back_and_moves_again(ticket_folder: string, machine_id: string) {
+  const other = system === 'linux' ? await other_computer_joins() : null;
+  await turns_after_the_move(url, machine_id, 'workspace-after-move');
+  await run('home-way-back', [
+    node(),
+    join(new_place, 'app/server/installation/move_home.ts'),
+    new_place,
+    '--back',
+  ]);
+  report.home_way_back = await move_report();
+  moved = false;
+  await home_answers();
+  await check_place(false, ticket_folder);
+  await turns_after_the_move(url, machine_id, 'workspace-after-way-back');
+  await move_with_work('hang', machine_id, other, home_hangs, 'went back');
+  await check_place(false, ticket_folder);
+  const waited = await move_report();
+  const times = waited
+    .trim()
+    .split('\n')
+    .map((line) => Date.parse(line.split(' ')[0]!));
+  assert.ok(times.at(-1)! - times[0]! > 290_000, waited);
+  // As after a loss of power in the middle of the move.
+  const power_goes = async () => {
+    const until = performance.now() + 6 * 60_000;
+    while (!(await move_report()).includes('The folder is at its new place')) {
+      assert.ok(performance.now() < until, 'The home did not go to its new place');
+      await delay(5);
+    }
+    const pid = await main_pid(INSTALLED_NAMES.home_move_service.newest);
+    assert.ok(pid > 0, 'The move ended before its program could be killed');
+    process.kill(pid, 'SIGKILL');
+  };
+  await move_with_work('power', machine_id, other, power_goes, 'moved');
+  assert.equal((await move_report()).split('Regular Staff moves from').length, 3);
+  await check_place(true, ticket_folder);
+  await turns_after_the_move(url, machine_id, 'workspace-after-power');
+}
+/** An invented login of an added Claude account, for the joined Mac and for the home. */
+const LOGIN = 'invented-login';
+const login_places = () => {
+  const account = 'agent-accounts/claude/acc_proof';
+  const place = (old: string, now: string) => ({
+    old: join(old, account),
+    new: join(now, account),
+  });
+  return {
+    joined: place(mac.state, join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.newest)),
+    home: place(join(root, 'machine/data'), join(home, newest_folder.newest, 'machine/data')),
+  };
+};
+const login_entry = (folder: string) => claude_saved_paths.keychain_entries!(folder)[0]!;
+const keychain = (...args: string[]) =>
+  run_release_command(
+    ['/usr/bin/security', ...args],
+    { timeout_seconds: 30, environment, allow_nonzero: true },
+    execution,
+  );
+async function add_logins() {
+  if (system !== 'darwin') return;
+  for (const { old } of Object.values(login_places())) {
+    await mkdir(old, { recursive: true, mode: 0o700 });
+    const added = await keychain(
+      ...['add-generic-password', '-a', userInfo().username, '-s', login_entry(old), '-w', LOGIN],
+    );
+    assert.equal(added.code, 0, added.stderr);
+  }
+}
+/** Each login is in the keychain under one name: its first one, or the one for its place now. */
+async function check_logins(at: Record<'joined' | 'home', 'old' | 'new'>) {
+  if (system !== 'darwin') return;
+  const places = login_places();
+  for (const who of ['joined', 'home'] as const)
+    for (const name of ['old', 'new'] as const) {
+      const found = await keychain(
+        ...['find-generic-password', '-a', userInfo().username],
+        ...['-s', login_entry(places[who][name]), '-w'],
+      );
+      const wanted = (KEYCHAIN_LOGINS === 'copy' ? at[who] : 'old') === name ? LOGIN : '';
+      assert.equal(found.stdout.trim(), wanted, `${who}, ${name} name`);
+    }
+}
+async function turns_after_the_move(url: string, joined_machine: string, folder: string) {
+  const workspace = join(base, folder);
+  await mkdir(workspace, { mode: 0o700 });
+  for (const machine_id of [joined_machine, HOME_MACHINE_ID]) {
+    const seen = performance.now() + 120_000;
+    for (;;)
+      try {
+        await smoke_file_turn(
+          url,
+          { workspace, model: 'TEST', reply: DEFAULT_BACKEND_PEER_REPLY },
+          machine_id,
+        );
+        break;
+      } catch (error) {
+        if (performance.now() > seen) throw error;
+        await delay(5_000);
+      }
+  }
+}
 async function refuse_duplicate() {
   const duplicate = await run_release_command(
     [
@@ -372,7 +736,8 @@ async function installed_names(ticket: string, conversation: string, file: strin
   const linux = system === 'linux';
   const directory = join(home, linux ? '.config/systemd/user' : 'Library/LaunchAgents');
   const joined = joined_job_now();
-  const labels = [...(linux ? linux_jobs : home_jobs), joined];
+  const joined_root = linux ? linux_join_root : mac.state;
+  const labels = [...(linux ? linux_jobs : home_jobs).map(home_job_now), joined];
   const starts = await Promise.all(
     labels.map(async (label) => {
       const path = start_file(label);
@@ -388,23 +753,19 @@ async function installed_names(ticket: string, conversation: string, file: strin
     }),
   );
   if (service === 'com.panels.home') {
-    await absent(
-      join(
-        home,
-        linux ? '.local/share/regular-staff-home' : 'Library/Application Support/RegularStaff',
-      ),
-    );
-    await absent(
-      join(
-        home,
-        linux
-          ? '.local/share/regular-staff-machine'
-          : 'Library/Application Support/RegularStaffMachine',
-      ),
-    );
+    if (!moved) await absent(new_place);
+    // A joined computer takes its new folder in its own update. The old name still leads there.
+    const folder = linux
+      ? INSTALLED_NAMES.linux_joined_machine_folder
+      : INSTALLED_NAMES.mac_joined_machine_data_folder;
+    const at = (name: string) => join(home, linux ? '.local/share' : '', name);
+    if (joined === joined_job) await absent(at(folder.newest));
+    else assert.equal(await realpath(at(folder.earlier[0]!)), await realpath(at(folder.newest)));
     assert.deepEqual(
       (await readdir(directory)).filter(
-        (name) => name.startsWith('com.regularstaff.') || name === 'regular-staff-machine.service',
+        (name) =>
+          (name.startsWith('com.regularstaff.') || name === 'regular-staff-machine.service') &&
+          !name.startsWith(INSTALLED_NAMES.home_service.newest),
       ),
       joined === joined_job ? [] : [basename(start_file(joined))],
     );
@@ -426,8 +787,9 @@ async function installed_names(ticket: string, conversation: string, file: strin
       conversation,
       file,
       ticket,
-      home: await directory_identity(root),
-      joined: await directory_identity(linux ? linux_join_root : mac.state),
+      home: { ...(await directory_identity(await realpath(root))), path: root },
+      // Its old name leads to the same folder after its own move.
+      joined: { ...(await directory_identity(await realpath(joined_root))), path: joined_root },
       folder: await directory_identity(join(root, 'data/files/tickets', ticket)),
     };
   } finally {
@@ -455,7 +817,8 @@ try {
       'home',
       '--port',
       String(port),
-      ...(qualifying ? [] : ['--time-zone', 'Asia/Tokyo']),
+      // Linux takes the zone of the computer, which the workflow sets.
+      ...(qualifying || system === 'linux' ? [] : ['--time-zone', 'Asia/Tokyo']),
       '--archive',
       archive,
       '--receipt',
@@ -484,13 +847,13 @@ try {
       assert.equal(
         record.prepare('SELECT owner_time_zone FROM attention_history_metadata').get()
           ?.owner_time_zone,
-        'Asia/Tokyo',
+        system === 'linux' ? 'Asia/Calcutta' : 'Asia/Tokyo',
       );
     } finally {
       record.close();
     }
     report.install_defaults =
-      'The selected reporting time zone was saved and no update token was written.';
+      'The expected reporting time zone was saved and no update token was written.';
   }
   // The package can boot without its shared styles, and a fallback page is HTML, so check the
   // actual CSS output.
@@ -688,11 +1051,26 @@ try {
   );
   report.service_pids = pids;
   await capture_processes(pids, new Set(pids));
-  if (qualifying) {
+  if (qualifying && process.env.MAC_LAUNCHER_QUALIFICATION === 'public') {
+    await Promise.all([rm(archive), rm(machine_archive)]);
+    await public_mac_update({
+      base,
+      root,
+      service,
+      port,
+      machine_id: named[0].machine_id,
+      installed: mac_now,
+    });
+  } else if (qualifying) {
     await Promise.all([rm(archive), rm(machine_archive)]);
     const current_candidate =
       (await readFile(join(base, 'candidate.sha'), 'utf8')).trim() === process.env.GITHUB_SHA;
     const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac_now) : undefined;
+    const old_names =
+      current_candidate &&
+      root !== join(home, newest_folder.newest) &&
+      service !== INSTALLED_NAMES.home_service.newest;
+    let ticket_folder = '';
     let original: Awaited<ReturnType<typeof installed_names>> | undefined;
     await qualify_installed_upgrade({
       base,
@@ -700,23 +1078,33 @@ try {
       async verify_home(phase, ticket, conversation, file) {
         const folder = join(root, 'data/files/tickets', ticket, 'artifacts');
         const marker = join(folder, 'original.txt');
+        ticket_folder = join('data/files/tickets', ticket, 'artifacts/original.txt');
         if (phase === 'before') {
           await mkdir(folder, { recursive: true });
           await writeFile(marker, conversation, { flag: 'wx' });
+          if (old_names) await add_logins();
         }
         const observed = await installed_names(ticket, conversation, file);
         assert.equal(await readFile(marker, 'utf8'), conversation);
         if (phase === 'before') original = observed;
         else {
-          // Only the job of the joined machine has a new name. It is the last one.
-          const others = (seen: typeof observed) => ({ ...seen, starts: seen.starts.slice(0, -1) });
+          // The last job is the one of the joined machine, and it moves in its own update.
+          const others = (seen: typeof observed) => ({ ...seen, starts: null });
           assert.deepEqual(others(observed), others(original!));
+          const jobs = (seen: typeof observed) =>
+            seen.starts.slice(0, -1).map(({ label }) => label);
+          assert.deepEqual(jobs(observed), jobs(original!).map(home_job_now));
           if (current_candidate)
             assert.equal(
               observed.starts.at(-1)!.label,
               phase === 'after' ? newest_joined_job : original!.starts.at(-1)!.label,
             );
         }
+        if (old_names)
+          await check_logins({
+            joined: phase === 'after' ? 'new' : 'old',
+            home: moved ? 'new' : 'old',
+          });
         await writeFile(
           join(evidence, 'names-' + phase + '.json'),
           JSON.stringify(observed, null, 2),
@@ -724,6 +1112,16 @@ try {
       },
       port,
       service,
+      service_now: () => home_job_now(service),
+      ...(old_names
+        ? {
+            async before_update(page) {
+              update_work = await manager_works(place, 'update');
+              page_states = await watch_update(page);
+            },
+            after_update: home_moves_in_its_update,
+          }
+        : {}),
       machine_id: named[0].machine_id,
       joined_state,
       joined_label: joined_job_now,
@@ -731,6 +1129,7 @@ try {
       async verify_rollback() {
         await launcher?.verify_rollback();
         if (!current_candidate) return;
+        if (old_names) await check_logins({ joined: 'old', home: moved ? 'new' : 'old' });
         const old = await run('rollback-panels', [join(bin, 'panels'), 'ticket', '--help']);
         const other = await run('rollback-staff', [join(bin, 'staff'), 'ticket', '--help']);
         // After the update of the home, a joined machine can still go back. The old command then
@@ -746,6 +1145,7 @@ try {
     // A manual replay can target two releases that predate the second name.
     if (current_candidate) await check_staff();
     if (system === 'linux') await check_comeback_lines();
+    if (old_names) await home_goes_back_and_moves_again(ticket_folder, String(named[0].machine_id));
   } else {
     const workspace = join(base, 'conversation-workspace');
     await mkdir(workspace, { mode: 0o700 });
@@ -863,18 +1263,28 @@ try {
           report.journal_error = String(error);
         });
     }
-    const jobs =
+    const cleanup_job = (job: string) =>
+      process.env.MAC_LAUNCHER_QUALIFICATION === 'public' &&
+      existsSync(start_file(INSTALLED_NAMES.home_service.newest))
+        ? job.replace(service, INSTALLED_NAMES.home_service.newest)
+        : job;
+    const installed_jobs =
       system === 'linux'
-        ? [...(join_attempted ? [joined_job_now()] : []), ...(install_attempted ? linux_jobs : [])]
+        ? [
+            ...(other_joined ? [OTHER_COMPUTER] : []),
+            ...(join_attempted ? [joined_job_now()] : []),
+            ...(install_attempted ? linux_jobs.map(home_job_now) : []),
+          ]
         : [
             ...(join_attempted ? [joined_job_now()] : []),
             ...(install_attempted
               ? [
                   service + '.machine',
                   ...home_jobs.filter((job) => job !== service + '.machine').reverse(),
-                ]
+                ].map(home_job_now)
               : []),
           ];
+    const jobs = installed_jobs.map(cleanup_job);
     try {
       const pids = new Set<number>();
       const required_pids = new Set<number>();
@@ -981,7 +1391,10 @@ try {
       }
     }
   }
-  if (failed) report.result = 'failed';
+  if (failed) {
+    report.result = 'failed';
+    if (moved || report.home_move) report.last_move = await move_report();
+  }
   commands.seal();
   owner.seal();
   try {

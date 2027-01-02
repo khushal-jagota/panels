@@ -35,7 +35,7 @@ test('an agent creation records the real Manager or Ticket in the chat that aske
   const conversation_id = 'creating-chat';
   await f.core.start_conversation(
     new ConversationStartRequest({
-      account_id: null,
+      account_id: 'codex',
       conversation_id,
       model: 'model',
       workspace_folder: '/w',
@@ -88,7 +88,7 @@ test('an agent creation records the real Manager or Ticket in the chat that aske
     const chat = 'worker-chat';
     await f.core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: chat,
         model: 'model',
         workspace_folder: '/w',
@@ -198,7 +198,7 @@ test('an agent creation records the real Manager or Ticket in the chat that aske
     const author = 'author-chat';
     await f.core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: author,
         model: 'model',
         workspace_folder: '/w',

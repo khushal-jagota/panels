@@ -155,7 +155,7 @@ struct ConversationDelivery: Decodable, Sendable {
     let fate: String
     let refusalReason: String?
     var reason: String? = nil
-    var accepted: Bool { ["accepted", "recorded", "started", "injected", "queued"].contains(fate) }
+    var accepted: Bool { ["accepted", "recorded", "started", "injected", "queued", "uncertain"].contains(fate) }
     static let savedSessionMissingReason = "The saved session is missing."
     static let savedSessionMissing = savedSessionMissingReason + " Start a new conversation to go on."
     static func suppressedNote(_ reason: String?) -> String { Undelivered.note("Not delivered", reason ?? "no longer applicable") }

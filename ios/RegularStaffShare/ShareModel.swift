@@ -79,9 +79,31 @@ import Observation
     var isBusy: Bool { phase == .waiting || phase == .sending }
     var preparingKind: ShareItem.Kind? { items.first { $0.preparing }?.kind }
 
+    var hasUnreadableLink: Bool { items.contains(where: \.unreadableLink) }
+
+    var canSendWithoutLink: Bool {
+        client != nil && destination != .choose && !isBusy && hasNote && preparingKind == nil && hasUnreadableLink
+    }
+
+    func retryLinks() async {
+        guard phase == .ready, preparingKind == nil else { return }
+        let links = items.filter(\.unreadableLink)
+        guard !links.isEmpty else { return }
+        phase = .waiting
+        for link in links {
+            guard let provider = link.linkProvider else { continue }
+            link.preparing = true
+            await ShareItems.prepare([provider], for: [link])
+        }
+        phase = .ready
+    }
+
     var canSend: Bool {
         guard client != nil, destination != .choose, !isBusy else { return false }
-        return hasNote || items.contains { $0.error == nil }
+        guard !hasUnreadableLink else { return false }
+        return hasNote || items.contains { item in
+            item.error == nil && (item.preparing || item.piece != nil || item.text?.contains { !$0.isWhitespace } == true)
+        }
     }
 
     func load(_ providers: [NSItemProvider], titles: [String?] = []) async {
@@ -131,8 +153,11 @@ import Observation
         }
     }
 
-    func send() async {
-        guard canSend, let client else { return }
+    func send(withoutUnreadableLinks: Bool = false) async {
+        guard let client else { return }
+        if withoutUnreadableLinks {
+            guard canSendWithoutLink else { return }
+        } else if !canSend { return }
         let sentAt = sentAt ?? Date()
         self.sentAt = sentAt
         if items.contains(where: \.preparing) {
@@ -146,6 +171,7 @@ import Observation
             phase = .ready
             guard canSend else { return }
         }
+        guard preparingKind == nil, withoutUnreadableLinks || !hasUnreadableLink else { return }
         phase = .sending
         let owner: ConversationOwner, destinationID: String
         switch destination {
@@ -153,7 +179,7 @@ import Observation
         case .chief: owner = .chief; destinationID = "chief"
         case .manager(let manager): owner = .manager(manager.id); destinationID = manager.id
         }
-        let included = items.filter { $0.error == nil }
+        let included = items.filter { $0.error == nil && !$0.unreadableLink }
         let text = ([message.trimmingCharacters(in: .whitespacesAndNewlines)] + included.compactMap(\.text))
             .filter { !$0.isEmpty }.joined(separator: "\n\n")
         func send(_ files: [ConversationSend.Piece]) -> ConversationSend {
@@ -208,7 +234,10 @@ import Observation
                 finish()
             }
         } catch {
-            if mayHaveArrived { fail(.unconfirmed(sameID: true), "", .mayHaveArrived) }
+            if mayHaveArrived && keep(.retry, note: "") {
+                ShareFiles.clear()
+                finish()
+            } else if mayHaveArrived { fail(.unconfirmed(sameID: true), "", .mayHaveArrived) }
             else { fail(.refused, Undelivered.note("Not delivered", ServerConnectionFailure(error) == nil ? error.localizedDescription : "Your home could not be reached"), .neverLeft) }
         }
     }

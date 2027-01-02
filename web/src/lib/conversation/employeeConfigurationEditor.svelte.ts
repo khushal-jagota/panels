@@ -25,7 +25,6 @@ export function createEmployeeConfigurationEditor(
   let saving = $state(false);
   let saveError = $state<unknown>(null);
   let disposed = false;
-  /** A Worker type names no account, so its value has no such field and its picker has one row for each program. */
   let namesAccount = $derived(selected.employee_account_id !== undefined);
   let cards = $derived(accountCards(backends));
   let savedRow = $derived(namesAccount ? chosenAccountId(backends, selected.employee_backend, selected.employee_account_id) : selected.employee_backend);
@@ -110,13 +109,7 @@ export function createEmployeeConfigurationEditor(
     get saveError() { return saveError; },
     loadBackends,
     browseBackend(row: string) {
-      const card = cards.find(candidate => candidate.account_id === row);
       browsed = row === savedRow ? null : row;
-      // Another account of the same program keeps the model and the reasoning, so nothing is left to choose.
-      if (namesAccount && browsed !== null && card?.backend_key === selected.employee_backend) {
-        browsed = null;
-        void persist({ ...selected, employee_account_id: row });
-      }
     },
     stopBrowsing() { browsed = null; },
     chooseModel(model: string, reasoningEffort: string | null) {
@@ -124,7 +117,7 @@ export function createEmployeeConfigurationEditor(
         employee_backend: snapshot?.backend_key ?? selected.employee_backend,
         employee_launch_model: model,
         employee_launch_reasoning_effort: reasoningEffort,
-        ...(!namesAccount ? {} : { employee_account_id: browsed === null ? selected.employee_account_id : snapshot?.accounts ? browsed : null })
+        ...(!namesAccount ? {} : { employee_account_id: browsed === null ? selected.employee_account_id : browsed })
       });
     }
   };

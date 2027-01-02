@@ -778,11 +778,24 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
     db.write((tx) => write_create_ticket(tx, { ...input, ...backendOnly }, CHIEF, now)),
   ).toThrow(error);
   expect.soft(() => change('Default', backendOnly)).toThrow(error);
+  expect(() =>
+    createSchedule('Missing', { ...input, ...backendOnly, employee_launch_model: 'older-exact' }),
+  ).toThrow('Choose an account for the scheduled Worker.');
   const saved = createSchedule('Fruit', {
     ...input,
     ...backendOnly,
+    employee_account_id: backend,
     employee_launch_model: 'older-exact',
   });
+  expect(saved.ticket!.input.employee_account_id).toBe('claude');
+  expect(() =>
+    change('Fruit', {
+      stage_reviewers: {
+        ...saved.ticket!.reviewers,
+        needs_brief: { kind: 'agent', id: 'claude/sample/high' },
+      },
+    }),
+  ).toThrow('Choose an account for claude.');
   const src = new TicketModelSnapshots();
   src.models = ['newer'];
   src.model = 'newer';
@@ -801,6 +814,7 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
   expect(row().result).toBe('created');
   const first = read(db, row().last_ticket_id!);
   expect(first.employee_launch_model).toBe('older-exact');
+  expect(first.employee_account_id).toBe(saved.ticket!.input.employee_account_id);
   expect(first.title).toBe('Count fruit');
   db.write((tx) => {
     apply(tx, 'delete', first.id, { principal: OWNER, now: due });
@@ -887,13 +901,15 @@ test('model checks reject disabled models and display names, and only a default 
     machine === grant.machine_id ? { retained: () => null, snapshot: refresh } : null,
   );
   const target = grant.machine_id;
-  expect(await discover_model(db, target, backend, '', null)).toBe('new-choice');
+  expect(await discover_model(db, target, backend, '', null)).toBe('');
+  expect(refresh).not.toHaveBeenCalled();
+  expect(await discover_model(db, target, backend, '', backend)).toBe('new-choice');
   expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
   refresh.mockClear();
   expect(await discover_model(db, target, backend, 'future-choice', null)).toBe('future-choice');
   expect(refresh).not.toHaveBeenCalled();
   const check = (name: string) =>
-    db.read((sql) => require_usable_model(sql, backend, name, target, null));
+    db.read((sql) => require_usable_model(sql, backend, name, target, backend));
   check('previous');
   db.write((tx) =>
     tx.run('INSERT INTO backend_model_enablement VALUES(?,?,0)', ['claude', 'previous']),
@@ -938,14 +954,14 @@ test('model checks reject disabled models and display names, and only a default 
       sender_label: 'test',
       now,
       pick: pick
-        ? { backend_key: backend, account_id: null, model: pick, reasoning_effort: null }
+        ? { backend_key: backend, account_id: backend, model: pick, reasoning_effort: null }
         : null,
     });
   };
   const probe = new Deferred<typeof card>();
   const snapshot = vi.fn(() => probe.promise);
   bind_model_source(db, () => ({ retained: () => null, snapshot }));
-  const discovery = discover_model(db, target, backend, '', null);
+  const discovery = discover_model(db, target, backend, '', backend);
   expect(snapshot).toHaveBeenCalledOnce();
   snapshot.mockClear();
   const check_launches = async () => {
@@ -970,14 +986,14 @@ test('model checks reject disabled models and display names, and only a default 
     shared_workspace_folder: '',
     machine_id: target,
     manager_id: 'synthetic',
-    choice: { backend_key: backend, account_id: null, model: alias, reasoning_effort: null },
+    choice: { backend_key: backend, account_id: backend, model: alias, reasoning_effort: null },
   });
   const result = await send_to_agent_conversation(
     system,
     db,
     'manager_synthetic',
     text_message_content('agent opener'),
-    manager,
+    { ...manager, account_id: backend },
     { conversation_id: null, sender_label: 'test' },
   );
   expect(system.backend_model(result.conversation_id!)).toBe(alias);
@@ -992,7 +1008,7 @@ test('model checks reject disabled models and display names, and only a default 
     default_model_id: null,
     available_models: [],
   });
-  await expect(discover_model(db, target, backend, '', null)).resolves.toBe('');
+  await expect(discover_model(db, target, backend, '', backend)).resolves.toBe('');
   snapshot.mockClear();
   await check_launches();
 

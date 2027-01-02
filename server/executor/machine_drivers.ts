@@ -13,9 +13,10 @@ export function machine_driver_kinds(sql: ReadSql, machine_id: string): Readonly
  * computer has no login of its own, only the sign-ins that the home gives it.
  */
 export function machine_takes_accounts(sql: ReadSql, machine_id: string): boolean {
+  const lease = read_presence(sql, machine_id)?.lease;
   return (
-    read_presence(sql, machine_id)?.lease?.agent_accounts === true &&
-    !uses_home_sign_ins(sql, machine_id)
+    lease?.agent_accounts === true &&
+    (!uses_home_sign_ins(sql, machine_id) || lease.cloud_accounts === true)
   );
 }
 export function machine_can_run(

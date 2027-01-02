@@ -6,7 +6,7 @@
   import { untrack } from "svelte";
   import { askForSignIn } from "../../lib/conversation/signInRequest";
   import { modelDisplayName } from "../../lib/conversation/composer";
-  import { chosenModel, downloadWords, modelIdOf, saveMemory, searchKeyFailure, searchService, setupState, SETUP_STEPS, signedOutAgents,
+  import { chosenModel, downloadWords, modelIdOf, modelsOf, saveMemory, searchKeyFailure, searchService, setupState, SETUP_STEPS, signedOutAgents,
     type MemoryChoices, type MemoryView, type ModelUse, type SearchKey, type SearchServiceId, type SetupStep } from "../../lib/memory/memory";
   import { learnsFrom, WHAT_IT_LEARNS } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
@@ -100,7 +100,7 @@
   /** The agents of the two models stand in the choices from here on. A later new agent does not change them. */
   const keepModels = () => { edits = { ...edits, notes_model: chosenModel(view!, "notes"), memory_model: chosenModel(view!, "memory") }; void next(); };
   function modelName(use: ModelUse): string {
-    const agent = view?.agents.find(({ backend_key }) => backend_key === chosenModel(view, use)?.backend_key);
+    const agent = view && modelsOf(view.agents, chosenModel(view, use));
     return modelDisplayName(agent?.models.map(model => ({ ...model })) ?? [], modelId(use)) ?? "No model";
   }
 </script>
@@ -132,8 +132,8 @@
           <MemoryModelRow use="notes" {view} onchoose={notes_model => edit({ notes_model })} />
           <MemoryModelRow use="memory" {view} onchoose={memory_model => edit({ memory_model })} />
         </div>
-        {#each signedOut as agent (agent.backend_key)}
-          <p class="office-problem signed-out" role="alert">{agent.label} is not signed in on the home machine. <button type="button" class="office-link" onclick={() => askForSignIn({ backendKey: agent.backend_key, machineId: null })}>Sign in</button></p>
+        {#each signedOut as agent (agent.label)}
+          <p class="office-problem signed-out" role="alert">{agent.label} is not signed in on the home machine. <button type="button" class="office-link" onclick={() => askForSignIn({ backendKey: agent.backend_key, machineId: null, accountId: agent.account_id })}>Sign in</button></p>
         {/each}
         {#snippet buttons()}<Button variant="primary" disabled={saving || signedOut.length > 0 || !complete} onclick={keepModels}>Continue</Button>{@render failure()}{/snippet}
       </OfficeStep>

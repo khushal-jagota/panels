@@ -1,3 +1,4 @@
+import { choose_ticket_instructions } from '../starting_files/homes.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { keep_waiting_messages } from '../message_delivery/data/messages.ts';
 import {
@@ -58,7 +59,7 @@ import type {
   WorkMovePhase,
   WorkMoveSource,
 } from './contracts.ts';
-import { read_work, write_work_destination } from './data.ts';
+import { move_account, read_work, write_work_destination } from './data.ts';
 import { restart_review } from './reviews.ts';
 
 export interface WorkMoveServices {
@@ -238,7 +239,8 @@ export async function move_work(
             );
       if (!machine_can_run(machine_driver_kinds(sql, machine_id), work.backend))
         throw new PlannerError('validation', 'The selected machine cannot run this backend.');
-      const { backend, model, account_id } = work;
+      const { backend, model } = work;
+      const account_id = move_account(work);
       const refusal = account_refusal_for_move(sql, { program: backend, account_id, machine_id });
       if (refusal !== null) throw new PlannerError('validation', refusal);
       if (model !== null) require_usable_model(sql, backend, model, machine_id, account_id);
@@ -381,6 +383,7 @@ export async function move_work(
         const first = first_message(database, owner);
         if (owner.kind === 'ticket') {
           const ticket = database.read((sql) => read_ticket(sql, owner.id));
+          if (ticket.conversation_id === null) choose_ticket_instructions(database, ticket, now());
           const conversation_id =
             ticket.conversation_id ??
             (

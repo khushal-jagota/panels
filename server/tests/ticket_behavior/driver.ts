@@ -170,7 +170,7 @@ export interface Actor {
   delete(ticket: string, confirmation?: string): Promise<Response>;
   /** `run_on` is another agent, model or account for the Ticket. */
   restart_worker(ticket: string, run_on?: Body): Promise<Response>;
-  add_account(program: string, name: string): Promise<Response>;
+  add_account(program: string, name: string, present_name?: string): Promise<Response>;
   make_default_account(account_id: string): Promise<Response>;
   remove_account(account_id: string): Promise<Response>;
   /** `staff ticket rerun`. */
@@ -211,7 +211,7 @@ export interface World {
   /** Every prompt delivered so far, in order. */
   readonly deliveries: readonly Delivery[];
   /** How many times start admission refused a supervisor notice, so far. */
-  refused_notice_starts(): number;
+  refuse_next_notice_start(): void;
   /** The prompts delivered since the last call. */
   take(): Delivery[];
   /** Every command run the home sent to the Ticket's machine, in order. */
@@ -539,8 +539,8 @@ export async function open_world(): Promise<World> {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'behavior-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'behavior')");
     tx.run(
-      `INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) SELECT 1,manager_backend,manager_model,
-        manager_reasoning_effort FROM managers WHERE id='chief'`,
+      `INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort,employee_account_id) SELECT 1,manager_backend,manager_model,
+        manager_reasoning_effort,manager_account_id FROM managers WHERE id='chief'`,
     );
   });
   for (const [key, value] of Object.entries(environment(path))) vi.stubEnv(key, value);
@@ -590,17 +590,18 @@ export async function open_world(): Promise<World> {
       recorder_failures.push(error);
     }
   };
-  // Start admission's answers to supervisor notices, as the mover asked for them.
-  let refused_notice_starts = 0;
+  let refuse_notice = false;
   const try_start = AutomaticStartAdmission.prototype.try_start;
   vi.spyOn(AutomaticStartAdmission.prototype, 'try_start').mockImplementation(function (
     this: AutomaticStartAdmission,
     request,
+    decision,
   ) {
-    const admitted = try_start.call(this, request);
-    if (!admitted && request.identity.startsWith(NOTICE_SUBMISSION_PREFIX))
-      refused_notice_starts += 1;
-    return admitted;
+    if (refuse_notice && request.identity.startsWith(NOTICE_SUBMISSION_PREFIX)) {
+      refuse_notice = false;
+      return false;
+    }
+    return try_start.call(this, request, decision);
   });
   // Conversations whose next prompt the backend refuses, as a provider refusal does.
   const refusals: string[] = [];
@@ -761,7 +762,8 @@ export async function open_world(): Promise<World> {
         ),
       restart_worker: (ticket, run_on = {}) =>
         as('POST', `/tickets/${ticket}/restart-worker`, run_on),
-      add_account: (program, name) => as('POST', '/agent-accounts', { program, name }),
+      add_account: (program, name, present_name) =>
+        as('POST', '/agent-accounts', { program, name, present_name }),
       make_default_account: (id) => as('PATCH', `/agent-accounts/${id}`, { is_default: true }),
       remove_account: (id) => as('POST', `/agent-accounts/${id}/remove`, {}),
       rerun: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, { rerun_command: true }),
@@ -923,7 +925,9 @@ export async function open_world(): Promise<World> {
       );
       return command_run_credential_value(read, saved_keys());
     },
-    refused_notice_starts: () => refused_notice_starts,
+    refuse_next_notice_start: () => {
+      refuse_notice = true;
+    },
     take() {
       const fresh = deliveries.slice(taken);
       taken = deliveries.length;
@@ -1028,8 +1032,7 @@ export async function open_world(): Promise<World> {
       expect(body.startup).toMatchObject({ fate: 'started' });
       return body.id as string;
     },
-    // An iPhone app that is not updated still sends this body.
-    archive_manager: (id) => call('POST', `/managers/${id}/archive`, { tickets_to: 'chief' }, null),
+    archive_manager: (id) => call('POST', `/managers/${id}/archive`, {}, null),
     restore_manager: (id) => call('POST', `/managers/${id}/restore`, {}, null),
     async create(options = {}) {
       const body = ok(

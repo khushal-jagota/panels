@@ -69,7 +69,12 @@ export interface MemoryServiceOptions {
   now(): Date;
   announce(): void;
 }
-type WantedModel = { readonly backend_key: string; readonly model_id: string | null };
+type WantedModel = {
+  readonly backend_key: string;
+  /** Absent comes from a client that does not know accounts, such as the iPhone app. */
+  readonly account_id?: string | null;
+  readonly model_id: string | null;
+};
 /** Only what the person changes, with agents that can be unknown here. */
 export type WantedChoices = Partial<
   Omit<MemoryChoices, 'notes_model' | 'memory_model' | 'deep_model' | 'subagent_model'>
@@ -81,7 +86,7 @@ export type WantedChoices = Partial<
 };
 const memory_actions = (asks_first?: boolean) =>
   `Use staff memory use get_skill for explicit saves: ${memory_command('get_skill', '{"name":"brain-ops"}', asks_first)}. Each command takes its fields as JSON in this way. ` +
-  'Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"}, trace copies and use correct for a stated rule, remember with replaces for a fact alone or forget for withdrawal. Report the receipt and relay next.user_message to the User for approval. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back. Regular Staff also reads each chat after the day or the Ticket ends and files what the User said. A chat-only instruction, such as "do not save this", suppresses capture for that message without changing the standing setting; do not save the chat-only content as a preference. Regular Staff then leaves that message out too. If the memory has it already, take back the pages that came from it and what was written about its pictures and documents, or say what stays.';
+  'Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"} and trace copies, but file it the normal way, as what they said, also when they say "always" or "never": remember with replaces for a fact, forget for withdrawal, or edit_page on the page where it belongs. There are no rules, so do not use correct. Keep receipts, IDs and commands of the memory out of messages to the User, also when GBrain says to tell them to run one, and say in plain words what they need to know. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back. Regular Staff also reads each chat after the day or the Ticket ends and files what the User said. A chat-only instruction, such as "do not save this", suppresses capture for that message without changing the standing setting; do not save the chat-only content as a preference. Regular Staff then leaves that message out too. If the memory has it already, take back the pages that came from it and what was written about its pictures and documents, or say what stays.';
 const save_during_chat = (asks_first?: boolean) =>
   `Save during chats. Read the settings: ${memory_command('get_memory_settings', '{}', asks_first)}. ` +
   'Follow their current rule_text on substantive User messages. Use get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. If the User says that something is private, stays between you or is off the record, save it as GBrain does: remember with visibility "private", or a page with visibility: private as skills/conventions/page-privacy.md says. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
@@ -147,6 +152,11 @@ export class MemoryService {
   #models_are_missing = false;
   #copy_failed = false;
   #night: Promise<void> | null = null;
+  #agent_changes = 0;
+  /** A chosen account is used up. */
+  #waits_for_room = false;
+  #agents_seen = '';
+  #look_at_room: Promise<void> | null = null;
   /** Beside the other work, because many claims take some seconds. */
   #claims_read: Promise<void> = Promise.resolve();
   #work: Promise<void> = Promise.resolve();
@@ -262,6 +272,22 @@ export class MemoryService {
     this.#failed_downloads = 0;
     void this.#queue(() => this.#options.brain.try_again());
     this.#plan_night();
+  }
+  /** See `MemoryAgents.in_use`. */
+  get agents_in_use(): string {
+    const choices = this.#choices;
+    return choices ? this.#options.agents.in_use(model_choices(choices)) : '';
+  }
+  /** What stopped with the agents before can go on with the ones of now. */
+  agents_changed(): void {
+    this.#agent_changes++;
+    const choices = this.#choices;
+    if (!choices?.enabled || choices.setup_step !== null || this.importing) return;
+    const again = this.#queue(async () => {
+      await this.#bring_up();
+      await this.#options.brain.try_again();
+    });
+    if (this.#state?.last_night?.completed === false) void again.then(() => this.#start_night());
   }
   async commands(caller: Principal): Promise<readonly MemoryCommandDescription[]> {
     this.#admit(caller);
@@ -486,7 +512,7 @@ export class MemoryService {
   async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
     const { agents, agent_tokens } = this.#options;
     const signal = this.#working.signal;
-    const answer = await agents.run(model_choices(this.#choices!), { ...work, signal });
+    const answer = await agents.run(() => model_choices(this.#choices!), { ...work, signal });
     agent_tokens.add(answer.input_tokens + answer.output_tokens, this.#now);
     return answer;
   }
@@ -502,6 +528,11 @@ export class MemoryService {
   }
   start(): void {
     this.#adopt_copy_choices();
+    this.#options.folder.upgrade_accounts((program) => {
+      const previous = this.#options.agents.accounts(program).find((one) => one.is_default);
+      // Before account records existed the program ID denoted its original login.
+      return previous?.account_id ?? program;
+    });
     if (!this.available) return;
     if (this.#choices?.enabled) this.#apply();
     this.#timer = setInterval(() => {
@@ -522,7 +553,7 @@ export class MemoryService {
     const { brain, agents, search, mac } = this.#options;
     mac.close();
     await Promise.all([brain.stop(stop), agents.stop(), search.stop()]);
-    await this.#night;
+    await Promise.all([this.#night, this.#look_at_room]);
     await Promise.all([this.#claims_read, this.#claims.settled()]);
   }
   async settled(): Promise<void> {
@@ -621,14 +652,24 @@ export class MemoryService {
   ): Promise<ModelChoice | null> {
     if (wanted === null) return null;
     const { backend_key, model_id } = wanted;
-    if (saved?.backend_key === backend_key && saved.model_id === model_id) return saved;
+    const same_agent = saved?.backend_key === backend_key ? saved : null;
+    const kept = same_agent?.account_id ?? null;
+    const named = wanted.account_id ?? kept;
+    if (same_agent?.model_id === model_id && kept === named) return same_agent;
     const options = await this.#options.agents.options();
     const agent = options.find((item) => item.backend_key === backend_key);
     if (agent === undefined)
       throw new PlannerError('invalid', 'This agent is not on the home machine');
-    if (model_id !== null && !agent.models.some((model) => model.model_id === model_id))
+    if (named === null && agent.accounts?.length !== 1)
+      throw new PlannerError('invalid', `Choose an account for ${agent.label}.`);
+    const account = agent.accounts?.find(
+      ({ account_id }) => named === null || account_id === named,
+    );
+    if (!account) throw new PlannerError('invalid', `${agent.label} does not have this account`);
+    const { models } = account;
+    if (model_id !== null && !models.some((model) => model.model_id === model_id))
       throw new PlannerError('invalid', `${agent.label} does not have this model now`);
-    return { backend_key: agent.backend_key, model_id };
+    return { backend_key: agent.backend_key, account_id: account.account_id, model_id };
   }
 
   #queue(work: () => Promise<void>): Promise<void> {
@@ -665,6 +706,7 @@ export class MemoryService {
       this.#options.announce();
     }
     const choices = this.#choices;
+    if (choices?.enabled) this.#look_for_room(choices);
     if (
       (this.importing && !this.import_read_only) ||
       this.#closed ||
@@ -677,9 +719,24 @@ export class MemoryService {
     if (activity === 'off' || this.#models_are_missing) return this.#apply();
     if (this.importing) return;
     const next = this.#state?.next_night;
-    if (activity !== 'on' || !next) return;
+    if (activity !== 'on' || !next || this.#waits_for_room) return;
     if (night_is_due(next, this.#local_time(choices), !this.#options.agents_work()))
       this.#plan_night();
+  }
+  /** `Memory` starts all waiting work again when `agents_in_use` changes. */
+  #look_for_room(choices: MemoryChoices): void {
+    const { agents, announce } = this.#options;
+    this.#look_at_room ??= agents
+      .waits_for_room(model_choices(choices), this.#working.signal)
+      .then((waits) => {
+        const { agents_in_use } = this;
+        if (waits === this.#waits_for_room && agents_in_use === this.#agents_seen) return;
+        this.#waits_for_room = waits;
+        this.#agents_seen = agents_in_use;
+        if (!this.#closed) announce();
+      })
+      .catch((error: unknown) => console.error('The memory could not look at its accounts', error))
+      .finally(() => (this.#look_at_room = null));
   }
   #may_download(): boolean {
     const kind = this.#start_problem?.kind;
@@ -715,7 +772,7 @@ export class MemoryService {
       console.error('The memory did not start', error);
       const silent = error instanceof SilentModel && model_choices(choices)[error.size];
       if (silent) {
-        problem = agents.did_not_answer(silent.backend_key);
+        problem = agents.did_not_answer(silent);
         this.#start_problem = null;
       } else {
         problem = this.#start_problem = start_problem(error);
@@ -778,19 +835,27 @@ export class MemoryService {
   /** A night that a stop ends has no end record, so it is due again after the start. */
   async #run_night(): Promise<void> {
     const started = this.#options.now();
+    const changes = this.#agent_changes;
+    const { agents, brain } = this.#options;
+    const used_up_before = agents.times_used_up;
     const { date } = this.#local_time(this.#choices!);
-    const night = await this.#options.brain.night();
+    const night = await brain.night();
     if (night === null) return;
+    // GBrain can end a night well although a part of it got no answer.
+    const was_used_up = agents.times_used_up !== used_up_before;
+    const completed = night.completed && !was_used_up;
     this.#update_state({
       last_night: {
         started_at: started.toISOString(),
         ended_at: this.#options.now().toISOString(),
-        completed: night.completed,
+        completed,
       },
-      next_night: days_after(date, this.#choices!.days_between_nights),
+      next_night: days_after(date, was_used_up ? 1 : this.#choices!.days_between_nights),
       health_problem: !night.healthy,
     });
     this.#read_claims();
+    // The agents before can be why it failed.
+    if (!completed && changes !== this.#agent_changes) this.#plan_night();
   }
   #read_claims(): void {
     const wanted = () => this.#choices?.enabled && this.#choices.suggests_claims;

@@ -278,6 +278,7 @@ export class MachineLeaseLoop {
       }),
       command_runs: true,
       agent_accounts: true,
+      cloud_accounts: true,
       account_switch: true,
       agent_access: true,
       prepare_steer_files: true,
@@ -285,7 +286,8 @@ export class MachineLeaseLoop {
       brings_ticket_files: true,
       brings_homes: true,
       can_sleep: this.options.can_sleep(),
-      ...(this.options.staff_command ? { staff_command: true } : {}),
+      // The files name the command `staff`.
+      ...(this.options.staff_command ? { staff_command: true, writes_starting_files: true } : {}),
       starts_reviewers: true,
       starts_subagents: true,
       removes_itself: true,

@@ -159,6 +159,7 @@ export class Runtime {
     };
     const { fault, metrics } = await this.runner.run({
       id: run.id,
+      agent: admission.agent,
       text: admission.script_text,
       context: {
         run_id: run.id,

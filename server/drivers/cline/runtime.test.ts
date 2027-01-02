@@ -1,3 +1,4 @@
+import { require_records } from '../../core/testing/records.ts';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -25,7 +26,7 @@ const listed = CLINE_PROVIDER_SETTINGS_PATH
   ? Object.keys(JSON.parse(readFileSync(join(dirname(CLINE_PROVIDER_SETTINGS_PATH), 'models.json'), 'utf8')).providers[provider].models)
   : [provider + '-model'];
 const offered = ['cline', 'cline-pass', 'openai-codex'].filter((id) => !state.ended || !id.startsWith('cline'));
-require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+${require_records}(process.stdin).on('data', (line) => {
   const { id, method } = JSON.parse(line);
   const reply = (body) => console.log(JSON.stringify({ jsonrpc: '2.0', id, ...body }));
   if (method === 'initialize')

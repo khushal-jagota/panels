@@ -28,7 +28,7 @@ A Ticket that still waits follows its Manager while both have the same Project, 
 
 A scheduled Ticket is a new Ticket at each run, so it starts with the Project that the Manager has then.
 
-The iPhone app cannot read a Manager with an empty Project, so the home sends it empty text (`server/ios_compatibility/manager_projects.ts`).
+An app receives `null` for the Project of a Manager without one.
 
 ## What the folder and repository do
 

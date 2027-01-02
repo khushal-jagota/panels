@@ -8,7 +8,8 @@ import {
   require_conversation_backend_key,
   require_non_worker_backend,
 } from '../conversation/contracts.ts';
-import { account_choice, with_saved_account } from '../agent_accounts/choice.ts';
+import { list_accounts } from '../agent_accounts/index.ts';
+import { account_choice, require_account, with_saved_account } from '../agent_accounts/choice.ts';
 import { record_commands, workflow_commands } from '../command_approvals/data.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
@@ -77,14 +78,26 @@ export const MAX_LEARNED_QUESTIONS = 5;
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
+export function worker_account(sql: ReadSql, program: string, named?: string | null): string {
+  const available = list_accounts(sql, program);
+  if (!named && available.length > 1) fail('Choose an account for this Worker type.');
+  const id = named ?? available[0]?.account_id ?? program;
+  require_account(sql, program, id);
+  return id;
+}
 export function resolve_launch_defaults(sql: ReadSql, raw: unknown): ManagedWorkerLaunchDefaults {
   const defaults = validate_launch_defaults(raw);
+  defaults.employee_account_id = worker_account(
+    sql,
+    defaults.employee_backend,
+    defaults.employee_account_id,
+  );
   require_usable_model(
     sql,
     require_conversation_backend_key(defaults.employee_backend),
     defaults.employee_launch_model,
     home_machine_id(sql),
-    null,
+    defaults.employee_account_id,
   );
   return defaults;
 }
@@ -133,7 +146,18 @@ export function update_worker_launch_defaults(
   database.write((tx) => {
     const stored = read_definition(tx, worker_type);
     const defaults = resolve_launch_defaults(tx, next);
-    write_definition(tx, change_launch_defaults(stored, edited_from, defaults), now);
+    write_definition(
+      tx,
+      change_launch_defaults(
+        stored,
+        with_saved_account(edited_from, {
+          employee_backend: stored.worker_profile.default_backend,
+          employee_account_id: stored.worker_profile.default_account_id ?? null,
+        }),
+        defaults,
+      ),
+      now,
+    );
   });
   database.read(load_worker_runtime_definitions);
   return database.read((sql) =>
@@ -257,20 +281,28 @@ export function save_worker_type_definition(
   return with_skill_publication_lock(options.database_parent, (root) => {
     const { definition, text } = database.write((tx) => {
       const stored = find_definition(tx, submitted.worker_type);
-      const definition = resolve_preset_save(
+      const resolved = resolve_preset_save(
         stored,
         edited_from,
         // The stored record names each design, so a repeat must name it too.
         keep_stage_designs(tx, submitted),
         skill !== null,
       );
-      const profile = definition.worker_profile;
+      const profile = {
+        ...resolved.worker_profile,
+        default_account_id: worker_account(
+          tx,
+          resolved.worker_profile.default_backend,
+          resolved.worker_profile.default_account_id,
+        ),
+      };
+      const definition = { ...resolved, worker_profile: profile };
       require_usable_model(
         tx,
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
         home_machine_id(tx),
-        null,
+        profile.default_account_id,
       );
       const name = profile.specialist_skill;
       if (stored?.worker_profile.specialist_skill !== name) {

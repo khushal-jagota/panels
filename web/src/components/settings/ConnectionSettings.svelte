@@ -95,7 +95,7 @@
   const rowsConnected = $derived([
     ...(connections.data?.cloud_accounts ?? []).map(account => ({ key: account.account_id, name: account.service_name, cloudAccount: account })),
     ...services.map(accounts => ({ key: accounts[0]!.service, name: accounts[0]!.service_name, accounts })),
-    ...ownSignIns(signIns.data?.sign_ins ?? []).map(signIn => ({ key: `agent:${signIn.backend_key}`, ...cloudAccount(signIn.backend_key, drivers.data?.drivers, signIn), account: signInLabel(signIn, drivers.data?.drivers), signIn })),
+    ...ownSignIns(signIns.data?.sign_ins ?? []).map(signIn => ({ key: `agent:${signIn.account_id ?? signIn.backend_key}`, ...cloudAccount(signIn.backend_key, drivers.data?.drivers, signIn), account: signInLabel(signIn, drivers.data?.drivers), signIn })),
   ].sort((a, b) => a.name.localeCompare(b.name)));
   const connected = $derived(new Set(services.map(accounts => accounts[0]!.service)));
   const connectedList = $derived(services.map(accounts => ({ service: accounts[0]!.service, name: accounts[0]!.service_name })));

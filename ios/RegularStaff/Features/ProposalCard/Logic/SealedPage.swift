@@ -268,6 +268,8 @@ struct SealedPage: Sendable {
             if (about !== "start" || presses || !ports[0]) return;
             presses = ports[0];
             presses.onmessage = ({ data: press }) => {
+              if (press.voiceFields) return say({ kind: "voiceFields" });
+              if (press.voiceBoxes) return say({ kind: "voiceBoxes", boxes: press.voiceBoxes });
               if (press.edited || typeof press.age === "number") {
                 next = 0;
                 say({ kind: "interaction", edited: press.edited === true });
@@ -288,6 +290,7 @@ struct SealedPage: Sendable {
               try { say({ kind: "link", whole: new URL(press.href, \(base)).href, direct: press.direct === true }); } catch {}
             };
           });
+          globalThis.regularStaffVoice = data => presses?.postMessage(data);
           globalThis.regularStaffTheme = (css, scheme) => {
             document.documentElement.style.colorScheme = scheme;
             frame()?.contentWindow.postMessage({ regularStaff: "theme", panels: "theme", css }, "*");
@@ -334,7 +337,7 @@ struct SealedPage: Sendable {
             if (written.startsWith("#") && !written.startsWith("#/")) return;
             if (!["http:", "https:"].includes(whole.protocol)) return;
             event.preventDefault();
-            if (event.isTrusted) webkit.messageHandlers.\(linkDoor).postMessage({ kind: "link", closed: isClosed(), whole: whole.href, direct: event.detail > 0 && link === downOn });
+            if (event.isTrusted) webkit.messageHandlers.\(linkDoor).postMessage({ kind: "link", whole: whole.href, direct: event.detail > 0 && link === downOn });
             return true;
           };
           // The home's own script in a closed page takes each press, so this one goes before it.
@@ -471,12 +474,4 @@ struct SealedPage: Sendable {
       });
     })();
     """
-}
-
-enum OutsideLink {
-    static let limit = 600
-    static func shown(_ url: URL) -> String {
-        let address = url.absoluteString
-        return address.count <= limit ? address : "\(address.prefix(limit))… and \(address.count - limit) more characters"
-    }
 }

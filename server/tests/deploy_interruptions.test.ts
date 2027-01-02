@@ -12,7 +12,6 @@ import {
   PromptDeliveryRefused,
   PromptDeliveryRefusalReason,
   PromptDeliveryStarted,
-  PromptDeliveryUncertain,
   PromptDispatchDecision,
 } from '../conversation/contracts.ts';
 import {
@@ -44,7 +43,7 @@ import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { worker_conversation_role_materials } from '../runtime/logic/conversation_start_resolution.ts';
 import { canonical_ticket_execution_refusal } from '../tickets/execution_admission.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { conversation_machine_refusal } from '../machines/conversation_machine.ts';
+import { start_refusals } from '../lifecycle/production_bindings.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import {
   reconcile,
@@ -331,10 +330,8 @@ test('the automatic opener carries its notice and notes after an intervening nat
   );
 });
 
-test('an uncertain Worker delivery errors the exact attempt once, even if the Ticket pauses', async () => {
+test('a lost Worker receipt keeps the recovery notice and raises no alert during a pause', async () => {
   const f = await interrupted_worker();
-  // The agent's own words stay with the conversation. The Ticket and its alert get the plain reason.
-  const reason = 'Recovery delivery is uncertain.';
   await f.child.configure('write_prompt', {
     error: { name: 'PromptWriteFailed', message: 'Provider lost its receipt' },
     barrier: 'uncertain-receipt',
@@ -348,32 +345,24 @@ test('an uncertain Worker delivery errors the exact attempt once, even if the Ti
   } finally {
     await f.child.release('uncertain-receipt');
   }
-  expect(await delivered).toBeInstanceOf(PromptDeliveryUncertain);
-  expect(f.interruption()).toMatchObject({
-    recovery_state: 'unable_to_resume',
-    detail: expect.stringContaining('Provider lost its receipt'),
-  });
+  expect(await delivered).toBeInstanceOf(PromptDeliveryQueued);
+  expect(f.interruption().recovery_state).toBe('awaiting_action');
   expect(f.attempt()).toMatchObject({
     attempt_id: f.resume_attempt_id,
-    state: 'errored',
+    state: 'queued',
     turn_number: null,
-    error_reason: reason,
+    error_reason: null,
   });
   f.database.write((tx) => reconcile(tx, [], now));
-  expect(await f.message('ordinary', 'Inspect before retry.')).toBeInstanceOf(
-    PromptDeliveryUncertain,
-  );
   f.database.read((sql) => {
-    expect(ticket_detail(sql, f.ticket_id, now, OWNER).worker_error_reason).toBe(reason);
-    expect(workspace_ticket(sql, f.ticket_id, OWNER)).toMatchObject({
-      worker_error_reason: reason,
-    });
-    const alerts = sql.all(
-      "SELECT recipient_kind,summary FROM needs WHERE ticket_id=? AND kind='error_alert'",
-      [f.ticket_id],
+    expect(ticket_detail(sql, f.ticket_id, now, OWNER).worker_error_reason ?? null).toBeNull();
+    expect(workspace_ticket(sql, f.ticket_id, OWNER)).not.toHaveProperty(
+      'worker_error_reason',
+      expect.any(String),
     );
-    expect(alerts).toEqual([{ recipient_kind: 'chief', summary: expect.stringContaining(reason) }]);
-    expect(JSON.stringify(alerts)).not.toContain('Provider lost its receipt');
+    expect(
+      sql.all("SELECT 1 FROM needs WHERE ticket_id=? AND kind='error_alert'", [f.ticket_id]),
+    ).toEqual([]);
   });
 });
 
@@ -536,7 +525,7 @@ test('a deleted legacy Ticket can be identified by its recorded Worker identity'
     const ticket = create(f.database);
     await f.core.start_conversation(
       new ConversationStartRequest({
-        account_id: null,
+        account_id: 'codex',
         conversation_id: 'core',
         model: 'model',
         role_materials: worker_conversation_role_materials(ticket.id),
@@ -1001,11 +990,11 @@ test('a non-Ticket recovery waits while its machine is away and runs once it ret
   const f = setup();
   try {
     await f.start();
+    const admission = f.core.write_admission;
     configure_conversation_start(f.database, {
       db_path: f.database_path,
       workspace_root: null,
-      execution_refusal: canonical_ticket_execution_refusal,
-      conversation_refusal: conversation_machine_refusal,
+      ...start_refusals(admission),
     });
     f.database.write((tx) => {
       tx.run('DELETE FROM machine_presence WHERE machine_id=?', [HOME_MACHINE_ID]);
@@ -1018,7 +1007,15 @@ test('a non-Ticket recovery waits while its machine is away and runs once it ret
     expect(f.children).toHaveLength(0);
     const references = f.database.read(select_recoveries).get('core')!;
     const identity = recovery_message_identity(references.map((ref) => ref.interruption_id));
+    // A home that goes to its new folder holds its own computer, and no other one.
+    admission.hold_computer(HOME_MACHINE_ID);
     f.database.write((tx) => seed_machine_lease(tx, HOME_MACHINE_ID));
+    await recover_conversations(f.core, f.database, { conversation_ids: ['core'] });
+    await recover_conversations(f.core, f.database, { startup: true });
+    expect(f.children).toHaveLength(0);
+    expect(f.database.read(select_recoveries).get('core')).toEqual(references);
+    expect(admission.holds_computer(ORIGINAL_MAC_MACHINE_ID)).toBe(false);
+    admission.release_computer();
     await recover_conversations(f.core, f.database, { conversation_ids: ['core'] });
     const before = f.store.read_events_after('core', 0);
     expect(

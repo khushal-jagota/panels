@@ -272,12 +272,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Sign in one time at the home for the agents of machines without their own sign-in.',
     'data',
   );
-  const SIGN_IN_AGENT = () => argument('backend', '<AGENT>', text, {});
+  const SIGN_IN_AGENT = () => [
+    argument('backend', '<AGENT>', text, {}),
+    option('account', '--account <NAME>', text, {
+      description: 'The account of the agent program.',
+    }),
+  ];
   command('agent-sign-in list', 'Show the agents that the home can keep a sign-in for.', [
     json_output(),
   ]);
   command('agent-sign-in start', 'Print the link that the User opens to sign in.', [
-    SIGN_IN_AGENT(),
+    ...SIGN_IN_AGENT(),
     option('another_account', '--another-account', boolean, {
       default: false,
       description: 'Use another account than the last one.',
@@ -287,13 +292,13 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command(
     'agent-sign-in finish',
     'Finish the sign-in with the address where the browser ended. Give it on stdin.',
-    [SIGN_IN_AGENT(), ...text_input('value'), json_output()],
+    [...SIGN_IN_AGENT(), ...text_input('value'), json_output()],
   );
   command(
     'agent-sign-in key',
     'Test and save the key that the User made for one agent. Give it on stdin.',
     [
-      SIGN_IN_AGENT(),
+      ...SIGN_IN_AGENT(),
       option('body_file', '--body-file <FILE>', readable_file, {
         description: 'Read the key from this file, or - for stdin. Default: stdin.',
       }),
@@ -301,7 +306,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
   );
   command('agent-sign-in sign-out', 'End the sign-in of the home for one agent.', [
-    SIGN_IN_AGENT(),
+    ...SIGN_IN_AGENT(),
     json_output(),
   ]);
 
@@ -677,7 +682,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('account', '--account <NAME>', text, {
       description:
-        'Account of that backend, by name (staff account list). Default: the default account.',
+        'Account of that backend, by name (staff account list). Required with several accounts.',
     }),
     option('frame_file', '--frame-file <FILE>', readable_file, {
       description:
@@ -950,7 +955,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   const subagentId = () => argument('subagent_id', '<SUBAGENT_ID>', text);
   command(
     'subagent start',
-    'Start a sub-agent in your folder. It sees only the task, not your chat, and its report comes to you as a message. It has your rights at most, and it cannot speak for you. You can have three at a time. Give each one its own files, so that they do not write over each other.',
+    'Start a sub-agent in your folder. It sees only the task, not your chat, and its report comes to you as a message. It has your rights at most, and it cannot speak for you. Give each one its own files, so that they do not write over each other.',
     [
       option('backend', '--backend <BACKEND>', text, {
         required: true,
@@ -961,7 +966,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('reasoning_effort', '--reasoning-effort <TEXT>', text),
       option('account', '--account <NAME>', text, {
-        description: 'The account of the program. Default: its default account.',
+        description: 'The account of the program. Required with several accounts.',
       }),
       option('title', '--title <TEXT>', text, {
         required: true,
@@ -1149,21 +1154,21 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'memory choices',
     'Show the state and the choices of the memory, or change the ones that you pass. Only the User and The Boss can change them.',
     [
-      option('notes_model', '--notes-model <AGENT[/MODEL]>', text, {
+      option('notes_model', '--notes-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Notes: the small model that reads finished work. Without MODEL, the newest one.',
+          'Notes: the small model that reads finished work. Give ACCOUNT when there are several. Without MODEL, the newest one.',
       }),
-      option('memory_model', '--memory-model <AGENT[/MODEL]>', text, {
+      option('memory_model', '--memory-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Memory: the middle model that sorts, checks and joins what it learned. Without MODEL, the newest one.',
+          'Memory: the middle model that sorts, checks and joins what it learned. Give ACCOUNT when there are several. Without MODEL, the newest one.',
       }),
-      option('deep_model', '--writing-model <AGENT[/MODEL]>', text, {
+      option('deep_model', '--writing-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Writing: the model that writes the pages and the guidance, and answers hard questions. Without MODEL, the newest one.',
+          'Writing: the model that writes the pages and the guidance, and answers hard questions. Give ACCOUNT when there are several. Without MODEL, the newest one.',
       }),
-      option('subagent_model', '--helpers-model <AGENT[/MODEL]>', text, {
+      option('subagent_model', '--helpers-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Helpers: the model for longer jobs that need tools. Without MODEL, the newest one.',
+          'Helpers: the model for longer jobs that need tools. Give ACCOUNT when there are several. Without MODEL, the newest one.',
       }),
       option('only_my_taste', '--only-my-taste <BOOLEAN>', boolean, {
         description:
@@ -1584,6 +1589,35 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group(
+    'starting-file',
+    'The instructions that an agent finds as files in its home when it starts. The sets are worker, manager, chief and worker-type:<worker type>. A change reaches only homes that are new after it. Only the User and The Boss can change a file.',
+    'config',
+  ).summary('Read and edit the files that new agents start with.');
+  const starting_file = () => [
+    argument('file_set', '<SET>', text, {}),
+    argument('path', '<PATH>', text, {}),
+  ];
+  command('starting-file delete', 'Take a file out of a set.', [...starting_file(), json_output()]);
+  command('starting-file list', 'List the files of each set, and when an agent reads them.', [
+    json_output(),
+  ]);
+  command('starting-file rename', 'Give a file another path in its set.', [
+    ...starting_file(),
+    argument('new_path', '<NEW_PATH>', text, {}),
+    json_output(),
+  ]);
+  command('starting-file save', 'Add a file to a set, or replace its text.', [
+    ...starting_file(),
+    option('read_when', '--read-when <TEXT>', text, {
+      description:
+        'When an agent reads the file, for example "At the start". It stands in the list of files in the home.',
+    }),
+    ...text_input(),
+    json_output(),
+  ]);
+  command('starting-file show', 'Print one file.', [...starting_file(), json_output()]);
+
   group('stalls', 'Alarm on stalled Regular Staff work.', 'host');
   command('stalls watchdog', 'Alarm once on each open stall and on a stale checker heartbeat.', [
     option('db_path', '--db <FILE>', readable_path('file', true), { required: true }),
@@ -1786,7 +1820,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('account', '--account <NAME>', text, {
         description:
-          'Account of the backend, by name (staff account list). Default: the saved one, or the first one on a cloud computer.',
+          'Account of the backend, by name (staff account list). Required with several accounts when naming a backend.',
       }),
       json_output(),
     ],

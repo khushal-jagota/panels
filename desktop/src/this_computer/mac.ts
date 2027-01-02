@@ -10,15 +10,9 @@ export const TAILSCALE_APP = '/Applications/Tailscale.app';
 /** macOS holds a Unix socket path in 104 bytes, its end byte included. */
 const SOCKET_PATH_BYTES = 104;
 
-export function homeRoot(account: string): string {
-  const folders = INSTALLED_NAMES.mac_home_folder;
-  const root = join(account, folders.newest);
-  return installFolderPathTooLong(root) ? join(account, folders.earlier[0]!) : root;
-}
-
 /** A home in its usual place. */
 export const mac: System = {
-  root: homeRoot(homedir()),
+  root: join(homedir(), INSTALLED_NAMES.mac_home_folder.newest),
   service: INSTALLED_NAMES.home_service.newest,
   temporaryFolder: tmpdir,
   homePackage: 'mac_home',
@@ -62,7 +56,7 @@ const MINIMUM_DARWIN_MAJOR = 24;
  * whole download. Give it the folder as the installer will resolve it. A refusal in plain words, or null.
  */
 export function installFolderPathTooLong(root: string): string | null {
-  const socket = join(root, 'data/executor-link/server.sock');
+  const socket = join(root, 'data/link/s.sock');
   if (Buffer.byteLength(socket) < SOCKET_PATH_BYTES) return null;
   return `The install folder's path is too long for macOS: ${root}. Regular Staff needs a shorter path, such as a macOS account with a shorter name.`;
 }

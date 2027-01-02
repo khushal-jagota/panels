@@ -85,8 +85,7 @@
     addHidden?: boolean;
     deferCapture?: boolean;
     onFiles: (files: File[], local?: boolean) => void;
-    /** The person tried to add files while `attachmentsDisabled` holds. */
-    onFilesRefused?: () => void;
+    onFilesRefused: (reason: string) => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
     onRetryAttachment: (upload: PendingAttachment) => void;
     voice?: {
@@ -386,6 +385,19 @@
     textareaMeasurement = null;
   });
 
+  let filesDisabled = $derived(disabled || attachmentsDisabled || addHidden);
+
+  function filesRefused(): void {
+    onFilesRefused("The file was not added. Try attaching it again.");
+  }
+
+  function filesPicked(): void {
+    if (!fileInput?.files?.length) return;
+    if (filesDisabled) filesRefused();
+    else onFiles(Array.from(fileInput.files));
+    fileInput.value = "";
+  }
+
   export function chooseFiles(): void {
     fileInput?.click();
   }
@@ -424,7 +436,7 @@
   style:min-height={held !== null ? `${held.box}px` : undefined}
   role="group"
   aria-label={label ?? "Composer"}
-  use:attachmentSurface={{ disabled: disabled || attachmentsDisabled || addHidden, onFiles, onRefused: disabled ? undefined : onFilesRefused, onDragChange: (active) => dragging = active }}
+  use:attachmentSurface={{ disabled: filesDisabled, onFiles, onRefused: filesRefused, onDragChange: (active) => dragging = active }}
   onmousedown={keepTheFieldFocused}
   onclick={focusTheFieldFromTheBox}
   {...boxAttributes}
@@ -520,7 +532,7 @@
           onFile={() => fileInput?.click()} {onCommand}
         />
         <input bind:this={fileInput} class="chat-image-input" data-conversation-file-input type="file" multiple
-          onchange={() => { onFiles(Array.from(fileInput?.files ?? [])); if (fileInput) fileInput.value = ""; }} />
+          onchange={filesPicked} />
       {/if}
 
       {#snippet microphone()}

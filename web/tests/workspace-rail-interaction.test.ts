@@ -43,7 +43,9 @@ describe("approved rail interaction", () => {
     expect(readRailWidth(storage)).toBeNull();
     saveRailWidth(storage, 700);
     expect(readRailWidth(storage)).toBe(520);
-    expect(clampRailWidth(10)).toBe(232);
+    expect(clampRailWidth(10)).toBe(288);
+    values.set(RAIL_WIDTH_STORAGE_KEY, "232");
+    expect(readRailWidth(storage)).toBe(288);
     expect(railWidthForKey(300, "ArrowLeft")).toBe(292);
     expect(railWidthForKey(300, "ArrowRight", true)).toBe(324);
     expect(railWidthForKey(518, "ArrowRight")).toBe(520);

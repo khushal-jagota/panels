@@ -27,7 +27,7 @@ test('only the saved home itself can say that this Mac was removed', async () =>
   const otherRefusal = await serve(refuse('gone'));
   try {
     let held = home.address;
-    const ask = (address) => savedHomeRemovedThisMac(address, { 'x-panels-client': '{}' }, fetch, () => held === home.address);
+    const ask = (address) => savedHomeRemovedThisMac(address, { 'x-regular-staff-client': '{}' }, fetch, () => held === home.address);
     assert.equal(await ask(home.address), true);
     assert.equal(await ask(redirecting.address), false);
     assert.equal(await ask(otherRefusal.address), false);

@@ -15,24 +15,32 @@ import { is_cloud_computer } from './data.ts';
 export async function offered_cards(
   database: Database,
   machine_id: string,
-): Promise<BackendSnapshot[] | null> {
+): Promise<Map<string, BackendSnapshot> | null> {
   if (!database.read((sql) => is_cloud_computer(sql, machine_id))) return null;
-  return (await cloud_computers(database).offers()).map(offered_card);
+  const cards = new Map<string, BackendSnapshot>();
+  for (const agent of await cloud_computers(database).offers()) {
+    if (!cards.has(agent.backend_key))
+      cards.set(agent.backend_key, unsigned_card(parse_backend_instance_id(agent.backend_key)));
+    cards.set(agent.account_id ?? agent.backend_key, offered_card(agent));
+  }
+  return cards;
 }
 /** The card of an agent that does not work on this cloud computer. A person can still choose it. */
 export async function card_from_home(
   database: Database,
   backend_key: BackendInstanceId,
+  account_id: string = backend_key,
 ): Promise<BackendSnapshot> {
-  const [agent] = await cloud_computers(database).offers(backend_key);
-  return agent === undefined
-    ? {
-        ...empty_machine_snapshot(backend_key, 'This agent has no sign-in at the home.'),
-        installed: true,
-        identity: identity('unauthenticated'),
-      }
-    : offered_card(agent);
+  const agent = (await cloud_computers(database).offers(backend_key)).find(
+    (one) => (one.account_id ?? one.backend_key) === account_id,
+  );
+  return agent === undefined ? unsigned_card(backend_key) : offered_card(agent);
 }
+const unsigned_card = (backend_key: BackendInstanceId): BackendSnapshot => ({
+  ...empty_machine_snapshot(backend_key, 'This agent has no sign-in at the home.'),
+  installed: true,
+  identity: identity('unauthenticated'),
+});
 const offered_card = ({ backend_key, models }: OfferedAgent): BackendSnapshot => ({
   ...empty_machine_snapshot(parse_backend_instance_id(backend_key)),
   installed: true,

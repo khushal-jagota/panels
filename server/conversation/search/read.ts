@@ -264,17 +264,42 @@ function snippet_sql(index: SearchIndex): string {
     FROM ${index} WHERE ${index} MATCH ? AND rowid=CAST(? AS INTEGER)`;
 }
 
+const SEARCH_BUSY_TIMEOUT_MS = 5_000;
+const SEARCH_CACHE_SIZE_KIB = -65_536;
+
+export function open_search_database(database_path: string): BetterSqlite3.Database {
+  const database = new BetterSqlite3(assert_test_database_path(database_path), {
+    readonly: true,
+    fileMustExist: true,
+    timeout: SEARCH_BUSY_TIMEOUT_MS,
+  });
+  try {
+    database.pragma('query_only = ON');
+    database.pragma(`cache_size = ${SEARCH_CACHE_SIZE_KIB}`);
+    database.pragma(`busy_timeout = ${SEARCH_BUSY_TIMEOUT_MS}`);
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+  return database;
+}
+
+export function search_messages_on(
+  database: BetterSqlite3.Database,
+  caller: SearchCaller,
+  query: SearchQuery,
+): SearchResults | null {
+  return database.transaction(() => search_page(database, caller, query))();
+}
+
 export function search_messages(
   database_path: string,
   caller: SearchCaller,
   query: SearchQuery,
 ): SearchResults | null {
-  const database = new BetterSqlite3(assert_test_database_path(database_path), {
-    readonly: true,
-    fileMustExist: true,
-  });
+  const database = open_search_database(database_path);
   try {
-    return database.transaction(() => search_page(database, caller, query))();
+    return search_messages_on(database, caller, query);
   } finally {
     database.close();
   }

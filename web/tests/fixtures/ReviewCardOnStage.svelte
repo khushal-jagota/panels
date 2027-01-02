@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** A Review card beside the Stage's top line, which draws the card's buttons outside the card. */
+  /** A Review card beside the Stage's top line. */
   import { untrack } from "svelte";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
   import ReviewPersonCard from "../../src/components/ReviewPersonCard.svelte";

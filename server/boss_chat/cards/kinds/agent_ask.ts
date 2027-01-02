@@ -14,7 +14,7 @@ import { conversation_event_payload_from_canonical_json } from '../../../convers
 import { mutable_conversation } from '../../../conversation/routes.ts';
 import { OWNER } from '../../../core/contracts.ts';
 import type { ReadSql } from '../../../core/database/contracts.ts';
-import { visible } from '../../../shared/connection_answers.ts';
+import { sessionAnswer, visible } from '../../../shared/connection_answers.ts';
 import type { PendingAsk } from '../../../shared/navigation.ts';
 import { keep_files } from '../../files.ts';
 import type { CardButton, CardField, FieldValue, FormValues, Pressed } from '../../place.ts';
@@ -186,9 +186,9 @@ function readable(detail: string): string {
 }
 const permission_text = (who: string, ask: Permission): string =>
   paragraphs(
-    `**Allow this?** ${who}`,
-    ask.reason && visible(ask.reason),
-    visible(ask.title),
+    [`**${visible(ask.title)}**`, ask.reason && visible(ask.reason), who]
+      .filter(Boolean)
+      .join('\n'),
     ask.detail?.trim() && code(visible(readable(ask.detail))),
   );
 const is_no = ({ option_kind }: { option_kind: string }) => option_kind.startsWith('reject');
@@ -220,7 +220,8 @@ function permission_result(
   const option =
     asked?.kind === 'permission_asked' &&
     asked.options.find((offered) => offered.option_id === option_id);
-  return `You answered: ${option ? option.label : option_id}`;
+  const label = option ? option.label : option_id;
+  return sessionAnswer(label) ?? `You answered: ${label}`;
 }
 
 type Question = Questions['questions'][number];

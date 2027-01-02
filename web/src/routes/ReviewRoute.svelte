@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { visit } from "../lib/pageMove/visit";
+  import { replaceAddress, visit } from "../lib/pageMove/visit";
   import { onDestroy, tick, untrack, setContext } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { is_brief_field } from "../../../server/shared/workflow";
@@ -7,10 +7,10 @@
   import { createQuery } from "../lib/createQuery";
   import type { ViewerTarget } from "../lib/filePreview";
   import { offerLeftDrag } from "../lib/phone/leftDrag";
-  import { keepLayer } from "../lib/pageMove/travel.svelte";
+  import { keepLayer, phonePlace } from "../lib/pageMove/travel.svelte";
   import { createArtifactOnThePage } from "../lib/pageMove/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
-  import { viewerFades } from "../lib/pageMove/artifactViewer.svelte";
+  import { leaveFile } from "../lib/pageMove/steps";
   import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts";
   import { prepareNextPictures } from "../lib/review/nextPictures";
   import { forgetPreviews } from "../lib/chatMediaPreview";
@@ -18,7 +18,7 @@
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import { navigationWorkingAgentCount, reviewProposalDetailMatches, reviewProposalIdentity } from "../lib/navigation/presentation";
   import { navigationApplication } from "../lib/navigation/application.svelte";
-  import { workspaceAddress } from "../lib/workspaceAddress";
+  import { reviewAddress, workspaceAddress } from "../lib/workspaceAddress";
   import type { NavigationReviewItem as ReviewItem } from "../lib/types";
   import ResourceState from "../components/ResourceState.svelte";
   import ReviewTicketCard from "../components/ReviewTicketCard.svelte";
@@ -68,7 +68,7 @@
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
   import { placeReview, showReviewPart } from "../lib/pageMove/arrival";
-  import { leaveReview, returnToReview, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
+  import { leaveReview, returnToReview, sayWaitingCards, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
   import { staffOf } from "../lib/reviewPage/facts";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
@@ -78,8 +78,10 @@
   import { isPageBox, pageBox, pressDecision } from "../lib/keyboard/pageBox";
   import { newOnPage, stopMissedPresses, tooEarly } from "../lib/review/pressAim";
 
-  let { selection, request = null, onTicket }: {
+  let { selection, file = null, request = null, onTicket }: {
     selection: number;
+    /** The open file in the address, and the card that it opened from. */
+    file?: { card: string; openFile: ViewerTarget } | null;
     /** Show this Ticket's card, for a decision that came back. */
     request?: { ticketId: string; at: number } | null;
     /** The Ticket whose card is on screen. */
@@ -97,7 +99,6 @@
   const refetchOnMount = held?.isActive() ? held.state.status === 'error' && 'always' : undefined;
   const reviewQueueQuery = createQuery(() => ({ ...queries.reviewQueue(), ...(refetchOnMount === undefined ? {} : { refetchOnMount }) }));
 
-  // Review is one page, so every way back to it opens where the owner left it.
   const back = returnToReview();
   let shown = $state.raw<ReviewShown>(back?.place.shown ?? { kind: 'end' });
   let kept = $state.raw<KeptMessages | null>(back?.kept ?? null);
@@ -208,10 +209,6 @@
     returnError = null;
   });
   let heldFile = $state<ViewerTarget | null>(null);
-  // The page a file is fading back to, while it holds still (see afterTheFile).
-  let landingPage = $state.raw<ReviewPage | null>(null);
-  const landing = $derived(landingPage !== null);
-
   let visibleSince = $state<number | null>(document.hidden ? null : Date.now());
   // An open file covers the page. Its own end starts the next visit.
   function visibilityChanged(): void {
@@ -247,7 +244,6 @@
   const now = $derived.by<{ shown: ReviewShown; page: ReviewPage | null; finished: boolean }>(() => {
     const page = pageOf(shown);
     const finished = shown.kind === 'card' && !page && queueLoaded;
-    if (landingPage) return { shown, page: landingPage, finished };
     if (heldFile) return { shown, page: page ?? heldPage, finished };
     if (!queueLoaded) return { shown, page, finished };
     const next = reconcileShown(shown, choiceQueue(), () => page !== null);
@@ -277,10 +273,10 @@
       });
     return () => controller.abort();
   });
-  const showFinal = $derived(queueLoaded && !landing && shownNow.kind === 'end');
+  const showFinal = $derived(queueLoaded && shownNow.kind === 'end');
   $effect.pre(() => {
     const { shown: next, page } = now;
-    if (!queueLoaded || landing || heldFile && !page) return;
+    if (!queueLoaded || heldFile && !page) return;
     untrack(() => {
       if (!sameShown(shown, next)) shown = next;
       heldPage = page;
@@ -486,24 +482,15 @@
   }
 
   // A decision, reply or Skip made under a file. If it finished the card, the file goes under the
-  // next one. If not, the file goes back to the card, which holds still before a part leaves.
-  async function afterTheFile(apply: () => void, exit: 'under' | 'drop'): Promise<void> {
-    if (!heldFile || landing) { apply(); return; }
-    if (exit === 'under' || !viewerFades() || !currentItem) {
+  // next one. If not, the file goes away at once.
+  function afterTheFile(apply: () => void, exit: 'under' | 'drop'): void {
+    if (heldFile) {
       deck.layerExit = exit;
       // The card behind the file must not show.
       if (exit === 'under') screenElement?.querySelector<HTMLElement>("[data-deck-item]:not([data-deck-leaving])")?.style.setProperty("visibility", "hidden");
-      void artifact.close(exit === 'drop');
-      apply();
-      return;
+      artifact.close(false);
     }
-    landingPage = currentPage;
-    try {
-      await artifact.close();
-    } finally {
-      landingPage = null;
-      apply();
-    }
+    apply();
   }
 
   /** Whether the owner saw this part. One that came in behind an open file is not seen. */
@@ -513,12 +500,12 @@
   }
 
   function skip(item: ReviewItem): void {
-    if (messageBusy || landing) return;
+    if (messageBusy) return;
     const key = itemKey(item);
     const card = cardsByKey.get(key);
     // Taken at the press: closing a file mounts the card again, and it reads its messages anew.
     const target = card?.skipTarget ? skipOfShown(card.skipTarget, partSeen) : null;
-    void afterTheFile(() => {
+    afterTheFile(() => {
       if (skipScope !== null && target) skipCard(skipScope, target);
       // If this fails, the card stays new.
       if (item.review_item_type === 'working_text') void skipWorkingText(item.text).catch(() => undefined);
@@ -532,7 +519,7 @@
 
   $effect(() => offerLeftDrag(() => {
     const item = currentItem, card = screenElement?.querySelector<HTMLElement>("[data-deck-item]:not([data-deck-leaving])");
-    return card && item && !showFinal && !messageBusy && !landing ? swipeCard(card, deck, () => skip(item)) : null;
+    return card && item && !showFinal && !messageBusy ? swipeCard(card, deck, () => skip(item)) : null;
   }));
 
   /** Bring a card back that → left behind. */
@@ -541,7 +528,7 @@
     trailLength = trail.length;
     broughtBack = { ...broughtBack, [key]: true };
     skippedInVisit = Object.fromEntries(Object.entries(skippedInVisit).filter(([each]) => each !== key));
-    void afterTheFile(() => {
+    afterTheFile(() => {
       deck.back = true;
       shown = { kind: 'card', key };
       void tick().then(() => { deck.back = false; });
@@ -564,7 +551,7 @@
     const page = currentPage;
     const before = previous;
     previous = page;
-    if (!page || page.card.key !== before?.card.key || heldFile || landing) return;
+    if (!page || page.card.key !== before?.card.key || heldFile) return;
     const parts = partsOnPage(page);
     if (!partsOnPage(before).some(old => !parts.some(part => part.id === old.id))) return;
     const target = waitingPart(cardParts);
@@ -581,7 +568,7 @@
   function leaveEnded(card: CardPart): void {
     const item = currentItem;
     const leaves = lastToAct(card.id);
-    void afterTheFile(() => {
+    afterTheFile(() => {
       for (const { id } of card.parts) partsActedOn.add(id);
       if (item && leaves) chooseNext(itemKey(item));
     }, leaves ? 'under' : 'drop');
@@ -593,7 +580,7 @@
   function goToNewVersion(): void {
     const newest = newestProposal;
     if (!newest) return;
-    void afterTheFile(() => {
+    afterTheFile(() => {
       for (const { id, proposal, ended } of cardParts) if (proposal && ended) partsActedOn.add(id);
       if (screenElement) void showReviewPart(screenElement, newest.id);
     }, 'drop');
@@ -606,7 +593,7 @@
     const leaves = lastToAct(...done.map(({ id }) => id));
     // What ended before in the same box goes with it.
     const together = done.flatMap(({ parts }) => parts.map(({ id }) => id));
-    void afterTheFile(() => {
+    afterTheFile(() => {
       if (heldPage) heldPage = finishParts(heldPage, [...ids, ...together]);
       const byConversation = new Map<string, number[]>();
       for (const { conversation_id, sequence } of messages) byConversation.set(conversation_id, [...(byConversation.get(conversation_id) ?? []), sequence]);
@@ -623,12 +610,12 @@
   const unreadShown = $derived(partsOnPage(currentPage).flatMap(({ message, ended }) => message && !ended && messagesShown.has(message.id) ? [message] : []));
   const unreadCards = $derived(cardParts.filter(({ parts }) => parts.some(({ id }) => unreadShown.some((message) => message.id === id))));
   const pageMenu = $derived<PageMenuEntry[]>(unreadCards.length < 2 ? []
-    : [{ id: "mark-all-read", label: "Mark all read", disabled: messageBusy || landing || unreadCards.some(({ id }) => drafting.has(id)), run: () => messagesResolved(unreadShown, false) }]);
+    : [{ id: "mark-all-read", label: "Mark all read", disabled: messageBusy || unreadCards.some(({ id }) => drafting.has(id)), run: () => messagesResolved(unreadShown, false) }]);
 
   function askResolved(partId: string): void {
     const item = currentItem;
     const leaves = lastToAct(partId);
-    void afterTheFile(() => {
+    afterTheFile(() => {
       if (item && leaves) chooseNext(itemKey(item));
       busyParts = { ...busyParts, [partId]: false };
       void reviewQueueQuery.refetch();
@@ -642,36 +629,71 @@
   function proposalResolved(partId: string, waits: boolean): void {
     const item = currentItem;
     const leaves = cardParts.some(({ id }) => id === partId) && lastToAct(partId);
-    void afterTheFile(() => {
+    afterTheFile(() => {
       if (item && leaves) chooseNext(itemKey(item));
       if (!waits) void reviewQueueQuery.refetch();
     }, leaves ? 'under' : 'drop');
   }
 
+  function hold(next: ViewerTarget | null): void {
+    // The page comes back into view, so what arrived behind the file was waiting.
+    if (heldFile && !next && visibleSince !== null) visibleSince = Date.now();
+    heldFile = next;
+  }
+  // Each file is a step of the window's history. The step names its card, because Back and Forward can come
+  // to it from another card, or after the card was finished.
+  const fileAddress = $derived(file && reviewAddress(file.card, file.openFile));
+  let wasPhone = false;
+  $effect(() => {
+    const address = fileAddress;
+    if (phonePlace.on) { wasPhone = true; return; }
+    if (address && !queueLoaded) return;
+    untrack(() => {
+      // A phone holds the file without an address, so the window that got wider takes over what is open.
+      const grew = wasPhone;
+      wasPhone = false;
+      if (grew && !address && heldFile && currentItem) { replaceAddress(reviewAddress(itemKey(currentItem), heldFile)); return; }
+      if (grew && address && !heldFile) { leaveFile("#/review", false); return; }
+      if (!address || !file) { if (heldFile) hold(null); return; }
+      // The card on the screen can be finished elsewhere, and its files still open.
+      if (currentCard?.key !== file.card) {
+        const card = cardsByKey.get(file.card);
+        if (!card) { leaveFile("#/review", false); return; }
+        showCard(card);
+      }
+      hold(file.openFile);
+    });
+  });
+  $effect(() => sayWaitingCards(cardsByKey));
   const artifact = createArtifactOnThePage({
     shown: () => heldFile,
-    keep: (file) => {
-      // The page comes back into view, so what arrived behind the file was waiting.
-      if (heldFile && !file && visibleSince !== null) visibleSince = Date.now();
-      heldFile = file;
+    keep: (next, moves) => {
+      if (phonePlace.on) hold(next);
+      else if (next) { if (currentItem) visit(reviewAddress(itemKey(currentItem), next)); }
+      else {
+        // A decision brings the next card in now, and the address follows.
+        if (!moves) hold(null);
+        leaveFile("#/review", moves);
+      }
     },
     conversationState: () => "rest",
-    dismissConversation: () => undefined,
+    setConversation: () => undefined,
     root: () => screenElement,
   });
-  keepLayer("file", () => heldFile !== null, (open) => { if (!open) void artifact.close(); });
+  keepLayer("file", () => heldFile !== null, (open) => { if (!open) artifact.close(); });
   // The owner's own act finished the card under its file, such as a decision that waits.
   $effect(() => {
-    if (!heldFile || landing || !now.finished) return;
-    untrack(() => void afterTheFile(() => {}, 'under'));
+    if (!heldFile || !now.finished) return;
+    untrack(() => afterTheFile(() => {}, 'under'));
   });
-  let artifactCardKey: string | null = null;
+  let artifactCardKey: string | null = null, artifactFile: ViewerTarget | null = null;
   $effect(() => {
     const key = !showFinal && currentItem ? itemKey(currentItem) : null;
     const file = heldFile;
     untrack(() => {
-      if (file && artifactCardKey !== null && key !== artifactCardKey) artifact.close();
+      if (file && file === artifactFile && key !== artifactCardKey) artifact.close(false);
       artifactCardKey = key;
+      artifactFile = file;
     });
   });
 
@@ -714,12 +736,17 @@
   let rootElement = $state<HTMLElement | null>(null);
   let cardScroll = 0;
   let lastView: string | null = null;
+  let readScroll: (() => number) | null = null;
+  let scrollUnderFile = 0;
   $effect(() => {
+    // A card that comes back from under a file is a new one.
+    void coverEpoch;
     if (viewKey === 'none') return;
-    const top = lastView === null && viewKey === back?.place.card?.key ? back.place.scroll : 0;
+    const top = lastView === null && viewKey === back?.place.card?.key ? back.place.scroll : lastView === viewKey ? scrollUnderFile : 0;
     lastView = viewKey;
     cardScroll = 0;
     const position = placeReview(rootElement!, top);
+    readScroll = position.read;
     // The shortcut can leave before the browser delivers the last scroll event.
     const save = () => { cardScroll = position.read(); };
     window.addEventListener("page-leave", save);
@@ -753,7 +780,10 @@
   $effect.pre(() => {
     const isCovered = Boolean(artifact.shown);
     untrack(() => {
-      if (wasCovered && !isCovered && (!hasPageOfCard || deck.layerExit === "under")) coverEpoch += 1;
+      if (wasCovered && !isCovered && (!hasPageOfCard || deck.layerExit === "under")) {
+        scrollUnderFile = readScroll?.() ?? 0;
+        coverEpoch += 1;
+      }
       if (!wasCovered && isCovered) {
         layerOpening += 1;
         hasPageOfCard = openPage(artifact.shown!) !== undefined;
@@ -789,7 +819,7 @@
   const keysDecideProposal = $derived(Boolean((artifact.shown ? barPart : topPart)?.proposal));
 
   function passShortcutAvailable(action: ReviewPassAction | null): boolean {
-    return opened && (showFinal || currentItem !== null) && !landing && !artifact.shown && action !== null && !action.disabled && !keysHeld();
+    return opened && (showFinal || currentItem !== null) && !artifact.shown && action !== null && !action.disabled && !keysHeld();
   }
 
   function reviewerOpen(): boolean {
@@ -822,7 +852,7 @@
    *  Send. From a note or a reply, it is the decision of the card that box belongs to. From any
    *  other text box (a title being renamed, an ask's own words), the key is the box's. */
   function decisionButton(kind: "approve" | "sendBack", from: Element | null): HTMLButtonElement | null {
-    if (showFinal || landing || !currentItem || keysHeld()) return null;
+    if (showFinal || !currentItem || keysHeld()) return null;
     const scope = decisionScope();
     if (!scope) return null;
     let button: HTMLButtonElement | null;
@@ -889,7 +919,7 @@
     const stops = [
       registerShortcut({
         id: "go",
-        available: () => !landing && !keysHeld(),
+        available: () => !keysHeld(),
         run: (from) => {
           // A press that was meant for the card before must not decide this one.
           if (performance.now() - viewSince < 350) return;
@@ -901,7 +931,7 @@
         },
       }),
       registerShortcut({ id: "box", available: () => !keysHeld() && pageBox() !== null, run: () => pageBox()?.focus({ preventScroll: true }) }),
-      registerShortcut({ id: "previous", available: () => !landing && !messageBusy && !keysHeld(), run: () => { noteFollows = false; if (!cardBefore) { enterSidebar(); return; } if (shown.kind === 'card') ahead.push(shown.key); bringBack(cardBefore); } }),
+      registerShortcut({ id: "previous", available: () => !messageBusy && !keysHeld(), run: () => { noteFollows = false; if (!cardBefore) { enterSidebar(); return; } if (shown.kind === 'card') ahead.push(shown.key); bringBack(cardBefore); } }),
       registerShortcut({ id: "reviewNew", available: () => passShortcutAvailable(reviewNew), run: () => reviewNew?.run() }),
       registerShortcut({ id: "reviewSkipped", available: () => passShortcutAvailable(reviewSkipped), run: () => reviewSkipped?.run() }),
       registerShortcut({ id: "approve", available: (from) => decisionButton("approve", from) !== null,
@@ -911,12 +941,12 @@
       registerShortcut({ id: "sendBack", available: (from) => decisionButton("sendBack", from) !== null, target: (from) => decisionButton("sendBack", from), run: (from) => decideWithKey("sendBack", from) }),
       registerShortcut({
         id: "skip",
-        available: () => !showFinal && !landing && currentItem !== null && !keysHeld(),
+        available: () => !showFinal && currentItem !== null && !keysHeld(),
         run: () => { if (tooEarly()) return; noteFollows = false; if (currentItem) skip(currentItem); },
       }),
       registerShortcut({
         id: "openTicket",
-        available: () => !showFinal && !landing && currentItem?.review_item_type === 'page' && !keysHeld(),
+        available: () => !showFinal && currentItem?.review_item_type === 'page' && !keysHeld(),
         run: () => { if (currentItem && !tooEarly()) openTicket(currentItem); },
       }),
     ];
@@ -983,7 +1013,7 @@
 <div class="review-root" data-review-root bind:this={rootElement}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed && !openPage(artifact.shown)) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
+  <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed && !openPage(artifact.shown))} bind:this={screenElement} onclick={artifact.claimPress}>
       <ResourceState shape="block" layout="fill" loading={!opened} hasData={opened} loadingText="Loading review...">
         {#if opened}
         <ReviewDeck {deck} view={viewKey} final={showFinal}>
@@ -1052,7 +1082,7 @@
     <div class="review-layer" data-review-artifact data-deck-layer bind:this={layerElement}
       in:deckLayerIn|global={{ deck }} out:deckLayerOut={{ deck }} onclick={artifact.claimPress}>
       <ArtifactPreview target={artifact.shown} reloadSignal={artifact.reloadSignal} bind:element={artifact.element}
-        history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar} {answersTo}
+        history={artifact.history} onRefresh={artifact.refresh} onClose={artifact.close} bar={reviewBar} {answersTo}
         answersMessage={barMessage ? { conversationId: barMessage.conversation_id, sequence: barMessage.sequence } : undefined}
         revealed={artifact.revealed} onReveal={artifact.reveal} />
     </div>

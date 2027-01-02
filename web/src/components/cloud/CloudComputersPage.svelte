@@ -1,6 +1,8 @@
 <script lang="ts">
   import { createQuery } from "../../lib/createQuery";
   import { readSetupFacts } from "../../lib/cloud/setupFacts.svelte";
+  import Button from "../Button.svelte";
+  import { setUpCloud } from "../../lib/cloud/setup";
   import LeftComputerRow from "./LeftComputerRow.svelte";
   import { cloudAccount, cloudComputerState, CLOUD_SELLER, ownSignIns, signInLabel } from "../../lib/cloud/words";
   import { CLOUD } from "../../lib/machines/knownMachines.svelte";
@@ -19,9 +21,10 @@
   /** Their task or Manager is deleted, and only this page can still show them. */
   const left = $derived((computers.data?.computers ?? []).flatMap(({ machine_id, owner, problem }) => owner === null && (problem?.kind === "work_not_pushed" || problem?.kind === "setup_failed") ? [{ machine_id, problem }] : []));
   const inReview = $derived(new Set((review.data?.entries ?? []).flatMap(entry => entry.kind === "ticket" ? [entry.id] : [])));
+  const unsigned = $derived(setup.facts?.signIns.filter(item => item.account_name && item.state === "none") ?? []);
   const accounts = $derived(!setup.facts ? [] : [
     ...setup.facts.cloudAccounts.map(account => ({ key: account.account_id, name: CLOUD_SELLER.name, account: account.name })),
-    ...ownSignIns(setup.facts.signIns).map(item => ({ key: item.backend_key, name: cloudAccount(item.backend_key, setup.facts!.drivers, item).name, account: signInLabel(item, setup.facts!.drivers) })),
+    ...ownSignIns(setup.facts.signIns).map(item => ({ key: item.account_id ?? item.backend_key, name: cloudAccount(item.backend_key, setup.facts!.drivers, item).name, account: signInLabel(item, setup.facts!.drivers) })),
   ]);
 </script>
 
@@ -45,6 +48,15 @@
       <SettingsSection>
         {#each accounts as { key, name, account } (key)}
           <SettingsRow label={name} value={{ text: account ?? "" }} href={settingsHref("connections")} rowId={`cloud:account:${key}`} />
+        {/each}
+      </SettingsSection>
+    {/if}
+    {#if unsigned.length}
+      <SettingsSection>
+        {#each unsigned as item (item.account_id)}
+          <SettingsRow label={cloudAccount(item.backend_key, setup.facts?.drivers, item).name} rowId={`cloud:setup:${item.account_id}`}>
+            {#snippet actions()}<Button onclick={() => setUpCloud({ agent: item.account_id ?? item.backend_key })}>Set up</Button>{/snippet}
+          </SettingsRow>
         {/each}
       </SettingsSection>
     {/if}

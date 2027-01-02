@@ -53,10 +53,6 @@ async function settleArtifactDock(page: Page): Promise<void> {
 }
 
 const CURRENT_FILE = '[data-artifact-file]:not([data-artifact-file-leaving])';
-/** The browser sends no presses into a file's frame while the file fades in over the window. */
-async function fadeEnded(page: Page): Promise<void> {
-  await page.waitForFunction(() => !document.documentElement.hasAttribute('data-artifact-viewer-fade'), undefined, { timeout: WAIT_MS });
-}
 const CURRENT_HTML_FILE = `${CURRENT_FILE} iframe[data-file-preview-html]`;
 
 async function proveDockArtifactRetention(
@@ -91,7 +87,38 @@ async function proveDockArtifactRetention(
     await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
   }
 
-  await editDraftAndReturnToPreview('Keep this draft through full conversation');
+  const message = 'Keep this draft through full conversation';
+  await editDraftAndReturnToPreview(message);
+  if (layout === 'desktop' && label !== 'chief') {
+    const sidebar = page.locator('[data-stage-sidebar-button]:visible');
+    await settleArtifactDock(page);
+    const original = (await iframe.boundingBox())!;
+    async function checkLayout(hidden: boolean): Promise<void> {
+      await expect(sidebar).toHaveAccessibleName(hidden ? 'Show sidebar' : 'Hide sidebar');
+      await expect(iframe).toBeVisible();
+      await settleArtifactDock(page);
+      await expect(draft).toHaveValue(message);
+      await draft.click({ trial: true });
+      const preview = (await iframe.boundingBox())!;
+      expect(preview.y + preview.height).toBeLessThanOrEqual((await draft.boundingBox())!.y + 1);
+      expect(preview.x + preview.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+      if (hidden) {
+        expect(preview.width).toBeGreaterThan(original.width);
+        const button = (await sidebar.boundingBox())!;
+        expect((await artifact.locator('.ticket-artifact-opened').boundingBox())!.x).toBeGreaterThanOrEqual(button.x + button.width);
+      } else {
+        expect(preview.width).toBeCloseTo(original.width, 0);
+      }
+    }
+    await sidebar.click();
+    await checkLayout(true);
+    await artifact.locator('[data-ticket-artifact-close]').click();
+    await expect(artifact).toHaveCount(0);
+    await page.locator('a:visible[href*="index.html"]').first().click();
+    await checkLayout(true);
+    await sidebar.click();
+    await checkLayout(false);
+  }
   await settleArtifactDock(page);
   await frame.locator('[data-retained-form]').fill('Keep this artifact value');
   await frame.locator('[data-bottom-control]').click({ timeout: WAIT_MS });
@@ -126,7 +153,7 @@ async function proveDockArtifactRetention(
   await expect(pane).toHaveAttribute('data-conversation-state', 'rest', { timeout: WAIT_MS });
   await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
   await settleArtifactDock(page);
-  await expect(draft).toHaveValue('Keep this draft through full conversation');
+  await expect(draft).toHaveValue(message);
   expect(
     await iframe.evaluate((node) => node === (window as unknown as TestWindow).__retainedArtifactFrame),
   ).toBe(true);
@@ -211,7 +238,7 @@ async function proveLivePageSwipes(server: ServerHandle, ticketId: string, conte
     text: 'April tide tables\n\n<div style="padding:32px;background:#ceeae4;color:#154847;min-height:90vh"><b>HARBOR GUIDE &nbsp; / &nbsp; APRIL</b><h1>Tide tables</h1><p>High water &nbsp; 08:15</p><p>Low water &nbsp; 14:30</p><label>Dock <input name="dock"></label></div>',
   });
   await context.addInitScript(() => {
-    Object.assign(window, { panels: {
+    Object.assign(window, { regularStaff: {
       liveConnection: async () => ({
         address: location.origin, identity: { kind: 'browser', device_id: 'swipe-proof', version: 'development', closed_pages: 1 },
       }),
@@ -243,7 +270,9 @@ async function proveLivePageSwipes(server: ServerHandle, ticketId: string, conte
           document.body.dispatchEvent(wheel);
           time += 50;
         }
-        if (!document.querySelector('[data-page-swipe-plain]')) throw new Error('Swipe did not start');
+        // Every page slides in the one way, also to and from live HTML, and also where no copy of it exists.
+        const moving = document.querySelector('[data-page-frame][data-page-swipe]');
+        if (!moving?.querySelector('.page-swipe-shade') || !moving.querySelector('[data-page-copy]')) throw new Error('The page did not slide');
         const file = document.querySelector('[data-in-viewer]')?.getBoundingClientRect();
         const slot = document.querySelector('.live-page-slot')?.getBoundingClientRect();
         if (file && slot && (Math.abs(file.x - slot.x) > 1 || Math.abs(file.y - slot.y) > 1)) {
@@ -252,7 +281,7 @@ async function proveLivePageSwipes(server: ServerHandle, ticketId: string, conte
         window.dispatchEvent(new Event('lift'));
       }
     }, gestures);
-    await expect(page.locator('[data-page-swipe-plain]')).toHaveCount(0);
+    await expect(page.locator('[data-page-swipe]')).toHaveCount(0);
   }
   async function aligned() {
     await expect(answer).toHaveValue('Pier 3');
@@ -262,13 +291,14 @@ async function proveLivePageSwipes(server: ServerHandle, ticketId: string, conte
   const back = [-23, -671];
   const forward = [23, 671];
   const cancel = [-23, -20];
-  await swipe(back);
+  // Close went back to the chat, so the file is the next step forward.
+  await swipe(forward);
   await aligned();
   await swipe(cancel);
   await aligned();
-  await swipe([23, 20]);
-  await aligned();
   await swipe(cancel, back); // The next swipe starts during the spring back.
+  await expect(viewer).toHaveCount(0);
+  await swipe([23, 20]);
   await expect(viewer).toHaveCount(0);
   await swipe(forward);
   await aligned();
@@ -372,7 +402,6 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
         }),
     ),
   ).toBe(64);
-  await fadeEnded(page);
   await frame.getByRole('button', { name: 'Try interaction' }).click({ timeout: WAIT_MS });
   await frame.getByRole('button', { name: 'Clicked' }).waitFor({ timeout: WAIT_MS });
   const result = await frame.locator('body').evaluate(async () => {
@@ -416,7 +445,15 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   await frame.getByRole('link', { name: 'Outside directory' }).click({ timeout: WAIT_MS });
   await frame.getByRole('heading', { name: 'HTML File' }).waitFor({ timeout: WAIT_MS });
 
-  await expect(artifact.locator('[data-ticket-artifact-back]')).toBeEnabled({ timeout: WAIT_MS });
+  // Each file is a step of its own, so Back leads through them and Refresh loads the one on the screen.
+  const back = artifact.locator('[data-ticket-artifact-back]');
+  for (const heading of ['Child artifact', 'Initial artifact']) {
+    await back.click({ timeout: WAIT_MS });
+    await expect(page.locator('[data-page-swipe]')).toHaveCount(0);
+    await frame.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: WAIT_MS });
+  }
+  expect(page.url()).toBe(artifactAddress);
+  await expect(back).toBeDisabled({ timeout: WAIT_MS });
   writeFileSync(documentPath, retainedDocument.replace('Initial artifact', 'Refreshed artifact'), 'utf8');
   await artifact.locator('[data-ticket-artifact-refresh]').click({ timeout: WAIT_MS });
   await frame.getByRole('heading', { name: 'Refreshed artifact' }).waitFor({ timeout: WAIT_MS });
@@ -437,7 +474,6 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   const standalone = page.locator('[data-file-preview-route]');
   const standaloneFrame = standalone.frameLocator('iframe[data-file-preview-html]');
   await standaloneFrame.getByRole('heading', { name: 'Standalone index' }).waitFor({ timeout: WAIT_MS });
-  await fadeEnded(page);
   await standaloneFrame.getByRole('link', { name: 'Open child' }).click({ timeout: WAIT_MS });
   await standaloneFrame.getByRole('heading', { name: 'Child artifact' }).waitFor({ timeout: WAIT_MS });
   expect(await standalone.locator('iframe').getAttribute('sandbox')).toBeNull();
@@ -569,6 +605,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
   await expect(approvalCard.locator('[data-reviewer-heading]')).toContainText('The Boss');
   await expect(approvalCard.locator('[data-reviewer-heading] [data-felt]')).toBeVisible();
   await approvalCard.locator('a[href*="proposal-note.md"]').click();
+  await page.locator('[data-stage-sidebar-button]').click();
 
   const artifact = page.locator('[data-ticket-artifact]');
   const bar = artifact.locator('[data-artifact-bar]');
@@ -663,25 +700,29 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
   const page = await openPage(context, server,
     `#/preview?source=ticket&ticket=${ticket.id}&path=artifacts%2Fsource.md`, '[data-file-preview-markdown]');
   const location = page.url();
-  const viewer = page.locator('[data-ticket-artifact]');
+  const viewer = page.locator('[data-ticket-artifact]:not([data-page-copy] *)');
   const file = viewer.locator(CURRENT_FILE);
   for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', '{"receipt":1}'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
     await file.getByRole('link', { name: label, exact: true }).click();
     await expect(file).toContainText(text);
-    expect(page.url()).toBe(location);
+    expect(page.url()).not.toBe(location);
     await viewer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.locator('[data-page-swipe]')).toHaveCount(0);
     await expect(file.getByRole('link', { name: 'Sibling', exact: true })).toBeVisible();
+    expect(page.url()).toBe(location);
   }
   await file.getByRole('link', { name: 'Refused', exact: true }).click();
   await expect(file.locator('[data-file-unavailable]')).toContainText('This file is not available');
   expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.locator('[data-page-swipe]')).toHaveCount(0);
   await file.getByRole('link', { name: 'HTML', exact: true }).click();
   await viewer.frameLocator(CURRENT_HTML_FILE).getByRole('link', { name: 'Missing HTML' }).click();
   await expect(file.locator('[data-file-unavailable]')).toContainText('This file is not available');
-  expect(page.url()).toBe(location);
   await viewer.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(viewer.frameLocator(CURRENT_HTML_FILE).getByRole('heading', { name: 'HTML source' })).toBeVisible();
+  // A press on a page that still slides does nothing.
+  await expect(page.locator('[data-page-swipe]')).toHaveCount(0);
   await viewer.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(viewer).toHaveCount(0);
   console.log(`RELATIVE_ARTIFACT_LINKS seconds=${((performance.now() - started) / 1000).toFixed(3)}`);

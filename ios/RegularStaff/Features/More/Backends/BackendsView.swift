@@ -54,6 +54,7 @@ private struct BackendMachineList: View {
         let own = (model.own ?? []).filter { card in !drivers.contains { $0.driverKind == card.backendKey } }
         return (known + own.map { BackendRow(backend: $0.backendKey, label: store.backendLabel($0.backendKey), checksForUpdates: $0.updateAdvisory != nil) })
             .flatMap { program -> [BackendRow] in
+                guard drivers.first(where: { $0.driverKind == program.backend })?.severalAccounts == true else { return [program] }
                 let accounts = store.agentAccounts?.of(program.backend) ?? []
                 guard !accounts.isEmpty else { return [program] }
                 return accounts.map { account -> BackendRow in
@@ -105,7 +106,7 @@ private struct BackendMachineList: View {
                     open(added, .signIn)
                 }
             case .remove(let account):
-                RemoveAccountSheet(account: account, left: { id in left(account.program, id) }) { Task { await model.refresh() } }
+                RemoveAccountSheet(account: account) { Task { await model.refresh() } }
             }
         }
         .modifier(AccountAlerts(warning: $warning, renaming: $renaming, failure: $failure) { sheet = .add($0) })
@@ -178,7 +179,7 @@ private struct BackendMachineList: View {
         } words: {
             VStack(alignment: .leading, spacing: 2) {
                 let title = Text(backend.label).foregroundStyle(RegularStaffTheme.text)
-                    + Text(backend.name.map { " " + $0 + (backend.account?.isDefault == true ? ", default" : "") } ?? "").foregroundStyle(RegularStaffTheme.muted)
+                    + Text(backend.name.map { " " + $0 } ?? "").foregroundStyle(RegularStaffTheme.muted)
                 if let email {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: RegularStaffTheme.Space.sm) {
@@ -268,10 +269,9 @@ private struct BackendMachineList: View {
 
     private func menu(_ backend: BackendRow, _ actions: BackendRowActions) -> some View {
         Menu {
-            if backend.several, let account = backend.account {
+            if backend.several, backend.account != nil {
                 Section {
                     Button("Rename") { renaming = backend }
-                    if !account.isDefault { Button("Make default") { makeDefault(account) } }
                 }
             }
             Section {
@@ -292,14 +292,6 @@ private struct BackendMachineList: View {
             }
         } label: { SettingsMoreMark() }
             .accessibilityLabel("\(backend.fullLabel) sign-in").accessibilityIdentifier("backends.menu.\(backend.id)")
-    }
-
-    private func makeDefault(_ account: AgentAccounts.Account) {
-        let client = store.client
-        Task {
-            do { try await client.makeDefaultAccount(account.accountId); await store.refreshAgentAccounts(); Haptics.play(.success) }
-            catch { failure = ServerActionFailure.message(error); Haptics.play(.error) }
-        }
     }
 
     private func open(_ backend: BackendRow, _ action: BackendSignInAction, ticked: Set<String>? = nil) {

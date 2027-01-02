@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
 import { atomic_write_json } from '../../../environments/updates/attempts.ts';
 import { move_folders, move_folders_back, rewrite_command } from './installation_move.ts';
-import { mac_designated_requirement } from './launcher_trial.ts';
+import { mac_designated_requirement, with_newest_app_id } from './launcher_trial.ts';
 
 test('an update keeps the signing requirement of a Mac app, and a program that moves still runs', () => {
   const hash = 'a'.repeat(40),
@@ -17,6 +17,13 @@ test('an update keeps the signing requirement of a Mac app, and a program that m
     mac_designated_requirement('# designated => ' + cdhash + '\ndesignated => ' + identity),
   ).toBe(identity);
   expect(mac_designated_requirement('Signature=adhoc\nCDHash=' + hash)).toBe(cdhash);
+  // An installed app takes the one under its new identifier from the same maker, and no other app.
+  expect(with_newest_app_id(identity)).toBe(
+    '(identifier "com.regularstaff.machine.app" or identifier "com.panels.executor.typescript.app")' +
+      ' and anchor apple generic',
+  );
+  for (const other of [cdhash, identity.replace('executor', 'other')])
+    expect(with_newest_app_id(other)).toBe(other);
   expect(() => mac_designated_requirement('TeamIdentifier=FB99BBDJBA\nCDHash=' + hash)).toThrow();
   expect(() => mac_designated_requirement('Signature=adhoc\nCDHash=invalid')).toThrow();
 

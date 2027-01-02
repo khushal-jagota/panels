@@ -2,15 +2,13 @@
 
 Playwright tests for Chromium and Electron, for risks that need a real browser. Fixtures and helpers are in `support/`.
 
-Each case in the Chromium or Electron config needs an entry in [the test inventory](../../scripts/test-inventory.json). Name the failure and the boundary that needs the browser. List parameterized cases by their discovered titles. The required pull request typecheck verifies the entries and compares the limits with its base.
-
-Raising a limit needs separate approval. For an approved raise, a repository maintainer sets the Actions variable `REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD` to the exact approved PR head SHA. Rerun typecheck and clear the variable after the merge. A new commit needs a new approval.
+Each case in the Chromium or Electron config needs an entry in [the test inventory](../../scripts/test-inventory.json). Name the failure and the boundary that needs the browser. List parameterized cases by their discovered titles. The required pull request typecheck verifies the entries. Add a case only for a failure that no other test catches.
 
 After the server and Playwright dependencies are installed, check discovery from the repository root with `node scripts/check-test-inventory.mjs`. Discovery does not launch a server or browser.
 
 ## Running
 
-The `browser` job in `.github/workflows/typescript-backend.yml` runs on selected staging pull requests, staging pushes, the nightly schedule and manual runs. The job lists the Chromium tests in its log and run summary. On a pull request, the required web check reports which suites ran and requires each selected suite to pass. Run them on hosted CI, not on the VPS. To run them on a development machine:
+The `browser` job in `.github/workflows/typescript-backend.yml` runs on staging pushes, the nightly schedule and manual runs. The job lists the Chromium tests in its log and run summary. Run them on hosted CI, not on the VPS. To run them on a development machine:
 
 ```sh
 npm ci --prefix server

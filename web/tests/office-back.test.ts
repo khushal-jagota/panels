@@ -42,7 +42,7 @@ it("keeps Back on the next step and clears the opening message on failure", asyn
   // Installation finishes before the app knows whether it can open the home.
   let finish!: (view: { phase: string; problem: string }) => void;
   let report!: (view: { phase: string; step?: string; detail?: string }) => void;
-  vi.stubGlobal("panels", {
+  vi.stubGlobal("regularStaff", {
     storedServerAddress: () => null,
     thisMacSetup: () => ({ phase: "running", step: "install" }),
     homeSharingStart: () => null,

@@ -1,3 +1,4 @@
+import { DISCUSSION_RULE } from '../../tickets/logic/discussion.ts';
 import { expect, test, vi } from 'vitest';
 import { open_world, type Actor } from './driver.ts';
 
@@ -76,6 +77,14 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
   );
   expect(await world.turn_running(ticket)).toBe(true);
 
+  const discussion = (text: string) => {
+    expect(text).toContain('do not propose');
+    expect(text).toContain('staff send-message --owner');
+    expect(text).toContain('Waiting for the User to reply about');
+    expect(text).toContain('make ordinary edits and file without asking');
+    expect(text).not.toContain('take the next step and propose');
+  };
+  discussion(received()[0]!.text);
   await world.compact(ticket);
   await world.settle();
   expect(
@@ -86,6 +95,9 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
   ).toBe(true);
   expect(await world.decision_line(ticket)).toBe(
     `Manager Fixture Manager sent back the What Changes proposal #${first}, with a note. Read it: staff ticket show --decision`,
+  );
+  discussion(
+    world.deliveries.find((item) => item.text.includes('Your context was compacted'))!.text,
   );
   const old = (await world.ticket(ticket)).conversation_id;
   expect((await world.owner.restart_worker(ticket)).status).toBe(200);
@@ -110,6 +122,8 @@ test('#18: a Manager send-back reaches the running Worker before a replacement c
   expect(
     world.deliveries.filter((item) => item.text.includes('Use the revised wording.')),
   ).toMatchObject([{ to: `ticket:${ticket}`, how: 'turn' }]);
+  discussion(received()[1]!.text);
+  discussion(world.deliveries.find((item) => item.text.includes('Use the revised wording.'))!.text);
   expect(received()).toHaveLength(2);
 });
 
@@ -135,7 +149,7 @@ test('a proposal and a decision with a note at the same moment: only one that kn
   const read_it =
     `The User approved the What Changes proposal #${number} with a note, and this proposal does not name it. ` +
     'Read the note:\n  Crew, but more subtle.\n  Keep the names.\n';
-  const name_it = `Change your work if the note asks for it. Then file again with --read-note ${number}.`;
+  const name_it = `${DISCUSSION_RULE} When filing, use --read-note ${number}.`;
 
   // Before the message goes: a proposal for the old Stage, for the new one, and from an old CLI.
   expect(await file('Old Stage.', { stage: 'what_changes' })).toBe(

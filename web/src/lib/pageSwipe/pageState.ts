@@ -19,9 +19,15 @@ export function sidewaysRoom(target: Element | null): { back: boolean; forward: 
   return room;
 }
 
+/** HTML that has its place on the screen and is not drawn yet. Off the screen it does not load at all. */
+const htmlLoads = (page: HTMLElement) => [...page.querySelectorAll("[data-html-loading]")].some((wait) => {
+  const box = wait.getBoundingClientRect();
+  return box.height > 0 && box.bottom > 0 && box.top < window.innerHeight && wait.checkVisibility({ visibilityProperty: true });
+});
+
 /** The hidden conversation can start loading before the dock reports its state. */
 export function pageLoads(page: HTMLElement, conversation = false): boolean {
-  if (page.querySelector("[data-page-body-waiting]")) return true;
+  if (page.querySelector("[data-page-body-waiting], [data-artifact-waiting], [data-ticket-artifact] .managed-html-document:not([data-file-ready])") || htmlLoads(page)) return true;
   if (conversation) return !page.querySelector("[data-conversation-dock-state='opened']") ||
     !!page.querySelector("[data-conversation-pane] [aria-busy='true']");
   // The outer module can finish before the inner page mounts. Only loaders

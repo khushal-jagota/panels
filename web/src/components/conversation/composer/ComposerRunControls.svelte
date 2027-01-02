@@ -20,7 +20,7 @@
     asking?: boolean;
     askCommitReady?: boolean;
     onRetry?: () => Promise<void>;
-    onSaveAccount?: (accountId: string) => void;
+    onSaveAccount?: (accountId: string, model: string, effort: string | null) => void;
     view: ComposerRunControlsView;
     intents: ComposerRunControlIntents;
     snapshots: readonly import("../../../lib/conversation/wire").BackendSnapshot[];

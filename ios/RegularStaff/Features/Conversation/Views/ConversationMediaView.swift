@@ -19,6 +19,7 @@ extension View {
 struct ConversationFileTile: View {
     let piece: ConversationBody.Piece
     let conversationID: String?
+    var connectionFile: String? = nil
     @Environment(AppStore.self) private var store
     @State private var original: ConversationMediaFile?
     @State private var error: String?
@@ -32,6 +33,7 @@ struct ConversationFileTile: View {
     private var requestIdentity: String { "\(store.baseURL)|\(url?.absoluteString ?? name)" }
 
     private func fileURL() throws -> URL {
+        if let connectionFile { return store.baseURL.appending(path: "files/connections").appending(component: connectionFile) }
         guard let conversationID, let id = piece.storedFileId else { throw APIError(status: 0, message: "This attachment is unavailable.") }
         return try store.client.conversationFileURL(conversationID, storedFileID: id)
     }
@@ -101,7 +103,6 @@ private struct SealedAttachment: View {
     @State private var reloads = 0
     @Environment(\.pageReply) private var pageReply
     @State private var hasForm = false
-    @State private var linkToOpen: URL?
     private var answersGo: AnswersGo? {
         AnswersGo(dock, file: .attachment(ConversationFileLink(url, baseURL: store.baseURL, label: name)), session: reviewSession, store: store)
     }
@@ -115,8 +116,7 @@ private struct SealedAttachment: View {
                                 guard let answersGo else { return nil }
                                 hasForm = true
                                 return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: name)
-                            }, needsSeal: true, pressed: { close(); openURL($0) }, asksToOpen: { linkToOpen = $0 })
-                .asksToOpen($linkToOpen) { close(); openURL($0) }
+                            }, needsSeal: true, pressed: { close(); openURL($0) })
             if hasForm, case .agent? = answersGo { pageReply }
         }
     }

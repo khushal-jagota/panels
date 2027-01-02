@@ -6,6 +6,8 @@ The Ticket, its checkout and its files stay on the home or on the machine of the
 
 Both programs can only run Workers. For The Boss, a Manager or an agent Reviewer, choose another program. If a home has an earlier choice saved, it stays readable. Change that choice before starting the agent.
 
+Choose the Claude or Codex account with the model. Add and rename accounts under Claude or Codex. Both menus use the same names. The launcher opens the chosen login folder on the machine of the Worker. If that login is missing, the Worker cannot start. A saved session keeps its account.
+
 ## Claude's cloud
 
 Choose **Claude's cloud** as the agent of a Ticket, or `"employee_backend": "claude_cloud"` in `staff ticket create`. It needs:
@@ -23,7 +25,7 @@ A Ticket that you give to Claude's cloud starts at once. It uses your Claude pla
 
 Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_cloud"` in `staff ticket create`. It needs three things:
 
-- Codex 0.180.0 or later on the machine of the Ticket, signed in with ChatGPT. Codex Cloud has no sign-in of its own, and it always uses the first account of Codex.
+- Codex 0.180.0 or later on the machine of the Ticket, signed in with ChatGPT. Codex Cloud uses the chosen Codex sign-in.
 - The connection of ChatGPT to GitHub, with access to the project. A private project works without a saved environment. Without a project on GitHub, the Worker has no code. It can still use each command of Regular Staff, also `file put`.
 - For `code take` and pull requests, the GitHub account of the project in Regular Staff.
 

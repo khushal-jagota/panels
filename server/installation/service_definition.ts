@@ -134,6 +134,21 @@ export function unit_environment(unit: string, account_home: string): Record<str
       found[name] = value.replace(/%([%h])/g, (_, code) => (code === 'h' ? account_home : '%'));
   return found;
 }
+/** The variables that a job of launchd sets. */
+export function plist_environment(plist: string): Record<string, string> {
+  const values =
+    /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(plist)?.[1] ?? '';
+  const plain = (text: string) =>
+    text.replace(
+      /&(lt|gt|quot|apos|amp);/g,
+      (_, name: string) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[name]!,
+    );
+  return Object.fromEntries(
+    [...values.matchAll(/<key>([^<]*)<\/key>\s*<string>([^<]*)<\/string>/g)].map(
+      ([, name, value]) => [plain(name!), plain(value!)],
+    ),
+  );
+}
 /** The lines of an installed unit, with each of our settings under both of its names. */
 export function environment_lines_with_both_names(unit: string, account_home: string): string[] {
   const now = unit_environment(unit, account_home);
@@ -493,6 +508,8 @@ export function home_update_unit(data_directory: string): string {
   return `${INSTALLED_NAMES.linux_home_update_service_prefix.newest}${digest}.service`;
 }
 export const home_update_label = (label: string) => label + '.installer';
+/** launchd reads the installer of the last update of a Mac home from here. */
+export const home_update_job = (root: string) => join(root, 'data/update-agent/installer.plist');
 export const unit_directory = (account_home: string) => join(account_home, '.config/systemd/user');
 export const login_link = (account_home: string, label: string) =>
   join(account_home, 'Library/LaunchAgents', label + '.plist');
@@ -528,6 +545,6 @@ export function home_start_files(home: StartedHome): HomeStartFile[] {
       { path: home_job_file(root, label), ...inside },
     ]),
     { path: login_link(account_home, home_update_label(service)), ...outside, update_job: true },
-    { path: join(root, 'data/update-agent/installer.plist'), ...inside, update_job: true },
+    { path: home_update_job(root), ...inside, update_job: true },
   ];
 }

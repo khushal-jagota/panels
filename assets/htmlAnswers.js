@@ -20,9 +20,11 @@
     if (isTick(one)) return one.checked ? [one.hasAttribute("value") ? one.value : "Yes"] : [];
     return one.multiple && one.selectedOptions ? [...one.selectedOptions].map((option) => option.value) : [one.value];
   };
+  // Only edits and kept answers supply values. Native range and color inputs always have a value.
+  const answers = new WeakMap();
   const read = () => {
     const fields = new Map();
-    for (const one of controls()) fields.set(one.name, [...(fields.get(one.name) ?? []), ...valuesOf(one)]);
+    for (const one of controls()) fields.set(one.name, [...(fields.get(one.name) ?? []), ...(answers.get(one) ?? [])]);
     return [...fields];
   };
 
@@ -60,7 +62,7 @@
     const fresh = buttons.filter((one) => !seen.has(one));
     if (!fresh.length) return;
     const probe = document.body.appendChild(document.createElement("i"));
-    const ours = ["--fill", "--button-primary-fill"].map((name) => {
+    const ours = ["--fill", "--surface-selected"].map((name) => {
       probe.style.backgroundColor = `var(${name})`;
       return getComputedStyle(probe).backgroundColor;
     });
@@ -70,21 +72,67 @@
       one.toggleAttribute("data-regular-staff-own-fill", !ours.includes(getComputedStyle(one).backgroundColor));
     }
   };
+  const blank = (one) => {
+    if (isButton(one)) {
+      if (one.getAttribute("aria-pressed") !== "false") one.setAttribute("aria-pressed", "false");
+    } else if (isTick(one)) one.checked = false;
+    else if (one.options) one.selectedIndex = -1;
+    else if (one.type !== "range" && one.type !== "color" && one.value) one.value = "";
+  };
+  // A property assignment such as input.value = text fires no event and changes
+  // no attribute. Listen only on controls of a form the User has started editing.
+  const observed = new WeakSet();
+  const watchWrites = (field, keys) => {
+    if (observed.has(field) || !Object.isExtensible(field)) return;
+    observed.add(field);
+    for (const key of keys) {
+      const property = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), key);
+      if (!property?.set || Object.hasOwn(field, key)) continue;
+      Object.defineProperty(field, key, {
+        ...property,
+        set(value) {
+          property.set.call(this, value);
+          later();
+        },
+      });
+    }
+  };
+  const lastValues = new WeakMap();
+  const readChanges = (found) => {
+    for (const one of found) {
+      const values = lastValues.get(one.form);
+      if (!values) continue;
+      if (one.options) {
+        watchWrites(one, ["value", "selectedIndex"]);
+        for (const option of one.options) watchWrites(option, ["selected"]);
+      } else if (!isButton(one) && one.type !== "hidden") {
+        watchWrites(one, isTick(one) ? ["checked", "value"] : ["value", "valueAsNumber", "valueAsDate"]);
+      }
+      const current = valuesOf(one);
+      const comparable = JSON.stringify(current);
+      if (values.get(one) === comparable) continue;
+      values.set(one, comparable);
+      answers.set(one, current);
+      used.add(one.name);
+    }
+  };
   const look = () => {
     const found = controls();
     markOwnFills(found.filter(isButton));
     for (const one of found) if (isButton(one)) {
       // A submit button would act on Enter in a text box.
       if (one.type !== "button") one.type = "button";
-      if (!one.hasAttribute("aria-pressed")) one.setAttribute("aria-pressed", "false");
     }
-    if (state === "locked") return lock(found);
-    // A multi-step form can create its fields only at the last step. Its initial
-    // answers were empty, so the new hidden values count as changes.
-    if (state === "asked" || (!found.length && !document.querySelector("form[data-answers]"))) return;
+    if (state === "locked") lock(found);
+    else readChanges(found);
+    for (const one of found) {
+      if (!lastValues.has(one.form) && !answers.has(one) && one.type !== "hidden") blank(one);
+      if (one.type === "range" || one.type === "color") one.toggleAttribute("data-unanswered", !answers.has(one));
+    }
+    if (state === "locked" || state === "asked" || (!found.length && !document.querySelector("form[data-answers]"))) return;
     if (state === "open") return say(false);
     state = "asked";
-    initial = read();
+    initial = read().map(([name]) => [name, []]);
     form = formOf();
     say(true);
   };
@@ -110,6 +158,11 @@
       } else if (values.length) {
         if (one.value !== values[0]) one.value = values[0];
         kept.set(one.name, values.slice(1));
+      }
+      if (values.length) answers.set(one, valuesOf(one));
+      else {
+        answers.delete(one);
+        blank(one);
       }
       if (!notify || JSON.stringify(valuesOf(one)) === before) continue;
       for (const type of ["input", "change"]) one.dispatchEvent(new Event(type, { bubbles: true }));
@@ -137,6 +190,7 @@
     if (data.lock) {
       state = "locked";
       answer = data.fields;
+      for (const one of controls()) answers.delete(one);
       shown = [];
       return look();
     }
@@ -147,9 +201,10 @@
     }
     if (state !== "asked") return;
     state = "open";
-    // What the person did before the kept answers came is newer. A script of the page can also change a field by itself.
-    const before = new Map(initial.map(([name, values]) => [name, JSON.stringify(values)]));
-    if (data.fields) fill(data.fields, read().filter(([name, values]) => used.has(name) || (used.size && before.get(name) !== JSON.stringify(values))).map(([name]) => name));
+    if (data.fields) {
+      readChanges(controls());
+      fill(data.fields, [...used]);
+    }
     // A kept answer can have no place in the page. What the page holds now is what counts.
     last = "";
     look();
@@ -158,27 +213,63 @@
   const wasPressed = new WeakMap();
   addEventListener("click", (event) => {
     const button = event.target.closest?.("button[name]");
+    // A scripted click on a checkbox or radio also produces native input and change events.
+    if (!event.isTrusted && isTick(event.target) && event.target.form?.hasAttribute("data-answers") && !lastValues.has(event.target.form)) event.preventDefault();
     if (button) wasPressed.set(event, button.getAttribute("aria-pressed") === "true");
   }, true);
   addEventListener("click", (event) => {
     const button = event.target.closest?.("button[name]");
     if (!button?.form?.hasAttribute("data-answers") || event.defaultPrevented) return;
+    if (!event.isTrusted && !lastValues.has(button.form) && !wasPressed.get(event)) return;
     const press = !wasPressed.get(event);
-    for (const one of button.form.elements) if (isButton(one) && one.name === button.name) one.setAttribute("aria-pressed", String(press && one === button));
+    for (const one of button.form.elements) if (isButton(one) && one.name === button.name) {
+      one.setAttribute("aria-pressed", String(press && one === button));
+      answers.set(one, valuesOf(one));
+    }
+    used.add(button.name);
   });
   // The page sends the form nowhere.
   addEventListener("submit", (event) => { if (event.target.hasAttribute?.("data-answers")) { event.preventDefault(); later(); } }, true);
-  for (const type of ["click", "input", "change"]) addEventListener(type, (event) => {
-    if (event.isTrusted && (state === "new" || state === "asked")) used.add(event.target.name);
-    later();
-  });
+  // Custom controls can write long after a gesture. Remember what was already there
+  // before the first interaction with each form, including defaults set by scripts.
+  for (const type of ["pointerdown", "keydown", "click", "input", "change"]) {
+    addEventListener(type, (event) => {
+      if (!event.isTrusted || state === "locked" || event.key === "Tab") return;
+      const form = event.target.form ?? event.target.closest?.("form[data-answers]");
+      if (!form?.hasAttribute("data-answers") || lastValues.has(form)) return;
+      const values = new WeakMap();
+      for (const field of controls()) if (field.form === form) values.set(field, JSON.stringify(valuesOf(field)));
+      lastValues.set(form, values);
+      later();
+    }, true);
+  }
+  for (const type of ["click", "input", "change"]) {
+    addEventListener(type, (event) => {
+      const one = event.target;
+      if (state !== "locked" && one.form?.hasAttribute("data-answers") && one.name &&
+          type !== "click" && (event.isTrusted || event.detail === "regularStaffDictation")) {
+        if (one.type === "radio") for (const other of one.form.elements) {
+          if (other.type === "radio" && other.name === one.name) answers.delete(other);
+        }
+        answers.set(one, valuesOf(one));
+        used.add(one.name);
+      }
+      later();
+    });
+  }
   const start = () => {
     // The User must see what is chosen, also when the page gives its buttons a look of their own.
     const chosen = document.createElement("style");
-    chosen.textContent = '@layer regular-staff{form[data-answers] button[aria-pressed="true"]{outline:2px solid;outline-offset:-2px}}';
+    chosen.textContent = `@layer regular-staff {
+      form[data-answers] button[aria-pressed="true"] { outline:2px solid; outline-offset:-2px }
+      input[data-unanswered]::-webkit-slider-thumb { opacity:0 }
+      input[data-unanswered]::-moz-range-thumb { opacity:0 }
+      input[data-unanswered]::-webkit-color-swatch { opacity:0 }
+      input[data-unanswered]::-moz-color-swatch { opacity:0 }
+    }`;
     document.head.append(chosen);
     // A script of the page can set a hidden field, which gives no event.
-    new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["value", "aria-pressed", "name", "data-answers"] });
+    new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["value", "checked", "selected", "aria-pressed", "name", "data-answers"] });
     look();
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", start);

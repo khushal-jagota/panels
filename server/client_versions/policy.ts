@@ -8,7 +8,8 @@ import type { ClientCompatibility, ClientIdentity } from './contracts.ts';
 
 export const CLIENT_COMPATIBILITY: ClientCompatibility = {
   ios: { minimum_build: MINIMUM_SUPPORTED_BUILD },
-  desktop_shell: { minimum_bridge_version: 3 },
+  // 0.0.11466 is the first app that knows the new names, which are the only ones of these screens.
+  desktop_shell: { minimum_bridge_version: 11 },
   machine: {
     minimum_protocol_version: MIN_SUPPORTED_PROTOCOL_VERSION,
     maximum_protocol_version: MAX_SUPPORTED_PROTOCOL_VERSION,

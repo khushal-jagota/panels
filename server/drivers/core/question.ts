@@ -1,3 +1,4 @@
+import type { AccountLimit } from '../../conversation/backends/contracts.ts';
 import type { ExecutorDriverHost } from './executor.ts';
 import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
 
@@ -25,14 +26,29 @@ export interface AgentAnswer {
 export type AgentAnswerRefusal = 'signed_out' | 'usage_limit' | 'failed';
 export class AgentAnswerRefused extends Error {
   readonly refusal: AgentAnswerRefusal;
-  constructor(refusal: AgentAnswerRefusal, message: string) {
+  /** What is used up. Null also when the service only asks to slow down. */
+  readonly limit: AccountLimit | null;
+  constructor(refusal: AgentAnswerRefusal, message: string, limit: AccountLimit | null = null) {
     super(message);
     this.refusal = refusal;
+    this.limit = limit;
   }
+}
+export const is_used_up = (error: unknown): boolean =>
+  error instanceof AgentAnswerRefused && error.refusal === 'usage_limit';
+/**
+ * The sentences of Claude Code 2.1.354 (texts in its program) and of Codex 0.180.0
+ * (`codex-rs/protocol/src/error.rs`) about an account or a model that is used up.
+ */
+const USED_UP =
+  /\bhit your (?:[\w.'’-]+ ){0,4}limit\b|(?<!not your )\busage limit|\bspend(?:ing)? (?:limit|cap)\b|\bout of (?:usage |extra )?(?:credits|usage)\b|\brequires usage credits\b|\bcredit balance (?:is )?too low\b|\bquota\b/i;
+const SLOW_DOWN = /rate limit|limiting requests|too many requests|\b429\b/i;
+export function used_up_from_words(words: string): AccountLimit | null {
+  return USED_UP.test(words) ? { resets_at: null, this_model_only: false } : null;
 }
 /** For an agent that has no code of its own here, its words are the only evidence. */
 export function refusal_from_words(words: string): AgentAnswerRefusal {
-  if (/usage limit|rate limit|quota|too many requests|\b429\b/i.test(words)) return 'usage_limit';
+  if (USED_UP.test(words) || SLOW_DOWN.test(words)) return 'usage_limit';
   if (/not logged in|signed out|sign in|log in|unauthorized|\b401\b/i.test(words))
     return 'signed_out';
   return 'failed';

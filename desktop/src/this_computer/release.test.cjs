@@ -6,7 +6,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 const { releaseAssetNumber, findRelease, releaseAtFixedAddress } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/release.js'));
-const { homeRoot, installFolderPathTooLong } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/mac.js'));
+const { installFolderPathTooLong } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/mac.js'));
 
 const shared = JSON.parse(readFileSync(join(__dirname, '../../../server/environments/release/testing/published_releases.json'), 'utf8'));
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -72,14 +72,8 @@ test('the app answers each shared case at the fixed address', () => {
 
 // A folder whose socket path passes 103 bytes failed only after a ten-minute install. It must refuse first.
 test('an install folder too long for the server socket refuses before the download', () => {
-  for (const length of [24, 25, 26, 27]) {
-    const home = '/Users/' + 'a'.repeat(length);
-    const root = homeRoot(home);
-    assert.equal(root, join(home, 'Library/Application Support', length === 24 ? 'RegularStaff' : 'PanelsHome'));
-    assert.equal(installFolderPathTooLong(root) !== null, length === 27);
-  }
-  const fits = '/Users/' + 'a'.repeat(26) + '/Library/Application Support/PanelsHome';
-  assert.equal(Buffer.byteLength(fits + '/data/executor-link/server.sock'), 103);
+  const fits = '/Users/' + 'a'.repeat(38) + '/Library/Application Support/RegularStaff';
+  assert.equal(Buffer.byteLength(fits + '/data/link/s.sock'), 103);
   assert.equal(installFolderPathTooLong(fits), null);
   assert.match(installFolderPathTooLong(fits.replace('/Users/', '/Users/b')), /too long for macOS/);
 });

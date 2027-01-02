@@ -33,9 +33,11 @@ import {
   home_machine_job,
   home_service_names,
   home_start_files,
+  home_update_job,
   home_update_label,
   login_link,
   mac_job_start,
+  plist_environment,
   MACHINE_SUFFIX,
 } from './service_definition.ts';
 import type {
@@ -275,7 +277,7 @@ const darwin_home_login_jobs = (root: string, service: string, account_home: str
     folder: root,
   }));
 /** Reads and stops jobs. A job of another installation is an error, never a target. */
-function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
+export function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
   const domain = `gui/${host.uid}`;
   const command = (args: readonly string[], observation = false, allow_nonzero = false) =>
     host.command(
@@ -394,23 +396,9 @@ const names_of = (folder: string): string[] => (present(folder) ? readdirSync(fo
 const plist_text = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-function plist_environment(plist: string): Record<string, string> {
-  const values =
-    /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(plist)?.[1] ?? '';
-  const plain = (text: string) =>
-    text.replace(
-      /&(lt|gt|quot|apos|amp);/g,
-      (_, name: string) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[name]!,
-    );
-  return Object.fromEntries(
-    [...values.matchAll(/<key>([^<]*)<\/key>\s*<string>([^<]*)<\/string>/g)].map(
-      ([, name, value]) => [plain(name!), plain(value!)],
-    ),
-  );
-}
 /** The job of a home update has the name of its attempt, and its login link has a fixed name. */
 function darwin_update_job(home: HomePlace, account_home: string): LoginJob | null {
-  const stored = join(home.root, 'data/update-agent/installer.plist');
+  const stored = home_update_job(home.root);
   if (!present(stored)) return null;
   const label = /<key>Label<\/key>\s*<string>([^<]+)</.exec(readFileSync(stored, 'utf8'))?.[1];
   if (!label?.startsWith(home.service + '.update-'))

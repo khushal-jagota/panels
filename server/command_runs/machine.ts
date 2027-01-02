@@ -32,7 +32,7 @@ import { child_lifetime, spawn_owned_process } from '../lifecycle/owned_processe
 import type { OwnedProcess } from '../lifecycle/owned_processes.ts';
 import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts';
 import type { WorkspaceOptions } from '../ticket_workspaces/contracts.ts';
-import { prepare_workspace } from '../ticket_workspaces/filesystem.ts';
+import { prepare_workspace, workspace_identity } from '../ticket_workspaces/filesystem.ts';
 import type { TicketMove } from '../executor/machine/transport/ticket_file_arrival.ts';
 import { requested_move } from '../executor/machine/transport/ticket_file_arrival.ts';
 import { add_repositories_before_start } from '../executor/machine/runner/ticket_code.ts';
@@ -385,6 +385,11 @@ export class MachineCommandRuns {
     }
     return null;
   }
+  workspace(ticket_id: string) {
+    return workspace_identity(
+      ticket_folder(this.options.ticket_folders, safe_component(ticket_id)),
+    );
+  }
   /**
    * Keeps a credential value that a running command read, so the run's output and log show
    * `[redacted:NAME]` in its place from now on.
@@ -524,7 +529,7 @@ export class MachineCommandRuns {
         {
           git_execution: this.options.workspace_git,
           mirror_root: this.options.mirror_root,
-          memory_enabled: request.memory_enabled,
+          without_instructions: true,
           after_move: request.bring_ticket_files === true,
           // The next Worker hears it.
           tell_worker: (words) => this.options.tell_worker(request.ticket_id, words),
@@ -729,6 +734,8 @@ export class MachineCommandRuns {
     environment[EXECUTOR_CAPABILITY_ENV] = run.capability;
     environment[EXECUTOR_PROCESS_ENV] = String(process.pid);
     environment[RECORD_ROOT_ENV] = this.options.supervision_root;
+    environment.REGULAR_STAFF_ACTOR = 'worker';
+    environment.REGULAR_STAFF_TICKET_ID = run.request.ticket_id;
     environment[COMMAND_CONTEXT_ENVIRONMENT] = context_file;
     return environment;
   }

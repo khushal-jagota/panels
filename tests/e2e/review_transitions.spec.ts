@@ -65,20 +65,20 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   await reviewFront(page).locator('[data-review-card][data-review-loaded="true"]').waitFor();
   await settleAnimations(page);
   await page.evaluate(() => {
-    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: string | null }>; __stop: boolean };
+    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; barInset: number; barTop: number; gap: number }>; __stop: boolean };
     w.__arrive = [];
     w.__stop = false;
     const tick = () => {
-      const node = document.querySelector('[data-deck-item]:not([data-deck-leaving])');
-      if (node) {
+      for (const node of document.querySelectorAll('[data-deck-item]')) {
         const style = getComputedStyle(node);
         const box = node.getBoundingClientRect();
-        const bar = node.closest('[data-deck-place]')!.querySelector('[data-review-phone-line] [data-review-top-decisions]')?.getBoundingClientRect();
+        const bar = node.querySelector('[data-review-top-decisions]')!.getBoundingClientRect();
+        const facts = node.querySelector('[data-page-facts]')!.getBoundingClientRect();
         w.__arrive.push({
           shown: style.visibility !== 'hidden' && Number(style.opacity) > 0,
           height: box.height,
           top: box.top,
-          bar: bar ? `${bar.right}, ${bar.top}` : null,
+          barInset: box.right - bar.right, barTop: bar.top, gap: bar.left - facts.right,
         });
       }
       if (!w.__stop) requestAnimationFrame(tick);
@@ -90,7 +90,7 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
   await settleAnimations(page);
   const frames = await page.evaluate(() => {
-    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: string | null }>; __stop: boolean };
+    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; barInset: number; barTop: number; gap: number }>; __stop: boolean };
     w.__stop = true;
     return w.__arrive;
   });
@@ -100,7 +100,9 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   for (const frame of seen) {
     expect(frame.height, 'the card is shown only at the height it keeps').toBeCloseTo(settled.height, 0);
     expect(frame.top, 'the card is shown only at the top it keeps').toBeCloseTo(settled.top, 0);
-    expect(frame.bar, 'the top bar is shown only where it stays').toBe(settled.bar);
+    expect(frame.barInset, 'the top bar moves with its card').toBeCloseTo(settled.barInset, 1);
+    expect(frame.barTop).toBeCloseTo(settled.barTop, 1);
+    expect(frame.gap).toBeGreaterThanOrEqual(0);
   }
   const place = page.locator(`${FRONT} [data-page-facts]`);
   await expect(place).toHaveText('Harbour Planning');

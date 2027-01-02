@@ -1,6 +1,8 @@
 <script lang="ts">
   import ConnectionCard from "../connections/ConnectionCard.svelte";
-  import type { Snippet } from "svelte";
+  import { getContext, type Snippet } from "svelte";
+  import { DOCKED_PERMISSION } from "../../lib/conversation/askEntrance";
+  const docked = getContext<(() => string | undefined | null) | undefined>(DOCKED_PERMISSION);
   import KeyRequestCard from "../connections/KeyRequestCard.svelte";
   import LinkedText from "../LinkedText.svelte";
   import UserMessage from "./UserMessage.svelte";
@@ -78,7 +80,7 @@
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId}
         outcome={{ kind: "refused", reason: workerStepRefusal(item.row.reason, item.row.sentence), detail: item.row.sentence }} />
     {:else if item.row.kind === "prompt_uncertain" && item.row.workerStep}
-      <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} outcome={{ kind: "uncertain" }} />
+      <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} />
     {:else if isPromptRow(item.row)}
       <UserMessage presentationRowKey={item.key} row={item.row} {conversationId} {ownSenderLabel}/>
     {:else if item.row.kind === "agent_turn_started"}
@@ -109,7 +111,9 @@
     {:else if item.row.kind === "connection_card"}
       <ConnectionCard card={item.row.card} />
     {:else if item.row.kind === "permission_ask" || item.row.kind === "user_input"}
-      <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
+      {#if item.row.kind !== "permission_ask" || item.row.state !== "live" || item.row.askId !== docked?.()}
+        <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
+      {/if}
     {:else if item.row.kind === "model_changed"}
       <ConversationItem icon="model" label="Model changed" preview={`to ${runValuesName(models, item.row.model, item.row.reasoningEffort)}`} data-conversation-row="model_changed"/>
     {:else if item.row.kind === "context_compacted"}
@@ -144,7 +148,7 @@
     {:else if item.row.kind === "turn_ended" && item.row.automaticCompactionResult === "not_compacted"}
       <ConversationItem icon="compact" label={AUTOMATIC_COMPACTION_NOT_CONFIRMED_SENTENCE} data-conversation-row="turn_ended"/>
     {:else if item.row.kind === "turn_ended" && turnEndingStatus(item.row.ending, item.row.errorSummary) !== null}
-      <TurnEndingItem status={turnEndingStatus(item.row.ending, item.row.errorSummary, null, item.row.savedSessionMissing)!} data-conversation-row="turn_ended"/>
+      <TurnEndingItem createdAt={item.row.createdAt} status={turnEndingStatus(item.row.ending, item.row.errorSummary, null, item.row.savedSessionMissing)!} data-conversation-row="turn_ended"/>
     {:else if item.row.kind === "turn_stopped"}
       <TurnEndingItem status={TURN_STOPPED_STATUS} data-conversation-row="turn_stopped"/>
     {/if}

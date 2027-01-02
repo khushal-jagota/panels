@@ -1,4 +1,4 @@
-import { createInterface } from 'node:readline';
+import { read_records } from '../../core/record_stream.ts';
 import type {
   ScriptedBehavior,
   ScriptedCall,
@@ -186,15 +186,15 @@ async function run(request: ScriptedRequest): Promise<unknown> {
   }
 }
 
-const input = createInterface({ input: process.stdin });
-input.on('line', (line) => {
+const input = read_records(process.stdin);
+input.on('data', (line) => {
   let request: ScriptedRequest;
   try {
     request = JSON.parse(line) as ScriptedRequest;
   } catch (error) {
     console.error(error);
     process.exitCode = 1;
-    input.close();
+    input.destroy();
     return;
   }
   // A blocked receipt must not block its independent release control.

@@ -5,11 +5,9 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { BUILT_IN_MANIFESTS, built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import {
   MACHINE_CODE_OLD,
-  account_not_in_cloud,
   account_not_signed_in,
   account_removed,
 } from '../ticket_workspaces/start_failures.ts';
-import { CLOUD_DESTINATION } from '../cloud/bound.ts';
 import { read_machine } from '../machines/data.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { read_account, list_readings } from '../conversation/account_readings/index.ts';
@@ -46,23 +44,53 @@ function read_rows(sql: ReadSql, where: string, value: string): AgentAccount[] {
     )
     .map((row) => ({ ...row, is_default: Boolean(row.is_default) }));
 }
+/** A maker and its local driver have separate picker rows but the same login. */
+const shared = BUILT_IN_MANIFESTS.flatMap(({ driver_kind, manifest }) =>
+  manifest.accounts_from ? [{ program: String(driver_kind), parent: manifest.accounts_from }] : [],
+);
+export function account_choices(account: AgentAccount): string[] {
+  return [
+    account.account_id,
+    ...shared
+      .filter((item) => item.parent === account.program)
+      .map(({ program }) => shared_id(program, account)),
+  ];
+}
+function shared_id(program: string, account: AgentAccount) {
+  return account.account_id === account.program ? program : `${program}-${account.account_id}`;
+}
+function accounts_of(sql: ReadSql, program: string, removed: boolean): AgentAccount[] {
+  const parent = built_in_driver_of(program)?.manifest.accounts_from;
+  const rows = read_rows(
+    sql,
+    removed ? 'removed_at IS NOT NULL AND backend_key=?' : 'removed_at IS NULL AND backend_key=?',
+    parent ?? program,
+  );
+  return parent
+    ? rows.map((account) => ({ ...account, program, account_id: shared_id(program, account) }))
+    : rows;
+}
 export function find_account(sql: ReadSql, account_id: string): AgentAccount | undefined {
-  return read_rows(sql, 'account_id=?', account_id)[0];
+  const alias = shared.find(
+    ({ program }) => account_id === program || account_id.startsWith(program + '-'),
+  );
+  if (!alias) return read_rows(sql, 'account_id=?', account_id)[0];
+  const id =
+    account_id === alias.program ? alias.parent : account_id.slice(alias.program.length + 1);
+  const account = read_rows(sql, 'account_id=?', id)[0];
+  return account?.program === alias.parent && shared_id(alias.program, account) === account_id
+    ? { ...account, program: alias.program, account_id }
+    : undefined;
 }
-
-/** The accounts of one program, the first one first. Removed accounts are not on the list. */
 export function list_accounts(sql: ReadSql, program: string): AgentAccount[] {
-  return read_rows(sql, 'removed_at IS NULL AND backend_key=?', program);
+  return accounts_of(sql, program, false);
 }
-
-/** What a conversation or a choice of today can still name. */
 export function list_removed_accounts(sql: ReadSql, program: string): AgentAccount[] {
-  return read_rows(sql, 'removed_at IS NOT NULL AND backend_key=?', program);
+  return accounts_of(sql, program, true);
 }
 
 /**
- * A person sees the name of an account only while its program has several. The sign-in of the home,
- * which a cloud computer uses, is none of them.
+ * A person sees the name of an account only while its program has several.
  */
 export function account_name_to_show(
   sql: ReadSql,
@@ -70,32 +98,27 @@ export function account_name_to_show(
   account_id: string,
   machine_id: string,
 ): string | null {
-  if (uses_home_sign_ins(sql, machine_id)) return null;
   const several = list_accounts(sql, program).some((account) => account.account_id !== account_id);
   return several ? (find_account(sql, account_id)?.name ?? null) : null;
 }
 
-/** A cloud computer has only the sign-in of the home, which runs as the first account. */
+/** Older cloud computers can request only the original sign-in. */
 export function runs_on_first_account(sql: ReadSql, machine_id: string): boolean {
-  return machine_id === CLOUD_DESTINATION || uses_home_sign_ins(sql, machine_id);
+  return uses_home_sign_ins(sql, machine_id) && !machine_takes_accounts(sql, machine_id);
 }
 
-/**
- * The account that a start uses. `null` means that nobody named one, so the default runs. With a
- * machine, the answer also says whether the code of that machine can run the account. `runs_on`
- * leaves that question to the start.
- */
+/** Only for the first message from an older iPhone app that changes programs. */
+export function initial_account(sql: ReadSql, program: string, runs_on?: string): string {
+  if (runs_on !== undefined && runs_on_first_account(sql, runs_on)) return program;
+  return list_accounts(sql, program).find((one) => one.is_default)?.account_id ?? program;
+}
 export function account_for_start(
   sql: ReadSql,
-  named: { program: string; account_id: string | null; machine_id?: string; runs_on?: string },
+  named: { program: string; account_id: string; machine_id?: string; runs_on?: string },
 ): AccountForStart {
-  const { program, machine_id, runs_on = machine_id } = named;
-  const from_home = runs_on !== undefined && runs_on_first_account(sql, runs_on);
-  if (from_home && named.account_id === null) return { account_id: program };
-  const account_id =
-    named.account_id ??
-    list_accounts(sql, program).find((account) => account.is_default)?.account_id ??
-    program;
+  const { program, machine_id } = named;
+  const account_id = named.account_id;
+  if (!account_id) return { refusal: 'Choose an account.' };
   // The first account is the login that the machine has itself. It needs no row and no new code.
   const account = find_account(sql, account_id);
   if (account === undefined && account_id !== program)
@@ -103,10 +126,13 @@ export function account_for_start(
   if (account !== undefined && account.program !== program)
     return { refusal: `The account "${account.name}" is for another agent.` };
   if (account?.removed_at != null) return { refusal: account_removed(account.name) };
-  if (from_home && account_id !== program) {
-    const first_name = find_account(sql, program)?.name ?? FIRST_NAME;
-    return { refusal: account_not_in_cloud(account!.name, first_name) };
-  }
+  if (
+    machine_id !== undefined &&
+    account_id !== program &&
+    built_in_driver_of(program)?.manifest.accounts_from &&
+    !read_presence(sql, machine_id)?.lease?.cloud_accounts
+  )
+    return { refusal: MACHINE_CODE_OLD };
   if (
     account_id !== program &&
     machine_id !== undefined &&
@@ -126,7 +152,7 @@ export function account_switch_refusal(
 ): string | null {
   const account = account_for_start(sql, { program, account_id, machine_id });
   if ('refusal' in account) return account.refusal;
-  if (!changing_program && !built_in_driver_of(program)?.client.offers_add_account)
+  if (!changing_program && !built_in_driver_of(program)?.client.switches_chat_account)
     return 'This agent cannot change accounts in a chat.';
   if (
     !machine_takes_accounts(sql, machine_id) ||
@@ -178,14 +204,15 @@ export function signed_in_accounts(sql: ReadSql, machine_id: string, program: st
  */
 export function account_refusal_for_move(
   sql: ReadSql,
-  named: { program: string; account_id: string | null; machine_id: string },
+  named: { program: string; account_id: string; machine_id: string },
 ): string | null {
   const { program, machine_id } = named;
   const start = account_for_start(sql, named);
   const refusal =
     'refusal' in start
       ? start.refusal
-      : start.account_id === program ||
+      : uses_home_sign_ins(sql, machine_id) ||
+          start.account_id === program ||
           signed_in_accounts(sql, machine_id, program).includes(start.account_id)
         ? null
         : account_not_signed_in(find_account(sql, start.account_id)!.name);
@@ -239,6 +266,8 @@ export function change_account(
   const account = find_account(tx, account_id);
   if (account === undefined || account.removed_at !== null)
     throw new PlannerError('not_found', 'This account does not exist.', { account_id });
+  if (built_in_driver_of(account.program)?.manifest.accounts_from)
+    throw new PlannerError('validation', 'Rename this account on its local program.');
   if ('name' in change) {
     check_name(tx, account.program, change.name, account_id);
     tx.run('UPDATE agent_accounts SET name=? WHERE account_id=?', [change.name, account_id]);

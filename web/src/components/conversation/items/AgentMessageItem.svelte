@@ -6,7 +6,7 @@
   import type { ViewPrincipal } from "../../../lib/conversation/view/contracts";
 
   let { direction, principal, senderLabel = "", content, conversationId, failure = null, outcome = null, ...attributes }: {
-    direction: "received" | "sent";
+    direction: "received" | "sent" | "recorded";
     principal: ViewPrincipal | null | undefined;
     senderLabel?: string;
     content: readonly (MessagePiece | SentMessagePiece)[];
@@ -24,8 +24,8 @@
   {#if failure}<p class="cv-item-words cv-agent-message-failure" data-conversation-message-failure>{failure}</p>{/if}
 {/snippet}
 
-<ConversationItem icon="message" label={direction === "sent" ? "Message sent" : outcome ? "Message" : "Message received"}
-  preview={`${direction === "received" ? "from" : "to"} ${name.current}`}
+<ConversationItem icon="message" label={direction === "sent" ? "Message sent" : outcome || direction === "recorded" ? "Message" : "Message received"}
+  preview={`${direction === "sent" ? "to" : "from"} ${name.current}`}
   ended={direction === "sent" ? (failure ? "Failed" : null) : outcome} failed={failure !== null && outcome !== "Discarded"}
   {details} copyText={() => messageContentText(content)} {...attributes} />
 

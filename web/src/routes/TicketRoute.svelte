@@ -1,5 +1,6 @@
 <script lang="ts">
   import { reviewerLabel } from "../lib/ceilingHolder";
+  import { DISCUSSION_RECAP } from "../../../server/tickets/logic/discussion";
   import { BACKLOGGED } from "../../../server/tickets/logic/status_presentation";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
@@ -72,17 +73,15 @@
 
   let {
     id,
-    // The artifact this screen is showing, when the host keeps that in its address, and
-    // the way to write it there. The Workspace supplies both; without them, the screen
-    // holds the value itself.
+    // The artifact this screen is showing. The Workspace keeps it in the address.
     requestedConversationId = null,
     openFile = null,
-    onOpenFile = null
+    onOpenFile
   }: {
     id: string;
     requestedConversationId?: string | null;
     openFile?: ViewerTarget | null;
-    onOpenFile?: ((file: ViewerTarget | null) => void) | null;
+    onOpenFile: (file: ViewerTarget | null, moves: boolean) => void;
   } = $props();
   const stableId = untrack(() => id);
   keepsPage(`ticket:${stableId}`);
@@ -219,18 +218,23 @@
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
   const dismissOutsideConversation = dismissal.surface;
 
-  /** The artifact this screen is showing, kept in the address when the host keeps one. */
-  let heldFile = $state<ViewerTarget | null>(null);
   const artifact = createArtifactOnThePage({
-    shown: () => (onOpenFile ? openFile : heldFile),
-    keep: (file) => { if (onOpenFile) onOpenFile(file); else heldFile = file; },
+    shown: () => openFile,
+    keep: (file, moves) => onOpenFile(file, moves),
     conversationState: () => conversationState,
-    dismissConversation: () => { conversationState = "rest"; },
+    setConversation: (state) => { conversationState = state; },
     root: () => screenElement
   });
   /** The current stage's proposal, when one waits. A link inside it opens its artifact with
    *  the note and decisions under it, in place of the conversation. */
   let pageProposal = $derived(section && !oldCopy && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
+  const waitingOnPage = $derived.by(() => {
+    if (selectedPastConversationId !== null || archivedAt !== null || oldCopy) return null;
+    if (pageProposal) return sectionFacts?.awaiting_approval ? "approval" : null;
+    if (!healthyTicket || healthyTicket.recap_stage_changed) return null;
+    if (sectionFacts?.group !== "agent" && sectionFacts?.group !== "assigned") return null;
+    return healthyTicket.recap?.startsWith(DISCUSSION_RECAP + " ") ? "answer" : null;
+  });
   let pageProposalKey = $derived(pageProposal ? proposalContentIdentity(pageProposal) : null);
   /** A decision that came back when no proposal waits here any more. The page shows it, so it goes when the page does. */
   const returnedHere = $derived(pageProposal ? undefined : $returnedDecisions.find(decision => decision.ticketId === stableId));
@@ -495,7 +499,7 @@
           bind:element={artifact.element}
           history={artifact.history}
           onRefresh={artifact.refresh}
-          onClose={() => void artifact.close()}
+          onClose={artifact.close}
           revealed={artifact.revealed}
           onReveal={artifact.reveal}
           answersTo={artifact.origin === "proposal" ? pageProposal ? proposalAnswers(stableId, pageProposal) : section && !oldCopy ? null : ""
@@ -508,8 +512,8 @@
           {#key pageProposalKey}
             <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly briefDetail={section.detail} ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
               ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={canSendBack(section.detail)}
-              onAccept={async () => { if (routeMounted) artifact.close(); }}
-              onReturn={async () => { if (routeMounted) artifact.close(); }} />
+              onAccept={async () => { if (routeMounted) artifact.close(false); }}
+              onReturn={async () => { if (routeMounted) artifact.close(false); }} />
           {/key}
         {/if}
       {/snippet}
@@ -522,7 +526,7 @@
         <div class="conversation-column">
           <LiveConversation savedMachineName={ticket.data?.machine_name} machineId={masthead.machine_id} locale={masthead.locale}
             bind:conversationState
-            waitingOnPage={selectedPastConversationId === null && archivedAt === null && pageProposal && sectionFacts?.awaiting_approval ? "approval" : null}
+            {waitingOnPage}
             conversationId={shownConversationId}
             {historyOwner}
             bind:selectedPastConversationId

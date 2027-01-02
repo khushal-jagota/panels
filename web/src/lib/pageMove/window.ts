@@ -1,5 +1,5 @@
 import { leavePictures, forgetPictures } from "../packages/pictureFlight";
-import { leaveFilePage } from "./artifactViewer.svelte";
+import { changedGroupVisit, visitGroups } from "../groupsLeft";
 import { pageAt } from "../pageSwipe/pageAddress";
 import { tick, untrack } from "svelte";
 import { parseShellDestination, type ShellDestination } from "../shellDestination";
@@ -12,6 +12,11 @@ export function currentPage(): ShellDestination {
   let destination = parseShellDestination(window.location.hash);
   if (untrack(() => phonePlace.on) && destination.workspace?.selection.kind === "none") destination = parseShellDestination("#/review");
   replaceAddress(destination.hash);
+  if (window.history) {
+    const stamp = history.state?.groupVisit;
+    const id = visitGroups(pageAt(destination.hash), stamp);
+    if (id && stamp !== id) history.replaceState({ ...history.state, groupVisit: id }, "");
+  }
   rememberPlace(destination.hash);
   return destination;
 }
@@ -43,17 +48,21 @@ export function followPages(show: (page: ShellDestination) => void): () => void 
     if (event.type === "currententrychange" && phonePlace.on) return;
     // Layer steps can keep the same address. A traversal can send both events.
     lookAtPhoneHistory(event);
-    if (location.hash === hash) return;
+    if (location.hash === hash) {
+      // History can jump straight between two visits to the same Manager.
+      if (changedGroupVisit(history.state?.groupVisit)) {
+        prepare?.(hash, hash, true, entries?.currentEntry?.key);
+        visitGroups(pageAt(hash), history.state.groupVisit);
+      }
+      return;
+    }
     leftPage(hash, location.hash);
     window.dispatchEvent(new Event("page-leave"));
     const type = (event as Event & { navigationType?: string }).navigationType;
     const back = type ? type === "traverse" : event.type === "popstate" && !!history.state?.pageMove;
     if (!entries && !phonePlace.on && !history.state?.pageMove) history.replaceState({ ...history.state, pageMove: true }, "");
     const differentPage = pageAt(hash) !== pageAt(location.hash);
-    if (differentPage) {
-      leaveFilePage();
-      leavePictures();
-    }
+    if (differentPage) leavePictures();
     prepare?.(hash, location.hash, back, entries?.currentEntry?.key);
     hash = location.hash;
     const page = currentPage();

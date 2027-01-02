@@ -2,7 +2,7 @@ export interface ComposerAttachmentSurfaceOptions {
   disabled: boolean;
   onFiles: (files: File[]) => void;
   /** Files came while the surface is disabled. A drag tells it on entry, because no drop follows. */
-  onRefused?: () => void;
+  onRefused: () => void;
   onDragChange?: (dragging: boolean) => void;
 }
 
@@ -31,7 +31,7 @@ export function attachmentSurface(node: HTMLElement, initial: ComposerAttachment
     if (!hasFiles(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (options.disabled) { options.onRefused?.(); return; }
+    if (options.disabled) { options.onRefused(); return; }
     depth += 1;
     setDragging(true);
   }
@@ -57,15 +57,17 @@ export function attachmentSurface(node: HTMLElement, initial: ComposerAttachment
     event.stopPropagation();
     depth = 0;
     setDragging(false);
-    if (!options.disabled) options.onFiles(Array.from(event.dataTransfer?.files ?? []));
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (options.disabled || !files.length) options.onRefused();
+    else options.onFiles(files);
   }
 
   function paste(event: ClipboardEvent): void {
     const files = Array.from(event.clipboardData?.files ?? []);
-    if (files.length === 0) return;
+    if (!files.length && !Array.from(event.clipboardData?.items ?? []).some(item => item.kind === "file")) return;
     event.preventDefault();
     event.stopPropagation();
-    if (options.disabled) options.onRefused?.();
+    if (options.disabled || !files.length) options.onRefused();
     else options.onFiles(files);
   }
 

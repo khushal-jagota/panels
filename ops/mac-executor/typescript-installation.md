@@ -21,7 +21,7 @@ It writes these fixed paths:
 | Manual console | `~/Library/Application Support/RegularStaffMachineProgram/bin/panels` |
 | Signed app | `~/Applications/Regular Staff Computer.app` |
 | App executable | `~/Applications/Regular Staff Computer.app/Contents/MacOS/Regular Staff Computer` |
-| Bundle identity | `com.panels.executor.typescript.app` |
+| Bundle identity | `com.regularstaff.machine.app` |
 | LaunchAgent | `~/Library/LaunchAgents/com.regularstaff.machine.plist` |
 | Job label | `com.regularstaff.machine` |
 | State | `~/Library/Application Support/RegularStaffMachine` |
@@ -55,7 +55,7 @@ A failed fresh initialization can leave this file. The refusal deliberately pres
 Version zero alone does not establish that the directory contains no work.
 Do not delete the database, its WAL, its SHM, or the state root to force another start.
 
-Earlier joins keep `~/Library/Application Support/Panels/executor-typescript` and the job `com.panels.executor.typescript`. Their LaunchAgent is `~/Library/LaunchAgents/com.panels.executor.typescript.plist`. For an earlier join, use that folder for `TS_ROOT` and that job label for `TS_JOB` below.
+An update moves an earlier join to these names, and links stay at the old folders. Until then, it has `~/Library/Application Support/Panels/executor-typescript` and the job `com.panels.executor.typescript`. Its LaunchAgent is `~/Library/LaunchAgents/com.panels.executor.typescript.plist`. For an earlier join, use that folder for `TS_ROOT` and that job label for `TS_JOB` below.
 
 Check the state folder before recovery. The following defaults apply to new joins.
 

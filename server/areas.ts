@@ -1,3 +1,4 @@
+import { routes as sidebar } from './sidebar/routes.ts';
 import { routes as action_buttons } from './action_buttons/routes.ts';
 import { routes as schedules } from './schedules/routes.ts';
 import { routes as watches } from './watches/routes.ts';
@@ -46,6 +47,7 @@ import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
 import { routes as home_setup } from './home_setup/routes.ts';
+import { routes as startingFiles } from './starting_files/routes.ts';
 import { routes as agentAccess } from './agent_access/routes.ts';
 import { routes as chief_changes } from './chief_changes/routes.ts';
 import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
@@ -218,6 +220,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: work_activity_routes },
         { prefix: '/api', routes: conversationHistory },
         { prefix: '', routes: files },
+        { prefix: '', routes: sidebar },
         { prefix: '/api', routes: credentials },
         { prefix: '/api', routes: managers },
         { prefix: '/api', routes: action_buttons },
@@ -232,6 +235,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
         { prefix: '/api', routes: agentAccess },
+        { prefix: '/api', routes: startingFiles },
         { prefix: '/api', routes: chief_changes },
         { prefix: '/api', routes: dangerous_mode },
         ...boss_chat_settings.map((routes) => ({ prefix: '/api', routes })),

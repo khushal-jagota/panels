@@ -1,4 +1,4 @@
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { update_repository_configuration } from '../core/config.ts';
 import { is_os_error } from '../core/system_errors.ts';
@@ -102,6 +102,23 @@ export const create_production_environment_operations: ProductionEnvironmentFact
           environment,
         ),
       );
+    },
+    async folder_move(root, unit, revision) {
+      const { home_move_is_unfinished, kept_folder, planned_home_move } =
+        await import('../installation/home_move.ts');
+      const { start_home_move } = await import('../installation/home_move_service.ts');
+      const { production_home_dependencies } = await import('../installation/production.ts');
+      const execution = { child_processes: context.child_processes, signal, deadline: null };
+      const host = await production_home_dependencies(execution, environment);
+      const service = unit.replace(/^gui\/\d+\//, '').replace(/\.service$/, '');
+      const plan = planned_home_move(root, service, revision, host);
+      const kept = kept_folder(root);
+      if (kept) console.warn(kept.words);
+      return {
+        kept,
+        unfinished: () => home_move_is_unfinished(root),
+        start: plan && (() => start_home_move(plan, revision, host, execution)),
+      };
     },
     provider: () =>
       repository === null

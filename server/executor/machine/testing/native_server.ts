@@ -209,7 +209,7 @@ export async function start_native_server(
       );
       await core.start_conversation(
         new ConversationStartRequest({
-          account_id: null,
+          account_id: parse_backend_instance_id(backend),
           conversation_id,
           backend_key: parse_backend_instance_id(backend),
           model,

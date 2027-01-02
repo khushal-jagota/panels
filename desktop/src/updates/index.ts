@@ -57,7 +57,7 @@ export function startShellUpdates(
     schedule: (callback, delay) => { const timer = setTimeout(callback, delay); timer.unref(); return timer; },
     cancel: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
   }, () => BrowserWindow.getAllWindows().length, () => {
-    if (ready() && !packages.needs) void install(false, false).catch(logError);
+    if (ready()) void install(false, false).catch(logError);
   }, NO_WINDOW_DELAY_MS);
 
   // An open check blocks background installs before we know if an update is available.
@@ -189,8 +189,7 @@ export function startShellUpdates(
       const result = await dialog.showMessageBox({
         type: canRestart ? 'info' : 'warning',
         title: canRestart ? 'Restart Regular Staff' : 'Update Regular Staff',
-        message: canRestart ? 'Regular Staff needs to restart for its new screens.' : issue?.message ?? `No ${words.computer} update for this server is ready yet.`,
-        detail: [canRestart && packages.needs, 'Work continues.'].filter(Boolean).join(' '),
+        message: canRestart ? 'Restart Regular Staff?' : issue?.message ?? `No ${words.computer} update for this server is ready yet.`,
         buttons: [canRestart ? 'Restart Regular Staff' : 'Try Again', 'Later'],
         defaultId: 0,
         cancelId: 1,
@@ -266,7 +265,7 @@ export function startShellUpdates(
     installForHome,
     interceptQuit: () => {
       if (quittingForInstall || quitWithoutInstall) return false;
-      if (!installing && (packages.needs || !ready())) return false;
+      if (!installing && !ready()) return false;
       if (!quitRequested && !handingOver) quitLimit = setTimeout(closeWithoutInstall, QUIT_CHECK_LIMIT_MS);
       quitRequested = true;
       if (installing) return true;

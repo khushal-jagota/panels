@@ -234,7 +234,7 @@ private struct ReviewerAgentSheet: View {
         NavigationStack {
             Form {
                 ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: saved.backend, machine: store.machineName(ticket.machineId)) { card in
-                    let account = card.accountToSave(replacing: start.agentAccount, of: start.agentRun?.backend ?? "", in: store.agentAccounts)
+                    let account = card.selectedAccountID
                     choose(.agent(backend: PickerRow.id(card.backendKey, account: account), model: picks.model, effort: picks.effort))
                     dismiss()
                 }

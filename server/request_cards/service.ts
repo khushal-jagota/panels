@@ -9,7 +9,6 @@ import {
   PromptDeliveryRefused,
   PromptDeliverySuppressed,
   PromptDeliveryUncertain,
-  PromptDeliveryRefusalReason,
   PromptDeliveryMode,
 } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
@@ -158,13 +157,7 @@ export class RequestCardOperations<
         if (fate instanceof PromptDeliveryStarted) return ['started', null];
         if (fate instanceof PromptDeliveryInjected) return ['injected', null];
         if (fate instanceof PromptDeliveryQueued) return ['queued', null];
-        if (fate instanceof PromptDeliveryRefused)
-          return [
-            fate.refusal_reason === PromptDeliveryRefusalReason.write_to_backend_failed
-              ? 'uncertain'
-              : 'refused',
-            fate.refusal_reason,
-          ];
+        if (fate instanceof PromptDeliveryRefused) return ['refused', fate.refusal_reason];
         if (fate instanceof PromptDeliverySuppressed) return ['canceled', null];
         if (fate instanceof PromptDeliveryUncertain) return ['uncertain', null];
         throw new Error('unknown credential result delivery fate');

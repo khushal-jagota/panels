@@ -9,8 +9,10 @@ export function validate_launch_defaults(raw: unknown): ManagedWorkerLaunchDefau
     !raw ||
     typeof raw !== 'object' ||
     Array.isArray(raw) ||
-    Object.keys(raw).sort().join(',') !==
-      'employee_backend,employee_launch_model,employee_launch_reasoning_effort'
+    Object.keys(raw)
+      .filter((key) => key !== 'employee_account_id')
+      .sort()
+      .join(',') !== 'employee_backend,employee_launch_model,employee_launch_reasoning_effort'
   )
     fail('employee launch defaults must be an exact object');
   const value = raw as Record<string, unknown>;
@@ -24,7 +26,11 @@ export function validate_launch_defaults(raw: unknown): ManagedWorkerLaunchDefau
   const effort = value.employee_launch_reasoning_effort;
   if (effort !== null && (typeof effort !== 'string' || !effort || effort !== effort.trim()))
     fail('employee_launch_reasoning_effort must be null or trimmed text');
+  const account = value.employee_account_id;
+  if (account != null && (typeof account !== 'string' || !account.trim()))
+    fail('Choose an account.');
   return {
+    employee_account_id: account as string | null | undefined,
     employee_backend: backend,
     employee_launch_model: model as string,
     employee_launch_reasoning_effort: effort as string | null,

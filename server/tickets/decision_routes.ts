@@ -1,6 +1,4 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { declared_client } from '../client_versions/identity.ts';
-import { readable_decision } from '../ios_compatibility/agent_reviewers.ts';
 import type { AreaServices } from '../core/authority/register.ts';
 import { install_numeric_json_parser } from '../core/http/numeric_intake.ts';
 import { refuse_inline_files } from '../conversation/http.ts';
@@ -18,11 +16,9 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
   const path = '/tickets/:ticket_id/decision-operations/:operation_id';
   app.get<{ Params: { ticket_id: string; operation_id: string } }>(path, async (request) => {
     const principal = services.identity(request).principal;
-    return readable_decision(
-      declared_client(request.headers['x-regular-staff-client']),
-      services.database.read((sql) =>
-        operations.lookup(sql, request.params.ticket_id, request.params.operation_id, principal),
-      ),
+    // Short read: one Worker and one decision receipt by primary key after access checks.
+    return services.database.read((sql) =>
+      operations.lookup(sql, request.params.ticket_id, request.params.operation_id, principal),
     );
   });
   app.post<{ Params: { ticket_id: string; operation_id: string } }>(
@@ -65,7 +61,7 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
         },
         () => services.database.write(decide),
       );
-      return readable_decision(declared_client(request.headers['x-regular-staff-client']), result);
+      return result;
     },
   );
 };

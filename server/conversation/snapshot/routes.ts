@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { require_user_rights } from '../../core/authority/user_rights.ts';
 import { ACCOUNT_NOT_SIGNED_IN } from '../../ticket_workspaces/start_failures.ts';
 import { resource_epoch } from '../../resource_versions/epoch.ts';
@@ -534,24 +535,34 @@ export function createBackendRoutes(
       selection: { machine_id: string } | { ticket_id: string },
       backends: Awaited<ReturnType<typeof machine_cards>>,
       expected_machine?: string,
+      offered?: ReadonlyMap<string, BackendSnapshot>,
     ) {
       const query = scalarQueries(object(request.query) ? request.query : {});
-      if (query.versioned === undefined || !boolean(query.versioned, ['query', 'versioned']))
-        return runtime.database.read((sql) => ({
-          backends: picker_cards(
-            runtime,
-            sql,
-            'machine_id' in selection ? selection.machine_id : expected_machine!,
-            backends,
-          ),
-        }));
-      const key = backend_resource_key(selection, runtime.database.read(home_machine_id));
+      const versioned =
+        query.versioned !== undefined && boolean(query.versioned, ['query', 'versioned']);
+      // Short read: one machine and its saved account cards, with no network calls.
       return runtime.database.read((sql) => {
         if (
           'ticket_id' in selection &&
           read_ticket(sql, selection.ticket_id).machine_id !== expected_machine
         )
           throw new HttpError(409, 'The Ticket moved to another machine. Read its models again.');
+        const key = backend_resource_key(selection, home_machine_id(sql));
+        if (!versioned || offered) {
+          const body = {
+            backends: picker_cards(
+              runtime,
+              sql,
+              'machine_id' in selection ? selection.machine_id : expected_machine!,
+              backends,
+              undefined,
+              offered,
+            ),
+          };
+          if (!versioned) return body;
+          const revision = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+          return { epoch, key, revision, body };
+        }
         const snapshot = resources.capture(sql, request, key)!;
         return { epoch, key, revision: snapshot.revision, body: snapshot.read() };
       });
@@ -638,7 +649,9 @@ export function createBackendRoutes(
           409,
           'This machine is not connected to Regular Staff, so its models cannot be listed.',
         );
-      const snapshots = offered ?? (await cards_in_time(runtime, source!, refresh_requested, time));
+      const snapshots = offered
+        ? [...offered.values()].filter((card) => offered.get(card.backend_key) === card)
+        : await cards_in_time(runtime, source!, refresh_requested, time);
       const added = refresh_requested
         ? reread_added_accounts(runtime, ticket.machine_id, runtime.backend_ids)
         : Promise.resolve();
@@ -651,7 +664,13 @@ export function createBackendRoutes(
         time.ended,
       );
       await wait_until(added, time.ended);
-      return answer(request, { ticket_id: ticket.id }, cards, ticket.machine_id);
+      return answer(
+        request,
+        { ticket_id: ticket.id },
+        cards,
+        ticket.machine_id,
+        offered ?? undefined,
+      );
     });
     app.post('/backends/refresh', async (request) => {
       // The iPhone builds before the usage accounts read refresh each machine here.

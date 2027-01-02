@@ -2,7 +2,7 @@
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: server/conversation/usage/T3-LICENSE.
  */
 import { renameSync, writeFileSync } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../../core/record_stream.ts';
 import { ReplayBindings, match_frame, materialize_frame } from './frame_match.ts';
 import { read_transcript, wire_rules } from './transcript.ts';
 import type { BackgroundRequest } from './transcript.ts';
@@ -134,9 +134,9 @@ function take_outbound(line: string): void {
 }
 
 write_status();
-const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const input = read_records(process.stdin);
 let taken: Promise<void> = Promise.resolve();
-input.on('line', (line) => {
+input.on('data', (line) => {
   taken = taken.then(async () => {
     while (emitting) await new Promise((resolve) => setTimeout(resolve, 1));
     if (!exiting && line.trim() !== '') take_outbound(line);

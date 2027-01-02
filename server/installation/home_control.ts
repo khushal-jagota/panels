@@ -5,7 +5,7 @@
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { executor_link_socket_path, is_executor_link_of } from '../core/http/executor_link.ts';
 import { resolve_path_sync } from '../core/path_resolution.ts';
 import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { flock } from '../core/locks/flock.ts';
@@ -117,6 +117,8 @@ export interface HomeControlDependencies extends HomeRemovalDependencies {
   /** True when the selected release of the home reports that it is ready. */
   readonly answers: (root: string, port: number) => Promise<boolean>;
   readonly now_ms: () => number;
+  /** For the move of a home, which can turn off a home in a folder that a person chose. */
+  readonly any_folder?: boolean;
 }
 
 const LEAVE_ORDER: readonly HomePartRole[] = [
@@ -277,15 +279,14 @@ async function account_homes(
       );
       if (found) machines.push(found);
     }
-  return places.map((place) => {
-    const socket = executor_link_socket_path(join(place.root, 'data/planner.db'));
-    return {
-      ...place,
-      machines: machines
-        .filter(({ server_url }) => server_url === socket)
-        .map(({ machine }) => machine),
-    };
-  });
+  return places.map((place) => ({
+    ...place,
+    machines: machines
+      .filter(({ server_url }) =>
+        is_executor_link_of(server_url, join(place.root, 'data/planner.db')),
+      )
+      .map(({ machine }) => machine),
+  }));
 }
 /** Machine code with the address of its server. After a move, that can be any home. */
 function machine_at(
@@ -320,7 +321,7 @@ function home_port(
 /** Turn off can hold the start file of the Mac in a home, but its folder is fixed. */
 function joined_machine_roots(host: HomeInstallHost): string[] {
   if (host.system === 'darwin')
-    return mac_joined_machines(host.account_home).map((machine) => machine.state);
+    return [...new Set(mac_joined_machines(host.account_home).map(({ state }) => real(state)))];
   const roots: string[] = [];
   for (const name of every_form(INSTALLED_NAMES.linux_joined_machine_service)) {
     const path = join(unit_directory(host.account_home), name);
@@ -431,11 +432,18 @@ async function refuse_live_work(
   refuse_live_move(home, home_runs, deps.now_ms());
   return parts;
 }
+/** Before a move of the home: a refusal costs nothing, and later the home would be off already. */
+export async function refuse_busy_home(root: string, deps: HomeControlDependencies): Promise<void> {
+  const found = real(root);
+  const home = (await account_homes(deps.host, found)).find((home) => home.root === found);
+  if (home === undefined) throw new Refusal(`There is no Regular Staff home in ${root}.`);
+  await with_updates_held(home, deps, () => refuse_live_work(home, deps));
+}
 
 // --- Off and on ----------------------------------------------------------------------------
 
 function turn_off(home: FoundHome, deps: HomeControlDependencies): Promise<HomeControlAnswer> {
-  if (!home.usual_folder)
+  if (!home.usual_folder && !deps.any_folder)
     throw new Refusal(
       `A person chose the folder ${home.root} for this home, so it cannot be turned off here.`,
     );
