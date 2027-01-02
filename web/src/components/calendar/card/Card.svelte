@@ -1,6 +1,6 @@
 <script lang="ts">
   /** One event. It does not know the grid, and the place around it says where it stands. */
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { Snippet } from "svelte";
   import { copyToClipboard } from "../../../lib/clipboard";
   import { clock, DAY, dayLong, dayName, dayOf, length, span } from "../days";
@@ -42,9 +42,15 @@
   }
   onMount(() => {
     // The keyboard goes into the card and, when it closes, back to where it was.
-    const before = document.activeElement;
-    root.focus({ preventScroll: true });
-    return () => { clearTimeout(timer); if (root.contains(document.activeElement) && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true }); };
+    const before = document.activeElement, card = root;
+    // What holds the card shows it only after this, and nothing hidden can have the focus.
+    void tick().then(() => root?.focus({ preventScroll: true }));
+    return () => {
+      clearTimeout(timer);
+      // The card can be off the page already, and then nothing has the focus.
+      const now = document.activeElement;
+      if ((now === document.body || card.contains(now)) && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+    };
   });
   const grab = (press: PointerEvent) => { if (!docked && press.button === 0 && !(press.target as Element).closest("button, a")) { press.preventDefault(); ongrab?.(press); } };
 </script>
