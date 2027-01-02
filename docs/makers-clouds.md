@@ -51,7 +51,7 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 - To send a file, ask for `file upload NAME`. Follow the instructions to push the file in numbered parts to its own branch. Ask for `file receive ID COMMIT` with the commit that Git printed. Wait for confirmation that the machine saved the file.
 - In a proposal use `![Title](artifacts/NAME)`. For a message add `--file artifacts/NAME` for each attachment. Short text can still use `file put` and `file add`.
 
-The receiver checks the commit before it joins the parts. The machine asks GitHub to delete an upload branch after saving the file. The cloud Worker gets instructions to delete a download branch after it reads the file. An interrupted transfer can leave a branch behind.
+The receiver checks the commit before it joins the parts. The machine asks GitHub to delete an upload branch after saving the file. When the cloud Worker confirms a download with `file received ID`, the machine deletes that branch too. An interrupted transfer can leave a branch behind.
 
 ## How it works
 

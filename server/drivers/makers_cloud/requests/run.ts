@@ -116,6 +116,8 @@ export function create_requests(options: RequestsOptions) {
     switch (name) {
       case 'file upload':
         return files.upload(words[0]!, id, before_change);
+      case 'file received':
+        return files.received(words[0]!, before_change);
       case 'file receive':
         return files.receive(words[0]!, words[1]!, before_change);
       case 'file get': {

@@ -24,7 +24,20 @@ export function transfers({ run, folder, artifacts }: RequestsOptions) {
   ): Promise<Outcome> {
     const dir = await mkdtemp(join(folder, 'transfer-'));
     const git = async (...args: string[]) => {
-      const result = await run('git', ['-C', dir, '-c', 'core.autocrlf=false', ...args]);
+      // Fetch and push need the account's credential helper. Local work must not sign commits or run personal hooks.
+      const environment =
+        args[0] === 'fetch' || args[0] === 'push'
+          ? undefined
+          : {
+              GIT_CONFIG_GLOBAL: '/dev/null',
+              GIT_CONFIG_NOSYSTEM: '1',
+              GIT_CONFIG_COUNT: '0',
+              GIT_CONFIG_PARAMETERS: '',
+              GIT_TEMPLATE_DIR: '',
+            };
+      const result = await run('git', ['-C', dir, '-c', 'core.autocrlf=false', ...args], {
+        environment,
+      });
       if (result.code !== 0)
         throw new TransferError(
           'Refused: Git could not run ' +
@@ -104,6 +117,19 @@ Then request file receive ${id} COMMIT with the full commit ID. Never push to th
       };
     });
   }
+  async function received(id: string, before: () => Promise<void>): Promise<Outcome> {
+    if (!/^[a-f0-9-]{36}$/.test(id)) return 'Refused: give the download ID.';
+    const saved = join(pending, 'download-' + id);
+    const commit = await readFile(saved, 'utf8');
+    const target = await remote();
+    if (!target.url) return 'Refused: ' + target.problem;
+    return with_git(async (_, git) => {
+      await before();
+      await git('push', '--force-with-lease=' + ref(id) + ':' + commit, target.url, ':' + ref(id));
+      await rm(saved);
+      return { did: 'Removed the download branch.' };
+    });
+  }
   async function download(path: string, id: string, before: () => Promise<void>): Promise<Outcome> {
     await before();
     const target = await remote();
@@ -128,16 +154,19 @@ Then request file receive ${id} COMMIT with the full commit ID. Never push to th
         '-c',
         'user.email=worker@example.invalid',
         'commit',
+        '--no-gpg-sign',
         '-qm',
         'transfer',
       );
       const commit = await git('rev-parse', 'HEAD');
       await before();
+      await mkdir(pending, { recursive: true });
+      await writeFile(join(pending, 'download-' + id), commit);
       await git('push', target.url, 'HEAD:' + ref(id));
       return `In a new empty directory outside your project run:
 git init -q && git fetch --no-tags --depth=1 ${target.url} ${ref(id)} && test "$(git rev-parse FETCH_HEAD)" = ${commit} && git -c core.autocrlf=false restore --source=FETCH_HEAD --worktree -- . && cat part* > received
-Use received as your file. After saving it, delete the transfer with git push ${target.url} :${ref(id)}`;
+Use received as your file. After saving it, request file received ${id} so the home deletes the transfer branch.`;
     });
   }
-  return { upload, receive, download };
+  return { upload, receive, download, received };
 }

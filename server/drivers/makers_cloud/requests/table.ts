@@ -71,6 +71,7 @@ export const OWN_COMMANDS: Readonly<Record<string, Command>> = {
     words: [1, 1],
     help: 'file upload NAME (get instructions to send any local file to artifacts/NAME)',
   },
+  'file received': { words: [1, 1], help: 'file received ID (remove the branch after a download)' },
   'file receive': { words: [2, 2], help: 'file receive ID COMMIT (finish an upload)' },
   'file get': {
     options: { '--download': false },

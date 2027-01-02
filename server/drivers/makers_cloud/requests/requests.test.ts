@@ -343,7 +343,9 @@ test('a binary file travels both ways outside the text budget and attaches by it
   execFileSync('git', ['init', '-q', '--bare', remote]);
   let privacy = 'false';
   const calls: string[][] = [];
-  const worker = open(async (program, args) => {
+  const settings = join(root, 'personal.gitconfig');
+  writeFileSync(settings, '[commit]\n gpgSign = true\n[gpg]\n program = missing-test-signer\n');
+  const worker = open(async (program, args, { environment } = {}) => {
     const ok = (stdout: string) => ({ code: 0, stdout, stderr: '' });
     if (program === 'gh') return ok(args[1] === 'user' ? 'example' : privacy);
     if (program === 'staff') {
@@ -353,7 +355,13 @@ test('a binary file travels both ways outside the text budget and attaches by it
     const local = args.map((arg) =>
       arg === 'https://github.com/example/regular-staff-answers.git' ? remote : arg,
     );
-    return ok(execFileSync('git', local, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+    return ok(
+      execFileSync('git', local, {
+        env: { ...process.env, GIT_CONFIG_GLOBAL: settings, ...environment },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
+    );
   });
   let place = 0;
   const ask = (command: string, text: string | null = null) =>
@@ -368,6 +376,9 @@ test('a binary file travels both ways outside the text budget and attaches by it
   const instruction = await ask('file get /files/test');
   const ref = instruction.match(/refs\/heads\/claude\/files-[a-f0-9-]+/)![0];
   const commit = execFileSync('git', ['-C', remote, 'rev-parse', ref], { encoding: 'utf8' }).trim();
+  const download = instruction.match(/file received ([a-f0-9-]+)/)![1]!;
+  expect(await ask('file received ' + download)).toContain('Removed');
+  expect(execFileSync('git', ['-C', remote, 'branch', '--list'], { encoding: 'utf8' })).toBe('');
   const offer = await ask('file upload photo.png');
   const id = offer.match(/file receive ([a-f0-9-]+)/)![1]!;
   execFileSync('git', ['-C', remote, 'branch', 'claude/files-' + id, commit]);
