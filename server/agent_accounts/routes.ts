@@ -76,11 +76,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.patch<OneAccount>('/agent-accounts/:account_id', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     require_user(request);
-    const { name, is_default, ...more } = request.body;
-    if (Object.keys(more).length > 0 || (name === undefined) === (is_default !== true))
-      throw new PlannerError('validation', 'Send a new name, or is_default true.');
-    const change =
-      name === undefined ? { is_default: true as const } : { name: text(request.body, 'name') };
+    const { name, ...more } = request.body;
+    if (Object.keys(more).length > 0 || name === undefined)
+      throw new PlannerError('validation', 'Send a new name.');
+    const change = { name: text(request.body, 'name') };
     return database.write((tx) =>
       account_json(change_account(tx, request.params.account_id, change)),
     );
@@ -91,14 +90,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.post<OneAccount>('/agent-accounts/:account_id/remove', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     require_user(request);
-    const { new_default, ...more } = request.body;
-    if (Object.keys(more).length > 0)
-      throw new PlannerError('validation', 'Send only new_default.');
+    if (Object.keys(request.body).some((key) => key !== 'new_default'))
+      throw new PlannerError('validation', 'Send only the account to remove.');
     remove_account(
       { database, conversations: services.conversationSystem },
       {
         account_id: request.params.account_id,
-        new_default: new_default == null ? null : text(request.body, 'new_default'),
         principal: services.identity(request).principal,
         now: clock.nowUnix(),
       },
