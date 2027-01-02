@@ -283,6 +283,22 @@ export class Accounts {
   /** The ways to connect that a service takes, with the fields of each. */
   async ways(service: string): Promise<ConnectorAuth[]> {
     if (message_service(service)) return [];
+    if (service === 'zernio')
+      return [
+        {
+          type: 'api_key',
+          fields: [
+            {
+              key: 'apiKey',
+              label: 'API key',
+              inputType: 'password',
+              required: true,
+              secret: true,
+              description: 'https://zernio.com/dashboard/api-keys',
+            },
+          ],
+        },
+      ];
     return this.runtime.ways(service).offered(await this.runtime.client.setup(service));
   }
   // One Google grant can cover several services.
@@ -408,7 +424,10 @@ export class Accounts {
     this.connecting += 1;
     const connected = this.runtime.cards.shield_operation(async () => {
       const { service, account_id } = request;
-      const mcp_address = request.mcp_address ?? this.saved_address(account_id);
+      const mcp_address =
+        request.mcp_address ??
+        this.saved_address(account_id) ??
+        (service === 'zernio' ? this.runtime.service(service).mcp_address : null);
       const login = await this.runtime.ways(service).connect({ ...request, mcp_address });
       return await this.adopt(service, account_id, order, login, request);
     });
