@@ -28,7 +28,8 @@ test('the Mac sidebar button stays outside the drag region when the sidebar clos
   newContext,
 }) => {
   const project = await api.post(railServer, '/api/projects', { name: 'Sidebar drag proof' });
-  const manager = await api.post(railServer, '/api/managers', { title: 'Sidebar drag proof', project_id: project.id });
+  // This name moves below the portrait at 288px and fits beside it one large key step later.
+  const manager = await api.post(railServer, '/api/managers', { title: 'CommunicationsHub', project_id: project.id });
   const context = await newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   await context.addInitScript(() => {
     localStorage.setItem('panels.rail-focus', '2');
@@ -44,7 +45,7 @@ test('the Mac sidebar button stays outside the drag region when the sidebar clos
   expect(await appRegionAtCenter(button), 'shown sidebar button').toBe('no-drag');
 
   const grip = page.getByRole('separator', { name: 'Resize workspace panel' });
-  const header = page.locator('.manager-card.chief .identity');
+  const header = page.locator(`.manager-card[data-manager="${manager.id}"] .identity`);
   const art = header.locator('.print svg').first();
   await expect(art).toBeAttached();
   const original = await art.elementHandle();
@@ -53,13 +54,13 @@ test('the Mac sidebar button stays outside the drag region when the sidebar clos
   await page.mouse.move(start, box.y + 90);
   await page.mouse.down();
   await page.mouse.move(start - 80, box.y + 90);
-  await expect(grip).toHaveAttribute('aria-valuenow', '240');
+  await expect(grip).toHaveAttribute('aria-valuenow', '288');
   await expect(header).toHaveAttribute('data-stacked', '');
   const portrait = header.locator('.rail-avatar');
   const name = header.locator('.item-name');
   await expect.poll(async () => (await name.boundingBox())!.y - (await portrait.boundingBox())!.y).toBeGreaterThan(60);
   await page.mouse.up();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('panels.workspace.rail-width'))).toBe('240');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('panels.workspace.rail-width'))).toBe('288');
   expect(await name.evaluate((node) => node.getAnimations().some((a) => a instanceof CSSTransition && a.transitionProperty === 'transform'))).toBe(false);
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -69,7 +70,7 @@ test('the Mac sidebar button stays outside the drag region when the sidebar clos
     if (target === node.querySelector('.item-name') && propertyName === 'transform') node.setAttribute('data-slid', '');
   }));
   await grip.press('Shift+ArrowRight');
-  await expect(grip).toHaveAttribute('aria-valuenow', '264');
+  await expect(grip).toHaveAttribute('aria-valuenow', '312');
   await expect(header).not.toHaveAttribute('data-stacked', '');
   await expect(header).toHaveAttribute('data-slid', '');
   await expect(header).toHaveAttribute('data-resized', '');
