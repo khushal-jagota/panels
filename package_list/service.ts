@@ -1,8 +1,11 @@
+import catalog from '../server/connections/catalog/services.json' with { type: 'json' };
 import { PlannerError } from '../server/core/contracts.ts';
 import { limited_text, PACKAGE_MAX_BYTES } from '../server/packages/logic/limits.ts';
 import { parse_package } from '../server/packages/logic/package.ts';
 import { package_summary } from '../server/packages/logic/summary.ts';
 import { OFFICIAL_PACKAGES } from '../server/packages/official.ts';
+
+const services = new Set(catalog.services.map((item) => item.service));
 
 export interface PackageDatabase {
   prepare(sql: string): PackageStatement;
@@ -80,7 +83,8 @@ async function publish(
   now: number,
 ): Promise<Response> {
   const key = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('authorization') ?? '')?.[1];
-  if (!key || !PUBLISHED_ID.test(id)) return refuse(400, 'Publish a Manager’s draft from Regular Staff.');
+  if (!key || !PUBLISHED_ID.test(id))
+    return refuse(400, 'Publish a Manager’s draft from Regular Staff.');
   const sender = sender_address(request.headers.get('cf-connecting-ip') ?? 'unknown');
   const count = await database
     .prepare(
@@ -103,7 +107,7 @@ async function publish(
     return refuse(400, 'The Manager’s draft is not JSON.');
   }
   try {
-    value = parse_package(value);
+    value = parse_package(value, false, services);
   } catch (error) {
     if (!(error instanceof PlannerError)) throw error;
     return refuse(400, error.message);

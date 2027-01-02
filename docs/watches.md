@@ -68,3 +68,18 @@ Settings and `staff watch list` show the most reads for each service in a minute
 - `server/watches/`: `data.ts` keeps the scripts and decides what a look changes, `look.ts` runs one look, `runner.ts` holds the timer and the tests, and `helpers.ts` is what the script can call.
 - `server/script_runner/`: runs one script in its own process. The chart scripts use it too.
 - `server/small_agent/`: one question to an agent with no tools.
+
+## Scripts that come with a Manager
+
+The home keeps each job and its selected account with the hired Manager. A
+single matching account fills a job. With several matches the User chooses.
+The home resolves the selection for each script. For example,
+`service_of('Mail')` gives the service ID and `read('Mail', tool, input)`
+uses that same account. Each home sets clock times in its own time zone.
+
+The User owns the initial pause. No test or timer starts at Hire. The first
+switch approves the displayed source and starts a test once all its jobs have
+accounts. Sign-out suspends the timer. Reconnection starts a new test unless
+the User switched the script off. A failed start test turns the switch off and
+asks the Manager to repair the script. Later edits and timer failures follow
+the ordinary script rules.
