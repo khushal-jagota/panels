@@ -174,7 +174,7 @@
   {#if pinned && card}<aside aria-label="Event">{@render eventCard(true)}</aside>{/if}
 </div>
 {#if jump}<Float from={() => heading?.getBoundingClientRect()} label="Go to a date" width={252} close={() => (jump = false)}>
-  <DateField value={{ day: nameOf(day), time: null }} onpick={(picked) => { jump = false; go(numberOf(picked.day)); }} /></Float>{/if}
+  <DateField value={{ day: nameOf(day), time: null }} marks={(first, last) => weeks.daysWithEvents(numberOf(first), numberOf(last) + 1).map(nameOf)} onpick={(picked) => { jump = false; go(numberOf(picked.day)); }} /></Float>{/if}
 {#if card && !pinned}{#key card.key}<Float from={() => grid?.placeOf(card.key)} edge={() => root.getBoundingClientRect().left} side="beside" at={free} width={324} label={card.on_grid.title} {close}>{@render eventCard(false)}</Float>{/key}{/if}
 
 <style>

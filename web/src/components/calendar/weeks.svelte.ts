@@ -124,13 +124,17 @@ export class Weeks {
   /** The days from `from` to `until`, without `until`, show now. Call it again when that changes. */
   show(from: number, until: number): void {
     this.range = { from, until };
-    const first = blockOf(from) - 1, last = blockOf(until - 1) + 1, missing: number[] = [];
-    for (let block = first; block <= last; block++) if (!this.sent.has(block)) missing.push(block);
-    if (missing.length) void this.read(missing[0]!, missing.at(-1)!);
+    const first = blockOf(from) - 1, last = blockOf(until - 1) + 1;
+    this.readMissing(first, last);
     const far = [...this.blocks.keys()].filter((block) => block < first - KEPT || block > last + KEPT);
     if (!far.length) return;
     for (const block of far) this.sent.delete(block);
     this.blocks = new Map([...this.blocks].filter(([block]) => !far.includes(block)));
+  }
+  private readMissing(first: number, last: number): void {
+    const missing: number[] = [];
+    for (let block = first; block <= last; block++) if (!this.sent.has(block)) missing.push(block);
+    if (missing.length) void this.read(missing[0]!, missing.at(-1)!);
   }
   readAgain(): void {
     void this.home.setup().then((setup) => { this.setup = setup; }, () => { this.failed = true; });
@@ -177,6 +181,18 @@ export class Weeks {
     .sort((a, b) => Number(b.whole) - Number(a.whole) || a.start - b.start));
   events(from: number, until: number): GridEvent[] {
     return this.drawn.filter((event) => event.start < until * DAY && Math.max(event.end, event.start + 1) > from * DAY);
+  }
+  /** The days on which something starts, for the dots in a small month. Something that is there on each working
+   *  day says nothing about a day, and neither does the place where a person works. */
+  daysWithEvents(from: number, until: number): number[] {
+    queueMicrotask(() => this.readMissing(blockOf(from), blockOf(until - 1)));
+    const starts = new Map<string, number[]>();
+    for (const { key, start, workplace, agent } of this.events(from, until)) {
+      const event = key.split("@")[0]!;
+      if (!workplace && agent === null) starts.set(event, [...starts.get(event) ?? [], dayOf(start)]);
+    }
+    const daily = (days: number[]) => days.some((day) => [1, 2, 3, 4].every((by) => days.includes(day + by)));
+    return [...starts.values()].filter((days) => !daily(days)).flat();
   }
   /** Of a day, for the first look at an event that an address names. */
   dayOf(key: string): number | null {

@@ -127,7 +127,7 @@
   /** A swipe that turned the week still runs on sideways, and must not stop the way there. */
   function wheeled(event: WheelEvent): void { if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) stop(); }
   /** The list has no page that slides, and two fingers still turn a week. */
-  const sideways = (node: HTMLElement) => turnInPlace(node, { begin: () => {}, travel: () => {}, end: (to) => { if (to) told({ is: "turned", day: stepped("agenda", day, to, settings) }); } });
+  const sideways = (node: HTMLElement) => turnInPlace(node, { begin: () => 0, travel: () => {}, end: (to) => { if (to) told({ is: "turned", day: stepped("agenda", day, to, settings) }); } });
 </script>
 
 <div class="agenda" class:compact bind:this={scroller} bind:clientWidth={width} {@attach sideways} onscroll={scrolled} onwheel={wheeled} onpointerdown={stop} role="presentation">

@@ -28,7 +28,7 @@
   .line:hover { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow); translate:0 var(--key-lift); } .line:is(.open, :has(button:active)) { background:var(--key-held); box-shadow:var(--key-held-shadow); translate:none; }
   button:focus-visible { outline:1.5px solid var(--focus-ring); }
   .time { flex:none; min-width:50px; color:var(--tone-tertiary); font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; } .ends { min-width:88px; } .h12 { min-width:64px; } .ends.h12 { min-width:128px; }
-  i { flex:none; width:4px; height:18px; border-radius:2px; background:var(--fill); } i[data-waiting] { background:transparent; box-shadow:inset 0 0 0 1.5px var(--light); }
+  i { flex:none; width:4px; height:18px; border-radius:2px; background:var(--fill); } /* Safari fills a shadow inside such a thin bar. */ i[data-waiting] { box-sizing:border-box; border:1.5px solid var(--light); background:transparent; }
   .title { flex:0 1 auto; min-width:0; overflow:hidden; font-size:14px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
   .place { flex:1 1 0; min-width:0; overflow:hidden; color:var(--tone-tertiary); font-size:13px; text-overflow:ellipsis; white-space:nowrap; }
   .gone { opacity:.5; } .no .title { text-decoration:line-through; color:var(--tone-tertiary); } .needs { flex:none; width:7px; height:7px; border-radius:50%; background:var(--accent-bright); }

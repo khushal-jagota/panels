@@ -66,8 +66,15 @@ export class Pages {
     if (view !== this.view) this.show(view, day);
     else if (day !== this.goal) this.go(day);
   }
+  /** The fingers take the page, also while it still comes in or goes back. Gives where it stands. */
+  take(): number {
+    const { coming } = this, near = !coming || stepped(this.view, this.day, coming, this.settings()) === this.aimed;
+    const place = near ? this.shift - coming : 0;
+    this.settle?.();
+    return this.shift = place;
+  }
   /** The fingers pull the page. */
-  drag(part: number): void { this.shift = part; }
+  drag(place: number): void { this.shift = place; }
   /** The fingers let go: the page comes, or goes back. Gives the day that is then there. */
   release(to: -1 | 0 | 1): number {
     const day = this.at(to);

@@ -79,8 +79,8 @@
   let more = $state<{ day: number; at: HTMLElement } | null>(null);
   const pressName = (day: number) => told(mode === "week" ? { is: "into_day", day } : day === pages.goal ? { is: "out_of_day" } : { is: "to_day", day });
   const sideways = (node: HTMLElement) => turnInPlace(node, {
-    begin: () => { pages.finish(); more = null; },
-    travel: (part) => pages.drag(part),
+    begin: () => { more = null; return pages.take(); },
+    travel: (place) => pages.drag(place),
     end: (to) => { const day = pages.release(to); if (to) told({ is: "turned", day }); },
   });
 </script>

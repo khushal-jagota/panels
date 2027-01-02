@@ -39,7 +39,7 @@
   {:else}
     <span class="ev-title" style:-webkit-line-clamp={lines}>{event.title}</span>
     <span class="ev-time">{words}</span>
-    {#if place && event.place && height > 62}<span class="ev-time">{event.place}</span>{/if}
+    {#if place && event.place && height > 62}<span class="ev-time ev-place">{event.place}</span>{/if}
   {/if}
   {#if event.problem}<b class="lost" title={event.problem}>!</b>{/if}
   {#if alone}<span class="flag" title="Everyone else said no"><Icon name="people" /></span>{/if}
@@ -73,6 +73,7 @@
   .ev { display:block; width:100%; height:100%; padding:4px 7px; font-size:12.5px; line-height:16px; }
   .ev-title { display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; font-weight:550; overflow-wrap:anywhere; hyphens:auto; }
   .ev-time { display:block; overflow:hidden; color:var(--ink-soft); font-size:12px; line-height:16px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .ev-place { text-overflow:ellipsis; }
   .one { display:flex; flex-wrap:wrap; align-items:center; align-content:flex-start; gap:40px 6px; padding-block:0; line-height:var(--h); } .one > :global(*) { max-width:100%; } .one .ev-title, .one .ev-time { line-height:var(--h); }
   .one .ev-title { display:block; flex:0 1 auto; min-width:0; white-space:nowrap; text-overflow:ellipsis; } .narrow { padding-inline:4px 2px; font-size:11px; line-height:14px; letter-spacing:-.015em; } .narrow .ev-time { font-size:11px; line-height:14px; }
   .one .ev-time { flex:0 0 auto; } .marked { flex-wrap:nowrap; }
@@ -85,7 +86,7 @@
   .dot:hover { background:rgb(var(--lift-rgb) / 7%); }
   .dot.open { background:var(--fill); color:#fff; --ink-soft:rgb(255 255 255 / 78%); }
   .spot { order:1; flex:none; width:8px; height:8px; border-radius:50%; background:var(--fill); }
-  .spot[data-waiting] { background:transparent; box-shadow:inset 0 0 0 1.5px var(--light); }
+  .spot[data-waiting] { box-sizing:border-box; border:1.5px solid var(--light); background:transparent; }
   .open .spot { background:#fff; }
   .sort { height:var(--h); display:flex; align-items:center; margin-right:-2px; } .sort :global(svg) { width:13px; height:13px; }
   .needs { position:absolute; top:5px; right:5px; width:7px; height:7px; border-radius:50%; background:var(--accent-bright); }

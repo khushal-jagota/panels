@@ -36,8 +36,8 @@
   let more = $state<{ day: number; at: HTMLElement } | null>(null);
   const opens = (key: string) => () => told({ is: "open", key });
   const sideways = (node: HTMLElement) => turnInPlace(node, {
-    begin: () => { pages.finish(); more = null; },
-    travel: (part) => pages.drag(part),
+    begin: () => { more = null; return pages.take(); },
+    travel: (place) => pages.drag(place),
     end: (to) => { const day = pages.release(to); if (to) told({ is: "turned", day }); },
   });
 </script>

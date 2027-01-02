@@ -61,7 +61,7 @@ The Calendar icon in the sidebar and ⌘J open it. Real events do not reach it y
 
 **A change.** `Weeks.change` shows a change at once and sends it. One change of an event is on its way at a time, and of those that wait only the last one goes out. If a change is refused, the event goes back and its card says why. A change of a series waits in `choosing` until the person said which days they mean. Nothing shows that question yet.
 
-**The swipe.** `web/src/lib/pageSwipe/turnInPlace.ts` reads two fingers with the same code as the [page swipe](desktop.md#the-page-swipe), and takes the scroll, so the app does not go back. Chromium marks a scroll that runs on after the fingers left. Safari and Firefox do not, so there `momentum.ts` tells it from its even fall.
+**The swipe.** `web/src/lib/pageSwipe/turnInPlace.ts` reads two fingers with the same code as the [page swipe](desktop.md#the-page-swipe), and takes the scroll, so the app does not go back. Chromium marks a scroll that runs on after the fingers left. Safari and Firefox do not, so there `momentum.ts` tells it from its even fall. Nothing says that resting fingers left: Chromium ends no scroll that the page took. So a rest of a quarter of a second ends the swipe, and fingers that go on take the page from where it stands.
 
 ## The first try
 

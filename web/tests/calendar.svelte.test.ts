@@ -9,6 +9,7 @@ import { placeBars } from "../src/components/calendar/grid/layout";
 import { momentAt } from "../src/components/calendar/moments";
 import { Weeks } from "../src/components/calendar/weeks.svelte";
 import { createMomentumGuess } from "../src/lib/pageSwipe/logic/momentum";
+import { turnInPlace } from "../src/lib/pageSwipe/turnInPlace";
 
 const clock = { zone: "Europe/London", now: Date.parse("2027-01-12T10:42:00Z") };
 const at = (day: string, hour: number, minute = 0) => numberOf(day) * DAY + hour * 60 + minute;
@@ -87,4 +88,19 @@ test("Safari says nothing of a scroll that runs on, so it is told from fingers b
   expect(found.slice(12)).not.toContain(false);
   // New fingers during the tail count at once.
   expect(runs([40, ...tail.slice(0, 12), 30]).at(-1)).toBe(false);
+});
+
+test("fingers that rest let the page go back, because nothing says that they left", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const node = document.createElement("div"), places: number[] = [], ends: number[] = [];
+  Object.defineProperty(node, "clientWidth", { value: 1000 });
+  const stop = turnInPlace(node, { begin: () => -0.1, travel: (place) => places.push(place), end: (to) => ends.push(to) });
+  for (let step = 0; step < 6; step++) node.dispatchEvent(new WheelEvent("wheel", { deltaX: 20 + step % 3, cancelable: true }));
+  // It goes on from where the page stood.
+  expect(places[0]).toBeCloseTo(-0.1, 1);
+  expect(places.at(-1)).toBeGreaterThan(-0.05);
+  expect(ends).toEqual([]);
+  vi.advanceTimersByTime(300);
+  expect(ends).toHaveLength(1);
+  stop(); vi.useRealTimers();
 });
