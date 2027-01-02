@@ -55,6 +55,7 @@ import { GBrain, SEARCH_MODELS, model_name } from './gbrain.ts';
 import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { free_port } from '../command.ts';
+import { NO_RULES } from '../commands.ts';
 import { RecordedProcesses } from './processes.ts';
 import type { ProgramsDownload, ShippedPrograms } from './programs.ts';
 import { TooLittleRam } from './ram.ts';
@@ -210,6 +211,7 @@ export class Brain {
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { agents_client, gbrain, stopping } = this.#ready();
     if (name === EPISODE_COMMAND.name) return read_episodes(gbrain, input, stopping.signal);
+    if (name === NO_RULES.command) return NO_RULES.answer;
     if (!(await this.commands()).some((command) => command.name === name))
       throw new PlannerError('not_found', 'There is no such command');
     const answer = await agents_client.use(name, input, stopping.signal);
