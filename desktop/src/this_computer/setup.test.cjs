@@ -284,6 +284,31 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.equal(mac.requests(), 0, 'setup installs nothing next to a server that moved');
   assert(existsSync(join(mac.root, 'data/planner.db')));
 
+  // A home that moves to its new folder is off, and only this app can say why.
+  const { continueHomeMove, homeMoveHere } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/home_move.js'));
+  const account = join(mac.folder, 'moving');
+  assert.equal(homeMoveHere(account), null);
+  const list = join(account, 'Library/Application Support/RegularStaff-2.move');
+  const report = join(list, 'report.txt');
+  mkdirSync(list, { recursive: true });
+  const record = (result) => writeFileSync(join(list, 'move.json'), JSON.stringify({ result }));
+  const began = Date.parse('2026-12-01T12:00:00.000Z');
+  record(null);
+  writeFileSync(report, '2026-11-01T12:00:00.000Z  Regular Staff moves from A to B.\n2026-11-01T12:01:00.000Z  Regular Staff works at its new place.\n2026-12-01T12:00:00.000Z  Regular Staff goes back to its old place.\n2026-12-01T12:20:00.000Z  Regular Staff goes back to its old place.\n');
+  assert.deepEqual(homeMoveHere(account, began + 60_000), { state: 'moves' });
+  assert.deepEqual(homeMoveHere(account, began + 11 * 60_000), { state: 'stopped', report });
+  // The button of the app starts the move again. A move that runs must not be ended by it.
+  const asked = [];
+  await continueHomeMove(account, async (file, args) => {
+    asked.push([file, ...args].join(' '));
+    if (args[0] === 'kickstart') throw new Error('Could not find service');
+  });
+  const domain = `gui/${process.getuid()}`;
+  assert.deepEqual(asked, [`/bin/launchctl kickstart ${domain}/com.regularstaff.home-move`,
+    `/bin/launchctl bootstrap ${domain} ${account}/Library/LaunchAgents/com.regularstaff.home-move.plist`]);
+  record('moved');
+  assert.equal(homeMoveHere(account, began + 60_000), null);
+
   // The Linux install command leaves the unit when the home is off.
   const { linux } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/linux.js'));
   const current = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/system.js'));
@@ -335,6 +360,10 @@ test('setup opens the server that is active in any folder, or offers the address
     mac.servers[first] = undefined;
     const problem = (await start()).problem;
     assert(problem.includes(old) && problem.includes(root));
+    // After a move, the earlier name is a link to the new folder. That is one home.
+    rmSync(old,{recursive:true});
+    symlinkSync(root,old);
+    assert.doesNotMatch((await start()).problem, /found homes in|Setup found/);
     mac.servers['http://127.0.0.1:48123'] = 'here';
     // The home moved out of the earlier folder and kept its service.
     const services = isMac ? agents : units, end = isMac ? '.plist' : '.service';

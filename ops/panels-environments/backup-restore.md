@@ -156,8 +156,10 @@ ID, its Tickets and its folders. Do not join it again: a join refuses an existin
 
    ```sh
    "$HOME/Library/Application Support/RegularStaffMachineProgram/bin/panels" executor credential --file replacement-credential.json
-   launchctl kickstart -k "gui/$(id -u)/com.panels.executor.typescript"
+   launchctl kickstart -k "gui/$(id -u)/com.regularstaff.machine"
    ```
+
+   A Mac that did not update since the new names has `com.panels.executor.typescript` in place of `com.regularstaff.machine`.
 
    On Linux, use the commands in [Linux executor installation](../linux-executor/installation.md).
 4. Delete both copies of the file. In Settings → Machines, the machine must be connected.

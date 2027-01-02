@@ -2,7 +2,14 @@ import type { ArchiveAccountInstall } from '../../drivers/core/account_install.t
 import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { local_action } from './contracts.ts';
 import { update_advisory, updates_beside_active_files } from './advisory.ts';
+import { executor_link_socket_path } from '../../core/http/executor_link.ts';
 import { BackendLaunchGuard } from '../../executor/machine/runner/backend_launch_guard.ts';
+import {
+  move_agent_programs,
+  move_agent_programs_back,
+  moves_agent_programs,
+} from './account_folder.ts';
+import { prune_releases, retain_release } from './releases.ts';
 import { install_bundled, person_program } from './bundled.ts';
 import { RecordingBackendProbeEnvironment } from './recording_environment.ts';
 import {
@@ -16,6 +23,7 @@ import {
   mkdirSync,
   mkdtempSync,
   writeFileSync,
+  renameSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -96,7 +104,10 @@ test('finds nvm (the newest version), fnm, volta, bun and a custom npm prefix an
   expect(environment.registry_lookups).toEqual(['@anthropic-ai/claude-code']);
   // A copy of ours keeps the package it came from. OpenCode 1 does not become OpenCode 2.
   const opencode = built_in_driver_of('opencode')!.manifest;
-  const copy = join(custom.home, '.local/share/panels/backends/opencode/release-aaaaaa');
+  const copy = join(
+    custom.home,
+    '.local/share/regular-staff-agents/backends/opencode/release-aaaaaa',
+  );
   Object.assign(environment, { install_bundled: () => {} });
   for (const name of ['opencode-ai', '@opencode/cli']) {
     environment.real_paths.set(
@@ -114,7 +125,7 @@ test('finds nvm (the newest version), fnm, volta, bun and a custom npm prefix an
   }
   // The older package of Pi has ended, so our own copy of it moves on.
   const pi = built_in_driver_of('pi_coding_agent')!.manifest;
-  const pi_copy = join(custom.home, '.local/share/panels/backends/pi/release-aaaaaa');
+  const pi_copy = join(custom.home, '.local/share/regular-staff-agents/backends/pi/release-aaaaaa');
   environment.real_paths.set(
     join(pi_copy, 'bin/pi'),
     join(pi_copy, 'lib/node_modules/@mariozechner/pi-coding-agent/dist/cli.js'),
@@ -279,7 +290,7 @@ test('a first install is the last choice, only a right program counts as found, 
       return ['npm'];
     },
   });
-  const root = join(home, '.local/share/panels/backends/claude');
+  const root = join(home, '.local/share/regular-staff-agents/backends/claude');
   try {
     // A failure before the switch leaves no copy and no folder.
     expect((await first_install()).exit_code).toBe(1);
@@ -310,6 +321,59 @@ test('a first install is the last choice, only a right program counts as found, 
     expect(own_npm.slice(-2)).toEqual([false, true]);
     const copy = find()!;
     expect(copy.startsWith(root + '/release-')).toBe(true);
+    // An agent from an earlier version is in the earlier folder. That path still leads to it.
+    const earlier = join(home, '.local/share/panels/backends');
+    mkdirSync(dirname(earlier));
+    renameSync(dirname(root), earlier);
+    const at_old_name = find()!;
+    expect(at_old_name.startsWith(earlier)).toBe(true);
+    // Only an installed home or join moves the folder of the account, and never a test home.
+    const mac = process.platform === 'darwin';
+    const usual = (name: string) =>
+      join(home, mac ? 'Library/Application Support' : '.local/share', name);
+    const homes = mac ? ['RegularStaff', 'PanelsHome'] : ['regular-staff-home', 'panels-home'];
+    const [now, before] = homes.map((name) => join(usual(name), 'machine/data'));
+    expect(moves_agent_programs(join(home, 'try/machine/data'), home, 'https://home.example')).toBe(
+      false,
+    );
+    expect(moves_agent_programs(now!, home, 'https://home.example')).toBe(true);
+    expect(moves_agent_programs(before!, home, 'https://home.example')).toBe(true);
+    mkdirSync(before!, { recursive: true });
+    expect(moves_agent_programs(before!, home, 'https://home.example')).toBe(true);
+    expect(moves_agent_programs(now!, home, 'https://home.example')).toBe(false);
+    if (!mac) {
+      // A joined machine beside a home in a chosen folder moves nothing before that home does.
+      const joined = join(home, '.local/share/regular-staff-machine/data');
+      const works_for = (root: string) =>
+        moves_agent_programs(
+          joined,
+          home,
+          executor_link_socket_path(join(home, root, 'data/planner.db')),
+        );
+      rmSync(usual(homes[1]!), { recursive: true });
+      expect(works_for('Deployments/Panels/current')).toBe(false);
+      expect(works_for('.local/share/regular-staff-home')).toBe(true);
+      mkdirSync(before!, { recursive: true });
+    }
+    mkdirSync(join(dirname(before!), 'providers'));
+    expect(moves_agent_programs(before!, home, 'https://home.example')).toBe(false);
+    rmSync(usual(homes[1]!), { recursive: true });
+    // An agent that runs during the move keeps its program also after an update of it.
+    const used = join(earlier, 'claude/release-used00');
+    mkdirSync(used);
+    writeFileSync(join(used, 'source'), 'x');
+    const end_run = retain_release(join(used, 'bin/claude'));
+    move_agent_programs(join(home, '.local'));
+    move_agent_programs_back(join(home, '.local'));
+    expect(realpathSync(earlier)).toBe(earlier);
+    move_agent_programs(join(home, '.local'));
+    move_agent_programs(join(home, '.local'));
+    expect(find()).toBe(copy);
+    expect(realpathSync(join(earlier, 'claude/current/bin/claude'))).toBe(realpathSync(copy));
+    await prune_releases(root);
+    expect(existsSync(join(root, 'release-used00'))).toBe(true);
+    end_run();
+    await vi.waitFor(() => expect(existsSync(join(root, 'release-used00'))).toBe(false));
     // The person's own copy wins as soon as it is there, and ours stays for when it goes.
     const own = install('.volta/bin');
     expect(find()).toBe(own);
@@ -381,7 +445,7 @@ test('a first install is the last choice, only a right program counts as found, 
       null,
       { timeout_seconds: 1 },
     );
-  const tool_root = join(packed.home, '.local/share/panels/backends/tool');
+  const tool_root = join(packed.home, '.local/share/regular-staff-agents/backends/tool');
   try {
     await expect(publish()).rejects.toThrow('no checksum');
     expect(asked.some((url) => url.endsWith('.tar.gz'))).toBe(false);

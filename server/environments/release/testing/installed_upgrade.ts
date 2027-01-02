@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,7 +11,7 @@ import { createDatabase, createReadAccess } from '../../../core/database/index.t
 import { event_json } from '../../../conversation/record/data/tool_results.ts';
 import { COMMAND_COMPACTION_START_DELAY_MS } from '../../../conversation/runtime/configuration.ts';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
-import { chromium, type Request } from 'playwright';
+import { chromium, type Page, type Request } from 'playwright';
 import {
   check_large_conversation,
   archive_histories,
@@ -37,11 +37,15 @@ import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
 import type { AgentProgramReport, MachineUpdateState } from '../../updates/view_contracts.d.ts';
 import { smoke_file_turn, verify_smoke_history } from '../../../tools/smoke/steps.ts';
 import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
+import { executor_link_socket_path } from '../../../core/http/executor_link.ts';
 import { credential_path } from '../../../executor/credential_file.ts';
 import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/machine/configuration.ts';
 import { mac_installation_paths } from '../../../executor/machine/platform.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
 import { RELEASE_AGENTS } from '../agents.ts';
+
+/** The local address of the home, in the service file of a joined machine. */
+const HOME_ADDRESS = /\/[^"<]*\/data\/(?:link\/s|executor-link\/server)\.sock/;
 
 interface Options {
   base: string;
@@ -55,6 +59,12 @@ interface Options {
   joined_label(): string;
   predecessor: string;
   verify_rollback?(): Promise<void>;
+  /** The home can take a new name at the end of its update. */
+  service_now(): string;
+  /** An agent works on the computer of the home when the update begins. */
+  before_update?(page: Page): Promise<void>;
+  /** The home works at its place after the update. */
+  after_update?(): Promise<void>;
 }
 
 export async function wait_for(
@@ -289,7 +299,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const database = join(o.root, 'data/planner.db');
   seed_tool_result(database, before.conversation_id);
   const first_job = o.joined_label();
-  const services = () => [o.service + '.service', o.joined_label()];
+  const services = () => [o.service_now() + '.service', o.joined_label()];
   await add_as_a_person(url, database, services());
   await promisify(execFile)('python3', [
     'server/environments/release/testing/configure_feed.py',
@@ -571,6 +581,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
       return next;
     };
+    await o.before_update?.(page);
     let retryAttempt = await pressRetry(rolledBackAttempt);
     phase = 'checking the release feed, home and enrolled machines';
     const enrolled = [HOME_MACHINE_ID, o.machine_id];
@@ -670,6 +681,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
             candidate_trial = running;
           return false;
         }
+        // The home waited for this trial, and moves now.
+        await o.after_update?.();
         await wait_for(
           async () =>
             readFile(join(joined_updates, MACHINE_SERVICE_TRIAL_FILE)).then(
@@ -683,7 +696,14 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         );
         const restored = await machine_service_snapshot(joined_label());
         assert.ok(candidate_trial, 'The replacement machine service never started');
-        assert.equal(restored.definition, predecessor_service.definition);
+        const [now, before] = [restored, predecessor_service].map(({ definition }) =>
+          definition.replace(HOME_ADDRESS, 'THE HOME'),
+        );
+        assert.equal(now, before);
+        // The home moved in the meantime, and gave this machine its new address.
+        const address = restored.definition.match(HOME_ADDRESS)?.[0];
+        if (o.after_update)
+          assert.equal(address, executor_link_socket_path(join(await realpath(o.root), 'data/db')));
         if (process.platform === 'linux') await check_file_beside(joined_label(), false);
         assert.ok(restored.pid > 0 && restored.pid !== candidate_trial.pid);
         await o.verify_rollback?.();
@@ -712,7 +732,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           overlap = await overlap_installed_linux_trial({
             base: o.base,
             root: o.root,
-            home_service: o.service,
+            home_service: o.service_now(),
             machine_service: joined_label(),
             machine_id: o.machine_id,
             joined_updates,
@@ -743,12 +763,13 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         )
       );
     }, 'waiting for the checked release and both enrolled machines to run the committed candidate');
+    await o.after_update?.();
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
     assert.equal(retryRequests.length, presses, 'Expected one server Retry POST per press');
     page.off('request', recordRetry);
     if (machine_service_evidence) {
       const home_label =
-        o.service + (process.platform === 'linux' ? '.machine.service' : '.machine');
+        o.service_now() + (process.platform === 'linux' ? '.machine.service' : '.machine');
       for (const label of [joined_label(), home_label]) {
         const service = await machine_service_snapshot(label);
         assert.ok(service.pid > 0);
@@ -810,7 +831,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     assert.notEqual(before.conversation_id, after.conversation_id);
     if (carried_claude !== null)
       assert.equal(
-        await claude_version(join(homedir(), '.local/share/panels/backends/claude/current/bin')),
+        await claude_version(
+          join(homedir(), '.local/share/regular-staff-agents/backends/claude/current/bin'),
+        ),
         carried_claude,
         'The account must keep the Claude Code that the predecessor carried',
       );
@@ -820,7 +843,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       url,
       services(),
       true,
-      [first_job].filter((job) => job !== o.joined_label()),
+      [first_job, o.service + '.service'].filter((job) => !services().includes(job)),
     );
     await conversation_goes_on(url, before.conversation_id, DEFAULT_BACKEND_PEER_REPLY);
     const home_setup = await fetch(url + '/api/home-setup', {
@@ -907,8 +930,9 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         'server/environments/release/testing/configure_feed.py',
         o.base,
         '--restore',
-        o.service,
-        o.root,
+        o.service_now(),
+        // The new service file has the new folder.
+        await realpath(o.root),
       ]);
       assert.ok(
         await healthy(

@@ -112,13 +112,7 @@ class HostNode(unittest.TestCase):
                 self.assertNotEqual(name, "node")
                 return "/usr/bin/" + name
             # The sealed installer resolves aliases. Keep this fixture independent of TMPDIR length.
-            for length in (24, 25, 26, 27):
-                account = Path("/Users") / ("a" * length)
-                with patch.object(Path, "home", return_value=account):
-                    folder = regular_staff_install.home_root("darwin")
-                    self.assertEqual(folder.name, "RegularStaff" if length == 24 else "PanelsHome")
-                    self.assertEqual(regular_staff_install.socket_too_long(folder), length == 27)
-            suffix = "/data/executor-link/server.sock"
+            suffix = "/data/link/s.sock"
             prefix = "/fictional/é"
             limit = prefix + "x" * (103 - len((prefix + suffix).encode()))
             with patch.object(Path, "home", return_value=home), \
@@ -155,8 +149,17 @@ class HostNode(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "found homes in"):
                             regular_staff_install.preflight(request, target)
                         existing.assert_called_once()
+                        # A home that moved leaves a link at its old name.
+                        shutil.rmtree(request.root)
+                        request.root.symlink_to(other)
+                        for root, service in ((request.root, "com.panels.home"), (other, "com.regularstaff.home")):
+                            existing.reset_mock()
+                            again = argparse.Namespace(command="home", root=root, service=service, port=18767, remove_unfinished=False)
+                            with self.assertRaisesRegex(ValueError, "existing"):
+                                regular_staff_install.preflight(again, target)
+                            self.assertEqual(existing.call_args.args[:2], (other, "com.regularstaff.home"))
+                    request.root.unlink()
                     shutil.rmtree(other)
-                    shutil.rmtree(request.root)
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         regular_staff_install.preflight(args, target)

@@ -319,6 +319,9 @@ export async function localize_start(
   const folder = await child_folder(input, child_owner(resolved), identity, options);
   for (const name of removed_environment) identity.delete(name);
   let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
+  if (platform() === 'darwin')
+    role_text +=
+      '\nIf macOS refuses Desktop, Documents or Downloads, tell the person, and ask them to turn the folder on for Regular Staff Computer in System Settings, under Privacy & Security, Files and Folders. Go on with what you can do without it.';
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
     role_text +=
       `\nFor a disposable simulator, use \`${options.staff_command ? 'staff' : 'panels'} simulator clone <SOURCE_UDID>\`. Record the exact UDID of every simulator you create, including direct simctl devices. ` +

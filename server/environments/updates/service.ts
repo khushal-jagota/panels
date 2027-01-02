@@ -1,3 +1,4 @@
+import { LostSignIns } from './lost_sign_ins.ts';
 import { AgentProgramUpdates, program_targets } from './agent_programs.ts';
 import type { BackendHttpRuntime } from '../../conversation/snapshot/contracts.ts';
 import { is_cloud_computer } from '../../cloud/data.ts';
@@ -100,6 +101,8 @@ export interface UpdateServiceOptions {
   machine_updates: MachineUpdateOperations;
   write_admission?: WriteAdmission;
   install_refusal?: () => string | null;
+  /** The end of an installed update can still have work. Until then it is not done, in milliseconds. */
+  unfinished_until?: () => number | null;
   /** Tells the owner about a failed update. It must not throw. */
   notify_failure?: (attempt: UpdateAttempt) => void;
   now?: () => number;
@@ -165,6 +168,7 @@ function signature(path: string): string | null {
 }
 export class UpdateService {
   readonly programs?: AgentProgramUpdates;
+  readonly sign_ins: LostSignIns;
   readonly attempts: FileUpdateAttemptStore;
   readonly current_app_sha: string | null;
   private readonly options: UpdateServiceOptions;
@@ -201,6 +205,11 @@ export class UpdateService {
     if (options.backends?.machine_backends)
       this.programs = new AgentProgramUpdates(options.attempts, options.backends);
     this.attempts = options.attempts;
+    this.sign_ins = new LostSignIns(
+      options.attempts,
+      options.runtime.database,
+      (key) => options.backends?.driver_of(key)?.client.label ?? key,
+    );
     this.current_app_sha = options.current_app_sha;
     this.now = options.now ?? (() => Date.now() / 1000);
     this.record_now = options.record_now ?? utc_now;
@@ -517,7 +526,10 @@ export class UpdateService {
   }
   status(): UpdateStatus {
     this.refresh_available();
-    const attempt = this.attempts.read();
+    let attempt = this.attempts.read();
+    const until = this.options.unfinished_until?.() ?? null;
+    if (attempt?.state === 'done' && until !== null)
+      attempt = { ...attempt, state: 'installing', deadline_at: timestamp(until / 1000) };
     const available = this.ready_release();
     const machines = this.options.machine_updates.machine_states();
     const available_machines =
@@ -698,12 +710,14 @@ export class UpdateService {
       if (current !== previous) {
         previous = current;
         next_program_check = 0;
+        this.sign_ins.save();
         this.report_failure();
         this.options.changes.emit();
       }
       if (
         !this.programs ||
         this.now() < next_program_check ||
+        this.options.unfinished_until?.() != null ||
         this.options.write_admission?.writes_admitted === false
       )
         return;
@@ -756,7 +770,7 @@ export class UpdateService {
       this.last_state = status.state;
       this.options.changes.emit();
     }
-    const attempt = status.attempt;
+    const attempt = this.attempts.read();
     return attempt !== null && states('preparing', 'installing').has(attempt.state);
   }
   private launch(): void {

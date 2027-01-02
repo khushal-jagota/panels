@@ -18,7 +18,7 @@ export const installed_acp_driver: AgentDriver<null> = {
     executable: { name: 'installed-acp' },
     home: {
       environment_name: 'REGULAR_STAFF_INSTALLED_ACP_HOME',
-      default_path: '~/.local/share/panels/installed-acp',
+      default_path: '~/.local/share/regular-staff-agents/installed-acp',
       isolated_directory_name: 'installed-acp',
       skills: { directory: 'skills', form: 'links' },
     },

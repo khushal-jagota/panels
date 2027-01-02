@@ -12,6 +12,7 @@
   import { isMoving, move, release } from "../lib/motion/engine";
   import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
   import { TIMINGS, timingProgress } from "../lib/motion/timings";
+  import { homeMove } from "../lib/updates/movedFolder.svelte";
   import type { UpdateActionError } from "../lib/updates/logic/actionError";
 
   let { connectionState, request, attempt, actionError, ondismiss, oninstall, onretry }: {
@@ -30,6 +31,9 @@
   /** A home on Tailscale. The name of its Mac is part of the address. */
   const onTailscale = typeof location !== "undefined" && location.hostname.endsWith(".ts.net");
   const reachTitle = $props.id();
+  const stopped = $derived(homeMove.now?.state === "stopped" ? homeMove.now : null);
+  /** A home needs about half a minute for the rest of its move. */
+  const MOVE_PROBES = 30, MOVE_PROBE_MILLISECONDS = 2_000;
 
   async function openReachDialog(): Promise<void> {
     reachFailed = false;
@@ -44,7 +48,13 @@
     checking = true;
     reachFailed = false;
     try {
-      if (!await probeServer() && get(connectionStatus) !== "connected") {
+      if (stopped) await desktopBridge().continueHomeMove().catch(() => {});
+      let answers = await probeServer();
+      for (let probe = 0; stopped && !answers && probe < MOVE_PROBES; probe++) {
+        await new Promise(done => setTimeout(done, MOVE_PROBE_MILLISECONDS));
+        answers = await probeServer();
+      }
+      if (!answers && get(connectionStatus) !== "connected") {
         reachFailed = true;
         return;
       }
@@ -197,7 +207,7 @@
           <span class="card-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
         {:else if !done && phase !== "sending" && action}
           <span class="card-action">{card.action}<svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d={card.statusAction === "reconnect"
+            <path d={card.statusAction === "reconnect" && !stopped
               ? "M19.25 12A7.25 7.25 0 0 1 6.6 16.85M4.75 12A7.25 7.25 0 0 1 17.4 7.15M17.75 3.75v3.6h-3.6M6.25 20.25v-3.6h3.6"
               : "M5 12h13M13 6.5l5.5 5.5-5.5 5.5"}/>
           </svg></span>
@@ -243,10 +253,17 @@
     oncancel={(event) => { event.preventDefault(); closeReachDialog(); }}
     onclick={(event) => { if (event.target === reachDialog) closeReachDialog(); }}>
     <div class="reach-dialog">
-      <h2 id={reachTitle}>Can't reach the server</h2>
-      <p>{serverAddress}</p>
+      {#if stopped}
+        <h2 id={reachTitle}>Regular Staff is off on this computer</h2>
+        <p>Its move to the new folder did not finish. All your work is still here. Press Try again. If it stays off, restart this computer.</p>
+        <p>This file says why: {stopped.report}</p>
+        <button type="button" class="button button--secondary show-file" onclick={() => void desktopBridge().showHomeMoveReport()}>Show the file</button>
+      {:else}
+        <h2 id={reachTitle}>Can't reach the server</h2>
+        <p>{serverAddress}</p>
+      {/if}
       {#if reachFailed}<p class="reach-problem" role="alert">Still no answer.</p>{/if}
-      {#if serverAddress.endsWith(".ts.net") && connectionState !== "offline"}<p>The computer that runs Regular Staff can be off, or it can have a new name in Tailscale. Open the app on that computer first. Then choose Change server here.</p>{/if}
+      {#if !stopped && serverAddress.endsWith(".ts.net") && connectionState !== "offline"}<p>The computer that runs Regular Staff can be off, or it can have a new name in Tailscale. Open the app on that computer first. Then choose Change server here.</p>{/if}
       <footer>
         <a class="button button--ghost" href={`${location.protocol}//setup/`}>Change server…</a>
         <button type="button" class="button button--primary" onclick={retryServer} disabled={checking}>
@@ -263,6 +280,7 @@
   .reach-dialog { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
   .reach-dialog h2 { font-size: var(--type-row); font-weight: var(--weight-title); color: var(--text-strong); margin: 0; }
   .reach-dialog p { font-size: var(--type-body); color: var(--text-muted); overflow-wrap: anywhere; margin: 0; }
+  .reach-dialog .show-file { align-self: start; }
   .reach-dialog .reach-problem { color: var(--accent-error); }
   .reach-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
   .reach-spinner { width: var(--button-icon); height: var(--button-icon); border: var(--border-hairline) solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: regular-staff-spin var(--motion-loop-spin) linear infinite; }

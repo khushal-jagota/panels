@@ -37,11 +37,13 @@ import {
 import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/configuration.ts';
 
 import { MACHINE_SERVICE_STOP_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '../configuration.ts';
-import { executor_link_data_folder } from '../../../core/http/executor_link.ts';
-import { local_server_address } from '../../../server_link/logic.ts';
-import { MachineServerLink } from '../../../server_link/machine.ts';
-import { usual_server_roots } from '../server_move/logic.ts';
-import { folders_to_move, with_new_names, type NameChange } from './installation_move.ts';
+import {
+  folders_to_move,
+  unit_changes,
+  with_new_names,
+  type NameChange,
+} from './installation_move.ts';
+import { waits_for_its_home } from './chosen_home.ts';
 const linux_control = '/usr/bin/systemctl';
 const mac_control = '/bin/launchctl';
 const domain = () => 'gui/' + process.getuid!();
@@ -64,6 +66,7 @@ export type MachineService = {
 export type MachineMove = {
   label: string;
   path: string;
+  root: string;
   folders: NameChange[];
   /** The signed app. The old one starts the job of the update, so it stays until the end. */
   app?: NameChange;
@@ -81,19 +84,6 @@ export async function machine_service_command(argv: string[], allow_nonzero = fa
     children.seal();
     await children.settled();
   }
-}
-
-/**
- * True for a joined machine that works for a home of the same account, in a folder that a person
- * chose. That home moves only when the person starts it, and the machine moves with it.
- */
-function waits_for_its_home(root: string, args: readonly string[]): boolean {
-  const first_address = args[args.indexOf('--panels-server-url') + 1]!;
-  const address = local_server_address(new MachineServerLink(root, first_address).current_url);
-  if (address === null) return false;
-  // A server that moved back to this computer has a number after the name of its folder.
-  const home = dirname(executor_link_data_folder(address)).replace(/-\d+$/, '');
-  return !usual_server_roots('linux', userInfo().homedir).includes(home);
 }
 
 export async function installed_machine_service(
@@ -140,10 +130,17 @@ export async function installed_machine_service(
         ...{ label, path, previous },
         candidate: home_machine_unit(dirname(dirname(root)), start, environment),
       };
-    const move = waits_for_its_home(root, args)
+    const move = waits_for_its_home(
+      root,
+      args[args.indexOf('--panels-server-url') + 1]!,
+      userInfo().homedir,
+    )
       ? undefined
-      : move_to(INSTALLED_NAMES.linux_joined_machine_service.newest, label, path);
-    const candidate = joined_machine_unit(start, environment);
+      : move_to(INSTALLED_NAMES.linux_joined_machine_service.newest, label, path, root);
+    const candidate = with_new_names(
+      joined_machine_unit(start, environment),
+      unit_changes(move?.folders ?? [], userInfo().homedir),
+    );
     return { label, path, previous, candidate, ...(move && { move }) };
   }
 
@@ -176,7 +173,7 @@ export async function installed_machine_service(
     throw new Error('The installed Mac machine service has different startup inputs.');
   const newest_app = join(dirname(joined.app), MAC_APP_NAME);
   const move = at_joined_path
-    ? move_to(INSTALLED_NAMES.mac_joined_machine_job.newest, label, path, {
+    ? move_to(INSTALLED_NAMES.mac_joined_machine_job.newest, label, path, root, {
         from: joined.app,
         to: newest_app,
       })
@@ -235,9 +232,10 @@ function move_to(
   label: string,
   old_label: string,
   old_path: string,
+  root: string,
   app?: NameChange,
 ): MachineMove | undefined {
-  const folders = folders_to_move(userInfo().homedir);
+  const folders = folders_to_move(root, userInfo().homedir);
   const new_app = app && app.from !== app.to ? app : undefined;
   if (label === old_label && !folders.length && !new_app) return undefined;
   return {
@@ -246,6 +244,7 @@ function move_to(
       dirname(old_path),
       basename(old_path).replace(old_label, () => label),
     ),
+    root: with_new_names(root, folders),
     folders,
     ...(new_app && { app: new_app }),
   };
@@ -331,9 +330,12 @@ export async function start_machine_coordinator(
       path,
       plist({
         Label: helper_label,
-        AssociatedBundleIdentifiers: service.names_app
-          ? every_form(INSTALLED_NAMES.mac_app_identifier)
-          : [mac_installation_paths(userInfo().homedir).bundle_id],
+        // The app can have either identifier while this job runs.
+        AssociatedBundleIdentifiers: every_form(
+          service.names_app
+            ? INSTALLED_NAMES.mac_app_identifier
+            : INSTALLED_NAMES.mac_joined_machine_app_identifier,
+        ),
         ProgramArguments: args,
         RunAtLoad: true,
         KeepAlive: { SuccessfulExit: false },

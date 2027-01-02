@@ -324,10 +324,12 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           identity=$(/usr/bin/openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
-          # The installed launcher must carry the same identity, as it does in production.
+          # The installed launcher must carry the same identity, as it does in production. Its identifier is
+          # the one of the earlier releases, so this is the update that gives it the new one.
           previous="$work/Regular Staff Computer.app"
           ditto "$RUNNER_TEMP/panels-launcher/Regular Staff Computer.app" "$previous"
-          codesign --force --sign "$identity" --options runtime "$previous"
+          codesign --force --sign "$identity" --options runtime \
+            --identifier com.panels.executor.typescript.app "$previous"
           node server/environments/release/promote_mac.ts \
             "$RUNNER_TEMP/panels-mac-publication/mac" "$RUNNER_TEMP/test-signed" "$identity" "$previous"
 

@@ -112,7 +112,7 @@ import { SignalPublicationCoordinator } from '../conversation/publication/coordi
 import { capture_conversation_attention } from '../notifications/attention.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
-import { executor_link_socket_path, open_executor_link } from './http/executor_link.ts';
+import { open_executor_links } from './http/executor_link.ts';
 import type { PrivateSocket } from './http/private_socket.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import type {
@@ -864,7 +864,9 @@ export class ServerServices {
     }
     core?.start_admission.configure_destinations(
       // Scripted test hosts have no executor. Normal production always needs a present machine.
-      (destination) => executor?.is_present(destination) ?? config.test_mode,
+      (destination) =>
+        !this.write_admission.holds_computer(destination) &&
+        (executor?.is_present(destination) ?? config.test_mode),
     );
     const routes_ready = begin_startup_phase('HTTP routes');
     await app.ready();
@@ -1111,8 +1113,8 @@ export class ServerServices {
     const link =
       this.options.httpExposure?.executorTransport === false
         ? undefined
-        : await open_executor_link(app.server, executor_link_socket_path(this.config.db_path));
-    this.executor_link = link ?? undefined;
+        : await open_executor_links(app.server, this.config.db_path);
+    this.executor_link = link;
     // The 'HTTP listener' stop closes a published link; a stop that already ran needs this one.
     if (this.lifetime.isClosing()) link?.close();
     listening();

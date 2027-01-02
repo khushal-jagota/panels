@@ -31,6 +31,9 @@ export const codex_driver: AgentDriver<null> = {
     const { create_codex_instance } = await import('./runtime/instance.ts');
     return create_codex_instance(input, host);
   },
+  async saved_paths() {
+    return (await import('./saved_paths.ts')).codex_saved_paths;
+  },
   async executor() {
     return (await import('./executor.ts')).codex_executor;
   },

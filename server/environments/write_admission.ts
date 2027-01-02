@@ -76,6 +76,9 @@ export class WriteAdmission {
   private waiters = new Set<() => void>();
   private readonly open_listeners: (() => void)[] = [];
   private readonly close_listeners: (() => void)[] = [];
+  /** The turns of this computer wait, as if it was away, while the home changes its folder. */
+  private held_computer: string | null = null;
+  private readonly release_listeners: ((machine_id: string) => void)[] = [];
   private readonly send_scope = new AsyncLocalStorage<{ active: boolean }>();
   constructor(path: string | null) {
     this.path = path;
@@ -145,6 +148,20 @@ export class WriteAdmission {
   on_open(listener: () => void): void {
     this.open_listeners.push(listener);
     if (this.writes_admitted) listener();
+  }
+  hold_computer(machine_id: string): void {
+    this.held_computer = machine_id;
+  }
+  holds_computer(machine_id: string | null): boolean {
+    return machine_id !== null && this.held_computer === machine_id;
+  }
+  release_computer(): void {
+    const machine_id = this.held_computer;
+    this.held_computer = null;
+    if (machine_id !== null) for (const listener of this.release_listeners) listener(machine_id);
+  }
+  on_computer_released(listener: (machine_id: string) => void): void {
+    this.release_listeners.push(listener);
   }
   /** Runs at once when a pause starts. Work that waits lets its lease go here. */
   on_close(listener: () => void): void {
