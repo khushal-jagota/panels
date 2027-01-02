@@ -7,7 +7,8 @@ type ContactForm =
   | { kind: 'neither' };
 
 function mailbox(text: string): string | undefined {
-  const address = /^(?:"(?:[^"\\]|\\.)*"|[^<>@,;"]*)\s*<\s*([^<>]+?)\s*>$/u.exec(text)?.[1] ?? text;
+  const address =
+    /^(?:"(?:[^"\\]|\\.)*"\s*|[^<>@,;"]*)<([^<>]+)>$/u.exec(text)?.[1]?.trim() ?? text;
   const [local, domain, extra] = address.split('@');
   if (!local || !domain || extra !== undefined) return;
   if (!local.split('.').every((part) => /^[\p{L}\p{M}\p{N}!#$%&'*+/=?^_{|}~`-]+$/u.test(part)))
