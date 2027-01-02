@@ -477,8 +477,22 @@ export interface CardSubagent {
   name: string;
 }
 
+export interface ConnectionCardPart {
+  service_id?: string;
+  row?: string;
+  v?: string;
+  strong?: string;
+  text?: string;
+  label?: string;
+  mono?: boolean;
+  code?: string;
+  /** The original date with its offset, so a reader in another zone can show it. */
+  date?: string;
+}
+
 /** The home chooses the words of a card, so that each app says the same. */
 export interface ConnectionCardWords {
+  parts?: ConnectionCardPart[];
   title: string;
   line: string | null;
   /** What a person sees when the row opens, such as the reason of a failure. */

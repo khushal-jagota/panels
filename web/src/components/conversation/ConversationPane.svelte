@@ -14,7 +14,7 @@
   import { registerShortcut } from "../../lib/keyboard/layer.svelte";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
-  import { AskEntranceTracker } from "../../lib/conversation/askEntrance";
+  import { AskEntranceTracker, DOCKED_PERMISSION } from "../../lib/conversation/askEntrance";
   import AccountLine from "./AccountLine.svelte";
   import ConversationComposer from "./ConversationComposer.svelte";
   import "./focus.css";
@@ -247,6 +247,7 @@
     onNewConversation?: () => void;
   } = $props();
 
+  setContext(DOCKED_PERMISSION, () => readOnly || userInput ? null : ask?.askId);
   setContext(CREDENTIAL_REQUEST_READ_ONLY, () => readOnly);
   const credentialDrafts = $derived.by(() => { conversationId; return new Map() as CredentialRequestDrafts; });
   setContext(CREDENTIAL_REQUEST_DRAFTS, () => credentialDrafts);

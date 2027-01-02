@@ -1,3 +1,4 @@
+import { with_words } from '../../../connections/waiting.ts';
 import { account_handover_notice } from '../../record/data/model_notice.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { readable_tool_call_detail, tool_preview } from '../../tool_detail.ts';
@@ -247,8 +248,10 @@ export function row_body(
   switch (source.kind) {
     case 'credential_request':
       return settlement?.kind === 'credential_request' ? settlement.request : source.request;
-    case 'connection_card':
-      return settlement?.kind === 'connection_card' ? settlement.card : source.card;
+    case 'connection_card': {
+      const body = settlement?.kind === 'connection_card' ? settlement.card : source.card;
+      return body.words.parts ? body : with_words(body);
+    }
     case 'agent_turn_started':
       return { kind: source.kind, reason: source.reason };
     case 'background_task_started':

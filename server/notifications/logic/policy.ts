@@ -40,7 +40,7 @@ export function decide_notification(
         : message.sender_label
       : approval
         ? notification_label(edge.subject_label)
-        : 'Regular Staff',
+        : edge.action || 'Regular Staff',
     body: message
       ? message.preview
       : approval

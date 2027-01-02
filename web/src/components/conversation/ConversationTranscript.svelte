@@ -1,6 +1,8 @@
 <script lang="ts">
   import ConnectionCard from "../connections/ConnectionCard.svelte";
-  import type { Snippet } from "svelte";
+  import { getContext, type Snippet } from "svelte";
+  import { DOCKED_PERMISSION } from "../../lib/conversation/askEntrance";
+  const docked = getContext<(() => string | undefined | null) | undefined>(DOCKED_PERMISSION);
   import KeyRequestCard from "../connections/KeyRequestCard.svelte";
   import LinkedText from "../LinkedText.svelte";
   import UserMessage from "./UserMessage.svelte";
@@ -109,7 +111,9 @@
     {:else if item.row.kind === "connection_card"}
       <ConnectionCard card={item.row.card} />
     {:else if item.row.kind === "permission_ask" || item.row.kind === "user_input"}
-      <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
+      {#if item.row.kind !== "permission_ask" || item.row.state !== "live" || item.row.askId !== docked?.()}
+        <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
+      {/if}
     {:else if item.row.kind === "model_changed"}
       <ConversationItem icon="model" label="Model changed" preview={`to ${runValuesName(models, item.row.model, item.row.reasoningEffort)}`} data-conversation-row="model_changed"/>
     {:else if item.row.kind === "context_compacted"}

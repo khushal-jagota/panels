@@ -187,8 +187,17 @@ enum ConversationItemPresentation {
                                     label: label, preview: preview, ended: ended, failed: body.state == "failed")
     }
 
+    static func sessionPermissionResult(_ label: String) -> String? {
+        switch label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "always allow this session", "allow for the rest of this session", "approve for the rest of this session":
+            return "Allowed for this session."
+        default: return nil
+        }
+    }
+
     static func permissionAnswerLabel(_ answered: String?) -> String {
         guard let answered else { return "Permission answered" }
+        if let session = sessionPermissionResult(answered) { return session }
         switch answered.trimmingCharacters(in: .whitespaces).lowercased() {
         case "allow once", "allow": return "Permission allowed once"
         case "always allow", "allow always": return "Permission always allowed"

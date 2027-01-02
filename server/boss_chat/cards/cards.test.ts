@@ -170,9 +170,9 @@ async function home() {
         expect(got.flatMap((child) => child.delivered_text).join('\n')).toContain(text);
       });
     },
-    ask_permission: async (title: string) => {
+    ask_permission: async (title: string, detail: string | null = null) => {
       const ask = new BackendPermissionAsk({
-        ...{ ask_id: title, title, detail: null },
+        ...{ ask_id: title, title, detail },
         options: [
           ['once', 'Allow', 'allow_once'],
           ['always', 'Always allow', 'allow_always'],
@@ -200,8 +200,14 @@ test('the User answers each kind of card from Slack', async () => {
   await h.connect_slack();
   await h.write_from(slack, 'Start the work');
 
-  await h.ask_permission('Delete the old folder');
-  const permission = await slack_card(slack, 'Delete the old folder');
+  const detail = 'echo "[literal](/path)"\n'.repeat(1600) + 'rm -r old-folder';
+  await h.ask_permission('Delete the old folder', detail);
+  const permission = await slack_card(slack, 'rm -r old-folder');
+  const posts = slack.posted().join('\n');
+  expect(posts).toContain('Delete the old folder');
+  expect(posts).not.toContain('Allow this?');
+  expect(posts.match(/echo "\[literal\]\(\/path\)"/g)).toHaveLength(1600);
+  expect(permission.text).toMatch(/^```\n[\s\S]*\n```$/);
   expect(slack.buttons(permission)).toEqual(['Allow', 'Always allow', 'Do not allow']);
   slack.press(permission, 'Always allow');
   await until(() => expect(permission.text).toContain('You answered: Always allow'));
@@ -245,6 +251,8 @@ test('the User answers each kind of card from Slack', async () => {
     replacement: null,
   });
   const key = await slack_card(slack, 'Heron key');
+  expect(key.text).toContain('Add a key from Heron');
+  expect(slack.buttons(key)).toContain('No');
   slack.press(key, 'Give the key');
   await until(() => expect(slack.views).toHaveLength(3));
   slack.submit({ 'key:words': 'invented-value' });
@@ -253,8 +261,9 @@ test('the User answers each kind of card from Slack', async () => {
 
   await h.as_the_boss('/connections/sign-in-requests', { service: 'github', reason: 'To push' });
   const sign_in = await slack_card(slack, 'To push');
-  expect(slack.buttons(sign_in)).toContain('Decline');
-  slack.press(sign_in, 'Decline');
+  expect(sign_in.text).toContain('Connect GitHub');
+  expect(slack.buttons(sign_in)).toContain('No');
+  slack.press(sign_in, 'No');
   await until(() => expect(slack.buttons(sign_in)).toEqual([]));
 
   database.write((tx) =>
@@ -329,6 +338,20 @@ test('the User runs The Boss from Telegram with commands and buttons', async () 
   const { telegram, database } = h;
   await h.connect_telegram();
   await h.write_from(telegram, 'Start the work');
+  await h.ask_permission(
+    'Run a command',
+    'echo "still here"\n'.repeat(2000) + 'echo "end of command"',
+  );
+  const command = await telegram_card(telegram, 'end of command');
+  expect(
+    telegram
+      .posted()
+      .join('\n')
+      .match(/still here/g),
+  ).toHaveLength(2000);
+  expect(telegram.buttons(command)).toEqual(['Allow', 'Always allow', 'Do not allow']);
+  telegram.press(command, 'Do not allow');
+  await until(() => expect(telegram.buttons(command)).toEqual([]));
   telegram.write('/queue Then the second part');
   telegram.write('/menu');
   const menu = await telegram_card(telegram, 'Messages that wait: 1');
