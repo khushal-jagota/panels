@@ -90,6 +90,12 @@ function read_inline(tokens: readonly Token[], things: PageThings): PageNode[] {
       last.text += text;
     else nodes.push(node);
   };
+  /** For a link without words. If the address is empty too, the title is all that somebody wrote. */
+  const add_address = (link: PageMark) => {
+    const { href, title } = link.attrs as { href: string; title: string | null };
+    if (href === '') add_text(title ?? '');
+    else add_text(href, [link]);
+  };
   const close = (type: PageMark['type']) =>
     marks.splice(
       marks.findLastIndex((mark) => mark.type === type),
@@ -144,12 +150,15 @@ function read_inline(tokens: readonly Token[], things: PageThings): PageNode[] {
           at = end;
           break;
         }
-        marks.push(link_to(href, title));
-        if (
+        const shows_nothing =
           words.trim() === '' &&
-          !inside.some((child) => ['image', 'code_inline'].includes(child.type))
-        )
-          add_text(href);
+          !inside.some((child) => ['image', 'code_inline'].includes(child.type));
+        if (shows_nothing) {
+          add_address(link_to(href, title));
+          at = end;
+          break;
+        }
+        marks.push(link_to(href, title));
         break;
       }
       case 'link_close':
@@ -171,10 +180,11 @@ function read_inline(tokens: readonly Token[], things: PageThings): PageNode[] {
             type: 'thing_block',
             attrs: { kind, thing: id, part, description: description.join(' ') || null },
           });
-        } else add_text(words.trim() === '' ? href : words, [link_to(href, title)]);
+        } else if (words.trim() === '') add_address(link_to(href, title));
+        else add_text(words, [link_to(href, title)]);
         if (outer) {
           add_text(' ');
-          add_text(String(outer.attrs?.href), [outer]);
+          add_address(outer);
           marks.splice(around, 0, outer);
         }
         break;

@@ -287,7 +287,7 @@ function random_markdown(seed: number): string {
   const { below, one_of, many } = random_choices(seed);
   let count = 0;
   const word = () => `w${count++}z`;
-  const href = () => one_of(['#/docs/file/f1', '#/docs/page/p1', `https://a.b/${word()}`]);
+  const href = () => one_of(['#/docs/file/f1', '#/docs/page/p1', `https://a.b/${word()}`, '<>']);
   const target = () => `(${href()}${below(3) ? '' : ` "${word()}"`})`;
   const inline = (depth = 2): string =>
     many(3, () => {
@@ -385,6 +385,8 @@ test('Markdown that a page cannot hold as it is still keeps its words', () => {
 
 [bad](javascript:alert(1))
 
+[](<> "only a title") and ![](<> "only a caption")
+
 ${'> '.repeat(120)}deep down
 `;
   const page = checked(read_markdown(source, things));
@@ -402,6 +404,7 @@ ${'> '.repeat(120)}deep down
     'beach_1.jpg x',
     'after',
     '[bad](javascript:alert(1))',
+    'only a title and only a caption',
     'deep down',
   ])
     expect(text).toContain(word);
