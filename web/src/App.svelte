@@ -25,7 +25,7 @@
   import { shownConnection } from "./lib/connectionSign";
   import { movedAddress, openMovedServer } from "./lib/serverMove";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
-  import { NotebookStart } from "./lib/notebook";
+  import { LabelPage, NotebookStart } from "./lib/notebook";
   import { screenOf, ThingPage } from "./lib/things";
   import { parseReviewAddress, workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
@@ -580,6 +580,7 @@
         {:else if route.name === "preview"}
           {#await previewView() then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "thing" && screenOf(route.thing.kind)}<ThingPage address={route.thing} />
+        {:else if route.name === "docs" && route.params.label}<LabelPage id={route.params.label} />
         {:else if route.name === "docs"}<NotebookStart />
         {:else if route.name !== "settings" || $selfImprovingStaffIsShown === false}<div class="quiet-line">no such screen</div>{/if}
       {/snippet}

@@ -59,6 +59,7 @@ Some values move on when nobody changes anything, such as the next day of a seri
 - **A page that the home refused stays** in the list with a mark and the reason. A right click saves it as a page of its own, with a new id and its words, or throws it away. A refused move goes back, and the line under the row says why.
 - **Folded pages are asked for one level ahead,** so a page opens at once.
 - **People** stands there while its label or a list with that label is there. A person can delete the label. Then no new list of people is offered, because it would get a label that is gone.
+- **A label is a setting and no thing.** All pages with one label stand at `#/docs/label/<id>`, a path of the screen alone that `place.ts` makes and reads.
 - The list scrolls to the page that opens.
 - `home.ts` holds all that the notebook asks of the home. The real calls take the place of the invented ones there.
 

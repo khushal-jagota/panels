@@ -4,8 +4,8 @@
   import { read_address, type ThingViewProps } from "../things";
   import { describeInNotebook } from "./queries";
 
-  let { id }: ThingViewProps = $props();
-  const described = createQuery(() => describeInNotebook({ kind: read_address(location.hash)?.kind ?? "page", id }));
+  let { id, kind }: Pick<ThingViewProps, "id"> & { kind?: string } = $props();
+  const described = createQuery(() => describeInNotebook({ kind: kind ?? read_address(location.hash)?.kind ?? "page", id }));
 </script>
 
 <h1>{described.data && described.data.is !== "gone" ? described.data.name : ""}</h1>

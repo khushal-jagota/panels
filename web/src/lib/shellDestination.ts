@@ -36,6 +36,11 @@ export function parseShellDestination(incoming: string): ShellDestination {
     if (!address) return unknown();
     return workspace(address);
   }
+  // All pages with one label. A label is a setting, and no thing.
+  if (name === "docs" && segments[1] === "label" && segments.length === 3) {
+    try { params.label = decodeURIComponent(segments[2]!); } catch { return unknown(); }
+    return { name, params, key: segments.join("/"), hash };
+  }
   const thing = read_address(hash);
   // Another part of the same thing keeps the page.
   if (thing) return { name: "thing", params: {}, key: `thing/${thing.kind}/${thing.id}`, hash, thing };

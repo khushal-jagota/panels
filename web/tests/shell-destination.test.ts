@@ -46,6 +46,12 @@ describe("persistent shell addresses", () => {
     expect(parseShellDestination("#/workspace/t_00000001").name).toBe("workspace");
   });
 
+  // Risk: a label is no thing, so its screen shows "no such screen" or opens the first page.
+  it("opens all pages with one label at an address of the notebook", () => {
+    expect(parseShellDestination("#/docs/label/l_1")).toMatchObject({ name: "docs", params: { label: "l_1" } });
+    expect(parseShellDestination("#/docs").params).toEqual({});
+  });
+
   it.each(["#/settings/unknown", "#/settings/config/unknown", "#/backends/config/unknown", "#/vps/unknown", "#/review/unknown", "#/day/2026-07-29", "#/sprint", "#/feedback", "#/workspace/utility/feedback", "#/dev", "#/dev/goal-components", "#/dev/conversation", "#/dev/file-preview-gallery", "#/dev/goal-components/unknown"])("keeps an unavailable destination explicit: %s", hash => {
     expect(parseShellDestination(hash).name).toBe("unknown");
   });

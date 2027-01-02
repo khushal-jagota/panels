@@ -65,9 +65,13 @@ export type WindowChange<Data = unknown> = Omit<Change<Data>, "way_back">;
  * Keeps the changes in this browser, also over a reload, and brings them to the home in the order in
  * which they came. It settles when the home has answered each of them, and it does not fail without a
  * connection. The same act and number again takes the place of a change that waits or was stopped,
- * such as words that were joined with newer ones.
+ * such as words that were joined with newer ones, and the older form does not go out any more. While
+ * a change is on its way, wait for its answer first.
  */
-export type Send = (act: WindowAct, changes: readonly WindowChange[]) => Promise<ActAnswer>;
+export type Send = (act: WindowAct, changes: readonly WindowChange[], options?: {
+  /** `send` does not say `did`: the caller says it, such as an open text, or the act is an undo itself. */
+  readonly did?: false;
+}) => Promise<ActAnswer>;
 
 export interface UnsentChange<Data = unknown> {
   readonly act: WindowAct;
@@ -86,10 +90,15 @@ export type ThrowAwayUnsent = (thing: Thing) => void;
 
 /**
  * Says that the person did this act in this window, so that ⌘Z takes it back in its turn. `send` says
- * it by itself. An editor gives `text` for an act in its open text.
+ * it by itself. An editor says it once for each piece of typing, with `text`, and sends with
+ * `did: false`.
  */
 export type Did = (act: string, text?: OpenText) => void;
-/** Null if the text is not open any more. The home then does it. */
+/**
+ * Null if the open text does not have this act, or is not open any more. The home then does it. If the
+ * act went back already, such as with "Undo" of the Edit menu, it is a promise, so that the home does
+ * not do it again.
+ */
 export interface OpenText {
   readonly takeBack: (act: string) => Promise<void> | null;
   readonly doAgain: (act: string) => Promise<void> | null;

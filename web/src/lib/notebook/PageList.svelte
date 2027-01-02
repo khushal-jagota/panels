@@ -8,6 +8,7 @@
   import { runShortcut } from "../keyboard/layer.svelte";
   import { shortcutAttributes, shortcutCaps } from "../keyboard/shortcuts";
   import type { PageMenuEntry } from "../pageHeader/contracts";
+  import { linkEntries } from "../linkEntries";
   import { goBy, stepAt } from "../pageMove/steps";
   import { chooseInSidebar, phonePlace, replacePage } from "../pageMove/travel.svelte";
   import { visit } from "../pageMove/visit";
@@ -16,7 +17,7 @@
   import { folds } from "./folds.svelte";
   import Icon from "./Icon.svelte";
   import { FIRST_LABELS } from "./invented.svelte";
-  import { forgetPlaceInNotebook, NOTEBOOK } from "./place";
+  import { forgetPlaceInNotebook, labelAddress, NOTEBOOK } from "./place";
   import { NO_NAME, overviewQuery, treeQuery } from "./queries";
   import Row from "./Row.svelte";
   import { treeOf, whyStopped, type ShownPage } from "./tree";
@@ -181,9 +182,9 @@
     {#each groups as group (group.name)}
       {@render head(group.name, group.add, () => go(address_of({ kind: "list", id: makeList(group.gets) })))}
       {#each group.labels as label (label.id)}
-        <Row href={address_of({ kind: "label", id: label.id })} icon={label.id === FIRST_LABELS.person ? "people" : label.icon} name={allOf(label)} here={here?.kind === "label" && here.id === label.id}
+        <Row href={labelAddress(label.id)} icon={label.id === FIRST_LABELS.person ? "people" : label.icon} name={allOf(label)} here={place === labelAddress(label.id)}
           landed={landed === label.id} drop={wayOf(label.id)} drag={drag(label.id, () => "in", (page) => { putLabelOn(page, label.id); land(label.id); })}
-          menu={open([links({ kind: "label", id: label.id })])} />
+          menu={open([linkEntries(labelAddress(label.id), (failed) => { copyError = failed; })])} />
       {/each}
       {#each group.lists as list (list.id)}
         <Row href={address_of({ kind: "list", id: list.id })} icon={group.gets ? "people" : "list"} name={list.name || NO_NAME.list} here={here?.kind === "list" && here.id === list.id}

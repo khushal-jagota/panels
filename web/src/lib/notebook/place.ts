@@ -14,3 +14,5 @@ export function rememberPlaceInNotebook(hash: string): void {
 export function forgetPlaceInNotebook(thing: { kind: "page" | "list"; id: string }): void {
   if (lastPlace() === address_of(thing)) try { localStorage.removeItem(LAST); } catch { /* Storage can be disabled. */ }
 }
+/** A label is a setting, so it has no address of Things. This is the one of the screen with all its pages. */
+export const labelAddress = (id: string): string => `${NOTEBOOK}/label/${encodeURIComponent(id)}`;
