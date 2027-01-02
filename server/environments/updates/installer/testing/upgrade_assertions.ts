@@ -1023,6 +1023,9 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { tickets: 0 },
     };
   },
+  ts_20270317_wrapped_writer() {
+    return { read: (sql) => sql.all('SELECT * FROM wrapped_writer'), expected: [] };
+  },
   ts_20270316_watch_accounts(tx) {
     if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))
       return {

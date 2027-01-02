@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { require_user_rights } from '../core/authority/user_rights.ts';
 import { PlannerError } from '../core/contracts.ts';
+import type { WrappedChoice } from './contracts.ts';
 import type { WrappedMonths } from './service.ts';
 
 const MONTH = { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$' } as const;
@@ -16,7 +17,7 @@ const START = {
   type: 'object',
   additionalProperties: false,
   required: ['zone', 'agent'],
-  properties: { zone: ZONE, agent: { type: 'string', minLength: 1, maxLength: 64 } },
+  properties: { zone: ZONE, agent: { type: 'string', minLength: 1 } },
 } as const;
 
 /** The days of a month begin and end where the person is. */
@@ -38,6 +39,27 @@ export function create_wrapped_routes(wrapped: WrappedMonths): FastifyPluginAsyn
       '/wrapped',
       { schema: { querystring: VIEW } },
       ({ query }) => wrapped.view(known_zone(query.zone), query.shelf),
+    );
+    app.put<{ Body: WrappedChoice }>(
+      '/wrapped/writer',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['backend_key', 'account_id', 'model_id'],
+            properties: {
+              backend_key: { type: 'string', minLength: 1 },
+              account_id: { type: 'string', minLength: 1 },
+              model_id: { type: 'string', minLength: 1 },
+            },
+          },
+        },
+      },
+      async ({ body }) => {
+        await wrapped.choose(body);
+        return { ok: true };
+      },
     );
     app.get<{ Params: { month: string } }>(
       '/wrapped/:month',
