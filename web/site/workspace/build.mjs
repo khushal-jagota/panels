@@ -2,12 +2,20 @@ import { build } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { usageAliases } from "../../usage-aliases.mjs";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 export async function workspace(files) {
+  const sidebar = "../../../server/sidebar/";
+  for (const dir of readdirSync(new URL(sidebar, import.meta.url), { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    const story = read(sidebar + dir.name + "/index.html");
+    const code = story.match(/<script type="module">([^]*?)<\/script>/)?.[1];
+    if (!code) throw new Error("Missing story script for " + dir.name);
+    files.set("workspace-stories/" + dir.name + ".js", `(async () => { "use strict";\n${code}\n})();\n`);
+  }
   const result = await build({
     root,
     base: "./",
@@ -21,6 +29,8 @@ export async function workspace(files) {
           find: /^\.\.\/(?:routes\/(?:Ticket|Review|Settings|FilePreview|WhatHasChanged)Route|components\/(?:ManagerWorkspace|ChiefConversation))\.svelte$/,
           replacement: root + "external.js",
         },
+        { find: "../ManagedHtmlDocument.svelte", replacement: root + "StoryFrame.svelte" },
+        { find: "../savedEntries", replacement: root + "external.js" },
         // The sandbox keeps text in memory and has no saved chat to recover.
         { find: "../../lib/review/lateDrafts", replacement: root + "external.js" },
         // None of the sample records has an embedded chart.

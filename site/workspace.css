@@ -5613,8 +5613,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   gap: var(--space-3);
   margin-top: var(--space-3);
 }
-.sample .opts button,
-.sample button.row {
+.sample .opts button {
   border: 0;
   background: none;
   color: inherit;
@@ -5623,10 +5622,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: var(--radius-sm);
   cursor: pointer;
   font: inherit;
-}
-.sample .opts button:hover,
-.sample button.row:hover {
-  background: var(--wash-selected);
 }
 .sample .opts img {
   width: 100%;
@@ -5646,19 +5641,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--tone-secondary);
   font-size: 12px;
 }
-.sample .row {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  gap: var(--space-2);
-}
-.sample .rv {
-  overflow: auto;
-  height: 100%;
-  padding: 48px var(--page-gutter) 0;
-}
-.sample .sent,
-.sample .inset {
+.sample .sent {
   padding: 12px;
   background: var(--paper-control);
   border-radius: 12px;

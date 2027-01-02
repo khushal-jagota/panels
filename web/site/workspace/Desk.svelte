@@ -19,7 +19,13 @@
   import { installKeyboardLayer, registerShortcut } from "../../src/lib/keyboard/layer.svelte";
   import { pageBox, pressDecision } from "../../src/lib/keyboard/pageBox";
   import { enterSidebar } from "../../src/lib/keyboard/sidebar";
-  import FeltAvatar from "../../src/components/avatars/FeltAvatar.svelte";
+  import AddIPhone from "../../src/components/AddIPhone.svelte";
+  import { addIPhone } from "../../src/lib/iphone/addIPhone.svelte";
+  import SettingsSectionList from "../../src/components/settings/SettingsSectionList.svelte";
+  import SettingsRoute from "../../src/routes/SettingsRoute.svelte";
+  import DraftComposer from "../../src/components/conversation/DraftComposer.svelte";
+  import { voiceNoteInBox } from "../../src/lib/conversation/voiceNotes.svelte";
+  import { proposalNoteKey } from "../../src/lib/review/proposalState";
   import WorkerProposalCard from "../../src/components/WorkerProposalCard.svelte";
   import ReviewTicketCard from "../../src/components/ReviewTicketCard.svelte";
   import ReviewFinalState from "../../src/components/ReviewFinalState.svelte";
@@ -34,7 +40,6 @@
   import { hearAnswers, proposalAnswers } from "../../src/lib/htmlAnswersKept.svelte";
   import { frameSays } from "../../src/lib/proposalCard/frameWords";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../../src/lib/review/return";
-  import Button from "../../src/components/Button.svelte";
   import PageLine from "../../src/components/pageHeader/PageLine.svelte";
 
   import BoardRoute from "../../src/routes/BoardRoute.svelte";
@@ -50,7 +55,7 @@
 
   import { setContext } from "svelte";
   import { REVIEW_PLACE_CONTEXT } from "../../src/lib/review/pass";
-  import { stagePackageColour, stageSidebar } from "../../src/lib/stage/frame.svelte";
+  import { stagePackageColour, wideLayout } from "../../src/lib/stage/frame.svelte";
   const deck = new Deck();
   const empty = { selection: { kind: "none" }, openFile: null };
   let locationPage = $state.raw(parseShellDestination("#/review"));
@@ -147,8 +152,12 @@
     finalPage = $state(null),
     queue = $state([]),
     messages = $state({}),
-    draft = $state(""),
-    tab = $state("");
+    draft = $state("");
+  let revisionUploads = $state([]);
+  let attachmentReadBusy = $state(false);
+  const voice = voiceNoteInBox(() =>
+    page === "review" && task.proposal ? proposalNoteKey(task.id, task.proposal) : null,
+  );
   const fresh = $derived(tasks.filter((t) => t.state === "new")),
     skipped = $derived(tasks.filter((t) => t.state === "skipped")),
     count = $derived(fresh.length + skipped.length);
@@ -205,7 +214,7 @@
   function go(to) {
     opened = false;
     page = to;
-    tab = "";
+    revisionUploads = [];
     draft = "";
   }
   function show(m) {
@@ -321,7 +330,6 @@
       else go("home");
     } else {
       go("settings");
-      tab = route.params.section || "";
     }
   }
   function selectReview(e) {
@@ -394,6 +402,7 @@
 
 <svelte:window onclick={intercept} />
 <QueryClientProvider {client}>
+  {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
   <div class="shell">
     <main class="shell-content">
       <BoardRoute
@@ -405,59 +414,109 @@
         settingsSection={locationPage.name === "settings" ? locationPage.params.section : null}
       >
         {#snippet externalPane(settled)}
-          <div class="sample" data-review-outgoing-replies>
-            {#if page === "home" || page === "review"}
-              <div class="review-root" data-review-root>
-                <section class="review-pages" data-screen="review">
-                  <ReviewDeck {deck} view={page === "home" ? "final" : task.id} final={page === "home"}>
-                    {#snippet character()}
-                      {#if page === "home"}<ReviewFinalSquare {avatars} {finalPage} />
-                      {:else}<ReviewCount left={queue.length + 1} view={seams} />{/if}
-                    {/snippet}
-                    {#if page === "home"}
-                      <ReviewFinalState
-                        bind:element={finalPage}
-                        summary={{ new: fresh.length, skipped: skipped.length }}
-                        runningWorkerCount={40}
-                        {reviewNew}
-                        {reviewSkipped}
-                        cards={[]}
-                      >
-                        {#snippet message()}{@render composer("the Boss")}{/snippet}
-                      </ReviewFinalState>
-                    {:else if card}
-                      <ReviewTicketCard
-                        item={{
-                          review_item_type: "page",
-                          parts: [{ review_item_type: "proposal" }],
-                          owner_kind: "ticket",
-                          owner_id: task.id,
-                          conversation_id: null,
-                          title: task.title,
-                          recap: "",
-                        }}
-                        onSkip={skip}
-                        onSaveTitle={async (title) => {
-                          task.title = title;
-                          update();
-                        }}
-                      >
-                        <div data-deck-part={task.id}>
-                          <div class="modern-review-content" data-review-card data-ticket-id={task.id}>
-                            <WorkerProposalCard {...card} choices={task.id === "t3" ? venues : undefined} />
-                          </div>
-                          <HandHints kind="proposal" canGoBack={false} />
-                        </div>
-                      </ReviewTicketCard>
-                    {/if}
-                  </ReviewDeck>
-                </section>
+          {#if page === "settings"}
+            {#key locationPage.key}
+              <div
+                class="destination-pane destination-pane--settings"
+                class:destination-pane--document={!(
+                  locationPage.params.section === "stories" && locationPage.params.detail
+                ) &&
+                  !(
+                    locationPage.params.section === "self-improving" && locationPage.params.detail === "setup"
+                  )}
+              >
+                {#if !wideLayout.current && locationPage.params.chosen !== "true"}
+                  <SettingsSectionList section={null} page />
+                {:else}
+                  <SettingsRoute
+                    {settled}
+                    section={locationPage.params.section}
+                    detail={locationPage.params.detail ?? null}
+                  />
+                {/if}
               </div>
-            {:else}
-              {#key page + task.id + manager.id}{@render body()}{/key}
-            {/if}
-          </div>
-        {/snippet}
+            {/key}
+          {:else}
+            <div class="sample" data-review-outgoing-replies>
+              {#if page === "home" || page === "review"}
+                <div class="review-root" data-review-root>
+                  <section class="review-pages" data-screen="review">
+                    <ReviewDeck {deck} view={page === "home" ? "final" : task.id} final={page === "home"}>
+                      {#snippet character()}
+                        {#if page === "home"}<ReviewFinalSquare {avatars} {finalPage} />
+                        {:else}<ReviewCount left={queue.length + 1} view={seams} />{/if}
+                      {/snippet}
+                      {#if page === "home"}
+                        <ReviewFinalState
+                          bind:element={finalPage}
+                          summary={{ new: fresh.length, skipped: skipped.length }}
+                          runningWorkerCount={40}
+                          {reviewNew}
+                          {reviewSkipped}
+                          cards={[]}
+                        >
+                          {#snippet message()}{@render composer("the Boss")}{/snippet}
+                        </ReviewFinalState>
+                      {:else if card}
+                        <ReviewTicketCard
+                          item={{
+                            review_item_type: "page",
+                            parts: [{ review_item_type: "proposal" }],
+                            owner_kind: "ticket",
+                            owner_id: task.id,
+                            conversation_id: null,
+                            title: task.title,
+                            recap: "",
+                          }}
+                          onSkip={skip}
+                          onSaveTitle={async (title) => {
+                            task.title = title;
+                            update();
+                          }}
+                        >
+                          <div data-deck-part={task.id}>
+                            <div class="modern-review-content" data-review-card data-ticket-id={task.id}>
+                              <WorkerProposalCard
+                                {...card}
+                                choices={task.id === "t3" ? venues : undefined}
+                                bind:revisionUploads
+                                bind:attachmentReadBusy
+                                holdDecisions={voice.state.phase !== "idle"}
+                              >
+                                {#snippet revisionEditor(flashDecisions, askingForNote, note, answersTile)}
+                                  <div class="review-revise" data-review-revision>
+                                    <DraftComposer
+                                      draftKey={proposalNoteKey(task.id, task.proposal)}
+                                      uploadDestination={{
+                                        kind: "ticket",
+                                        id: task.id,
+                                        expected_conversation_id: null,
+                                      }}
+                                      bind:uploads={revisionUploads}
+                                      bind:value={note.text}
+                                      bind:intakeBusy={attachmentReadBusy}
+                                      beforeAttachments={answersTile}
+                                      placeholder={askingForNote ? "Add a note to send back" : "Add a note…"}
+                                      inputAttributes={{ "data-review-revision-input": "" }}
+                                      onsubmit={flashDecisions}
+                                      {voice}
+                                    />
+                                  </div>
+                                {/snippet}
+                              </WorkerProposalCard>
+                            </div>
+                            <HandHints kind="proposal" canGoBack={false} />
+                          </div>
+                        </ReviewTicketCard>
+                      {/if}
+                    </ReviewDeck>
+                  </section>
+                </div>
+              {:else}
+                {#key page + task.id + manager.id}{@render body()}{/key}
+              {/if}
+            </div>
+          {/if}{/snippet}
       </BoardRoute>
     </main>
   </div>
@@ -477,14 +536,14 @@
               >
                 {#snippet title()}{manager.title}{/snippet}
               </HolderPageHeader>
-              {#if manager.id === "chief"}{#each team.slice(1) as m}<button
-                    class="row"
-                    onclick={() => show(m)}
-                  >
-                    <FeltAvatar owner={owner(m)} size={32} role="still" />{m.title}
-                  </button>{/each}
-              {:else}<section class="manager-workers"><PageTickets principal={owner(manager)} /></section>
-                <div class="page-list manager-bands"><ArtifactsBand owner={owner(manager)} /></div>{/if}
+              <section class="manager-workers" aria-label="Tasks">
+                <PageTickets
+                  principal={manager.id === "chief" ? { kind: "chief", id: "chief" } : owner(manager)}
+                />
+              </section>
+              {#if manager.id !== "chief"}
+                <div class="page-list manager-bands"><ArtifactsBand owner={owner(manager)} /></div>
+              {/if}
             </div>
           </main>
         </div>
@@ -586,29 +645,6 @@
           {@render dock(task)}
         </div>
       </section>
-    {:else}
-      <div class="rv">
-        <div class="top"><Button variant="ghost" onclick={selectReview}>Review</Button></div>
-        <h1>Settings</h1>
-        {#each ["Appearance", "Computers", "Schedules", "Connections"] as name}<button
-            class="row"
-            onclick={() => (tab = tab === name ? "" : name)}
-          >
-            {name}
-          </button>{#if tab === name}<div class="inset">
-              {#if name === "Appearance"}<label>
-                  <input
-                    type="checkbox"
-                    checked={stageSidebar.hidden}
-                    onchange={() => (stageSidebar.hidden = !stageSidebar.hidden)}
-                  /> Hide sidebar
-                </label>{:else}{{
-                  Computers: "Cloud · My laptop · Server",
-                  Schedules: "Sort new emails · Daily at 07:30",
-                  Connections: "Gmail · Calendar · GitHub",
-                }[name]}{/if}
-            </div>{/if}{/each}
-      </div>
     {/if}
   </div>
 {/snippet}

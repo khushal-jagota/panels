@@ -3,6 +3,10 @@ export const effort = "medium";
 export const backend = {
   backend_key: "codex",
   display_name: "Codex",
+  installed: true,
+  version: "1.0.0",
+  diagnoses: [],
+  update_advisory: null,
   default_model_id: model,
   default_reasoning_effort: effort,
   available_models: [model, "gpt-5.4-mini"].map((id) => ({

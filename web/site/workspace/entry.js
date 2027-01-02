@@ -1,4 +1,6 @@
 import "./local";
+import { setAppearance } from "../../src/lib/appearance.svelte";
+import { sampleSettings } from "./settings";
 import icon from "../../../server/drivers/codex/icon.svg?inline";
 import { mount } from "svelte";
 import Desk from "./Desk.svelte";
@@ -45,6 +47,8 @@ queryClient.setQueryData(queries.chiefSettings().queryKey, {
   body: { recap: team[0].recap, recap_updated_at: Date.now() - 60000 },
 });
 queryClient.setQueryData(queries.reviewFinalPage().queryKey, { body: { page: null } });
+setAppearance("light");
+sampleSettings(queryClient);
 followKeyPresses(document);
 mount(Desk, { target: document.getElementById("app"), props: { team, client: queryClient } });
 
@@ -55,7 +59,7 @@ let display;
 const hide = () => display?.postMessage("workspace-hidden");
 const screen = () =>
   document.querySelector(
-    "[data-review-final-status], [data-review-card], .ticket-head, .manager-column, .sample .rv",
+    "[data-review-final-status], [data-review-card], .ticket-head, .manager-column, .settings-screen",
   );
 addEventListener("pagehide", hide);
 function checkScreen() {
