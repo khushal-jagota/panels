@@ -619,9 +619,9 @@ A code and a return address stay in the sheet and go into no log and no error.
 A program with several accounts has one row for each account, and only its first row has the
 version and the update. A model picker then lists the accounts in place of the programs, and
 `PickerRow` gives the ID of a row. A program with one account, and a home without
-`/api/agent-accounts`, name no account. "Add account" shows for the programs that the home names
-in `/api/drivers`. The launch argument `--show-add-account` shows it for each other program that can
-keep several logins apart.
+`/api/agent-accounts`, name no account. "Add account" shows on the first
+row of each program with `several_accounts` in `/api/drivers`. The same rule controls the advice
+to add an account before replacing a login.
 
 In an open chat with Claude or Codex, the model picker can select another signed-in account on
 that machine. The next message carries the choice in the same conversation. If a turn is running,
