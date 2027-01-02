@@ -1,4 +1,4 @@
-export type SqlValue = string | number | bigint | Buffer | null;
+export type SqlValue = string | number | bigint | Uint8Array | null;
 export type SqlParameters = readonly SqlValue[] | Record<string, SqlValue>;
 export interface RunResult {
   changes: number;

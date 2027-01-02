@@ -81,6 +81,7 @@ export const queries = {
     refetchInterval: ({state}: {state: {status: string; data?: {body: import("../../../server/wrapped/contracts").WrappedView}}}) =>
       { const view = state.data?.body; return view?.running || (state.status !== "error" && view?.months.some(({counting}) => counting)) || view?.missing?.looking ? WRAPPED_POLL_MS : view?.missing ? WRAPPED_SIGN_IN_POLL_MS : HOUR_MS; }
   }),
+  dateSettings: () => jsonQuery<import("../../../server/shared/dates").SavedDateSettings>(["date-settings"], "/api/date-settings"),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
