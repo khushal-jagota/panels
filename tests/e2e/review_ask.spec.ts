@@ -172,7 +172,10 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await settleAnimations(page);
     // Escape must close the answer menu and keep focus on this card in Review.
     const more = shown.getByRole('button', { name: 'More answers' });
-    await more.press('Enter');
+    await shown.getByRole('button', { name: 'Allow once' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(more).toBeFocused();
+    await page.keyboard.press('Enter');
     const session = shown.getByRole('menuitem', { name: 'Allow for this session' });
     await expect(session).toBeFocused();
     await page.keyboard.press('Escape');
