@@ -182,7 +182,7 @@ try {
   const job = await run(['launchctl', 'print', `${domain}/${paths.job}`]);
   assert.match(job.stdout, /state = running/);
   const signature = await run(['codesign', '-dv', '--verbose=2', paths.app]);
-  assert.match(signature.stderr, /Identifier=com\.panels\.executor\.typescript\.app/);
+  assert.match(signature.stderr, /Identifier=com\.regularstaff\.machine\.app/);
   steps.launch_agent = 'passed';
   const second = await bootstrap(grant.command + local_release, grant.credential, 'again.log');
   assert.notEqual(second.code, 0, second.output);
