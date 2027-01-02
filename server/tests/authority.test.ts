@@ -61,7 +61,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     path = join(dir, 'db.sqlite');
   const setup = new BetterSqlite3(path);
   setup.exec(
-    `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_id TEXT,conversation_id TEXT,field_values TEXT,pending_proposal TEXT,ceiling_holder TEXT DEFAULT '{"id":"owner","kind":"owner"}' NOT NULL,ceiling TEXT,proposal_id INTEGER DEFAULT 0 NOT NULL,stage TEXT,workflow_json TEXT,updated_at INTEGER,integrity_error_reason TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'),('chief'); INSERT INTO managers VALUES ('other'); INSERT INTO tickets(id,manager_id,conversation_id) VALUES ('t','m','c_worker'); INSERT INTO agents VALUES ('manager_chief','c_chief'),('manager_m','c_manager'),('manager_other','c_other');`,
+    `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_id TEXT,conversation_id TEXT,field_values TEXT,pending_proposal TEXT,ceiling_holder TEXT DEFAULT '{"id":"owner","kind":"owner"}' NOT NULL,ceiling TEXT,proposal_id INTEGER DEFAULT 0 NOT NULL,stage TEXT,workflow_json TEXT,updated_at INTEGER,integrity_error_reason TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE conversation_events(conversation_id TEXT,sequence INTEGER,kind TEXT,payload TEXT,created_at INTEGER); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'),('chief'); INSERT INTO managers VALUES ('other'); INSERT INTO tickets(id,manager_id,conversation_id) VALUES ('t','m','c_worker'); INSERT INTO agents VALUES ('manager_chief','c_chief'),('manager_m','c_manager'),('manager_other','c_other');`,
   );
   setup.exec('CREATE TABLE handoff_notices(recipient TEXT PRIMARY KEY)');
   setup.close();
@@ -1046,10 +1046,33 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         'x-plan-conversation-id': 'spoofed',
       },
     });
+    const not_known = { kind: 'not_known' };
+    const first_person = { kind: 'person', id: 'owner' };
     expect(named.json()).toEqual({
       principal: { kind: 'manager', id: 'm' },
       conversationId: 'c_manager',
+      who: { kind: 'agent', agent: { kind: 'manager', id: 'm' }, conversation_id: 'c_manager' },
+      for_whom: null,
     });
+    // Messages that go out together each have a prompt, and only one of these is from the User.
+    const say = (sequence: number, kind: string, sender?: string) =>
+      db.write((tx) =>
+        tx.run('INSERT INTO conversation_events VALUES (?,?,?,?,0)', [
+          'c_manager',
+          sequence,
+          kind,
+          JSON.stringify({ sender: sender && { kind: sender, id: sender } }),
+        ]),
+      );
+    const for_whom = async () =>
+      (await app.inject({ url: '/api/identity-proof', headers: managerHeaders })).json().for_whom;
+    say(1, 'prompt', 'owner');
+    say(2, 'prompt', 'chief');
+    expect(await for_whom()).toEqual(first_person);
+    say(3, 'turn_ended');
+    expect(await for_whom()).toEqual(first_person);
+    say(4, 'prompt', 'chief');
+    expect(await for_whom()).toBeNull();
     const owner_headers = {
       'tailscale-user-login': 'owner@example.test',
       'x-plan-actor': 'manager',
@@ -1060,6 +1083,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     expect(trusted_owner.json()).toEqual({
       principal: { kind: 'owner', id: 'owner' },
       conversationId: null,
+      who: first_person,
+      for_whom: null,
     });
     const cli_headers = {
       'tailscale-user-login': 'owner@example.test',
@@ -1070,7 +1095,12 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       }),
     };
     const cli = await app.inject({ url: '/api/identity-proof', headers: cli_headers });
-    expect(cli.json()).toEqual({ principal: unidentified, conversationId: null });
+    expect(cli.json()).toEqual({
+      principal: unidentified,
+      conversationId: null,
+      who: not_known,
+      for_whom: null,
+    });
     const cli_write = await app.inject({
       method: 'PATCH',
       url: '/api/tickets/t',
@@ -1082,7 +1112,22 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     expect(update.json()).toEqual({
       principal: { kind: 'owner', id: 'owner' },
       conversationId: null,
+      who: first_person,
+      for_whom: null,
     });
+    // Without a sign-in, a command has the rights of the User, and the record must not say that the
+    // User did it.
+    config.trusted_ingress_provider = null;
+    const author = async (kind?: string) => {
+      const client = JSON.stringify({ kind, device_id: 'mac', version: 'development' });
+      const headers = kind ? { 'x-regular-staff-client': client } : {};
+      const answer = (await app.inject({ url: '/api/identity-proof', headers })).json();
+      expect(answer).toMatchObject({ principal: { kind: 'owner', id: 'owner' } });
+      return answer.who;
+    };
+    for (const kind of ['cli', 'machine', undefined]) expect(await author(kind)).toEqual(not_known);
+    expect(await author('browser')).toEqual(first_person);
+    config.trusted_ingress_provider = 'tailscale';
     const owner_malformed = await app.inject({
       ...malformed,
       headers: { ...malformed.headers, 'tailscale-user-login': 'owner@example.test' },

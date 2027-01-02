@@ -30,6 +30,15 @@ A server without trusted ingress, such as staging or a local checkout, normally 
 
 This catches accidents, not deliberate impersonation by a process running as the same Unix user. Such a process could read another process’s launch credential or fake the Tailscale header at the loopback listener. Separate Unix users remain outside this boundary.
 
+## Who did it
+
+`services.identity(request)` also says who is the author, for the record of [changes](things.md). This gives no rights.
+
+- `who` is a person, an agent with its conversation, or "not known". A request from a screen has the first person, whose id is `owner`, until several people can sign in. On a home with no sign-in, a command has the rights of the owner, but its author is not known.
+- `for_whom` is the person whose message the agent works on. It is empty if no person wrote to the agent in this turn, for example if a Manager gave it the work. It is also empty for a script on a timer.
+
+A live connection gives the same answer as `who` in each subscription. No code compares the id of a person with `owner` or reads a right from it.
+
 ## What sits under whom
 
 ```text
@@ -80,6 +89,7 @@ The owner and Chief can request any agent’s recap. A Manager can request one f
 - `server/core/authority/intake.ts`: checks requests and machine commands against the target and relation at intake.
 - `server/core/authority/service.ts`: supplies the database facts for the rank rule.
 - `server/core/authority/identity.ts`: turns a request into a caller. Executor self-reads enter through a verified in-process context.
+- `server/core/authority/person.ts`: the person at a screen.
 - `server/agent_identity/`: conversation credentials, hash storage and private launch delivery.
 
 _Last verified: 2026-12-22._

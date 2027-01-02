@@ -115,6 +115,10 @@ beforeEach(async () => {
       live_subscriptions: subscriptions,
     },
   );
+  subscriptions.register('conversation_view', ({ who }, sink) => {
+    sink.write({ event: 'who', data: JSON.stringify(who) });
+    return { close() {} };
+  });
   await app.ready();
   await navigation.start();
   address = (await app.listen({ host: '127.0.0.1', port: 0 })).replace('http', 'ws');
@@ -210,6 +214,30 @@ test('the upgrade needs an allowed origin on every home and the login on a hoste
     expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
     client.socket.close();
     await client.closed;
+  }
+});
+
+// The words of a page arrive here, so a wrong answer writes the wrong author into the record.
+test('a screen on the socket is the person, and a command or an agent never is', async () => {
+  const person = { kind: 'person', id: 'owner' };
+  const not_known = { kind: 'not_known' };
+  const cli = { ...browser, kind: 'cli' };
+  const asks = async (extra: Record<string, string>, identity: object) => {
+    const client = connect(extra, identity);
+    await client.hello();
+    await client.next(0);
+    client.socket.send(JSON.stringify({ op: 'subscribe', id: 'page', kind: 'conversation_view' }));
+    const { data } = await client.next(1);
+    client.socket.close();
+    await client.closed;
+    return data;
+  };
+  for (const provider of ['tailscale', null] as const) {
+    config.trusted_ingress_provider = provider;
+    const allowed = provider === null ? {} : headers();
+    expect(await asks(allowed, browser)).toEqual(person);
+    expect(await asks(allowed, cli)).toEqual(not_known);
+    expect(await asks({ ...allowed, Authorization: 'Bearer example' }, browser)).toEqual(not_known);
   }
 });
 

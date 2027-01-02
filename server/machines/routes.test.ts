@@ -1,3 +1,4 @@
+import { FIRST_PERSON } from '../core/authority/person.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
 /** New boundary: Settings must not issue credentials before owner/config admission.
@@ -307,7 +308,12 @@ test('the home identity gets a credential that the server accepts, and a new one
     saved_keys: saved_keys_at(database, config.db_path),
     config,
     clock: buildClock(config),
-    identity: () => ({ principal: OWNER, conversationId: null }),
+    identity: () => ({
+      principal: OWNER,
+      conversationId: null,
+      who: FIRST_PERSON,
+      for_whom: null,
+    }),
   });
   const issue = async () => {
     const reply = await app.inject({
@@ -390,7 +396,12 @@ test('machine list counts only live Tickets: a done or backlogged Ticket adds to
     saved_keys: saved_keys_at(database, config.db_path),
     config,
     clock: buildClock(config),
-    identity: () => ({ principal: OWNER, conversationId: null }),
+    identity: () => ({
+      principal: OWNER,
+      conversationId: null,
+      who: FIRST_PERSON,
+      for_whom: null,
+    }),
   });
   try {
     const reply = await app.inject({ method: 'GET', url: '/machines' });
