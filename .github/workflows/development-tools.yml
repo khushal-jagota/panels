@@ -2,7 +2,6 @@ name: Development tools
 
 on:
   workflow_call:
-  workflow_dispatch:
   pull_request:
     branches: [sweep/guard-sweep]
     types: [opened, synchronize, reopened, ready_for_review, closed]
