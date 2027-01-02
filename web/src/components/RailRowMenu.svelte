@@ -8,12 +8,9 @@
 <script lang="ts">
   /* The menu stays mounted after it closes, so a machine move it started keeps its dialog and the
    * action's outcome stays shown. */
-  import { isAppProtocol } from "../../../server/shared/appAddress";
   import { createQuery } from "../lib/createQuery";
   import { queries } from "../lib/queryCatalogue";
-  import { copyToClipboard } from "../lib/clipboard";
-  import { regularStaffOrigin } from "../lib/appPreview";
-  import type { PageMenuEntry } from "../lib/pageHeader/contracts";
+  import { linkEntries } from "../lib/linkEntries";
   import TicketLifecycleControls from "./TicketLifecycleControls.svelte";
   import HolderActions from "./pageHeader/HolderActions.svelte";
   import ErrorLine from "./ErrorLine.svelte";
@@ -33,16 +30,7 @@
   const readError = $derived(ticket.error ?? manager.error ?? chief.error);
   $effect(() => { if (readError) onclose(false); });
 
-  async function copyLink(href: string): Promise<void> {
-    error = null;
-    if (!await copyToClipboard(new URL(href, `${regularStaffOrigin()}/`).href)) {
-      error = new Error("The link could not be copied.");
-    }
-  }
-  const lead = $derived<PageMenuEntry[]>([
-    ...(isAppProtocol(location.protocol) ? [] : [{ id: "open-new-tab", label: "Open in new tab", run: () => void window.open(target.href, "_blank", "noopener") }]),
-    { id: "copy-link", label: "Copy link", run: () => void copyLink(target.href) }
-  ]);
+  const lead = $derived(linkEntries(target.href, (failed) => { error = failed; }));
 </script>
 
 <div class="rail-row-menu-actions">
