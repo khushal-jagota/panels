@@ -3,7 +3,7 @@
  */
 import type { LineTranscriptParser } from '../../core/usage.ts';
 import { is_record } from '../../../core/records.ts';
-import { parse_numeric_json, stringify_python_json } from '../../../core/http/numeric_json.ts';
+import { stringify_python_json } from '../../../core/http/numeric_json.ts';
 import type { UsageTokenTotals } from '../../../conversation/usage/contracts.ts';
 import {
   EMPTY_TOTALS,
@@ -150,7 +150,7 @@ function observeCompactionOverlap(state: CodexScanState, info: Record<string, un
 export function parseCodexLine(line: string, state: CodexScanState): UsageRecord | null {
   let parsed: unknown;
   try {
-    parsed = parse_numeric_json(line);
+    parsed = JSON.parse(line);
   } catch {
     return null;
   }

@@ -16,10 +16,17 @@ interface Holder {
 
 function holders(sql: ReadSql): Holder[] {
   const found: Holder[] = [];
+  const has_chief_headline =
+    sql.get<{ id: string }>(
+      "SELECT id FROM managers WHERE id=? AND page IS NOT NULL AND json_extract(page,'$.headline') IS NOT NULL",
+      [CHIEF_ID],
+    ) !== undefined;
   const ids = sql
-    .all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS} WHERE page IS NOT NULL ORDER BY id`)
+    .all<{ id: string }>(
+      `SELECT id FROM ${ORDINARY_MANAGERS} WHERE page IS NOT NULL AND json_extract(page,'$.headline') IS NOT NULL ORDER BY id`,
+    )
     .map((row) => row.id);
-  for (const id of [null, ...ids]) {
+  for (const id of has_chief_headline ? [null, ...ids] : ids) {
     const saved = read_page(sql, id ?? CHIEF_ID);
     if (saved.page?.headline && headline_block(saved.page))
       found.push({
