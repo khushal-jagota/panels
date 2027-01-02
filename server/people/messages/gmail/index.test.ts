@@ -22,6 +22,7 @@ function fixture(path = '') {
   const posts: { raw: string; threadId?: string }[] = [];
   let send: ActionAnswer = ok({ id: 'sent' });
   let found = false;
+  let sentMark: string | undefined;
   const service = gmail(
     {
       files: {
@@ -103,14 +104,27 @@ function fixture(path = '') {
           });
         }
         if (endpoint.endsWith('/messages')) {
-          if (query.q.startsWith('in:sent')) return ok(found ? { messages: [{ id: 'sent' }] } : {});
+          if (query.q.startsWith('in:sent {')) {
+            expect(query.q).toContain('to:"ivy@example.test"');
+            return ok(
+              query.pageToken
+                ? { messages: [{ id: 'rewritten' }] }
+                : { messages: [{ id: 'other' }], nextPageToken: 'next' },
+            );
+          }
+          if (query.q.startsWith('in:sent rfc822msgid:'))
+            return ok(found ? { messages: [{ id: 'sent' }] } : {});
           if (query.q.startsWith('rfc822msgid:')) return ok({ messages: [{ id: 'parent' }] });
+          expect(query.q).toContain('from:"@northlight.example"');
+          expect(query.q).toContain('to:"@northlight.example"');
+          expect(query.q).toContain('cc:"@northlight.example"');
+          if (!query.q.includes('ivy@example.test')) return ok({ messages: [{ id: 'news' }] });
           expect(query.q).toContain('cc:"ivy@example.test"');
           return ok(
             query.pageToken
               ? {}
               : {
-                  messages: [{ id: 'in' }, { id: 'SPAM' }, { id: 'TRASH' }],
+                  messages: [{ id: 'in' }, { id: 'news' }, { id: 'SPAM' }, { id: 'TRASH' }],
                   nextPageToken: 'older',
                 },
           );
@@ -126,12 +140,15 @@ function fixture(path = '') {
           payload: {
             mimeType: 'multipart/mixed',
             headers: Object.entries({
-              From: '"Lake, Ivy" <ivy@example.test>',
+              From: id === 'news' ? 'team@northlight.example' : '"Lake, Ivy" <ivy@example.test>',
               To: 'sky@example.test',
               Cc: 'tea@example.test',
               Subject: 'Map',
               'Message-ID': '<map@example.test>',
               'In-Reply-To': '<old@example.test>',
+              ...((id === 'rewritten' || id === 'other') && {
+                'X-People-Attempt': (id === 'rewritten' && sentMark) || 'different',
+              }),
               ...(id === 'news' && { 'List-Unsubscribe': '<mailto:remove@example.test>' }),
             }).map(([name, value]) => ({ name, value })),
             parts: [
@@ -165,13 +182,16 @@ function fixture(path = '') {
     answer(value: ActionAnswer) {
       send = value;
     },
+    rewrite(mark: string) {
+      sentMark = mark;
+    },
     delivered() {
       found = true;
     },
   };
 }
 
-test('Memory access does not grant People access. History includes phone sends and skips newsletter bodies.', async () => {
+test('Memory access does not grant People access. Both reads include newsletters and skip spam and trash.', async () => {
   const f = fixture();
   await expect(f.service.readSince(null)).rejects.toThrow('cannot read');
   f.approve();
@@ -179,7 +199,7 @@ test('Memory access does not grant People access. History includes phone sends a
   expect(start).toEqual({ mark: '10', messages: [] });
   const result = await f.service.readSince(start.mark);
   expect(result.mark).toBe('15');
-  expect(f.bodies).toEqual(['in', 'phone']);
+  expect(f.bodies).toEqual(['in', 'phone', 'news']);
   expect(result.messages).toMatchObject([
     {
       direction: 'in',
@@ -193,17 +213,21 @@ test('Memory access does not grant People access. History includes phone sends a
       ],
     },
     { direction: 'out' },
+    { id: 'news', text: 'Hi' },
   ]);
-  const page = await f.service.older(['ivy@example.test'], null);
-  expect(page.messages).toEqual(result.messages.slice(0, 1));
-  expect(await f.service.older(['ivy@example.test'], page.next)).toEqual({
+  expect((await f.service.older(['@northlight.example'], null)).messages).toEqual([
+    result.messages[2],
+  ]);
+  const page = await f.service.older(['ivy@example.test', '@northlight.example'], null);
+  expect(page.messages).toEqual([result.messages[0], result.messages[2]]);
+  expect(await f.service.older(['ivy@example.test', '@northlight.example'], page.next)).toEqual({
     messages: [],
     next: null,
   });
   expect(await f.service.openFile('in', result.messages[0].files[1].id)).toEqual(
     Buffer.from('xyz'),
   );
-  expect(f.bodies).toEqual(['in', 'phone', 'in', 'in']);
+  expect(f.bodies).toEqual(['in', 'phone', 'news', 'news', 'in', 'news', 'in']);
 });
 test('People approval gates streamed files larger than the direct response limit', async ({
   onTestFinished,
@@ -232,7 +256,13 @@ test('Replies keep the thread and an uncertain send can be checked without repea
   const raw = Buffer.from(f.posts[1].raw, 'base64url').toString();
   expect(raw).toContain('In-Reply-To: <map@example.test>');
   expect(raw).toContain('Subject: Re: Map');
-  expect(await f.service.isItThere(reply)).toBe('no');
+  const mark = raw.match(/^X-People-Attempt: (\S+)/im)?.[1];
+  expect(mark).toBeTruthy();
+  expect(await f.service.isItThere(reply)).toBe('cannot tell');
+  f.rewrite(mark!);
+  expect(await f.service.isItThere(reply)).toBe('yes');
+  expect(f.bodies).toEqual([]);
+  f.rewrite('different');
   f.delivered();
   expect(await f.service.isItThere(reply)).toBe('yes');
   expect(f.posts).toHaveLength(2);

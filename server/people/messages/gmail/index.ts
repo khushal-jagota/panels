@@ -4,7 +4,15 @@ import { NO_ANSWER } from '../../../connections/contracts.ts';
 import type { ConnectionOperations } from '../../../connections/service.ts';
 import type { Message, MessageService, OutgoingMessage, WriteResult } from '../contracts.ts';
 import * as paths from './paths.ts';
-import { compose, content, embedded, envelope, identifier, type Mail } from './mail.ts';
+import {
+  compose,
+  content,
+  embedded,
+  envelope,
+  identifier,
+  matchesAttempt,
+  type Mail,
+} from './mail.ts';
 
 const people = { built_in: 'people', name: 'People' };
 type Page = { messages?: { id: string }[]; nextPageToken?: string };
@@ -90,7 +98,6 @@ export function gmail(
     const mail = await metadata(id);
     if (mail.labelIds?.some((label) => ['DRAFT', 'SPAM', 'TRASH'].includes(label))) return [];
     const headers = await envelope(mail);
-    if (headers.newsletter) return [];
     const { payload } = await get<Mail>(paths.message(id), { format: 'full' });
     const { from, to, subject, parent } = headers;
     const reference = parent?.match(/<([^<>\s"]+)>/)?.[1];
@@ -188,7 +195,8 @@ export function gmail(
     },
     async older(addresses, page) {
       if (!addresses.length) return { messages: [], next: null };
-      if (!addresses.every(valid)) throw new ReadError('Check the mail addresses.');
+      if (!addresses.every((a) => valid(a) || /^@[^\s<>,;"@]+$/.test(a)))
+        throw new ReadError('Check the mail addresses.');
       const query = addresses
         .flatMap((a) => ['from', 'to', 'cc'].map((field) => field + ':"' + a + '"'))
         .join(' ');
@@ -203,7 +211,20 @@ export function gmail(
     async isItThere(draft) {
       try {
         const result = await search('in:sent rfc822msgid:' + identifier(draft.attempt));
-        return result.messages?.length ? 'yes' : 'no';
+        if (result.messages?.length) return 'yes';
+        // If Gmail replaces Message-ID, the attempt header can still identify the send.
+        if (!draft.to.length || !draft.to.every((r) => valid(r.address))) return 'cannot tell';
+        const recipients = draft.to.map((r) => (r.role ?? 'to') + ':"' + r.address + '"').join(' ');
+        let token: string | undefined;
+        do {
+          const page = await search('in:sent {' + recipients + '}', token);
+          for (const { id } of page.messages ?? []) {
+            if (matchesAttempt(await metadata(id), draft.attempt)) return 'yes';
+          }
+          token = page.nextPageToken;
+        } while (token);
+        // An empty search cannot prove refusal. Only write can report one.
+        return 'cannot tell';
       } catch {
         return 'cannot tell';
       }

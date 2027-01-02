@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { simpleParser, type AddressObject } from 'mailparser';
 import { convert } from 'html-to-text';
 import { createTransport } from 'nodemailer';
@@ -21,11 +22,6 @@ export interface Mail {
 
 export async function envelope(mail: Mail) {
   const headers = mail.payload.headers ?? [];
-  const newsletter = headers.some(
-    (h) =>
-      /^list-(unsubscribe|id)$/i.test(h.name) ||
-      (/^precedence$/i.test(h.name) && /^(bulk|list)$/i.test(h.value)),
-  );
   const parsed = await simpleParser(
     headers
       .filter((h) => /^(from|to|cc|subject|message-id|in-reply-to|references)$/i.test(h.name))
@@ -44,7 +40,6 @@ export async function envelope(mail: Mail) {
       );
   }
   return {
-    newsletter,
     from: contacts(parsed.from)[0],
     to: [...contacts(parsed.to, 'to'), ...contacts(parsed.cc, 'cc')],
     subject: parsed.subject ?? '',
@@ -118,6 +113,18 @@ export function identifier(attempt: string) {
   return Buffer.from(attempt).toString('base64url') + '@people.invalid';
 }
 
+const attemptHeader = 'X-People-Attempt';
+function mark(attempt: string) {
+  return createHash('sha256').update(attempt).digest('base64url');
+}
+
+export function matchesAttempt(mail: Mail, attempt: string) {
+  const expected = mark(attempt);
+  return mail.payload.headers?.some(
+    (h) => h.name.toLowerCase() === attemptHeader.toLowerCase() && h.value.trim() === expected,
+  );
+}
+
 export async function compose(
   draft: OutgoingMessage,
   from: string,
@@ -134,6 +141,7 @@ export async function compose(
     cc: recipients(true),
     text: draft.text,
     subject: reply ? reply.subject.replace(/^(?!re:)/i, 'Re: ') : draft.subject,
+    headers: { [attemptHeader]: mark(draft.attempt) },
     messageId: '<' + identifier(draft.attempt) + '>',
     inReplyTo: reply?.identifier,
     references: reply?.identifier ? [reply.references ?? [], reply.identifier].flat() : undefined,
