@@ -5,6 +5,7 @@ import type { PrivateTexts } from '../connections/private_texts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { models_seen } from '../conversation/backend_state.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import { find_account, list_accounts } from '../agent_accounts/index.ts';
 import { AGENTS } from './agents.ts';
 import { OPENAI } from './chatgpt/configuration.ts';
 import type { OpenAiAddresses } from './chatgpt/configuration.ts';
@@ -34,14 +35,20 @@ const KEEP_INTERVAL_MS = 24 * 60 * 60_000;
 export const uses_home_sign_ins = (sql: ReadSql, machine_id: string): boolean =>
   data.is_marked(sql, machine_id);
 /** True for an agent that takes its sign-in from the home and does not work on this machine. */
-export const home_answers_for = (sql: ReadSql, machine_id: string, backend_key: string): boolean =>
+export const home_answers_for = (
+  sql: ReadSql,
+  machine_id: string,
+  backend_key: string,
+  account_id: string,
+): boolean =>
   AGENTS.has(backend_key) &&
   data.is_marked(sql, machine_id) &&
-  !agents_on(sql, machine_id).has(backend_key);
+  !agents_on(sql, machine_id).has(account_id);
 
 export class AgentSignIns {
   private readonly database: Database;
-  private readonly sign_ins: ReadonlyMap<string, HomeSignIn>;
+  private readonly sign_ins = new Map<string, HomeSignIn>();
+  private readonly make: (program: string, id: string) => HomeSignIn;
   private timer: ReturnType<typeof setInterval> | undefined;
   private closing = false;
   constructor(
@@ -73,15 +80,37 @@ export class AgentSignIns {
       keys.set(name, key);
       return key;
     };
-    this.sign_ins = new Map(
-      [...AGENTS].map(([backend_key, { kind, ...agent }]) => [
-        backend_key,
-        kind === 'chatgpt'
+    this.make = (program, id) => {
+      const { kind, ...agent } = AGENTS.get(program)!;
+      if (kind === 'chatgpt')
+        return id === program
           ? chatgpt
-          : 'kind' in kind
-            ? new OwnProgramAtHome(backend_key, agent, kind, programs, now_ms, openai, may_renew)
-            : key_of(kind.shared_as ?? backend_key, kind),
-      ]),
+          : new ChatGptSignIn(private_texts, now_ms, addresses, may_renew, `chatgpt_sign_in:${id}`);
+      if ('kind' in kind)
+        return new OwnProgramAtHome(id, agent, kind, programs, now_ms, openai, may_renew);
+      return key_of(id === program ? (kind.shared_as ?? program) : id, kind);
+    };
+    for (const program of AGENTS.keys()) this.sign_ins.set(program, this.make(program, program));
+  }
+  private lookup(sql: ReadSql, id: string): HomeSignIn | undefined {
+    if (AGENTS.has(id)) return this.sign_ins.get(id);
+    const account = find_account(sql, id);
+    if (!account || account.removed_at !== null || !AGENTS.has(account.program)) return undefined;
+    if (!this.sign_ins.has(id)) this.sign_ins.set(id, this.make(account.program, id));
+    return this.sign_ins.get(id);
+  }
+  private entries() {
+    return this.database.read((sql) =>
+      [...AGENTS.keys()].flatMap((backend_key) => {
+        const accounts = list_accounts(sql, backend_key);
+        const rows = accounts.length ? accounts : [{ account_id: backend_key, name: null }];
+        return rows.map(({ account_id, name }) => ({
+          backend_key,
+          account_id,
+          account_name: accounts.length > 1 ? name : null,
+          sign_in: this.lookup(sql, account_id)!,
+        }));
+      }),
     );
   }
   /** From now on the agents of this machine use the sign-ins of the home. */
@@ -89,33 +118,36 @@ export class AgentSignIns {
     data.mark(tx, machine_id);
   }
   /** What one agent needs to work on that machine, and how long it is good. */
-  async material(backend_key: string, machine_id: string): Promise<AgentSignInMaterial> {
-    const sign_in = this.of(backend_key);
-    this.database.read((sql) => {
+  async material(account_id: string, machine_id: string): Promise<AgentSignInMaterial> {
+    const sign_in = this.database.read((sql) => {
       if (!data.is_marked(sql, machine_id))
         throw new PlannerError('agent_forbidden', 'This machine uses its own sign-ins.');
-      if (!agents_on(sql, machine_id).has(backend_key))
+      if (!agents_on(sql, machine_id).has(account_id))
         throw new PlannerError(SIGN_IN_NEEDED_CODE, 'This agent does not work on this machine.');
+      const selected = this.lookup(sql, account_id);
+      if (!selected) throw new PlannerError(SIGN_IN_NEEDED_CODE, 'This account is unavailable.');
+      return selected;
     });
     return sign_in.material();
   }
   /** From saved facts only, so it also works inside a write. */
   state(sql: ReadSql, backend_key: string): HomeSignInView['state'] {
-    return this.sign_ins.get(backend_key)?.view(sql).state ?? 'none';
+    return this.lookup(sql, backend_key)?.view(sql).state ?? 'none';
   }
   /** When a person last signed this agent in, or 0. */
   signed_in_at_ms(sql: ReadSql, backend_key: string): number {
-    return this.sign_ins.get(backend_key)?.signed_in_at_ms(sql) ?? 0;
+    return this.lookup(sql, backend_key)?.signed_in_at_ms(sql) ?? 0;
   }
   /** The agents that have a sign-in at the home, or only this one, with their models. A service that does not answer is left out. */
   async offers(only?: string): Promise<readonly OfferedAgent[]> {
-    const agents = [...this.sign_ins].filter(
-      ([backend_key, sign_in]) =>
+    const agents = this.entries().filter(
+      ({ backend_key, sign_in }) =>
         (only === undefined || only === backend_key) && sign_in.view().state === 'signed_in',
     );
     const answers = await Promise.allSettled(
-      agents.map(async ([backend_key, sign_in]) => ({
+      agents.map(async ({ backend_key, account_id, sign_in }) => ({
         backend_key,
+        account_id,
         models: this.with_seen(backend_key, await sign_in.models()),
       })),
     );
@@ -128,12 +160,12 @@ export class AgentSignIns {
   }
   /** What a screen shows. It holds no secret. */
   list(): readonly ListedSignIn[] {
-    return [...this.sign_ins].map(([backend_key, sign_in]) => ({
-      backend_key,
-      agents: this.sharing(backend_key),
+    return this.entries().map(({ sign_in, ...choice }) => ({
+      ...choice,
+      agents: this.sharing(choice.account_id),
       ...sign_in.view(),
       ...sign_in.facts(),
-      task_count: this.task_count(backend_key),
+      task_count: this.task_count(choice.account_id),
     }));
   }
   async start(backend_key: string, options: { another_account: boolean }): Promise<string> {
@@ -162,9 +194,18 @@ export class AgentSignIns {
       );
     await sign_in.sign_out();
   }
+  async forget_removed(id: string): Promise<void> {
+    const account = this.database.read((sql) => find_account(sql, id));
+    if (account?.removed_at == null || id === account.program || !AGENTS.has(account.program))
+      return;
+    const sign_in = this.sign_ins.get(id) ?? this.make(account.program, id);
+    await sign_in.sign_out();
+    await sign_in.close();
+    this.sign_ins.delete(id);
+  }
   start_keeping(): void {
     const keep = (): void => {
-      for (const sign_in of new Set(this.sign_ins.values()))
+      for (const sign_in of new Set(this.entries().map((item) => item.sign_in)))
         if (sign_in.view().state === 'signed_in')
           void sign_in.material().catch((error: unknown) => {
             if (!(error instanceof PlannerError) || error.code !== SIGN_IN_NEEDED_CODE)
@@ -212,7 +253,7 @@ export class AgentSignIns {
     );
   }
   private of(backend_key: string): HomeSignIn {
-    const sign_in = this.sign_ins.get(backend_key);
+    const sign_in = this.database.read((sql) => this.lookup(sql, backend_key));
     if (sign_in === undefined)
       throw new PlannerError('not_found', 'The home cannot keep a sign-in for this agent.');
     return sign_in;

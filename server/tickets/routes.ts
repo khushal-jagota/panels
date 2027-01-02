@@ -323,12 +323,15 @@ async function offered_model(
   database: AreaServices['database'],
   backend: string,
   model: string,
+  account_id: string | null,
 ): Promise<string> {
   database.read(require_cloud_on);
   require_home_sign_in(backend);
   if (model) return model;
-  const agent = (await cloud_computers(database).offers()).find(
-    ({ backend_key }) => backend_key === backend,
+  if (!account_id)
+    throw new PlannerError('validation', 'Choose an account for the agent in the cloud.');
+  const agent = (await cloud_computers(database).offers(backend)).find(
+    (one) => one.backend_key === backend && (one.account_id ?? one.backend_key) === account_id,
   );
   if (!agent?.models.length)
     throw new PlannerError('validation', 'Choose a model for the agent in the cloud.', {
@@ -354,8 +357,11 @@ export async function discover_ticket_model(database: AreaServices['database'], 
   let body = raw;
   if (key && preference !== undefined) {
     const backend = require_conversation_backend_key(key);
+    const account_id =
+      body_opt_str(raw, 'employee_account_id') ??
+      (key === profile?.default_backend ? (profile?.default_account_id ?? null) : null);
     if (raw.machine_id === CLOUD_DESTINATION) {
-      const model = await offered_model(database, backend, preference);
+      const model = await offered_model(database, backend, preference, account_id);
       return { ...raw, employee_launch_model: model };
     }
     const destination = database.read((sql) =>
@@ -366,8 +372,7 @@ export async function discover_ticket_model(database: AreaServices['database'], 
       destination.machine_id,
       backend,
       preference,
-      body_opt_str(raw, 'employee_account_id') ??
-        (key === profile?.default_backend ? (profile?.default_account_id ?? null) : null),
+      account_id,
     );
     if (!preference && model) body = { ...raw, employee_launch_model: model };
   }
@@ -401,7 +406,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     );
     if (body.machine_id !== CLOUD_DESTINATION) return created;
     const waits = services.database.read((sql) =>
-      cloud_computers(services.database).needs_setup(sql, String(created.employee_backend)),
+      cloud_computers(services.database).needs_setup(sql, String(created.employee_account_id)),
     );
     return waits
       ? { ...created, supervision_receipt: `${created.supervision_receipt} ${SETUP_WAITS}` }

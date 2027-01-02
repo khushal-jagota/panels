@@ -89,6 +89,12 @@ test('a legacy preference cannot fill an ambiguous choice of account', () => {
   expect(() => database.read((sql) => account_choice(sql, undefined, 'claude', null))).toThrow(
     'Home, Work',
   );
+  const maker = database.read((sql) => list_accounts(sql, 'claude_cloud'));
+  expect(maker.map((one) => one.name)).toEqual(['Home', 'Work']);
+  expect(runs('claude_cloud', maker[1]!.account_id)).toEqual({ account_id: maker[1]!.account_id });
+  expect(runs('codex_cloud', maker[1]!.account_id)).toMatchObject({
+    refusal: expect.stringContaining('another agent'),
+  });
   expect(runs('claude')).toEqual({ account_id: work.account_id });
   expect(runs('claude', 'claude')).toEqual({ account_id: 'claude' });
   expect(runs('codex', work.account_id)).toEqual({
@@ -96,7 +102,7 @@ test('a legacy preference cannot fill an ambiguous choice of account', () => {
   });
   expect(runs('claude', 'acc_none')).toEqual({ refusal: 'This account does not exist.' });
 
-  // A cloud computer has only the sign-in of the home, whatever the default of the machines is.
+  // A new cloud destination accepts a named account before the computer is paired.
   const box = database.write((tx) => {
     const machine_id = insert_cloud_computer(tx, null, 0);
     mark(tx, machine_id);
@@ -111,13 +117,9 @@ test('a legacy preference cannot fill an ambiguous choice of account', () => {
           runs_on: machine_id,
         }),
       );
-    expect(there(null)).toEqual({ account_id: 'claude' });
     expect(there('claude')).toEqual({ account_id: 'claude' });
-    expect(there(work.account_id)).toEqual({
-      refusal:
-        'A cloud computer cannot use the account "Work". Choose the account "Home" (--account "Home").',
-    });
+    expect(there(work.account_id)).toEqual({ account_id: work.account_id });
   }
-  expect([shown(), shown(box)]).toEqual(['Home', null]);
+  expect([shown(), shown(box)]).toEqual(['Home', 'Home']);
   expect(database.read((sql) => accounts_on_machine(sql, box, 'claude'))).toEqual(['claude']);
 });

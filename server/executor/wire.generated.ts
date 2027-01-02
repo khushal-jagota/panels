@@ -497,6 +497,7 @@ export type LeaseRequest = {
   brings_ticket_files?: boolean;
   can_sleep?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
+  cloud_accounts?: boolean;
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
   found_connections?: boolean;

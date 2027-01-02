@@ -25,6 +25,7 @@ export interface AreaServices {
   readers?: DatabaseReaders;
   changes?: { subscribe(callback: () => void): () => void };
   conversationSystem?: ConversationSystem;
+  agent_sign_ins?: Pick<import('../../agent_sign_ins/index.ts').AgentSignIns, 'forget_removed'>;
   uploads?: AttachmentUploadService;
   chatPreviews?: ChatPreviews;
   signalAuthority?: NavigationAuthority;

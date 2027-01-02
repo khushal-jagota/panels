@@ -1,3 +1,4 @@
+import { add_account, add_first_accounts } from '../agent_accounts/index.ts';
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -38,7 +39,13 @@ function home(agents: readonly string[]) {
   const database = fixture();
   for (const agent of agents) {
     const { id } = create(database);
-    database.write((tx) => tx.run('UPDATE tickets SET employee_backend=? WHERE id=?', [agent, id]));
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET employee_backend=?,employee_account_id=? WHERE id=?', [
+        agent,
+        agent,
+        id,
+      ]),
+    );
   }
   const texts = new PrivateTexts(database, fixture_path(database), () => 1);
   const open = (may_renew: boolean) =>
@@ -362,7 +369,7 @@ async function only_agents_that_work_there(database: Database, sign_ins: AgentSi
   const ticket = create(database);
   const edit = (values: string) =>
     database.write((tx) => tx.run(`UPDATE tickets SET ${values} WHERE id=?`, [ticket.id]));
-  edit(`machine_id='${machine_id}',employee_backend='codex'`);
+  edit(`machine_id='${machine_id}',employee_backend='codex',employee_account_id='codex'`);
   database.write((tx) => sign_ins.use_on(tx, machine_id));
   const gets = async (...agents: string[]) => {
     for (const agent of ['codex', 'claude']) {
@@ -377,20 +384,40 @@ async function only_agents_that_work_there(database: Database, sign_ins: AgentSi
       employee_backend: 'claude',
       employee_launch_model: 'model',
       employee_launch_reasoning_effort: null,
-      employee_account_id: null,
+      employee_account_id: 'claude',
       now: 1,
     }),
   );
   await gets('claude');
+  // The machine must lose access to the first login when only the other one works there.
+  const second = database.write((tx) => {
+    add_first_accounts(tx, 0);
+    return add_account(tx, { program: 'claude', name: 'Studio', now: 1 }).account_id;
+  });
+  await sign_ins.save_key(second, 'invented-second');
+  await expect(sign_ins.material(second, machine_id)).rejects.toMatchObject({
+    code: 'agent_sign_in_needed',
+  });
+  database.write((tx) =>
+    tx.run('UPDATE tickets SET employee_account_id=? WHERE id=?', [second, ticket.id]),
+  );
+  await gets();
+  expect((await sign_ins.material(second, machine_id)).secret).toBe('invented-second');
+  await expect(sign_ins.sign_out(second)).rejects.toThrow('1 task');
+  edit("employee_account_id='claude'");
+  await sign_ins.sign_out(second);
+  await gets('claude');
   // An agent reviews from the proposal until its process stops, which can be after its decision.
   const { stage } = ticket;
-  edit(`stage_reviewers='${JSON.stringify({ [stage]: { kind: 'agent', id: 'codex/model/' } })}'`);
+  edit(
+    `stage_reviewers='${JSON.stringify({ [stage]: { kind: 'agent', id: 'codex@codex/model/' } })}'`,
+  );
   await gets('claude');
   edit(`pending_proposal='{}'`);
   await gets('claude', 'codex');
   database.write((tx) => {
     tx.run(
-      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('review','codex','/','full',0)",
+      "INSERT INTO conversations(conversation_id,backend_key,account_id,workspace_folder,access,created_at) VALUES('review','codex','codex','/','full',0)",
     );
     tx.run(
       "INSERT INTO machine_runs(conversation_id,executor_incarnation,child_id,principal_kind,principal_id,turn_number,delivery_uncertain,stop_state,machine_id) VALUES('review','one','one','reviewer','one',1,0,'open',?)",
@@ -403,7 +430,9 @@ async function only_agents_that_work_there(database: Database, sign_ins: AgentSi
   await gets('claude');
   const id = manager(database, 'Manager');
   database.write((tx) => {
-    tx.run("UPDATE managers SET manager_backend='codex' WHERE id=?", [id]);
+    tx.run("UPDATE managers SET manager_backend='codex',manager_account_id='codex' WHERE id=?", [
+      id,
+    ]);
     tx.run('INSERT INTO agents(agent_key,machine_id) VALUES(?,?)', [`manager_${id}`, machine_id]);
   });
   await gets('claude', 'codex');
@@ -556,4 +585,35 @@ test('a fault of a company keeps the sign-in, and a refused one asks for a perso
   for (const token of [...openai.state.secrets, present.secret, 'invented-key', 'other-key'])
     expect(JSON.stringify(warn.mock.calls)).not.toContain(token);
   await a_stop_loses_no_renewal(parts);
+});
+
+test('two Codex accounts renew separately and keep separate sign-ins when the home reopens', async () => {
+  const { database, sign_ins, second, machine_id, sign_in } = home(['codex']);
+  const id = database.write((tx) => {
+    add_first_accounts(tx, 0);
+    sign_ins.use_on(tx, machine_id);
+    const added = add_account(tx, { program: 'codex', name: 'Studio', now: 1 });
+    const ticket = tx.get<{ id: string }>('SELECT id FROM tickets LIMIT 1')!;
+    tx.run('UPDATE tickets SET employee_account_id=? WHERE id=?', [added.account_id, ticket.id]);
+    return added.account_id;
+  });
+  await sign_in();
+  const url = await sign_ins.start(id, { another_account: true });
+  await sign_ins.finish(id, openai.person_signs_in(url));
+  const read = () => sign_ins.material(id, machine_id);
+  const added = await read();
+  expect(added.secret).toBe(openai.state.secrets[2]);
+  now += added.renew_in_ms!;
+  const renewed = await read();
+  expect(renewed.secret).not.toBe(added.secret);
+  expect((await second.material(id, machine_id)).secret).toBe(renewed.secret);
+  database.write((tx) =>
+    tx.run("UPDATE tickets SET employee_account_id='codex' WHERE employee_account_id=?", [id]),
+  );
+  expect((await sign_ins.material('codex', machine_id)).secret).not.toBe(renewed.secret);
+  expect(openai.state.renewals).toBe(2);
+  database.write((tx) => tx.run('UPDATE agent_accounts SET removed_at=1 WHERE account_id=?', [id]));
+  await sign_ins.forget_removed(id);
+  expect(database.read((sql) => sign_ins.state(sql, id))).toBe('none');
+  expect(database.read((sql) => sign_ins.state(sql, 'codex'))).toBe('signed_in');
 });

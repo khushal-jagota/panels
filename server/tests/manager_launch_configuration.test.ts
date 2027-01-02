@@ -245,12 +245,12 @@ test('Manager configuration updates choices, pins existing backends, and applies
     });
     expect(await save('sample-secondary', {})).toEqual(saved('sample-secondary', work.account_id));
     await save('sample-secondary', first_account);
-    expect((await save('sample-primary', named)).status).toBe(400);
+    expect(await save('sample-primary', named)).toEqual(saved('sample-primary', work.account_id));
     const boss = (account: { employee_account_id?: string }) =>
       database.read((sql) => resolve_chief_launch_defaults(sql, { ...chief, ...account }));
     expect(boss({})).toMatchObject(named);
     database.write((tx) => write_chief_launch_defaults(tx, boss(first_account)));
-    expect(() => boss(named)).toThrow('A cloud computer cannot use the account "Work".');
+    expect(boss(named)).toMatchObject(named);
 
     const backend_change = await app.inject({
       method: 'PUT',

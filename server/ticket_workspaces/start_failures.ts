@@ -21,10 +21,6 @@ export const ACCOUNT_NOT_SIGNED_IN = 'This account is not signed in on this mach
 export function account_not_signed_in(name: string): string {
   return ACCOUNT_NOT_SIGNED_IN.replace('This account', () => `The account "${name}"`);
 }
-/** A cloud computer uses only the sign-in that the home gives it. */
-export function account_not_in_cloud(name: string, first_name: string): string {
-  return `A cloud computer cannot use the account "${name}". Choose the account "${first_name}" (--account "${first_name}").`;
-}
 export function account_removed(name: string): string {
   return `The account "${name}" was removed.`;
 }

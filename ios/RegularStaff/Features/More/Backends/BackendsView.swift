@@ -54,6 +54,7 @@ private struct BackendMachineList: View {
         let own = (model.own ?? []).filter { card in !drivers.contains { $0.driverKind == card.backendKey } }
         return (known + own.map { BackendRow(backend: $0.backendKey, label: store.backendLabel($0.backendKey), checksForUpdates: $0.updateAdvisory != nil) })
             .flatMap { program -> [BackendRow] in
+                guard drivers.first(where: { $0.driverKind == program.backend })?.severalAccounts == true else { return [program] }
                 let accounts = store.agentAccounts?.of(program.backend) ?? []
                 guard !accounts.isEmpty else { return [program] }
                 return accounts.map { account -> BackendRow in

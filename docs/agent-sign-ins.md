@@ -9,13 +9,13 @@ For ChatGPT, the home keeps the lasting part and renews it, and a machine gets o
 `AgentSignIns` in `server/agent_sign_ins/index.ts` is the one entry point.
 
 - `use_on(tx, machine_id)` marks a machine. Each lease then tells that machine to use the sign-ins of the home.
-- `state(sql, backend_key)` answers from the database only, so it also works inside a write.
-- `signed_in_at_ms(sql, backend_key)` says when a person last signed in. A renewal does not change it.
+- `state(sql, account_id)` answers from the database only, so it also works inside a write.
+- `signed_in_at_ms(sql, account_id)` says when a person last signed in. A renewal does not change it.
 - `offers()` lists the agents that have a sign-in, with their models. It leaves out an agent whose service does not answer. If a company gives no list for a key, this is "Auto" and the models that the agent lists on another machine. It fails if no service answers.
-- `material(backend_key, machine_id)` gives a marked machine the token of an agent that works there, and says in how many milliseconds it ends and when a newer one exists. See [Which agents a machine can ask for](#which-agents-a-machine-can-ask-for).
+- `material(account_id, machine_id)` gives a marked machine the token of an agent that works there, and says in how many milliseconds it ends and when a newer one exists. See [Which agents a machine can ask for](#which-agents-a-machine-can-ask-for).
 - `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end. If no page of the company says who pays, that is null, and no screen guesses it. `agents` names all agents that use the same sign-in, so a screen shows one row for them. `problem` says why nobody can sign in now, for example because the home does not have the program of the agent.
 - `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. A newer `start` or a `sign_out` also counts while the company still answers an older `finish`, which then saves nothing. `sign_out` is refused while tasks use the sign-in.
-- `save_key(backend_key, key)` tests a key and keeps it. If the company refuses the key or does not answer, the home saves nothing. If the person gives a newer key or signs out during the test, the older key is not saved.
+- `save_key(account_id, key)` tests a key and keeps it. If the company refuses the key or does not answer, the home saves nothing. If the person gives a newer key or signs out during the test, the older key is not saved.
 
 A person uses `staff agent-sign-in start codex`, and then `staff agent-sign-in finish codex`. For a key, the command is `staff agent-sign-in key claude`, with the key on stdin. Only the User and The Boss can do this. If the browser runs on the home, the answer comes by itself: the home listens on `127.0.0.1:1455` while a sign-in is open, for 10 minutes at most. On another device the browser ends on a page that does not open. Then the person copies the address of that page. The routes are in `server/agent_sign_ins/routes.ts`.
 
@@ -23,17 +23,21 @@ The driver manifest names the kind of sign-in that an agent takes (`home_sign_in
 
 ### The accounts of a person
 
-A marked machine has none of the [accounts](conversations.md#several-accounts-of-one-agent) that a person has on the other machines. `account_for_start` in `server/agent_accounts/index.ts` is the one rule. A start without a named account uses the sign-in of the home, whatever the default account is. An added account is refused, also before a move to the cloud reserves a computer. The model menu and the messages show no account there. So a choice there that names no account means the first account (`account_choice` in `server/agent_accounts/choice.ts`). The same rule holds for the choice on the first message of a conversation (`pick_against` in `server/message_delivery/service.ts`). The iPhone names the saved values on each first message, so only a change of them is a choice. The model menu of the web page names the first account at each choice there; it learns from `runs_on_first_account` in the start values that the machine is marked. A restart without a choice keeps the saved account and is refused again. The refusal names the first account, and the red line of the Ticket offers it in the Account menu. Nothing is selected there before the person chooses, because another account can mean another bill.
+A cloud computer uses the same [account names](conversations.md#several-accounts-of-one-agent) as other machines. Each account needs its own cloud sign-in at the home. A local login stays on its machine. Existing cloud sign-ins keep their original account IDs and any sharing between programs. An added account has its own key, ChatGPT sign-in or program folder. Each renews separately.
+
+In Settings, open Machines and then Cloud. Use Set up beside the name. For a command, give the name with each step, for example `staff agent-sign-in start codex --account Studio` and `staff agent-sign-in finish codex --account Studio`. With several accounts, the command lists the choices if the name is missing.
+
+The home checks the account ID for setup, model lists, moves and retries. A missing sign-in asks for that account. Removing an added account stops access to its cloud sign-in. An older computer that cannot distinguish accounts must update before it can start with an added account.
 
 ### Which agents a machine can ask for
 
-`agents_on` in `server/agent_sign_ins/agents_on.ts` is the one rule. It reads the records of the home at each question. These agents work on a machine:
+`agents_on` in `server/agent_sign_ins/agents_on.ts` is the one rule. It reads the records of the home at each question. It checks the account ID of each agent that works on the machine.
 
 - the chosen agent of its Ticket, its Manager or The Boss
 - the agent that reviews the open proposal of its Ticket
 - each agent whose process the home started there and did not stop
 
-The home refuses each other agent with `agent_sign_in_needed`, and the machine then forgets its secret. So a change of the agent works at the next question, without a restart. The rule is about the agent that asks: three agents share one key of OpenAI, but the machine gets it only for the one that works there.
+The home refuses each other account with `agent_sign_in_needed`, and the machine then forgets its secret. So a change of the agent works at the next question, without a restart. The rule is about the agent that asks: three agents share one key of OpenAI, but the machine gets it only for the one that works there.
 
 The home does not ask the machine for the card of another agent. It makes that card from `offers()`, so a person can still choose the agent (`card_from_home` in `server/cloud/offered_cards.ts`). The card does not know if the program of the agent is on the machine. The machine says that after the choice.
 

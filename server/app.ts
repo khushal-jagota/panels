@@ -212,6 +212,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
       config,
       clock,
       conversationSystem: services.conversationSystem,
+      agent_sign_ins: services.agent_sign_ins,
       uploads: services.uploads,
       signalAuthority: services.signalAuthority,
       chatPreviews: services.chatPreviews,

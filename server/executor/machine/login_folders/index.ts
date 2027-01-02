@@ -175,6 +175,12 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
       throw new BackendSpawnFailed(`This machine cannot run the ${program} backend.`);
     if (account_id === undefined || account_id === program) return known.first;
     const { label, manifest } = known;
+    if (manifest.accounts_from) {
+      const prefix = program + '-';
+      if (!account_id.startsWith(prefix) || account_id.length === prefix.length)
+        throw new BackendSpawnFailed('The account ID is not valid.');
+      return login_folder(manifest.accounts_from, account_id.slice(prefix.length), false);
+    }
     if (manifest.accounts !== 'several')
       throw new BackendSpawnFailed(`${label} can have one account only.`);
     if (!ACCOUNT_ID.test(account_id)) throw new BackendSpawnFailed('The account ID is not valid.');

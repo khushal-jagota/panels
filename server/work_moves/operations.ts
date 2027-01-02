@@ -178,7 +178,7 @@ function refuse_without_setup(database: Database, tx: ReadSql, owner?: WorkMoveO
     require_home_sign_in(backend);
     require_account(tx, backend, account_id, CLOUD_DESTINATION);
   }
-  if (owner !== undefined && cloud.needs_setup(tx, read_work(tx, owner).backend))
+  if (owner !== undefined && cloud.needs_setup(tx, move_account(read_work(tx, owner))))
     throw new PlannerError(
       'validation',
       'The cloud is not set up yet, so the work stays where it is. A person sets it up in Settings, Machines, Cloud, "Set up". Then try the move again.',

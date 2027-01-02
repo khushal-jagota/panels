@@ -5,7 +5,8 @@ import { Vault } from './vault.ts';
  * The secrets that the home keeps for agents. No list shows one. Only `server/agent_sign_ins/` reads
  * them, and it gives a sign-in only to a machine that the home marked.
  */
-export type PrivateTextName = 'chatgpt_sign_in' | `agent_key:${string}`;
+export type PrivateTextName =
+  'chatgpt_sign_in' | `chatgpt_sign_in:${string}` | `agent_key:${string}`;
 
 export class PrivateTexts {
   private readonly database: Database;
