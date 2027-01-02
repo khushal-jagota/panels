@@ -12,7 +12,15 @@ function collator(locale: string, base: boolean): Intl.Collator {
   return value;
 }
 export function binaryCompare(left: string, right: string): number {
-  return Buffer.compare(Buffer.from(left), Buffer.from(right));
+  if (left === right) return 0;
+  const min = Math.min(left.length, right.length);
+  for (let index = 0; index < min; index++) {
+    const a = left.charCodeAt(index);
+    const b = right.charCodeAt(index);
+    if (a >= 0x80 || b >= 0x80) return Buffer.compare(Buffer.from(left), Buffer.from(right));
+    if (a !== b) return a < b ? -1 : 1;
+  }
+  return left.length < right.length ? -1 : 1;
 }
 export function sortKey(
   text: string,
