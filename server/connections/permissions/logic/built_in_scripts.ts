@@ -97,6 +97,7 @@ const BUILT_IN_SCRIPTS: Readonly<
     own_switch: true,
     reads: {
       gmail: { direct: gmail_reads },
+      imessage: { direct: ['/people/messages', '/people/file'] },
     },
   },
   memory: { own_switch: true, reads: MEMORY },
