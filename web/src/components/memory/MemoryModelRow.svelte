@@ -34,11 +34,6 @@
   const savedFace = $derived(face(chosen?.backend_key ?? null, chosen?.account_id ?? null, model));
   function browse(key: string): void {
     browsing = key === savedRow ? null : key;
-    // Another account of the same agent keeps the model, so nothing is left to choose.
-    if (browsing !== null && chosen && rows.find(card => card.account_id === key)?.backend_key === chosen.backend_key) {
-      browsing = null;
-      onchoose(use === "deep" && model ? pickModel(view, use, chosen.backend_key, key, model) : { ...chosen, account_id: key });
-    }
   }
   function choose(id: string): void {
     if (!row) return;

@@ -15,6 +15,7 @@ export type FactProvenance = {
 export type KnownFact<T> = { readonly state: 'fresh' | 'retained'; readonly value: T; readonly provenance: FactProvenance }
   | { readonly state: 'unknown' };
 export type ConversationKnowledge = {
+  readonly accountUsedUp?: boolean;
   readonly activity: KnownFact<ConversationActivity>;
   readonly working: KnownFact<boolean>;
   readonly awaiting_answer: KnownFact<boolean>;
@@ -73,6 +74,7 @@ export function createNavigationKnowledge() {
           return observed;
         };
         conversations.set(record.id, Object.freeze({
+          accountUsedUp: attention.current?.signal.account_used_up,
           activity: attention.current === null ? unknown : known(attention.current.activity, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
           working: attention.current === null ? unknown : known(attention.current.signal.working, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),
           awaiting_answer: attention.current === null ? unknown : known(attention.current.awaiting_answer, ('latest_sequence' in record.value ? record.value.latest_sequence : publication.publicationId)),

@@ -186,7 +186,7 @@
     destinationName?: string;
     accountId?: string | null;
     runsOnFirstAccount?: boolean;
-    onSaveAccount?: (accountId: string) => void;
+    onSaveAccount?: (accountId: string, model: string, effort: string | null) => void;
     /** What the next conversation runs on, or that the account of this one was removed. */
     accountLine?: { text: string; undo?: () => Promise<void> } | null;
     current?: RunValues;

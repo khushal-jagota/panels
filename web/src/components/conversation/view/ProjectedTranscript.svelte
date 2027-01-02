@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { limitAttempts } from '../../../lib/conversation/limitRetry';
   import { isMessageRow, type ThreadController } from '../viewport/threadController.svelte';
   import type { SentMessage } from '../../../lib/conversation/sentMessages/fate';
   import ProjectedMessage from './ProjectedMessage.svelte';
@@ -51,7 +52,8 @@
   const frame = $derived(controller.project(reader, outgoingMessages, withdrawnDisplayIds));
   const everyItem = $derived(frame.everyItem);
   const items = $derived(frame.items);
-  const drawnSlots = $derived(frame.slots);
+  const attempts = $derived(limitAttempts(frame.slots));
+  const drawnSlots = $derived(attempts.slots);
   const clipped = $derived(drawnSlots.length > initialRows);
   const mounted = $derived(clipped ? drawnSlots.slice(-initialRows) : drawnSlots);
   // Apart from the frame: the live output changes for each streamed word, and the frame builds every row again.
@@ -304,7 +306,7 @@
       {/each}
     </div>
   {/snippet}
-  <ProjectedRow {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails}
+  <ProjectedRow again={attempts.repeated.has(item.source_sequence)} {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails}
     {nested} taskDetails={tasks ? children : undefined} onEmptyEnding={(reference)=>emptyEndings.set(item.key,endingVersion(reference))}/>
 {/snippet}
 <!-- A mode switch removes the old page as one subtree, without row-by-row layout. -->

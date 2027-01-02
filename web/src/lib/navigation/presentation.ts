@@ -20,7 +20,7 @@ export type NavigationWorkspacePresentation = {
 const value = (fact: KnownFact<boolean> | undefined): boolean | null => fact && fact.state !== 'unknown' ? fact.value : null;
 function signal(knowledge: ConversationKnowledge | undefined): Partial<ConversationSignal> {
   const working=value(knowledge?.working), message=value(knowledge?.message_for_owner);
-  return {...(working === null ? {} : {working}),...(message === null ? {} : {message_for_owner:message})};
+  return {...(knowledge?.accountUsedUp ? {account_used_up:true} : {}),...(working === null ? {} : {working}),...(message === null ? {} : {message_for_owner:message})};
 }
 /** A Ticket's conversation facts, with the server's word that its Worker is being set up or that
  *  its stage's command runs. */
