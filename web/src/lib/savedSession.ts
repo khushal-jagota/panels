@@ -9,7 +9,8 @@ import type { NavigationPublication } from "./navigation/publication";
 const DATABASE = "panels-saved-session";
 const STORE = "saved";
 const RECORD = "last";
-const SAVE_DELAY_MS = 1_000;
+const SAVE_DELAY_MS = 2_500;
+const IDLE_TIMEOUT_MS = 2_000;
 const READ_LIMIT_MS = 1_000;
 
 // The main chunk's URL carries the build hash, so a copy saved by another build is not used.
@@ -33,13 +34,49 @@ function savedForNextLaunch(query: Query): boolean {
   return query.state.data !== undefined && query.meta?.resourceBody === true && query.meta?.savedForNextLaunch !== false;
 }
 
+let dbPromise: Promise<IDBDatabase> | null = null;
+let openDb: IDBDatabase | null = null;
+
+function closeDatabase(): void {
+  const db = openDb;
+  openDb = null;
+  dbPromise = null;
+  if (db) {
+    try {
+      db.close();
+    } catch {
+    }
+  }
+}
+
 function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (openDb) return Promise.resolve(openDb);
+  if (dbPromise) return dbPromise;
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      if (dbPromise !== pending) {
+        db.close();
+        reject(new Error("Saved session database closed while opening"));
+        return;
+      }
+      openDb = db;
+      db.onversionchange = () => closeDatabase();
+      db.onclose = () => {
+        if (openDb === db) openDb = null;
+        if (dbPromise === pending) dbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      if (dbPromise === pending) dbPromise = null;
+      reject(request.error);
+    };
   });
+  dbPromise = pending;
+  return pending;
 }
 
 async function readSaved(): Promise<SavedSession | null> {
@@ -50,8 +87,9 @@ async function readSaved(): Promise<SavedSession | null> {
       request.onsuccess = () => resolve((request.result as SavedSession | undefined) ?? null);
       request.onerror = () => reject(request.error);
     });
-  } finally {
-    database.close();
+  } catch (error) {
+    closeDatabase();
+    throw error;
   }
 }
 
@@ -64,8 +102,9 @@ async function writeSaved(session: SavedSession): Promise<void> {
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
     });
-  } finally {
-    database.close();
+  } catch (error) {
+    closeDatabase();
+    throw error;
   }
 }
 
@@ -82,16 +121,63 @@ export const savedSessionOnScreen: Readable<boolean> = derived(
 let client: QueryClient | undefined;
 let latestNavigation: NavigationPublication | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let idleHandle: number | undefined;
+let dirty = false;
+let detachLifecycle: (() => void) | undefined;
+let unsubscribeCache: (() => void) | undefined;
+
+function cancelIdle(): void {
+  if (idleHandle === undefined) return;
+  if (typeof cancelIdleCallback === "function") cancelIdleCallback(idleHandle);
+  idleHandle = undefined;
+}
+
+function attachLifecycleFlush(): void {
+  detachLifecycle?.();
+  if (typeof window === "undefined" && typeof document === "undefined") return;
+  const onPageHide = () => {
+    if (dirty) saveNow();
+  };
+  const onVisibilityChange = () => {
+    if (dirty && typeof document !== "undefined" && document.visibilityState === "hidden") saveNow();
+  };
+  if (typeof window !== "undefined") window.addEventListener("pagehide", onPageHide);
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibilityChange);
+  detachLifecycle = () => {
+    if (typeof window !== "undefined") window.removeEventListener("pagehide", onPageHide);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibilityChange);
+    detachLifecycle = undefined;
+  };
+}
+
+function scheduleIdleSave(): void {
+  saveTimer = undefined;
+  if (!client || !dirty) return;
+  if (typeof requestIdleCallback === "function") {
+    cancelIdle();
+    idleHandle = requestIdleCallback(() => {
+      idleHandle = undefined;
+      saveNow();
+    }, { timeout: IDLE_TIMEOUT_MS });
+  } else {
+    saveNow();
+  }
+}
 
 function scheduleSave(): void {
-  if (saveTimer !== undefined) return;
-  saveTimer = setTimeout(saveNow, SAVE_DELAY_MS);
+  if (!client) return;
+  dirty = true;
+  cancelIdle();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(scheduleIdleSave, SAVE_DELAY_MS);
 }
 
 function saveNow(): void {
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  if (!client) return;
+  cancelIdle();
+  if (!client || !dirty) return;
+  dirty = false;
   const session: SavedSession = {
     build: SCREENS_BUILD,
     queries: dehydrate(client, { shouldDehydrateQuery: savedForNextLaunch }),
@@ -117,13 +203,21 @@ function followRestoredReads(queryClient: QueryClient): void {
 /** After Remove, a late save must not bring the data back. */
 export function stopSavingSession(): void {
   clearTimeout(saveTimer);
+  saveTimer = undefined;
+  cancelIdle();
+  dirty = false;
+  detachLifecycle?.();
+  unsubscribeCache?.();
+  unsubscribeCache = undefined;
   client = undefined;
+  closeDatabase();
 }
 
 /** Call before the screens mount. */
 export async function restoreSavedSession(queryClient: QueryClient): Promise<void> {
   if (!inDesktopApp() && !installedOnPhone()) return;
   client = queryClient;
+  attachLifecycleFlush();
   const limit = new Promise<null>((resolve) => setTimeout(() => resolve(null), READ_LIMIT_MS));
   const saved = await Promise.race([readSaved().catch(() => null), limit]);
   if (saved && saved.build === SCREENS_BUILD) {
@@ -145,7 +239,8 @@ export async function restoreSavedSession(queryClient: QueryClient): Promise<voi
     }
   }
   // A session that only fails keeps the saved copy as it was.
-  queryClient.getQueryCache().subscribe((event) => {
+  unsubscribeCache?.();
+  unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
     if (event.type === "updated" && event.action.type === "success" && event.query.meta?.resourceBody === true) scheduleSave();
   });
 }

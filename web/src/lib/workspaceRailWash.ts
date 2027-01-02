@@ -1,13 +1,15 @@
 /** Rail decoration only: the open row and keyboard focus. Selection and interaction remain owned by
  * the existing controls, and a row under the pointer is a key (assets/app.css). */
 type Box = { left: number; top: number; width: number; height: number; radius?: string };
-type Layer = { node: HTMLDivElement; box: string; animation: Animation | null; fade: Animation | null; arrival: number };
+type Layer = { node: HTMLDivElement; box: Box | null; radius: string; animation: Animation | null; fade: Animation | null; arrival: number };
 type Host = { node: HTMLElement; origin: HTMLDivElement; item: Layer; focus: Layer };
 type Target = { node: HTMLElement; host: Host; group: HTMLElement | null; itemBox: Box };
 const properties = ['left', 'top', 'width', 'height'] as const;
 const rows = '.identity, .worker-row, .settled-row';
 const marks = '.item-head, .worker-row, .settled-title';
 const rowOf = (mark: HTMLElement | null) => mark?.closest<HTMLElement>(rows) ?? null;
+const sameBox = (a: Box | null, b: Box) =>
+  a !== null && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
 
 export function workspaceRailWash(root: HTMLElement) {
   const hosts = new Map<HTMLElement, Host>();
@@ -23,6 +25,7 @@ export function workspaceRailWash(root: HTMLElement) {
   let focused: HTMLElement | null = null;
   const observed = new Set<Element>();
   const tokens = new Map<string, string>();
+  const radii = new WeakMap<HTMLElement, string>();
   const css = (name: string) => {
     let value = tokens.get(name);
     if (value === undefined) { value = getComputedStyle(root).getPropertyValue(name).trim(); if (value) tokens.set(name, value); }
@@ -30,7 +33,8 @@ export function workspaceRailWash(root: HTMLElement) {
   };
   const ms = (name: string) => {
     const value = css(name);
-    return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
+    const parsed = parseFloat(value);
+    return Number.isFinite(parsed) ? parsed * (value.endsWith('ms') ? 1 : 1000) : 0;
   };
   function layer(host: HTMLElement, kind: string): Layer {
     const node = document.createElement('div');
@@ -38,7 +42,7 @@ export function workspaceRailWash(root: HTMLElement) {
     node.hidden = true;
     node.setAttribute('aria-hidden', 'true');
     if (kind === 'focus') host.append(node); else host.prepend(node);
-    return { node, box: '', animation: null, fade: null, arrival: 0 };
+    return { node, box: null, radius: '', animation: null, fade: null, arrival: 0 };
   }
   /* Measure from the host's padding-box origin, not its border box, so fills stay on their rows
    * whatever scrollbar gutter the host keeps. */
@@ -68,13 +72,29 @@ export function workspaceRailWash(root: HTMLElement) {
    * a little off its place, so its own move comes off: the fill belongs where the row rests. */
   function visibleRect(node: HTMLElement): DOMRect {
     const rect = node.getBoundingClientRect();
-    rect.y -= parseFloat(getComputedStyle(node).translate.split(' ')[1] ?? '') || 0;
+    if (node.style.translate || node.dataset.key === 'down' || node.matches(':active')) {
+      rect.y -= parseFloat(getComputedStyle(node).translate.split(' ')[1] ?? '') || 0;
+    }
     const clip = node.closest<HTMLElement>('.workspace-ticket-bucket');
     // Only the slide clips a row. A row in transit can leave its wrapper.
-    if (!clip || getComputedStyle(clip).overflowY === 'visible') return rect;
+    if (!clip) return rect;
+    const maybeClipping = Boolean(
+      clip.style.overflowY || clip.style.overflow || clip.style.animation ||
+      (typeof clip.getAnimations === 'function' && clip.getAnimations().length > 0)
+    );
+    if (!maybeClipping || getComputedStyle(clip).overflowY === 'visible') return rect;
     const group = clip.getBoundingClientRect();
     const top = Math.max(rect.top, group.top), bottom = Math.max(top, Math.min(rect.bottom, group.bottom));
     return new DOMRect(rect.left, top, rect.width, bottom - top);
+  }
+  function radiusOf(node: HTMLElement): string {
+    if (node.style.borderRadius) return node.style.borderRadius;
+    let value = radii.get(node);
+    if (value === undefined) {
+      value = getComputedStyle(node).borderRadius;
+      radii.set(node, value);
+    }
+    return value;
   }
   function geometry(node: HTMLElement): Target | null {
     const hostNode = node.closest<HTMLElement>('.manager-card, .active-work-scroll, .settled-body');
@@ -83,24 +103,43 @@ export function workspaceRailWash(root: HTMLElement) {
     const base = host.origin.getBoundingClientRect();
     const local = (rect: DOMRect): Box => ({left:rect.left-base.left,top:rect.top-base.top,width:rect.width,height:rect.height});
     const group = node.closest<HTMLElement>('.manager-card');
-    const itemBox: Box = {...local(visibleRect(node)), radius:getComputedStyle(node).borderRadius};
+    const itemBox: Box = {...local(visibleRect(node)), radius:radiusOf(node)};
     return {node,host,group,itemBox};
   }
-  const style = (box: Box) => Object.fromEntries(properties.map(key=>[key,`${box[key]}px`]));
+  const style = (box: Box) => ({
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+  });
   function draw(part: Layer, box: Box, travel = false) {
-    part.node.style.borderRadius = box.radius ?? '';
-    const next = style(box);
-    const key = JSON.stringify(next);
-    if (travel) part.arrival = performance.now()+ms('--motion-wash');
-    if (key === part.box) return;
-    const from = Object.fromEntries(properties.map(key=>[key,getComputedStyle(part.node)[key]]));
-    const remaining = part.arrival-performance.now();
-    part.animation?.cancel();part.animation=null;
-    Object.assign(part.node.style,next);
-    if (!part.node.hidden && !media.matches && remaining > 0) {
-      part.animation = part.node.animate([from,next],{duration:remaining,easing:css('--motion-move')});
+    const radius = box.radius ?? '';
+    if (radius !== part.radius) {
+      part.node.style.borderRadius = radius;
+      part.radius = radius;
     }
-    part.box=key;
+    if (travel) {
+      part.arrival = performance.now() + ms('--motion-wash');
+      if (!media.matches) followUntil = Math.max(followUntil, part.arrival);
+    }
+    if (sameBox(part.box, box)) return;
+    const next = style(box);
+    const remaining = part.arrival - performance.now();
+    const shouldAnimate = !part.node.hidden && !media.matches && remaining > 0;
+    const from = shouldAnimate ? (() => {
+      const computed = getComputedStyle(part.node);
+      return { left: computed.left, top: computed.top, width: computed.width, height: computed.height };
+    })() : null;
+    part.animation?.cancel();
+    part.animation = null;
+    part.node.style.left = next.left;
+    part.node.style.top = next.top;
+    part.node.style.width = next.width;
+    part.node.style.height = next.height;
+    if (from) {
+      part.animation = part.node.animate([from, next], { duration: remaining, easing: css('--motion-move') });
+    }
+    part.box = { left: box.left, top: box.top, width: box.width, height: box.height };
   }
   function hide(part: Layer) {
     // A write of the same value still makes the browser style the layer again.
@@ -173,22 +212,28 @@ export function workspaceRailWash(root: HTMLElement) {
     frame=0;if(disposed)return;
     decorate();
     if (!current && !focused && !ghosts.size) return;
-    if (performance.now()<followUntil || root.hasAttribute('data-rail-motion-busy') || ghosts.size) frame=requestAnimationFrame(follow);
+    if (performance.now()<followUntil || root.hasAttribute('data-rail-motion-busy')) frame=requestAnimationFrame(follow);
   }
-  function update() {
-    followUntil=performance.now()+ms('--motion-wash');
+  function update(keepFollowing = false) {
+    if (keepFollowing) followUntil=Math.max(followUntil, performance.now()+ms('--motion-wash'));
     if (!frame) frame=requestAnimationFrame(follow);
+  }
+  function onScroll() {
+    update(true);
+  }
+  function onResize() {
+    update(false);
   }
   function preferenceChanged() {
     if (media.matches) {
       for (const host of hosts.values()) for (const part of [host.item,host.focus]) {part.animation?.cancel();part.fade?.cancel();part.animation=null;part.fade=null;part.arrival=0;}
       for (const [node,ghost] of ghosts) {ghost.animation.cancel();node.remove();} ghosts.clear();
     }
-    update();
+    update(false);
   }
   function updateRows() {
     rowsChanged = true;
-    update();
+    update(false);
   }
   const ownLayer=(node: Node)=>node instanceof Element && node.closest('.rail-wash, .rail-wash-origin')!==null;
   const observer=new MutationObserver(records=>{
@@ -198,18 +243,18 @@ export function workspaceRailWash(root: HTMLElement) {
       changed=true;
       if (type==='childList' || attributeName==='aria-current') rowsChanged=true;
     }
-    if(changed)update();
+    if(changed)update(false);
   });
   observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-current','class','style','data-rail-motion-busy']});
   // Waiting for the next frame left a sliding group's fill one frame behind its row.
-  const resize=new ResizeObserver(()=>{if(disposed)return;decorate();update();});resize.observe(root);
+  const resize=new ResizeObserver(()=>{if(disposed)return;decorate();update(false);});resize.observe(root);
   root.addEventListener('focusin',updateRows);root.addEventListener('focusout',updateRows);
-  root.addEventListener('scroll',update,true);window.addEventListener('resize',update);media.addEventListener('change',preferenceChanged);
-  findRows();update();
+  root.addEventListener('scroll',onScroll,true);window.addEventListener('resize',onResize);media.addEventListener('change',preferenceChanged);
+  findRows();update(false);
   return {destroy(){
     disposed=true;cancelAnimationFrame(frame);observer.disconnect();resize.disconnect();
-    root.removeEventListener('focusin',updateRows);root.removeEventListener('focusout',updateRows);root.removeEventListener('scroll',update,true);
-    window.removeEventListener('resize',update);media.removeEventListener('change',preferenceChanged);
+    root.removeEventListener('focusin',updateRows);root.removeEventListener('focusout',updateRows);root.removeEventListener('scroll',onScroll,true);
+    window.removeEventListener('resize',onResize);media.removeEventListener('change',preferenceChanged);
     for(const host of hosts.values()){host.origin.remove();for(const part of [host.item,host.focus]){part.animation?.cancel();part.fade?.cancel();part.node.remove();}}
     for(const [node,ghost]of ghosts){ghost.animation.cancel();node.remove();}
   }};
