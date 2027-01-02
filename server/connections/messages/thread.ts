@@ -1,3 +1,4 @@
+import type { ReadQuery, PeoplePage } from './people.ts';
 import { Worker } from 'node:worker_threads';
 import type { Device, OpenDevice, StoreLocation } from './index.ts';
 import type { Entry, History } from './history.ts';
@@ -8,6 +9,8 @@ export interface Start {
 }
 export type Request =
   | { kind: 'send'; args: Parameters<Device['send']> }
+  | { kind: 'lookupPhone'; lid: string }
+  | { kind: 'people'; query: ReadQuery }
   | { kind: 'search'; args: Parameters<History['read']> }
   | { kind: 'older' | 'download'; item: Entry }
   | { kind: 'close'; unlink: boolean };
@@ -107,6 +110,9 @@ export const open_whatsapp: OpenDevice = async (saved, events, store) => {
     },
     save: () => saved ?? 'stored',
     send: (...args) => call<'sent' | 'unknown' | 'changed'>({ kind: 'send', args }),
+    lookupPhone: async (lid) =>
+      (await call<string | null>({ kind: 'lookupPhone', lid })) ?? undefined,
+    people: (query) => call<PeoplePage>({ kind: 'people', query }),
     search: (...args) => call<ReturnType<History['read']>>({ kind: 'search', args }),
     older: (item) => call<string>({ kind: 'older', item }),
     download: async (item) => Buffer.from(await call<Uint8Array>({ kind: 'download', item })),

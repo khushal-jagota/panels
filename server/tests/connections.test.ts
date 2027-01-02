@@ -1,3 +1,5 @@
+import { proto } from 'baileys';
+import { whatsapp } from '../people/messages/whatsapp/index.ts';
 import { imessage, people } from '../people/messages/imessage.ts';
 import { invented_mac } from '../connections/testing/messages_mac.ts';
 import { check_helper_on_a_new_mac } from '../connections/testing/new_mac.ts';
@@ -2287,6 +2289,144 @@ async function check_personal_replies(
   });
   expect((await draft(contact.chat)).json().result.sent).toBe(true);
   expect(send.mock.calls.slice(-3).map((call) => call[0])).toEqual(['group', 'own', 'contact']);
+  const people = whatsapp(operations, account, {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  });
+  await expect(people.readSince(null)).rejects.toThrow(/not approved/);
+  f.database.write((tx) =>
+    operations.permissions.approve_built_in(
+      tx,
+      account,
+      { built_in: 'people', name: 'People' },
+      'reading',
+    ),
+  );
+  const start = await people.readSince(null);
+  expect(start.messages).toEqual([]);
+  const hidden = { chat: '12345@lid', recipient: '12345@lid', name: 'Sam' };
+  phone.events().save({
+    contacts: [hidden],
+    messages: [
+      {
+        ...question,
+        chat: group.chat,
+        message: 'unknown',
+        sender: 'Alex',
+        raw: Buffer.from(
+          proto.WebMessageInfo.encode({
+            key: { participant: '5678@lid' },
+            pushName: 'Alex',
+            message: { conversation: question.original },
+          }).finish(),
+        ).toString('base64'),
+      },
+      { ...question, chat: hidden.chat, message: 'hidden' },
+      { ...question, message: 'direct' },
+    ],
+  });
+  const sample = await people.readSince(start.mark);
+  expect(sample.messages).toMatchObject([
+    { from: { name: 'Alex', address: '' }, to: [{ address: '' }], group: 'Team', at: 1000 },
+    { conversation: hidden.chat, from: { name: 'Sam', address: '' } },
+    { from: { address: peer.recipient } },
+  ]);
+  expect((await people.older([hidden.chat, group.chat], null)).messages).toEqual([]);
+  phone.numbers.set(hidden.chat, '+12025550123');
+  phone.numbers.set('5678@lid', '+12025550124');
+  const resolved = await people.older([...phone.numbers.values()], null);
+  expect(resolved.messages).toMatchObject([
+    { id: 'hidden', from: { name: 'Sam', address: '+12025550123' } },
+    { id: 'unknown', from: { name: 'Alex', address: '+12025550124' } },
+  ]);
+  const raw = Buffer.from(
+    proto.WebMessageInfo.encode({
+      key: { participant: '12025550111@s.whatsapp.net' },
+      message: {
+        documentMessage: {
+          mimetype: 'text/plain',
+          fileLength: 6,
+          contextInfo: { stanzaId: 'group-message' },
+        },
+      },
+    }).finish(),
+  ).toString('base64');
+  const late = {
+    ...question,
+    chat: group.chat,
+    message: 'late',
+    at: 0,
+    attachment: 'example.txt',
+    raw,
+  };
+  phone.events().save({ messages: [late] });
+  const received = await people.readSince(sample.mark);
+  expect(received.messages).toMatchObject([
+    {
+      account,
+      id: 'late',
+      answers: 'group-message',
+      from: { address: peer.recipient },
+      files: [{ type: 'text/plain', size: 6 }],
+    },
+  ]);
+  expect(await people.openFile('late', received.messages[0]!.files[0]!.id)).toEqual(
+    Buffer.from('sample'),
+  );
+  phone.events().clear(group.chat, 'late');
+  phone.events().save({
+    messages: Array.from({ length: 51 }, (_, i) => ({ ...question, message: 'batch' + i })),
+  });
+  const newer = await people.readSince(received.mark);
+  expect(newer.messages).toHaveLength(50);
+  expect((await people.readSince(newer.mark)).messages).toMatchObject([{ id: 'batch50' }]);
+  const page = await people.older(['+1 (202) 555-0111'], null);
+  expect(page.messages).toHaveLength(50);
+  expect((await people.older([peer.recipient], page.next)).messages[0]?.id).toBe('batch0');
+  const outgoing = {
+    attempt: 'one',
+    to: [{ address: '+1 202 555 0111' }],
+    conversation: peer.chat,
+    text: 'Afternoon.',
+    answers: 'first',
+  };
+  expect(await people.isItThere(outgoing)).toBe('cannot tell');
+  const sent = await people.write(outgoing);
+  if (sent.state !== 'sent') throw Error(JSON.stringify(sent));
+  expect(send.mock.calls.at(-1)).toMatchObject([
+    peer.chat,
+    outgoing.text,
+    peer.recipient,
+    { messageId: sent.id, quote: question },
+  ]);
+  phone.events().save({ messages: [{ ...question, fromMe: true, message: sent.id }] });
+  expect(await people.isItThere(outgoing)).toBe('yes');
+  expect(
+    await people.write({
+      ...outgoing,
+      attempt: 'group',
+      conversation: group.chat,
+      to: [{ address: '' }],
+      answers: 'group-message',
+    }),
+  ).toMatchObject({ state: 'sent' });
+  expect(send.mock.calls.at(-1)?.[0]).toBe(group.chat);
+  expect(
+    await people.write({
+      ...outgoing,
+      attempt: 'mapped',
+      conversation: hidden.chat,
+      to: [{ address: '+12025550123' }],
+      answers: 'hidden',
+    }),
+  ).toMatchObject({ state: 'sent' });
+  expect(send.mock.calls.at(-1)?.[0]).toBe(hidden.chat);
+  send.mockResolvedValueOnce('unknown');
+  expect(await people.write({ ...outgoing, attempt: 'two' })).toEqual({ state: 'cannot tell' });
+  expect(await people.isItThere({ ...outgoing, attempt: 'two' })).toBe('cannot tell');
+  expect(await people.write({ ...outgoing, conversation: group.chat })).toMatchObject({
+    state: 'refused',
+  });
   await call('PATCH', '/accounts/' + account + '/permissions', {
     choices: { write_answer: 'off' },
   });
@@ -2297,7 +2437,7 @@ async function check_personal_replies(
   await answer(lost);
   await operations.cards.settled();
   expect(operations.accounts.show(account).state).toBe('signed_out');
-  expect(send).toHaveBeenCalledTimes(6);
+  expect(send).toHaveBeenCalledTimes(10);
   phone.number = '+12025550155';
   const second = await link();
   expect(second).not.toBe(account);
@@ -2312,7 +2452,12 @@ async function check_personal_replies(
 function invented_phone() {
   let events!: DeviceEvents;
   const send = vi.fn(
-    async (_chat: string, _text: string, _recipient: string): Promise<'sent' | 'unknown'> => 'sent',
+    async (
+      _chat: string,
+      _text: string,
+      _recipient: string,
+      _content: { messageId?: string },
+    ): Promise<'sent' | 'unknown'> => 'sent',
   );
   const close = vi.fn(async (_unlink: boolean) => true);
   const older = vi.fn(async (_item: Entry) => 'unavailable');
@@ -2322,12 +2467,14 @@ function invented_phone() {
     const linked = phone.number;
     const history = new History(store.directory, store.id, store.key);
     return {
+      lookupPhone: async (lid) => phone.numbers.get(lid),
       account: () => (phone.running ? linked : null),
       check: () => {
         phone.running = true;
       },
       save: () => 'fictional',
       send,
+      download: async () => Buffer.from('sample'),
       older,
       search: async (...args) => history.read(...args),
       close: async (unlink) => {
@@ -2338,6 +2485,7 @@ function invented_phone() {
   };
   const phone = {
     running: true,
+    numbers: new Map<string, string>(),
     number: '+12025550144',
     events: () => events,
     open,
@@ -2621,3 +2769,80 @@ async function check_imessage(
   expect((await run('read_chat', { chat })).message).toContain('away');
   await call('DELETE', '/accounts/' + account);
 }
+
+test('People respects the sender on a new WhatsApp account', async () => {
+  const phone = invented_phone();
+  const { call, f, operations, ticket_id } = await home({}, phone.open);
+  const start = await call('POST', '/sign-ins', { service: 'whatsapp_personal' });
+  const account = (await call('GET', '/sign-ins/' + start.json().attempt_id)).json().account_id;
+  const chat = '12025550111@s.whatsapp.net';
+  const recipient = '+12025550111';
+  phone.events().save({ contacts: [{ chat, recipient }] });
+  f.database.write((tx) =>
+    operations.permissions.approve_built_in(
+      tx,
+      account,
+      { built_in: 'people', name: 'People' },
+      'reading',
+    ),
+  );
+  const user = whatsapp(operations, account, {
+    principal: { kind: 'owner', id: 'owner' },
+    conversationId: null,
+  });
+  const agent = whatsapp(operations, account, {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  });
+  const message = { attempt: 'agent', to: [{ address: recipient }], text: 'Tomorrow?' };
+  const first = await agent.readSince(null);
+  const event = { chat, fromMe: false, at: 1, original: '' };
+  phone.events().save({
+    messages: [
+      {
+        ...event,
+        message: 'reaction',
+        raw: Buffer.from(
+          proto.WebMessageInfo.encode({ message: { reactionMessage: { text: '❤️' } } }).finish(),
+        ).toString('base64'),
+      },
+      {
+        ...event,
+        message: 'notice',
+        raw: Buffer.from(
+          proto.WebMessageInfo.encode({
+            messageStubType: proto.WebMessageInfo.StubType.GROUP_PARTICIPANT_ADD,
+          }).finish(),
+        ).toString('base64'),
+      },
+    ],
+  });
+  const skipped = await agent.readSince(first.mark);
+  expect(skipped.messages).toEqual([]);
+  expect(skipped.mark).not.toBe(first.mark);
+  expect((await agent.older([recipient], null)).messages).toEqual([]);
+
+  const direct = await user.write({ ...message, attempt: 'user' });
+  const pending = await agent.write(message);
+  const card = f.database.read((sql) =>
+    sql.get<{ card_id: string }>('SELECT card_id FROM connection_cards WHERE account_id=?', [
+      account,
+    ]),
+  )!;
+  const before = await agent.isItThere(message);
+  expect(direct).toMatchObject({
+    state: 'refused',
+    reason: expect.stringContaining('only an agent'),
+  });
+  expect(pending.state).toBe('cannot tell');
+  expect(before).toBe('cannot tell');
+  expect(phone.send).not.toHaveBeenCalled();
+  await call('POST', '/cards/' + card.card_id + '/answer', { answer: 'once' });
+  await operations.cards.settled();
+  const send = phone.send.mock.calls.at(-1)!;
+  phone.events().save({
+    messages: [{ chat, message: send[3].messageId!, original: message.text, fromMe: true, at: 1 }],
+  });
+  expect(await agent.isItThere(message)).toBe('yes');
+  expect(phone.send).toHaveBeenCalledTimes(1);
+});

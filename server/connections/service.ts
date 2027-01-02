@@ -8,6 +8,7 @@ import {
 } from '../shared/message_replies.ts';
 import { message_tools } from './messages/tools.ts';
 import { Messages } from './messages/index.ts';
+export type { PeopleQuery, PeoplePage } from './messages/people.ts';
 import type { OpenDevice } from './messages/index.ts';
 import { open_whatsapp } from './messages/thread.ts';
 import { ToolSearch } from './search/index.ts';
@@ -224,8 +225,14 @@ export class ConnectionOperations {
    * Asks the permissions, acts, and gives the result, the refusal of the service or the card. With
    * `made_for`, it acts only for the login that an earlier decision was made for.
    */
-  async run(ctx: Caller, request: ActionRequest, made_for?: MadeFor): Promise<ActionAnswer> {
+  async run(
+    ctx: Caller,
+    request: ActionRequest & { whatsappAttempt?: { id: string; address: string } },
+    made_for?: MadeFor,
+  ): Promise<ActionAnswer> {
     const row = this.accounts.find(request.account);
+    if (request.whatsappAttempt !== undefined && row.service !== PERSONAL_WHATSAPP)
+      throw new PlannerError('validation', 'Choose a personal WhatsApp account.');
     const tool = request.tool === null ? null : await this.find_tool(row, request.tool);
     const messaging = message_service(row.service);
     if (messaging && !tool && 'principal' in ctx)
@@ -244,6 +251,7 @@ export class ConnectionOperations {
                 row,
                 request.input,
                 'principal' in ctx ? ctx.principal : undefined,
+                request.whatsappAttempt,
               )
             : !messaging && 'principal' in ctx
               ? this.files.name_files(ctx.principal, request.input)
@@ -261,6 +269,7 @@ export class ConnectionOperations {
         answer.permit,
         null,
         'principal' in ctx ? ctx.principal : undefined,
+        'built_in' in ctx && ctx.built_in === 'people',
       );
       return 'principal' in ctx
         ? await this.files.hand_over(ctx.principal, result, !messaging)
@@ -359,6 +368,7 @@ export class ConnectionOperations {
     permit: Permit,
     late: RequestContext | null = null,
     owner = late?.principal,
+    people = false,
   ): Promise<ActionResult> {
     const { client } = this.runtime;
     const { actions, input } = permit;
@@ -368,7 +378,8 @@ export class ConnectionOperations {
     const row = this.logins.open(permit);
     const name = actions === 'request' ? null : actions[0]!;
     if (row.service === IMESSAGE) return this.imessage.perform(row, name, input, owner);
-    if (message_service(row.service)) return await this.messages.perform(row, name, input, owner);
+    if (message_service(row.service))
+      return await this.messages.perform(row, name, input, owner, people);
     const { result, outcome } = await act(
       client,
       row,
