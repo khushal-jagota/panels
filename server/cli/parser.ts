@@ -68,6 +68,11 @@ export function parse(
   }
   configure(root);
   try {
+    // Older agents and scripts still use the original command group.
+    if (argv[0] === 'package') {
+      argv = ['manager', 'ready', ...argv.slice(1)];
+      if (argv[2] === 'add') argv[2] = 'hire';
+    }
     root.parse(argv, { from: 'user' });
   } catch (error) {
     if (error instanceof CommanderError && error.exitCode === 0)

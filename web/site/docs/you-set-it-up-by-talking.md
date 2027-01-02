@@ -38,10 +38,10 @@ That is also only talking. You can tune each part of the work in this way, like 
 
 Both ways end at the same place, and you can change from one to the other on any day.
 
-## You do not need a package
+## You can start without hiring a ready Manager
 
-How a Manager works is all that a package is. Your Manager works that out with you, so you have nothing to choose and nothing to add.
+Tell The Boss what you need. Your Manager can work out the steps with you.
 
-For code, good work follows much the same steps for everybody: read the code, make a plan, build, check. So those steps are ready from the start, in the Coding package. How you answer a customer or plan a trip is your own way, and your Manager learns it from what you did before and from what you tell it.
+For code, good work follows much the same steps for everybody: read the code, make a plan, build, check. So those steps are ready from the start, in the Coding Manager. How you answer a customer or plan a trip is your own way, and your Manager learns it from what you did before and from what you tell it.
 
-A package is never fixed. A Manager that starts from one is yours, and it changes with what you tell it. [[Packages]] shows what Coding brings.
+Once you hire a Manager, it learns from what you tell it. [[Managers to hire]] shows what Coding brings.

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const id = process.argv[2] ?? '';
 if (!/^[a-f0-9]{24}$/.test(id)) {
-  console.error('Use: node package_list/remove.ts PACKAGE_ID');
+  console.error('Use: node package_list/remove.ts READY_ID');
   process.exit(1);
 }
 // Extra arguments go to Wrangler, for example --local.

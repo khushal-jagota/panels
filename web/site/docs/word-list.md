@@ -54,7 +54,7 @@ Not you, for now:
 
 - **Connection.** An account of yours that your agents can use. See [[Connections]] and [[What you can connect]].
 - **Project.** Code from GitHub that Workers can copy and change. See [[Projects and code]].
-- **Package.** How a Manager works, written down so that another one can start from it. You do not need one. See [[Packages]].
+- **Ready Manager.** A Manager you can hire with instructions and Worker types already in place. See [[Managers to hire]].
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See [[Schedules]].
 - **Script.** A small program of an agent that looks at a connected account on a timer. See [[Scripts that watch for you]].
 - **Machine.** A computer that your agents work on. See [[More machines]].

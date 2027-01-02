@@ -7,7 +7,7 @@ The hard part of ten agents is not the code. It is to know which one is stuck, w
 
 ## A search box for your shop
 
-You add the [[Packages|Coding package]], and write to your [[Managers|Manager]]:
+You hire the [[Managers to hire|Coding Manager]], and write to your [[Managers|Manager]]:
 
 > Add a search box to my shop. Show me the plan, and show me the finished search before you merge it.
 

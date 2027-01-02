@@ -83,7 +83,7 @@ const CASES: Record<ViewRowKind, Record<string, Case> | typeof none> = {
   system_notice: { notice: { body: { kind: "system_notice", notice_text: "The sample model is busy." }, says: "Model", card: "The sample model is busy." } },
   ticket_created: { created: { body: { kind: "ticket_created", ticket_id: "t_1", title: "Draw the sample report" }, says: "Task created", link: "#/workspace/t_1", card: "Draw the sample report" } },
   manager_created: { created: { body: { kind: "manager_created", manager_id: "m_1", title: "Field notes" }, says: "Manager created", link: "#/workspace/manager/m_1", card: "Field notes" } },
-  package_drafted: { drafted: { body: { kind: "package_drafted", manager_id: "m_1", title: "Sample package" }, says: "Package", card: "Sample package" } },
+  package_drafted: { drafted: { body: { kind: "package_drafted", manager_id: "m_1", title: "Sample Manager" }, says: "Manager draft", card: "Sample Manager" } },
   proposal_filed: { filed: { body: { kind: "proposal_filed", ticket_id: "t_1", ticket_title: "Draw the sample report", field_label: "Plan" }, says: "Proposed Plan", link: "#/workspace/t_1", card: "Draw the sample report" } },
   proposal_decided: { approved: { body: { kind: "proposal_decided", ticket_id: "t_1", ticket_title: "Draw the sample report", field_label: "Plan", decision: "approve" }, says: "Approved Plan", link: "#/workspace/t_1", card: "Draw the sample report" } },
   turn_ended: {

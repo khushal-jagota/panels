@@ -57,7 +57,7 @@ async function read(database: PackageDatabase, id: string): Promise<Response> {
     .first<{ package: string }>();
   return row
     ? answer(200, { id, official: false, package: JSON.parse(row.package) }, CACHED)
-    : refuse(404, 'This package is not in the list.');
+    : refuse(404, 'This Manager is not on the list of ready Managers.');
 }
 /** One network owns a whole IPv6 /64, so only that half counts. */
 function sender_address(address: string): string {
@@ -80,7 +80,7 @@ async function publish(
   now: number,
 ): Promise<Response> {
   const key = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('authorization') ?? '')?.[1];
-  if (!key || !PUBLISHED_ID.test(id)) return refuse(400, 'Publish a package from Panels.');
+  if (!key || !PUBLISHED_ID.test(id)) return refuse(400, 'Publish a Manager’s draft from Regular Staff.');
   const sender = sender_address(request.headers.get('cf-connecting-ip') ?? 'unknown');
   const count = await database
     .prepare(
@@ -100,7 +100,7 @@ async function publish(
   try {
     value = JSON.parse(text);
   } catch {
-    return refuse(400, 'The package is not JSON.');
+    return refuse(400, 'The Manager’s draft is not JSON.');
   }
   try {
     value = parse_package(value);
@@ -109,7 +109,7 @@ async function publish(
     return refuse(400, error.message);
   }
   const summary = package_summary(value);
-  if (!summary) return refuse(400, 'The list cannot show this package.');
+  if (!summary) return refuse(400, 'The list cannot show this ready Manager.');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   const key_hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   const saved = await database
@@ -128,9 +128,9 @@ async function publish(
   return own
     ? refuse(
         410,
-        'This package was removed from the list, so this Manager cannot publish it again. Another Manager can publish a new package.',
+        'This entry was removed from the list. Its author cannot publish it again. Another Manager can publish a new draft.',
       )
-    : refuse(403, 'Another Panels published this package.');
+    : refuse(403, 'Another Regular Staff installation published this ready Manager.');
 }
 export async function respond(
   request: Request,

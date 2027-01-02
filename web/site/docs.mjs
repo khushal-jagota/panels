@@ -17,7 +17,13 @@ import { with_services } from "./services.mjs";
 const folder = resolve(dirname(fileURLToPath(import.meta.url)), "docs");
 const pictures = resolve(folder, "../../../site/pictures/docs");
 const LINK = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
-export const slug = (/** @type {string} */ title) => title.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// Keep published page and section links when the wording changes.
+const publishedSlugs = new Map([
+  ["Managers to hire", "packages"],
+  ["Hire Coding", "add-coding"],
+  ["You can start without hiring a ready Manager", "you-do-not-need-a-package"],
+]);
+export const slug = (/** @type {string} */ title) => publishedSlugs.get(title) ?? title.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /** @typedef {{ title: string, slug: string, group: string, under?: string, menu: string, address: string, description: string, intro: string, sections: { id: string, title: string, html: string }[], text: string, links: string[] }} Page */
 /** @param {import("hast").Nodes} node @returns {string} */
