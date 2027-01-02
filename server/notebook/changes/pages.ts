@@ -1,11 +1,12 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import type { PlaceInTree, Value } from '../../shared/notebook.ts';
-import { field_with_id, type KnownField } from '../data/fields.ts';
+import type { Place, PlaceInTree } from '../../shared/notebook.ts';
 import { label_with_id } from '../data/labels.ts';
+import { drop_links_of_page } from '../data/links.ts';
+import * as lists from '../data/lists.ts';
 import * as data from '../data/pages.ts';
-import * as values from '../data/values.ts';
-import { choice_with_words } from '../../shared/field_types.ts';
+import { drop_values } from '../data/values.ts';
 import * as form from '../logic/forms.ts';
+import { put_value, values_of_page } from './values.ts';
 import {
   gone,
   id_in,
@@ -26,42 +27,14 @@ function require_parent(sql: ReadSql, page_id: string, parent_id: string | null)
   const line = [parent, ...data.pages_above(sql, parent)].map((page) => page.page_id);
   if (line.includes(page_id)) refuse('A page cannot stand in itself.');
 }
-/**
- * Words that name a choice become that choice, so they follow it to a new name. An undo can bring a
- * deleted choice back to a page. It is empty until somebody brings the choice back too.
- */
-function ready_value({ change }: Writing, field: KnownField, value: Value | null): Value | null {
-  if (field.type.is !== 'choice') return value;
-  if (value?.is === 'written') {
-    const choice = choice_with_words(field.choices, value.words);
-    return choice ? { is: 'choice', choice_id: choice.id } : value;
-  }
-  if (value?.is === 'choice' && !change.way_back) {
-    if (!field.choices.some(({ id }) => id === value.choice_id)) refuse('This choice is gone.');
-  }
-  return value;
-}
-const field_of_value = (sql: ReadSql, id: string): KnownField =>
-  field_with_id(sql, id) ?? refuse('This field is gone.');
-
-function write_value(
-  { tx, act, change, now }: Writing,
-  page_id: string,
-  field: KnownField,
-  value: Value | null,
-): void {
-  const back = change.way_back?.is === 'undo' ? change.way_back.act : null;
-  if (back !== null) values.forget_reached(tx, page_id, field.id, back);
-  let since = now;
-  if (value?.is === 'choice') {
-    const reached = values
-      .reached_choices(tx, [page_id])
-      .find((one) => one.field_id === field.id && one.choice_id === value.choice_id);
-    if (back !== null && reached) since = reached.at;
-    else values.note_reached(tx, page_id, field.id, value.choice_id, act.id, now);
-  }
-  values.save_value(tx, page_id, field, value, since);
-}
+const require_list = (sql: ReadSql, id: string): lists.SavedList =>
+  lists.list_with_id(sql, id) ?? refuse('This list is gone.');
+/** Null if somebody deleted that label. */
+export const label_for_new_pages = (
+  sql: ReadSql,
+  { new_pages_get }: Pick<lists.SavedList, 'new_pages_get'>,
+): string | null =>
+  new_pages_get !== null && label_with_id(sql, new_pages_get) ? new_pages_get : null;
 
 type WholePage = ReturnType<typeof form.new_page>;
 export const page_thing: Made = {
@@ -73,33 +46,35 @@ export const page_thing: Made = {
       name: page.name,
       place: { order: page.place, parent_id: page.parent_id },
       label_id: page.label_id,
-      in_lists: [],
-      values: Object.fromEntries(
-        values.values_of_pages(sql, [id]).map(({ field_id, value }) => [field_id, value]),
-      ),
+      in_lists: lists
+        .lists_of_pages(sql, [id])
+        .map(({ list_id, order }) => ({ list_id, place: { order } })),
+      values: values_of_page(sql, id),
     };
   },
   make(writing, id, raw) {
     const { tx, now } = writing;
     const wants = form.new_page(raw);
-    if (wants.in_lists.length) refuse('This list is gone.');
+    const [first] = wants.in_lists.map(({ list_id }) => require_list(tx, list_id));
     const { parent_id } = wants.place;
-    if (!writing.change.way_back) require_label(tx, wants.label_id);
+    const label_id =
+      wants.label_id !== undefined ? wants.label_id : first ? label_for_new_pages(tx, first) : null;
+    if (!writing.change.way_back) require_label(tx, label_id);
     require_parent(tx, id, parent_id);
     const order = data.order_in_tree(tx, wants.place);
     data.add_page(tx, {
       page_id: id,
       name: wants.name,
-      label_id: wants.label_id,
+      label_id,
       parent_id,
       place: order,
       made_at: now,
     });
-    for (const [field_id, value] of Object.entries(wants.values)) {
-      const field = field_of_value(tx, field_id);
-      write_value(writing, id, field, ready_value(writing, field, value));
-    }
-    return page_thing.now(tx, id);
+    for (const { list_id, place } of wants.in_lists) lists.put_in_list(tx, list_id, id, place);
+    const also = wants.in_lists.map(({ list_id }) => ({ kind: 'list', id: list_id }));
+    for (const [field_id, value] of Object.entries(wants.values))
+      for (const line of put_value(writing, id, field_id, null, value)) also.push(...line.about);
+    return { after: page_thing.now(tx, id), also };
   },
   take_away({ tx }, id) {
     if (data.pages_inside(tx, [id]).length) refuse('Pages stand in this page.');
@@ -107,7 +82,9 @@ export const page_thing: Made = {
   },
 };
 export function take_page_away(tx: TransactionSql, id: string): void {
-  values.drop_values(tx, id);
+  drop_values(tx, id);
+  drop_links_of_page(tx, id);
+  lists.take_out_of_all_lists(tx, id);
   data.drop_page(tx, id);
 }
 
@@ -115,24 +92,8 @@ export function change_of_page(writing: Writing, id: string, name: string): Prop
   const { tx, change } = writing;
   const page = data.page_with_id(tx, id) ?? gone();
   const has_label = page.label_id !== null && label_with_id(tx, page.label_id) !== null;
-  const field_id = id_in(name, 'value');
-  if (field_id !== null) {
-    const field = field_of_value(tx, field_id);
-    if (
-      change.way_back?.is === 'restore' &&
-      (field.type.is === 'mail' || field.type.is === 'phone')
-    )
-      refuse('An older version does not bring an address back.');
-    return {
-      now: values.value_at(tx, id, field_id),
-      read: form.value,
-      write(wants) {
-        const value = ready_value(writing, field, wants as Value | null);
-        write_value(writing, id, field, value);
-        return { after: value };
-      },
-    };
-  }
+  const list_id = id_in(name, 'list');
+  if (list_id !== null) return row_property(tx, id, list_id) as Property;
   switch (name) {
     case 'name':
       if (change.way_back?.is === 'restore') refuse('An older version does not change the name.');
@@ -171,4 +132,27 @@ export function change_of_page(writing: Writing, id: string, name: string): Prop
     default:
       return unknown_property(name);
   }
+}
+/** If a page stands in a list, and where. Its values for the list stay when it goes out. */
+function row_property(
+  tx: TransactionSql,
+  page_id: string,
+  list_id: string,
+): Property<Place | null> {
+  require_list(tx, list_id);
+  const ids = data.with_old_ids(tx, [page_id]);
+  const order = ids.map((id) => lists.row_order(tx, list_id, id)).find((one) => one !== null);
+  return {
+    now: order === undefined ? null : { order },
+    what: order === undefined ? 'made' : 'moved',
+    read: form.or_null(form.place),
+    write(wants) {
+      const also = [{ kind: 'list', id: list_id }];
+      // A page that became one with this one can still hold the place.
+      for (const id of ids)
+        if (wants === null || id !== page_id) lists.take_out_of_list(tx, list_id, id);
+      if (wants === null) return { after: null, also };
+      return { after: { order: lists.put_in_list(tx, list_id, page_id, wants) }, also };
+    },
+  };
 }

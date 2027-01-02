@@ -9,6 +9,9 @@ import {
 } from '../../shared/notebook.ts';
 import type { Line } from '../../things/index.ts';
 import * as data from '../data/fields.ts';
+import { field_has_links } from '../data/links.ts';
+import { drop_columns_of_field, list_with_id, put_column } from '../data/lists.ts';
+import { names_of_pages } from '../data/pages.ts';
 import {
   choice_has_pages,
   field_has_values,
@@ -16,8 +19,11 @@ import {
   words_in_field,
 } from '../data/values.ts';
 import { choice_with_words, same_words } from '../../shared/field_types.ts';
+import { choice_from_words, MOST_CHOICES_FROM_WORDS } from '../logic/choices.ts';
 import * as form from '../logic/forms.ts';
 import { order_between } from '../logic/order.ts';
+import { only_list, renew_back_side } from './back_sides.ts';
+import { links_from_words } from './values.ts';
 import {
   gone,
   id_in,
@@ -27,11 +33,6 @@ import {
   type Property,
   type Writing,
 } from './contracts.ts';
-
-/** The chart colors of the app, one after the other for choices that the home makes. */
-const COLOURS = ['sky', 'ochre', 'violet', 'green', 'magenta', 'teal', 'orange', 'red'] as const;
-/** More different words than this are no choices. The others stay as they were written. */
-const MOST_CHOICES_FROM_WORDS = 30;
 
 const settings = ({ name, colour, ends_here }: ChoiceSettings): ChoiceSettings => ({
   name,
@@ -48,28 +49,46 @@ function require_other_names(name: string, others: readonly { readonly name: str
     refuse(`This field has the choice "${name}" already.`);
 }
 
+/** The lists that show a field as a part of their own. The history of each one names its changes. */
+const lists_with = ({ list_id, type }: Pick<data.KnownField, 'list_id' | 'type'>) =>
+  [list_id, only_list(type)].flatMap((id) => (id === null ? [] : [{ kind: 'list', id }]));
+function require_lists(sql: ReadSql, ids: readonly (string | null)[]): void {
+  for (const id of ids) if (id !== null && !list_with_id(sql, id)) refuse('This list is gone.');
+}
+
+/** As the last column of its list. */
+export function make_field({ tx, change }: Writing, id: string, wants: NewField): NewField {
+  const only = only_list(wants.type);
+  require_lists(tx, [wants.list_id, change.way_back ? null : only]);
+  const choices = wants.choices.map((choice) => ({ ...choice, id: choice.id ?? randomUUID() }));
+  for (const [at, choice] of choices.entries()) {
+    require_new_choice(tx, choice.id);
+    require_other_names(choice.name, choices.slice(0, at));
+  }
+  const field = { ...wants, choices };
+  data.add_field(tx, id, field);
+  if (wants.list_id !== null) put_column(tx, wants.list_id, id, { before: null });
+  renew_back_side(tx, null, data.field_with_id(tx, id));
+  return field;
+}
 export const field_thing: Made = {
   read: form.new_field,
   now(sql, id): NewField | null {
     const field = data.field_with_id(sql, id);
     if (!field) return null;
+    if (field.type.is === 'link_back') refuse('This field comes and goes with the one that links.');
     const choices = field.choices.map((choice) => ({ id: choice.id, ...settings(choice) }));
     return { name: field.name, type: field.type, list_id: field.list_id, choices };
   },
-  make({ tx }, id, raw) {
-    const wants = form.new_field(raw);
-    if (wants.list_id !== null) refuse('This list is gone.');
-    const choices = wants.choices.map((choice) => ({ ...choice, id: choice.id ?? randomUUID() }));
-    for (const [at, choice] of choices.entries()) {
-      require_new_choice(tx, choice.id);
-      require_other_names(choice.name, choices.slice(0, at));
-    }
-    const field = { ...wants, choices };
-    data.add_field(tx, id, field);
-    return field;
+  make(writing, id, raw) {
+    const after = make_field(writing, id, form.new_field(raw));
+    return { after, also: lists_with(after) };
   },
   take_away({ tx }, id) {
-    if (field_has_values(tx, id)) refuse('Pages have a value in this field.');
+    if (field_has_values(tx, id) || field_has_links(tx, id))
+      refuse('Pages have a value in this field.');
+    renew_back_side(tx, data.field_with_id(tx, id), null);
+    drop_columns_of_field(tx, id);
     data.drop_field(tx, id);
   },
 };
@@ -77,6 +96,14 @@ export const field_thing: Made = {
 export function change_of_field(writing: Writing, id: string, name: string): Property {
   const { tx } = writing;
   const field = data.field_with_id(tx, id) ?? gone();
+  if (field.type.is === 'link_back' && name !== 'name')
+    refuse('This is the other side of a field that links. Change that one.');
+  const also = lists_with(field);
+  /** Gives back what the other side needs too. */
+  const save = (after: data.KnownField): void => {
+    data.save_field(tx, after);
+    renew_back_side(tx, field, after);
+  };
   const choice_id = id_in(name, 'choice');
   if (choice_id !== null) return choice_property(writing, field, choice_id) as Property;
   const placed = id_in(name, 'place_of_choice');
@@ -87,8 +114,8 @@ export function change_of_field(writing: Writing, id: string, name: string): Pro
         now: field.name,
         read: form.text,
         write(wants) {
-          data.save_field(tx, { ...field, name: wants as string });
-          return { after: wants };
+          data.name_field(tx, id, wants as string);
+          return { after: wants, also };
         },
       };
     case 'deleted':
@@ -97,8 +124,8 @@ export function change_of_field(writing: Writing, id: string, name: string): Pro
         what: field.deleted ? 'brought_back' : 'deleted',
         read: form.yes_or_no,
         write(wants) {
-          data.save_field(tx, { ...field, deleted: wants as boolean });
-          return { after: wants };
+          save({ ...field, deleted: wants as boolean });
+          return { after: wants, also };
         },
       };
     case 'type':
@@ -107,9 +134,27 @@ export function change_of_field(writing: Writing, id: string, name: string): Pro
         read: form.field_type,
         write(wants) {
           const type = wants as FieldType;
-          data.save_field(tx, { ...field, type });
+          const after = { ...field, type };
+          if (!writing.change.way_back) require_lists(tx, [only_list(type)]);
+          save(after);
           renew_contact_keys(tx, id, field.type, type);
-          return { after: type, more_lines: choices_from_words(writing, field, type) };
+          return {
+            after: type,
+            more_lines: writing.change.way_back ? [] : from_words(writing, field, after),
+            also: [...also, ...lists_with({ list_id: null, type })],
+          };
+        },
+      };
+    case 'list_id':
+      return {
+        now: field.list_id,
+        what: 'moved',
+        read: form.or_null(form.text),
+        write(wants) {
+          const list_id = wants as string | null;
+          require_lists(tx, [list_id]);
+          save({ ...field, list_id });
+          return { after: list_id, also: [...also, ...lists_with({ ...field, list_id })] };
         },
       };
     default:
@@ -170,23 +215,24 @@ function order_before(
   const low = others.findLast(({ order }) => high === null || order < high)?.order ?? null;
   return order_between(low, high);
 }
-/** A new type `choice` takes its choices from the words that stand there. No value moves. */
-function choices_from_words(
-  { tx, change }: Writing,
-  field: data.KnownField,
-  type: FieldType,
-): Line[] {
-  if (type.is !== 'choice' || change.way_back) return [];
+/** What a new type takes from the words that stand there. An undo brings each line of it back. */
+function from_words(writing: Writing, before: data.KnownField, after: data.KnownField): Line[] {
+  const { type } = after;
+  if (type.is === 'choice') return choices_from_words(writing, before);
+  if (type.is !== 'link' || before.type.is === 'link' || type.only?.is === 'kind') return [];
+  return links_from_words(writing, after, names_of_pages(writing.tx));
+}
+/** A new type `choice` makes its choices from the words. No value moves. */
+function choices_from_words({ tx, change }: Writing, field: data.KnownField): Line[] {
   const taken: { readonly name: string; readonly made_from?: string | null }[] = [...field.choices];
   const lines: Line[] = [];
   for (const words of words_in_field(tx, field.id)) {
     if (lines.length === MOST_CHOICES_FROM_WORDS) break;
     if (choice_with_words(taken, words)) continue;
     const id = randomUUID();
-    const name = words.trim();
-    const choice = { name, colour: COLOURS[taken.length % COLOURS.length]!, ends_here: false };
-    data.add_choice(tx, field.id, { id, ...choice }, name);
-    taken.push({ name, made_from: name });
+    const choice = choice_from_words(words, taken.length);
+    data.add_choice(tx, field.id, { id, ...choice }, choice.name);
+    taken.push({ name: choice.name, made_from: choice.name });
     lines.push({
       change: change.number,
       what: 'made',

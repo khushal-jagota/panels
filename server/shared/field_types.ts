@@ -19,13 +19,13 @@ export const choice_with_words = <One extends Pick<KnownChoice, 'name' | 'made_f
   choices.find(({ made_from }) => made_from != null && same_words(made_from, words)) ??
   choices.find(({ name }) => same_words(name, words));
 
-/** Null is empty, also for a choice that somebody deleted. */
+/** Null is empty, also for a choice that somebody deleted. Links stay links in each type. */
 export function meaning_of(
   type: FieldType,
   choices: readonly KnownChoice[],
   value: Value,
 ): Meaning | null {
-  if (value.is === 'links') return null;
+  if (value.is === 'links') return value;
   if (value.is === 'checked' && type.is === 'check') return { is: 'checked' };
   const choice =
     value.is === 'choice' ? choices.find(({ id }) => id === value.choice_id) : undefined;
@@ -85,10 +85,17 @@ function read_money(words: string, currency: string): number | null {
   const number = read_number(amount!);
   return number !== null && minus ? -number : number;
 }
-const sign_of = (currency: string): string | undefined =>
-  new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
-    .formatToParts(0)
-    .find(({ type }) => type === 'currency')?.value;
+/** To find one takes longer than to read a number, and a long list has many. */
+const signs = new Map<string, string>();
+function sign_of(currency: string): string {
+  const known = signs.get(currency);
+  if (known !== undefined) return known;
+  const style = { style: 'currency', currency, currencyDisplay: 'narrowSymbol' } as const;
+  const parts = new Intl.NumberFormat('en', style).formatToParts(0);
+  const sign = parts.find(({ type }) => type === 'currency')!.value;
+  signs.set(currency, sign);
+  return sign;
+}
 /** A real day, such as `2027-02-28`. */
 function is_day(text: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;

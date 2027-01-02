@@ -1,3 +1,4 @@
+import { notebook_lists_step } from './ts_20270321_notebook_lists.ts';
 import { notebook_pages_step } from './ts_20270320_notebook_pages.ts';
 import { things_step } from './ts_20270319_things.ts';
 import { hot_partial_indexes_step } from './ts_20270318_hot_partial_indexes.ts';
@@ -339,6 +340,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   hot_partial_indexes_step,
   things_step,
   notebook_pages_step,
+  notebook_lists_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

@@ -36,6 +36,33 @@ export const values_of_pages = (sql: ReadSql, page_ids: readonly string[]): Save
       value: value_of(row),
       since: row.since,
     }));
+/** What somebody wrote in one field. Null asks for all pages. */
+export const values_of_field = (
+  sql: ReadSql,
+  field_id: string,
+  page_ids: readonly string[] | null,
+): { page_id: string; value: Value; since: number }[] =>
+  sql
+    .all<ValueRow>(
+      `SELECT page_id,form,content,since FROM notebook_values WHERE field_id=?
+       ${page_ids ? 'AND page_id IN (SELECT value FROM json_each(?))' : ''}`,
+      page_ids ? [field_id, JSON.stringify(page_ids)] : [field_id],
+    )
+    .map((row) => ({ page_id: row.page_id, value: value_of(row), since: row.since }));
+/** For a long list: each value with the place of its page in the JSON list of ids. */
+export function values_at(
+  sql: ReadSql,
+  field_id: string,
+  page_ids: string,
+  each: (at: number, value: Value) => void,
+): void {
+  const rows = sql.all<Pick<ValueRow, 'form' | 'content'> & { at: number }>(
+    `SELECT i.key AS at,v.form,v.content FROM json_each(?) i
+     CROSS JOIN notebook_values v ON v.field_id=? AND v.page_id=i.value`,
+    [page_ids, field_id],
+  );
+  for (const row of rows) each(row.at, value_of(row));
+}
 export function value_at(sql: ReadSql, page_id: string, field_id: string): Value | null {
   const row = sql.get<Pick<ValueRow, 'form' | 'content'>>(
     'SELECT form,content FROM notebook_values WHERE page_id=? AND field_id=?',
@@ -161,6 +188,32 @@ export const reached_choices = (
      WHERE page_id IN (SELECT value FROM json_each(?)) GROUP BY page_id,field_id,choice_id`,
     [JSON.stringify(page_ids)],
   );
+/** For the copy of a list. `choices` has the new id of each choice. */
+export function copy_values(
+  tx: TransactionSql,
+  from: string,
+  to: string,
+  choices: Readonly<Record<string, string>>,
+): void {
+  const ids = JSON.stringify(choices);
+  tx.run(
+    `INSERT INTO notebook_values(page_id,field_id,form,content,contact_key,since)
+     SELECT page_id,?,form,
+       CASE form WHEN 'choice' THEN coalesce((SELECT value FROM json_each(?) WHERE key=content),content)
+         ELSE content END,contact_key,since
+     FROM notebook_values WHERE field_id=?`,
+    [to, ids, from],
+  );
+  tx.run(
+    `INSERT INTO notebook_choices_reached(page_id,field_id,choice_id,act_id,reached_at)
+     SELECT page_id,?,c.value,act_id,reached_at FROM notebook_choices_reached r
+     JOIN json_each(?) c ON c.key=r.choice_id WHERE r.field_id=?`,
+    [to, ids, from],
+  );
+}
+/** Before a field goes for good. */
+export const drop_values_of_field = (tx: TransactionSql, field_id: string): void =>
+  void tx.run('DELETE FROM notebook_values WHERE field_id=?', [field_id]);
 export function drop_values(tx: TransactionSql, page_id: string): void {
   tx.run('DELETE FROM notebook_values WHERE page_id=?', [page_id]);
   tx.run('DELETE FROM notebook_choices_reached WHERE page_id=?', [page_id]);

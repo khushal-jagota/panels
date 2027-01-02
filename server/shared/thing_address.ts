@@ -30,6 +30,11 @@ export const THING_KINDS = {
     forms: [/^docs\/label\/([^/]+)$/],
     has_parts: false,
   },
+  list: {
+    path: 'docs/list',
+    forms: [/^docs\/list\/([^/]+)$/],
+    has_parts: false,
+  },
   page: {
     path: 'docs/page',
     forms: [/^docs\/page\/([^/]+)$/],

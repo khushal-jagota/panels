@@ -1,111 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import Fastify, { type FastifyRequest } from 'fastify';
+import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
-import type { Clock } from '../core/clock.ts';
 import type { AreaServices } from '../core/authority/register.ts';
-import type { ReadSql } from '../core/database/contracts.ts';
 import { is_body_read } from '../core/http/body_reads.ts';
 import {
   FIRST_FACTS,
   FIRST_LABELS,
   notebook_request,
   type NotebookChange,
-  type NotebookReads,
-  type NewPage,
-  type Value,
 } from '../shared/notebook.ts';
-import { fixture } from '../tests/ticket_fixture.ts';
-import { becomes_one, Things, type Act, type Change, type Person } from '../things/index.ts';
+import { becomes_one } from '../things/index.ts';
+import { notebook, page_answers } from './index.ts';
 import { routes } from './routes.ts';
-import {
-  field_kind,
-  label_kind,
-  notebook,
-  notebook_resources,
-  notebook_writer,
-  page_answers,
-  page_kind,
-  seed_first_labels,
-} from './index.ts';
+import { about, act, home, mira, new_page, read, set, words } from './testing/home.ts';
 
-const mira: Person = { kind: 'person', id: 'person_mira' };
-const act = (): Act => ({ id: randomUUID(), by: { who: mira, for_whom: null } });
-const START = Date.parse('2027-01-12T10:00:00Z') / 1000;
-
-function home() {
-  const database = fixture();
-  database.write(seed_first_labels);
-  const time = { now: START };
-  const clock = { nowUnix: () => time.now } as Clock;
-  const things = new Things(database, clock, {
-    kinds: { page: page_kind, label: label_kind, field: field_kind },
-    writers: { notebook: notebook_writer(clock) },
-  });
-  const send = (changes: readonly NotebookChange[], way: Partial<Change> = {}, one = act()) =>
-    things.change(
-      one,
-      changes.map((change, number) => ({ ...change, ...way, number })),
-    );
-  const answers = async (changes: readonly NotebookChange[], way: Partial<Change> = {}) =>
-    [...(await send(changes, way)).values()].map(({ is }) => is);
-  /** Turns the lines of an act around, as the undo of Things will do. */
-  const undo = async (done: Act, about: { kind: string; id: string }) => {
-    const lines = database
-      .read((sql) => things.history(sql, mira, about, { limit: 100 }))
-      .filter((line) => line.act === done.id);
-    const way_back = { is: 'undo', act: done.id } as const;
-    return [
-      ...(
-        await things.change(
-          act(),
-          lines.map(({ writer, about: of, before, after }, number) => ({
-            number,
-            writer,
-            about: of,
-            saw: after,
-            wants: before,
-            way_back,
-          })),
-        )
-      ).values(),
-    ].map(({ is }) => is);
-  };
-  const page = (id: string) => database.read((sql) => notebook.read(sql, mira, [id]))[0]!;
-  const tree = (open: string[] = [], down_to: string | null = null) =>
-    database.read((sql) => read(sql, 'tree', { open, down_to }).pages);
-  return { database, time, things, send, answers, undo, page, tree };
-}
-function read<Name extends keyof NotebookReads>(
-  sql: ReadSql,
-  name: Name,
-  question: NotebookReads[Name]['question'],
-): NotebookReads[Name]['answer'] {
-  const key = notebook_request(name, question).path;
-  return notebook_resources.capture(sql, {} as FastifyRequest, key)!.read() as never;
-}
-const about = <Kind extends string, Name extends string | null, Id extends string | null>(
-  kind: Kind,
-  id: Id,
-  field: Name,
-) => [{ kind, id, part: null, field }] as const;
-const new_page = (id: string, name: string, more: Partial<NewPage> = {}): NotebookChange => ({
-  writer: 'notebook',
-  about: about('page', id, null),
-  saw: null,
-  wants: { name, place: { before: null, parent_id: null }, in_lists: [], values: {}, ...more },
-});
-const set = (
-  id: string,
-  field: string,
-  saw: Value | null,
-  wants: Value | null,
-): NotebookChange => ({
-  writer: 'notebook',
-  about: about('page', id, `value:${field}`),
-  saw,
-  wants,
-});
-const words = (text: string): Value => ({ is: 'written', words: text });
 const { mail, phone, birthday, city } = FIRST_FACTS;
 
 describe('pages in the tree', () => {
@@ -343,7 +251,8 @@ describe('a window', () => {
     const ana = randomUUID();
     await send([new_page(ana, 'Ana')]);
     const app = Fastify();
-    await app.register(routes, { prefix: '/api', database } as unknown as AreaServices);
+    const identity = () => ({ who: mira, for_whom: null });
+    await app.register(routes, { prefix: '/api', database, identity } as unknown as AreaServices);
     const ask = async (page_ids: string[]) => {
       const { path, options } = notebook_request('pages', { page_ids });
       const { method = 'GET', body } = options;

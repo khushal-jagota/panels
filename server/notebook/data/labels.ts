@@ -28,6 +28,9 @@ export function label_with_id(sql: ReadSql, id: string): SavedLabel | null {
   );
   return row ? from_row(row) : null;
 }
+/** Also if somebody deleted it. */
+export const label_was_there = (sql: ReadSql, id: string): boolean =>
+  sql.get('SELECT 1 FROM notebook_labels WHERE label_id=?', [id]) !== undefined;
 /** One that was deleted comes back to its old place, and its pages have it again. */
 export function add_label(tx: TransactionSql, id: string, label: LabelSettings): void {
   tx.run(

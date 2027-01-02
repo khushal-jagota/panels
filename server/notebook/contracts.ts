@@ -14,14 +14,19 @@ import type {
 } from '../shared/notebook.ts';
 import type { Thing, ThingAddress } from '../shared/thing_address.ts';
 import type { Viewer } from '../things/index.ts';
+import type { Kinds } from './names.ts';
 
 // ---- What others call ------------------------------------------------------------------------
 
 export interface Notebook {
   /** One for each id, in the same order. Null: gone. */
   read(sql: ReadSql, viewer: Viewer, page_ids: readonly string[]): readonly (ReadPage | null)[];
-  /** Runs beside the main program. */
-  rows(viewer: Viewer, question: RowsQuestion, signal?: AbortSignal): Promise<RowsAnswer>;
+  /**
+   * A very long list takes up to half a second. So ask it in a reader thread, as
+   * `read_answer(services, 'notebook', { read: 'rows', question, viewer }, 'long')` does.
+   * `kinds` gives the names of linked things, for the order.
+   */
+  rows(sql: ReadSql, viewer: Viewer, question: RowsQuestion, kinds: Kinds): RowsAnswer;
   /** Null asks for all pages. Pages in the bin have none. */
   marked_days(
     sql: ReadSql,

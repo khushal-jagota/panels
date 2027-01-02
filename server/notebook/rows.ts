@@ -1,0 +1,354 @@
+/**
+ * The rows that a window shows, and a list as a table. All rows take part in the filters, the order
+ * and the totals, and only those of the window leave here. A reader thread runs it.
+ */
+import type { ReadSql } from '../core/database/contracts.ts';
+import {
+  NAME_OF_PAGE,
+  type Field,
+  type Meaning,
+  type Row,
+  type RowGroup,
+  type RowOnDay,
+  type RowsAnswer,
+  type RowsQuestion,
+  type RowsShown,
+  type Sums,
+} from '../shared/notebook.ts';
+import { meaning_of } from '../shared/field_types.ts';
+import type { ThingAddress } from '../shared/thing_address.ts';
+import type { Viewer } from '../things/index.ts';
+import { all_labels, label_with_id } from './data/labels.ts';
+import { list_with_id, pages_of, row_orders } from './data/lists.ts';
+import { merged_pages, names_at, page_with_id, pages_with_ids } from './data/pages.ts';
+import type { KnownField } from './data/fields.ts';
+import { standing_at, standing_in, type Standing } from './data/standing.ts';
+import { columns_shown, fields_for } from './lists.ts';
+import * as logic from './logic/rows.ts';
+import { csv_line } from './logic/tables.ts';
+import { names_of, type Kinds } from './names.ts';
+
+/** By the place of the page in the list, as all rows here. Undefined is empty. */
+type Means = readonly (Meaning | undefined)[];
+type Window<Is> = Extract<RowsQuestion['window'], { is: Is }>;
+
+class Rows {
+  readonly #sql: ReadSql;
+  readonly #viewer: Viewer;
+  readonly #kinds: Kinds;
+  readonly #question: RowsQuestion;
+  readonly #merged: ReadonlyMap<string, string>;
+  readonly #fields: ReadonlyMap<string, KnownField>;
+  readonly #means = new Map<string, Means>();
+  /** All pages of the list, in its own order. */
+  readonly #all: readonly string[];
+  readonly #all_as_json: string;
+  /** Those that pass, in the order of the question. */
+  readonly passing: readonly number[];
+  readonly columns: readonly KnownField[];
+
+  constructor(sql: ReadSql, viewer: Viewer, question: RowsQuestion, kinds: Kinds) {
+    this.#sql = sql;
+    this.#viewer = viewer;
+    this.#kinds = kinds;
+    this.#question = question;
+    this.#merged = merged_pages(sql);
+    const { of } = question;
+    const there =
+      of === null || (of.kind === 'list' ? list_with_id(sql, of.id) : label_with_id(sql, of.id));
+    const fields = fields_for(sql, of);
+    this.#fields = new Map(
+      fields.filter(({ deleted }) => !deleted).map((field) => [field.id, field]),
+    );
+    this.#all = there ? this.#without_old(pages_of(sql, of)) : [];
+    this.#all_as_json = JSON.stringify(this.#all);
+    this.columns = of
+      ? columns_shown(sql, [of], fields)(of.id).map(({ field_id }) => this.#fields.get(field_id)!)
+      : [];
+    this.passing = this.#sorted(this.#filtered());
+  }
+  get left_out(): number {
+    return this.#all.length - this.passing.length;
+  }
+  /** A page that became one with another gives its place to that one. */
+  #without_old(pages: readonly string[]): readonly string[] {
+    if (!this.#merged.size) return pages;
+    const own = new Set(pages);
+    const stays = (id: string): string => this.#merged.get(id) ?? id;
+    // A label counts only if the page that stays has it.
+    const moves = this.#question.of?.kind === 'list';
+    return [
+      ...new Set(
+        pages.filter((id) => !this.#merged.has(id) || (moves && !own.has(stays(id)))).map(stays),
+      ),
+    ];
+  }
+  field(id: string): KnownField | undefined {
+    return this.#fields.get(id);
+  }
+  /** How a field reads the value of each page of the list. */
+  means(field: KnownField): Means {
+    const known = this.#means.get(field.id);
+    if (known) return known;
+    const read = reader(field);
+    const means = standing_at(this.#sql, field, this.#all, this.#all_as_json, this.#merged).map(
+      (value) => (value && read(value)) ?? undefined,
+    );
+    this.#means.set(field.id, means);
+    return means;
+  }
+  #filtered(): readonly number[] {
+    const tests = this.#question.filters.flatMap((filter) => {
+      if (filter.field_id === NAME_OF_PAGE) {
+        if (filter.test && filter.test.is !== 'has_words') return [];
+        const names = this.#names();
+        const pass = logic.passes(filter, { is: 'text' });
+        return [(row: number) => pass(named(names[row]))];
+      }
+      const field = this.#fields.get(filter.field_id);
+      if (!field || (filter.test && !logic.can_ask(filter.test, field.type))) return [];
+      const means = this.means(field);
+      const pass = logic.passes(filter, field.type);
+      return [(row: number) => pass(means[row])];
+    });
+    const rows = Array.from(this.#all, (_id, row) => row);
+    return tests.length ? rows.filter((row) => tests.every((test) => test(row))) : rows;
+  }
+  #sorted(rows: readonly number[]): readonly number[] {
+    const { sort } = this.#question;
+    if (!sort) return rows;
+    if (sort.field_id === NAME_OF_PAGE) {
+      const names = this.#names();
+      const key = logic.sort_key({ type: { is: 'text' }, choices: [] }, () => '');
+      return logic.sorted(rows, (row) => key(named(names[row])), sort.down);
+    }
+    const field = this.#fields.get(sort.field_id);
+    if (!field) return rows;
+    const means = this.means(field);
+    const key = logic.sort_key(field, this.names(links_in(means)));
+    return logic.sorted(rows, (row) => key(means[row]), sort.down);
+  }
+  #all_names: readonly string[] | undefined;
+  #names(): readonly string[] {
+    return (this.#all_names ??= names_at(this.#sql, this.#all_as_json));
+  }
+  names(things: Iterable<ThingAddress>): (thing: ThingAddress) => string {
+    return names_of(this.#sql, this.#viewer, this.#kinds, things);
+  }
+
+  /** Over all rows that pass. */
+  sums(rows: readonly number[]): Sums {
+    const sums: Record<string, number> = {};
+    for (const field of this.columns) {
+      if (field.type.is !== 'number' && field.type.is !== 'money') continue;
+      const means = this.means(field);
+      let sum = 0;
+      for (const row of rows) {
+        const one = means[row];
+        if (one?.is === 'number') sum += one.number;
+      }
+      // Cents such as 0.1 and 0.2 leave a rest far behind the point.
+      sums[field.id] = Number(sum.toPrecision(15));
+    }
+    return sums;
+  }
+  group(
+    rows: readonly number[],
+    from: number,
+    count: number,
+  ): Omit<RowGroup, 'rows'> & {
+    shown: readonly number[];
+  } {
+    return { total: rows.length, sums: this.sums(rows), shown: rows.slice(from, from + count) };
+  }
+  /** All that a screen shows of these pages. Each one is read once, also if it stands twice. */
+  shown(rows: readonly number[], more: KnownField | undefined): (row: number) => Row {
+    const ids = [...new Set(rows)].map((row) => this.#all[row]!);
+    const pages = new Map(pages_with_ids(this.#sql, ids).map((page) => [page.page_id, page]));
+    const labels = new Set(all_labels(this.#sql).map(({ id }) => id));
+    const { of } = this.#question;
+    const orders =
+      of?.kind === 'list' ? row_orders(this.#sql, of.id, ids, this.#merged) : new Map();
+    const fields = [...new Set([...this.columns, ...(more ? [more] : [])])].map((field) => ({
+      id: field.id,
+      read: reader(field),
+      values: standing_in(this.#sql, field, ids, this.#merged),
+    }));
+    return (row) => {
+      const id = this.#all[row]!;
+      const { name, label_id } = pages.get(id)!;
+      const values: Record<string, Row['values'][string]> = {};
+      for (const field of fields) {
+        const value = (field.values.get(id) as Standing | undefined)?.value;
+        const means = value && field.read(value);
+        if (means) values[field.id] = { means, value };
+      }
+      return {
+        page_id: id,
+        name,
+        label_id: label_id !== null && labels.has(label_id) ? label_id : null,
+        order: orders.get(id) ?? null,
+        values,
+      };
+    };
+  }
+  on_day(row: number, day: string): RowOnDay {
+    const page_id = this.#all[row]!;
+    return { page_id, name: page_with_id(this.#sql, page_id)!.name, day };
+  }
+}
+/** Many pages have the same words, such as the name of a city, so each one is read once. */
+function reader({ type, choices }: KnownField): (value: Standing['value']) => Meaning | null {
+  const known = new Map<string, Meaning | null>();
+  return (value) => {
+    if (value.is !== 'written') return meaning_of(type, choices, value);
+    let means = known.get(value.words);
+    if (means === undefined) known.set(value.words, (means = meaning_of(type, choices, value)));
+    return means;
+  };
+}
+const named = (text: string | undefined): Meaning | undefined =>
+  text ? { is: 'text', text } : undefined;
+function* links_in(values: Iterable<Meaning | undefined>): Iterable<ThingAddress> {
+  for (const one of values) if (one?.is === 'links') yield* one.to;
+}
+
+export function read_rows(
+  sql: ReadSql,
+  viewer: Viewer,
+  question: RowsQuestion,
+  kinds: Kinds,
+): RowsAnswer {
+  const rows = new Rows(sql, viewer, question, kinds);
+  return {
+    rows: in_window(rows, question.window),
+    total: rows.passing.length,
+    left_out: rows.left_out,
+    sums: rows.sums(rows.passing),
+    holds_until: null,
+  };
+}
+function in_window(rows: Rows, window: RowsQuestion['window']): RowsShown {
+  switch (window.is) {
+    case 'table': {
+      const shown = rows.passing.slice(window.from, window.from + window.count);
+      return { is: 'table', rows: shown.map(rows.shown(shown, undefined)) };
+    }
+    case 'board':
+      return on_board(rows, window);
+    case 'calendar':
+      return in_calendar(rows, window);
+  }
+}
+function on_board(rows: Rows, window: Window<'board'>): RowsShown {
+  const field = rows.field(window.by);
+  const means = field && rows.means(field);
+  const choices: readonly Field['choices'][number][] =
+    field?.type.is === 'choice' ? field.choices : [];
+  const groups = new Map<string | null, number[]>([
+    [null, []],
+    ...choices.map(({ id }) => [id, []] as [string, number[]]),
+  ]);
+  for (const row of rows.passing) {
+    const one = means?.[row];
+    (groups.get(one?.is === 'choice' ? one.choice_id : null) ?? groups.get(null)!).push(row);
+  }
+  const columns = [...groups]
+    .filter(([choice_id, own]) => choice_id !== null || own.length)
+    .map(([choice_id, own]) => {
+      const scrolled = window.columns.find((one) => one.choice_id === choice_id);
+      const { from, count } = scrolled ?? { from: 0, count: window.count };
+      return { choice_id, ...rows.group(own, from, count) };
+    });
+  const as_row = rows.shown(
+    columns.flatMap(({ shown }) => shown),
+    field,
+  );
+  return {
+    is: 'board',
+    columns: columns.map(({ shown, ...column }) => ({ ...column, rows: shown.map(as_row) })),
+  };
+}
+function in_calendar(rows: Rows, { by, from, to, count }: Window<'calendar'>): RowsShown {
+  const field = rows.field(by);
+  const means = field && rows.means(field);
+  const yearly = field?.type.is === 'date' && field.type.every_year;
+  const on_days = new Map<string, number[]>();
+  const no_day: number[] = [];
+  let before: { row: number; day: string } | null = null;
+  let after: { row: number; day: string } | null = null;
+  for (const row of rows.passing) {
+    const one = means?.[row];
+    if (one?.is !== 'day') {
+      no_day.push(row);
+      continue;
+    }
+    for (const day of logic.days_in(one.day, yearly, from, to)) {
+      const there = on_days.get(day);
+      if (there) there.push(row);
+      else on_days.set(day, [row]);
+    }
+    const earlier = logic.day_outside(one.day, yearly, 'before', from);
+    if (earlier !== null && (!before || earlier > before.day)) before = { row, day: earlier };
+    const later = logic.day_outside(one.day, yearly, 'after', to);
+    if (later !== null && (!after || later < after.day)) after = { row, day: later };
+  }
+  const days = [...on_days]
+    .sort(([one], [other]) => (one < other ? -1 : 1))
+    .map(([day, own]) => ({ day, ...rows.group(own, 0, count) }));
+  const { shown: first, ...rest } = rows.group(no_day, 0, count);
+  const as_row = rows.shown([...days.flatMap(({ shown }) => shown), ...first], field);
+  return {
+    is: 'calendar',
+    days: days.map(({ shown, ...one }) => ({ ...one, rows: shown.map(as_row) })),
+    no_day: { ...rest, rows: first.map(as_row) },
+    before: before && rows.on_day(before.row, before.day),
+    after: after && rows.on_day(after.row, after.day),
+  };
+}
+
+/** All rows of the question as a CSV file, in the form that `bring-in` reads again. */
+export function read_table(
+  sql: ReadSql,
+  viewer: Viewer,
+  question: RowsQuestion,
+  kinds: Kinds,
+): string {
+  const rows = new Rows(sql, viewer, question, kinds);
+  const all = rows.passing.map(rows.shown(rows.passing, undefined));
+  const name = rows.names(
+    links_in(all.flatMap(({ values }) => Object.values(values).map(({ means }) => means))),
+  );
+  const lines = all.map((row) => [
+    row.name,
+    ...rows.columns.map(({ id, choices }) => {
+      const means = row.values[id]?.means;
+      return means ? said(means, choices, name) : '';
+    }),
+  ]);
+  return [['Name', ...rows.columns.map((field) => field.name)], ...lines].map(csv_line).join('\n');
+}
+function said(
+  means: Meaning,
+  choices: Field['choices'],
+  name: (thing: ThingAddress) => string,
+): string {
+  switch (means.is) {
+    case 'text':
+      return means.text;
+    case 'number':
+      return String(means.number);
+    case 'day':
+      return means.day;
+    case 'moment':
+      return means.at;
+    case 'choice':
+      return choices.find(({ id }) => id === means.choice_id)!.name;
+    case 'checked':
+      return 'yes';
+    case 'links':
+      return means.to.map(name).filter(Boolean).join(', ');
+    case 'does_not_fit':
+      return means.words;
+  }
+}

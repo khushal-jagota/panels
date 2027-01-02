@@ -65,11 +65,10 @@ import { configure_chief_resources } from './worker_settings/resource_versions.t
 import { may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
 import { routes as tickets } from './tickets/routes.ts';
-import { field_kind, label_kind, notebook_writer, page_kind } from './notebook/index.ts';
+import { notebook_writer } from './notebook/index.ts';
 import { routes as notebook } from './notebook/routes.ts';
-import { ticket_kind } from './tickets/thing_kind.ts';
-import { Things, type Kind, type Writer } from './things/index.ts';
-import type { ThingKind } from './shared/thing_address.ts';
+import { thing_kinds } from './thing_kinds.ts';
+import { Things, type Writer } from './things/index.ts';
 import { routes as ticketCode } from './ticket_workspaces/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
 import type { ConversationEventPayload } from './conversation/events.ts';
@@ -288,16 +287,7 @@ export function createAreasRuntime(
 export interface AreaLoopOptions {
   measureSources?: boolean;
 }
-/**
- * Each part hands in its kinds and writers here, also a kind without an address, such as a label.
- * The calendar hands in `event`.
- */
-const thing_kinds: Record<Exclude<ThingKind, 'event'>, Kind> & Record<string, Kind> = {
-  ticket: ticket_kind,
-  page: page_kind,
-  label: label_kind,
-  field: field_kind,
-};
+/** Each part hands in its writer of changes here, and its kinds in `thing_kinds.ts`. */
 const thing_writers = (clock: Clock): Record<string, Writer> => ({
   notebook: notebook_writer(clock),
 });

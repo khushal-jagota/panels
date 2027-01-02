@@ -32,12 +32,42 @@ export function pages_that_stay(sql: ReadSql, ids: readonly string[]): (id: stri
   );
   return (id) => merged.get(id) ?? id;
 }
+/** Each page that became one with another, and the one that stays. */
+export const merged_pages = (sql: ReadSql): Map<string, string> =>
+  new Map(
+    sql
+      .all<{ old: string; stays: string }>(`WITH ${MERGED} SELECT old,stays FROM merged`)
+      .map(({ old, stays }) => [old, stays]),
+  );
+/** These pages, and those that became one with them. */
+export const with_old_ids = (sql: ReadSql, ids: readonly string[]): string[] => {
+  const asked = new Set(ids);
+  const old = [...merged_pages(sql)].filter(([, stays]) => asked.has(stays)).map(([id]) => id);
+  return [...new Set([...ids, ...old])];
+};
+/** By name without capital letters, the oldest first. */
+export const names_of_pages = (sql: ReadSql): { page_id: string; name: string }[] =>
+  sql.all(
+    `WITH ${MERGED} SELECT page_id,name FROM notebook_pages
+     WHERE page_id NOT IN (SELECT old FROM merged) ORDER BY made_at,page_id`,
+  );
 export const pages_with_ids = (sql: ReadSql, ids: readonly string[]): SavedPage[] =>
   sql.all(
     `SELECT ${COLUMNS} FROM notebook_pages p
      WHERE p.page_id IN (SELECT value FROM json_each(?))`,
     [JSON.stringify(ids)],
   );
+/** The name at each place of a JSON list of ids. */
+export function names_at(sql: ReadSql, page_ids: string): string[] {
+  const names: string[] = [];
+  const rows = sql.all<{ at: number; name: string }>(
+    `SELECT i.key AS at,p.name FROM json_each(?) i
+     CROSS JOIN notebook_pages p ON p.page_id=i.value`,
+    [page_ids],
+  );
+  for (const { at, name } of rows) names[at] = name;
+  return names;
+}
 export const page_with_id = (sql: ReadSql, id: string): SavedPage | null =>
   pages_with_ids(sql, [id])[0] ?? null;
 
@@ -57,8 +87,8 @@ export function pages_above(sql: ReadSql, page: SavedPage): SavedPage[] {
 }
 /**
  * In the order of the tree: the top, and what stands in each of these pages. A page at the top with
- * a label and no pages inside stands only in the list of its label. There can be very many of them,
- * so the question does not visit them.
+ * no pages inside stands only in its lists, or in the one of its label. There can be very many of
+ * them, so the question does not visit them.
  */
 export function pages_in_tree(
   sql: ReadSql,
@@ -70,9 +100,10 @@ export function pages_in_tree(
          SELECT value FROM json_each(?)
          UNION SELECT old FROM merged WHERE stays IN (SELECT value FROM json_each(?))
        ), ${NO_LABEL}, shown(id) AS MATERIALIZED (
-         SELECT page_id FROM notebook_pages WHERE parent_id IS NULL AND label_id IS NULL
+         SELECT page_id FROM notebook_pages
+           WHERE parent_id IS NULL AND label_id IS NULL AND in_list=0
          UNION SELECT page_id FROM notebook_pages
-           WHERE parent_id IS NULL AND label_id IN (SELECT id FROM no_label)
+           WHERE parent_id IS NULL AND in_list=0 AND label_id IN (SELECT id FROM no_label)
          UNION SELECT parent_id FROM notebook_pages WHERE parent_id IS NOT NULL
          UNION SELECT stays FROM merged
          UNION SELECT page_id FROM notebook_pages WHERE parent_id IN (SELECT id FROM open)
@@ -85,8 +116,8 @@ export function pages_in_tree(
        FROM shown JOIN notebook_pages p ON p.page_id=shown.id
        LEFT JOIN merged m ON m.old=p.parent_id
        WHERE p.page_id NOT IN (SELECT old FROM merged)
-         AND (has_pages_inside OR p.parent_id IS NOT NULL OR p.label_id IS NULL
-           OR p.label_id IN (SELECT id FROM no_label))
+         AND (has_pages_inside OR p.parent_id IS NOT NULL OR (p.in_list=0 AND
+           (p.label_id IS NULL OR p.label_id IN (SELECT id FROM no_label))))
        ORDER BY p.place,p.page_id`,
       [JSON.stringify(open), JSON.stringify(open)],
     )

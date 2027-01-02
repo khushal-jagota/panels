@@ -99,9 +99,15 @@ export type FieldType =
     }
   /**
    * The other side of a field that links: the same links, stored once. A value of it changes like
-   * any other. A person can name, move or hide the field, and not change or delete it.
+   * any other. A person can name, move or hide the field, and not change or delete it. Without a
+   * name of its own, it has the live name of `list_id`.
    */
-  | { readonly is: 'link_back'; readonly field_id: string; readonly list_id: string };
+  | {
+      readonly is: 'link_back';
+      readonly field_id: string;
+      /** The list of the field that links. Only its pages stand here. Null: that field is a fact. */
+      readonly list_id: string | null;
+    };
 export interface ChoiceSettings {
   /** No two choices of a field have the same one. */
   readonly name: string;

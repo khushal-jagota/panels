@@ -13,6 +13,9 @@ interface FieldRow {
   type: string;
   list_id: string | null;
   deleted: 0 | 1;
+  /** Only of the other side of a link: the name of that field or its list, and if that one shows. */
+  side_name: string | null;
+  side_shows: 0 | 1 | null;
 }
 interface ChoiceRow {
   choice_id: string;
@@ -32,9 +35,9 @@ function with_choices(sql: ReadSql, rows: readonly FieldRow[]): KnownField[] {
     ),
     ({ field_id }) => field_id,
   );
-  return rows.map(({ field_id, name, type, list_id, deleted }) => ({
+  return rows.map(({ field_id, name, type, list_id, deleted, side_name, side_shows }) => ({
     id: field_id,
-    name,
+    name: name || (side_name ?? ''),
     type: JSON.parse(type) as FieldType,
     list_id,
     choices: (choices.get(field_id) ?? []).map((one) => ({
@@ -46,26 +49,57 @@ function with_choices(sql: ReadSql, rows: readonly FieldRow[]): KnownField[] {
       made_from: one.made_from,
     })),
     writer: 'notebook',
-    deleted: deleted === 1,
+    deleted: deleted === 1 || side_shows === 0,
   }));
 }
-const COLUMNS = 'field_id,name,type,list_id,deleted';
+/** The other side of a link goes away and comes back with the list of its field. */
+const FIELDS = `SELECT f.field_id,f.name,f.type,f.list_id,f.deleted,
+    CASE WHEN o.field_id IS NULL THEN NULL WHEN o.list_id IS NULL THEN o.name
+      WHEN l.name='' THEN 'Untitled list' ELSE l.name END AS side_name,
+    CASE WHEN o.field_id IS NULL THEN NULL
+      ELSE o.list_id IS NULL OR l.deleted=0 END AS side_shows
+  FROM notebook_fields f
+  LEFT JOIN notebook_fields o
+    ON f.type LIKE '{"is":"link_back"%' AND o.field_id=json_extract(f.type,'$.field_id')
+  LEFT JOIN notebook_lists l ON l.list_id=o.list_id`;
 /** The fields of all pages, the oldest first. */
 export const all_facts = (sql: ReadSql): KnownField[] =>
   with_choices(
     sql,
+    sql.all<FieldRow>(`${FIELDS} WHERE f.list_id IS NULL AND f.deleted=0 ORDER BY f.number`),
+  );
+/** The fields of these lists, also the deleted ones, the oldest first. */
+export const fields_of_lists = (sql: ReadSql, list_ids: readonly string[]): KnownField[] =>
+  with_choices(
+    sql,
     sql.all<FieldRow>(
-      `SELECT ${COLUMNS} FROM notebook_fields WHERE list_id IS NULL AND deleted=0 ORDER BY number`,
+      `${FIELDS} WHERE f.list_id IN (SELECT value FROM json_each(?)) ORDER BY f.number`,
+      [JSON.stringify(list_ids)],
     ),
   );
 export const fields_with_ids = (sql: ReadSql, ids: readonly string[]): KnownField[] =>
   with_choices(
     sql,
     sql.all<FieldRow>(
-      `SELECT ${COLUMNS} FROM notebook_fields
-       WHERE field_id IN (SELECT value FROM json_each(?)) ORDER BY number`,
+      `${FIELDS} WHERE f.field_id IN (SELECT value FROM json_each(?)) ORDER BY f.number`,
       [JSON.stringify(ids)],
     ),
+  );
+/** Those that link, also if they are narrowed, and whose mark `brings_messages` is not false. */
+export const link_fields = (
+  sql: ReadSql,
+): (KnownField & { readonly type: Extract<FieldType, { is: 'link' }> })[] =>
+  with_choices(
+    sql,
+    sql.all<FieldRow>(
+      `${FIELDS} LEFT JOIN notebook_lists own ON own.list_id=f.list_id
+       WHERE f.deleted=0 AND f.type LIKE '{"is":"link",%' AND (f.list_id IS NULL OR own.deleted=0)
+       ORDER BY f.number`,
+    ),
+  ).flatMap((field) =>
+    field.type.is === 'link' && field.type.brings_messages !== false
+      ? [{ ...field, type: field.type }]
+      : [],
   );
 export const field_with_id = (sql: ReadSql, id: string): KnownField | null =>
   fields_with_ids(sql, [id])[0] ?? null;
@@ -93,15 +127,43 @@ export function add_field(
 }
 export function save_field(
   tx: TransactionSql,
-  { id, name, type, deleted }: Omit<KnownField, 'choices'>,
+  { id, name, type, list_id, deleted }: Omit<KnownField, 'choices'>,
 ): void {
-  tx.run('UPDATE notebook_fields SET name=?,type=?,deleted=? WHERE field_id=?', [
+  tx.run('UPDATE notebook_fields SET name=?,type=?,list_id=?,deleted=? WHERE field_id=?', [
     name,
     JSON.stringify(type),
+    list_id,
     deleted ? 1 : 0,
     id,
   ]);
 }
+export const name_field = (tx: TransactionSql, id: string, name: string): void =>
+  void tx.run('UPDATE notebook_fields SET name=? WHERE field_id=?', [name, id]);
+
+// ---- The other side of a link ------------------------------------------------------------------
+
+/** It keeps the name that a person gave it. True if the home makes it for the first time. */
+export function show_back_side(
+  tx: TransactionSql,
+  id: string,
+  type: Extract<FieldType, { is: 'link_back' }>,
+  list_id: string,
+): boolean {
+  const text = JSON.stringify(type);
+  const { changes } = tx.run('UPDATE notebook_fields SET type=?,deleted=0 WHERE field_id=?', [
+    text,
+    id,
+  ]);
+  if (changes) return false;
+  tx.run(`INSERT INTO notebook_fields(field_id,name,type,list_id) VALUES (?,'',?,?)`, [
+    id,
+    text,
+    list_id,
+  ]);
+  return true;
+}
+export const hide_back_side = (tx: TransactionSql, id: string): void =>
+  void tx.run('UPDATE notebook_fields SET deleted=1 WHERE field_id=?', [id]);
 export function drop_field(tx: TransactionSql, id: string): void {
   tx.run('DELETE FROM notebook_choices WHERE field_id=?', [id]);
   tx.run('DELETE FROM notebook_choices_reached WHERE field_id=?', [id]);
