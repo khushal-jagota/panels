@@ -23,6 +23,7 @@ export const GROUPS: ServiceCatalog['groups'] = [
     first: ['googlecalendar', 'notion', 'googledrive', 'airtable', 'asana', 'dropbox'],
   },
   { name: 'Developer Tools', first: ['github', 'linear', 'sentry', 'supabase', 'vercel'] },
+  { name: 'Social', first: ['zernio'] },
   { name: 'Marketing', first: ['hubspot', 'mailchimp', 'typeform'] },
   { name: 'Finance', first: ['stripe', 'xero', 'quickbooks', 'paypal'] },
   { name: 'Data & Analytics', first: ['posthog', 'mixpanel', 'amplitude', 'datadog'] },

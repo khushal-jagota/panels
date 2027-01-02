@@ -196,6 +196,68 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   };
 }
 
+test('Zernio uses the same hosted tools for browser sign-in and an API key', async () => {
+  const { call, agent, connector, card, operations } = await home();
+  connector.write_tool = 'create_post';
+  const setup = (await call('GET', '/services/Late/setup')).json();
+  expect(setup.key_ways[0].fields[0]).toMatchObject({ key: 'apiKey', secret: true });
+  const calls = vi.spyOn(connector, 'call');
+  connector.person = 'A';
+  const { attempt_id } = (await call('POST', '/sign-ins', { service: 'zernio' })).json();
+  const first = (await call('GET', '/sign-ins/' + attempt_id)).json().account_id;
+  connector.person = 'B';
+  const second = (
+    await call('POST', '/keys', {
+      service: 'zernio',
+      auth_type: 'api_key',
+      fields: { apiKey: KEY },
+    })
+  ).json().account_id;
+  const endpoint = 'https://mcp.zernio.com/v2/mcp';
+  expect(
+    calls.mock.calls.flatMap(([, r]) =>
+      r.path === '/api/custom-mcp' && r.method === 'POST' ? [JSON.parse(r.body!)] : [],
+    ),
+  ).toMatchObject([
+    { endpoint, auth: { type: 'oauth2' } },
+    {
+      endpoint,
+      auth: { type: 'headers', headers: [{ name: 'Authorization', prefix: 'Bearer ' }] },
+    },
+  ]);
+  expect(first).toBeTruthy();
+  expect(second).toBeTruthy();
+  expect(second).not.toBe(first);
+  const post = async (account: string, body: object, answer: string) => {
+    const input = { body };
+    const { card_id } = (await agent('/run', { account, tool: 'create_post', input })).json();
+    expect(JSON.parse((await card(card_id)).card.input)).toEqual(input);
+    await call('POST', '/cards/' + card_id + '/answer', { answer });
+    await operations.cards.settled();
+  };
+  await post(first, { content: 'Skip' }, 'decline');
+  expect(connector.calls).toEqual([]);
+  const now = {
+    content: 'Now',
+    publishNow: true,
+    platforms: [{ platform: 'linkedin', accountId: 'one' }],
+  };
+  const later = {
+    content: 'Later',
+    platforms: [{ platform: 'instagram', accountId: 'two' }],
+    scheduledFor: '2031-02-01T10:00:00Z',
+    mediaItems: [{ type: 'video', url: 'https://storage.example/clip.mp4' }],
+  };
+  await post(first, now, 'once');
+  await post(second, later, 'once');
+  expect(
+    calls.mock.calls.flatMap(([, r]) =>
+      r.path.endsWith('.create_post') ? [JSON.parse(r.body!).input.body] : [],
+    ),
+  ).toEqual([now, later]);
+  expect(connector.used.map((id) => connector.logins.get(id)?.person)).toEqual(['A', 'B']);
+});
+
 test('an action reaches the service only as the permissions of its account say', async () => {
   check_request_words();
   const phone = invented_phone();
