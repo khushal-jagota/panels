@@ -15,9 +15,9 @@ import { closeMediaViewer, mediaViewer } from "../src/lib/mediaViewer.svelte";
 // or goes without a place where the User can see it.
 // Gap: no other test runs the script that reads a page, the store that keeps its answers, or the tile that shows them.
 const PAGE = `<form data-answers>
-  <button name="Layout" value="Tabs">Tabs</button><button name="Layout" value="Cards">Cards</button>
+  <button name="Layout" value="Tabs" aria-pressed="true">Tabs</button><button name="Layout" value="Cards">Cards</button>
   <input type="checkbox" name="Leave out" value="Usage"><input type="checkbox" name="Leave out" value="Machines" checked>
-  <textarea name="Name"></textarea><input type="hidden" name="Poster 1"><input name="Color" value="Red">
+  <select name="Day"><option selected>Monday</option></select><input name="Price" type="range"><textarea name="Name">Default</textarea><input type="hidden" name="Poster 1"><input name="Color" value="Red">
 </form><input name="Outside" value="no">`;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -53,26 +53,42 @@ async function open(scope: string, html = PAGE, meanwhile = () => {}): Promise<(
 const words = (element: Element | null) => element?.textContent?.replace(/\s+/g, " ").trim();
 const one = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
-it("reads a marked form, keeps the answers for the next opening, writes them under the note, and shows each one", async () => {
+function userEvent(element: Element, type: string) {
+  const event = new Event(type, { bubbles: true });
+  Object.defineProperty(event, "isTrusted", { value: true });
+  element.dispatchEvent(event);
+}
+
+it("starts blank, keeps the answers for the next opening, writes them under the note, and shows each one", async () => {
   const scope = "proposal:t_1:what_changes:1";
   let close = await open(scope);
-  expect(answersIn(scope)).toMatchObject({ text: "Answers in “Settings”:\n- Leave out: Machines\n- Color: Red", count: 2, changed: false });
-
+  expect(answersIn(scope)).toMatchObject({ text: "", count: 0, changed: false });
+  expect(one('[value="Tabs"]').getAttribute("aria-pressed")).toBe("false");
+  expect(one<HTMLInputElement>('[value="Machines"]').checked).toBe(false);
+  expect(one<HTMLSelectElement>("select").selectedIndex).toBe(-1);
+  expect(one<HTMLTextAreaElement>("textarea").value).toBe("");
   one<HTMLButtonElement>('[value="Tabs"]').click();
-  one<HTMLButtonElement>('[value="Cards"]').click();
   one<HTMLInputElement>('[value="Machines"]').click();
-  one<HTMLTextAreaElement>("textarea").value = "One\nTwo";
-  // A script of the page sets a hidden field, which gives no event.
-  one<HTMLInputElement>('[type="hidden"]').setAttribute("value", "Love it");
+  one<HTMLInputElement>('[type="hidden"]').setAttribute("value", "Default");
   await settle();
-  const text = "Answers in “Settings”:\n- Layout: Cards\n- Leave out: (empty)\n- Name: One\n  Two\n- Poster 1: Love it\n- Color: Red";
-  expect(answersIn(scope)).toMatchObject({ text, count: 5, changed: true });
+  expect(answersIn(scope).text).toBe("");
+
+  userEvent(one('[value="Tabs"]'), "click");
+  userEvent(one('[value="Cards"]'), "click");
+  const machines = one<HTMLInputElement>('[value="Machines"]');
+  machines.checked = true;
+  userEvent(machines, "change");
+  one<HTMLTextAreaElement>("textarea").value = "One\nTwo";
+  userEvent(one("textarea"), "input");
+  await settle();
+  const text = "Answers in “Settings”:\n- Layout: Cards\n- Leave out: Machines\n- Name: One\n  Two";
+  expect(answersIn(scope)).toMatchObject({ text, count: 3, changed: true });
   close();
 
   close = await open(scope);
   expect(answersIn(scope).text).toBe(text);
   expect([one('[value="Cards"]').getAttribute("aria-pressed"), one<HTMLInputElement>('[value="Machines"]').checked, one<HTMLTextAreaElement>("textarea").value])
-    .toEqual(["true", false, "One\nTwo"]);
+    .toEqual(["true", true, "One\nTwo"]);
   close();
 
   // An older page around the frame passes on what says `panels: "answers"`, and it does not know the
@@ -154,7 +170,7 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   close();
 
   // A multi-step form can create its first named field at the end. Its submit button opens a draft.
-  const form = '<form data-answers><button>Review</button></form>';
+  const form = '<form data-answers><button type="button">Friday</button><button>Review</button></form>';
   expect(answersKind(form)).toBe("review");
   expect(answersKind('<form data-answers><button name="Day">Friday</button></form>')).toBe("press");
   expect(answersKind('<form data-answers><input name="Day"></form>')).toBe("form");
@@ -162,7 +178,10 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   const finalStep = "message:final";
   close = await open(finalStep, form);
   try {
-    one("form").insertAdjacentHTML("beforeend", '<input type="hidden" name="Day" value="Friday">');
+    one("button").addEventListener("click", () => {
+      one("form").insertAdjacentHTML("beforeend", '<input type="hidden" name="Day" value="Friday">');
+    });
+    userEvent(one("button"), "click");
     await settle();
     expect(answersIn(finalStep).text).toContain("Day: Friday");
   } finally {
@@ -175,7 +194,7 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   close = await open(own, `<form data-answers><button name="Size" value="S" aria-pressed="true">S</button><button name="Size" value="L">L</button></form>`);
   const sizes = [...document.querySelectorAll("button")];
   for (const button of sizes) button.onclick = () => { for (const other of sizes) other.setAttribute("aria-pressed", String(other === button)); };
-  sizes[1]!.click();
+  userEvent(sizes[1]!, "click");
   await settle();
   expect(answersIn(own).text).toBe("Answers in “Settings”:\n- Size: L");
   close();
@@ -276,14 +295,14 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
     hearAnswers(file.scope, page, page, { panels: "answers", first: false, form: 1, hidden: [], title: page, fields: [["Fern", ["Large"]]], initial: [["Fern", [initial]]] }, () => {});
     const reply = mount(PageReply, { target: document.body, props: { owner: { kind: "ticket", id: "t_2" }, conversationId: "ferns", file } });
     flushSync();
-    expect(document.querySelector("[data-answers-tile]")).not.toBeNull();
+    expect(!!document.querySelector("[data-answers-tile]")).toBe(!initial);
     await unmount(reply);
   };
   const restart = () => { vi.resetModules(); return import("../src/lib/replyAnswers.svelte"); };
-  await leave("filled", "");
   await leave("ready", "Large");
+  await leave("filled", "");
   let { replyAnswers } = await restart();
-  expect(replyAnswers("ferns").text).toBe("Answers in “filled”:\n- Fern: Large\n\nAnswers in “ready”:\n- Fern: Large");
+  expect(replyAnswers("ferns").text).toBe("Answers in “filled”:\n- Fern: Large");
   expect(replyAnswers("mosses").text).toBe("");
   replyAnswers("ferns").sent();
   ({ replyAnswers } = await restart());

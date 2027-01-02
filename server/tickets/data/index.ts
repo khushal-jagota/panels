@@ -573,7 +573,7 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
     if (!p)
       throw new PlannerError(
         'validation',
-        "Set ceiling_holder to the User or the Ticket's direct supervisor.",
+        "Set ceiling_holder to the User, the Ticket's direct supervisor or an agent.",
         { missing: ['ceiling_holder'] },
       );
     const cap =
@@ -583,9 +583,9 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
       admission.validate_worker_creation(o.brief, cap, m, supervisor(tx, o.principal.id));
     plan = initial_reviews(workflow, cap, p);
     // A Worker must name who reviews its Brief, so its name decides nothing about later stages.
-    if (o.stated_ceiling == null && (o.stated_holder == null || o.principal.kind === 'ticket'))
+    if (o.principal.kind === 'ticket' || (o.stated_ceiling == null && o.stated_holder == null))
       Object.assign(plan, set_reviewers);
-    // Somebody above a Worker always reviews the Brief that it wrote.
+    // The explicit Brief Reviewer takes precedence over the Worker type.
     if (o.principal.kind === 'ticket') plan[initial] = p;
   }
   const { ceiling, ceiling_holder } = review_plan(workflow, initial, plan);

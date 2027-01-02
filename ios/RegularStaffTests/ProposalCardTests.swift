@@ -170,23 +170,31 @@ final class ProposalCardTests: XCTestCase {
         let scope = AnswersScope(server: "https://home.test", owner: .manager(UUID().uuidString))
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let ours = try ["web/src/lib/proposalCard/insideFrame.js", "assets/htmlAnswers.js"].map { try String(contentsOf: root.appending(path: $0), encoding: .utf8) }.joined()
-        func open(_ script: String, asks: String = "Cards", until text: String) async throws {
+        func open(_ asks: String, dictate: Bool = false, until text: String) async throws {
             let frame = SealedFrame(page: SealedPage(baseCSS: "", script: ours), home: URL(string: "https://home.test")!)
             frame.answersScope = scope; frame.answersName = "Page"
-            let html = "<form data-answers><button name=\"Layout\" value=\"\(asks)\">\(asks)</button><input name=\"Seen\" type=\"hidden\"></form>"
-                + "<script>const card = document.querySelector('button'); \(script)</script>"
+            var loaded = false
+            frame.onAnswers = { loaded = true }
+            let html = """
+            <form data-answers><button name="Layout" aria-pressed="true">\(asks)</button><input name="Note" value="Default"></form>
+            <script>addEventListener("load", () => document.querySelector("button").click())</script>
+            """
             let run = Task { try? await frame.run(title: "Test", holds: .part, theme: .init(isDark: false, colors: [:])) { .init(text: html) } }
             defer { run.cancel() }
+            for _ in 0..<200 where !loaded { try await Task.sleep(for: .milliseconds(25)) }
+            XCTAssertTrue(loaded)
+            if dictate {
+                XCTAssertEqual(KeptAnswers.shared.summary(scope).count, 0)
+                frame.sendVoice(["voiceEnabled": true])
+                frame.sendVoice(["field": 1, "words": "More space"])
+            }
             for _ in 0..<200 where KeptAnswers.shared.summary(scope).text != text { try await Task.sleep(for: .milliseconds(25)) }
             XCTAssertEqual(KeptAnswers.shared.summary(scope).text, text)
         }
-        // The page marks its button itself, before our script hears the press.
-        try await open("card.onclick = () => card.setAttribute('aria-pressed', 'true'); addEventListener('load', () => setTimeout(() => card.click(), 50));", until: "Answers in “Page”:\n- Layout: Cards")
-        // The page hears its kept answer as a change. It writes later, because the kept answers fill each field in turn.
-        try await open("card.addEventListener('change', () => setTimeout(() => document.querySelector('input').setAttribute('value', card.getAttribute('aria-pressed'))));",
-                       until: "Answers in “Page”:\n- Layout: Cards\n- Seen: true")
-        // The agent wrote the page again with another question, so the old answers go.
-        try await open("", asks: "Rows", until: "")
+        let note = "Answers in “Page”:\n- Note: More space"
+        try await open("Cards", dictate: true, until: note)
+        try await open("Cards", until: note)
+        try await open("Rows", until: "")
         // A live page in a chat takes one answer, from any device. It shows the answer, and it takes another when the home gives it back.
         let link = try XCTUnwrap(ConversationFileLink(URL(string: "https://home.test/api/conversation/conversations/c/files/page_7_0")!, baseURL: URL(string: "https://home.test")!, label: "Pick.html").flatMap(MessagePageLink.init))
         let status = #"{"authority":"current","turn_running":false,"rest":{"latest_happened":null,"latest_tool":null,"permission_title_excerpt":null,"plan_progress":{"current_text_excerpt":null}},"answered_pages":["8:0"]}"#
@@ -240,7 +248,7 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertEqual(notes().filter { $0.values.contains("Open with the screen.") }, [.init(name: "Idea 3", values: ["Open with the screen."])])
         XCTAssertFalse(film.offersForm)
 
-        // The last step creates all five fields. A script cannot offer the draft or send it.
+        // The page cannot answer its five questions or offer the draft by itself.
         let home = URL(string: "https://home.test")!
         let steps = ChatPages()
         let final = steps.page(link, home: home, in: SealedPage(baseCSS: "", script: ours))
@@ -266,9 +274,16 @@ final class ProposalCardTests: XCTestCase {
         """
         let last = Task { try? await final.frame.run(title: "Replies", holds: .page, theme: .init(isDark: false, colors: [:])) { .init(text: question) } }
         defer { last.cancel(); KeptAnswers.shared.forget(final.scope) }
-        for _ in 0..<200 where final.frame.answersKind == nil || KeptAnswers.shared.summary(final.scope).count != 5 {
+        for _ in 0..<200 where final.frame.answersKind == nil || KeptAnswers.shared.answers(final.scope, page: link.address)?.fields.count != 5 {
             try await Task.sleep(for: .milliseconds(25))
         }
+        XCTAssertEqual(KeptAnswers.shared.summary(final.scope).count, 0)
+        // The form sends the five edits before the User asks to review them.
+        let edited = try XCTUnwrap(PageAnswers.Message([
+            "title": "Replies", "fields": (1...5).map { ["Reply \($0)", ["Keep"]] as [Any] },
+            "initial": [[Any]](), "form": 1, "hidden": [String]()
+        ]))
+        final.frame.hear(.answers(edited))
         XCTAssertEqual(final.frame.answersKind, .review)
         XCTAssertFalse(final.frame.offersForm)
         XCTAssertEqual(steps.replyRequest, 0)

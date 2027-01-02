@@ -360,8 +360,41 @@ test(
   async () => {
     const world = await open_world();
     const manager = await world.create_manager();
-    const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
     const agent = { kind: 'agent', id: 'codex/gpt-5.5/high' };
+    // A Worker can explicitly send another Worker's Brief to an agent.
+    const parent = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
+    await world.settle();
+    world.take();
+    const child = await world.worker(parent).request('POST', '/tickets', {
+      title: 'Independent check',
+      worker_type: 'coding',
+      brief: 'Check the figures.',
+      ceiling_holder: agent,
+    });
+    expect(child.body).toMatchObject({ id: expect.any(String) });
+    await world.end_turn(parent);
+    await world.settle({ busy_supervisors: true });
+    const check = await world.ticket(child.body.id);
+
+    const brief = child.body.id + '/needs_brief/' + agent.id;
+    expect(world.take()).toContainEqual(
+      expect.objectContaining({
+        to: 'reviewer:' + brief,
+        text: expect.stringContaining('Check the figures.'),
+      }),
+    );
+    const decision = await world
+      .reviewer(brief)
+      .request('POST', '/tickets/' + child.body.id + '/decision-operations/check-brief', {
+        decision: 'approve',
+        field: 'brief',
+        proposal_id: check.pending_proposal.proposal_id,
+      });
+    expect(decision.body.receipt.error).toBeFalsy();
+    expect((await world.ticket(child.body.id)).stage).toBe('needs_what_changes');
+    await world.settle();
+    world.take();
+    const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
     for (const program of ['codex_cloud', 'claude_cloud']) {
       const reviewer = { kind: 'agent', id: program + '/model/' };
       const refused = { error: { message: expect.stringContaining('only run Workers') } };

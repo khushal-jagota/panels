@@ -116,13 +116,13 @@ const TASTE = `WHAT MAKES A CARD GOOD
      itself, no middle dot between two texts. Do not say a thing twice.
   4. Space groups things. Use no boxes, no lines between sections and no filled bands.
   5. Colour has a meaning or is not there: good, bad, or a series in a chart. Never one for decoration. A date or a
-     risk is not "bad": words say it. Mark your pick with var(--strong) and weight, not with a filled band.
+     risk is not "bad": words say it. State your recommendation in words. Never mark an answer in advance.
   6. The words of the proposal are in the parts. The design adds short labels only, so that the text stays complete
      without it.
   7. A picture, a table or a chart comes directly after the sentence that introduces it, never before it or beside it.
   8. If the reader can choose, let them press the choice. Put <form data-answers> in the design with one button for each
      option, for example {{#options}}<button name="Take" value="{{name}}">{{name}}</button>{{/options}}.
-     Say what an approval without a press means.
+     Approval alone gives no answer to a question.
   Then read the card from its first line and ask: does anything come before I explained it? Do I know what a yes does? What can go? Does the phone still
   have the same order? Correct the design until the answers are good. Two rounds are normal.`;
 
