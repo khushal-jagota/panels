@@ -87,7 +87,6 @@ test('two periods in one act keep both page histories distinct and pass full day
         own: [],
         time_zone: 'UTC',
         pages: [{ id: 'jay', addresses: ['jay@example.test'] }],
-        same_address: (a, b) => a === b,
         ties: records.map((r) => r.placement),
         deals: [{ page: 'offer', opened: '2027-01-01', list: 'sales' }],
       },
