@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { OWNER, PlannerError } from '../../../core/contracts.ts';
 import { decide } from '../../../connections/permissions/logic/decide.ts';
@@ -13,7 +16,7 @@ const draft = {
   text: 'Turn left.',
 };
 const ok = (data: unknown): ActionAnswer => ({ state: 'done', result: { status: 200, data } });
-function fixture() {
+function fixture(path = '') {
   let approved = false;
   const bodies: string[] = [];
   const posts: { raw: string; threadId?: string }[] = [];
@@ -21,6 +24,24 @@ function fixture() {
   let found = false;
   const service = gmail(
     {
+      files: {
+        async hand_over(owner, answer) {
+          expect(owner).toEqual(OWNER);
+          expect(answer).toMatchObject({ state: 'done', result: { fileId: 'local' } });
+          return {
+            state: 'done',
+            result: { fileId: 'local', downloadUrl: '/files/connections/local' },
+          };
+        },
+        open(owner, id) {
+          expect([owner, id]).toEqual([OWNER, 'local']);
+          return { path, name: 'map.txt' };
+        },
+        forget(id) {
+          expect(id).toBe('local');
+          rmSync(path);
+        },
+      },
       async run(ctx, request) {
         expect(request.account).toBe(account);
         const { endpoint, query, body } = request.input as {
@@ -52,13 +73,29 @@ function fixture() {
               ],
             },
           },
-          { actions: 'request', input: request.input, script: ctx },
+          {
+            actions: request.tool
+              ? [{ tool: request.tool, effect: 'read', description: null }]
+              : 'request',
+            input: request.input,
+            script: ctx,
+          },
         );
         if (decision.state !== 'run') throw new PlannerError('agent_forbidden', 'blocked');
+        if (request.tool) {
+          expect(request.tool).toBe('download_attachment');
+          expect(request.input).toEqual({ messageId: 'in', attachmentId: 'file' });
+          return {
+            state: 'done',
+            result: { fileId: 'local', downloadUrl: 'https://connector.example/api/files/local' },
+          };
+        }
         if (endpoint.endsWith('/profile'))
           return ok({ emailAddress: 'sky@example.test', historyId: '10' });
         if (endpoint.endsWith('/history')) {
-          const ids = query.pageToken ? ['phone', 'news'] : ['in', 'deleted', 'phone'];
+          const ids = query.pageToken
+            ? ['phone', 'news', 'SPAM', 'TRASH']
+            : ['in', 'deleted', 'phone'];
           return ok({
             historyId: '15',
             nextPageToken: query.pageToken ? undefined : 'page',
@@ -69,9 +106,15 @@ function fixture() {
           if (query.q.startsWith('in:sent')) return ok(found ? { messages: [{ id: 'sent' }] } : {});
           if (query.q.startsWith('rfc822msgid:')) return ok({ messages: [{ id: 'parent' }] });
           expect(query.q).toContain('cc:"ivy@example.test"');
-          return ok(query.pageToken ? {} : { messages: [{ id: 'in' }], nextPageToken: 'older' });
+          return ok(
+            query.pageToken
+              ? {}
+              : {
+                  messages: [{ id: 'in' }, { id: 'SPAM' }, { id: 'TRASH' }],
+                  nextPageToken: 'older',
+                },
+          );
         }
-        if (endpoint.endsWith('/attachments/file')) return ok({ data: 'YWJj' });
         if (endpoint.endsWith('/deleted')) return failed('missing', 'Gone', 404);
         const id = endpoint.split('/').at(-1);
         if (query.format === 'full') bodies.push(id!);
@@ -79,7 +122,7 @@ function fixture() {
           id,
           threadId: 'thread',
           internalDate: '1000',
-          labelIds: id === 'phone' ? ['SENT'] : [],
+          labelIds: id === 'phone' ? ['SENT'] : [id],
           payload: {
             mimeType: 'multipart/mixed',
             headers: Object.entries({
@@ -160,7 +203,22 @@ test('Memory access does not grant People access. History includes phone sends a
   expect(await f.service.openFile('in', result.messages[0].files[1].id)).toEqual(
     Buffer.from('xyz'),
   );
-  expect(await f.service.openFile('in', 'file')).toEqual(Buffer.from('abc'));
+  expect(f.bodies).toEqual(['in', 'phone', 'in', 'in']);
+});
+test('People approval gates streamed files larger than the direct response limit', async ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'people-file-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'local');
+  const f = fixture(path);
+  await expect(f.service.openFile('in', 'file')).rejects.toThrow('cannot read');
+  f.approve();
+  const bytes = Buffer.alloc(22 * 1024 * 1024, 73);
+  writeFileSync(path, bytes);
+  const result = await f.service.openFile('in', 'file');
+  expect(bytes.equals(result)).toBe(true);
+  expect(existsSync(path)).toBe(false);
 });
 test('Replies keep the thread and an uncertain send can be checked without repeating it', async () => {
   const f = fixture();

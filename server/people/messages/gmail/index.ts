@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { PlannerError, type RequestContext } from '../../../core/contracts.ts';
 import { NO_ANSWER } from '../../../connections/contracts.ts';
 import type { ConnectionOperations } from '../../../connections/service.ts';
@@ -18,7 +19,9 @@ class ReadError extends Error {}
 class MissingMessage extends ReadError {}
 
 export function gmail(
-  connections: Pick<ConnectionOperations, 'run'>,
+  connections: Pick<ConnectionOperations, 'run'> & {
+    files: Pick<ConnectionOperations['files'], 'hand_over' | 'open' | 'forget'>;
+  },
   account: string,
   caller: RequestContext,
 ): MessageService {
@@ -55,12 +58,37 @@ export function gmail(
       if (!bytes) throw new ReadError('The file no longer exists.');
       return bytes;
     }
-    const result = await get<{ data: string }>(paths.attachment(id, file));
-    return Buffer.from(result.data, 'base64url');
+    // The connector streams downloads outside the size limit for JSON responses.
+    const { files } = connections;
+    try {
+      const answer = await connections.run(people, {
+        account,
+        tool: paths.download,
+        input: { messageId: id, attachmentId: file },
+      });
+      if (answer.state === 'done') {
+        const handed = await files.hand_over(caller.principal, answer);
+        if (handed.state === 'done') {
+          const { fileId, downloadUrl } = handed.result as { fileId: string; downloadUrl: string };
+          if (fileId && downloadUrl === '/files/connections/' + fileId) {
+            const { path } = files.open(caller.principal, fileId);
+            try {
+              return await readFile(path);
+            } finally {
+              files.forget(fileId);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      if (error instanceof PlannerError && error.code === 'agent_forbidden')
+        throw new ReadError('People cannot read this account.');
+    }
+    throw new ReadError('Could not download the mail attachment.');
   }
   async function read(id: string): Promise<Message[]> {
     const mail = await metadata(id);
-    if (mail.labelIds?.includes('DRAFT')) return [];
+    if (mail.labelIds?.some((label) => ['DRAFT', 'SPAM', 'TRASH'].includes(label))) return [];
     const headers = await envelope(mail);
     if (headers.newsletter) return [];
     const { payload } = await get<Mail>(paths.message(id), { format: 'full' });

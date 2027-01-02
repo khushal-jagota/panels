@@ -96,7 +96,7 @@ const BUILT_IN_SCRIPTS: Readonly<
   people: {
     own_switch: true,
     reads: {
-      gmail: { direct: gmail_reads },
+      gmail: gmail_reads,
     },
   },
   memory: { own_switch: true, reads: MEMORY },
