@@ -555,7 +555,8 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   await expect(pane.getByText(/^Working for /)).toHaveCount(0);
   await captureSuccess(page, join(evidence, 'activity-waiting.png'));
   // The card of a low sidebar row stays beside the cursor, and a press on it never answers the request below.
-  await page.setViewportSize({ width: 1320, height: 820 });
+  // At a narrow desktop width the preview overlaps both answers in the horizontal row.
+  await page.setViewportSize({ width: 760, height: 820 });
   for (const title of ['Garden shop', 'Harbor notes', 'Kitchen', 'Bakery', 'Book corner', 'Bike repair', 'Flower stall', 'Music room', 'Toy shop'])
     await api.post(server, '/api/managers', { title, project_id: project.id });
   const lowRow = page.locator('.manager-card', { hasText: 'Toy shop' }).locator('a.item-head');
@@ -574,12 +575,16 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     answers.push(`${route.request().url()} ${route.request().postData()}`);
     return route.abort();
   });
-  const press = async (name: RegExp) => {
+  const press = async (name: RegExp, covered: boolean) => {
     const button = (await pane.getByRole('button', { name }).boundingBox())!;
-    await page.mouse.click(button.x + 20, button.y + 10);
+    const point = { x: button.x + 20, y: button.y + 10 };
+    const hitsPreview = await page.evaluate(({ x, y }) =>
+      !!document.elementFromPoint(x, y)?.closest('[data-rail-hover-panel]'), point);
+    expect(hitsPreview).toBe(covered);
+    await page.mouse.click(point.x, point.y);
   };
   for (const name of [/Allow once/, /Deny/]) {
-    await page.mouse.move(1300, 100);
+    await page.mouse.move(745, 100);
     await expect(preview).toBeHidden();
     await page.locator('.manager-card', { hasText: 'Toy shop' }).locator('a.item-head').focus();
     // Tab alone after a click goes to the box of the page.
@@ -587,11 +592,11 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     await page.keyboard.press('Tab');
     await expect(preview).toContainText('Toy shop');
     await settleAnimations(page);
-    await press(name);
+    await press(name, true);
     await expect(preview).toBeHidden();
     expect(answers).toEqual([]);
   }
-  await press(/Deny/);
+  await press(/Deny/, false);
   await expect.poll(() => answers.join()).toContain('deny');
   await page.unroute('**/api/**');
   await post(server, '/api/test/signals/activity-ask/finish');
