@@ -65,12 +65,14 @@ it("keeps the view while its part, the older state and the place on the right ch
   find("[data-right-button]")!.click(); flushSync();
   find("[data-show-older]")!.click(); flushSync();
   expect(find("[data-note]")!.dataset.version).toBe("7");
+  expect(words.readOnly).toBe(true);
   find("[data-right-button]")!.click();
   props.address = { ...props.address, part: "quiet" }; flushSync();
   expect(find("[data-note]")!.dataset).toMatchObject({ part: "quiet" });
   expect(find("[data-note]")!.dataset.version).toBeUndefined();
   expect(find("[data-note] input")).toBe(words);
   expect(words.value).toBe("half a sen");
+  expect(words.readOnly).toBe(false);
   expect(find("[data-below]")).toBeNull();
 });
 
@@ -85,8 +87,10 @@ it("says that a thing is in the Bin and puts it back, and says that one is gone"
   find("[data-thing-in-bin] button")!.click();
   await expect.poll(() => find("[data-thing-in-bin]")).toBeNull();
   expect(find<HTMLInputElement>("[data-note] input")!.readOnly).toBe(false);
+  find("[data-right-button]")!.click(); flushSync();
   delete states["event:ev_1"];
   await client.invalidateQueries();
   await expect.poll(() => find("[data-thing-gone]")?.textContent).toBe("This event is not here any more.");
   expect(find("[data-note]")).toBeNull();
+  expect(find("[data-show-older]")).toBeNull();
 });

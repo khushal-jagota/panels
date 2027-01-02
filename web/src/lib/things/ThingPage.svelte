@@ -40,9 +40,11 @@
     return () => { if (latest === next) added = latest = null; };
   });
 
-  let rightOpen = $state(false);
+  const gone = $derived(described.data?.is === "gone");
+  let rightWanted = $state(false);
+  const rightOpen = $derived(rightWanted && !gone);
   let version = $state<number | null>(null);
-  function closeRight(): void { rightOpen = false; version = null; }
+  function closeRight(): void { rightWanted = false; version = null; }
 
   let error = $state<unknown>(null);
   let puttingBack = $state(false);
@@ -79,7 +81,7 @@
 
 {#snippet controls()}
   {@render added?.controls?.()}
-  {#if parts.right && described.data?.is !== "gone"}<parts.right.button {thing} open={rightOpen} toggle={() => rightOpen ? closeRight() : (rightOpen = true)} />{/if}
+  {#if parts.right && !gone}<parts.right.button {thing} open={rightOpen} toggle={() => rightOpen ? closeRight() : (rightWanted = true)} />{/if}
   <PageActionsMenu groups={[...added?.menu ?? [], openEntries(thing, address.part, (failed) => { error = failed; })]} />
 {/snippet}
 
@@ -88,7 +90,7 @@
     <PageLine mark={back.leads && !phonePlace.on ? backButton : undefined} facts={[]} {controls} foldControls />
     <div class="thing-scroll" data-page-scroll>
       {#if error}<div class="thing-words"><ErrorLine {error} /></div>{/if}
-      {#if described.data?.is === "gone"}
+      {#if gone}
         <p class="thing-words" data-thing-gone>This {screen.name} is not here any more.</p>
       {:else}
         {#if described.data?.is === "in_bin"}
@@ -99,7 +101,7 @@
         <ResourceState shape="document" error={described.error} hasData={described.data !== undefined} loadingText="Loading...">
           <LazyRegion promise={view} shape="document">
             {#await view then { default: View }}
-              <View id={thing.id} part={address.part} readOnly={described.data?.is === "in_bin"} {version} />
+              <View id={thing.id} part={address.part} readOnly={described.data?.is === "in_bin" || version !== null} {version} />
             {:catch failed}<div class="thing-words"><ErrorLine error={failed} /></div>{/await}
           </LazyRegion>
         </ResourceState>

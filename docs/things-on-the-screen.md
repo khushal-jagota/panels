@@ -16,7 +16,7 @@ The one way to open a thing, such as an event, a page or a list, and to come bac
 
 `App.svelte` shows `ThingPage` for the address of a kind that has a screen. The view loads beside the question to the home and does not wait for it. The home answers that the thing is there, in the Bin or gone. In the Bin, the view is read only and a line above it offers "Put back". A thing that is gone has one line in place of the view.
 
-Another part of the same thing keeps the page and its view, so half-typed words stay. The same is true when a person looks at an older state.
+Another part of the same thing keeps the page and its view, so half-typed words stay. The same is true when a person looks at an older state, and the view is read only until they leave it.
 
 An address that no kind of this window knows can come from a newer home. The window then asks for the new release.
 
