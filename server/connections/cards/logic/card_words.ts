@@ -1,3 +1,4 @@
+import { outlook_changes } from '../../connector/outlook_calendar.ts';
 import { FILE_ACCEPTED, IMESSAGE, personal_reply } from '../../../shared/message_replies.ts';
 import { actionRequest, cardParts, visible } from '../../../shared/connection_answers.ts';
 import type {
@@ -16,6 +17,10 @@ const is_added = (service: string): boolean => service.startsWith('mcp:');
 /** `send_email` reads "Send email". A tool of an added address keeps the name that its service gave. */
 export function tool_label(service: string, tool: string): string {
   if (is_added(service)) return tool;
+  if (service === 'outlook_calendar') {
+    const action = outlook_changes.find((a) => a.tool === tool);
+    if (action) return action.description;
+  }
   const label = tool_words(tool).join(' ');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }

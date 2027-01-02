@@ -19,7 +19,14 @@ import { ConnectorProcess } from '../connector/process.ts';
 import { fill_store, new_key, passphrase } from '../vault.ts';
 
 const ADMIN = 'a'.repeat(40);
-const SERVICES = ['github', 'googlecalendar', 'gmail', 'googledrive', 'bouncer'];
+const SERVICES = [
+  'github',
+  'outlook_calendar',
+  'googlecalendar',
+  'gmail',
+  'googledrive',
+  'bouncer',
+];
 const REPOSITORY = { owner: 'me', repo: 'toy' };
 
 /** Risk: the person allows one tool on one thing, and the input sends the request to another. */
@@ -95,9 +102,11 @@ export async function check_tool_addresses(children: OwnedChildProcesses): Promi
     syncBuiltinESMExports();
     cleanups.push(watch_addresses());
     let version: string | null = null;
+    let prefer: string | null = null;
     const invented_network = (async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       version = request.headers.get('if-match');
+      prefer = request.headers.get('prefer');
       sent.push({
         line: `${request.method} ${request.url}`,
         body: await request.text(),
@@ -180,6 +189,39 @@ export async function check_tool_addresses(children: OwnedChildProcesses): Promi
       expect(JSON.parse(request.body)).not.toHaveProperty('guestsCanInviteOthers');
       expect(version).toBeNull();
     }
+
+    const outlook = {
+      ...account,
+      service: 'outlook_calendar',
+      connector_service: 'outlook_calendar',
+      service_name: 'Outlook Calendar',
+    };
+    const body = {
+      hideAttendees: true,
+      reminderMinutesBeforeStart: 10,
+      singleValueExtendedProperties: [
+        { id: 'String {9799c85d-57ee-47a2-a452-d7a46846fb29} Name Reminders', value: '[]' },
+      ],
+    };
+    const edit_outlook = (home: boolean) =>
+      act(
+        client,
+        outlook,
+        'login-outlook_calendar',
+        'update_event',
+        { eventId: 'one', body, ifMatch: 'W/"seen"' },
+        async () => false,
+        home,
+      );
+    sent.length = 0;
+    expect((await edit_outlook(true)).result).toEqual({ state: 'done', result: { id: 'me' } });
+    expect(sent[0]!.line).toBe('PATCH https://graph.microsoft.com/v1.0/me/events/one');
+    expect(JSON.parse(sent[0]!.body)).toEqual(body);
+    expect(version).toBe('W/"seen"');
+    expect(prefer).toContain('IdType="ImmutableId"');
+    sent.length = 0;
+    await edit_outlook(false);
+    expect(sent).toHaveLength(0);
 
     const file = (path: string) => ({ ...REPOSITORY, path, message: 'x', sha: 'a' });
     const label = (name: string) => ({ ...REPOSITORY, name });

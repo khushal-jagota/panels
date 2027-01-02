@@ -1,3 +1,4 @@
+import { outlook_changes } from './connector/outlook_calendar.ts';
 import { IMessages, mac_tools } from './imessage/index.ts';
 import type { Macs } from '../executor/imessage/channel.ts';
 import {
@@ -179,6 +180,7 @@ export class ConnectionOperations {
     if (row.service === IMESSAGE) return mac_tools;
     if (message_service(row.service)) return message_tools;
     const listed = await this.runtime.client.tools(row.connector_service, row.mcp_address !== null);
+    if (row.service === 'outlook_calendar') return [...listed, ...outlook_changes];
     return [...listed, ...(this.program(row)?.tools ?? [])];
   }
   /** Git works also when the connector does not, so its own lines need no list of the connector. */
@@ -227,6 +229,8 @@ export class ConnectionOperations {
   async run(ctx: Caller, request: ActionRequest, made_for?: MadeFor): Promise<ActionAnswer> {
     const row = this.accounts.find(request.account);
     const tool = request.tool === null ? null : await this.find_tool(row, request.tool);
+    if ('principal' in ctx && tool && outlook_changes.includes(tool))
+      throw new PlannerError('validation', 'Use Calendar to manage Outlook calendars.');
     const messaging = message_service(row.service);
     if (messaging && !tool && 'principal' in ctx)
       throw new PlannerError('validation', 'Choose a listed message tool.');
