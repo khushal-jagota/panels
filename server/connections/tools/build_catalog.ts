@@ -27,6 +27,11 @@ const listed = new Map(
 const OURS: Readonly<Record<string, Omit<ListedApp, 'service'>>> = {
   [IMESSAGE]: { searchAliases: ['Apple Messages'], categories: [{ displayName: 'Communication' }] },
   [PERSONAL_WHATSAPP]: { ...listed.get('whatsapp'), searchAliases: ['Personal WhatsApp'] },
+  zernio: {
+    searchAliases: ['Late', 'social media', 'schedule posts'],
+    categories: [{ displayName: 'Social' }],
+    iconSpritePosition: { x: 2051, y: 2051 },
+  },
   circleback: {
     searchAliases: ['meeting notes'],
     categories: [{ displayName: 'AI' }, { displayName: 'Productivity' }],

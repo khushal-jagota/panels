@@ -8,7 +8,11 @@ import { readFileSync } from 'node:fs';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { requestOrigin } from '../../core/http/origin.ts';
 import { PLAIN_LOOK } from '../sealed_page.ts';
-import { runs_closed_scripts } from '../../shared/closedPages.ts';
+import {
+  CLOSED_PAGE_POLICY,
+  LOCAL_SCRIPT_SOURCES,
+  runs_closed_scripts,
+} from '../../shared/closedPages.ts';
 import { ABOUT_LEFT_OUT, ABOUT_SCRIPTS, ABOUT_SCRIPTS_ON_IPHONE } from './configuration.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -27,10 +31,6 @@ const OURS = [
 /** The web app sends this one along with the final page of Review. */
 const REVIEW_PAGE = read('../../../web/src/lib/reviewPage/insidePage.js');
 
-const POLICY =
-  "sandbox allow-scripts allow-forms; default-src data: blob:; style-src 'unsafe-inline' data: blob:; " +
-  "frame-src 'none'; object-src 'none'; form-action 'none'; script-src ";
-const ALL_SCRIPTS = "'unsafe-inline' 'unsafe-eval' data: blob:";
 const OUR_SCRIPTS = [AROUND, OURS, WITHOUT_SCRIPTS, REVIEW_PAGE]
   .map((script) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`)
   .join(' ');
@@ -73,7 +73,10 @@ export function send_closed_page(
   reply
     .header('cache-control', 'no-store')
     .header('vary', 'user-agent')
-    .header('content-security-policy', POLICY + (runs ? ALL_SCRIPTS : OUR_SCRIPTS) + media)
+    .header(
+      'content-security-policy',
+      CLOSED_PAGE_POLICY + (runs ? LOCAL_SCRIPT_SOURCES : OUR_SCRIPTS) + media,
+    )
     .type('text/html; charset=utf-8');
   const title = /<title[^>]*>([^<]*)/i.exec(page?.html ?? '')?.[1];
   const attributes = [

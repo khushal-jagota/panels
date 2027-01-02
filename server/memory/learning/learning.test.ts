@@ -13,7 +13,7 @@ import {
 } from './testing/past.ts';
 import { hidden, hidden_forms, visible, visible_forms } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
-import { readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { basename, join, dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OWNER, type Principal } from '../../core/contracts.ts';
@@ -54,6 +54,8 @@ import { original_lines } from './guidance.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
+import * as browser from './rendered_page.ts';
+import { static_page } from './html.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
 import { home_with_two_accounts } from './testing/two_accounts.ts';
@@ -2630,3 +2632,169 @@ async function filer_has_web_tools() {
   expect(seen_web.filter((entry) => entry.kind === 'other').every((e) => !e.web)).toBe(true);
   expect(pages.get('concepts/slideshow-ads')).toContain('Short captions.');
 }
+
+test('the offline fallback keeps nested documents and excludes page code and hidden values', () => {
+  expect(
+    static_page(
+      '<head><title>Tab</title></head><style>body{color:red}</style><p onclick="go()">Oak &amp; ash</p><script>hidden()</script><div hidden>Hazel</div><p>Elm</p>',
+    ),
+  ).toBe('Oak & ash\nHazel\nElm');
+  expect(static_page('<span>First</span><span>17</span><span>Second</span>')).toBe(
+    'First 17 Second',
+  );
+  expect(static_page('<!doctype html><head><title>Tab</title><h1>Maple</h1><p>Oak</p>')).toBe(
+    'Maple\nOak',
+  );
+  expect(
+    static_page(`<iframe srcdoc="<style>p{color:red}</style><p>First</p><iframe srcdoc='&lt;p&gt;Second&lt;/p&gt;'></iframe><script>noise()</script>"></iframe>
+    <input type=submit value="Approve plan"><input value="Prefilled"><input type=hidden value="Omit"><input type=password value="Omit">`),
+  ).toBe('First\nSecond\nApprove plan\nPrefilled');
+});
+
+test('memory keeps inactive screens and adds script text once', async (context) => {
+  const { chromium } = await import('playwright-core');
+  const trial = learning_with(() => READING);
+  vi.useRealTimers();
+  const id = add_invented_ticket(
+    trial.database,
+    ticket({ proposals: { what_changes: '[Plants](artifacts/plants.html)' } }),
+  );
+  const folder = join(filesRoot(fixture_path(trial.database), 'ticket'), id, 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  const html = `
+    <!doctype html><head><title>Plant list</title>
+    <style>.inactive { display:none }</style>
+    <p>Maple</p><section hidden>Hazel</section>
+    <div class="inactive">Elm</div><div style="display:none">Alder</div>
+    <details><summary>Conifers</summary>Pine</details>
+    <p id="output">Oak</p>
+    <div id="seeds"></div><div id="leaves"></div><div id="roots"></div><div id="offline"></div>
+    <iframe srcdoc="<p>Poplar</p><iframe srcdoc='&lt;p&gt;Juniper&lt;/p&gt;'></iframe><style>p{color:teal}</style><script>document.body.append('Holly')</script>"></iframe>
+    <iframe id="panel"></iframe><div id="grove"></div><div id="shelf"></div>
+    <input type="submit" value="Approve plan"><input value="Prefilled"><input id="edited">
+    <img alt=""><input hidden value="Concealed"><input type="hidden" value="Concealed"><input type="password" value="Masked">
+    <script src="data:text/javascript,seeds.textContent='Birch'"></script>
+    <script>
+      document.body.append(document.createTextNode(''));
+      localStorage.setItem('first','Larch');
+      sessionStorage.setItem('second','Fir');
+      document.cookie='tree=Rowan';
+      if(document.cookie==='tree=Rowan') shelf.textContent=localStorage.getItem('first')+' '+sessionStorage.getItem('second');
+      panel.srcdoc='<p>Aspen</p><iframe srcdoc="&lt;p&gt;Ash&lt;/p&gt;"></iframe>';
+      grove.attachShadow({mode:'closed'}).innerHTML='<style>p{color:teal}</style><p>Sycamore</p>';
+      edited.value='Cypress';
+      const worker = new Worker(URL.createObjectURL(new Blob(["postMessage('Magnolia')"],{type:'text/javascript'})));
+      worker.onmessage = event => { document.body.append(event.data); worker.terminate(); };
+      document.getElementById('output').textContent = 'Spruce';
+      eval("leaves.textContent='Cedar'");
+      const script = document.createElement('script');
+      script.src = URL.createObjectURL(new Blob(["roots.textContent='Beech'"],{type:'text/javascript'}));
+      document.body.append(script);
+      fetch('https://outside.invalid/').catch(()=> offline.textContent='Willow');
+    </script>`;
+  writeFileSync(join(folder, 'plants.html'), html);
+  const rendered = [
+    'Maple',
+    'Hazel',
+    'Elm',
+    'Alder',
+    'Conifers',
+    'Pine',
+    'Spruce',
+    'Birch',
+    'Cedar',
+    'Beech',
+    'Willow',
+    'Poplar',
+    'Juniper',
+    'Holly',
+    'Aspen',
+    'Ash',
+    'Sycamore',
+    'Larch Fir',
+    'Approve plan',
+    'Prefilled',
+    'Cypress',
+    'Magnolia',
+  ];
+  // The isolated test home normally has no Chromium. Supply the same text after the script runs.
+  if (!existsSync(chromium.executablePath())) {
+    const render = vi.spyOn(browser, 'rendered_page').mockResolvedValue(rendered);
+    context.onTestFinished(() => {
+      render.mockRestore();
+    });
+  }
+  const queue = new LearningQueue(trial.database);
+  queue.add({ kind: 'ticket', subject_id: id, moment: String(START - 3600) }, START);
+  const reading = await trial.learning.read_note(queue.next(START)[0]!, 'UTC');
+  await trial.learning.save_note(reading);
+  for (const copy of [reading.points.join(' '), JSON.stringify([...trial.originals])]) {
+    for (const word of ['Oak', ...rendered]) expect(copy.split(word)).toHaveLength(2);
+    expect(copy).not.toMatch(
+      /getElementById|textContent|inactive|display:none|Plant list|createObjectURL|outside.invalid|Concealed|Masked|color:teal|attachShadow|document.cookie/,
+    );
+  }
+});
+
+// A checkpoint can leave only the middle of a page and an unrelated remark.
+test('filing keeps long page text and replaces old HTML parts before a retry', async () => {
+  const trial = learning_with(() => READING);
+  const id = add_invented_ticket(
+    trial.database,
+    ticket({ proposals: { what_changes: '[Garden](artifacts/garden.html)' } }),
+  );
+  const folder = join(filesRoot(fixture_path(trial.database), 'ticket'), id, 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  const html =
+    '<p>Plants &amp; trees</p><!--' +
+    'private implementation '.repeat(7000) +
+    '--><p>' +
+    'Apple tree. '.repeat(6000) +
+    'Last pear.</p>';
+  writeFileSync(join(folder, 'garden.html'), html);
+  const queue = new LearningQueue(trial.database);
+  const work = { kind: 'ticket' as const, subject_id: id, moment: String(START - 3600) };
+  queue.add(work, START);
+  const reading = await trial.learning.read_note(queue.next(START)[0]!, 'UTC');
+  await trial.learning.save_note(reading);
+  const stored = JSON.stringify([...trial.originals]);
+  const sent_parts = reading.points
+    .filter((point) => point.includes('"page_text":true'))
+    .map((point) => JSON.parse(point.split('\n')[2]!).text);
+  expect(sent_parts).toHaveLength(2);
+  for (const copy of [stored, sent_parts.join('')]) {
+    expect(copy).toContain('Plants & trees');
+    expect(copy).toContain('Last pear.');
+    expect(copy).not.toContain('private implementation');
+    expect(copy.match(/Apple tree\./g)).toHaveLength(6000);
+  }
+  const note = reading.draft!.slug;
+  const path = 'artifacts/garden.html';
+  const label = 'Garden';
+  const data = { path, label, text: html };
+  trial.originals.set('proposal-what_changes-2-1', data);
+  const part = { path, result: label, part: 2, total: 4, text: html.slice(64000, 128000) };
+  queue.file(
+    work,
+    START,
+    note,
+    [],
+    [
+      '### Thing 1\nKeep this remark.',
+      '### Thing 2\nFinished work. Attribute to the document.\n' + JSON.stringify(part),
+    ],
+    {},
+  );
+  trial.database.write((tx) =>
+    tx.run("UPDATE learning_work SET state='set_aside',attempts=5 WHERE subject_id=?", [id]),
+  );
+  await trial.work_after();
+  const sent = trial.asked
+    .filter((q) => q.use)
+    .map((q) => q.text)
+    .join(' ');
+  expect(sent).toContain('Keep this remark.');
+  expect(sent).toContain('Last pear.');
+  expect(sent).not.toContain('private implementation');
+  expect(trial.state(id)).toMatchObject({ state: 'done' });
+});

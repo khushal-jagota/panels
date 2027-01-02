@@ -45,7 +45,7 @@ import type {
 } from './contracts.ts';
 import { Selection, message_sequence } from './data/selection.ts';
 import { belongs as in_scope, changes_lens } from './logic/layout.ts';
-import { live_output_facts, read_status } from './status.ts';
+import { live_output_facts, patch_live_status, read_status } from './status.ts';
 import { read_answer } from '../../database_readers/index.ts';
 import type { PageAnswer } from './opening.ts';
 import {
@@ -469,6 +469,7 @@ export async function* conversation_view_frames(
   status_deltas = false,
 ): AsyncGenerator<LiveFrame | null> {
   let previous: ConversationViewStatus | undefined;
+  let last_status: ConversationViewStatus | undefined;
   // One continuation per subscription. Never retain a database reader.
   let prior: ReturnType<typeof open_turn>;
   const live = runtime.live_tail;
@@ -508,6 +509,7 @@ export async function* conversation_view_frames(
         gone.signal,
       );
       after = snapshot.coverage.through_sequence;
+      last_status = snapshot.status;
       if (status_deltas) previous = snapshot.status;
       yield frame('snapshot', snapshot);
       if (snapshot.page.items.length) {
@@ -534,10 +536,34 @@ export async function* conversation_view_frames(
         }
         return;
       }
-      const facts = await runtime_facts(runtime, conversation_id);
+      const needs_db_read = subscription.consume_db_read();
+      const facts =
+        !needs_db_read && last_status !== undefined
+          ? await runtime.runtime_facts(conversation_id)
+          : await runtime_facts(runtime, conversation_id);
       const current_after: number = after ?? 0;
-      const result: ViewTailChanges | null = runtime.database.read(
-        (sql): ViewTailChanges | null => {
+      let result: ViewTailChanges | null;
+      if (
+        !needs_db_read &&
+        last_status !== undefined &&
+        facts.running === last_status.turn_running
+      ) {
+        result = {
+          kind: 'changes' as const,
+          conversation_id,
+          protocol_version: VIEW_PROTOCOL_VERSION,
+          projection_version: VIEW_PROJECTION_VERSION,
+          lens,
+          from_sequence: current_after,
+          coverage: { through_sequence: current_after },
+          upserts: [],
+          scope_changes: [],
+          removed_keys: [],
+          invalidated_scopes: [],
+          status: patch_live_status(last_status, live_output_facts(live, conversation_id, lens)),
+        };
+      } else {
+        result = runtime.database.read((sql): ViewTailChanges | null => {
           const view = new Selection(
             sql,
             conversation_id,
@@ -582,9 +608,9 @@ export async function* conversation_view_frames(
           );
           prior = open_turn(view, lens);
           return changes;
-        },
-      );
-      if (result) await finish_items(runtime, conversation_id, result.upserts);
+        });
+        if (result) await finish_items(runtime, conversation_id, result.upserts);
+      }
       if (
         result === null ||
         (result.upserts.some((item) => item.kind === 'row' && item.linked_media) &&
@@ -608,6 +634,7 @@ export async function* conversation_view_frames(
       } else {
         yield frame('changes', result);
       }
+      last_status = result.status;
       if (status_deltas) previous = result.status;
     }
   } finally {

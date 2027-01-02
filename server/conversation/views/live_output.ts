@@ -42,6 +42,11 @@ interface LiveConversation {
   spool_pending: Buffer[];
   spool_pending_bytes: number;
   spool_bytes: number;
+  head_chunks: Buffer[];
+  head_bytes: number;
+  head_text: string | null;
+  head_decoder: TextDecoder | null;
+  head_finalized: boolean;
   output_generation: number;
   latest_tool_id: string | null;
   tool_progress: Map<string, ToolProgressEntry>;
@@ -57,6 +62,7 @@ export class ViewSubscription {
   overflow = false;
   closed = false;
   #wake = false;
+  #needs_db_read = false;
   #waiting: (() => void) | null = null;
   constructor(
     owner: ConversationViewLiveOutput,
@@ -69,9 +75,12 @@ export class ViewSubscription {
     this.lens = lens;
     this.transcript = transcript;
   }
-  notify(options: { durable: boolean }): void {
+  notify(options: { durable: boolean; live_only?: boolean }): void {
     if (this.closed) {
       return;
+    }
+    if (!options.live_only) {
+      this.#needs_db_read = true;
     }
     if (options.durable) {
       this.pending_changes++;
@@ -80,6 +89,11 @@ export class ViewSubscription {
       }
     }
     this.#signal();
+  }
+  consume_db_read(): boolean {
+    const needed = this.#needs_db_read;
+    this.#needs_db_read = false;
+    return needed;
   }
   #signal(): void {
     this.#wake = true;
@@ -185,6 +199,11 @@ export class ConversationViewLiveOutput {
         spool_pending: [],
         spool_pending_bytes: 0,
         spool_bytes: 0,
+        head_chunks: [],
+        head_bytes: 0,
+        head_text: null,
+        head_decoder: null,
+        head_finalized: false,
         output_generation: 0,
         latest_tool_id: null,
         tool_progress: new Map(),
@@ -270,6 +289,11 @@ export class ConversationViewLiveOutput {
     state.spool_pending = [];
     state.spool_pending_bytes = 0;
     state.spool_bytes = 0;
+    state.head_chunks = [];
+    state.head_bytes = 0;
+    state.head_text = null;
+    state.head_decoder = null;
+    state.head_finalized = false;
     state.latest_tool_id = null;
     state.tool_progress.clear();
     state.output_generation++;
@@ -324,6 +348,11 @@ export class ConversationViewLiveOutput {
         state.spool_pending = [];
         state.spool_pending_bytes = 0;
         state.spool_bytes = 0;
+        state.head_chunks = [];
+        state.head_bytes = 0;
+        state.head_text = null;
+        state.head_decoder = null;
+        state.head_finalized = false;
         state.output_generation++;
         state.revision++;
       } else if (payload.kind === 'tool_call_finished' && state.spool !== null) {
@@ -351,6 +380,32 @@ export class ConversationViewLiveOutput {
       if (frame instanceof event.AgentMessageDeltaFrame) {
         const encoded = Buffer.from(frame.text_delta);
         if (encoded.byteLength > 0) {
+          if (!state.head_finalized) {
+            const limit = BODY_CHUNK_BYTES + 3;
+            const take = Math.min(encoded.byteLength, limit - state.head_bytes);
+            if (take > 0) {
+              const slice = take === encoded.byteLength ? encoded : encoded.subarray(0, take);
+              state.head_chunks.push(slice);
+              state.head_bytes += take;
+              if (state.head_bytes < BODY_CHUNK_BYTES) {
+                state.head_decoder ??= new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+                state.head_text =
+                  (state.head_text ?? '') + state.head_decoder.decode(slice, { stream: true });
+              } else {
+                state.head_decoder = null;
+                state.head_text = null;
+                if (state.head_bytes >= limit) {
+                  const combined =
+                    state.head_chunks.length === 1
+                      ? state.head_chunks[0]
+                      : Buffer.concat(state.head_chunks, state.head_bytes);
+                  state.head_text = ConversationViewLiveOutput.#decode_head(combined);
+                  state.head_chunks = [];
+                  state.head_finalized = true;
+                }
+              }
+            }
+          }
           state.spool_pending.push(encoded);
           state.spool_pending_bytes += encoded.byteLength;
           state.spool_bytes += encoded.byteLength;
@@ -368,8 +423,10 @@ export class ConversationViewLiveOutput {
         state.latest_tool_id = frame.tool_call_id;
       }
     }
+    const live_only =
+      frame instanceof event.AgentMessageDeltaFrame || frame instanceof event.ToolCallProgressFrame;
     for (const watcher of [...(this.#subscriptions.get(conversation_id) ?? [])]) {
-      watcher.notify({ durable: false });
+      watcher.notify({ durable: false, live_only });
     }
   }
   publish_status_changed(conversation_id: string): void {
@@ -435,6 +492,30 @@ export class ConversationViewLiveOutput {
   }
   latest_tool_id(conversation_id: string): string | null {
     return this.#conversations.get(conversation_id)?.latest_tool_id ?? null;
+  }
+  static #decode_head(encoded: Buffer): string {
+    let end = Math.min(BODY_CHUNK_BYTES, encoded.length);
+    while (end < encoded.length && (encoded[end] & 0xc0) === 0x80) {
+      end--;
+    }
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+      encoded.subarray(0, end),
+    );
+  }
+  head_text(conversation_id: string): string | null {
+    const state = this.#conversations.get(conversation_id);
+    if (!state?.spool || state.spool_bytes === 0) {
+      return null;
+    }
+    if (state.head_text !== null) {
+      return state.head_text;
+    }
+    const combined =
+      state.head_chunks.length === 1
+        ? state.head_chunks[0]
+        : Buffer.concat(state.head_chunks, state.head_bytes);
+    state.head_text = ConversationViewLiveOutput.#decode_head(combined);
+    return state.head_text;
   }
   static #decode_chunk(
     encoded: Buffer,

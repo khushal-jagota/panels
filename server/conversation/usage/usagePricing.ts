@@ -148,12 +148,22 @@ function stripVariantSuffix(key: string): string {
 }
 
 const UNPRICEABLE_MODELS = new Set(['<synthetic>', 'synthetic']);
+const rateLookupCache = new WeakMap<RateTable, Map<string, ModelRate | null>>();
 
 export function lookupRate(table: RateTable, model: string): ModelRate | null {
+  let cache = rateLookupCache.get(table);
+  if (cache === undefined) {
+    cache = new Map();
+    rateLookupCache.set(table, cache);
+  }
+  const cached = cache.get(model);
+  if (cached !== undefined) return cached;
   const key = stripVariantSuffix(normalizeRateKey(model));
   const bareName = bareModelName(key);
-  if (bareName.length === 0 || UNPRICEABLE_MODELS.has(bareName)) return null;
-  return table.get(key) ?? null;
+  const result =
+    bareName.length === 0 || UNPRICEABLE_MODELS.has(bareName) ? null : (table.get(key) ?? null);
+  if (cache.size < 1024) cache.set(model, result);
+  return result;
 }
 
 function selectRecordRate(
@@ -222,4 +232,33 @@ export function cacheSavingsUsd(
   const rate = selectRecordRate(table, model, totals, overrides);
   if (rate === null) return 0;
   return totals.cachedInputTokens * (rate.inputCostPerToken - rate.cacheReadCostPerToken);
+}
+
+export function priceUsageAndCacheSavings(
+  table: RateTable,
+  model: string,
+  totals: UsageTokenTotals,
+  reportedCostUsd: number | null,
+  overrides?: RateTable,
+  cacheCreation1hTokens = 0,
+): PricedUsage & { readonly cacheSavingsUsd: number } {
+  const rate = selectRecordRate(table, model, totals, overrides);
+  const savings =
+    rate === null
+      ? 0
+      : totals.cachedInputTokens * (rate.inputCostPerToken - rate.cacheReadCostPerToken);
+  const override = overrides?.get(model.trim());
+  if (override === undefined && reportedCostUsd !== null && Number.isFinite(reportedCostUsd)) {
+    return { costUsd: reportedCostUsd, costSource: 'providerReported', cacheSavingsUsd: savings };
+  }
+  if (rate === null) return { costUsd: 0, costSource: 'unpriced', cacheSavingsUsd: 0 };
+  const oneHourTokens = Math.min(totals.cacheCreationTokens, Math.max(0, cacheCreation1hTokens));
+  const oneHourRate = rate.cacheCreation1hCostPerToken ?? rate.cacheCreationCostPerToken;
+  const costUsd =
+    totals.uncachedInputTokens * rate.inputCostPerToken +
+    totals.cachedInputTokens * rate.cacheReadCostPerToken +
+    (totals.cacheCreationTokens - oneHourTokens) * rate.cacheCreationCostPerToken +
+    oneHourTokens * oneHourRate +
+    totals.outputTokens * rate.outputCostPerToken;
+  return { costUsd, costSource: 'modelPriced', cacheSavingsUsd: savings };
 }

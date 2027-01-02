@@ -11,10 +11,20 @@ import {
 import { NOT_TAKEN } from '../core/http/not_taken.ts';
 import { moved_page } from './moved_page.ts';
 
+let cached_location_key: string | null = null;
+let cached_location_headers: Record<string, string> | null = null;
+
 function location_headers(location: ServerLocation): Record<string, string> {
-  return bothNames({
+  const key = `${location.server_id}|${location.move_number}|${location.state}|${location.server_url ?? ''}`;
+  if (cached_location_key === key && cached_location_headers !== null) {
+    return cached_location_headers;
+  }
+  const headers = bothNames({
     [SERVER_LOCATION_HEADER]: Buffer.from(JSON.stringify(location)).toString('base64url'),
   });
+  cached_location_key = key;
+  cached_location_headers = headers;
+  return headers;
 }
 /** The same headers as raw lines, for an answer that Node does not write. */
 export function location_lines(location: ServerLocation): string[] {
@@ -48,7 +58,13 @@ export function install_server_link(app: FastifyInstance, read: () => ServerLoca
         return reply.type('text/html; charset=utf-8').send(moved_page(location.server_url!));
       return reply.send(location);
     }
-    if (!new URL(request.url, 'http://server').pathname.startsWith('/api/executor/')) return;
+    const rawUrl = request.url;
+    if (
+      !rawUrl.startsWith('/api/executor/') &&
+      (rawUrl.startsWith('/') ||
+        !new URL(rawUrl, 'http://server').pathname.startsWith('/api/executor/'))
+    )
+      return;
     const identity = request.headers[SERVER_ID_HEADER];
     const number = request.headers[MOVE_NUMBER_HEADER];
     // Adjacent older peers send neither header; new peers always send both.
