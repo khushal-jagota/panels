@@ -2503,6 +2503,9 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270320_kept_files() {
+    return { read: (sql) => sql.all('SELECT * FROM kept_files'), expected: [] };
+  },
   ts_20270318_hot_partial_indexes() {
     // Hot partial and secondary indexes keep queries off full-table scans without changing data.
     const plan = (sql: ReadSql, query: string, params: readonly (string | number)[] = []) =>

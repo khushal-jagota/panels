@@ -19,6 +19,7 @@ interface KindAddress {
 
 /** The one list of kinds. The home and the screens both read it. */
 export const THING_KINDS = {
+  file: { path: 'file', forms: [/^file\/([^/]+)$/], has_parts: false },
   event: {
     path: 'calendar/event',
     forms: [/^calendar\/event\/([^/]+)$/],
