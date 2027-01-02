@@ -14,10 +14,18 @@ const LIST = { recovery: `${CLI_COMMAND} account list` };
 export async function account_id_for(
   inv: Invocation,
   program: string,
-  name: string,
+  name: string | null | undefined,
   machine_id: Place,
 ): Promise<string> {
   const accounts = (await read_accounts(inv)).filter((account) => account.program === program);
+  if (name == null) {
+    if (accounts.length === 1) return accounts[0]!.account_id;
+    return fail_validation(
+      inv,
+      `Choose an account for ${program}. ${known_names(program, accounts)}`,
+      LIST,
+    );
+  }
   const wanted = name.trim().toLowerCase();
   // An older name can be the ID of the first account.
   const account =
@@ -51,25 +59,30 @@ export async function reviewing_agent_id(
 ): Promise<string> {
   const slash = agent.indexOf('/');
   const at = agent.indexOf('@');
-  if (at < 0 || slash < at) return agent;
-  const program = agent.slice(0, at);
-  const account = await account_id_for(inv, program, agent.slice(at + 1, slash), machine_id);
+  if (slash < 1 || slash === agent.lastIndexOf('/')) return agent;
+  const named = at >= 0 && at < slash;
+  const program = agent.slice(0, named ? at : slash);
+  const account = await account_id_for(
+    inv,
+    program,
+    named ? agent.slice(at + 1, slash) : null,
+    machine_id,
+  );
   return `${program}@${account}${agent.slice(slash)}`;
 }
-function names_an_account(agent: string): boolean {
-  const at = agent.indexOf('@');
-  return at >= 0 && at < agent.indexOf('/');
+function names_a_reviewer(agent: string): boolean {
+  return agent.indexOf('/') > 0 && agent.lastIndexOf('/') > agent.indexOf('/');
 }
 
 type Reviewer = { holder: Body; key: string; agent: string };
 /** Each place in Ticket or Worker type JSON that can hold a reviewing agent with an account. */
-function reviewers_with_accounts(body: Body): Reviewer[] {
+function agent_reviewers(body: Body): Reviewer[] {
   const found: Reviewer[] = [];
   const look = (holder: unknown, key: string) => {
     if (holder === null || typeof holder !== 'object') return;
     const value = (holder as Body)[key];
     if (typeof value === 'string') {
-      if (names_an_account(value)) found.push({ holder: holder as Body, key, agent: value });
+      if (names_a_reviewer(value)) found.push({ holder: holder as Body, key, agent: value });
     } else if (value?.kind === 'agent' && typeof value.id === 'string') look(value, 'id');
   };
   look(body, 'ceiling_holder');
@@ -82,13 +95,13 @@ function reviewers_with_accounts(body: Body): Reviewer[] {
     }
   return found;
 }
-/** `machine_id` is read only if the JSON names an account. */
+/** Read the destination only for an agent Reviewer. */
 export async function use_reviewer_account_ids(
   inv: Invocation,
   body: Body,
   machine_id: () => Place | Promise<Place>,
 ): Promise<void> {
-  const reviewers = reviewers_with_accounts(body);
+  const reviewers = agent_reviewers(body);
   if (reviewers.length === 0) return;
   const place = await machine_id();
   for (const { holder, key, agent } of reviewers)
@@ -108,22 +121,29 @@ export async function use_ticket_account_ids(
   saved: () => Promise<SavedChoice> = async () => ({}),
 ): Promise<void> {
   const named = body.employee_account;
-  const reviewers = reviewers_with_accounts(body);
-  if (!('employee_account' in body) && reviewers.length === 0) return;
+  const reviewers = agent_reviewers(body);
+  const needs_account =
+    body.employee_account_id == null &&
+    (typeof body.employee_backend === 'string' ||
+      'employee_account' in body ||
+      'employee_account_id' in body ||
+      typeof body.employee_launch_model === 'string');
   if ('employee_account' in body && 'employee_account_id' in body)
     fail_validation(inv, 'use employee_account or employee_account_id, not both');
+  if (!needs_account && reviewers.length === 0) return;
   delete body.employee_account;
-  if (named === null) body.employee_account_id = null;
-  else if (named !== undefined && (typeof named !== 'string' || !named.trim()))
+  if (named != null && (typeof named !== 'string' || !named.trim()))
     fail_validation(inv, 'employee_account must be the name of an account, or null');
-  if (named == null && reviewers.length === 0) return;
   const before = await saved();
-  const machine = body.machine_id ?? before.machine_id ?? (await home_machine_id(inv));
-  if (named != null) {
+  const machine =
+    named != null || reviewers.length
+      ? (body.machine_id ?? before.machine_id ?? (await home_machine_id(inv)))
+      : null;
+  if (needs_account) {
     const program =
       body.employee_backend ??
       (body.worker_type === undefined ? before.employee_backend : undefined) ??
-      (await worker_type_program(inv, body.worker_type));
+      (await worker_type_program(inv, body.worker_type ?? before.worker_type));
     if (typeof program !== 'string')
       return fail_validation(inv, 'employee_account needs employee_backend or worker_type');
     body.employee_account_id = await account_id_for(inv, program, named, machine);

@@ -804,10 +804,13 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
         data.manager.launch_configuration.employee_launch_reasoning_effort,
     });
   const account_id = data.manager?.launch_configuration.employee_account_id;
-  if (account_id != null)
-    header[inv.values.as_json ? 'employee_account_id' : 'employee_account'] = inv.values.as_json
-      ? account_id
-      : await account_name(inv, account_id);
+  if (account_id != null) {
+    if (inv.values.as_json) header.employee_account_id = account_id;
+    else {
+      const account = await account_name(inv, account_id);
+      if (account !== null) header.employee_account = account;
+    }
+  }
   Object.assign(header, {
     page_read: `${CLI_COMMAND} page show --manager ${id}`,
     page_edit: `${CLI_COMMAND} page edit --manager ${id}`,
@@ -1018,15 +1021,12 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         ),
       );
     case 'subagent start': {
-      const account_id =
-        v.account == null
-          ? null
-          : await account_id_for(
-              inv,
-              v.backend,
-              v.account,
-              (await send(inv, 'GET', '/api/subagents')).machine_id,
-            );
+      const account_id = await account_id_for(
+        inv,
+        v.backend,
+        v.account,
+        v.account == null ? null : (await send(inv, 'GET', '/api/subagents')).machine_id,
+      );
       data = await send(inv, 'POST', '/api/subagents', {
         json_body: {
           program: v.backend,
@@ -1710,6 +1710,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           detail.machine_id ?? null,
         );
       }
+      if (v.backend != null && v.account == null)
+        body.employee_account_id = await account_id_for(inv, v.backend, null, null);
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/restart-worker`, {
         json_body: body,
       });
@@ -1780,6 +1782,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         );
       }
       if (v.project != null) body.project = v.project;
+      if (v.backend != null && v.account == null)
+        body.employee_account_id = await account_id_for(inv, v.backend, null, null);
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
       let human = `Created manager ${scalar(data.id)}.`;
@@ -1832,6 +1836,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           detail.machine_id ?? null,
         );
       }
+      if (v.backend != null && v.account == null)
+        body.employee_account_id = await account_id_for(inv, v.backend, null, null);
       data = await send(inv, 'PUT', settings, { json_body: body });
       return emit(
         data,
