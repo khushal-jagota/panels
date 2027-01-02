@@ -1,15 +1,18 @@
 // Notifications through the desktop.
 //
 // The native side holds one live stream to the server, `/api/notifications/desktop`, while
-// the app runs, also with its window closed on macOS. Each event on it is one notification that the
-// server's policy allowed. Nothing is replayed: what happens while the app is not
-// connected reaches only the browser and iPhone.
-import { Notification } from 'electron';
+// the app runs, also with its window closed on macOS. The home replays waiting reminders
+// and names the reminders that can stay in Notification Center.
+import { Notification, shell } from 'electron';
+import { homeRequest } from './home_api';
 import { system } from './this_computer/system';
 import { serverAddress } from './server_address';
 import { desktopIdentityHeaders } from './client_identity';
 
-type ShownNotification = { title: string; body: string; route: string; tag: string };
+type Button = { label: string; url: string };
+type ShownNotification = { title: string; body: string; route: string; tag: string; button?: Button };
+const isReminder = (tag: string) => tag.startsWith('reminder:');
+const displayed = new WeakSet<Notification>();
 
 const RECONNECT_MS = 5_000;
 // The server names the time between its keep-alives when the stream opens. This value stands in
@@ -47,6 +50,12 @@ export function forgetNotifications(): void {
 }
 
 async function listen(address: string, signal: AbortSignal, openRoute: (route: string) => void): Promise<void> {
+  // The Mac can still hold notifications from a previous launch.
+  if (process.platform === 'darwin') {
+    const history = await Notification.getHistory().catch(() => []);
+    if (signal.aborted) return;
+    for (const item of history) if (isReminder(item.id) && !shown.has(item.id)) shown.set(item.id, item);
+  }
   while (!signal.aborted) {
     const attempt = new AbortController();
     const stop = () => attempt.abort();
@@ -78,8 +87,19 @@ async function listen(address: string, signal: AbortSignal, openRoute: (route: s
               heartbeatMs = announced;
               waitForNext();
             }
+            if (signal.aborted) return;
+            if (Array.isArray(data.reminder_tags) && data.reminder_tags.every(tag => typeof tag === 'string')) {
+              const active = new Set(data.reminder_tags);
+              for (const [tag, item] of shown) {
+                if (isReminder(tag) && !active.has(tag)) {
+                  shown.delete(tag);
+                  item.close();
+                }
+              }
+              return;
+            }
             const event = notificationIn(data);
-            if (event) show(event, signal, openRoute);
+            if (event) show(event, address, signal, openRoute);
           },
         );
     } catch {
@@ -131,21 +151,69 @@ function parseEvent(data: string): Record<string, unknown> | null {
   }
 }
 
-function notificationIn({ title, body, route, tag }: Record<string, unknown>): ShownNotification | null {
-  return [title, body, route, tag].every((field) => typeof field === 'string')
-    ? ({ title, body, route, tag } as ShownNotification)
-    : null;
+function reminderButton(value: unknown): Button | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { label, url } = value as Partial<Button>;
+  if (typeof label !== 'string' || typeof url !== 'string') return;
+  if (url.startsWith('#/')) return { label, url: '/' + url };
+  if (url.startsWith('/#/')) return { label, url };
+  if (!URL.canParse(url)) return;
+  const target = new URL(url);
+  if (target.protocol === 'https:') return { label, url: target.href };
 }
 
-function show(event: ShownNotification, signal: AbortSignal, openRoute: (route: string) => void): void {
-  // An event that was read as the stream ended belongs to the old server.
-  if (signal.aborted) return;
-  shown.get(event.tag)?.close();
-  const notification = new Notification({ title: event.title, body: event.body, ...system.notification });
-  shown.set(event.tag, notification);
-  notification.on('click', () => openRoute(event.route));
-  notification.on('close', () => {
-    if (shown.get(event.tag) === notification) shown.delete(event.tag);
+function notificationIn({ title, body, route, tag, button }: Record<string, unknown>): ShownNotification | null {
+  if (typeof title !== 'string' || typeof body !== 'string' || typeof route !== 'string' || typeof tag !== 'string') return null;
+  return { title, body, route, tag, button: isReminder(tag) ? reminderButton(button) : undefined };
+}
+
+async function reportDisplay(address: string, tag: string, item: Notification): Promise<void> {
+  const endpoint = address + '/api/notifications/desktop/reminders/' + encodeURIComponent(tag) + '/shown';
+  try {
+    const response = await homeRequest(endpoint, { method: 'PUT' });
+    if (response.ok && (await response.json()).active === false && shown.get(tag) === item) {
+      shown.delete(tag);
+      item.close();
+    }
+  } catch {
+    // The home replays an unconfirmed reminder after reconnect or on its next retry.
+  }
+}
+
+function show(event: ShownNotification, address: string, signal: AbortSignal, openRoute: (route: string) => void): void {
+  const { tag, button } = event;
+  const previous = shown.get(tag);
+  if (isReminder(tag) && previous && displayed.has(previous)) {
+    void reportDisplay(address, tag, previous);
+    return;
+  }
+  previous?.close();
+  const notification = new Notification({
+    title: event.title, body: event.body, ...system.notification,
+    ...(isReminder(tag) ? { id: tag } : {}),
+    ...(button ? { actions: [{ type: 'button', text: button.label }] } : {}),
   });
+  shown.set(tag, notification);
+  notification.on('click', () => openRoute(event.route));
+  if (button) notification.on('action', ({ actionIndex }) => {
+    if (actionIndex !== 0) return;
+    if (button.url.startsWith('/#/')) openRoute(button.url);
+    else void shell.openExternal(button.url).catch(console.warn);
+  });
+  const forget = () => {
+    if (shown.get(tag) === notification) shown.delete(tag);
+  };
+  if (isReminder(tag)) {
+    notification.once('failed', forget);
+    notification.once('show', () => {
+      if (signal.aborted || shown.get(tag) !== notification) {
+        notification.close();
+        return;
+      }
+      displayed.add(notification);
+      void reportDisplay(address, tag, notification);
+    });
+  }
+  notification.on('close', forget);
   notification.show();
 }
