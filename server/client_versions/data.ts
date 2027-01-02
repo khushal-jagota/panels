@@ -2,6 +2,10 @@ import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { ClientIdentity } from './contracts.ts';
 
 const LAST_USED_PRECISION_SECONDS = 60;
+const remembered_versions = new WeakMap<
+  Database,
+  Map<string, { identity_json: string; last_seen_at: number }>
+>();
 
 /** The update-status read reconciles these declarations without a screen wake per request.
  * A changed declaration is saved at once. A removed installation is not recorded again.
@@ -12,6 +16,15 @@ export function remember_client_version(
   now: number,
 ): void {
   const identity_json = JSON.stringify(identity);
+  const key = `${identity.kind}\0${identity.device_id}`;
+  let cache = remembered_versions.get(database);
+  const cached = cache?.get(key);
+  if (
+    cached !== undefined &&
+    cached.identity_json === identity_json &&
+    Math.abs(now - cached.last_seen_at) < LAST_USED_PRECISION_SECONDS
+  )
+    return;
   try {
     const saved = database.read((sql) =>
       sql.get<{ identity_json: string; last_seen_at: number }>(
@@ -22,8 +35,14 @@ export function remember_client_version(
     if (
       saved?.identity_json === identity_json &&
       Math.abs(now - saved.last_seen_at) < LAST_USED_PRECISION_SECONDS
-    )
+    ) {
+      if (!cache) {
+        cache = new Map();
+        remembered_versions.set(database, cache);
+      }
+      cache.set(key, { identity_json, last_seen_at: saved.last_seen_at });
       return;
+    }
     database.write(
       (tx) => {
         tx.run(
@@ -35,6 +54,11 @@ export function remember_client_version(
       },
       { changeSignal: 'silent' },
     );
+    if (!cache) {
+      cache = new Map();
+      remembered_versions.set(database, cache);
+    }
+    cache.set(key, { identity_json, last_seen_at: now });
   } catch (error) {
     console.error('Could not save when a device was last used.', error);
   }

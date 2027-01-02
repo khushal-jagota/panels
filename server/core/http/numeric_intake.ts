@@ -7,15 +7,37 @@ export function stringify_numeric_response(
   checkDepth = true,
   maxDepth = MAX_PYTHON_JSONDICT_DEPTH,
 ): string {
-  const pending: { value: unknown; depth: number }[] = [{ value: payload, depth: 0 }];
-  while (checkDepth && pending.length) {
-    const { value, depth } = pending.pop()!;
-    if (depth > maxDepth) throw new ResponseDepthError('response exceeds the supported JSON depth');
-    if (value !== null && typeof value === 'object' && !(value instanceof JsonNumber)) {
-      for (const child of Object.values(value)) pending.push({ value: child, depth: depth + 1 });
+  let needsReplacer = false;
+  const stackValue: unknown[] = [payload];
+  const stackDepth: number[] = [0];
+  while (stackValue.length) {
+    const value = stackValue.pop()!;
+    const depth = stackDepth.pop()!;
+    if (checkDepth && depth > maxDepth)
+      throw new ResponseDepthError('response exceeds the supported JSON depth');
+    if (typeof value === 'bigint') {
+      needsReplacer = true;
+    } else if (typeof value === 'number') {
+      if (Number.isInteger(value) && !Number.isSafeInteger(value)) needsReplacer = true;
+    } else if (value !== null && typeof value === 'object' && !(value instanceof JsonNumber)) {
+      const nextDepth = depth + 1;
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+          stackValue.push(value[i]);
+          stackDepth.push(nextDepth);
+        }
+      } else {
+        const record = value as Record<string, unknown>;
+        for (const key in record) {
+          if (Object.prototype.hasOwnProperty.call(record, key)) {
+            stackValue.push(record[key]);
+            stackDepth.push(nextDepth);
+          }
+        }
+      }
     }
   }
-  return stringify_numeric_json(payload);
+  return needsReplacer ? stringify_numeric_json(payload) : JSON.stringify(payload);
 }
 /** Area-scoped intake retains numeric token kinds before validation and fingerprints. */
 export function install_numeric_json_parser(
