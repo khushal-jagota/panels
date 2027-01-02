@@ -2,17 +2,41 @@
   import { onDestroy, onMount } from "svelte";
   import { Deck } from "../../src/lib/review/deckMotion";
   import { startPhoneTravel, closeSidebar } from "../../src/lib/pageMove/travel.svelte";
+  import { backend, model, effort } from "./models";
+  import { queries } from "../../src/lib/queryCatalogue";
+  import { reviewSeams } from "../../src/lib/stage/seams";
+  import { newOnPage, stopMissedPresses, tooEarly } from "../../src/lib/review/pressAim";
+  import ConversationDockRow from "../../src/components/conversation/ConversationDockRow.svelte";
   import { sampleTransport } from "./transport";
   import { QueryClientProvider } from "@tanstack/svelte-query";
   import { provideNavigationApplication } from "../../src/lib/navigation/application.svelte";
 
-  import ManagerChildren from "../../src/components/ManagerChildren.svelte";
-  import ManagerHeader from "../../src/components/ManagerHeader.svelte";
+  import PageTickets from "../../src/components/pageKit/PageTickets.svelte";
+  import ArtifactsBand from "../../src/components/ArtifactsBand.svelte";
+  import ConversationComposer from "../../src/components/conversation/ConversationComposer.svelte";
+  import HolderPageHeader from "../../src/components/pageHeader/HolderPageHeader.svelte";
+  import TicketLifecycleControls from "../../src/components/TicketLifecycleControls.svelte";
+  import { installKeyboardLayer, registerShortcut } from "../../src/lib/keyboard/layer.svelte";
+  import { pageBox, pressDecision } from "../../src/lib/keyboard/pageBox";
+  import { enterSidebar } from "../../src/lib/keyboard/sidebar";
   import FeltAvatar from "../../src/components/avatars/FeltAvatar.svelte";
-  import CeilingPicker from "../../src/components/CeilingPicker.svelte";
+  import WorkerProposalCard from "../../src/components/WorkerProposalCard.svelte";
+  import ReviewTicketCard from "../../src/components/ReviewTicketCard.svelte";
+  import ReviewFinalState from "../../src/components/ReviewFinalState.svelte";
+  import ReviewFinalSquare from "../../src/components/ReviewFinalSquare.svelte";
+  import ReviewCount from "../../src/components/ReviewCount.svelte";
+  import ReviewReplyInput from "../../src/components/ReviewReplyInput.svelte";
+  import StageReviewer from "../../src/components/StageReviewer.svelte";
+  import PageRecap from "../../src/components/pageHeader/PageRecap.svelte";
+  import MachineIdentity from "../../src/components/machines/MachineIdentity.svelte";
+  import InlineEdit from "../../src/components/InlineEdit.svelte";
+  import HandHints from "../../src/components/keyboard/HandHints.svelte";
+  import { hearAnswers, proposalAnswers } from "../../src/lib/htmlAnswersKept.svelte";
+  import { frameSays } from "../../src/lib/proposalCard/frameWords";
+  import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../../src/lib/review/return";
   import Button from "../../src/components/Button.svelte";
   import PageLine from "../../src/components/pageHeader/PageLine.svelte";
-  import { reviewFinalStatus } from "../../src/lib/review/return";
+
   import BoardRoute from "../../src/routes/BoardRoute.svelte";
 
   import { currentPage, followPages } from "../../src/lib/pageMove/window";
@@ -23,10 +47,10 @@
   import ReviewDeck from "../../src/components/ReviewDeck.svelte";
 
   import TicketStageSection from "../../src/components/TicketStageSection.svelte";
-  import ReviewTopLine from "../../src/components/ReviewTopLine.svelte";
+
   import { setContext } from "svelte";
   import { REVIEW_PLACE_CONTEXT } from "../../src/lib/review/pass";
-  import { stageSidebar } from "../../src/lib/stage/frame.svelte";
+  import { stagePackageColour, stageSidebar } from "../../src/lib/stage/frame.svelte";
   const deck = new Deck();
   const empty = { selection: { kind: "none" }, openFile: null };
   let locationPage = $state.raw(parseShellDestination("#/review"));
@@ -57,6 +81,7 @@
       implementation: "consequences",
       consequences: "done",
     },
+    stageOwnershipMode: Object.fromEntries(stages.map((stage) => [stage, "worker"])),
     stageIsTerminal: { done: true },
   };
   const tasks = $state(
@@ -84,41 +109,102 @@
       state: stage ? "new" : "working",
       note: "",
       house: 0,
-      changed: false,
+      reviewers: { ...(stage && { changes: user }), implementation: user, consequences: user },
+      model,
+      proposal: stage
+        ? { field: stage, body: summary, created_at: 1700000000 + i, proposal_id: i + 1 }
+        : null,
       next: stage ? null : "implementation",
       holder: user,
     })),
   );
+  for (const item of [...tasks, ...team.slice(1)]) {
+    client.setQueryData(queries.artifactCatalogCount(item.manager ? "ticket" : "manager", item.id).queryKey, {
+      files: 0,
+    });
+  }
+  for (const t of tasks) {
+    client.setQueryData(queries.workspaceTicket(t.id).queryKey, {
+      body: {
+        id: t.id,
+        manager_id: t.manager,
+        machine_id: "home",
+        locale: "vps",
+        stage: t.stage,
+        workflow: { stages: stages.map((id) => ({ id, is_terminal: id === "done" })) },
+      },
+    });
+    const values = { workspace_folder: null, backend_key: "codex", model, reasoning_effort: effort };
+    client.setQueryData(queries.ticketConversationStartValues(t.id).queryKey, { body: values });
+    client.setQueryData(queries.ticketBackends(t.id, "home", "vps", values).queryKey, { body: [backend] });
+  }
   setContext("sample-tasks", tasks);
   provideNavigationApplication(sampleTransport(team, tasks, labels));
   let page = $state("home"),
     manager = $state(team[0]),
     task = $state(tasks[3]),
-    picker = $state(),
-    queue = [],
-    asking = $state(false),
-    field,
+    opened = $state(false),
+    finalPage = $state(null),
+    queue = $state([]),
     messages = $state({}),
     draft = $state(""),
     tab = $state("");
   const fresh = $derived(tasks.filter((t) => t.state === "new")),
     skipped = $derived(tasks.filter((t) => t.state === "skipped")),
     count = $derived(fresh.length + skipped.length);
-  let status = $derived(
-    fresh.length === 2
-      ? ["2 to review.", "40 staff working."]
-      : reviewFinalStatus({ new: fresh.length, skipped: skipped.length }),
+  const reviewNew = $derived(
+    fresh.length ? { label: NEW_RETURN_LABEL, shortcut: "reviewNew", run: () => begin(fresh) } : null,
   );
+  const reviewSkipped = $derived(
+    skipped.length
+      ? { label: SKIPPED_RETURN_LABEL, shortcut: "reviewSkipped", run: () => begin(skipped) }
+      : null,
+  );
+  const avatars = { chief: team[0], managers: team.slice(1) };
+  const houses = ["Whitstable", "Rye", "Deal"];
+  function choose(i) {
+    task.house = i;
+    hearAnswers(
+      proposalAnswers(task.id, task.proposal),
+      "venue",
+      "Venue",
+      frameSays("answers", {
+        title: "Venue",
+        fields: [["House", [houses[i]]]],
+        initial: [["House", [houses[0]]]],
+        hidden: [],
+        form: 1,
+      }),
+      () => {},
+    );
+  }
   const owner = (m) => (m.id === "chief" ? { kind: "chief" } : { kind: "manager", id: m.id });
   const mgr = (t) => team.find((m) => m.id === t.manager);
   setContext(REVIEW_PLACE_CONTEXT, {
     facts: () => (page === "home" ? ["Review"] : [manager.title]),
     owner: () => (page === "home" ? null : owner(manager)),
   });
+  const seams = $derived(
+    page === "home"
+      ? { final: fresh.length ? "new" : "quiet" }
+      : page === "review"
+        ? { card: task.id, colour: manager.colour }
+        : null,
+  );
+  $effect(() => {
+    stagePackageColour.current = page === "manager" || page === "task" ? manager.colour : null;
+    reviewSeams.show(seams);
+  });
+  $effect.pre(() => {
+    if (page === "review") {
+      void task.id;
+      newOnPage();
+    }
+  });
+  $effect(() => stopMissedPresses((target) => !!target.closest("[data-review-card]")));
   function go(to) {
-    picker?.close();
+    opened = false;
     page = to;
-    asking = false;
     tab = "";
     draft = "";
   }
@@ -141,36 +227,84 @@
     }
     next();
   }
-  function finish(choice) {
-    if (choice === "return" && !task.note.trim() && !task.changed) {
-      asking = true;
-      field.focus();
-      return;
-    }
-    if (choice === "skip") {
-      task.state = "skipped";
-    } else {
-      task.state = "working";
-      task.group = "agent";
-      if (choice !== "return") {
-        task.next = choice.ceiling;
-        task.holder = choice.holder;
-        task.stage = "implementation";
-      }
-      window.dispatchEvent(new Event("sample-update"));
-    }
+  function update() {
+    window.dispatchEvent(new Event("sample-update"));
+  }
+  function skip() {
+    task.state = "skipped";
     next();
   }
-  function answer(e) {
-    if (picker.expanded) picker.close();
-    else picker.openApproval(e.currentTarget, null);
+  const detail = $derived({
+    id: task.id,
+    manager_id: manager.id,
+    manager_title: manager.title,
+    stage_reviewers: task.reviewers,
+    review_notes: task.reviewNotes,
+    pending_proposal: task.proposal,
+    employee_backend: "codex",
+    employee_launch_model: task.model,
+    employee_launch_reasoning_effort: task.effort ?? effort,
+    machine_id: "home",
+    locale: "vps",
+  });
+  async function saveReviewers(body) {
+    task.reviewers = { ...task.reviewers, ...body.stage_reviewers };
+    if (body.review_note) task.reviewNotes = { ...task.reviewNotes, [task.stage]: body.review_note };
+    const holder = task.reviewers[task.stage];
+    if (task.proposal && holder) {
+      task.holder = holder;
+      task.group = holder.kind === "owner" ? "awaiting_approval" : "status_awaiting_approval";
+      task.state = holder.kind === "owner" ? "new" : "delegated";
+      if (page === "review" && task.state === "delegated") next();
+    }
+    update();
   }
+  async function submit(id, field, decision) {
+    const current = tasks.find((t) => t.id === id);
+    const { next_ceiling, next_holder, message } = decision.body;
+    current.note = message || "";
+    current.state = "working";
+    current.group = "agent";
+    current.proposal = null;
+    current.next = current.stage;
+    if (decision.action === "approve") {
+      current.next = next_ceiling;
+      current.holder = next_holder;
+      current.stage = "implementation";
+      for (const stage of stages.slice(stages.indexOf(current.stage), stages.indexOf(next_ceiling)))
+        current.reviewers[stage] = null;
+      current.reviewers[next_ceiling] = next_holder;
+    }
+    update();
+    return "went_through";
+  }
+  async function resolved() {
+    if (page === "review") next();
+  }
+  const card = $derived(
+    task.proposal && {
+      ticketId: task.id,
+      proposal: task.proposal,
+      lifecycle,
+      stage: task.stage,
+      ceiling: task.stage,
+      holder: task.holder,
+      manager,
+      briefDetail: detail,
+      onScope: saveReviewers,
+      submit,
+      onAccept: resolved,
+      onReturn: resolved,
+    },
+  );
   function send() {
     if (!draft.trim()) return;
     if (page === "home") manager = team[0];
-    messages[manager.id] = [...(messages[manager.id] || []), draft.trim()];
+    const id = page === "task" ? task.id : manager.id;
+    messages[id] = [...(messages[id] || []), draft.trim()];
     draft = "";
-    show(manager);
+    if (page === "home") show(manager);
+    opened = true;
   }
   function destination(route) {
     locationPage = route;
@@ -208,6 +342,51 @@
   }
   onDestroy(startPhoneTravel());
   onMount(() => {
+    const button = (selector) =>
+      document.querySelector("[data-deck-item]:not([data-deck-leaving]) " + selector);
+    const active = () => page === "review" && !tooEarly();
+    const stops = [
+      installKeyboardLayer(),
+      registerShortcut({
+        id: "box",
+        available: () => !!pageBox(),
+        run: () => pageBox()?.focus({ preventScroll: true }),
+      }),
+      registerShortcut({
+        id: "go",
+        available: (from) => !from?.matches("textarea,input"),
+        run: () => {
+          if (page === "home") (reviewNew ?? reviewSkipped)?.run();
+          else if (active()) button("[data-accept]")?.focus({ preventScroll: true });
+          else if (page === "task" || page === "manager") opened = true;
+        },
+      }),
+      registerShortcut({ id: "previous", run: enterSidebar }),
+      registerShortcut({
+        id: "reviewSkipped",
+        available: () => page === "home" && !!reviewSkipped,
+        run: () => reviewSkipped.run(),
+      }),
+      registerShortcut({ id: "skip", available: active, run: skip }),
+      registerShortcut({
+        id: "openTicket",
+        available: active,
+        run: () => button("[data-open-ticket]")?.click(),
+      }),
+      ...[
+        ["approve", "[data-accept]"],
+        ["sendBack", "[data-send-back]"],
+      ].map(([id, selector]) =>
+        registerShortcut({
+          id,
+          available: () => active() && !!button(selector),
+          run: () => pressDecision(button(selector)),
+        }),
+      ),
+    ];
+    return () => stops.forEach((stop) => stop());
+  });
+  onMount(() => {
     destination(currentPage());
     return followPages(destination);
   });
@@ -231,8 +410,46 @@
               <div class="review-root" data-review-root>
                 <section class="review-pages" data-screen="review">
                   <ReviewDeck {deck} view={page === "home" ? "final" : task.id} final={page === "home"}>
-                    {#snippet character()}{/snippet}
-                    {@render body()}
+                    {#snippet character()}
+                      {#if page === "home"}<ReviewFinalSquare {avatars} {finalPage} />
+                      {:else}<ReviewCount left={queue.length + 1} view={seams} />{/if}
+                    {/snippet}
+                    {#if page === "home"}
+                      <ReviewFinalState
+                        bind:element={finalPage}
+                        summary={{ new: fresh.length, skipped: skipped.length }}
+                        runningWorkerCount={40}
+                        {reviewNew}
+                        {reviewSkipped}
+                        cards={[]}
+                      >
+                        {#snippet message()}{@render composer("the Boss")}{/snippet}
+                      </ReviewFinalState>
+                    {:else if card}
+                      <ReviewTicketCard
+                        item={{
+                          review_item_type: "page",
+                          parts: [{ review_item_type: "proposal" }],
+                          owner_kind: "ticket",
+                          owner_id: task.id,
+                          conversation_id: null,
+                          title: task.title,
+                          recap: "",
+                        }}
+                        onSkip={skip}
+                        onSaveTitle={async (title) => {
+                          task.title = title;
+                          update();
+                        }}
+                      >
+                        <div data-deck-part={task.id}>
+                          <div class="modern-review-content" data-review-card data-ticket-id={task.id}>
+                            <WorkerProposalCard {...card} choices={task.id === "t3" ? venues : undefined} />
+                          </div>
+                          <HandHints kind="proposal" canGoBack={false} />
+                        </div>
+                      </ReviewTicketCard>
+                    {/if}
                   </ReviewDeck>
                 </section>
               </div>
@@ -246,167 +463,129 @@
   </div>
 </QueryClientProvider>
 {#snippet body()}
-  <div class="pane" data-review-outgoing-replies>
-    {#if page === "home"}
-      <div class="line">
-        <span>Review</span><Button variant="ghost" onclick={() => show(team[0])}>Open the Boss</Button>
-      </div>
-      <img class="art" src="./pictures/review-art.webp" alt="" />
-      <div class="ready">
-        <b>{status[0]}</b><span>{status[1]}</span>
-        <div class="returns">
-          {#if fresh.length}<Button variant="primary" onclick={() => begin(fresh)}>
-              Review new
-            </Button>{/if}{#if skipped.length}<Button onclick={() => begin(skipped)}>
-              Review skipped
-            </Button>{/if}
-        </div>
-      </div>
-      {#if fresh.length !== 2}<div class="working">40 staff working</div>{/if}
-      {@render composer("Message the Boss…")}
-    {:else if page === "manager"}
+  <div class="pane">
+    {#if page === "manager"}
       <div class="manager-page">
-        <main class="manager-doc">
-          <div class="manager-column">
-            <ManagerHeader>
-              {#snippet title()}{manager.title}{/snippet}
-              {#snippet avatar()}<FeltAvatar owner={owner(manager)} size={44} role="still" />{/snippet}
-              {#snippet line()}<PageLine facts={manager.id === "chief" ? ["The Boss"] : []}>
-                  {#snippet controls()}<Button variant="ghost" onclick={selectReview}>
-                      Review
-                    </Button>{/snippet}
-                </PageLine>{/snippet}
-              <p class="manager-workspace-recap">{manager.recap}</p>
-            </ManagerHeader>
-            {#if manager.id === "chief"}{#each team.slice(1) as m}<button class="row" onclick={() => show(m)}>
-                  <FeltAvatar owner={owner(m)} size={32} role="still" />{m.title}
-                </button>{/each}
-            {:else}<ManagerChildren principal={owner(manager)} />{/if}
-            {#each messages[manager.id] || [] as msg}<p class="sent">{msg}</p>{/each}
-          </div>
-        </main>
-        {@render composer("Message " + manager.title + "…")}
-      </div>
-    {:else if page === "review" || page === "task"}
-      <div class="rv">
-        {#if page === "review"}
-          <ReviewTopLine
-            card={{
-              item: {
-                review_item_type: "page",
-                owner_kind: "ticket",
-                owner_id: task.id,
-                conversation_id: null,
-                title: task.title,
-              },
-              onSkip: () => finish("skip"),
-              skipDisabled: false,
-            }}
-          />
-        {:else}
-          <PageLine facts={[manager.title]} factOwner={owner(manager)}>
-            {#snippet controls()}<Button variant="ghost" onclick={selectReview}>Review</Button>{/snippet}
-          </PageLine>
-        {/if}
-        <h1>{task.title}</h1>
-        {#if page === "task"}
-          <p>{task.summary}</p>
-          <div class="page-list ticket-steps">
-            {#each stages.slice(0, -1) as stage, i}
-              <TicketStageSection
-                name={stage}
-                {lifecycle}
-                ticketStage={task.stage}
-                ticketId={task.id}
-                stageState={i < stages.indexOf(task.stage)
-                  ? "completed"
-                  : task.stage === stage
-                    ? task.group === "agent"
-                      ? "current-running"
-                      : "current-awaiting-approval"
-                    : "upcoming"}
-                value={i > stages.indexOf(task.stage)
-                  ? "Not started"
-                  : stage === "brief"
-                    ? task.title
-                    : task.summary}
+        <div class="manager-reading">
+          <main class="manager-doc" data-page-scroll>
+            <div class="manager-column">
+              <HolderPageHeader
+                owner={owner(manager)}
+                name={manager.title}
+                place={manager.id === "chief" ? "The Boss" : ""}
+                recap={{ text: manager.recap, updatedAt: null, requestedAt: null }}
               >
-                {#snippet reviewer()}<small>
-                    {task.stage === stage && task.group === "awaiting_approval"
-                      ? "Your review"
-                      : task.next === stage
-                        ? task.holder.kind === "owner"
-                          ? "Your review"
-                          : task.holder.kind === "manager"
-                            ? "Manager review"
-                            : "Agent review"
-                        : ""}
-                  </small>{/snippet}
-                {#snippet work()}<div class="inset">
-                    {task.summary}{#if task.group === "awaiting_approval"}
-                      <Button onclick={() => begin([task])}>Review</Button>{/if}
-                  </div>{/snippet}
-              </TicketStageSection>
-            {/each}
-          </div>
-          {#if task.note}<p class="inset">{task.note}</p>{/if}
-        {:else}
-          <div class="card">
-            <div class="meta">{labels[task.stage]}<span>Your review</span></div>
-            <p>{task.summary}</p>
-            {#if task.id === "t3"}
-              <div class="opts">
-                {#each ["Whitstable", "Rye", "Deal"] as name, i}
-                  <button
-                    aria-pressed={task.house === i}
-                    onclick={() => {
-                      task.house = i;
-                      task.changed = true;
-                      asking = false;
-                    }}
+                {#snippet title()}{manager.title}{/snippet}
+              </HolderPageHeader>
+              {#if manager.id === "chief"}{#each team.slice(1) as m}<button
+                    class="row"
+                    onclick={() => show(m)}
                   >
-                    <img src={`./pictures/house${i + 1}.webp`} alt="" /><b>{name}</b><small>
-                      {["Sleeps ten, £1,240", "Sleeps eight, £1,180", "Sleeps ten, £1,690"][i]}
-                    </small>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-            <div class="cmp">
-              <textarea
-                bind:this={field}
-                bind:value={task.note}
-                rows="1"
-                placeholder={asking ? "Add a note to send back" : "Add a note…"}
-                oninput={() => (asking = false)}></textarea>
+                    <FeltAvatar owner={owner(m)} size={32} role="still" />{m.title}
+                  </button>{/each}
+              {:else}<section class="manager-workers"><PageTickets principal={owner(manager)} /></section>
+                <div class="page-list manager-bands"><ArtifactsBand owner={owner(manager)} /></div>{/if}
             </div>
-            <div class="actions">
-              <Button data-send-back onclick={() => finish("return")}>
-                <svg viewBox="0 0 16 16"><path d="M6 9.5 2.5 6 6 2.5M2.5 6h7a3.5 3.5 0 0 1 0 7H8" /></svg>Send
-                back
-              </Button>
-              <Button data-accept aria-haspopup="listbox" aria-expanded={picker?.expanded} onclick={answer}>
-                <svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 5" /></svg>Approve
-              </Button>
-            </div>
-            <CeilingPicker
-              externalTrigger
-              newStage={task.stage}
-              {lifecycle}
-              ceiling={task.stage}
-              holder={user}
-              {manager}
-              pendingStage={task.stage}
-              reviewers={{ implementation: user, consequences: user }}
-              agent="codex//"
-              approvalCeiling="implementation"
-              bind:controller={picker}
-              holderLabel={(v) => (v?.kind === "manager" ? "Manager" : v?.kind === "agent" ? "Codex" : "You")}
-              onComplete={finish}
-            />
-          </div>
-        {/if}
+          </main>
+        </div>
+        {@render dock(manager)}
       </div>
+    {:else if page === "task"}
+      <section class="ticket-screen" data-screen="ticket" data-ticket-id={task.id}>
+        <div class="ticket-page">
+          <div class="ticket-reading">
+            <main class="ticket-doc" data-page-scroll>
+              <header class="ticket-head">
+                <PageLine facts={[manager.title, "Coding"]} factOwner={owner(manager)}>
+                  {#snippet mark()}<MachineIdentity machineId="home" locale="vps" />{/snippet}
+                  {#snippet controls()}<TicketLifecycleControls
+                      ticket={detail}
+                      terminal={false}
+                      machineId="home"
+                      locale="vps"
+                    />{/snippet}
+                </PageLine>
+                <div class="ticket-title-row">
+                  <div class="ticket-title">
+                    <h1 class="page-title ticket-title-text" data-page-title>
+                      <InlineEdit
+                        value={task.title}
+                        placeholder="Untitled"
+                        onSave={async (title) => {
+                          task.title = title;
+                          update();
+                        }}
+                      />
+                    </h1>
+                  </div>
+                  <div>
+                    <PageRecap
+                      kind="ticket"
+                      id={task.id}
+                      recap={task.summary}
+                      times={{ updatedAt: null, requestedAt: null }}
+                      onSave={async (recap) => {
+                        task.summary = recap;
+                        update();
+                      }}
+                    />
+                  </div>
+                </div>
+              </header>
+              <div class="ticket-col">
+                <div class="page-list ticket-steps">
+                  {#each stages.slice(0, -1) as stage, i}
+                    {@const current = task.stage === stage}
+                    {@const passed = i < stages.indexOf(task.stage)}
+                    <TicketStageSection
+                      name={stage}
+                      {lifecycle}
+                      ticketStage={task.stage}
+                      ticketId={task.id}
+                      live={current
+                        ? {
+                            ...task,
+                            awaiting_approval: task.group === "awaiting_approval",
+                            awaiting_agent_approval: task.state === "delegated",
+                            conversation_signal: { working: !card },
+                            ceiling_holder: task.holder,
+                          }
+                        : undefined}
+                      stageState={passed
+                        ? "completed"
+                        : current
+                          ? card
+                            ? "current-awaiting-approval"
+                            : "current-running"
+                          : "upcoming"}
+                      value={passed ? (stage === "brief" ? task.title : task.summary) : null}
+                      approval={passed
+                        ? { principal: user, method: "approve", display_label: "You" }
+                        : undefined}
+                      proposalCard={current && card
+                        ? { ...card, choices: task.id === "t3" ? venues : undefined }
+                        : undefined}
+                    >
+                      {#snippet reviewer()}<StageReviewer
+                          {stage}
+                          stageLabel={labels[stage]}
+                          {detail}
+                          pending={current && !!card}
+                          save={saveReviewers}
+                        />{/snippet}
+                      {#snippet work()}{#if task.note}<p>{task.note}</p>{/if}{/snippet}
+                    </TicketStageSection>
+                  {/each}
+                </div>
+                <div class="page-list worker-bands">
+                  <ArtifactsBand owner={{ kind: "ticket", id: task.id }} />
+                </div>
+              </div>
+            </main>
+          </div>
+          {@render dock(task)}
+        </div>
+      </section>
     {:else}
       <div class="rv">
         <div class="top"><Button variant="ghost" onclick={selectReview}>Review</Button></div>
@@ -433,25 +612,61 @@
     {/if}
   </div>
 {/snippet}
-{#snippet composer(placeholder)}
-  <form
-    class="say"
-    onsubmit={(e) => {
-      e.preventDefault();
-      send();
-    }}
-  >
-    <input {placeholder} bind:value={draft} /><button aria-label="Send" disabled={!draft.trim()}>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M12 18.5v-13M6 11.5l6-6 6 6" />
-      </svg>
-    </button>
-  </form>
+{#snippet dock(person)}
+  <div class="local-dock" class:opened>
+    <ConversationDockRow
+      {opened}
+      status={{ kind: person.state === "working" ? "working" : "idle", clock: null }}
+      onToggle={() => (opened = !opened)}
+    />
+    {#if opened}<div class="local-messages">
+        {#each messages[person.id] || [] as msg}<p class="sent">{msg}</p>{/each}
+      </div>{/if}
+    <ConversationComposer
+      draftKey={person.id}
+      backendKey="codex"
+      current={{
+        backendKey: "codex",
+        model: person.model ?? model,
+        reasoningEffort: person.effort ?? effort,
+      }}
+      models={backend.available_models}
+      backends={[backend]}
+      effortOptions={backend.reasoning_effort_options}
+      worker={page === "task"}
+      onSend={async (content, mode, run) => {
+        if (run?.model) person.model = run.model;
+        if (run?.reasoningEffort) person.effort = run.reasoningEffort;
+        draft = content
+          .filter((piece) => piece.piece === "text")
+          .map((piece) => piece.text)
+          .join("\n");
+        send();
+        return "accepted";
+      }}
+    />
+  </div>
+{/snippet}
+{#snippet composer(name)}
+  <ReviewReplyInput
+    textKey={name}
+    bind:text={draft}
+    preserveHeight
+    placeholder={page === "home" ? "Message the Boss…" : "Write a message"}
+    label={`Message ${name}`}
+    sendLabel={`Send message to ${name}`}
+    onSend={send}
+    uploadDestination={{ kind: "chief", id: "chief" }}
+    onError={() => {}}
+  />
+{/snippet}
+{#snippet venues()}
+  <div class="opts">
+    {#each houses as name, i}
+      <button aria-pressed={task.house === i} onclick={() => choose(i)}>
+        <img src={`./pictures/house${i + 1}.webp`} alt="" onerror={(e) => (e.currentTarget.hidden = true)} />
+        <b>{name}</b><small>{["Sleeps ten, £1,240", "Sleeps eight, £1,180", "Sleeps ten, £1,690"][i]}</small>
+      </button>
+    {/each}
+  </div>
 {/snippet}

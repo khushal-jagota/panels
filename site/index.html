@@ -322,7 +322,8 @@ h2{font-size:clamp(36px,3.9vw,60px);font-weight:600;letter-spacing:-.04em;line-h
 .look-open svg{width:16px;height:16px}
 .look-close{position:fixed;z-index:1;right:14px;top:14px}
 .hero .screen-layer{position:absolute;inset:0;pointer-events:none}
-.hero .desktop-demo{position:absolute;transform-origin:0 0;border:none;pointer-events:auto;background:var(--app-paper-page)}
+.hero .desktop-demo{position:absolute;transform-origin:0 0;border:none;opacity:0;pointer-events:none}
+.hero .desktop-demo.live{opacity:1;pointer-events:auto}
 .hero .look-open{position:absolute;width:44px;height:44px;transform:translate(-50%,-50%);z-index:5;display:grid;place-items:center}
 .hero .look-open i{position:static}
 .hero:not(.trying) .look-close,.hero.trying .look-open{display:none}
@@ -978,7 +979,10 @@ if ("IntersectionObserver" in window) {
 
 async function loadWorkspace() {
   const picture = [...document.querySelectorAll(".hero .plate")].find((image) => image.offsetWidth);
-  if (picture) await picture.decode().catch(() => {});
+  if (picture) {
+    try { await picture.decode(); }
+    catch { picture.hidden = true; return; }
+  }
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const hero = document.querySelector(".hero"),
     scene = hero.querySelector(".scene");
@@ -987,12 +991,31 @@ async function loadWorkspace() {
   frame.className = "desktop-demo";
   frame.setAttribute("sandbox", "allow-scripts allow-forms");
   frame.src = "./workspace.html#/review";
-  frame.hidden = true;
-  frame.onload = () => {
-    frame.hidden = false;
-    scene.append(expand);
+  frame.inert = true;
+  // A frame load also fires for an error document. Only the mounted app can reveal itself.
+  function showWorkspace(ready) {
+    frame.inert = !ready;
+    frame.classList.toggle("live", ready);
+    if (ready) scene.append(expand);
+    else {
+      hero.classList.remove("trying");
+      expand.remove();
+    }
     fitDemo();
-  };
+  }
+
+  // The port belongs to one painted document. A reload can discard the source
+  // window before its last message arrives. Ignore exits from older documents.
+  let display;
+  addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow || event.data !== "workspace-drawn" || !event.ports[0]) return;
+    display?.close();
+    display = event.ports[0];
+    display.onmessage = ({ data }) => {
+      if (data === "workspace-hidden") showWorkspace(false);
+    };
+    showWorkspace(true);
+  });
   const expand = document.createElement("button");
   expand.className = "look-open";
   expand.setAttribute("aria-label", "Show the app on the computer larger");

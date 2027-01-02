@@ -44,5 +44,34 @@ team.forEach((m, i) => {
 queryClient.setQueryData(queries.chiefSettings().queryKey, {
   body: { recap: team[0].recap, recap_updated_at: Date.now() - 60000 },
 });
+queryClient.setQueryData(queries.reviewFinalPage().queryKey, { body: { page: null } });
 followKeyPresses(document);
 mount(Desk, { target: document.getElementById("app"), props: { team, client: queryClient } });
+
+// Keep the room's drawing until the real page has layout, styles and a painted frame.
+// A pagehide message sent from a discarded frame can have a null source.
+// Keep a port for the lifetime of this document so its exit still reaches the room.
+let display;
+const hide = () => display?.postMessage("workspace-hidden");
+const screen = () =>
+  document.querySelector(
+    "[data-review-final-status], [data-review-card], .ticket-head, .manager-column, .sample .rv",
+  );
+addEventListener("pagehide", hide);
+function checkScreen() {
+  requestAnimationFrame(() => {
+    if (!screen()?.offsetHeight) hide();
+  });
+}
+addEventListener("error", checkScreen);
+addEventListener("unhandledrejection", checkScreen);
+addEventListener("pageshow", async () => {
+  await document.fonts.ready;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const app = document.getElementById("app");
+  if (screen()?.offsetHeight && getComputedStyle(app).getPropertyValue("--rail-default-width")) {
+    const channel = new MessageChannel();
+    display = channel.port1;
+    parent.postMessage("workspace-drawn", "*", [channel.port2]);
+  }
+});

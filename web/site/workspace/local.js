@@ -1,4 +1,19 @@
-// The app preloads details on hover. Only embedded avatar artwork needs a fetch in this frame.
+import { backend } from "./models";
+
+// The app also preloads details on hover. Only embedded artwork leaves the local adapter.
 const read = window.fetch.bind(window);
-window.fetch = (url, options) =>
-  String(url).startsWith("data:") ? read(url, options) : Promise.resolve(new Response("{}", { status: 404 }));
+window.fetch = async (url, options) => {
+  if (String(url).startsWith("data:")) return read(url, options);
+  if (String(url).includes("/api/artifact-catalog/"))
+    return Response.json({ files: 0, entries: [], total: 0, offset: 0, directory: "", revision: "1" });
+  if (String(url).includes("/api/conversation/backends?")) {
+    const id = options?.body && JSON.parse(options.body).ticket_id;
+    return Response.json({
+      key: "/api/conversation/backends" + (id ? "?ticket_id=" + id : ""),
+      body: { backends: [backend] },
+      epoch: "sample",
+      revision: "1",
+    });
+  }
+  return new Response("{}", { status: 404 });
+};

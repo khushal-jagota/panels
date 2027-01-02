@@ -16,7 +16,8 @@
   import { finalPageShown } from '../lib/reviewPage/shown.svelte';
   import { wideLayout } from '../lib/stage/frame.svelte';
 
-  let { element = $bindable(null), summary, pending = false, runningWorkerCount, returnError = null, reviewNew, reviewSkipped, cards, onOpenCard, onReviewStaff, messageBusy = $bindable(false) }: {
+  let { message, element = $bindable(null), summary, pending = false, runningWorkerCount, returnError = null, reviewNew, reviewSkipped, cards, onOpenCard, onReviewStaff, messageBusy = $bindable(false) }: {
+    message?: import("svelte").Snippet;
     element?: HTMLElement | null;
     summary: ReviewSummary | null;
     pending?: boolean;
@@ -73,7 +74,7 @@
     {#if runningWorkerCount !== null && runningWorkerCount > 0}
       <p class="review-final-working">{runningWorkerCount} staff working</p>
     {/if}
-    <ReviewStaffMessage onBusy={value => messageBusy = value} />
+    {#if message}{@render message()}{:else}<ReviewStaffMessage onBusy={value => messageBusy = value} />{/if}
   </div>
 </div>
 {/if}

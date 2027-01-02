@@ -44,24 +44,22 @@ export function sampleTransport(team, tickets, labels) {
     });
     const records = [
       { kind: "chief", id: "chief", value: { label: "The Boss", conversation_id: null } },
-      ...team
-        .slice(1)
-        .map((m, i) => ({
-          kind: "manager",
-          id: m.id,
-          value: {
-            title: m.title,
-            project_id: null,
-            conversation_id: null,
-            created_at: now - i,
-            updated_at: now - i,
-            settled: false,
-            archived_at: null,
-            recap: m.recap,
-            recap_preview: m.recap,
-            recap_updated_at: now,
-          },
-        })),
+      ...team.slice(1).map((m, i) => ({
+        kind: "manager",
+        id: m.id,
+        value: {
+          title: m.title,
+          project_id: null,
+          conversation_id: null,
+          created_at: now - i,
+          updated_at: now - i,
+          settled: false,
+          archived_at: null,
+          recap: m.recap,
+          recap_preview: m.recap,
+          recap_updated_at: now,
+        },
+      })),
       ...tickets.map((t, i) => ({
         kind: "ticket",
         id: t.id,
@@ -81,11 +79,11 @@ export function sampleTransport(team, tickets, labels) {
           machine_id: "home",
           locale: "vps",
           awaiting_approval: t.group === "awaiting_approval",
-          ticket_status: t.group === "awaiting_approval" ? "awaiting_approval" : "agent_owned",
+          ticket_status: t.proposal ? "awaiting_approval" : "agent_owned",
           assigned: false,
           is_backlogged: false,
           blocked: false,
-          awaiting_agent_approval: false,
+          awaiting_agent_approval: t.state === "delegated",
           agent_state: t.group === "agent" ? "working" : "idle",
           ceiling_holder: t.holder,
           conversation_id: null,
@@ -114,7 +112,7 @@ export function sampleTransport(team, tickets, labels) {
         counts: {
           running_conversations: 6,
           out_claims: 0,
-          review: tickets.filter((t) => t.group === "awaiting_approval").length,
+          review: tickets.filter((t) => t.state === "new" || t.state === "skipped").length,
           unread: 0,
           settled: 0,
         },

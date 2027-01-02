@@ -5589,94 +5589,48 @@ details:not([open]) > summary > .manager-workspace-chevron {
 }
 #app {
   --rail-default-width: 268px;
-}
-#app {
   height: 100%;
   background: color-mix(in srgb, var(--light-theme-colour-steel-lit) 45%, var(--stage-ground));
 }
-.sample button.link,
-.sample .opts button,
-.sample button.row,
-.sample .say button {
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-  border: 0;
-  text-align: left;
-  background: none;
-  padding: 0;
-}
-
-.sample .pane {
+.sample,
+.sample .pane,
+.sample .review-root,
+.sample .review-pages {
   position: absolute;
   inset: 0;
+  overflow: clip;
+}
+.sample .pane {
   background: var(--paper-page);
-  overflow: auto;
-  scrollbar-width: thin;
 }
-.sample .rv {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 8px 20px 20px;
-}
-.sample .top,
-.sample .link,
-.sample .actions,
-.sample .returns,
-.sample .row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.sample .top .link {
-  margin-right: auto;
-  font-size: 13px;
-  color: var(--tone-secondary);
-}
-.sample .actions {
-  justify-content: flex-end;
-}
-.sample .actions svg,
-.sample .say svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.sample .returns {
-  margin-top: 24px;
-  letter-spacing: normal;
-}
-.sample .rv h1 {
-  font-size: var(--type-page-title);
-  line-height: 1.25;
-  font-weight: var(--weight-page-title);
-  letter-spacing: -0.02em;
-}
-.sample .rv .card {
-  padding: 16px;
-  display: grid;
-  gap: 14px;
-  border-radius: 14px;
-  background: var(--page-card-wash);
-  box-shadow: var(--page-card-lift);
-}
-.sample .meta {
-  display: flex;
-  justify-content: space-between;
-  color: var(--cv-narration-ink);
-  font-weight: 500;
+.sample .local-dock {
+  flex: none;
+  padding: var(--space-3) var(--page-gutter) var(--space-4);
 }
 .sample .opts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.sample .opts button,
+.sample button.row {
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+}
+.sample .opts button:hover,
+.sample button.row:hover {
+  background: var(--wash-selected);
 }
 .sample .opts img {
   width: 100%;
-  height: 104px;
+  height: clamp(60px, 12vw, 104px);
   object-fit: cover;
   border-radius: 8px;
 }
@@ -5692,318 +5646,61 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--tone-secondary);
   font-size: 12px;
 }
-.sample .cmp,
-.sample .say {
-  border-radius: 24px;
-  padding: 9px 14px;
+.sample .row {
   display: flex;
   align-items: center;
-  border: 1px solid var(--cv-surface-edge);
-  background: var(--paper-card);
-}
-.sample textarea,
-.sample .say input {
-  font: inherit;
-  min-width: 0;
   width: 100%;
-  border: 0;
-  background: none;
-  color: inherit;
-  outline: none;
-  resize: none;
-  padding: 0;
-  line-height: 22px;
+  gap: var(--space-2);
 }
-.sample .cmp:focus-within,
-.sample .say:focus-within {
-  outline: 2px solid var(--accent-bright);
+.sample .rv {
+  overflow: auto;
+  height: 100%;
+  padding: 48px var(--page-gutter) 0;
 }
-.sample .say {
-  position: absolute;
-  bottom: 18px;
-  left: 24px;
-  right: 24px;
-  padding: 5px 5px 5px 14px;
-}
-.sample .say button {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--paper-control);
-}
-.sample .say button:disabled {
-  opacity: 0.55;
-}
-.sample .say button:not(:disabled) {
-  background: var(--button-primary-fill);
-  color: var(--button-primary-ink);
-}
-.sample .working {
-  position: absolute;
-  left: 28px;
-  bottom: 72px;
-  color: var(--tone-tertiary);
-}
-.sample .manager-doc {
-  padding-bottom: 30px;
-  margin-bottom: 72px;
-}
-.sample .manager-column {
-  padding-top: 8px;
-}
-.sample .manager-workspace-recap {
-  margin: 8px 0 18px;
-}
-.sample button.row {
-  width: 100%;
-  min-height: 40px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  gap: 12px;
-  font-weight: 500;
-}
-.sample .row small {
-  margin-left: auto;
-  color: var(--tone-secondary);
-}
-.sample .inset,
-.sample .sent {
-  padding: 12px 16px;
+.sample .sent,
+.sample .inset {
+  padding: 12px;
   background: var(--paper-control);
   border-radius: 12px;
-  box-shadow: inset 0 1px 3px var(--border-color);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.sample .sent {
-  margin: 12px 0 0 auto;
-  max-width: 85%;
-  width: fit-content;
+[data-ceiling-rail] .picker-rail-row-copy {
+  font-family: var(--font-ui);
 }
 @media (max-width: 720px) {
-  .sample {
-    padding: 6px;
-  }
-  .sample .pane {
-    padding-top: 28px;
-  }
-  .sample .rv {
-    padding: 0 10px 12px;
-    gap: 10px;
-  }
-  .sample .rv .card {
-    padding: 12px;
-    gap: 10px;
+  .sample .review-keys[data-hand-hints] {
+    display: none;
   }
   .sample .opts {
-    gap: 9px;
+    gap: 4px;
   }
-  .sample .opts img {
-    height: 76px;
-  }
-  .sample .ready {
-    font-size: clamp(23px, 8vw, 40px);
-    line-height: 1.12;
-    left: 18px;
-    top: 38%;
-    white-space: normal;
-  }
-  .sample .art {
-    width: 66px;
-    right: 18px;
-    top: 78px;
-  }
-  .sample .say {
-    left: 10px;
-    right: 10px;
-  }
-  .sample .rv .top {
-    gap: 2px;
-  }
-  .sample .top .button {
-    padding-inline: 7px;
-    white-space: nowrap;
-  }
-  .sample .actions .button {
-    flex: 1;
-    white-space: nowrap;
-    padding-inline: 5px;
-  }
-  .sample .manager-column {
-    width: calc(100% - 24px);
+  .sample .opts button {
+    min-width: 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
   }
 }
-@media (min-width: 721px) {
-  .sample .manager-column {
-    padding-top: 48px;
-  }
-}
-.sample .manager-workspace-head {
-  min-height: 0;
-}
-.sample .manager-page .manager-column .manager-workspace-recap {
-  margin: 8px 0 16px;
-}
-.sample .manager-workspace-title-row > span {
-  flex: none;
-}
-.sample .rv > p,
-.sample .rv .card > p,
-.sample .rv > h1 {
-  margin: 0;
-}
-.sample .button {
-  cursor: pointer;
-}
-.sample .rail .mgr .manager,
-.sample .rail .mgr .job,
-.sample .opts button,
-.sample .top .link {
-  cursor: pointer;
-}
-.sample .manager-doc .manager-column {
-  max-width: 100%;
-}
-.sample .card .actions .button {
-  min-height: 36px;
-}
-@media (max-width: 720px) {
-  .sample .manager-column {
-    padding-top: 48px;
-  }
-  .sample .manager-page .manager-column .manager-workspace-head .manager-workspace-title {
-    font-size: 21px;
-  }
-}
-.sample .manager-workspace-title-row {
-  display: flex;
-  align-items: center;
-}
-.sample .manager-workspace-title-row h1 {
-  margin-bottom: 0;
-}
-.sample .manager-doc .manager-column {
-  padding-bottom: 20px;
-}
-.sample .rv .actions + div {
-  height: 0;
-}
-.sample .card {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.sample,
-.sample .page,
-.sample .review-root,
-.review-pages {
-  position: absolute;
-  inset: 0;
-}
-.sample .review-pages {
-  overflow: clip;
-}
-.sample .pane {
-  position: absolute;
-  inset: 0;
-}
-@media (min-width: 721px) {
-  .sample .review-pages .pane {
-    top: 0;
-  }
-}
-.sample .ready b {
-  font-weight: 700;
-  color: var(--tone-strong);
-}
-.sample .ready {
-  position: absolute;
-  left: 32px;
-  top: 30%;
-  font-size: 42px;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
+.local-dock.opened {
+  height: 70%;
   display: flex;
   flex-direction: column;
 }
-.sample .ready span {
-  font-weight: 600;
-  color: var(--tone-tertiary);
+.local-messages {
+  overflow: auto;
+  flex: 1;
 }
-.sample .art {
-  position: absolute;
-  right: 36px;
-  top: 56px;
-  width: 104px;
-  box-shadow: 0 12px 20px -14px #0007;
+.local-dock [data-conversation-rest-bar] {
+  border-top: var(--border-hairline) solid var(--border-color);
 }
-.sample .line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 20px;
-  font-size: 13px;
+.sample .ticket-title-text {
+  margin: 0;
 }
-@media (max-width: 720px) {
-  .sample .art {
-    width: 64px;
-    top: 88px;
-  }
-  .sample .ready {
-    font-size: clamp(23px, 8vw, 40px);
-    left: 20px;
-  }
+.sample .ticket-steps {
+  margin-top: var(--space-6);
 }
-@media (max-width: 720px) {
-  .phone-line {
-    position: relative;
-    z-index: 6;
-    width: fit-content;
-  }
-  .sample .line,
-  .sample .top {
-    padding-left: 56px;
-  }
-  .sample .top .link {
-    min-width: 0;
-    font-size: 12px;
-  }
-  .sample .rv .top {
-    min-height: 44px;
-  }
-}
-@media (min-width: 721px) {
-  .board-workspace-right--ticket .sample .pane {
-    padding-top: 44px;
-  }
-}
-@media (max-width: 720px) {
-  .sample .manager-column {
-    padding-top: 0;
-  }
-  .sample .pane {
-    padding-top: 12px;
-  }
-  .sample .rv {
-    padding-inline: 18px;
-  }
-}
-.sample .rv .step-heading small {
-  white-space: nowrap;
-  color: var(--tone-secondary);
-}
-.sample .rv .list-card {
-  margin-block: 0;
-}
-.sample .step-heading small {
-  align-self: center;
-  padding-right: 10px;
-}
-.sample button:not(.button):hover {
-  background-color: var(--wash-selected);
-}
-
-[data-ceiling-rail] .picker-rail-row-copy {
-  font-family: var(--font-ui);
+.sample .manager-workers,
+.sample .manager-bands,
+.sample .worker-bands {
+  margin-top: var(--page-section-gap);
 }

@@ -21,6 +21,8 @@ export async function workspace(files) {
           find: /^\.\.\/(?:routes\/(?:Ticket|Review|Settings|FilePreview|WhatHasChanged)Route|components\/(?:ManagerWorkspace|ChiefConversation))\.svelte$/,
           replacement: root + "external.js",
         },
+        // The sandbox keeps text in memory and has no saved chat to recover.
+        { find: "../../lib/review/lateDrafts", replacement: root + "external.js" },
         // None of the sample records has an embedded chart.
         { find: /^.*\/PageChart\.svelte$/, replacement: root + "external.js" },
         { find: "../lib/conversation/preview.svelte", replacement: root + "activity.js" },
