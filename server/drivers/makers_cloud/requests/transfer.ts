@@ -8,10 +8,10 @@ import type { Outcome } from './read.ts';
 // GitHub refuses large blobs. Numbered parts keep even movies out of the text channel.
 const PART = 50 * 1024 * 1024;
 const part = (n: number) => 'part' + String(n).padStart(8, '0');
-const ref = (id: string) => 'refs/heads/claude/files-' + id;
 class TransferError extends Error {}
 
-export function transfers({ run, folder, artifacts }: RequestsOptions) {
+export function transfers({ run, folder, artifacts, transfer_prefix = '' }: RequestsOptions) {
+  const ref = (id: string) => 'refs/heads/' + transfer_prefix + 'files-' + id;
   const project = answer_project(run);
   const pending = join(folder, 'transfers');
   async function remote() {

@@ -44,6 +44,7 @@ function setup(
     const record = open_record(folder);
     return create_requests({
       ...{ record, run: execute, artifacts, folder, checkout: root },
+      transfer_prefix: 'trial/',
       async ask_machine(question, write_id) {
         const answer = { request_id: '', result: null, error: null };
         if (question === 'forget_answer') return answer;
@@ -374,14 +375,14 @@ test('a binary file travels both ways outside the text budget and attaches by it
   expect(await ask('file get /files/test')).toContain('public');
   privacy = 'true';
   const instruction = await ask('file get /files/test');
-  const ref = instruction.match(/refs\/heads\/claude\/files-[a-f0-9-]+/)![0];
+  const ref = instruction.match(/refs\/heads\/trial\/files-[a-f0-9-]+/)![0];
   const commit = execFileSync('git', ['-C', remote, 'rev-parse', ref], { encoding: 'utf8' }).trim();
   const download = instruction.match(/file received ([a-f0-9-]+)/)![1]!;
   expect(await ask('file received ' + download)).toContain('Removed');
   expect(execFileSync('git', ['-C', remote, 'branch', '--list'], { encoding: 'utf8' })).toBe('');
   const offer = await ask('file upload photo.png');
   const id = offer.match(/file receive ([a-f0-9-]+)/)![1]!;
-  execFileSync('git', ['-C', remote, 'branch', 'claude/files-' + id, commit]);
+  execFileSync('git', ['-C', remote, 'branch', 'trial/files-' + id, commit]);
   expect(await ask('file receive ' + id + ' ' + '0'.repeat(40))).toContain('another commit');
   expect(await ask('file receive ' + id + ' ' + commit)).toContain('Saved artifacts/photo.png');
   expect(readFileSync(join(artifacts, 'photo.png')).equals(bytes)).toBe(true);

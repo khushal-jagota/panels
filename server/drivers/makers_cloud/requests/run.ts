@@ -28,6 +28,7 @@ export type RunProgram = (
   },
 ) => Promise<Ran>;
 export interface RequestsOptions {
+  readonly transfer_prefix?: string;
   readonly record: TaskRecord;
   readonly run: RunProgram;
   /** The end of a write that the machine code kept, or that its answer is saved here. */

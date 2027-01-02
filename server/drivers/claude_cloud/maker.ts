@@ -140,6 +140,7 @@ export function create_claude(
   }
   return {
     label: LABEL,
+    transfer_prefix: 'claude/',
     rules: RULES,
     async cannot_start() {
       if ((await repository()) === null)
