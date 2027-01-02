@@ -329,6 +329,8 @@ export type Cannot =
    */
   | 'keep_changed_days'
   | 'make_calendars'
+  /** After an uncertain creation, check the list before offering another try. */
+  | 'repeat_calendar_creation'
   | 'rename_calendars'
   | 'share_calendars'
   | 'delete_calendars'
