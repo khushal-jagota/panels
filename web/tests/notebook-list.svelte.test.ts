@@ -61,6 +61,29 @@ it("marks a refused page, and saves it as a page of its own", async () => {
   expect(refused()).toBeTruthy();
 });
 
+// Risk: a row refuses a page, and the list behind it takes the page out of its parent.
+it("leaves a page where it is when it lands on itself, on a page inside it or on another heading", async () => {
+  const drag = (type: string, on: Element) => {
+    on.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clientY: 15, dataTransfer: { effectAllowed: "" } }));
+    flushSync();
+  };
+  const move = (name: string, onto: Element) => { const link = row(name)!.querySelector("a")!; drag("dragstart", link); drag("dragover", onto); drag("drop", onto); drag("dragend", link); };
+  const shape = () => [...document.querySelectorAll<HTMLElement>('.notebook-row:has([href^="#/docs/page/"])')].map((one) => `${one.querySelector("a")!.getAttribute("aria-level")} ${one.textContent!.trim()}`);
+  const heading = (name: string) => [...document.querySelectorAll("h2")].find((one) => one.textContent === name)!;
+  const unfold = async (name: string, inside: string) => { if (!row(inside)) row(name)!.querySelector<HTMLElement>("[data-fold]")!.click(); await expect.poll(() => row(inside)).toBeTruthy(); };
+  await unfold("January reels", "Shot list");
+  await unfold("Shot list", "First reel");
+  const before = shape();
+  expect(before).toEqual(expect.arrayContaining(["1 January reels", "2 Shot list", "3 First reel"]));
+  for (const onto of [row("Shot list")!, row("First reel")!, heading("Lists")]) {
+    move("Shot list", onto);
+    expect(shape()).toEqual(before);
+  }
+  // The same drop on the heading of the pages does move it.
+  move("Shot list", heading("Pages"));
+  expect(shape()).toContain("1 Shot list");
+});
+
 // Risk: a new list gets the label of people after a person deleted it. Last here, because the label stays away.
 it("offers no list of people without their label, and shows People only while something stands there", async () => {
   const heads = () => [...document.querySelectorAll("h2")].map((one) => one.textContent);

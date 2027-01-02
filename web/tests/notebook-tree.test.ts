@@ -35,3 +35,8 @@ it("leaves out a page at the top that a list or a label shows, unless it holds p
   expect(ids(treeOf(answer, changes), null)).toEqual(["a"]);
   expect(ids(treeOf(answer, [change("b", "list:x", { before: null })]), null)).toEqual(["a"]);
 });
+
+// Risk: the whole list breaks while a page under a folded one moves.
+it("waits for the answer with a moved page that it does not know yet", () => {
+  expect(ids(treeOf(answer, [change("folded", "place", { parent_id: null, before: null })]), null)).toEqual(["a", "b"]);
+});

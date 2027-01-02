@@ -48,6 +48,8 @@ export function treeOf(answer: TreeAnswer, unsent: readonly UnsentChange[]): Tre
     if (page.parent_id !== null && !ids.length) change(page.parent_id, { has_pages_inside: false });
   };
   const put = (id: string, place: PlaceInTree): void => {
+    // The answer holds only the pages that show.
+    if (!pages.has(id)) return;
     takeOut(id);
     // The page that it stands in can be gone.
     const parent = place.parent_id !== null && pages.has(place.parent_id) ? place.parent_id : null;

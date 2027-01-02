@@ -126,7 +126,7 @@
   const BEFORE_ZONE = 7;
   function dropped(event: DragEvent, run: (page: ShownPage) => void): void {
     if (!dragged) return;
-    event.preventDefault(); event.stopPropagation();
+    event.preventDefault();
     const page = dragged;
     dragged = target = null;
     run(page);
@@ -134,13 +134,19 @@
   const start = (page: ShownPage) => (event: DragEvent): void => { dragged = page; event.dataTransfer!.effectAllowed = "copyMove"; };
   const drag = (id: string, over: (event: DragEvent, page: ShownPage) => "in" | "before" | null, put: (page: ShownPage, way: "in" | "before") => void) => ({
     over: (event: DragEvent): void => {
-      const way = dragged && over(event, dragged);
-      if (!way) return;
-      event.preventDefault(); event.stopPropagation();
-      if (target?.id !== id || target.way !== way) target = { id, way };
+      if (!dragged) return;
+      // A row that does not take the page does not give it to the list behind it either.
+      event.stopPropagation();
+      const way = over(event, dragged);
+      if (way) event.preventDefault();
+      if (target?.id !== id || target.way !== way) target = way && { id, way };
     },
     leave: (): void => { if (target?.id === id) target = null; },
-    drop: (event: DragEvent): void => { const way = target?.id === id ? target.way : null; if (way) dropped(event, (page) => put(page, way)); },
+    drop: (event: DragEvent): void => {
+      if (dragged) event.stopPropagation();
+      const way = target?.id === id ? target.way : null;
+      if (way) dropped(event, (page) => put(page, way));
+    },
     end: (): void => { dragged = target = null; },
   });
   const ontoPage = (to: ShownPage) => drag(to.id,
@@ -152,6 +158,8 @@
       movePage(page, at);
       land(way === "in" ? to.id : page.id);
     });
+  /** The free space of the list and the heading "Pages" stand for the top. */
+  const isTop = (event: DragEvent): boolean => event.target === event.currentTarget || (event.target as Element).closest("[data-top-of-pages]") !== null;
   const wayOf = (id: string) => target?.id === id ? target.way : null;
 </script>
 
@@ -174,9 +182,9 @@
     <button type="button" class="find" {...shortcutAttributes("commands")} onclick={() => runShortcut("commands")}><Icon name="find" /><span>Find</span><kbd>{shortcutCaps("commands").join(" ")}</kbd></button>
     <button type="button" class="new notebook-key" aria-label="New page" title="New page" onclick={newPage}><Icon name="plus" size={16} /></button>
   </div>
-  <!-- A page that is dropped beside the rows goes to the end of the top. -->
-  <div class="stage-drawer-scroll" role="tree" tabindex="-1" aria-label="Docs and files" ondragover={(event) => { if (dragged) event.preventDefault(); }}
-    ondrop={(event) => dropped(event, (page) => { movePage(page, { parent_id: null, before: null }); land(page.id); })}>
+  <!-- A page that is dropped there goes to the end of the top. -->
+  <div class="stage-drawer-scroll" role="tree" tabindex="-1" aria-label="Docs and files" ondragover={(event) => { if (dragged && isTop(event)) event.preventDefault(); }}
+    ondrop={(event) => { if (isTop(event)) dropped(event, (page) => { movePage(page, { parent_id: null, before: null }); land(page.id); }); }}>
     {#if overview.error ?? answer.error}<ErrorLine error={overview.error ?? answer.error} />{/if}
     {#if copyError}<ErrorLine error={copyError} />{/if}
     {#each groups as group (group.name)}
@@ -193,7 +201,7 @@
         {@render stopped(list.id)}
       {/each}
     {/each}
-    {@render head("Pages", "New page", newPage)}
+    <div data-top-of-pages>{@render head("Pages", "New page", newPage)}</div>
     {#each tree.inside(null) as page (page.id)}{@render pageRow(page, 0)}{/each}
   </div>
 </div>
