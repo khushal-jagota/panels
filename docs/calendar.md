@@ -1,0 +1,36 @@
+# The calendar
+
+Regular Staff keeps a fast copy of Google and Outlook calendars in the home. Google and Outlook stay the truth. This page says what the words mean. The fields stand in code:
+
+- [`server/shared/calendar.ts`](../server/shared/calendar.ts): an event, a calendar, an account, the fields of a change, and the answers that the screens read.
+- [`server/calendar/services/contracts.ts`](../server/calendar/services/contracts.ts): the seven functions that each service has, and how it refuses.
+- [`server/calendar/testing/sample.ts`](../server/calendar/testing/sample.ts): one invented calendar for all tests and for the screens.
+
+## Ids and days
+
+- `event_id` is the id of Regular Staff. What Google or Outlook calls a thing is its outside id, and only the files of a service and the copy at home hold it.
+- One day of a series is the `event_id` of the series and the original start of that day. The original start never changes, also when the day moves to another month. Somebody who was invited to one day only gets an event with `repeats: 'day_alone'`.
+- After "this and following" there are two series with two ids.
+- The same event in two calendars of one account is one event. The same meeting in two accounts is two events, and `copies` names the other one.
+
+## Fields
+
+- The fields of a meeting are the same for all guests. Reminders, busy, visibility and the color belong to one copy, so a change of them reaches nobody.
+- Google keeps the kind of an event for always. To make an event into an out of office is therefore a new event and the end of the old one.
+- Notes are Markdown. A service turns them into its own form and back. A style that Markdown does not have is lost only if somebody changes the notes here.
+- A rule stays in the lines of the service. `editable_rule` is null when the editor cannot show it. The card then shows the days and says that the rule stays as it is.
+- An `other` call link stands in the place or in the notes. If the place holds nothing else, a screen shows it once, as the call.
+- The home keeps up to five reminders. Outlook holds one, and gets the one that is nearest to the start. If somebody changes that one in Outlook, it counts.
+- `colour_in_service` is the color of an event at the service. `colour_here` is a color that one person gives it only in Regular Staff. Nothing sets `colour_here` yet, because it is not decided if that color goes to Google. Colors of calendars stay in Regular Staff.
+- What a person can do with an event depends on who looks, so no table stores it. Each refusal says why.
+
+## A service
+
+- It gets a `Speak` for each call, and asks only through it. So it does not know who asks, and it opens no login. The way to speak comes from Connections, whose `run` can also throw, for example when an account is not approved. Who makes the `Speak` turns that into a failed answer.
+- `signed_out` and `try_later` mean that nothing went out. `cannot_tell` means that it perhaps did, and then nobody sends it again before `find` gave an answer.
+- `changed_since` gives a mark only with the last part. Only then can the home take an event away because it did not come, and only inside the dates of the mark.
+- What a service can never do stands in `cannot`, and a screen hides it. What one calendar cannot do stands at the calendar, such as `makes_calls`.
+
+## The sample
+
+"Now" is Tuesday 12 January 2027, as in the approved design, and January has the events of the design. The hard cases stand in the other months. `new SampleHome(ALL_WRONG)` has an account that is signed out, a first import, a calendar that does not sync, and each state of a change.
