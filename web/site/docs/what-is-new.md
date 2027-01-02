@@ -65,7 +65,7 @@ What you can do now, with the newest first.
 - **Start work later, or again and again.** Ask [[The Boss]] or a [[Managers|Manager]] to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See [[Schedules]].
 - **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the [[Tickets|Ticket]] has not reached. See [[Stages]].
 - **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See [[Managers]].
-- **Set up more in the app.** Settings now shows [[Your other devices|your devices]], [[Projects and code|GitHub]] and [[Packages]]. If an agent is missing, **Sign in** can install it. See [[AI accounts]].
+- **Set up more in the app.** Settings now shows [[Your other devices|your devices]], [[Projects and code|GitHub]] and [[Managers to hire]]. If an agent is missing, **Sign in** can install it. See [[AI accounts]].
 
 ### After this update
 

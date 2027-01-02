@@ -49,6 +49,31 @@ test('integer options retain exact decimal values, and dash-prefixed operands re
   }
 });
 
+// An old command must not select a working Manager that shares a ready Manager's ID.
+test('older scripts still address the hiring list and keep their arguments', () => {
+  for (const command of [
+    'list',
+    'show coding',
+    'add coding',
+    'guide',
+    'draft .',
+    'publish m_1 --draft-revision 2',
+  ]) {
+    const args = command.split(' ');
+    const old = parse(['package', ...args, '--json']);
+    const current = parse([
+      'manager',
+      'ready',
+      args[0] === 'add' ? 'hire' : args[0],
+      ...args.slice(1),
+      '--json',
+    ]);
+    expect(old.command.path).toEqual(current.command.path);
+    expect(old.values).toEqual(current.values);
+  }
+  expect(parse(['manager', 'list']).command.path).toEqual(['manager', 'list']);
+});
+
 // Risk: a removed name answers with a spelling guess (ticket request-help -> request-recap)
 // instead of its stated replacement.
 test('every removed name prints its stated replacement and never a spelling guess', () => {

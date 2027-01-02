@@ -20,7 +20,7 @@ The Worker hands in the result. What comes next depends on the [[Reviewers|Revie
 
 ## One job, stage by stage
 
-A Coder is the type of Worker that builds one change. It comes with the [[Packages|Coding package]]. Say you want a button that copies the link of a page, and you do not want the menu to change. The Coder has four stages:
+A Coder is the type of Worker that builds one change. It comes with the [[Managers to hire|Coding Manager]]. Say you want a button that copies the link of a page, and you do not want the menu to change. The Coder has four stages:
 
 | Stage | What you can judge at its end |
 | --- | --- |

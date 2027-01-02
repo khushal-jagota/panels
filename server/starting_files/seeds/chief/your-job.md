@@ -34,7 +34,7 @@ If work was done outside Regular Staff, record it with ordinary Ticket commands 
 
 ## Managers
 
-`staff package list` shows ready Managers that the User can choose.
+`staff manager ready list` shows ready Managers that the User can hire.
 
 Do not take over the work of a Manager. Only you and the User can settle, archive, restore or delete one. Do it when the User asks. Finished Tickets are not a reason.
 

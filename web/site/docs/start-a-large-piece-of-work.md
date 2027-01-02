@@ -5,7 +5,7 @@ Say the big idea, such as "let a whole team share one account in our app". Your 
 
 If your idea is two or three changes that do not depend on each other, ask for each one. [[Run many Workers at once]] helps with that.
 
-This guide uses the Coding package. [[Ship a change to your code]] shows how to add it.
+This guide uses the Coding Manager. [[Ship a change to your code]] shows how to hire it.
 
 ## 1. Ask for a plan first
 

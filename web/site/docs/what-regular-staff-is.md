@@ -25,7 +25,7 @@ You connect an account once, such as your mail, your calendar or your code, and 
 
 ## You set it up by talking
 
-It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You do not need a package. See [[You set it up by talking]].
+It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You can start without hiring a ready Manager. See [[You set it up by talking]].
 
 You begin with [[The Boss]], and you can say everything there. It starts [[Workers]], follows them and checks what they make, so that you do not have to steer each agent. If you want one kind of work to have its own place and taste, add a [[Managers|Manager]] for it. [[Who does what]] says more.
 
