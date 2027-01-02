@@ -47,6 +47,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           request.method === 'HEAD'
             ? []
             : createReadStream(join(folder, 'index.html'), { encoding: 'utf8' }),
+          true,
         ),
     });
     app.get(`/files/stories/${id}/picture.webp`, (request, reply) =>
