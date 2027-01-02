@@ -25,6 +25,16 @@ type SavedSessionMeta = {
   queryHashes: string[];
 };
 
+type SavedQueryRecord = {
+  build: string;
+  query: DehydratedState["queries"][number];
+};
+
+type SavedNavigationRecord = {
+  build: string;
+  value: NavigationPublication | null;
+};
+
 type SavedSession = {
   build: string;
   queries: DehydratedState;
@@ -33,11 +43,15 @@ type SavedSession = {
 
 type IncrementalWrite = {
   clearStore: boolean;
-  meta?: SavedSessionMeta;
   navigation?: NavigationPublication | null;
   writeNavigation: boolean;
   queries: Array<{ hash: string; value: DehydratedState["queries"][number] }>;
   removedHashes: string[];
+};
+
+type IncrementalWriteResult = {
+  skipped: boolean;
+  queryHashes: string[];
 };
 
 export function inDesktopApp(): boolean {
@@ -112,17 +126,28 @@ async function readSaved(): Promise<{ session: SavedSession; incremental: boolea
     const store = tx.objectStore(STORE);
     const meta = await idbGet<SavedSessionMeta>(store, META_RECORD);
     if (meta && meta.build === SCREENS_BUILD && Array.isArray(meta.queryHashes)) {
-      const [navigation, ...entries] = await Promise.all([
-        idbGet<NavigationPublication | null>(store, NAVIGATION_RECORD),
-        ...meta.queryHashes.map((hash) => idbGet<DehydratedState["queries"][number]>(store, QUERY_RECORD_PREFIX + hash)),
+      const [navigationRecord, ...entries] = await Promise.all([
+        idbGet<SavedNavigationRecord | NavigationPublication | null>(store, NAVIGATION_RECORD),
+        ...meta.queryHashes.map((hash) => idbGet<SavedQueryRecord>(store, QUERY_RECORD_PREFIX + hash)),
       ]);
-      const queries = entries.filter((entry): entry is DehydratedState["queries"][number] => entry !== undefined);
+      const queries: DehydratedState["queries"] = [];
+      for (const entry of entries) {
+        if (entry && typeof entry === "object" && entry.build === SCREENS_BUILD && entry.query) {
+          queries.push(entry.query);
+        }
+      }
+      const navigation =
+        navigationRecord && typeof navigationRecord === "object" && "build" in navigationRecord
+          ? navigationRecord.build === SCREENS_BUILD
+            ? navigationRecord.value
+            : null
+          : null;
       return {
         incremental: true,
         session: {
           build: meta.build,
           queries: { mutations: [], queries },
-          navigation: navigation ?? null,
+          navigation,
         },
       };
     }
@@ -134,37 +159,75 @@ async function readSaved(): Promise<{ session: SavedSession; incremental: boolea
   }
 }
 
-async function writeIncremental(patch: IncrementalWrite): Promise<void> {
+async function writeIncremental(patch: IncrementalWrite): Promise<IncrementalWriteResult> {
   const database = await openDatabase();
   try {
-    await new Promise<void>((resolve, reject) => {
+    return await new Promise<IncrementalWriteResult>((resolve, reject) => {
       const transaction = database.transaction(STORE, "readwrite");
       const store = transaction.objectStore(STORE);
       let completed = false;
+      let outcome: IncrementalWriteResult = { skipped: false, queryHashes: [] };
       const done = () => {
         if (completed) return;
         completed = true;
-        resolve();
+        resolve(outcome);
       };
       transaction.oncomplete = done;
       transaction.onerror = () => reject(transaction.error ?? new Error("Saved session write failed"));
       transaction.onabort = () => reject(transaction.error ?? new Error("Saved session write aborted"));
-      if (patch.clearStore && typeof store.clear === "function") {
-        store.clear();
-      }
-      for (const { hash, value } of patch.queries) {
-        store.put(value, QUERY_RECORD_PREFIX + hash);
-      }
-      if (typeof store.delete === "function") {
-        for (const hash of patch.removedHashes) {
-          store.delete(QUERY_RECORD_PREFIX + hash);
+
+      const applyWrite = (existingMeta: SavedSessionMeta | undefined) => {
+        if (!patch.clearStore && existingMeta && existingMeta.build !== SCREENS_BUILD) {
+          outcome = { skipped: true, queryHashes: [] };
+          done();
+          return;
         }
-      }
-      if (patch.writeNavigation) {
-        store.put(patch.navigation ?? null, NAVIGATION_RECORD);
-      }
-      if (patch.meta) {
-        store.put(patch.meta, META_RECORD);
+        if (patch.clearStore && typeof store.clear === "function") {
+          store.clear();
+        }
+        const merged = new Set<string>(
+          !patch.clearStore && existingMeta?.build === SCREENS_BUILD && Array.isArray(existingMeta.queryHashes)
+            ? existingMeta.queryHashes
+            : [],
+        );
+        for (const { hash, value } of patch.queries) {
+          store.put({ build: SCREENS_BUILD, query: value } satisfies SavedQueryRecord, QUERY_RECORD_PREFIX + hash);
+          merged.add(hash);
+        }
+        for (const hash of patch.removedHashes) {
+          merged.delete(hash);
+          if (typeof store.delete === "function") {
+            store.delete(QUERY_RECORD_PREFIX + hash);
+          }
+        }
+        if (patch.writeNavigation) {
+          store.put(
+            { build: SCREENS_BUILD, value: patch.navigation ?? null } satisfies SavedNavigationRecord,
+            NAVIGATION_RECORD,
+          );
+        }
+        const nextHashes = [...merged];
+        const prevHashes =
+          !patch.clearStore && existingMeta?.build === SCREENS_BUILD && Array.isArray(existingMeta.queryHashes)
+            ? existingMeta.queryHashes
+            : null;
+        const metaChanged =
+          patch.clearStore ||
+          prevHashes === null ||
+          prevHashes.length !== nextHashes.length ||
+          nextHashes.some((hash, index) => hash !== prevHashes[index]);
+        if (metaChanged) {
+          store.put({ build: SCREENS_BUILD, queryHashes: nextHashes } satisfies SavedSessionMeta, META_RECORD);
+        }
+        outcome = { skipped: false, queryHashes: nextHashes };
+      };
+
+      if (patch.clearStore) {
+        applyWrite(undefined);
+      } else {
+        const metaReq = store.get(META_RECORD);
+        metaReq.onsuccess = () => applyWrite(metaReq.result as SavedSessionMeta | undefined);
+        metaReq.onerror = () => reject(metaReq.error ?? new Error("Saved session meta read failed"));
       }
     });
   } catch (error) {
@@ -325,18 +388,19 @@ function saveNow(): void {
   writeInFlight = true;
   void writeIncremental({
     clearStore,
-    meta: metaChanged ? { build: SCREENS_BUILD, queryHashes: [...nextHashes] } : undefined,
     navigation: writeNavigation ? latestNavigation : undefined,
     writeNavigation,
     queries: queriesToWrite,
     removedHashes: hashesToRemove,
   })
-    .then(() => {
+    .then((result) => {
       if (token !== writeSessionToken) return;
-      savedHashes.clear();
-      for (const hash of nextHashes) savedHashes.add(hash);
-      if (metaChanged) metaWritten = true;
-      needsClear = false;
+      if (!result.skipped) {
+        savedHashes.clear();
+        for (const hash of result.queryHashes) savedHashes.add(hash);
+        if (metaChanged || result.queryHashes.length > 0) metaWritten = true;
+        needsClear = false;
+      }
       writeInFlight = false;
       if (dirty && !saveTimer && idleHandle === undefined) saveNow();
     })

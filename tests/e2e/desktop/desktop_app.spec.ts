@@ -65,12 +65,46 @@ async function savedSession(page: Page): Promise<string> {
         open.onupgradeneeded = () => open.result.createObjectStore('saved');
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
-          const read = open.result.transaction('saved').objectStore('saved').get('last');
-          read.onsuccess = () => {
-            open.result.close();
-            resolve(read.result ? JSON.stringify(read.result) : '');
+          const db = open.result;
+          const store = db.transaction('saved').objectStore('saved');
+          const metaReq = store.get('meta');
+          metaReq.onerror = () => { db.close(); reject(metaReq.error); };
+          metaReq.onsuccess = () => {
+            const meta = metaReq.result as { build?: string; queryHashes?: string[] } | undefined;
+            if (!meta || typeof meta.build !== 'string' || !Array.isArray(meta.queryHashes)) {
+              db.close();
+              resolve('');
+              return;
+            }
+            const getKey = (key: string) =>
+              new Promise<unknown>((res, rej) => {
+                const req = store.get(key);
+                req.onsuccess = () => res(req.result);
+                req.onerror = () => rej(req.error);
+              });
+            Promise.all([
+              getKey('navigation'),
+              ...meta.queryHashes.map((hash) => getKey(`q:${hash}`)),
+            ])
+              .then(([navRec, ...queryRecs]) => {
+                db.close();
+                const navigation =
+                  navRec && typeof navRec === 'object' && (navRec as { build?: string }).build === meta.build
+                    ? (navRec as { value?: unknown }).value ?? null
+                    : null;
+                const queries = queryRecs
+                  .filter(
+                    (rec): rec is { build: string; query: unknown } =>
+                      Boolean(rec && typeof rec === 'object' && (rec as { build?: string }).build === meta.build && (rec as { query?: unknown }).query),
+                  )
+                  .map((rec) => rec.query);
+                resolve(JSON.stringify({ build: meta.build, meta, navigation, queries }));
+              })
+              .catch((err) => {
+                db.close();
+                reject(err);
+              });
           };
-          read.onerror = () => reject(read.error);
         };
       }),
   );

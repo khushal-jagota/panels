@@ -425,4 +425,92 @@ describe("savedSession", () => {
     expect(idb.store.has("last")).toBe(false);
     expect(idb.store.has('q:["item",1]')).toBe(true);
   });
+
+  it("ignores records tagged with another build and blocks a stale build from overwriting a newer build's store", async () => {
+    const idb = installFakeIndexedDb();
+    vi.stubGlobal("requestIdleCallback", vi.fn((cb: () => void) => { cb(); return 1; }));
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+
+    const { restoreSavedSession, stopSavingSession } = await import("../src/lib/savedSession");
+    const client1 = new QueryClient();
+    client1.setQueryDefaults(["item"], { meta: { resourceBody: true } });
+    await restoreSavedSession(client1);
+
+    // Initial write establishes meta for the current build.
+    client1.setQueryData(["item", 1], { v: "build-A" });
+    window.dispatchEvent(new Event("pagehide"));
+    await flushMicrotasks();
+    const buildA = (idb.store.get("meta") as { build: string }).build;
+    expect(buildA).toBeTruthy();
+
+    // Simulate another window upgrading to build-B and clearing the store.
+    idb.store.clear();
+    idb.store.set("meta", { build: "build-B", queryHashes: ['["item",1]'] });
+    idb.store.set('q:["item",1]', {
+      build: "build-B",
+      query: { queryHash: '["item",1]', queryKey: ["item", 1], state: { data: { v: "build-B" }, dataUpdatedAt: 999 } },
+    });
+
+    // Window running build-A tries to do an incremental write for ["item", 1]: it must not overwrite build-B's record.
+    client1.setQueryData(["item", 1], { v: "stale-build-A" });
+    window.dispatchEvent(new Event("pagehide"));
+    await flushMicrotasks();
+    expect((idb.store.get('q:["item",1]') as { build: string; query: { state: { data: unknown } } }).build).toBe("build-B");
+    expect((idb.store.get('q:["item",1]') as { query: { state: { data: unknown } } }).query.state.data).toEqual({ v: "build-B" });
+
+    // Even if a mismatched-build query record sits under current build's meta, readSaved ignores it.
+    stopSavingSession();
+    idb.store.set("meta", { build: buildA, queryHashes: ['["item",1]', '["item",2]'] });
+    idb.store.set('q:["item",1]', {
+      build: buildA,
+      query: { queryHash: '["item",1]', queryKey: ["item", 1], state: { data: { v: "good" }, dataUpdatedAt: 100 } },
+    });
+    idb.store.set('q:["item",2]', {
+      build: "other-build",
+      query: { queryHash: '["item",2]', queryKey: ["item", 2], state: { data: { v: "wrong-build" }, dataUpdatedAt: 100 } },
+    });
+    const restored = new QueryClient();
+    await restoreSavedSession(restored);
+    expect(restored.getQueryData(["item", 1])).toEqual({ v: "good" });
+    expect(restored.getQueryData(["item", 2])).toBeUndefined();
+  });
+
+  it("merges meta.queryHashes inside the write transaction when two windows of the same build save different queries", async () => {
+    const idb = installFakeIndexedDb();
+    vi.stubGlobal("requestIdleCallback", vi.fn((cb: () => void) => { cb(); return 1; }));
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
+
+    const { restoreSavedSession, stopSavingSession } = await import("../src/lib/savedSession");
+    const client = new QueryClient();
+    client.setQueryDefaults(["item"], { meta: { resourceBody: true } });
+    await restoreSavedSession(client);
+
+    // Window 1 saves ["item", 1].
+    client.setQueryData(["item", 1], { v: 1 });
+    window.dispatchEvent(new Event("pagehide"));
+    await flushMicrotasks();
+    const build = (idb.store.get("meta") as { build: string }).build;
+
+    // Simulate Window 2 (same build) writing ["item", 2] and updating meta.
+    idb.store.set('q:["item",2]', {
+      build,
+      query: { queryHash: '["item",2]', queryKey: ["item", 2], state: { data: { v: 2 }, dataUpdatedAt: 200 } },
+    });
+    idb.store.set("meta", { build, queryHashes: ['["item",1]', '["item",2]'] });
+
+    // Window 1 now saves ["item", 3]: reading meta inside its write transaction must preserve ["item", 2].
+    client.setQueryData(["item", 3], { v: 3 });
+    window.dispatchEvent(new Event("pagehide"));
+    await flushMicrotasks();
+
+    const meta = idb.store.get("meta") as { build: string; queryHashes: string[] };
+    expect(meta.queryHashes).toEqual(expect.arrayContaining(['["item",1]', '["item",2]', '["item",3]']));
+
+    stopSavingSession();
+    const restored = new QueryClient();
+    await restoreSavedSession(restored);
+    expect(restored.getQueryData(["item", 1])).toEqual({ v: 1 });
+    expect(restored.getQueryData(["item", 2])).toEqual({ v: 2 });
+    expect(restored.getQueryData(["item", 3])).toEqual({ v: 3 });
+  });
 });
