@@ -361,8 +361,6 @@ function createConfiguredReadAccess(
     }
     if (options.cacheSizeKiB !== undefined)
       connection.pragma(`cache_size = -${Math.trunc(options.cacheSizeKiB)}`);
-    connection.pragma('temp_store = MEMORY');
-    connection.pragma('mmap_size = 268435456');
   } catch (error) {
     try {
       cleanup.close();
@@ -441,8 +439,6 @@ function openDatabase(
     // Background compaction is the exception. Its commits clear the main writer's cache.
     // The pass reads each page once, so it gets 8 MiB instead of 256 MiB. Negative sizes are KiB.
     writer.pragma(role === 'main' ? 'cache_size = -262144' : 'cache_size = -8192');
-    writer.pragma('temp_store = MEMORY');
-    writer.pragma('mmap_size = 268435456');
     // Checkpoint on the background thread before a foreground save reaches SQLite's 1,000-page threshold.
     if (role === 'results') writer.pragma('wal_autocheckpoint = 512');
     reader = createReadAccess(path, role === 'main' ? { cacheSizeKiB: 65536 } : {});
