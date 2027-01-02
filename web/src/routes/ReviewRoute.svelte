@@ -99,7 +99,6 @@
   const refetchOnMount = held?.isActive() ? held.state.status === 'error' && 'always' : undefined;
   const reviewQueueQuery = createQuery(() => ({ ...queries.reviewQueue(), ...(refetchOnMount === undefined ? {} : { refetchOnMount }) }));
 
-  // Review is one page, so every way back to it opens where the owner left it.
   const back = returnToReview();
   let shown = $state.raw<ReviewShown>(back?.place.shown ?? { kind: 'end' });
   let kept = $state.raw<KeptMessages | null>(back?.kept ?? null);
