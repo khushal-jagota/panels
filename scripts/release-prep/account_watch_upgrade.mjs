@@ -16,6 +16,11 @@ const load = (root, path) => import(pathToFileURL(join(root, path)).href);
 const seed = (root) =>
   JSON.parse(readFileSync(join(root, "core/database/application_schema.json")))
     .alembicRevision;
+const previousColumns = JSON.parse(
+  readFileSync(join(previous, "core/database/application_schema.json")),
+).statements.join("\n");
+const hadOldCopies = previousColumns.includes("old_copies_on");
+const hadWatchAccounts = previousColumns.includes("tested_legacy_account_id");
 const root = mkdtempSync(join(tmpdir(), "account-watch-"));
 const path = join(root, "data.sqlite");
 const env = {
@@ -57,7 +62,7 @@ async function inspect(source, upgraded) {
         [account],
       );
       const { old_copies_on, ...settings } = row;
-      assert.equal(old_copies_on, upgraded ? 0 : undefined);
+      assert.equal(old_copies_on, upgraded || hadOldCopies ? 0 : undefined);
       if (upgraded) {
         for (const table of [
           "chief_changes",
@@ -86,7 +91,24 @@ async function inspect(source, upgraded) {
       return {
         settings,
         facts,
-        watches: sql.all("SELECT * FROM watch_scripts ORDER BY id"),
+        watches: sql
+          .all("SELECT * FROM watch_scripts ORDER BY id")
+          .map((row) => {
+            const { legacy_account_id, tested_legacy_account_id, ...saved } =
+              row;
+            const migrated = upgraded && !hadWatchAccounts;
+            const login = migrated
+              ? "claude"
+              : hadWatchAccounts
+                ? null
+                : undefined;
+            assert.equal(legacy_account_id, login);
+            assert.equal(
+              tested_legacy_account_id,
+              migrated && saved.tested_text == null ? null : login,
+            );
+            return saved;
+          }),
       };
     });
     const answer = await connector.call(null, {
@@ -139,7 +161,7 @@ try {
             "watch-" + i,
             "Check " + i,
             text,
-            text,
+            i === 0 ? null : text,
             Number(off === null),
             off,
             off ? 2 : null,
