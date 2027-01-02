@@ -10,7 +10,7 @@
   import AnswersTile from "../AnswersTile.svelte";
   import { sentAnswers } from "../../lib/htmlAnswers";
   import MarkdownBlock from "../MarkdownBlock.svelte";
-  import { smallPageWidth } from "../../lib/chatPages/smallPage";
+  import { rememberLarge, smallPageWidth } from "../../lib/chatPages/smallPage";
   import { messagePages, type MessagePages, type MessagePagesOf } from "../../lib/chatPages/chatPage";
   import ChatPage from "./ChatPage.svelte";
   import ChatPageComing from "./ChatPageComing.svelte";
@@ -141,7 +141,10 @@
             {#if one.part === "words"}{@render words(one)}{#if footer && one === lastWords}{@render footer()}{/if}
             {:else if one.part === "small"}
               <div class="small-html" style:contain-intrinsic-inline-size={`${one.width}px`}>
-                <ChatPage page={one.page} {conversationId} message={pages} small onlarge={() => widths.set(one.page.place, null)} />
+                <ChatPage page={one.page} {conversationId} message={pages} small onlarge={(height) => {
+                  rememberLarge(one.page.html!, room, height);
+                  widths.set(one.page.place, null);
+                }} />
               </div>
             {:else}<ChatPageComing />{/if}
           {/each}

@@ -8,7 +8,7 @@ import foldCss from "../proposalCard/fold.css?raw";
 import { appearance } from "../appearance.svelte";
 import { pageName } from "./chatPage";
 
-export const SMALL_PAGE_HEIGHT = 320;
+export const SMALL_PAGE_HEIGHT = 480;
 /** Fields and tables take the width that they get, so their own width says little. */
 const FIELDS_WIDTH = 240;
 /** What a person can want to see larger, and what has no size before it loads. */
@@ -65,13 +65,14 @@ export const pageHeight = (html: string, width: number, small: boolean): number 
 const isLater = (body: HTMLElement): boolean => body.querySelector(LARGER) !== null
   || (body.querySelector("script") !== null && [...body.querySelectorAll(TO_FILL)].some((one) => !one.textContent!.trim()));
 
-const grew = (html: string): string => `${pageName(html)}:grew`;
+// A form that wraps on a phone can fit on a wider screen.
+const grew = (html: string, room: number): string => `${pageName(html)}:grew:${room}`;
 /** A script made this HTML large. This device then knows it at the next opening. */
-export const rememberLarge = (html: string, height: number): void => keepHeight(grew(html), height);
+export const rememberLarge = (html: string, room: number, height: number): void => keepHeight(grew(html, room), height);
 
 /** The width that small HTML needs in a bubble with this room, or null for HTML that keeps its own space. */
 export function smallPageWidth(html: string, room: number): number | null {
-  if (isWholePage(html) || lastHeight(grew(html)) !== null) return null;
+  if (isWholePage(html) || lastHeight(grew(html, room)) !== null) return null;
   return measured(html, room, (page, view) => {
     const { body } = page;
     if (isLater(body)) return null;

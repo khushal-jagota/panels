@@ -10,7 +10,7 @@
   import { revealWork } from "../../lib/review/work";
   import { sendAnswers } from "../../lib/sendAnswers";
   import { offerAnswers } from "../../lib/replyAnswers.svelte";
-  import { pageHeight, rememberLarge, SMALL_PAGE_HEIGHT } from "../../lib/chatPages/smallPage";
+  import { pageHeight, SMALL_PAGE_HEIGHT } from "../../lib/chatPages/smallPage";
   import Button from "../Button.svelte";
   import PageReply from "../PageReply.svelte";
   import LivePage from "../proposalCard/LivePage.svelte";
@@ -19,7 +19,7 @@
     /** It stands in the bubble among the words. */
     small?: boolean;
     /** A script made small HTML large. */
-    onlarge?: () => void;
+    onlarge?: (height: number) => void;
     page: ChatPage;
     conversationId: string;
     /** The saved message with this page, or null while the agent still writes it. */
@@ -145,8 +145,7 @@
   });
   function onsettled(height: number): void {
     if (!small || height <= SMALL_PAGE_HEIGHT * 1.25) return;
-    rememberLarge(page.html!, height);
-    onlarge?.();
+    onlarge?.(height);
   }
 </script>
 
