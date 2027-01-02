@@ -41,8 +41,8 @@
     }
   }
   function choose(id: string): void {
-    const account = browsing === null ? chosen?.account_id ?? null : row?.account_name ? browsing : null;
-    onchoose(pickModel(view, use, row?.backend_key ?? chosen!.backend_key, account, id));
+    if (!row) return;
+    onchoose(pickModel(view, use, row.backend_key, row.account_id, id));
     browsing = null;
   }
 </script>

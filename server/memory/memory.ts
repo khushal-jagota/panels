@@ -37,7 +37,7 @@ export class Memory {
     this.#agents_in_use = this.front.agents_in_use;
     this.#unsubscribe = this.#changes.subscribe(() => this.#look());
   }
-  /** A new default account and a removed account change the agents too, so this looks at each change. */
+  /** Removing an account changes the agents too, so this looks at each change. */
   #look(): void {
     const { agents_in_use } = this.front;
     if (agents_in_use === this.#agents_in_use) return;

@@ -118,23 +118,27 @@ echo '${
     tools: { commands: async () => [], use: async () => ({}), skills_folder: null },
   } as unknown as MemoryAgentsOptions);
   const folder = new MemoryFolder(join(root, 'home.db'));
-  folder.write_choices({
-    enabled: true,
-    only_my_taste: false,
-    days_between_nights: 1,
-    time_zone: 'UTC',
-    setup_step: null,
-    brings_at_start: true,
-    brings_with_messages: true,
-    suggests_claims: false,
-    publish_skills: true,
-    publish_advisor: true,
-    saves_during_chat: false,
-    notes_model: { backend_key, model_id: 'small' },
-    memory_model: { backend_key, model_id: 'middle' },
-    deep_model: { backend_key, model_id: 'large' },
-    subagent_model: { backend_key, model_id: 'helper' },
-  });
+  folder.make();
+  writeFileSync(
+    folder.choices_file,
+    JSON.stringify({
+      enabled: true,
+      only_my_taste: false,
+      days_between_nights: 1,
+      time_zone: 'UTC',
+      setup_step: null,
+      brings_at_start: true,
+      brings_with_messages: true,
+      suggests_claims: false,
+      publish_skills: true,
+      publish_advisor: true,
+      saves_during_chat: false,
+      notes_model: { backend_key, model_id: 'small' },
+      memory_model: { backend_key, model_id: 'middle' },
+      deep_model: { backend_key, model_id: 'large' },
+      subagent_model: { backend_key, model_id: 'helper' },
+    }),
+  );
   const service = new MemoryService({
     folder,
     brain: {

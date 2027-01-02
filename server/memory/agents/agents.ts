@@ -16,7 +16,6 @@ import type {
   ChosenModels,
   MemoryAccountModels,
   MemoryAgentOption,
-  MemoryChoices,
   MemoryProblem,
   ModelChoice,
   ModelChoices,
@@ -103,6 +102,9 @@ export class MemoryAgents {
     choices: ModelChoices,
   ): Promise<{ readonly models: ChosenModels | null; readonly problem: MemoryProblem | null }> {
     const read = ++this.#last_read;
+    for (const choice of [choices.small, choices.middle, choices.deep, choices.subagent])
+      if (choice && !this.#available(choice))
+        return { models: null, problem: { kind: 'no_account', agent_label: this.#label(choice) } };
     const [small, middle, deep, subagent] = await Promise.all([
       this.#find(choices.small, 'newest_small_model'),
       this.#find(choices.middle, 'newest_middle_model'),
@@ -156,9 +158,7 @@ export class MemoryAgents {
   }
   #target(name: string): string | null {
     const asked = this.#asked.get(name);
-    return asked
-      ? target_of({ ...asked, account_id: this.#account_of(asked) }, asked.model_id)
-      : null;
+    return asked ? target_of(asked, asked.model_id) : null;
   }
   #limit_problem(names: readonly string[]): MemoryProblem | null {
     const said = names.flatMap((name) => {
@@ -214,7 +214,7 @@ export class MemoryAgents {
     const target = target_of(asked, question.model);
     const started_at = Date.now();
     try {
-      const answer = await ask_agent(host, asked, question);
+      const answer = await ask_agent(host, this.#require_account(asked), question);
       const found = this.#used_up.get(target);
       // An answer that began before the refusal says nothing about the room now.
       if (found && found.refused_at <= started_at) {
@@ -236,33 +236,36 @@ export class MemoryAgents {
     return { kind: 'did_not_answer', agent_label: this.#label(asked) };
   }
   /**
-   * Changes when another agent, account or model answers, also because the default account changed,
+   * Changes when another agent, account or model answers, when an account disappears,
    * and when a used-up account has room again.
    */
   in_use({ small, middle, deep, subagent }: ModelChoices): string {
     return JSON.stringify([
       this.#times_with_room_again,
       ...[small, middle, deep, subagent].map(
-        (choice) => choice && [choice.backend_key, this.#account_of(choice), choice.model_id],
+        (choice) =>
+          choice && [
+            choice.backend_key,
+            choice.account_id,
+            this.#available(choice),
+            choice.model_id,
+          ],
       ),
     ]);
   }
-  /** A choice whose account was removed goes on with the default one. */
-  without_removed_accounts(choices: MemoryChoices): MemoryChoices {
-    const shown = (choice: ModelChoice | null | undefined) =>
-      choice?.account_id && this.#account_of(choice) !== choice.account_id
-        ? { ...choice, account_id: null }
-        : choice;
-    return {
-      ...choices,
-      notes_model: shown(choices.notes_model) ?? null,
-      memory_model: shown(choices.memory_model) ?? null,
-      ...(choices.deep_model && { deep_model: shown(choices.deep_model) }),
-      ...(choices.subagent_model && { subagent_model: shown(choices.subagent_model) }),
-    };
+  accounts(program: string) {
+    return this.#options.accounts(program);
   }
-  #account_of({ backend_key, account_id }: Asked): string {
-    return this.#options.account_of(backend_key, account_id);
+  #available({ backend_key, account_id }: Parameters<typeof ask_agent>[1]) {
+    return this.accounts(backend_key).some((one) => one.account_id === account_id);
+  }
+  #require_account(choice: Parameters<typeof ask_agent>[1]) {
+    if (!this.#available(choice))
+      throw new AgentAnswerRefused(
+        'failed',
+        'The saved memory account is missing. Choose another account.',
+      );
+    return { backend_key: choice.backend_key, account_id: choice.account_id };
   }
   /** With the name of the account only while the agent has several. */
   #label(asked: Asked): string {
@@ -273,7 +276,7 @@ export class MemoryAgents {
     const { backend_key } = asked;
     const label = this.#options.driver_of(backend_key)?.client.label ?? backend_key;
     const accounts = this.#options.accounts(backend_key);
-    const account_id = this.#account_of(asked);
+    const account_id = asked.account_id;
     const name = accounts.find((account) => account.account_id === account_id)?.name;
     return { label, account: accounts.length > 1 && name ? name : null };
   }
@@ -448,7 +451,7 @@ export class MemoryAgents {
     newest: 'newest_small_model' | 'newest_middle_model' | 'newest_deep_model',
   ): Promise<FoundModel | null> {
     if (choice === null || !this.#families(choice.backend_key)) return null;
-    const account_id = this.#account_of(choice);
+    const { account_id } = this.#require_account(choice);
     const option = await this.#models_of(choice.backend_key, account_id);
     if (option === null || (option.models.length === 0 && !option.signed_out)) return null;
     return { choice, account_id, option, model_id: choice.model_id ?? option[newest] ?? null };
@@ -461,12 +464,11 @@ export class MemoryAgents {
       const known = this.#asked.get(question.model);
       const asked = known ?? this.#small_agent;
       if (!asked) throw new AgentAnswerRefused('failed', `${question.model} is not known`);
-      const { backend_key } = asked;
-      return this.#answer(
-        machine,
-        { backend_key, account_id: this.#account_of(asked) },
-        { ...question, model: known?.model_id ?? question.model, folder },
-      );
+      return this.#answer(machine, asked, {
+        ...question,
+        model: known?.model_id ?? question.model,
+        folder,
+      });
     });
   }
 }

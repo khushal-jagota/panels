@@ -1,3 +1,4 @@
+import { MemoryFolder } from '../../../../memory/folder.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -138,6 +139,13 @@ export function populate_home(path: string, revision: string, with_folders: bool
     put('files/video-uploads/expired', 'old');
     put('files/video-uploads/current', 'new');
     put('executor-uploads/partial', 'partial');
+    put(
+      'memory/choices.json',
+      JSON.stringify({
+        notes_model: { backend_key: 'garden', model_id: 'tiny' },
+        memory_model: { backend_key: 'garden', account_id: 'saved', model_id: null },
+      }),
+    );
     put('files/tickets/t_garden/artifacts/report.txt', 'ticket');
     return {
       goals: existsSync(join(data, 'files/goals')),
@@ -174,6 +182,11 @@ export function check_saved_files(path: string, goals: boolean, legacy: boolean)
 export async function check_upgraded_home(path: string, before: ReturnType<typeof populate_home>) {
   const data = dirname(path);
   const read = (file: string) => readFileSync(join(data, 'files', file), 'utf8');
+  const memory = new MemoryFolder(path);
+  memory.upgrade_accounts(() => 'work');
+  memory.upgrade_accounts(() => 'other');
+  assert.equal(memory.read_choices()?.notes_model?.account_id, 'work');
+  assert.equal(memory.read_choices()?.memory_model?.account_id, 'saved');
   await clear_abandoned_server_state(path);
   require_application_schema(path);
   const db = createDatabase(path);

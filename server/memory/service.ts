@@ -185,7 +185,7 @@ export class MemoryService {
     const state = this.#state;
     return {
       available: brain.available,
-      choices: choices && agents.without_removed_accounts(choices),
+      choices,
       search_service: state?.search_key?.service ?? null,
       search_key_refused: Boolean(state?.search_key) && search.refused,
       activity: brain.activity,
@@ -528,6 +528,11 @@ export class MemoryService {
   }
   start(): void {
     this.#adopt_copy_choices();
+    this.#options.folder.upgrade_accounts((program) => {
+      const previous = this.#options.agents.accounts(program).find((one) => one.is_default);
+      // Before account records existed the program ID denoted its original login.
+      return previous?.account_id ?? program;
+    });
     if (!this.available) return;
     if (this.#choices?.enabled) this.#apply();
     this.#timer = setInterval(() => {
@@ -649,19 +654,22 @@ export class MemoryService {
     const { backend_key, model_id } = wanted;
     const same_agent = saved?.backend_key === backend_key ? saved : null;
     const kept = same_agent?.account_id ?? null;
-    const named = wanted.account_id === undefined ? kept : wanted.account_id;
+    const named = wanted.account_id ?? kept;
     if (same_agent?.model_id === model_id && kept === named) return same_agent;
     const options = await this.#options.agents.options();
     const agent = options.find((item) => item.backend_key === backend_key);
     if (agent === undefined)
       throw new PlannerError('invalid', 'This agent is not on the home machine');
-    const account = agent.accounts?.find(({ account_id }) => account_id === named);
-    if (named !== null && !account && named !== kept)
-      throw new PlannerError('invalid', `${agent.label} does not have this account`);
-    const { models } = account ?? agent;
+    if (named === null && agent.accounts?.length !== 1)
+      throw new PlannerError('invalid', `Choose an account for ${agent.label}.`);
+    const account = agent.accounts?.find(
+      ({ account_id }) => named === null || account_id === named,
+    );
+    if (!account) throw new PlannerError('invalid', `${agent.label} does not have this account`);
+    const { models } = account;
     if (model_id !== null && !models.some((model) => model.model_id === model_id))
       throw new PlannerError('invalid', `${agent.label} does not have this model now`);
-    return { backend_key: agent.backend_key, account_id: account?.account_id ?? null, model_id };
+    return { backend_key: agent.backend_key, account_id: account.account_id, model_id };
   }
 
   #queue(work: () => Promise<void>): Promise<void> {
