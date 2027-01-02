@@ -2503,6 +2503,21 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270320_due_entries() {
+    return {
+      read: (sql) => sql.all('SELECT name,kind,thing_id,person_id,at,revision FROM due_entries'),
+      expected: [],
+    };
+  },
+  ts_20270319_notification_reminders() {
+    return {
+      read: (sql) =>
+        sql.all(
+          'SELECT tag,recipient_id,name,content,created_at,sent_at,shown FROM notification_reminders',
+        ),
+      expected: [],
+    };
+  },
   ts_20270318_hot_partial_indexes() {
     // Hot partial and secondary indexes keep queries off full-table scans without changing data.
     const plan = (sql: ReadSql, query: string, params: readonly (string | number)[] = []) =>
