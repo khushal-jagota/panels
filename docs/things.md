@@ -32,3 +32,11 @@ A change names a person by id, and never "the owner". [Who may act](authority.md
 - `server/shared/thing_address.ts`: kinds and addresses.
 
 _Last verified: 2027-01-02._
+
+## People ties
+
+People supplies the `people.ties` writer. Each tie has a stable ID. A return to a company gets a new ID. `tie_change` puts that ID in the field of both pages, so two periods in one act stay separate. To add a person and a job, first save the page. Use its ID in a second call with the same act and the next change number. Omit `more_comes` on both calls. A refusal leaves the page in place.
+
+Inside People, `ties_of` takes a viewer and either page. It returns the tie, the label for that side and the input for Placing. Messages travel from the first page to the second for jobs and deal roles. A custom kind supplies both labels and its own message setting. Placing uses the full history, including jobs with no known start. Both supplied dates count as whole local days.
+
+The writer checks the previous value again during the write, including for Undo. A group succeeds or stops together. Restore leaves jobs alone. Things owns the change record and chooses the act to undo.

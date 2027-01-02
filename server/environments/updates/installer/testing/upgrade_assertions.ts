@@ -2503,6 +2503,15 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270319_people_ties() {
+    return {
+      read: (sql) =>
+        sql.all(
+          'SELECT id, from_page, to_page, kind_json, start_day, end_day, note FROM people_ties',
+        ),
+      expected: [],
+    };
+  },
   ts_20270318_hot_partial_indexes() {
     // Hot partial and secondary indexes keep queries off full-table scans without changing data.
     const plan = (sql: ReadSql, query: string, params: readonly (string | number)[] = []) =>
