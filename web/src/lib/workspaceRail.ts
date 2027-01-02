@@ -84,8 +84,11 @@ export function stabilizeRailGroups(next: WorkspaceTicketGroup[], previous: Work
 }
 
 export function stabilizeWorkspaceRail(next: WorkspaceRail, previous: WorkspaceRail): WorkspaceRail {
+  const previousGroups = new Map<string, WorkspaceTicketGroup[]>();
+  for (const old of previous.items) previousGroups.set(old.id, old.groups);
+  for (const old of previous.settledItems) previousGroups.set(old.id, old.groups);
   const stabilize = (item: WorkspaceRailItem) => ({...item, groups: stabilizeRailGroups(item.groups,
-    [...previous.items, ...previous.settledItems].find((old) => old.id === item.id)?.groups ?? [])});
+    previousGroups.get(item.id) ?? [])});
   return {...next, chiefGroups: stabilizeRailGroups(next.chiefGroups, previous.chiefGroups),
     items: next.items.map(stabilize), settledItems: next.settledItems.map(stabilize)};
 }
