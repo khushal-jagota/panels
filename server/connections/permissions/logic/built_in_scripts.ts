@@ -10,6 +10,8 @@
 import { mutations } from '../../../core/graphql.ts';
 import { is_record } from '../../../core/records.ts';
 
+import { gmail_reads } from '../../../people/messages/gmail/paths.ts';
+
 interface ServiceReads {
   readonly tools?: readonly string[];
   readonly direct?: readonly string[];
@@ -94,15 +96,7 @@ const BUILT_IN_SCRIPTS: Readonly<
   people: {
     own_switch: true,
     reads: {
-      gmail: {
-        direct: [
-          '/users/me/profile',
-          '/users/me/history',
-          '/users/me/messages',
-          '/users/me/messages/*',
-          '/users/me/messages/*/attachments/*',
-        ],
-      },
+      gmail: { direct: gmail_reads },
     },
   },
   memory: { own_switch: true, reads: MEMORY },
