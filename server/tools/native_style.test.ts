@@ -76,8 +76,13 @@ test('added imports and helper definitions fail while shared owners and service 
 +  new ExampleResources(),
 +  new KeyResources(), // Short read: one row by its key.
 +++ b/server/tickets/example.ts
-@@ -0,0 +1,1 @@
+@@ -0,0 +1,3 @@
 +  const ids = database.read(rows);
++import type { Kind } from '../things/index.ts';
++import { lines } from '../things/record/data.ts';
++++ b/server/things/example.ts
+@@ -0,0 +1,1 @@
++import { lines } from '../things/record/data.ts';
 +++ b/server/core/locks/flock.ts
 @@ -0,0 +1,2 @@
 +import ffi from 'koffi';
@@ -93,6 +98,7 @@ test('added imports and helper definitions fail while shared owners and service 
     ['server/tickets/example_routes.ts', 6],
     ['server/tickets/example_routes.ts', 8],
     ['server/resource_versions/registry.ts', 20],
+    ['server/tickets/example.ts', 3],
   ]);
 
   // The diff shows only new lines. Nothing in the whole server goes around Connections.

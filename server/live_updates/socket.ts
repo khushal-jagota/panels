@@ -6,7 +6,8 @@ import type { FastifyInstance } from 'fastify';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import type { Config } from '../core/config.ts';
 import type { Clock } from '../core/clock.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { live_connection_asker } from '../core/authority/identity.ts';
+import { PlannerError, type Asker } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { machine_code_connection } from '../core/http/machine_code_connection.ts';
@@ -78,6 +79,7 @@ class LiveSession {
   readonly #subscriptions = new Map<string, Subscription>();
   readonly #opened_at = Date.now();
   readonly #requests: ReturnType<typeof live_requests>;
+  readonly #asker: (client: ClientIdentity) => Asker;
   #client: ClientIdentity | null = null;
   #pings: ChangePings | undefined;
   #release: (() => void) | undefined;
@@ -99,12 +101,14 @@ class LiveSession {
     counter: ClientLiveStreams,
     sessions: Set<LiveSession>,
     requests: ReturnType<typeof live_requests>,
+    asker: (client: ClientIdentity) => Asker,
   ) {
     this.#socket = socket;
     this.#services = services;
     this.#counter = counter;
     this.#sessions = sessions;
     this.#requests = requests;
+    this.#asker = asker;
     sessions.add(this);
     this.#first_frame = setTimeout(
       () => this.#close(LIVE_CLOSE_CODES.bad_first_frame, 'bad first frame'),
@@ -284,7 +288,13 @@ class LiveSession {
     };
     try {
       subscription.handle = await opener(
-        { id, conversation_id: frame.conversation_id ?? null, params, client: this.#client! },
+        {
+          id,
+          conversation_id: frame.conversation_id ?? null,
+          params,
+          client: this.#client!,
+          who: this.#asker(this.#client!),
+        },
         sink,
       );
     } catch (error) {
@@ -405,10 +415,12 @@ export function install_live_socket(app: FastifyInstance, services: LiveSocketSe
     }
     const moved = moved_location(services.database);
     if (moved) return refuse_moved_upgrade(moved, socket);
+    const raw = raw_header_map(request);
+    let login: string | null;
     try {
       if (machine_code_connection(request.socket) !== null)
         throw new PlannerError('agent_forbidden', 'a machine link serves executor routes only');
-      const login = trusted_ingress_login(services.config, raw_header_map(request), 'websocket');
+      login = trusted_ingress_login(services.config, raw, 'websocket');
       // The login check passes a request with no login header. This gate does not.
       if (services.config.trusted_ingress_provider && login === null)
         throw new PlannerError('agent_forbidden', 'the Tailscale login is required');
@@ -418,7 +430,10 @@ export function install_live_socket(app: FastifyInstance, services: LiveSocketSe
       return;
     }
     server.handleUpgrade(request, socket, head, (ws) => {
-      new LiveSession(ws, services, counter, sessions, live_requests(app, request));
+      const names_an_agent = raw.has('authorization') || raw.has('x-regular-staff-actor');
+      new LiveSession(ws, services, counter, sessions, live_requests(app, request), (client) =>
+        live_connection_asker(names_an_agent, login !== null, client),
+      );
     });
   };
   app.server.on('upgrade', upgrade);

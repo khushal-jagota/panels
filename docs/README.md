@@ -29,12 +29,14 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [The setup of a new home](home-setup.md): how a home knows that it is new, and the step "Choose your agents".
 - [Design](design.md): visual principles and the shared page kit.
 - [Live screens](live-updates.md): why an open screen moves after a write.
+- [The calendar](calendar.md): what an event, a calendar and a service are. No screen shows it yet.
 - [Your month, wrapped](wrapped.md): the page that looks back at a month, and how it stays true.
 - [Self-improving staff](memory.md): the memory that learns how the owner judges work.
 - [Usage](usage.md): allowance, spend and backend setup.
 - [Notifications](notifications.md): which events can reach a phone.
 - [The desktop app](desktop.md): the Mac app.
 - [Native iOS compatibility](ios-compatibility.md): how the server refuses unsupported app builds.
+- [Things and their changes](things.md): the one way in for changes to events, pages and ties.
 - [Who may act](authority.md): the rule behind every guarded call.
 
 ## Talking to an agent

@@ -124,6 +124,7 @@ export function create_maker(options: MakerOptions): Maker {
   const cloud = ['--cloud', '--json', '--skip-git-repo-check'];
   return {
     label: LABEL,
+    transfer_prefix: 'codex/',
     rules:
       'A command can end with "Read-only file system". Then run it again and ask for approval to run it outside the sandbox. An automatic review answers at once. This is normal here. If you cannot ask, work in /dev/shm.',
     look_again_ms: () => 0,
