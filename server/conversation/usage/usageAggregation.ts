@@ -4,8 +4,10 @@
 import type { UsageBucket, UsageDay, UsageResolution, UsageTokenTotals } from './contracts.ts';
 import { timezone } from './timeZone.ts';
 
-import { addTotals, EMPTY_TOTALS, type UsageRecord } from './usageTranscripts.ts';
-import { cacheSavingsUsd, priceUsage, type RateTable } from './usagePricing.ts';
+import { type UsageRecord } from './usageTranscripts.ts';
+import { priceUsageAndCacheSavings, type RateTable } from './usagePricing.ts';
+
+const QUARTER_HOUR_MS = 15 * 60 * 1000;
 
 function makeDayFormatter(timeZone: string): (timestampMs: number) => string {
   const format = new Intl.DateTimeFormat('en-CA', {
@@ -14,10 +16,16 @@ function makeDayFormatter(timeZone: string): (timestampMs: number) => string {
     month: '2-digit',
     day: '2-digit',
   });
+  const cache = new Map<number, string>();
   return (timestampMs) => {
+    const slot = Math.floor(timestampMs / QUARTER_HOUR_MS);
+    const cached = cache.get(slot);
+    if (cached !== undefined) return cached;
     const parts = format.formatToParts(new Date(timestampMs));
     const value = (type: string) => parts.find((part) => part.type === type)!.value;
-    return `${value('year').padStart(4, '0')}-${value('month')}-${value('day')}`;
+    const day = `${value('year').padStart(4, '0')}-${value('month')}-${value('day')}`;
+    cache.set(slot, day);
+    return day;
   };
 }
 
@@ -27,8 +35,16 @@ export function isoTimestamp(timestampMs: number): string {
   return new Date(Math.floor(timestampMs)).toISOString();
 }
 
+interface MutableTotals {
+  uncachedInputTokens: number;
+  cachedInputTokens: number;
+  cacheCreationTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+}
+
 interface MutableBucket {
-  totals: UsageTokenTotals;
+  totals: MutableTotals;
   costUsd: number;
   cacheSavingsUsd: number;
   records: number;
@@ -121,7 +137,13 @@ export class UsageAggregator {
     let bucket = this.#buckets.get(key);
     if (bucket === undefined) {
       bucket = {
-        totals: EMPTY_TOTALS,
+        totals: {
+          uncachedInputTokens: 0,
+          cachedInputTokens: 0,
+          cacheCreationTokens: 0,
+          outputTokens: 0,
+          reasoningTokens: 0,
+        },
         costUsd: 0,
         cacheSavingsUsd: 0,
         records: 0,
@@ -133,7 +155,7 @@ export class UsageAggregator {
     }
 
     const pricingModel = record.pricing_model ?? record.model;
-    const priced = priceUsage(
+    const priced = priceUsageAndCacheSavings(
       this.#options.rates,
       pricingModel,
       record.totals,
@@ -142,14 +164,13 @@ export class UsageAggregator {
       record.cacheCreation1hTokens ?? 0,
     );
 
-    bucket.totals = addTotals(bucket.totals, record.totals);
+    bucket.totals.uncachedInputTokens += record.totals.uncachedInputTokens;
+    bucket.totals.cachedInputTokens += record.totals.cachedInputTokens;
+    bucket.totals.cacheCreationTokens += record.totals.cacheCreationTokens;
+    bucket.totals.outputTokens += record.totals.outputTokens;
+    bucket.totals.reasoningTokens += record.totals.reasoningTokens;
     bucket.costUsd += priced.costUsd;
-    bucket.cacheSavingsUsd += cacheSavingsUsd(
-      this.#options.rates,
-      pricingModel,
-      record.totals,
-      this.#options.priceOverrides,
-    );
+    bucket.cacheSavingsUsd += priced.cacheSavingsUsd;
     bucket.records += 1;
     if (priced.costSource === 'unpriced') bucket.unpricedRecords += 1;
     if (priced.costSource === 'providerReported') bucket.providerReportedRecords += 1;

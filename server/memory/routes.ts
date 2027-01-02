@@ -16,6 +16,8 @@ import {
   type SearchKey,
   type WorkingTextChange,
 } from './contracts.ts';
+import { memory_words } from './display.ts';
+import { LearnedPages } from './learning/pages.ts';
 import type { Memory } from './memory.ts';
 import type { MemoryService } from './service.ts';
 
@@ -282,6 +284,20 @@ export function create_memory_routes({
       const { claims, accepted } = request.body as { claims: number[]; accepted: boolean };
       memory.judge(claims, accepted);
       return { claims: memory.claims() };
+    });
+    app.get<{ Querystring: { slug: string } }>('/memory/current-page', async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const slug = request.query.slug;
+      if (typeof slug !== 'string' || !slug) return reply.code(400).send();
+      const principal = caller(request);
+      if (principal.kind === 'unidentified')
+        throw new PlannerError('agent_forbidden', 'Sign in to read the memory.');
+      // Reuse the window reader, with the viewer's access for every chunk.
+      const pages = new LearnedPages({
+        use_for_learning: (name, input) => memory.use(principal, name, input),
+      });
+      const page = await pages.current(slug);
+      return { text: page ? memory_words(page.content) : 'This page no longer exists.' };
     });
     app.get('/memory/commands', async (request) => ({
       commands: await memory.commands(caller(request)),

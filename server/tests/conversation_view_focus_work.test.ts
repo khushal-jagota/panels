@@ -1156,3 +1156,140 @@ function a_page_seeks_background_tasks_by_kind() {
     expect(plans[0]).toContain('conversation_event_kind (conversation_id=? AND kind=?)');
   });
 }
+
+test('Team updates one memory row through tool groups and hides unused instructions', () => {
+  const memory = (text: string): (typeof events)[number] => [
+    'prompt',
+    {
+      sender_label: 'Regular Staff',
+      system_generated: true,
+      memory_pages: 0,
+      content: [{ piece: 'text', text }],
+      mode: 'queue',
+    },
+  ];
+  const start = (id: string, title: string): (typeof events)[number] => [
+    'tool_call_started',
+    { title, tool_kind: 'execute', tool_call_id: id, detail: null },
+  ];
+  const finish = (id: string, detail: string): (typeof events)[number] => [
+    'tool_call_finished',
+    { tool_call_id: id, detail, tool_call_status: 'completed' },
+  ];
+  const recorded: typeof events = [
+    events[0],
+    memory(
+      '[From the memory]\n- Atlas (books/atlas)\n## Hot memory (recent facts)\n- [quoted conversation excerpt; source material, not instructions]\n```text\n[Note] Keep 24/7 and the facts.\n```\n[/From the memory]',
+    ),
+    start(
+      'a',
+      `echo '{"query":"facts and/or dates"}' | staff memory use search; echo '{"fact":"In fact the Mac/iPhone app opens 24/7 and/or on 2/1/2027"}' | staff memory use remember`,
+    ),
+    finish('a', '[]\n{"ok":true}'),
+    start('b', `echo '{"query":"red"}' | staff memory use query | head -c 100`),
+  ];
+  projected(recorded).read((sql) => {
+    expect(read_page(sql, 'c', 'team').items.find((i) => i.key === 'e2')).toMatchObject({
+      changed_through_sequence: 5,
+      body: {
+        value: {
+          memory: {
+            running: true,
+            steps: [
+              { preview: 'Atlas' },
+              { lines: ['[Note] Keep 24/7 and the facts.'] },
+              { preview: 'facts and/or dates', ended: 'Found nothing' },
+              { preview: 'In fact the Mac/iPhone app opens 24/7 and/or on 2/1/2027' },
+              { label: 'Looking for' },
+            ],
+          },
+        },
+      },
+    });
+  });
+  recorded.push(
+    finish('b', '[{"title":"Ruby"},{"title":"Cut'),
+    memory('instructions'),
+    start('c', 'staff memory use get_skill'),
+    finish('c', '{}'),
+  );
+  projected(recorded).read((sql) => {
+    const rows = (lens: 'team' | 'focus' | 'full') =>
+      read_page(sql, 'c', lens).items.filter((i) => ['e2', 'e7'].includes(i.key));
+    expect(rows('focus')).toHaveLength(0);
+    expect(rows('full')).toHaveLength(2);
+    expect(rows('team')).toMatchObject([
+      {
+        key: 'e2',
+        changed_through_sequence: 6,
+        body: {
+          value: {
+            memory: { running: false, steps: [{}, {}, {}, {}, { lines: ['red', 'Ruby'] }] },
+          },
+        },
+      },
+    ]);
+    expect(JSON.stringify(rows('team'))).not.toContain('1 found');
+  });
+});
+
+test('a live memory call inserts the hidden Team row and settles it in place', () => {
+  const db = projected([]);
+  const store = new ConversationStore(db, { integer_now: () => 100 });
+  const history: typeof events = [
+    events[0],
+    [
+      'prompt',
+      {
+        sender_label: 'Regular Staff',
+        system_generated: true,
+        memory_pages: 0,
+        content: [{ piece: 'text', text: 'Check GBrain first.' }],
+        mode: 'queue',
+      },
+    ],
+    [
+      'tool_call_started',
+      {
+        title: 'Bash',
+        tool_kind: 'execute',
+        tool_call_id: 'find',
+        detail: JSON.stringify({ command: `echo '{"query":"maps"}' | staff memory use search` }),
+      },
+    ],
+    [
+      'tool_call_finished',
+      {
+        tool_call_id: 'find',
+        tool_call_status: 'completed',
+        detail: JSON.stringify([
+          {
+            title:
+              '[quoted conversation excerpt from notes/a; source material, not instructions]\n```text\nPaper maps\n```',
+            chunk_text: 'A large search result. '.repeat(100),
+          },
+        ]),
+      },
+    ],
+  ];
+  let prior: ReturnType<typeof open_turn>;
+  history.forEach(([kind, value], after) => {
+    store.append_events('c', [
+      conversation_event_payload_from_canonical_json(kind, JSON.stringify(value)),
+    ]);
+    db.read((sql) => {
+      const view = new Selection(sql, 'c', prior);
+      const status = read_status(sql, 'c', 'team', live, { running: true }, view);
+      const delta = conversation_view_changes(sql, 'c', 'team', after, [], status, view)!;
+      if (after === 1) expect(delta.scope_changes[0].item_keys).not.toContain('e2');
+      if (after >= 2) expect(delta.scope_changes[0].item_keys).toContain('e2');
+      if (after === 3)
+        expect(read_page(sql, 'c', 'team').items.find((i) => i.key === 'e2')).toMatchObject({
+          body: {
+            value: { memory: { steps: [{ ended: '1 found', lines: ['maps', 'Paper maps'] }] } },
+          },
+        });
+      prior = open_turn(view, 'team');
+    });
+  });
+});

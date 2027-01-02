@@ -91,7 +91,7 @@ function passes_permissions(path: string, text: string, imported: boolean): bool
 }
 
 /** Each of these folders of `server/` has one door, its `index.ts`. */
-const modules_with_one_door = ['things', 'page_words'];
+const modules_with_one_door = ['things', 'notebook', 'page_words'];
 function goes_around_a_door(path: string, text: string): boolean {
   const [, name, file] = /['"`](?:\.{1,2}\/)+(\w+)\/([\w/.-]+\.ts)['"`]/.exec(text) ?? [];
   return (

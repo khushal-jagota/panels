@@ -99,6 +99,21 @@ test('inline managed files retain byte validators and their owner boundary', asy
     expect(changed.statusCode).toBe(200);
     expect(changed.body).toBe('<h1>Two</h1>');
     expect(changed.headers.etag).not.toBe(first.headers.etag);
+    // Two immediate same-size writes within one clock tick must never reuse a cached ETag.
+    const rapid = join(site, 'rapid.txt');
+    const rapidUrl = `/files/tickets/${ticket.id}/site/rapid.txt`;
+    writeFileSync(rapid, 'aaaa');
+    const rapidFirst = await app.inject({ url: rapidUrl });
+    expect(rapidFirst.statusCode).toBe(200);
+    expect(rapidFirst.body).toBe('aaaa');
+    writeFileSync(rapid, 'bbbb');
+    const rapidSecond = await app.inject({
+      url: rapidUrl,
+      headers: { 'if-none-match': String(rapidFirst.headers.etag) },
+    });
+    expect(rapidSecond.statusCode).toBe(200);
+    expect(rapidSecond.body).toBe('bbbb');
+    expect(rapidSecond.headers.etag).not.toBe(rapidFirst.headers.etag);
     // Above 2 MB the server does not hash the content. The size and the modified time stay the
     // same here, and an older date must not count as proof either.
     const large = join(site, 'large.html');
