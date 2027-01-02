@@ -159,7 +159,7 @@ export function agent_response_json(
   if (!parsed || !json_answer(headers)) return { text: body };
   return is_json_object(data) ? (data as Json) : { data: data as JsonValue };
 }
-function agent_request(args: Json): AgentRequest {
+export function agent_request(args: Json): AgentRequest {
   const { method, path, body } = args;
   if (typeof method !== 'string' || !RELAYED_WRITE_METHODS.has(method))
     throw new PlannerError('validation', 'an agent request needs a write method');

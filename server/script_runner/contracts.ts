@@ -1,3 +1,4 @@
+import type { ScriptAgent } from '../agent_identity/scripts.ts';
 export interface ScriptLimits {
   wall_seconds: number;
   output_bytes: number;
@@ -27,6 +28,7 @@ export type ScriptOperation = (
   values: Record<string, unknown>,
 ) => ScriptAnswer | Promise<ScriptAnswer>;
 export interface ScriptJob {
+  agent?: ScriptAgent;
   id: string;
   text: string;
   context: unknown;
