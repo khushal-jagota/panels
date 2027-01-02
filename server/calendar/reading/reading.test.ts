@@ -394,6 +394,17 @@ test('dates that the service does not follow are read when somebody looks there'
   ]);
   expect(list({ not_over: true }).not_read).toMatchObject([{ from: '2028-02-01' }]);
 
+  // No single date is too far away, and a question with no end does not ask for ever.
+  google.asked.length = 0;
+  titles('1931-01-01', '1931-02-01');
+  await events.settled();
+  expect(google.asked).toEqual(['work dates']);
+  titles('2027-01-12', '9999-12-31');
+  await events.settled();
+  expect(google.asked.length).toBeLessThan(30);
+  titles('1995-06-01', '1995-07-01');
+  await events.settled();
+
   // While it is open the home looks again every five minutes, and asks for each event that is gone.
   google.put({ is: 'deleted', outside: { calendar_id: 'work', event_id: 'Party', day: null } });
   google.asked.length = 0;

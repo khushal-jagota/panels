@@ -36,7 +36,7 @@ import type { AccountRow, CalendarRow } from '../data/accounts.ts';
 import { copies_where, event_at, with_revision } from '../data/events.ts';
 import { followed_dates, together, without } from '../logic/read_dates.ts';
 import { can_reach, SERVICE_NAMES } from '../logic/rights.ts';
-import { add_days, day_in, instant_text } from '../logic/times.ts';
+import { add_days, day_in, days_apart, instant_text } from '../logic/times.ts';
 import { still_imports } from '../reads/setup.ts';
 import type { ChangesQuestion, Found, Mark, NotNow, Refused } from '../services/contracts.ts';
 import { calendar_services } from '../services/index.ts';
@@ -149,10 +149,13 @@ export class Reading {
     const { database, now_ms } = this.runtime;
     const now = now_ms();
     const today = day_in(this.now(), 'UTC');
-    const near_enough = {
-      from: later(dates.from, add_days(today, -FARTHEST_DAYS)),
-      until: earlier(dates.until, add_days(today, FARTHEST_DAYS)),
-    };
+    const is_open_end = days_apart(dates.from, dates.until) > 2 * FARTHEST_DAYS;
+    const asked = is_open_end
+      ? {
+          from: later(dates.from, add_days(today, -FARTHEST_DAYS)),
+          until: earlier(dates.until, add_days(today, FARTHEST_DAYS)),
+        }
+      : dates;
     let is_new = false;
     for (const account of database.read(accounts_on))
       for (const calendar of database.read((sql) => calendars_of(sql, account.account_id))) {
@@ -161,15 +164,20 @@ export class Reading {
         if (!complete || followed === null || !can_reach(fields.access, 'busy_times')) continue;
         if (calendar_ids && !calendar_ids.includes(calendar_id)) continue;
         const one = this.calendar_work(this.work_of(account), calendar_id);
-        for (const gap of without(near_enough, followed))
+        for (const gap of without(asked, followed))
           for (const part of parts_of(gap)) {
             const known = one.far.find(
               ({ dates: { from, until } }) => from <= part.from && until >= part.until,
             );
-            if (known && now < known.read_at + OTHERWISE_SECONDS * 1000) continue;
-            if (known) known.read_at = -Infinity;
-            else one.far.push({ dates: part, read_at: -Infinity });
-            is_new = true;
+            const newest = known ?? { dates: part, read_at: -Infinity };
+            if (now >= newest.read_at + OTHERWISE_SECONDS * 1000) {
+              newest.read_at = -Infinity;
+              is_new = true;
+            }
+            one.far = [
+              ...one.far.filter((other) => other !== known && other.read_at === -Infinity),
+              newest,
+            ];
           }
       }
     if (is_new) this.look();
