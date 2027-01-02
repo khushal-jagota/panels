@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { popoverIn, popoverOut } from "../../lib/motion/popover";
@@ -17,7 +17,8 @@
   let folded = $state.raw<HTMLElement[]>([]);
   let point = $state<MenuPoint | null>(null);
   let menuOpen = $state(false);
-  const shown = $derived(shownTopLine());
+  let { children }: { children?: Snippet } = $props();
+  const shown = $derived(children ?? shownTopLine());
 
   function actions(root: HTMLElement): HTMLElement[] {
     const found = Array.from(root.querySelectorAll<HTMLElement>(`[data-top-line-actions] ${ACTION}`))
@@ -68,6 +69,11 @@
   });
 
   $effect(() => {
+    // The workspace line tracks the title even when Review draws its own controls.
+    if (children) {
+      stageTopLineName.titleGone = false;
+      return;
+    }
     if (!line) return;
     const panel = line.parentElement;
     if (!panel) return;
@@ -173,6 +179,7 @@
 <style>
   .stage-top-line { position:absolute; z-index:5; top:0; left:0; right:0; height:var(--stage-card-height); display:flex; align-items:center; gap:2px; padding:0 var(--stage-line-pad-end) 0 var(--stage-line-pad-start); background:var(--surface-1);
     transition:padding-left var(--timing-move-duration) var(--timing-ease); }
+  :global([data-deck-item]) .stage-top-line { z-index:1; }
   .stage-top-line::after { content:""; position:absolute; left:0; right:0; top:100%; height:var(--stage-line-fade); background:linear-gradient(to bottom, var(--surface-1), transparent); pointer-events:none; }
   :global(.board-workspace-shell--rail-hidden) .stage-top-line { padding-left:calc(var(--stage-chip-width) + var(--space-3)); }
   .stage-top-line-more, .stage-top-line-menu { -webkit-app-region:no-drag; }

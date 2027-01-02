@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
-  import { shownTopLine, wideLayout } from "../lib/stage/frame.svelte";
+  import { type Snippet } from "svelte";
+  import { wideLayout } from "../lib/stage/frame.svelte";
   import { deckItemIn, deckItemOut, type Deck } from "../lib/review/deckMotion";
 
   let { deck, view, final = false, character, children }: {
@@ -39,15 +39,11 @@
     </div>
   {/key}
 {:else}
-  <!-- The phone's actions scroll with the card but keep still while it arrives, so they stand beside it. -->
   {#key key}
-    <!-- While this page is first drawn, the top line is still the last card's, whose data is gone. -->
-    {@const last = untrack(shownTopLine)}
     <div class="deck-place" data-deck-place>
       <div class="review-scroll" data-deck-scroll data-page-scroll>
         <div class="deck-content" class:deck-content--final={final}>
           <div class="deck-item" data-deck-item in:deckItemIn={{ deck }} out:deckItemOut={{ deck }}>{@render screen(children)}</div>
-          <div class="deck-actions" data-review-phone-line>{#if shownTopLine() !== last}{@render screen(shownTopLine()!)}{/if}</div>
         </div>
       </div>
     </div>
@@ -74,10 +70,7 @@
     .review-scroll { position:absolute; inset:0; pointer-events:auto; }
     .deck-content { position:relative; flex:1 0 auto; display:flex; flex-direction:column; overflow:clip; }
     .deck-content--final { flex:1; min-height:0; }
-    .review-screen--final :global(.review-place) { padding-left:var(--page-gutter); }
-    .review-screen--final :global(.phone-line) { padding-right:var(--page-gutter); }
+    .review-screen--final :global(.review-place) { padding-inline:var(--page-gutter); }
     .deck-item { position:relative; flex:1; min-height:0; }
-    .deck-actions { position:absolute; z-index:1; top:0; left:0; right:0; pointer-events:none; }
-    .deck-place:not(:global([data-deck-swiped])) .deck-item:global([data-deck-leaving]) + .deck-actions { visibility:hidden; }
   }
 </style>
