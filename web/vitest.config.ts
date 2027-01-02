@@ -1,9 +1,10 @@
 import { usageAliases } from "./usage-aliases.mjs";
+import { pagePackages } from "./page-packages.mjs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  resolve: { alias: usageAliases },
+  resolve: { alias: usageAliases, dedupe: pagePackages },
   plugins: [svelte()],
   // A test that asks for a page (`@vitest-environment happy-dom`) gets Svelte's browser build.
   environments: { client: { resolve: { conditions: ["browser", "module", "development"] } } },
