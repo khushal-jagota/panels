@@ -34,6 +34,12 @@ function arrivalLine(name: string) {
   return { line, note };
 }
 
+/** Files go below the block with the cursor, or above it if it is an empty line. */
+export function placeAtCursor({ selection: { $from } }: EditorState): number {
+  if (!$from.depth) return $from.pos;
+  return $from.depth === 1 && !$from.parent.content.size ? $from.before() : $from.after(1);
+}
+
 /** Puts files into the page at one place, in their order. `keep` gives them to the home. */
 export function placeFiles(view: EditorView, files: readonly File[], pos: number, keep: (file: File) => Promise<PageThing>): void {
   let before = Promise.resolve();

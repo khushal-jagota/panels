@@ -7,7 +7,7 @@ import { page_words, write_markdown, type PageDocument } from "../../../../serve
 import { read_markdown } from "../../../../server/shared/page_blocks/read_markdown.ts";
 import { cleanPastedHtml, hasWords } from "./cleanPastedHtml";
 import type { PageWordsHost } from "./contracts";
-import { fileArrivals, placeFiles } from "./fileArrivals";
+import { fileArrivals, placeAtCursor, placeFiles } from "./fileArrivals";
 import { moveBlock } from "./moveBlock";
 import { thingAttributes, thingOf } from "./thingNodes";
 
@@ -83,8 +83,7 @@ export const intake = (host: PageWordsHost) => Extension.create({
           const html = data.getData("text/html");
           const files = [...data.files];
           if (files.length && keepFile && !hasWords(html)) {
-            const { $from } = state.selection;
-            placeFiles(view, files, $from.depth ? $from.parent.content.size ? $from.after(1) : $from.before(1) : $from.pos, keepFile);
+            placeFiles(view, files, placeAtCursor(state), keepFile);
             return true;
           }
           const thing = things.read_address(text.trim());

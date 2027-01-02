@@ -1,7 +1,7 @@
 import type { Command, Editor, Range } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import type { IconName, PageWordsHost } from "./contracts";
-import { placeFiles } from "./fileArrivals";
+import { placeAtCursor, placeFiles } from "./fileArrivals";
 import { thingAttributes } from "./thingNodes";
 
 export interface TypedChoice {
@@ -52,10 +52,7 @@ export function blockChoices({ newPage, newList, keepFile, open }: PageWordsHost
     } } as const] : [],
     ...keepFile ? [{ id: "file", name: "Picture, video or file", icon: "file", run: (editor: Editor, range: Range) => {
       editor.chain().focus().deleteRange(range).run();
-      void pickFiles().then(files => {
-        const { $from } = editor.state.selection;
-        placeFiles(editor.view, files, $from.parent.content.size ? $from.after(1) : $from.before(1), keepFile);
-      });
+      void pickFiles().then(files => placeFiles(editor.view, files, placeAtCursor(editor.state), keepFile));
     } } as const] : [],
     { id: "table", name: "Small table", icon: "table", run: turn(chain => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true })) },
     { id: "quote", name: "Quote", icon: "quote", sign: ">", run: turn(chain => chain.setBlockquote()) },
