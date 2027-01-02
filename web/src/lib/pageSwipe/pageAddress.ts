@@ -1,9 +1,11 @@
+import { isCalendarAddress } from "../../components/calendar/address";
 import { pageOf } from "../pageReads";
 import { parseWorkspaceAddress } from "../workspaceAddress";
 
-/** The page at an address, whichever way leads to it. Review is one page. */
+/** The page at an address, whichever way leads to it. Review and the calendar are each one page. */
 export function pageAt(hash: string): string {
   if (/^#\/review(?:[/?]|$)/.test(hash)) return "review";
+  if (isCalendarAddress(hash)) return "calendar";
   const address = parseWorkspaceAddress(hash);
   return address ? pageOf(address) : hash;
 }

@@ -45,6 +45,30 @@ A change of an event goes through the one way in of [`server/things/`](things.md
 
 "Now" is Tuesday 12 January 2027, as in the approved design, and January has the events of the design. The hard cases stand in the other months. `new SampleHome(ALL_WRONG)` has an account that is signed out, a first import, a calendar that does not sync, and each state of a change.
 
+## The page
+
+The Calendar icon in the sidebar and ⌘J open it. Real events do not reach it yet, so outside the first try it is empty. All its files stand in `web/src/components/calendar/`:
+
+- `Calendar` is the one component, wherever a calendar shows. It takes a size and a start. Only the size of the page exists now.
+- `Weeks` is the only part that asks for events. It keeps the weeks around the open one in memory. It is also the only part that knows time zones: it turns a real moment into a day and a clock time, and back. The grid and the card speak only of days and clock times.
+- `Grid` draws and tells what a person did. No other file looks into its folder except for the types in `grid/events.ts` and the steps in `grid/pages.svelte.ts`, so another grid can take its place.
+- `Card` shows one event and does not know the grid.
+- `home.ts` holds the questions that `Weeks` asks. The sample and the home answer the same ones.
+
+**Addresses.** `#/calendar` opens today in the view that was used last. `#/calendar/week/2027-01-12` names a view and a day, and the address of an [event](things.md) opens its card.
+
+**Days.** A day always shows 24 hours, and an event stands at its clock time, also on the day when the clock changes. If it ends at an earlier clock time than it starts, its height is its true length, and the card says so. An event that moves keeps its true length.
+
+**A change.** `Weeks.change` shows a change at once and sends it. One change of an event is on its way at a time, and of those that wait only the last one goes out. If a change is refused, the event goes back and its card says why. A change of a series waits in `choosing` until the person said which days they mean. Nothing shows that question yet.
+
+**The swipe.** `web/src/lib/pageSwipe/turnInPlace.ts` reads two fingers with the same code as the [page swipe](desktop.md#the-page-swipe), and takes the scroll, so the app does not go back. Chromium marks a scroll that runs on after the fingers left. Safari and Firefox do not, so there `momentum.ts` tells it from its even fall. Nothing says that resting fingers left: Chromium ends no scroll that the page took. So a rest of a quarter of a second ends the swipe, and fingers that go on take the page from where it stands.
+
+## The first try
+
+`node scripts/calendar-try.ts` starts a Regular Staff of its own with invented data and the sample calendar, and prints its address. It needs `npm ci` in `web`, `server` and `tests/e2e`. With `--app`, which also needs `desktop`, it opens a copy of the desktop app beside the real one. The copy is stock Electron with the files of this checkout and a data folder of its own. An agent on the Mac of a person uses `--behind`: the same copy opens behind all windows, without the focus. Control-C ends the try and removes its data.
+
+The clock starts on 12 January 2027 at 10:42 and runs on. The key `` ` `` opens the switches: slow answers, refused changes, a lost connection, many events from February, hidden weekends, each kind of trouble, the two days when the clock changes, and a move of the open event. A change stays until a reload. In the console, `calendarTry.sample` and `calendarTry.calendar` do the same.
+
 ## Google calendars
 
 The [Google service](../server/calendar/services/google/index.ts) takes one connected account at a time. The home supplies its account and combines the results. The [list of reads](../server/calendar/services/google/reads.ts) covers calendar entries and sharing, events and their colors, individual occurrences and busy times. The home asks when it needs them. The service keeps no copy, opens no login and runs no timer.

@@ -30,7 +30,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Design](design.md): visual principles and the shared page kit.
 - [The text of a page](page-text.md): what a page of the notebook can hold, and its Markdown.
 - [Live screens](live-updates.md): why an open screen moves after a write.
-- [The calendar](calendar.md): what an event, a calendar and a service are. No screen shows it yet.
+- [The calendar](calendar.md): what an event, a calendar and a service are, the page that shows them, and its first try.
 - [Your month, wrapped](wrapped.md): the page that looks back at a month, and how it stays true.
 - [Self-improving staff](memory.md): the memory that learns how the owner judges work.
 - [Usage](usage.md): allowance, spend and backend setup.
@@ -38,6 +38,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [The desktop app](desktop.md): the Mac app.
 - [Native iOS compatibility](ios-compatibility.md): how the server refuses unsupported app builds.
 - [Things and their changes](things.md): the one way in for changes to events, pages and ties.
+- [Choosing a date](dates.md): the small month, typed dates and the date settings of a person.
 - [Who may act](authority.md): the rule behind every guarded call.
 
 ## Talking to an agent

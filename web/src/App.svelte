@@ -56,7 +56,7 @@
   import CloudSetupSheet from "./components/cloud/CloudSetupSheet.svelte";
   import ConnectSheet from "./components/connections/ConnectSheet.svelte";
   import { queryClient } from "./lib/queryClient";
-  import { changesView, previewView, reviewView, settingsView } from "./lib/pageReads";
+  import { calendarView, changesView, previewView, reviewView, settingsView } from "./lib/pageReads";
   import ReviewAhead from "./components/ReviewAhead.svelte";
   import SignInSheetHost from "./components/settings/SignInSheetHost.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
@@ -422,6 +422,7 @@
   const routeModule = $derived.by(() => {
     switch (route.name) {
       case "review": return reviewView();
+      case "calendar": return calendarView();
       case "settings": return settingsView();
       case "what-has-changed": return changesView();
       case "preview": return previewView();
@@ -561,10 +562,12 @@
 {#snippet destinationPane(settled: Snippet)}
   {#key route.key}
     <div class="destination-pane" class:destination-pane--settings={route.name === "settings"}
-      class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen && !storyOpen}>
+      class:destination-pane--document={!["review", "calendar", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen && !storyOpen}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await reviewView() then view}<view.default selection={reviewSelection} file={parseReviewAddress(route.hash)} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
+        {:else if route.name === "calendar"}
+          {#await calendarView() then view}<view.default hash={route.hash} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings" && !(route.params.section === "self-improving" && !$selfImprovingStaffIsShown)}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />

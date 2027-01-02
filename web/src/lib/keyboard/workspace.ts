@@ -3,6 +3,7 @@ import { returnPlace, reviewReturnPlace } from "../pageMove/returnPlace";
 import { settingsHref } from "../settings/address";
 import { installKeyboardLayer, keyboardOverlay, registerShortcut } from "./layer.svelte";
 import { isTextBox } from "./shortcuts";
+import { CALENDAR_HREF } from "../../components/calendar/address";
 import { pageBox, pressDecision } from "./pageBox";
 import { scrollPage } from "./scrollPage";
 import { enterSidebar } from "./sidebar";
@@ -23,6 +24,7 @@ export function installWorkspaceKeys(route: () => ShellDestination, officeOpen: 
     registerShortcut({ id: "sheet", run: () => toggleOverlay("sheet") }),
     // Review, and pressed on Review, back to where the owner was.
     registerShortcut({ id: "review", run: () => { visit(route().name === "review" ? reviewReturnPlace() : "#/review"); } }),
+    registerShortcut({ id: "calendar", run: () => { if (route().name !== "calendar") visit(CALENDAR_HREF); } }),
     registerShortcut({ id: "usage", run: () => { visit(settingsHref("usage")); } }),
     registerShortcut({ id: "settings", run: () => { visit(route().name === "settings" ? returnPlace() : settingsHref(null)); } }),
     registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),

@@ -40,6 +40,8 @@ if (isAppProtocol(location.protocol) && location.host === "capture") {
   void import("./components/proposalCard/CardPicture.svelte").then(({ default: CardPicture }) => {
     mount(CardPicture, { target: document.getElementById("app")!, props });
   });
+} else if (import.meta.env.MODE === "calendar-try") {
+  void import("./components/calendar/try/start").then(() => import("./startApp"));
 } else {
   void import("./startApp");
 }

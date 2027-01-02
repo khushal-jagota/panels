@@ -6,6 +6,7 @@
   import type { StageDrawer } from "../../lib/stage/frame.svelte";
   import { chooseInSidebar, phonePlace } from "../../lib/pageMove/travel.svelte";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
+  import { CALENDAR_HREF } from "../calendar/address";
   import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
 
   const destinations = [
@@ -13,7 +14,7 @@
   ] as const;
   type Destination = typeof destinations[number][0];
   let more: HTMLButtonElement;
-  let { place, reviewCount, onReview, selectReview, settingsSection, pages = {}, drawer = $bindable(null) }: {
+  let { place, reviewCount, onReview, selectReview, settingsSection, pages = { calendar: CALENDAR_HREF }, drawer = $bindable(null) }: {
     place: string;
     reviewCount: number;
     onReview: boolean;
@@ -119,7 +120,8 @@
       {#each destinations as [key, label] (key)}
         {@const href = pages[key]}
         {#if href}
-          <a class="stage-place" {href} aria-label={label} title={label} data-stage-place={key} aria-current={place === href ? "page" : undefined}>
+          <a class="stage-place" {href} aria-label={label} title={label} data-stage-place={key} aria-current={place === href || place.startsWith(`${href}/`) ? "page" : undefined}
+            {...(key === "calendar" ? shortcutAttributes("calendar") : {})}>
             {@render icon(key)}
           </a>
         {/if}

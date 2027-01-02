@@ -607,6 +607,12 @@ const HARD: readonly SampleEvent[] = [
     'Night pictures of the harbour',
     times('2026-10-24', '23:00', '03:00', { until: '2026-10-25' }),
   ),
+  // 30 minutes long, from 01:45 before the clock goes back to 01:15 after it.
+  event('clock-twice', 'work', 'Copy the night pictures', {
+    is: 'times',
+    start: { at: '2026-10-25T00:45:00Z', time_zone: TIME_ZONE },
+    end: { at: '2026-10-25T01:15:00Z', time_zone: TIME_ZONE },
+  }),
   // The clock goes forward: two hours long, and 01:30 does not exist.
   event('clock-forward', 'shoots', 'Before sunrise', times('2027-03-28', '00:30', '03:30')),
   // A series that somebody split on 1 March, with "this and following". Google names the second so.
@@ -751,6 +757,28 @@ const HARD: readonly SampleEvent[] = [
     place: 'Reception, +351 21 555 0142, room 4',
   }),
 ];
+
+/** At least 60 events in a week, and 300 in March 2027. No other event of the sample is that close. */
+export const MANY: readonly SampleEvent[] = days_between('2027-02-01', '2027-05-01').flatMap(
+  (day) => {
+    const titles = ['Call', 'Edit', 'Shoot', 'Review', 'Lunch', 'Print', 'Plan', 'Visit'];
+    const calendars = ['work', 'shoots', 'team', 'personal', 'family', 'house', 'ana'];
+    const at = Number(day.slice(8)) * 7;
+    return Array.from({ length: is_weekday(day) ? 12 : 4 }, (_, index) => {
+      const pick = at + index * 5;
+      const calendar_id = calendars[pick % calendars.length]!;
+      const title = `${titles[pick % titles.length]} ${index + 1}`;
+      const start = 480 + index * 45 + (pick % 4) * 15;
+      const clock = (minute: number) =>
+        `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+      const when =
+        index === 11
+          ? whole(day, 1 + (pick % 3))
+          : times(day, clock(start), clock(start + 30 + (pick % 3) * 30));
+      return event(`many-${day}-${index}`, calendar_id, title, when);
+    });
+  },
+);
 
 export const EVENTS: readonly SampleEvent[] = [...OF_THE_DESIGN, ...OF_AGENTS, ...HARD];
 /** Made and changed at these times, all of them. */

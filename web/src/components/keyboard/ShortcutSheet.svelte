@@ -39,7 +39,7 @@
   ]);
   const JUMPS: Row[] = [
     { name: "Find anything", id: "commands" }, { name: "Approve, send or mark read", id: "approve" }, { name: "Send back", id: "sendBack" }, { name: "Open the task of a card", id: "openTicket" },
-    { name: "Review, and back", id: "review" }, { name: "Usage", id: "usage" }, { name: "Settings, and back", id: "settings" }, { name: "Hide the sidebar", id: "sidebar" },
+    { name: "Review, and back", id: "review" }, { name: "Calendar", id: "calendar" }, { name: "Usage", id: "usage" }, { name: "Settings, and back", id: "settings" }, { name: "Hide the sidebar", id: "sidebar" },
   ];
 
   function onKeydown(event: KeyboardEvent): void {

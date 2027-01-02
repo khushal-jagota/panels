@@ -1,8 +1,9 @@
 import { canonicalShellHash } from "./shellRouting";
 import { parseWorkspaceAddress, workspaceAddress, type WorkspaceAddress } from "./workspaceAddress";
 import { parseSettingsPath } from "./settings/address";
+import { isCalendarAddress } from "../components/calendar/address";
 
-type DestinationName = "workspace" | "review" | "settings" | "preview" | "what-has-changed" | "unknown";
+type DestinationName = "workspace" | "review" | "calendar" | "settings" | "preview" | "what-has-changed" | "unknown";
 /** Pane keys never key the persistent shell. */
 export type ShellDestination = {
   [Name in DestinationName]: { name: Name; params: Record<string, string>; key: string; hash: string; workspace?: WorkspaceAddress }
@@ -35,6 +36,8 @@ export function parseShellDestination(incoming: string): ShellDestination {
     if (!address) return unknown();
     return workspace(address);
   }
+  // One page, so it stays while its view, day or event in the address changes.
+  if (name === "calendar") return isCalendarAddress(hash) ? { name, params, key: "calendar", hash } : unknown();
   if (name === "settings") {
     const place = parseSettingsPath(segments.slice(1));
     if (!place) return unknown();
@@ -45,5 +48,5 @@ export function parseShellDestination(incoming: string): ShellDestination {
   // The tabs of Usage are one page, which keeps the period and the filter.
   // Review with a file open is still Review.
   const key = params.section === "usage" ? "settings/usage" : name === "review" ? "review" : `${segments.join("/")}${query}`;
-  return { name: name as Exclude<DestinationName, "workspace">, params, key, hash };
+  return { name: name as Exclude<DestinationName, "workspace" | "calendar">, params, key, hash };
 }
