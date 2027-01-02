@@ -11,11 +11,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkDismissals, draft, openOffer } from './update_confirmation.ts';
 import { checkIPhoneDraft, seedIPhoneDraft } from './iphone_draft.ts';
 import { checkUnsentWork, forward, forwardLiveConnection, leaveUnsentWork, startChatWithPage, waitForHomeScreens } from './unsent_work.ts';
+import { published, signature } from './public_release.ts';
 import { chromium } from '@playwright/test';
 
 const [builds, evidence, scenario] = process.argv.slice(2);
 if (process.platform !== 'darwin' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-  !builds || !evidence || !['between', 'by-hand', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
+  !builds || !evidence || !['public', 'between', 'by-hand', 'combined', 'mac-only', 'failed-signature', 'quit', 'late', 'quit-late', 'disconnect', 'iphone'].includes(scenario ?? ''))
   throw new Error('Run the signed proof only on the disposable hosted Mac.');
 
 const { productName } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
@@ -35,7 +36,12 @@ const late = scenario === 'late' || lostReply;
 const combined = scenario === 'combined' || quit || late;
 const iphone = scenario === 'iphone';
 // The person has 0.0.11466 and updates to A, or has 0.0.11442 and puts A in its place by hand.
-const earlier = scenario === 'between' || scenario === 'by-hand';
+const live = scenario === 'public' ? await published(process.env.PUBLIC_TARGET!, builds, log) : null;
+const automatic = !!live || scenario === 'between';
+const earlier = automatic || scenario === 'by-hand';
+const old = live?.rehearsal || scenario === 'by-hand';
+const firstData = old ? join(support, 'Panels') : resources;
+if (live) assert(!existsSync(firstData), 'The published app needs a fresh data folder.');
 const oldExecutable = join(bundle, 'Contents', 'MacOS', 'Panels');
 const rightsCheck = fileURLToPath(new URL('../../../desktop/scripts/check_app_rights.sh', import.meta.url));
 
@@ -48,10 +54,11 @@ function release(build: 'old' | 'between' | 'a' | 'b' | 'c', archiveName = 'Regu
   return { manifest, archive: join(dir, archiveName), version, bridge };
 }
 
-const releases = { a: release('a'), b: release('b'), c: release('c') };
-log(`A=${releases.a.version} B=${releases.b.version} C=${releases.c.version}`);
-let badRelease: typeof releases.c | undefined;
-if (scenario === 'failed-signature') {
+// Public runs never serve a package. Only the expected offer version is known here.
+const releases = live ? null : { a: release('a'), b: release('b'), c: release('c') };
+if (releases) log(`A=${releases.a.version} B=${releases.b.version} C=${releases.c.version}`);
+let badRelease: ReturnType<typeof release> | undefined;
+if (releases && scenario === 'failed-signature') {
   const badFolder = join(builds, 'invalid-c');
   execFileSync('/usr/bin/ditto', ['-x', '-k', releases.c.archive, badFolder]);
   appendFileSync(join(badFolder, productName + '.app', 'Contents', 'Resources', 'app.asar'), 'invalid signature proof');
@@ -68,7 +75,7 @@ if (scenario === 'failed-signature') {
 }
 
 // The app looks for an update at its start, and then only after six hours.
-let feed = scenario === 'by-hand' ? release('between') : scenario === 'between' || combined || iphone ? releases.a : releases.b;
+let feed = !releases ? null : scenario === 'by-hand' ? release('between') : scenario === 'between' || combined || iphone ? releases.a : releases.b;
 let stage: 'offered' | 'server' | 'machine' | 'done' = 'offered';
 let posts = 0;
 let heldChecks: Array<() => void> | null = null;
@@ -95,16 +102,17 @@ const peer = createServer((request, response) => {
   };
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
   if (path === '/api/meta') {
-    const identity = JSON.parse(String(request.headers['x-regular-staff-client'] ?? '{}'));
-    if (identity.version && !runningVersions.has(identity.version)) {
+    const identity = JSON.parse(String(request.headers['x-regular-staff-client'] ?? request.headers['x-panels-client'] ?? '{}'));
+    if (identity.kind === 'desktop' && identity.version && !runningVersions.has(identity.version)) {
       runningVersions.add(identity.version);
       log(`running Mac reported ${identity.version}`);
     }
   }
-  if (home && !['/latest-mac.yml', `/${basename(feed.archive)}`].includes(path)) {
+  if (home && (!feed || !['/latest-mac.yml', `/${basename(feed.archive)}`].includes(path))) {
     forward(home, request, response);
     return;
   }
+  assert(feed);
   switch (path) {
     case '/latest-mac.yml':
       if (scenario === 'combined') response.once('finish', () => log('Mac feed reply sent.'));
@@ -220,18 +228,28 @@ function processIds(): number[] {
     .map(item => Number(item![1]));
 }
 
-try {
+const monitorPath = join(evidence, 'windows.log');
+const monitor = live ? spawn(join(process.env.RUNNER_TEMP!, 'watch-mac')) : null;
+monitor?.stdout.on('data', data => appendFileSync(monitorPath, data));
+const windows = () => readFileSync(monitorPath, 'utf8');
+const captureScreen = (when: string) => execFileSync('/usr/sbin/screencapture', ['-x', join(evidence, when + '.png')]);
+proof: try {
+  if (monitor) await until(() => existsSync(monitorPath) && windows().includes('ready'), 'Mac window observer');
   await new Promise<void>((resolve, reject) => {
     peer.once('error', reject);
     peer.listen(18769, '127.0.0.1', resolve);
   });
-  const first = scenario === 'by-hand' ? release('old', 'Panels-mac-arm64.zip') : scenario === 'between' ? release('between') : releases.a;
+  const first = live?.first ?? (scenario === 'by-hand' ? release('old', 'Panels-mac-arm64.zip') : scenario === 'between' ? release('between') : releases!.a);
+  const target = live ? process.env.PUBLIC_TARGET! : releases!.a.version;
   const extracted = join(builds, 'initial');
   execFileSync('/usr/bin/ditto', ['-x', '-k', first.archive, extracted]);
-  execFileSync('/bin/mv', [join(extracted, scenario === 'by-hand' ? 'Panels.app' : productName + '.app'), bundle]);
+  execFileSync('/bin/mv', [join(extracted, old ? 'Panels.app' : productName + '.app'), bundle]);
   execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
   assert.equal(installedVersion(), first.version);
-  const firstData = scenario === 'by-hand' ? join(support, 'Panels') : resources;
+  if (live) {
+    log(`Installed starting version ${installedVersion()} at ${bundle}`);
+    signature(bundle, log, old);
+  }
   mkdirSync(firstData, { recursive: true });
   writeFileSync(join(firstData, 'server.json'), JSON.stringify({ address: 'http://127.0.0.1:18769' }));
   if (earlier) writeFileSync(join(firstData, 'window.json'), JSON.stringify({
@@ -262,14 +280,9 @@ try {
     await until(() => !!shown(), 'the window of the app');
     return shown()!;
   }
-  let app = launch(scenario === 'by-hand' ? oldExecutable : executable);
+  let app = launch(old ? oldExecutable : executable);
   let outputStart = 0;
   const output = () => readFileSync(logPath, 'utf8').slice(outputStart);
-  const assertStillA = () => {
-    assert.deepEqual(processIds(), [app.pid]);
-    assert.equal(installedVersion(), releases.a.version);
-    assert(!output().includes('native install requested'));
-  };
   let page = await connect();
   if (earlier) {
     await waitForHomeScreens(page, home!);
@@ -286,8 +299,11 @@ try {
     };
     const place = () => page.evaluate(() => [screenX, screenY, outerWidth, outerHeight]);
     const firstPlace = await place();
-    if (scenario === 'between') {
-      await until(() => output().includes(`verified ${releases.a.version}`), 'verified A');
+    if (live) log(`Starting window bounds: ${firstPlace.join(', ')}`);
+    let offeredHash: string | undefined;
+    if (automatic) {
+      await until(() => output().includes(`verified ${target}`), 'verified ' + target, 180_000);
+      offeredHash = live?.checkOffer(firstData);
       await page.reload();
       await page.getByRole('button', { name: updateButton, exact: true }).waitFor({ timeout: 30_000 });
     }
@@ -301,24 +317,41 @@ try {
       process.kill(pid, 'SIGTERM');
       await until(() => processIds().length === 0, 'full exit');
     };
-    if (scenario === 'between') {
+    if (automatic) {
       // 0.0.11466 saves what the person allowed before. The question about the microphone can come months later.
-      execFileSync('/usr/bin/defaults', ['write', 'com.regularstaff.desktop', 'PermissionsBeforeMove', '-dict', 'microphone', '-bool', 'YES']);
+      if (!live) execFileSync('/usr/bin/defaults', ['write', 'com.regularstaff.desktop', 'PermissionsBeforeMove', '-dict', 'microphone', '-bool', 'YES']);
       const dialog = (await openOffer(page, evidence, log)).getByRole('dialog', { name: 'Update Regular Staff?' });
+      if (live) {
+        await dialog.waitFor();
+        captureScreen('offer');
+      }
       await dialog.getByRole('button', { name: 'Update', exact: true }).click();
-      await until(() => runningVersions.has(releases.a.version), 'a relaunch as A', 150_000);
+      await until(() => runningVersions.has(target), 'a relaunch as ' + target, 150_000);
       await delay(5_000);
       assert.equal(processIds().length, 1);
-      // The native installer controls the relaunch arguments. Open A again with the debugging port.
+      if (live) {
+        captureScreen('automatic-relaunch');
+        const pid = processIds()[0]!;
+        assert.notEqual(pid, app.pid);
+        const launches = windows().split('\n').filter(line => line.startsWith('launch ') && line.endsWith('/Regular Staff') && !line.startsWith(`launch ${app.pid} `));
+        log(`Automatic relaunch from ${app.pid} to ${pid}: ${launches.join(', ')}`);
+        assert.deepEqual(launches, [`launch ${pid} ${executable}`]);
+        assert.deepEqual([...runningVersions], [first.version, target]);
+      }
+      // The native installer controls the relaunch arguments. Open again with the debugging port.
       await close(processIds()[0]!);
     } else {
       await close(app.pid!);
       // What Finder does when the person drags the new app over the old one and chooses Replace.
       execFileSync('/bin/rm', ['-r', bundle]);
-      execFileSync('/usr/bin/ditto', ['-x', '-k', releases.a.archive, dirname(bundle)]);
+      execFileSync('/usr/bin/ditto', ['-x', '-k', releases!.a.archive, dirname(bundle)]);
     }
-    assert.equal(installedVersion(), releases.a.version);
+    assert.equal(installedVersion(), target);
     execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
+    if (live) {
+      assert.equal(signature(bundle, log), offeredHash);
+      log(`Installed ${target}. Opening again for inspection after the automatic relaunch.`);
+    }
     checkRights();
     app = launch();
     page = await connect();
@@ -326,24 +359,35 @@ try {
     await waitForHomeScreens(page, home!);
     await checkUnsentWork(page, ticket);
     assert.equal(await page.evaluate(() => localStorage.getItem('panels.appearance')), 'dark');
-    assert.deepEqual(await place(), firstPlace);
+    const finalPlace = await place();
+    if (live) log(`Final window bounds: ${finalPlace.join(', ')}`);
+    assert.deepEqual(finalPlace, firstPlace);
     assert(!existsSync(join(support, 'Panels')), 'The old data folder must be gone.');
     assert.deepEqual(readdirSync(dirname(bundle)).filter(name => /Regular Staff|Panels/.test(name)), [basename(bundle)]);
     if (scenario === 'between') assert.match(
       execFileSync('/usr/bin/defaults', ['read', 'com.regularstaff.desktop', 'PermissionsBeforeMove'], { encoding: 'utf8' }), /microphone = 1/);
     checkKeychain('after');
     await page.screenshot({ path: join(evidence, 'unsent-after.png') });
-    log(`PASS ${scenario}: the words, the picture, the form, the settings and the window place are in A, and there is one app.`);
-    console.log(readFileSync(logPath, 'utf8'));
+    if (live) {
+      captureScreen('inspection');
+      assert.equal(monitor!.exitCode, null);
+      assert.doesNotMatch(windows(), /^prompt /m);
+    }
+    log(`PASS ${scenario}: the words, the picture, the form, the settings and the window place are in ${target}, and there is one app.`);
     await close(app.pid!);
-    await fixture!.stopServer(home!);
-    process.exit(0);
+    break proof;
   }
+  assert(releases && feed);
+  const assertStillA = () => {
+    assert.deepEqual(processIds(), [app.pid]);
+    assert.equal(installedVersion(), target);
+    assert(!output().includes('native install requested'));
+  };
   async function reopen() {
     const original = app.pid;
     assert(app.kill('SIGTERM'));
     await until(() => processIds().length === 0, 'full exit of A');
-    assert.equal(installedVersion(), releases.a.version);
+    assert.equal(installedVersion(), target);
     execFileSync('/usr/sbin/spctl', ['--assess', '--type', 'execute', '-vv', bundle]);
     const file = readdirSync(resources).find(name => name.startsWith('confirmed-update-') && name.endsWith('.json'));
     assert(file, 'A full quit must leave the confirmation on disk.');
@@ -552,9 +596,18 @@ try {
   }
   log(`PASS installed ${installedVersion()} and relaunched once from PID ${app.pid} to ${relaunch[0]}`);
 } finally {
-  console.log(readFileSync(logPath, 'utf8'));
+  monitor?.kill();
+  if (live) spawnSync('/usr/sbin/screencapture', ['-x', join(evidence, 'end.png')]);
   for (const pid of processIds()) process.kill(pid, 'SIGTERM');
   peer.close();
   peer.closeAllConnections();
   if (home) await fixture!.stopServer(home);
+  if (live) {
+    await until(() => processIds().length === 0, 'app cleanup');
+    const paths = [...new Set([bundle, join(process.env.RUNNER_TEMP!, 'proof-builds'), resources, firstData])];
+    execFileSync('/bin/rm', ['-rf', ...paths]);
+    assert(!paths.some(path => existsSync(path)));
+    log('Test home stopped, no running app, test install, downloads and data removed.');
+  }
+  console.log(readFileSync(logPath, 'utf8'));
 }
