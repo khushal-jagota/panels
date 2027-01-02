@@ -264,14 +264,14 @@ export const queries = {
       `/api/worker-types/${encodeURIComponent(workerType)}/stages/${encodeURIComponent(stage)}/example`, { signal }),
     staleTime: Infinity, meta: { followsChangeStream: false }
   }),
-  workers: () => jsonQuery<WorkersResponse>(["workers"], "/api/workers"),
+  workers: () => versionedJsonQuery<WorkersResponse>(["workers"], "/api/workers"),
   worker: (workerType: string) =>
     jsonQuery<WorkerManagementDetail>(
       ["worker", workerType],
       `/api/workers/${encodeURIComponent(workerType)}`
     ),
-  skillsHome: () => jsonQuery<SkillsHomeResponse>(["skills-home"], "/api/skills"),
-  startingFiles: () => jsonQuery<{ starting_files: import("../../../server/starting_files/contracts").StartingFile[] }>(["starting-files"], "/api/starting-files"),
+  skillsHome: () => versionedJsonQuery<SkillsHomeResponse>(["skills-home"], "/api/skills"),
+  startingFiles: () => versionedJsonQuery<{ starting_files: import("../../../server/starting_files/contracts").StartingFile[] }>(["starting-files"], "/api/starting-files"),
   notificationSettings: () =>
     jsonQuery<NotificationSettingsResponse>(
       ["notification-settings"],
