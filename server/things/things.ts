@@ -100,9 +100,11 @@ export class Things implements WayIn {
       const went_in = own.filter(({ number }) => !stops.has(number));
       if (!went_in.length) continue;
       record.save_act(tx, act, now);
+      const groups = new Map(own.map(({ number, together }) => [number, together]));
       for (const line of written.lines) {
         if (line.goes_out) throw new Error(NOT_BUILT);
-        record.add_line(tx, act.id, name, line, now);
+        const together = groups.get(line.change) ?? line.together;
+        record.add_line(tx, act.id, name, { ...line, together }, now);
       }
       for (const thing of written.things)
         if (thing.outside_id !== undefined) keep_outside_id(tx, thing as Required<WrittenThing>);

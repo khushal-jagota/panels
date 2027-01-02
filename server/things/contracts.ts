@@ -152,7 +152,10 @@ export interface Line<Data = unknown> {
    */
   readonly before: Data | null;
   readonly after: Data | null;
-  /** As in `Change`. A writer also sets it when one change must go back as a whole. */
+  /**
+   * Things takes the name from the change. A writer sets it only if the lines of one change without
+   * a name must go back as a whole.
+   */
   readonly together?: string;
   /**
    * Why this can never go back, such as "the mail went out". With `goes_out` it counts only after

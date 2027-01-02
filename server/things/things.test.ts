@@ -240,6 +240,21 @@ describe('a change that stops', () => {
     expect([pears.rows.size, events.rows.size]).toEqual([1, 0]);
   });
 
+  it('keeps the name of a group on each line, also of two merges', async () => {
+    const { database, things } = home();
+    const pears = ['a', 'b', 'c'].map((id) => ({ kind: 'pear', id }));
+    await things.change(act('a'), [
+      { ...becomes_one(0, pears[0]!, pears[2]!), together: 'pair' },
+      { ...becomes_one(1, pears[1]!, pears[2]!), together: 'pair' },
+      change(2, 'pear', 'd', null, 'Green', { together: 'other' }),
+    ]);
+    expect(lines(database, things, 'pear', 'c')).toMatchObject([
+      { about: [{ id: 'b' }, { id: 'c' }], together: 'pair' },
+      { about: [{ id: 'a' }, { id: 'c' }], together: 'pair' },
+    ]);
+    expect(lines(database, things, 'pear', 'd')).toMatchObject([{ together: 'other' }]);
+  });
+
   it('lets the caller of an open write take back the changes of two writers', () => {
     const { database, things } = home();
     const write = (tx: TransactionSql) => {

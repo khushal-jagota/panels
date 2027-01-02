@@ -42,7 +42,7 @@ The id in `about` is null if the writer makes the id of a new thing. A screen ca
 
 - If a writer asks a question (`choose`), or a writer of our own data refuses, nothing of the call goes in. The other changes say so.
 - A change that somebody else changed since (`changed_since`), or that `stays`, stops alone. So does a change that an outside service refuses.
-- Changes with the same `together` go in and back only as a group. If one stops, the writer stops all of them. Things gives an error if it stops only a part.
+- Changes with the same `together` go in and back only as a group. If one stops, the writer stops all of them. Things gives an error if it stops only a part, and keeps the name of the group on each line of the record.
 - `together` holds for one writer. If changes of two writers must go in together, the caller opens one write, calls `apply` for each and throws if one stops.
 
 ### An act
