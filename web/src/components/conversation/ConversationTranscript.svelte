@@ -144,7 +144,7 @@
     {:else if item.row.kind === "turn_ended" && item.row.automaticCompactionResult === "not_compacted"}
       <ConversationItem icon="compact" label={AUTOMATIC_COMPACTION_NOT_CONFIRMED_SENTENCE} data-conversation-row="turn_ended"/>
     {:else if item.row.kind === "turn_ended" && turnEndingStatus(item.row.ending, item.row.errorSummary) !== null}
-      <TurnEndingItem status={turnEndingStatus(item.row.ending, item.row.errorSummary, null, item.row.savedSessionMissing)!} data-conversation-row="turn_ended"/>
+      <TurnEndingItem createdAt={item.row.createdAt} status={turnEndingStatus(item.row.ending, item.row.errorSummary, null, item.row.savedSessionMissing)!} data-conversation-row="turn_ended"/>
     {:else if item.row.kind === "turn_stopped"}
       <TurnEndingItem status={TURN_STOPPED_STATUS} data-conversation-row="turn_stopped"/>
     {/if}

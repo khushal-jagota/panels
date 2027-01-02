@@ -150,6 +150,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     return {
       activity,
       signal: {
+        ...(durable.account_used_up ? { account_used_up: true as const } : {}),
         working: activity_holds_work(activity),
         message_for_owner: durable.message_for_owner,
       },

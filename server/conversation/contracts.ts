@@ -545,6 +545,7 @@ export interface ConversationSystem {
 }
 
 export interface ConversationSignal {
+  account_used_up?: true;
   working: boolean;
   message_for_owner: boolean;
 }
@@ -655,6 +656,7 @@ export interface SignalInvalidation {
   readonly reason: 'initializing' | 'authority_lost' | 'detached' | 'shutdown';
 }
 export interface SignalDurableFacts {
+  readonly account_used_up?: true;
   readonly unread_urgent_message: string | null;
   readonly message_for_owner: boolean;
   readonly last_turn_failed: boolean;
