@@ -10,6 +10,7 @@ import {
   type PageSave,
 } from '../shared/page_steps/index.ts';
 import { PAGE_WORDS } from './configuration.ts';
+import type { PageSaveBy } from './contracts.ts';
 
 /** A page with its whole text, at one place. */
 export interface PageAt {
@@ -54,19 +55,24 @@ function find_place(sql: ReadSql, page: string, id: string): Place | undefined {
 }
 
 /** The saves after a place, or null if the home does not know the place. */
-export function saves_after(sql: ReadSql, page: string, place: string): PageSave[] | null {
+export function saves_after(sql: ReadSql, page: string, place: string): PageSaveBy[] | null {
   const from = find_place(sql, page, place);
   return from ? saves_between(sql, page, from.last_step, Number.MAX_SAFE_INTEGER) : null;
 }
 
-function saves_between(sql: ReadSql, page: string, from: number, to: number): PageSave[] {
+function saves_between(sql: ReadSql, page: string, from: number, to: number): PageSaveBy[] {
   return sql
-    .all<{ id: string; client: string; steps: string }>(
-      `SELECT id,client,steps FROM page_word_saves
+    .all<{ id: string; client: string; steps: string; made_by: string }>(
+      `SELECT id,client,steps,made_by FROM page_word_saves
        WHERE page_id=? AND last_step>? AND last_step<=? ORDER BY last_step`,
       [page, from, to],
     )
-    .map((row) => ({ ...row, steps: JSON.parse(row.steps) as unknown[] }));
+    .map(({ id, client, steps, made_by }) => ({
+      id,
+      client,
+      steps: JSON.parse(steps) as unknown[],
+      by: JSON.parse(made_by) as By,
+    }));
 }
 
 export const steps_of = (saves: readonly PageSave[]): Step[] =>

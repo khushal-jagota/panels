@@ -1,14 +1,22 @@
 import type { Node } from 'prosemirror-model';
 import { EditorState, type Transaction } from 'prosemirror-state';
-import { findWrapping, liftTarget } from 'prosemirror-transform';
+import { Step, findWrapping, liftTarget } from 'prosemirror-transform';
 import { MoveStep, START_OF_PAGE, page_schema, type PageSave, type StepsToSend } from '../index.ts';
-import { page_line, place_of, receive, steps_to_send } from '../window_line.ts';
+import {
+  page_line,
+  place_of,
+  receive,
+  steps_to_send,
+  type ActOf,
+  type ActToSend,
+} from '../window_line.ts';
 
 export interface RandomHome {
-  /** False if the steps do not start at the newest place. */
+  /** False if somebody else wrote since, or if steps before these are missing. */
   save(author: string, sent: StepsToSend): boolean;
   since(place: string): readonly PageSave[];
-  page(): Node;
+  /** Now, or as it stood at a place. */
+  page(place?: string): Node;
 }
 /** What the writers did, to compare with the page at the end. */
 export interface RandomWriting {
@@ -60,12 +68,18 @@ export function write_at_random(
     return word;
   };
   const start = home.since(START_OF_PAGE).at(-1)?.id ?? START_OF_PAGE;
+  const open_window = (place: string, client: string) => {
+    const act_of: ActOf = (tr) =>
+      (tr.getMeta('act') as string | undefined) ?? pick(['a', 'b', 'c']);
+    return EditorState.create({
+      doc: home.page(place),
+      plugins: [page_line(place, client, act_of)],
+    });
+  };
   const windows = ['person', 'person', 'agent_1', 'agent_2'].map((author, index) => ({
     author,
-    state: EditorState.create({
-      doc: home.page(),
-      plugins: [page_line(start, `window_${index}`)],
-    }),
+    client: `window_${index}`,
+    state: open_window(start, `window_${index}`),
   }));
 
   const place = (page: Node): number => {
@@ -164,17 +178,40 @@ export function write_at_random(
   ];
   const deck = actions.flatMap(([times, action]) => Array.from({ length: times }, () => action));
 
+  const pull = (window: (typeof windows)[number]) => {
+    const saves = home.since(place_of(window.state));
+    if (saves.length > 0) window.state = window.state.apply(receive(window.state, saves));
+  };
+  /** Sends all acts in a row, without a look at what the home has now. */
+  const send = (window: (typeof windows)[number], acts: readonly ActToSend[]) =>
+    acts.every(({ sent }) => home.save(window.author, sent));
   const sync_window = (window: (typeof windows)[number]) => {
-    const pull = () => {
-      const saves = home.since(place_of(window.state));
-      if (saves.length > 0) window.state = window.state.apply(receive(window.state, saves));
-    };
-    const sent = steps_to_send(window.state);
-    if (sent && home.save(window.author, sent)) return pull();
-    pull();
-    const again = steps_to_send(window.state);
-    if (again && !home.save(window.author, again)) throw new Error('The home took no steps');
-    pull();
+    const acts = steps_to_send(window.state);
+    // The connection can break between two acts, and an act can arrive twice.
+    if (random() < 0.2) send(window, acts.slice(0, 1));
+    send(window, acts);
+    if (random() < 0.3) reload(window);
+    pull(window);
+    // Somebody else can write between two of these acts too.
+    for (let left = steps_to_send(window.state); left.length > 0;) {
+      if (!send(window, left.slice(0, 1))) throw new Error('The home took no steps');
+      send(window, left.slice(1));
+      pull(window);
+      left = steps_to_send(window.state);
+    }
+  };
+  /** The window opens again, with the steps that it stored. */
+  const reload = (window: (typeof windows)[number]) => {
+    const acts = steps_to_send(window.state);
+    const before = window.state.doc;
+    let state = open_window(place_of(window.state), window.client);
+    for (const { act, sent } of acts) {
+      const tr = state.tr.setMeta('act', act);
+      for (const step of sent.steps) tr.step(Step.fromJSON(page_schema, step));
+      state = state.apply(tr);
+    }
+    if (!state.doc.eq(before)) throw new Error('The stored steps do not make the same page');
+    window.state = state;
   };
   for (let edit = 0; edit < edits; edit++) {
     const window = pick(windows);

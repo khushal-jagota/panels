@@ -97,7 +97,7 @@ test('the home keeps each word of random writing, also of agents that saw an old
         return true;
       },
       since: (place) => database.read((sql) => saves_after(sql, page, place))!,
-      page: () => page_schema.nodeFromJSON(read(undefined, page)!.document),
+      page: (place) => page_schema.nodeFromJSON(read(place, page)!.document),
     };
     const { written, taken_out, windows } = write_at_random(home, {
       seed,
@@ -248,10 +248,13 @@ test('a window gets the page once, and then only the saves that it does not have
   const old = read()!;
   const first = subscribe({ page: 'page_1' });
   const back = subscribe({ page: 'page_1', place: START_OF_PAGE });
+  const older = subscribe({ page: 'page_1', from: START_OF_PAGE });
   const lost = subscribe({ page: 'page_1', place: 'from another home' });
   await settled();
   expect(first.frames).toEqual([['page', old]]);
   expect(lost.frames).toEqual(first.frames);
+  expect(older.frames).toEqual([['page', read(START_OF_PAGE)], back.frames[0]]);
+  expect(back.frames[0]![1]).toMatchObject([{ by: { who: viewer, for_whom: null } }]);
   expect((back.frames[0]![1] as PageSave[]).at(-1)!.id).toBe(old.place);
 
   write(change({ replace: 'One', with: 'Two' }, old.place));
@@ -261,6 +264,6 @@ test('a window gets the page once, and then only the saves that it does not have
   const [name, saves] = first.frames[1] as [string, PageSave[]];
   expect([name, saves.at(-1)!.id]).toEqual(['saves', read()!.place]);
   expect(first.frames).toHaveLength(2);
-  for (const { handle } of [first, back, lost]) handle.close();
+  for (const { handle } of [first, back, older, lost]) handle.close();
   expect(listeners.size).toBe(0);
 });

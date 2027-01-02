@@ -39,7 +39,7 @@ export function ready_change(
   if (!page) return refused('Words need a page that is there already.');
   if (change.way_back) return refused('The words of a page cannot go back yet.');
   const { saw, wants } = change;
-  if (wants && 'sent' in wants) return from_window(page_at(sql, page)!, wants.sent);
+  if (wants && 'sent' in wants) return from_window(sql, page_at(sql, page)!, wants.sent);
   if (!saw || !('place' in saw)) return refused('Say at which place of the page you looked.');
   if (!wants || 'place' in wants) return refused('Say what the page must hold.');
   const base = page_at(sql, page, saw.place);
@@ -47,9 +47,18 @@ export function ready_change(
   return from_text(sql, base, wants, things());
 }
 
-function from_window(before: PageAt, sent: StepsToSend): ReadyChange | Stopped<PageWordsData> {
-  if (sent.place !== before.place) return changed_since(before);
+function from_window(
+  sql: ReadSql,
+  before: PageAt,
+  sent: StepsToSend,
+): ReadyChange | Stopped<PageWordsData> {
   if (sent.client === HOME_CLIENT) return refused('A window cannot write as the home.');
+  // The steps of the home itself only give ids to blocks, so they move no word.
+  const later = saves_after(sql, before.page, sent.place)?.filter(
+    ({ client }) => client !== HOME_CLIENT,
+  );
+  if (!later || later.some(({ client }) => client !== sent.client)) return changed_since(before);
+  if (later.flatMap(({ steps }) => steps).length !== sent.after_mine) return changed_since(before);
   const tr = new Transform(before.doc);
   try {
     for (const json of sent.steps) tr.step(Step.fromJSON(page_schema, json));
@@ -101,8 +110,16 @@ function over_later_steps({ tr, touched }: NewText, later: readonly Step[]): Tra
   for (const { pos, node } of touched)
     if (!same_line(node, now.nodeAt(since.map(pos, 1)))) return null;
   const both = new Transform(tr.doc);
-  const unsent = tr.steps.map((step, index) => ({ step, inverted: step.invert(tr.docs[index]!) }));
-  const rebased = rebase(both, unsent, later);
+  const unsent = tr.steps.map((step, index) => ({
+    step,
+    inverted: step.invert(tr.docs[index]!),
+    act: '',
+  }));
+  const rebased = rebase(
+    both,
+    unsent,
+    later.map((step) => ({ step, is_mine: false })),
+  );
   if (rebased.unsent.length < unsent.length || rebased.lost.length > 0) return null;
   const result = new Transform(now);
   return rebased.unsent.every(({ step }) => try_step(result, step)) ? result : null;

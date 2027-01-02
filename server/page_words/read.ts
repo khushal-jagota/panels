@@ -26,7 +26,10 @@ const frame = <Name extends keyof PageWordsFrames>(
   data: PageWordsFrames[Name],
 ): LiveFrame => ({ event, data: JSON.stringify(data) });
 
-/** The live subscription `page_words`, with `page` and, for a window that has the text, `place`. */
+/**
+ * The live subscription `page_words` of a `page`. A window that has the text names its `place`. One
+ * that needs the text of an older place, for its unsent steps, names it in `from`.
+ */
 export function open_live_page(parts: {
   readonly database: Pick<ReadAccess, 'read'>;
   readonly changes: { subscribe(callback: () => void): () => void };
@@ -34,6 +37,7 @@ export function open_live_page(parts: {
   return ({ params, who }, sink) => {
     const { page } = params;
     if (!page) throw new HttpError(422, 'page is missing');
+    const { from } = params;
     let place = params.place;
     const next = (sql: ReadSql): LiveFrame | null => {
       if (!can_see(sql, who, page)) throw new HttpError(404, 'This page is not there');
@@ -42,14 +46,15 @@ export function open_live_page(parts: {
         place = saves.at(-1)?.id ?? place;
         return saves.length > 0 ? frame('saves', saves) : null;
       }
-      const text = read_page(sql, who, page)!;
+      const text =
+        (from === undefined ? null : read_page(sql, who, page, from)) ?? read_page(sql, who, page)!;
       place = text.place;
       return frame('page', text);
     };
     // The first read is here, so that the subscribe fails if the viewer cannot see the page.
     let first = parts.database.read(next);
     let is_open = true;
-    let changed = false;
+    let changed = from !== undefined;
     let wake = () => {};
     const stop_listening = parts.changes.subscribe(() => {
       changed = true;

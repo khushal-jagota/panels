@@ -22,20 +22,30 @@ interface Received {
 }
 
 const key = new PluginKey<LineState>('page_line');
+const words_back = 'page_words_back';
 
-/** Keeps the text of an open page together with the home. `client` is random and new for each window. */
-export function page_line(place: string, client: string): Plugin<LineState> {
+/** Names the act to which a change in this window belongs. The plugins of `after` are not ready yet. */
+export type ActOf = (tr: Transaction, before: EditorState, after: EditorState) => string;
+
+/**
+ * Keeps the text of an open page together with the home. `client` is random and new for each window.
+ * A window that takes up stored steps after a reload also takes their `client`, or else the home
+ * gives its own words back as those of somebody else.
+ */
+export function page_line(place: string, client: string, act_of: ActOf): Plugin<LineState> {
   return new Plugin<LineState>({
     key,
     state: {
       init: () => ({ place, client, unsent: [] }),
-      apply(tr, line) {
+      apply(tr, line, before, after) {
         const received = tr.getMeta(key) as Received | undefined;
         if (received) return received.state;
         if (!tr.docChanged) return line;
+        const act = act_of(tr, before, after);
         const made = tr.steps.map((step, index) => ({
           step,
           inverted: step.invert(tr.docs[index]!),
+          act,
         }));
         return { ...line, unsent: [...line.unsent, ...made] };
       },
@@ -47,19 +57,33 @@ export function page_line(place: string, client: string): Plugin<LineState> {
       if (lost.length === 0) return null;
       const tr = state.tr;
       put_back(tr, lost);
-      return tr.setMeta('addToHistory', false);
+      return tr.setMeta(words_back, true);
     },
   });
 }
 
 export const place_of = (state: EditorState): string => key.getState(state)!.place;
 
-/** All that the home does not have yet, or null. Until the home answers, the page is not saved. */
-export function steps_to_send(state: EditorState): StepsToSend | null {
+/** Words that two writers took from each other come back in a change of this window. */
+export const brings_words_back = (tr: Transaction): boolean => tr.getMeta(words_back) === true;
+
+export interface ActToSend {
+  readonly act: string;
+  readonly sent: StepsToSend;
+}
+/**
+ * All that the home does not have yet, oldest first. Until the home answers, it is not saved. An act
+ * stands here twice if another one came between its steps.
+ */
+export function steps_to_send(state: EditorState): ActToSend[] {
   const { place, client, unsent } = key.getState(state)!;
-  return unsent.length === 0
-    ? null
-    : { place, client, steps: unsent.map(({ step }) => step.toJSON() as unknown) };
+  const acts: { act: string; sent: StepsToSend & { steps: unknown[] } }[] = [];
+  unsent.forEach(({ step, act }, after_mine) => {
+    if (acts.at(-1)?.act !== act)
+      acts.push({ act, sent: { place, client, after_mine, steps: [] } });
+    acts.at(-1)!.sent.steps.push(step.toJSON());
+  });
+  return acts;
 }
 
 /**
@@ -68,14 +92,22 @@ export function steps_to_send(state: EditorState): StepsToSend | null {
  */
 export function receive(state: EditorState, saves: readonly PageSave[]): Transaction {
   const { client, unsent } = key.getState(state)!;
-  const incoming = saves.flatMap((save) => save.steps.map((json) => ({ json, by: save.client })));
+  let mine = 0;
+  const incoming = saves.flatMap((save) =>
+    save.steps.map((json) => ({
+      json,
+      is_mine: save.client === client && ++mine <= unsent.length,
+    })),
+  );
   let confirmed = 0;
-  while (confirmed < unsent.length && incoming[confirmed]?.by === client) confirmed++;
-  const theirs = incoming.slice(confirmed).map(({ json }) => Step.fromJSON(state.schema, json));
+  while (incoming[confirmed]?.is_mine) confirmed++;
+  const rest = incoming
+    .slice(confirmed)
+    .map(({ json, is_mine }) => ({ step: Step.fromJSON(state.schema, json), is_mine }));
   const waiting = unsent.slice(confirmed);
   const tr = state.tr;
-  const { unsent: kept, lost } = theirs.length
-    ? rebase(tr, waiting, theirs)
+  const { unsent: kept, lost } = rest.length
+    ? rebase(tr, waiting, rest)
     : { unsent: waiting, lost: [] };
   // Words that somebody else writes at my cursor go behind it.
   if (state.selection instanceof TextSelection)
@@ -86,12 +118,8 @@ export function receive(state: EditorState, saves: readonly PageSave[]): Transac
         -1,
       ),
     );
-  // The undo of the editor reads `rebased`, as with `prosemirror-collab`.
-  return tr
-    .setMeta('rebased', theirs.length ? waiting.length : 0)
-    .setMeta('addToHistory', false)
-    .setMeta(key, {
-      state: { place: saves.at(-1)!.id, client, unsent: kept },
-      lost,
-    } satisfies Received);
+  return tr.setMeta(key, {
+    state: { place: saves.at(-1)!.id, client, unsent: kept },
+    lost,
+  } satisfies Received);
 }

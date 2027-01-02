@@ -14,9 +14,13 @@ function home_in_memory(): RandomHome {
     ),
   );
   const saves: PageSave[] = [];
+  const pages = new Map([[START_OF_PAGE, page]]);
+  const since = (place: string) => saves.slice(saves.findIndex(({ id }) => id === place) + 1);
   return {
-    save: (_author, { place, client, steps }) => {
-      if (place !== (saves.at(-1)?.id ?? START_OF_PAGE)) return false;
+    save: (_author, { place, client, after_mine, steps }) => {
+      const later = since(place);
+      const mine = later.flatMap((save) => (save.client === client ? save.steps : []));
+      if (mine.length !== after_mine || later.some((save) => save.client !== client)) return false;
       for (const json of steps) {
         const { doc, failed } = Step.fromJSON(page_schema, json).apply(page);
         if (!doc) throw new Error(failed!);
@@ -28,10 +32,11 @@ function home_in_memory(): RandomHome {
         client,
         steps: JSON.parse(JSON.stringify(steps)) as unknown[],
       });
+      pages.set(saves.at(-1)!.id, page);
       return true;
     },
-    since: (place) => saves.slice(saves.findIndex(({ id }) => id === place) + 1),
-    page: () => page,
+    since,
+    page: (place) => (place === undefined ? page : pages.get(place)!),
   };
 }
 

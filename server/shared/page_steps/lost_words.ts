@@ -60,6 +60,8 @@ function place_for_block(page: Node, at: number, block: Node): number {
  * and that nobody took out.
  */
 export function find_lost_words(pages: {
+  /** So many of my steps does the home have now. Their words are no longer only mine. */
+  confirmed: number;
   mine: Node;
   my_trail: SignTrail;
   with_theirs: Node;
@@ -67,7 +69,7 @@ export function find_lost_words(pages: {
   page: Node;
   trail: SignTrail;
 }): LostWords[] {
-  const { mine, my_trail, with_theirs, their_trail, page, trail } = pages;
+  const { confirmed, mine, my_trail, with_theirs, their_trail, page, trail } = pages;
   const place = trail.places();
   const their_place = their_trail.places();
   const is_gone = (name: SignName | undefined): name is SignName =>
@@ -78,7 +80,7 @@ export function find_lost_words(pages: {
       source_trail: my_trail,
       is_lost: (at: number) => {
         const name = my_trail.name_at(at);
-        return is_gone(name) && (name.origin > 0 || their_place(name) !== undefined);
+        return is_gone(name) && (name.origin > confirmed || their_place(name) !== undefined);
       },
     },
     {

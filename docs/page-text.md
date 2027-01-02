@@ -31,11 +31,13 @@ A page is the ordered list of its saved steps. A step is one small change, such 
 
 `server/shared/page_steps/` holds this, for the home and for each window.
 
-1. A window shows a change at once and sends it with the **place** where the window stands. A place is the id of the newest save that it has.
-2. The home takes the steps only if this is still the newest place. So all steps have one order. If not, the answer is `changed_since`.
+1. A window shows a change at once and sends it with the **place** where the window stands. A place is the id of the newest save that it has. Each change belongs to an act, which the editor names (`act_of`), so that an undo can take back one piece of typing.
+2. The home takes the steps only if nobody else wrote after this place. So all steps have one order. If not, the answer is `changed_since`. A window can send several acts in a row from one place: `after_mine` says how many steps go before, so the home sees if one is missing.
 3. The window gets the saves of the others, puts them under its own unsent steps (`receive` in `window_line.ts`), and sends again. Until the home answers, the change is not saved.
 
 Two changes can take out each other's words, such as when one person writes in a paragraph that another one deletes. Then the words come back: in their line if it still stands, else as a paragraph of their own. The rule is: **a word goes only if somebody who saw it took it out.** `signs.ts` follows each letter through all steps to know this, and does not compare texts.
+
+After a reload, a window can take up the unsent steps that it stored. It opens the page `from` their place, and uses their `client` again. If not, steps that the home already has come in twice. Undo goes by act, so a local undo such as `prosemirror-history` does not fit here.
 
 A drag is one step that names the block and its new place (`MoveStep`). So words that somebody writes in the block at the same time go along.
 
@@ -49,7 +51,7 @@ An agent sends the whole new text as Markdown, or one piece of text and what com
 
 - `page_words_writer`: the writer that the part for pages hands to [Things](things.md). It takes the steps of a window or the text of an agent. There is no other way to save.
 - `read_page`: the page now, or at an older place. It takes who looks.
-- The live subscription `page_words`, with `page` and, for a window that has the text already, `place`. It sends `page` once and then `saves`. If the home does not know the place, for example after a restore from a copy, it sends `page` again.
+- The live subscription `page_words`, with `page` and, for a window that has the text already, `place`. It sends `page` once and then `saves`, each with who made it. With `from` in place of `place`, `page` is the text at that older place. If the home does not know the place, for example after a restore from a copy, it sends `page` again.
 
 **Not there yet:** to take out what one act wrote, versions, and the call from a screen, which waits for the way in of Things.
 

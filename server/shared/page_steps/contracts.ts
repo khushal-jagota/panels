@@ -6,9 +6,14 @@ export interface PageSave {
   readonly client: string;
   readonly steps: readonly unknown[];
 }
-/** What a window sends. The home takes it only if `place` is still the newest one. */
+/** What a window sends. The home takes it only if nobody else wrote after `place`. */
 export interface StepsToSend extends Omit<PageSave, 'id'> {
   readonly place: string;
+  /**
+   * How many steps this window sent before these, from the same place. So several acts can go out in
+   * a row, and the home sees if one of them is missing.
+   */
+  readonly after_mine: number;
 }
 /** The place before the first save. */
 export const START_OF_PAGE = 'start';

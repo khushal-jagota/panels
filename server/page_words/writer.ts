@@ -78,7 +78,7 @@ export function page_words_writer(parts: {
               number,
               number === error.change
                 ? error.stopped
-                : { is: 'refused', why: 'Another change that belongs to this one did not go in.' },
+                : { is: 'stays', why: 'Another change that belongs to this one did not go in.' },
             );
         }
       const pages = new Set(lines.flatMap(({ about }) => about.map(({ id }) => id)));
