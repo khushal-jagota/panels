@@ -15,7 +15,7 @@
 
   const SIZE = 150;
   const shelf = createQuery(() => queries.wrapped(true));
-  const cloth = loadPictures(PICTURES.wall, PICTURES.you);
+  let cloth: ReturnType<typeof loadPictures> | undefined;
   let failure = $state.raw<unknown>(null);
 
   let saving = $state(false);
@@ -44,7 +44,7 @@
     if (!agent) { signIn(); return; }
     try { await wrapMonth(month, agent.key); } catch (error) { failure = error; }
   }
-  const draw = (month: string) => (at: HTMLElement) => { void cloth.then(() => at.replaceChildren(parcel(month, SIZE))); };
+  const draw = (month: string) => (at: HTMLElement) => { cloth ??= loadPictures(PICTURES.wall, PICTURES.you); void cloth.then(() => at.replaceChildren(parcel(month, SIZE))); };
 </script>
 
 <SettingsPage title="Wrapped">

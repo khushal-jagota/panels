@@ -7,9 +7,10 @@
   import { provideOffice, type OfficeContext } from "./context";
   import { goBack } from "./stepBack";
 
-  let { children, lightDown = false, fadesIn = false, chair, picked = false, status, page }: {
+  let { children, pictureRoot = "/assets/setup-office", lightDown = false, fadesIn = false, chair, picked = false, status, page }: {
     /** One `OfficeStep` at a time. */
     children: Snippet;
+    pictureRoot?: string;
     /** The light in the office goes down, as it does while an install runs. */
     lightDown?: boolean;
     /** The office opens over the app. Leave it out on a page that starts with the office. */
@@ -37,7 +38,7 @@
   const FADE = timingProgress("state");
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const still = <T extends TransitionConfig>(timing: T): T => (calm() ? { ...timing, duration: 0 } : timing);
-  const picture = (name: "boss" | "chair") => `/assets/setup-office/${name}-${appearance.theme === "light" ? "day" : "night"}.webp`;
+  const picture = (name: "boss" | "chair") => `${pictureRoot}/${name}-${appearance.theme === "light" ? "day" : "night"}.webp`;
   let width = $state(0), height = $state(0);
   // A new size paints the avatar again, so it follows the window in steps.
   const chairSize = $derived(Math.round((Math.max(width, height * 1.791) * 0.173) / 8) * 8);

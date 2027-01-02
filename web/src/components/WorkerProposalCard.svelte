@@ -50,7 +50,9 @@
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
 
-  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "This task has no conversation to send it back to.", disabled = false, revisionEditor, attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, step, composerOnly = false, newVersion = false, ended }: {
+  let { submit = submitReviewDecision, choices, ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "This task has no conversation to send it back to.", disabled = false, revisionEditor, attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, step, composerOnly = false, newVersion = false, ended }: {
+    submit?: typeof submitReviewDecision;
+    choices?: Snippet;
     ticketId: string;
     conversationId?: string | null;
     revisionUploads?: PendingAttachment[];
@@ -176,7 +178,7 @@
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
-      const outcome = await submitReviewDecision(ticketId, proposal.field, decision, answers.count ? submitted : undefined);
+      const outcome = await submit(ticketId, proposal.field, decision, answers.count ? submitted : undefined);
       if (outcome === "came_back") return;
       submittedNote.clearSubmitted(submitted);
       if (outcome === "went_through") forgetAnswers(scope);
@@ -270,6 +272,7 @@
   {#if !composerOnly && !step}
   <div class="proposal-prose"><ProposalCard proposalId={`proposal:${ticketId}:${proposal.proposal_id}`} card={proposal.card ?? card_of_text(proposal.body)} /></div>
   {/if}
+  {#if !composerOnly && choices}{@render choices()}{/if}
   {#if !composerOnly && proposal.command_run}
     <p class="command-run" data-command-run>
       <span data-proposed-by>Proposed by the command</span>

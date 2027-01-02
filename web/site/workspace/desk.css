@@ -1,0 +1,74 @@
+#app {
+  --rail-default-width: 268px;
+  height: 100%;
+  background: color-mix(in srgb, var(--light-theme-colour-steel-lit) 45%, var(--stage-ground));
+}
+.sample,
+.sample .pane,
+.sample .review-root,
+.sample .review-pages {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+.sample .pane {
+  background: var(--paper-page);
+}
+.sample .opts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.sample .opts button {
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+}
+.sample .opts img {
+  width: 100%;
+  height: clamp(60px, 12vw, 104px);
+  object-fit: cover;
+  border-radius: 8px;
+}
+.sample .opts [aria-pressed="true"] img {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+.sample .opts b,
+.sample .opts small {
+  display: block;
+}
+.sample .opts small {
+  color: var(--tone-secondary);
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .sample .review-keys[data-hand-hints] {
+    display: none;
+  }
+  .sample .opts {
+    gap: 4px;
+  }
+  .sample .opts button {
+    min-width: 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+}
+.sample .ticket-title-text {
+  margin: 0;
+}
+.sample .ticket-steps {
+  margin-top: var(--space-6);
+}
+.sample .manager-workers,
+.sample .manager-bands,
+.sample .worker-bands {
+  margin-top: var(--page-section-gap);
+}

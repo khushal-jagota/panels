@@ -74,16 +74,10 @@
   import { savedSessionOnScreen } from "./lib/savedSession";
 
   import { currentPage, followPages } from "./lib/pageMove/window";
-  import { cycleRailFocus } from "./lib/railFocus.svelte";
-  import { returnPlace, reviewReturnPlace } from "./lib/pageMove/returnPlace";
-  import { settingsHref, type SettingsSection } from "./lib/settings/address";
-  import { installKeyboardLayer, keyboardOverlay, registerShortcut } from "./lib/keyboard/layer.svelte";
-  import { isTextBox } from "./lib/keyboard/shortcuts";
-  import { pageBox, pressDecision } from "./lib/keyboard/pageBox";
-  import { scrollPage } from "./lib/keyboard/scrollPage";
-  import { enterSidebar } from "./lib/keyboard/sidebar";
+  import type { SettingsSection } from "./lib/settings/address";
+  import { installWorkspaceKeys } from "./lib/keyboard/workspace";
   import HeldKeys from "./components/keyboard/HeldKeys.svelte";
-  import { stageSidebar, toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
+  import { stageSidebar, wideLayout } from "./lib/stage/frame.svelte";
   import CommandMenu from "./components/keyboard/CommandMenu.svelte";
   import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
   import Tooltip from "./components/Tooltip.svelte";
@@ -471,39 +465,7 @@
     if (!desktopFoot()?.contains(target)) lastNavigationFocus = null;
   }
 
-  // The keys that work on every page. Pages register their own (lib/keyboard/layer.svelte.ts).
-  function toggleOverlay(name: "commands" | "sheet"): void {
-    if (officeOpen) return;
-    keyboardOverlay.open = keyboardOverlay.open === name ? null : name;
-  }
-  onMount(() => {
-    const stops = [
-      installKeyboardLayer(),
-      registerShortcut({ id: "commands", run: () => toggleOverlay("commands") }),
-      registerShortcut({ id: "sheet", run: () => toggleOverlay("sheet") }),
-      // Review, and pressed on Review, back to where the owner was.
-      registerShortcut({ id: "review", run: () => { visit(route.name === "review" ? reviewReturnPlace() : "#/review"); } }),
-      registerShortcut({ id: "usage", run: () => { visit(settingsHref("usage")); } }),
-      registerShortcut({ id: "settings", run: () => { visit(settingsSection !== null ? returnPlace() : settingsHref(null)); } }),
-      registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
-      registerShortcut({ id: "focus", run: cycleRailFocus }),
-      registerShortcut({ id: "box", available: () => route.name !== "review" && pageBox() !== null, run: () => pageBox()?.focus({ preventScroll: true }) }),
-      registerShortcut({ id: "previous", available: () => wideLayout.current && route.name !== "review", run: () => { enterSidebar(); } }),
-      ...(["approve", "sendBack"] as const).map((id) => {
-        // Review has its own. On a task page the keys work on the proposal that waits there.
-        const target = (from: Element | null): HTMLButtonElement | null => {
-          if (route.name === "review" || document.querySelector('[data-accept][aria-expanded="true"]')) return null;
-          const button = document.querySelector<HTMLButtonElement>(`[data-page-frame] [data-decision-row] ${id === "approve" ? "[data-accept]" : "[data-send-back]"}:not(:disabled)`);
-          if (!button?.getClientRects().length || button.closest("[inert]")) return null;
-          return isTextBox(from) && !button.closest("[data-proposal-id]")?.contains(from) ? null : button;
-        };
-        return registerShortcut({ id, target, available: (from) => target(from) !== null, run: (from) => { const button = target(from); if (button) pressDecision(button); } });
-      }),
-      registerShortcut({ id: "down", run: () => { scrollPage("ArrowDown"); } }),
-      registerShortcut({ id: "up", run: () => { scrollPage("ArrowUp"); } }),
-    ];
-    return () => { for (const stop of stops) stop(); };
-  });
+  onMount(() => installWorkspaceKeys(() => route, () => officeOpen));
 
   onMount(() => { void continueAddIPhone(); void offerIPhone().finally(() => { iPhoneOffered = true; }); });
   onMount(() => {

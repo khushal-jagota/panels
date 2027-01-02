@@ -320,16 +320,22 @@ h2{font-size:clamp(36px,3.9vw,60px);font-weight:600;letter-spacing:-.04em;line-h
 .look-open{position:absolute;z-index:4;border-radius:12px;-webkit-tap-highlight-color:transparent}
 .look-open i{position:absolute;right:-9px;bottom:-9px;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:rgb(26 22 17 / 92%);color:#fbf8f3;box-shadow:0 2px 8px rgb(42 35 24 / 34%)}
 .look-open svg{width:16px;height:16px}
-.look{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;background:none;color:#1b1812;overflow:hidden}
-.look::backdrop{background:rgb(27 20 14 / 72%);animation:look-in .3s}
-@keyframes look-in{from{opacity:0}}
-.look-pan{position:absolute;inset:0;overflow:auto;display:flex;padding:64px 16px 40px;scrollbar-width:none;overscroll-behavior:contain}
-.look-size{flex:none;margin:auto;position:relative}
-.look-size::after{content:"";position:absolute;left:100%;width:16px;height:1px}
-.look .surf{left:0;top:0;border-radius:14px;box-shadow:0 24px 60px rgb(0 0 0 / 45%);transform-origin:0 0}
-.look .surf::after{display:none}
 .look-close{position:fixed;z-index:1;right:14px;top:14px}
-html:has(.look[open]){overflow:hidden}
+.hero .screen-layer{position:absolute;inset:0;pointer-events:none}
+.hero .desktop-demo{position:absolute;transform-origin:0 0;border:none;opacity:0;pointer-events:none}
+.hero .desktop-demo.live{opacity:1;pointer-events:auto}
+.hero .look-open{position:absolute;width:44px;height:44px;transform:translate(-50%,-50%);z-index:5;display:grid;place-items:center}
+.hero .look-open i{position:static}
+.hero:not(.trying) .look-close,.hero.trying .look-open{display:none}
+@media(min-width:701px){.hero .look-open{display:none}}
+html:has(.hero.trying){overflow:hidden}
+.hero.trying{z-index:30;overflow:visible}
+.hero.trying .scene{transform:none!important;transition:none;z-index:30}
+.hero.trying .screen-layer{position:fixed;inset:0;background:rgb(27 20 14 / 72%);pointer-events:auto;z-index:30}
+.hero.trying .desktop-demo{top:68px!important;left:8px!important;width:calc(100% - 16px)!important;height:calc(100% - 78px)!important;transform:none!important;border-radius:14px}
+@media(max-width:355px){.hero .copy{gap:12px;padding-top:74px}.hero h1{font-size:40px}.hero .sub{font-size:17px}.hero .fine{font-size:13px}}
+@media(max-width:335px){.hero.trying .desktop-demo{left:0!important;width:100%!important}}
+
 </style>
 <!-- app colours, built by web/site/build.mjs -->
 <style>
@@ -344,12 +350,12 @@ html:has(.look[open]){overflow:hidden}
   <div class="canvas" inert aria-hidden="true" style="width:1295px;height:1214px">
   <div class="surf screen" style="left:687px;top:673px;width:467px;height:310px" data-dw="844" data-pw="844">
   <div class="ui"><div class="home"><div class="rail"><div class="cap"><span class="lights"><s></s><s></s><s></s></span><svg viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x=".7" y=".7" width="16.6" height="12.6" rx="2.6"/><path d="M6.6.7v12.6M2.7 3.9h1.8M2.7 6.3h1.8M2.7 8.7h1.8"/></svg><i><u></u><u></u><b></b></i></div><div class="list"><div class="mgr"><h5><span data-face="centurion" data-px="52"></span>The Boss</h5></div><div class="mgr" style="--mark:var(--app-colour-1-fill)"><h5><span data-face="wizard" data-px="52"></span>Run the spring launch</h5><p>Film the demo video<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Draft the launch post<s class="spin"></s></p><p>Rewrite the billing emails<s class="spin"></s></p></div><div class="mgr" style="--mark:var(--app-colour-2-fill)"><h5><span data-face="toadstool" data-px="52"></span>Plan the team offsite</h5><p>Book the venue<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Sort the trains<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="diver" data-px="52"></span>Keep support moving</h5><p>Answer the refund requests<s class="spin"></s></p><p>Update the help page<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="officer" data-px="52"></span>Hire a designer</h5><p>Read the applications<s class="spin"></s></p></div></div><div class="foot"><div class="rvw"><b>2</b> to review<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></div><div class="spots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5v9a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-9"/><path d="M3.5 5h17v3.5h-17z"/><path d="M10 12.5h4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.25h15"/><path d="M7.5 15.5v-3.5M12 15.5V6.5M16.5 15.5V9.75"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9.5M18.5 8H20M4 16h1.5M10.5 16H20"/><circle cx="16" cy="8" r="2.25"/><circle cx="8" cy="16" r="2.25"/></svg></div></div></div><div class="page"><div class="line"><span>Review</span><span>Open the Boss</span></div><img class="art" src="./pictures/review-art.webp" alt=""><div class="ready"><b>2 to review.</b><span>40 staff working.</span><em>Review new</em></div><div class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v13M5.5 12h13"/></svg><span>Message the Boss…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9.25" y="3.5" width="5.5" height="10.5" rx="2.75"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.5v-13M6 11.5l6-6 6 6"/></svg></i></div></div></div></div></div>
-  <img class="plate" src="./pictures/first-screen.webp" width="1295" height="1214" alt="" fetchpriority="high"></div></div>
-  <div class="stage upright" data-w="798" data-h="2221" data-pos=".5,1" data-focus="0,0,798,2221" data-look="Show the app on the computer larger" role="img" aria-label="Your own desk, with Regular Staff on the monitor and the office at work beyond it.">
+  <img class="plate" src="./pictures/first-screen.webp" width="1295" height="1214" alt="" loading="lazy" fetchpriority="high"></div></div>
+  <div class="stage upright" data-w="798" data-h="2221" data-pos=".5,1" data-focus="0,0,798,2221" role="img" aria-label="Your own desk, with Regular Staff on the monitor and the office at work beyond it.">
   <div class="canvas" inert aria-hidden="true" style="width:798px;height:2221px">
   <div class="surf screen" style="left:89px;top:1476px;width:619px;height:439px" data-dw="844" data-pw="844">
   <div class="ui"><div class="home"><div class="rail"><div class="cap"><span class="lights"><s></s><s></s><s></s></span><svg viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x=".7" y=".7" width="16.6" height="12.6" rx="2.6"/><path d="M6.6.7v12.6M2.7 3.9h1.8M2.7 6.3h1.8M2.7 8.7h1.8"/></svg><i><u></u><u></u><b></b></i></div><div class="list"><div class="mgr"><h5><span data-face="centurion" data-px="52"></span>The Boss</h5></div><div class="mgr" style="--mark:var(--app-colour-1-fill)"><h5><span data-face="wizard" data-px="52"></span>Run the spring launch</h5><p>Film the demo video<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Draft the launch post<s class="spin"></s></p><p>Rewrite the billing emails<s class="spin"></s></p></div><div class="mgr" style="--mark:var(--app-colour-2-fill)"><h5><span data-face="toadstool" data-px="52"></span>Plan the team offsite</h5><p>Book the venue<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></p><p>Sort the trains<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="diver" data-px="52"></span>Keep support moving</h5><p>Answer the refund requests<s class="spin"></s></p><p>Update the help page<s class="spin"></s></p></div><div class="mgr"><h5><span data-face="officer" data-px="52"></span>Hire a designer</h5><p>Read the applications<s class="spin"></s></p></div></div><div class="foot"><div class="rvw"><b>2</b> to review<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5"/><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z"/></svg></div><div class="spots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8.5v9a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-9"/><path d="M3.5 5h17v3.5h-17z"/><path d="M10 12.5h4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.25h15"/><path d="M7.5 15.5v-3.5M12 15.5V6.5M16.5 15.5V9.75"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9.5M18.5 8H20M4 16h1.5M10.5 16H20"/><circle cx="16" cy="8" r="2.25"/><circle cx="8" cy="16" r="2.25"/></svg></div></div></div><div class="page"><div class="line"><span>Review</span><span>Open the Boss</span></div><img class="art" src="./pictures/review-art.webp" alt=""><div class="ready"><b>2 to review.</b><span>40 staff working.</span><em>Review new</em></div><div class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v13M5.5 12h13"/></svg><span>Message the Boss…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9.25" y="3.5" width="5.5" height="10.5" rx="2.75"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18.5v-13M6 11.5l6-6 6 6"/></svg></i></div></div></div></div></div>
-  <img class="plate" src="./pictures/first-screen-upright.webp" width="798" height="2221" alt="" fetchpriority="high"></div></div>
+  <img class="plate" src="./pictures/first-screen-upright.webp" width="798" height="2221" alt="" loading="lazy" fetchpriority="high"></div></div>
   </div>
   <header class="bar">
     <a class="brand" href="./"><img src="data:image/webp;base64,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" alt="" width="42" height="42">Regular Staff</a>
@@ -392,7 +398,7 @@ html:has(.look[open]){overflow:hidden}
   <div class="surf card2" style="left:662px;top:1207px;width:193px;height:127px" data-dw="140" data-pw="140">
   <div class="ui"><div class="pass"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMWIxODEyIiBzdHJva2Utd2lkdGg9IjIuMiI+CiAgPHBhdGggZD0iTTE3IDRhOS41IDkuNSAwIDAgMC0xMyAxM20zIDNhOS41IDkuNSAwIDAgMCAxMy0xM00zIDIxIDIxIDNNMTIgMTJoOSIvPgo8L3N2Zz4K" alt=""><b>Grok Build</b></div></div></div>
   <img class="plate" src="./pictures/agents-upright.webp" width="941" height="1672" alt="" loading="lazy"></div></div>
-  <div class="txt"><h2>Use the agents you already use.</h2><p>They work on your own computer, with the accounts you already have.</p></div>
+  <div class="txt"><h2>Use the agents you already use.</h2><p>They work on your own computer, with the accounts you already have. Regular Staff is free.</p></div>
   </section>
 
 <!-- packages section, built by web/site/build.mjs -->
@@ -592,7 +598,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 <div class="cmp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="ph">Add a note…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
 <div class="acts"><button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H11"/></svg>Send back</button><button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Approve</button></div></div></div></div></div>
   <img class="plate" src="./pictures/asks.webp" width="1651" height="953" alt="" loading="lazy"></div></div>
-  <div class="stage upright" data-w="1024" data-h="1536" data-pos=".5,.5" data-focus="0,44,1024,1140" data-look="Show the card larger" role="img" aria-label="The jester holds up the question for you, with Send back and Approve.">
+  <div class="stage upright" data-w="1024" data-h="1536" data-pos=".5,.5" data-focus="0,44,1024,1140" role="img" aria-label="The jester holds up the question for you, with Send back and Approve.">
   <div class="canvas" inert aria-hidden="true" style="width:1024px;height:1536px">
   <div class="surf card2" style="left:76px;top:184px;width:871px;height:495px" data-dw="760" data-pw="760">
   <div class="ui"><div class="rv"><div class="top"><span data-face="toadstool"></span><span>Plan the team offsite</span><em>Open task</em><em>Skip</em><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.010M12 12h.010M19 12h.010"/></svg></div>
@@ -786,7 +792,7 @@ document.querySelector(".keys").addEventListener("click", (event) => {
 <!-- end bento -->
 
 <section class="room illustrated park" style="--wall:#eeb48c">
-  <div class="stage" data-w="1672" data-h="941" data-pos=".8,.45" data-focus="748,0,600,838" data-edge="850" data-look="Show the iPhone app larger" role="img" aria-label="A large felt phone on a park bench shows the iPhone app, with the question and Send back and Approve.">
+  <div class="stage" data-w="1672" data-h="941" data-pos=".8,.45" data-focus="748,0,600,838" data-edge="850" role="img" aria-label="A large felt phone on a park bench shows the iPhone app, with the question and Send back and Approve.">
   <div class="canvas" inert aria-hidden="true" style="width:1672px;height:941px">
   <div class="surf phone" style="left:876px;top:91px;width:344px;height:704px" data-dw="390" data-pw="390">
   <div class="ui"><div class="ios"><div class="top"><b>9:41</b><u></u><svg class="sig" viewBox="0 0 66 14" fill="currentColor"><rect x="0" y="9" width="3.200" height="4" rx="1"/><rect x="4.800" y="6.500" width="3.200" height="6.500" rx="1"/><rect x="9.600" y="4" width="3.200" height="9" rx="1"/><rect x="14.400" y="1.500" width="3.200" height="11.500" rx="1"/><path d="M30 3.200c2.600 0 5 1 6.800 2.700l1.300-1.400A11.700 11.700 0 0 0 30 1.300c-3.100 0-6 1.200-8.100 3.200l1.300 1.400A9.800 9.800 0 0 1 30 3.200Zm0 3.700c1.600 0 3.100.6 4.200 1.700l1.300-1.400A8 8 0 0 0 30 5a8 8 0 0 0-5.500 2.200l1.300 1.400A6 6 0 0 1 30 6.900Zm0 3.500-2.500 1 2.500 2.200 2.500-2.200-2.500-1Z"/><rect x="42.500" y="1.500" width="20" height="11" rx="3.400" fill="none" stroke="currentColor" stroke-opacity=".4"/><rect x="44.200" y="3.200" width="16.600" height="7.600" rx="2"/><path d="M64 5.200v3.600c.8-.3 1.300-1 1.300-1.800s-.5-1.500-1.300-1.800Z" fill-opacity=".45"/></svg></div><div class="nav"><i><svg viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="16.7" height="12.7" rx="3"/><path d="M6.500.9v12.200M2.600 3.600h1.900M2.600 5.800h1.900M2.600 8h1.900"/></svg></i><em>Open</em><em>Skip</em><s>•••</s></div><h4>Book the venue</h4><p class="recap">Three houses fit the dates. One is the best.</p><div class="deal"><div class="head"><b>What Changes</b><span><b>Your review</b></span></div><p>Three houses fit. The one in Whitstable is under budget and sleeps ten. Hold it for 14 to 16 May.</p><img src="./pictures/house.webp" alt=""><small>The house in Whitstable</small><div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span>Add a note…</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9.25" y="3.5" width="5.5" height="10.5" rx="2.75"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></svg></div><div class="two"><em><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 4.5 9.500 9 14"/><path d="M4.500 9.500H15a4.750 4.750 0 0 1 0 9.500h-3"/></svg>Send back</em><em><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4.500 5L19 6"/></svg>Approve</em></div></div><div class="bar-home"></div></div></div></div>
@@ -971,88 +977,97 @@ if ("IntersectionObserver" in window) {
   fit();
 })();
 
-// On a phone a tap brings a drawn screen to the front, at the size that the app has.
-(function () {
-  const phone = matchMedia("(max-width:700px)"),
-    calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const dialog = document.createElement("dialog");
-  dialog.className = "look";
-  dialog.setAttribute("aria-label", "The screen, larger");
-  dialog.innerHTML = '<div class="look-pan" tabindex="0"><div class="look-size"></div></div><button class="look-close felt-key soft">Close</button>';
-  document.body.append(dialog);
-  const pan = dialog.firstElementChild,
-    size = pan.firstElementChild;
-  let shown = null;
-  const move = (from, to) =>
-    shown.copy.animate([from, to], { duration: calm.matches ? 0 : 340, easing: "cubic-bezier(.22,.61,.2,1)", fill: "both" }).finished;
-  const at_home = () => {
-    const a = shown.surf.getBoundingClientRect(),
-      b = size.getBoundingClientRect();
-    return { transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})` };
-  };
-  function open(surf) {
-    const ui = surf.firstElementChild,
-      width = parseFloat(ui.style.width),
-      height = parseFloat(ui.style.height);
-    const upright = height > width;
-    const scale = upright ? Math.min(1, (innerWidth - 32) / width) : Math.min(0.9, Math.max(0.72, (innerHeight * 0.55) / height));
-    const copy = document.createElement("div");
-    copy.className = surf.className;
-    copy.inert = true;
-    copy.style.width = `${width * scale}px`;
-    copy.style.height = `${height * scale}px`;
-    size.className = `look-size ${[...surf.closest("section").classList].filter((name) => name === "asks").join(" ")}`;
-    size.style.width = copy.style.width;
-    size.style.height = copy.style.height;
-    shown = { surf, ui, copy, before: ui.style.transform };
-    ui.style.transform = `scale(${scale})`;
-    copy.append(ui);
-    size.append(copy);
-    dialog.showModal();
-    pan.scrollTo(0, 0);
-    move(at_home(), { transform: "none" });
+async function loadWorkspace() {
+  const picture = [...document.querySelectorAll(".hero .plate")].find((image) => image.offsetWidth);
+  if (picture) {
+    try { await picture.decode(); }
+    catch { picture.hidden = true; return; }
   }
-  async function close() {
-    if (!shown || shown.closing) return;
-    shown.closing = true;
-    await move({ transform: "none" }, at_home());
-    dialog.close();
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const hero = document.querySelector(".hero"),
+    scene = hero.querySelector(".scene");
+  const frame = document.createElement("iframe");
+  frame.title = "Regular Staff desktop";
+  frame.className = "desktop-demo";
+  frame.setAttribute("sandbox", "allow-scripts allow-forms");
+  frame.src = "./workspace.html#/review";
+  frame.inert = true;
+  // A frame load also fires for an error document. Only the mounted app can reveal itself.
+  function showWorkspace(ready) {
+    frame.inert = !ready;
+    frame.classList.toggle("live", ready);
+    if (ready) scene.append(expand);
+    else {
+      hero.classList.remove("trying");
+      expand.remove();
+    }
+    fitDemo();
   }
-  dialog.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    close();
-  });
-  dialog.addEventListener("click", close);
-  dialog.addEventListener("close", () => {
-    shown.ui.style.transform = shown.before;
-    shown.surf.append(shown.ui);
-    shown.copy.remove();
-    shown = null;
-    dispatchEvent(new Event("resize"));
-  });
-  phone.addEventListener("change", () => dialog.open && dialog.close());
-  for (const stage of document.querySelectorAll(".stage[data-look]")) {
-    const button = document.createElement("button");
-    button.className = "look-open";
-    button.setAttribute("aria-label", stage.dataset.look);
-    button.innerHTML =
-      '<i><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.500 2.500h4v4M6.500 13.500h-4v-4M13.500 2.500 9.300 6.700M2.500 13.500l4.200-4.200"/></svg></i>';
-    stage.after(button);
-    const surf = stage.querySelector(".surf");
-    button.addEventListener("click", () => open(surf));
-    const place = () => {
-      button.hidden = !phone.matches || !stage.clientWidth;
-      if (button.hidden) return;
-      const a = surf.getBoundingClientRect(),
-        b = button.offsetParent.getBoundingClientRect();
-      Object.assign(button.style, { left: `${a.left - b.left}px`, top: `${a.top - b.top}px`, width: `${a.width}px`, height: `${a.height}px` });
+
+  // The port belongs to one painted document. A reload can discard the source
+  // window before its last message arrives. Ignore exits from older documents.
+  let display;
+  addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow || event.data !== "workspace-drawn" || !event.ports[0]) return;
+    display?.close();
+    display = event.ports[0];
+    display.onmessage = async ({ data, ports }) => {
+      if (data === "workspace-hidden") showWorkspace(false);
+      // The sandbox cannot fetch files. Only share the site's public character drawings.
+      const reply = ports[0];
+      if (!reply || typeof data !== "string" || !/^[a-z]+\.felt$/.test(data)) return;
+      try {
+        const image = await fetch("./characters/" + data);
+        reply.postMessage(image.ok ? await image.arrayBuffer() : null);
+      } catch {
+        reply.postMessage(null);
+      }
     };
-    new ResizeObserver(place).observe(stage.parentElement);
-    addEventListener("load", place);
-    addEventListener("resize", place);
-    place();
+    showWorkspace(true);
+  });
+  const expand = document.createElement("button");
+  expand.className = "look-open";
+  expand.setAttribute("aria-label", "Show the app on the computer larger");
+  expand.innerHTML =
+    '<i><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.500 2.500h4v4M6.500 13.500h-4v-4M13.500 2.500 9.300 6.700M2.500 13.500l4.200-4.200"/></svg></i>';
+  const close = document.createElement("button");
+  close.className = "look-close felt-key soft";
+  close.textContent = "Close";
+  const layer = document.createElement("div");
+  layer.className = "screen-layer";
+  layer.append(frame, close);
+  scene.append(layer);
+  function fitDemo() {
+    const surf = [...hero.querySelectorAll(".surf.screen")].find((e) => e.offsetWidth);
+    if (!surf) return;
+    const box = surf.getBoundingClientRect(),
+      base = scene.getBoundingClientRect(),
+      left = box.left - base.left,
+      top = box.top - base.top;
+    Object.assign(frame.style, {
+      width: "920px",
+      height: (920 * box.height) / box.width + "px",
+      left: left + "px",
+      top: top + "px",
+      transform: "scale(" + box.width / 920 + ")",
+    });
+    Object.assign(expand.style, { left: left + "px", top: top + "px" });
   }
-})();
+  function zoom(on) {
+    hero.classList.toggle("trying", on);
+    fitDemo();
+    if (on) frame.focus();
+    else expand.focus({ preventScroll: true });
+  }
+  expand.onclick = () => zoom(true);
+  close.onclick = () => zoom(false);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && hero.classList.contains("trying")) zoom(false);
+  });
+  addEventListener("resize", fitDemo);
+  new ResizeObserver(fitDemo).observe(scene);
+  fitDemo();
+}
+addEventListener("load", loadWorkspace, { once: true });
 </script>
-</body>
-</html>
+</body></html>
