@@ -534,7 +534,13 @@ const WEDDINGS = manager('m_weddings', 'Weddings');
 const SITE = manager('m_site', 'Studio site');
 const runs = (agent: AgentOnCalendar) =>
   ({ busy: false, kind: { is: 'agent_run', agent } }) as const;
-const deadline = (id: string, calendar_id: string, title: string, day: Day, by: AgentOnCalendar) =>
+const ticket_due = (
+  id: string,
+  calendar_id: string,
+  title: string,
+  day: Day,
+  by: AgentOnCalendar,
+) =>
   event(id, calendar_id, title, whole(day), {
     kind: { is: 'deadline', agent: { ...by, ticket_id: `t_${id}` } },
   });
@@ -584,9 +590,9 @@ const OF_AGENTS: readonly SampleEvent[] = [
     on_weekdays(5),
     runs(manager('m_books', 'Books')),
   ),
-  deadline('gallery', 'a-weddings', 'Gallery for Ines and Paul', '2027-01-13', WEDDINGS),
-  deadline('price-list', 'a-weddings', 'Price list for 2028', '2027-01-15', WEDDINGS),
-  deadline('blog', 'a-site', 'Move the blog', '2027-01-12', SITE),
+  ticket_due('gallery', 'a-weddings', 'Gallery for Ines and Paul', '2027-01-13', WEDDINGS),
+  ticket_due('price-list', 'a-weddings', 'Price list for 2028', '2027-01-15', WEDDINGS),
+  ticket_due('blog', 'a-site', 'Move the blog', '2027-01-12', SITE),
 ];
 
 // ---- Hard cases that the design does not show ------------------------------------------------
