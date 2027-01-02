@@ -134,9 +134,10 @@ type KeychainWay = 'stay' | 'copy';
  * The one place that chooses what happens to the login of an added account on a Mac, whose entry in
  * the keychain has the path of its folder in its name.
  * - `stay`: nothing reads or changes the entry. The person signs in to that account once again.
- * - `copy`: the entry gets a copy under its new name, and the old one goes when all works.
+ * - `copy`: the entry gets a copy under its new name, and the old one goes when all works. If no
+ *   copy is possible, for example in a locked keychain, it is as with `stay`.
  */
-export const KEYCHAIN_LOGINS: KeychainWay = 'stay';
+export const KEYCHAIN_LOGINS: KeychainWay = 'copy';
 /** `security -i` cuts a longer line. */
 const MAX_KEYCHAIN_LINE_BYTES = 4000;
 /** `security` made these entries, so it reads them without a question. The login is in no file. */
