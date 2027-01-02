@@ -1759,6 +1759,7 @@
 {"service":"zenventory","name":"Zenventory","aliases":[],"categories":[0,3],"icon":[1001,2051],"ways":["key"]},
 {"service":"zep","name":"Zep","aliases":[],"categories":[10,3],"icon":[1051,2051],"ways":["key"]},
 {"service":"zeplin","name":"Zeplin","aliases":[],"categories":[7,0],"icon":[1101,2051],"ways":["service_setup"]},
+{"service":"zernio","name":"Zernio","aliases":["Late","social media","schedule posts"],"categories":[13],"icon":[2051,2051],"ways":["sign_in","key"]},
 {"service":"zerobounce","name":"ZeroBounce","aliases":[],"categories":[8,4],"icon":[1151,2051],"ways":["key"]},
 {"service":"zerotier","name":"ZeroTier","aliases":[],"categories":[5],"icon":[1201,2051],"ways":["key"]},
 {"service":"zhihu","name":"Zhihu","aliases":["知乎","zhihu"],"categories":[10,3],"icon":[1251,2051],"ways":["key"]},
