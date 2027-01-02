@@ -12,7 +12,7 @@ it("opens what the person was adding once after the home is shared, and nothing 
   });
   const local = "http://127.0.0.1:8767", shared = "https://studio.tail0000.ts.net";
   let address = local;
-  vi.stubGlobal("panels", { openHomeSharing: async () => true, storedServerAddress: async () => address });
+  vi.stubGlobal("regularStaff", { openHomeSharing: async () => true, storedServerAddress: async () => address });
 
   await startHomeSharing("iphone");
   address = shared;

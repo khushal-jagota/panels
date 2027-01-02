@@ -971,6 +971,34 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
+  ts_20270310_saved_accounts(tx) {
+    if (!tx.get("SELECT 1 FROM sqlite_schema WHERE name='agent_accounts'"))
+      return {
+        read: (sql) =>
+          sql.get('SELECT count(*) AS missing FROM tickets WHERE employee_account_id IS NULL'),
+        expected: { missing: 0 },
+      };
+    tx.run(`INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at)
+      VALUES ('garden','garden','Home','person','test',0,1),('other','garden','Work','person','test',1,2)`);
+    tx.run(`INSERT INTO tickets(id,title,employee_backend,employee_account_id,stage,ceiling,field_values,created_at,updated_at,workflow_json)
+      VALUES ('t_tree','Tree','garden',NULL,'done','none','{}',1,1,'{"stages":[{"id":"done"}]}'),
+             ('t_bush','Bush','garden','garden','done','none','{}',1,1,'{"stages":[{"id":"done"}]}')`);
+    tx.run(`INSERT INTO managers(id,title,manager_backend,manager_model,created_at,updated_at)
+      VALUES ('flowers','Flowers','garden','small',1,1)`);
+    tx.run(
+      "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('box','Box','computer','blue',0)",
+    );
+    tx.run("INSERT INTO agent_sign_in_machines(machine_id) VALUES('box')");
+    tx.run("UPDATE tickets SET machine_id='box' WHERE id='t_tree'");
+    return {
+      read: (sql) =>
+        sql.get(`SELECT
+        (SELECT manager_account_id FROM managers WHERE id='flowers') AS local,
+        (SELECT employee_account_id FROM tickets WHERE id='t_tree') AS cloud,
+        (SELECT employee_account_id FROM tickets WHERE id='t_bush') AS named`),
+      expected: { local: 'other', cloud: 'garden', named: 'garden' },
+    };
+  },
   ts_20270307_boss_chat_places() {
     // The Boss talks with the User only in the app until the User links a place.
     return {
@@ -979,6 +1007,49 @@ const assertions: Record<string, UpgradeAssertion> = {
           'SELECT (SELECT count(*) FROM boss_chat_places) AS places,(SELECT count(*) FROM boss_chat_cards) AS cards',
         ),
       expected: { places: 0, cards: 0 },
+    };
+  },
+  ts_20270308_starting_files() {
+    // An updated home has no sets yet, so its agents start as before.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS files FROM starting_files'),
+      expected: { files: 0 },
+    };
+  },
+  ts_20270309_ticket_stage_files() {
+    // A Ticket from before the update keeps its guide in its messages.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS tickets FROM ticket_stage_files'),
+      expected: { tickets: 0 },
+    };
+  },
+  ts_20270311_learning_tries(tx) {
+    // All work that lost tries goes on by itself. Work that is done or waits for its day stays.
+    // A home from before the notes has no such work, or reads it all again.
+    const has_notes = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_notes'");
+    const rows = [
+      ['unread', 'set_aside', 4, 9, null, 'read 0 0'],
+      ['noted', 'set_aside', 4, 9, 'sources/notes/orchard', 'file 0 0'],
+      ['trying', 'file', 2, 9, 'sources/notes/pears', 'file 0 0'],
+      ['planned', 'read', 0, 9, null, 'read 0 9'],
+      ['done', 'done', 1, 0, null, 'done 1 0'],
+    ] as const;
+    const works = has_notes ? rows : [];
+    for (const [id, state, attempts, next_try_at, note] of works)
+      tx.run(
+        `INSERT INTO learning_work(kind,subject_id,moment,state,attempts,next_try_at,note,created_at,updated_at)
+         VALUES('ticket',?,'2',?,?,?,?,1,1)`,
+        [id, state, attempts, next_try_at, note],
+      );
+    return {
+      read: (sql) =>
+        sql
+          .all<{ row: string }>(
+            `SELECT subject_id||' '||state||' '||attempts||' '||next_try_at AS row
+             FROM learning_work WHERE moment='2' ORDER BY rowid`,
+          )
+          .map(({ row }) => row),
+      expected: works.map(([id, , , , , after]) => `${id} ${after}`),
     };
   },
   ts_20270216_learning(tx) {
@@ -1041,7 +1112,8 @@ const assertions: Record<string, UpgradeAssertion> = {
         work: works.map(([, subject_id, state, note], index) => ({
           subject_id,
           state: index < 2 ? 'read' : state,
-          attempts: index < 2 ? 0 : 2,
+          // The step for the tries gives the other unfinished work its tries again.
+          attempts: state === 'done' ? 2 : 0,
           note,
         })),
         notes: [],
@@ -2422,7 +2494,11 @@ export function prepare_assertions(tx: TransactionSql, revision: string) {
   // These checks take a snapshot of all attempts or Tickets after the other fixtures insert theirs.
   const snapshot = (step: { revision: string }) =>
     Number(
-      ['ts_20270112_command_runs', 'ts_20270217_ticket_machine_index'].includes(step.revision),
+      [
+        'ts_20270112_command_runs',
+        'ts_20270217_ticket_machine_index',
+        'ts_20270224_ticket_reviewers_index',
+      ].includes(step.revision),
     );
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))

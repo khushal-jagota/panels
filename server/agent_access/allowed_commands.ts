@@ -45,6 +45,8 @@ export const ALLOWED_STAFF_COMMANDS: readonly string[] = [
   'worker-type list',
   'skill list',
   'skill show',
+  'starting-file list',
+  'starting-file show',
   'project list',
   'project show',
   'project repositories',

@@ -1,3 +1,4 @@
+import { require_records } from '../../core/testing/records.ts';
 import { parse_backend_instance_id } from '../core/identity.ts';
 import { join } from 'node:path';
 import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
@@ -13,8 +14,8 @@ test('request timeout and cancellation keep the same child until its ordered fin
   const launcher = new AcpLauncher(child_processes, runtime, { label: 'Synthetic' });
   const order: string[] = [];
   const program = `
-    const readline = require('node:readline');
-    readline.createInterface({ input: process.stdin }).on('line', line => {
+    const read_records = ${require_records};
+    read_records(process.stdin).on('data', line => {
       const request = JSON.parse(line);
       if (request.method === 'pending' || request.method === '$/cancel_request') return;
       if (request.method === 'alive') {

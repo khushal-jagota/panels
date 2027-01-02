@@ -223,12 +223,11 @@ export function startUpdateHandoff(): () => void {
   document.addEventListener('input', save, true);
   document.addEventListener('change', save, true);
   capture = snapshot;
-  // The Mac app of an earlier version calls the old names.
-  window.__regularStaffCancelScreenReplacement = window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
-  window.__regularStaffPrepareScreenReplacement = window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
+  window.__regularStaffCancelScreenReplacement = cancelUpdateScreenReplacement;
+  window.__regularStaffPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
     try { await prepareUpdateScreenReplacement(options?.restart === true); return true; } catch { return false; }
   };
-  return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; for (const owner of ["regularStaff", "panels"] as const) { delete window[`__${owner}PrepareScreenReplacement`]; delete window[`__${owner}CancelScreenReplacement`]; } };
+  return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; delete window.__regularStaffPrepareScreenReplacement; delete window.__regularStaffCancelScreenReplacement; };
 }
 /** The Mac app restarts next, and session storage does not survive that. */
 export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
@@ -275,5 +274,4 @@ export function restoreUpdateHandoff(): void {
     for (const value of JSON.parse(sessionStorage.getItem(recoveryKey()) ?? '[]') as RecoveredDraft[]) addRecovery(value);
   });
 }
-type ScreenReplacement<Owner extends string> = { [Name in `__${Owner}CancelScreenReplacement`]?: () => void } & { [Name in `__${Owner}PrepareScreenReplacement`]?: (options?: { restart?: boolean }) => Promise<boolean> };
-declare global { interface Window extends ScreenReplacement<"regularStaff" | "panels"> {} }
+declare global { interface Window { __regularStaffCancelScreenReplacement?: () => void; __regularStaffPrepareScreenReplacement?: (options?: { restart?: boolean }) => Promise<boolean> } }

@@ -35,7 +35,7 @@ export function browserConversationControls(
             if (context.record.store.read_conversation(conversation_id) === null) {
               await core.start_conversation(
                 new ConversationStartRequest({
-                  account_id: null,
+                  account_id: 'codex',
                   conversation_id,
                   model: 'sample-primary',
                   role_materials:

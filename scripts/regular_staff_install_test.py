@@ -579,6 +579,16 @@ class BootstrapEntryPath(unittest.TestCase):
 
 
 class HomeInstallRequest(unittest.TestCase):
+    def test_last_reply_keeps_unicode_separators(self) -> None:
+        reply = {"value": "a\u2028b\u2029c\\u2028"}
+        for ending in ("", "\n", "\r\n"):
+            output = "before\n" + json.dumps(reply, ensure_ascii=False) + ending
+            with patch.object(Path, "is_file", return_value=True), patch.object(
+                subprocess, "run", return_value=SimpleNamespace(stdout=output, returncode=0)
+            ):
+                self.assertEqual(regular_staff_install.ask_home(Path("home"), {}), reply)
+
+
     # The sealed installer's own test covers its writes and its rollback. This one covers what the
     # script asks of it.
     def test_an_existing_command_stays_and_outside_settings_do_not_reach_the_installer(self) -> None:

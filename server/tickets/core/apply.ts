@@ -157,6 +157,7 @@ const INTENTS = {
     ticket_ids: data.tickets_with_guidance(sql, worker_type, o),
     now: o.now,
   })),
+  stages_put_in_files: intent(data.put_stages_in_files, ticket_and_options),
   /** A message told the Worker which stages the Ticket has. */
   stages_told: intent(data.record_told_stages, ticket_and_options),
   conversation_start_removed: intent(data.remove_ticket_conversation_start, ticket_and_options),

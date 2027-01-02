@@ -207,7 +207,7 @@ async function proveLivePageSwipes(server: ServerHandle, ticketId: string, conte
     text: 'April tide tables\n\n<div style="padding:32px;background:#ceeae4;color:#154847;min-height:90vh"><b>HARBOR GUIDE &nbsp; / &nbsp; APRIL</b><h1>Tide tables</h1><p>High water &nbsp; 08:15</p><p>Low water &nbsp; 14:30</p><label>Dock <input name="dock"></label></div>',
   });
   await context.addInitScript(() => {
-    Object.assign(window, { panels: {
+    Object.assign(window, { regularStaff: {
       liveConnection: async () => ({
         address: location.origin, identity: { kind: 'browser', device_id: 'swipe-proof', version: 'development', closed_pages: 1 },
       }),

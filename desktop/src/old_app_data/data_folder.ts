@@ -1,12 +1,12 @@
-// The app's data folder had the name Panels. The first start of this version moves its files.
+// The data folder of the app had another name before. The first start of this version moves its files.
 import { app } from 'electron';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { INSTALLED_NAMES } from './installation_names';
-import { jsonNames } from './stored_json';
+import { INSTALLED_NAMES } from '../installation_names';
+import { jsonNames } from '../stored_json';
+import { OLD_DATA_FOLDER } from './names';
 
-const { mac_app_data } = INSTALLED_NAMES;
 /** The names that move. It is in the new folder from before the first move to after the last. */
 const UNFINISHED = 'moving-data-folder.json';
 
@@ -68,27 +68,25 @@ function moveFiles(from: string, to: string): void {
  * and it was told to come to the front.
  */
 export function moveDataFolder(home = homedir()): boolean {
-  const to = join(home, mac_app_data.newest);
-  for (const earlier of mac_app_data.earlier) {
-    const from = join(home, earlier);
-    if (namesToMove(from, to).length > 0) {
-      app.setPath('userData', from);
-      if (!app.requestSingleInstanceLock()) return false;
-      try { moveFiles(from, to); }
-      catch (error) {
-        app.releaseSingleInstanceLock();
-        // The app still shows the error, and Electron then writes files. They must not mix with the person's.
-        app.setPath('userData', mkdtempSync(join(tmpdir(), 'regular-staff-start-')));
-        throw error;
-      }
+  const to = join(home, INSTALLED_NAMES.mac_app_data.newest);
+  const from = join(home, OLD_DATA_FOLDER);
+  if (namesToMove(from, to).length > 0) {
+    app.setPath('userData', from);
+    if (!app.requestSingleInstanceLock()) return false;
+    try { moveFiles(from, to); }
+    catch (error) {
       app.releaseSingleInstanceLock();
+      // The app still shows the error, and Electron then writes files. They must not mix with the person's.
+      app.setPath('userData', mkdtempSync(join(tmpdir(), 'regular-staff-start-')));
+      throw error;
     }
-    rmSync(join(to, UNFINISHED), { force: true });
-    try {
-      if (readdirSync(from).every(name => name === '.DS_Store')) rmSync(join(from, '.DS_Store'), { force: true });
-      rmdirSync(from);
-    } catch { /* It is gone, or it still holds files that the app did not make. */ }
+    app.releaseSingleInstanceLock();
   }
+  rmSync(join(to, UNFINISHED), { force: true });
+  try {
+    if (readdirSync(from).every(name => name === '.DS_Store')) rmSync(join(from, '.DS_Store'), { force: true });
+    rmdirSync(from);
+  } catch { /* It is gone, or it still holds files that the app did not make. */ }
   app.setPath('userData', to);
   return true;
 }

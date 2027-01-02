@@ -1,3 +1,4 @@
+import { supervisor_starting_home, ticket_starting_home } from '../starting_files/homes.ts';
 import { skill_set } from './skill_transfers.ts';
 import { canonical_principal } from '../agent_identity/data.ts';
 import { same_reference } from './child_reference.ts';
@@ -234,7 +235,16 @@ export class MachineRuns {
           'Update this machine, then send a message again. Its machine code cannot bring the moved home.',
         );
       const manager_frame = this.database.read((sql) => read_unwritten_frame(sql, owner.id));
-      return manager_frame ? { ...request, manager_frame } : request;
+      const { kind } = owner;
+      const starting_home =
+        (kind === 'manager' || kind === 'chief') && this.presence.writes_starting_files()
+          ? this.database.read((sql) => supervisor_starting_home(sql, kind))
+          : null;
+      return {
+        ...request,
+        ...(manager_frame && { manager_frame }),
+        ...(starting_home && { starting_home }),
+      };
     }
     const request = this.database.read((sql) => moved_files_request(sql, ticket_id));
     // Older machine code would start the Worker without the files.
@@ -242,7 +252,12 @@ export class MachineRuns {
       throw new BackendSpawnFailed(
         "Update this machine, then start the Ticket again. Its machine code cannot bring the moved Ticket's files.",
       );
-    return request;
+    const starting_home = this.database.read((sql) => ticket_starting_home(sql, ticket_id));
+    if (starting_home && !this.presence.writes_starting_files())
+      throw new BackendSpawnFailed(
+        'Update this machine, then start the Ticket again. Its machine code cannot write the files with the instructions.',
+      );
+    return starting_home ? { ...request, starting_home } : request;
   };
   private assign_child(owner: ChildOwner, start: ResolvedConversationStart): ChildReference {
     const { conversation_id } = start;

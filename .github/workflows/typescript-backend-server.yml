@@ -162,6 +162,8 @@ jobs:
             NATIVE_HOME_TEST=1 NATIVE_EVIDENCE="$native_root/evidence" \
             scripts/dev npm --prefix server run test -- installation/home.native.test.ts \
               --reporter=junit --outputFile "$native_root/evidence/first-home.xml"
+          # A skipped test passes, but only a test that ran writes this report.
+          test -s "$native_root/evidence/first-home-linux.json"
       - name: Preserve native home service evidence
         if: always() && matrix.node == '26' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

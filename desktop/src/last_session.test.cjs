@@ -240,7 +240,7 @@ test('the app follows its own server with everything, and never a foreign, stale
     const answer = answers[origin];
     if (origin !== last) return Response.json(answer, { status: 503 });
     const header = Buffer.from(JSON.stringify(answer)).toString('base64url');
-    return Response.json({ error: { message: 'Update the app.' } }, { status: 426, headers: { 'x-panels-server-location': header } });
+    return Response.json({ error: { message: 'Update the app.' } }, { status: 426, headers: { 'x-regular-staff-server-location': header } });
   };
   assert.equal(await ask(), 'update_needed');
   assert.deepEqual([serverAddress(), cleared], [last, []]);

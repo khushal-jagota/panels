@@ -1,3 +1,4 @@
+import { require_records } from '../../core/testing/records.ts';
 import {
   chmodSync,
   existsSync,
@@ -31,10 +32,10 @@ import { OutputReader, SignInEngine } from './engine.ts';
 const FAKE_AGY = `#!/usr/bin/env node
 const { mkdirSync, rmSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { createInterface } = require('node:readline');
+const read_records = ${require_records};
 const home = process.argv[process.argv.indexOf('--gemini-dir') + 1];
 const state = join(home, 'antigravity-cli');
-const lines = createInterface({ input: process.stdin });
+const lines = read_records(process.stdin);
 if (process.argv.includes('--login')) {
   writeFileSync(join(home, 'login.pid'), String(process.pid));
   const link = 'https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=fake' +
@@ -42,7 +43,7 @@ if (process.argv.includes('--login')) {
     '&response_type=code&scope=openid&state=fake-state';
   process.stdout.write('Open this link in a browser to log in with Google:\\n\\n  ' + link +
     '\\n\\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:\\n');
-  lines.once('line', (line) => {
+  lines.once('data', (line) => {
     const url = new URL(line);
     if (url.searchParams.get('code') !== 'good-code') {
       console.log("couldn't log in: token exchange failed");
@@ -54,7 +55,7 @@ if (process.argv.includes('--login')) {
   });
 } else {
   const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
-  lines.on('line', (line) => {
+  lines.on('data', (line) => {
     const { id, method } = JSON.parse(line);
     if (method === 'initialize')
       send({ id, result: { protocolVersion: 1, agentCapabilities: { auth: { logout: {} } } } });
@@ -303,7 +304,7 @@ const fs = require('node:fs');
 const log = (line) => fs.appendFileSync(__dirname+'/requests',line+'\\n');
 if (process.argv[2] === 'acp') {
   log('start');
-  require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+  ${require_records}(process.stdin).on('data',line=>{
     const {id,method,params} = JSON.parse(line);
     log(method);
     const result = method === 'initialize' ? {protocolVersion:1,agentCapabilities:{auth:{status:{}}}} :

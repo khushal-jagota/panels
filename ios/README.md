@@ -1550,7 +1550,14 @@ The sheet shows each item at once and prepares one at a time at low priority, so
 A picture stays dimmed until it is ready. If you press Send before that, the preparation gets a higher
 priority, the button shows "Preparing photo" or "Preparing video", and the sheet sends when it ends.
 A link card shows the title that the other app gives. Without a title it shows the site and the address.
-The sheet does not load the page.
+The sheet does not load the page. Before any upload or send, it checks each link after preparation.
+If a link is unreadable, the sheet keeps the note and recipient. Retry reads only the failed links.
+After recovery, tap Send. Cancel closes the sheet. With a nonblank note, “Send note without link”
+omits only unreadable links and keeps the other ready items.
+
+On the next iPhone build, use a test conversation. Paste a sample X link such as
+`https://x.com/example/status/123456789` into Review’s “Message the Boss” box.
+Send it and verify that the conversation receives the exact link once.
 
 Use keyboard dictation to speak a note.
 

@@ -1,3 +1,4 @@
+import { account_for_start } from '../agent_accounts/index.ts';
 /**
  * The sub-agents that Regular Staff starts for an agent. Each one has its own conversation, process
  * and identity, as an agent that reviews has. Its row is a background task in the conversation of
@@ -74,8 +75,7 @@ export interface SubagentOrder {
   /** Empty: the default of the program. */
   readonly model: string;
   readonly reasoning_effort: string | null;
-  /** Null: the default account. */
-  readonly account_id: string | null;
+  readonly account_id: string;
   readonly title: string;
   readonly task: string;
 }
@@ -135,6 +135,12 @@ export class Subagents {
         this.require_a_free_place(sql, asker);
         this.require_access(sql, program, asker);
         const machine = conversation_machine_id(sql, asker.conversation_id)!;
+        const account = account_for_start(sql, {
+          program,
+          account_id: order.account_id,
+          machine_id: machine,
+        });
+        if ('refusal' in account) throw refused(account.refusal);
         // Older machine code would start it as the Worker itself.
         if (read_presence(sql, machine)?.lease?.starts_subagents !== true)
           throw refused('This computer must finish its update before it can start a sub-agent.');

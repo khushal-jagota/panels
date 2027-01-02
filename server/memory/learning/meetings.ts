@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { is_used_up } from '../../drivers/core/question.ts';
 import { is_record } from '../../core/records.ts';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { AgentWork } from '../agents/agents.ts';
@@ -148,6 +149,7 @@ export class MeetingIngestion {
           );
         } catch (error) {
           if (error instanceof LearningStopped || !still_learns()) return;
+          if (is_used_up(error)) throw error;
           // Continue the batch. The next sync retries from the first failure.
           failure ??= error;
         }
@@ -164,6 +166,7 @@ export class MeetingIngestion {
         await this.#in_turn(id, () => this.#resume_waiting(id, source, still_learns));
       } catch (error) {
         if (error instanceof LearningStopped || !still_learns()) return;
+        if (is_used_up(error)) throw error;
         failure ??= error;
       }
     }

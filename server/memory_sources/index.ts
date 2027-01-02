@@ -6,6 +6,7 @@
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
+import { is_used_up } from '../drivers/core/question.ts';
 import type { ActionAnswer, BuiltInScript } from '../connections/contracts.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import {
@@ -331,7 +332,8 @@ export class MemorySources {
           (error: unknown) => {
             // A memory that is turned off ends its readings, and the place has no fault.
             if (stopped() || error instanceof MacCannotAnswer) return;
-            this.failures.set(id, (this.failures.get(id) ?? 0) + 1);
+            // A used-up account is no fault of the place. `agents_changed` reads it again.
+            this.failures.set(id, (this.failures.get(id) ?? 0) + (is_used_up(error) ? 0 : 1));
             console.warn(`The memory could not read ${id}`, String(error));
           },
         )
@@ -656,7 +658,7 @@ export class MemorySources {
       needs_sign_in: needs_sign_in(account),
       unreadable:
         (learns || mac?.learns_contacts === true) &&
-        places.some((id) => this.failures.has(id) || this.calendar_failures.get(id)?.size),
+        places.some((id) => this.failures.get(id) || this.calendar_failures.get(id)?.size),
       ...(learns &&
       service === 'fireflies' &&
       (fallback === 'access_denied' || fallback === 'unavailable')

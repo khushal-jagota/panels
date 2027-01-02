@@ -153,6 +153,10 @@ export class MemoryService {
   #copy_failed = false;
   #night: Promise<void> | null = null;
   #agent_changes = 0;
+  /** A chosen account is used up. */
+  #waits_for_room = false;
+  #agents_seen = '';
+  #look_at_room: Promise<void> | null = null;
   /** Beside the other work, because many claims take some seconds. */
   #claims_read: Promise<void> = Promise.resolve();
   #work: Promise<void> = Promise.resolve();
@@ -181,7 +185,7 @@ export class MemoryService {
     const state = this.#state;
     return {
       available: brain.available,
-      choices: choices && agents.without_removed_accounts(choices),
+      choices,
       search_service: state?.search_key?.service ?? null,
       search_key_refused: Boolean(state?.search_key) && search.refused,
       activity: brain.activity,
@@ -524,6 +528,11 @@ export class MemoryService {
   }
   start(): void {
     this.#adopt_copy_choices();
+    this.#options.folder.upgrade_accounts((program) => {
+      const previous = this.#options.agents.accounts(program).find((one) => one.is_default);
+      // Before account records existed the program ID denoted its original login.
+      return previous?.account_id ?? program;
+    });
     if (!this.available) return;
     if (this.#choices?.enabled) this.#apply();
     this.#timer = setInterval(() => {
@@ -544,7 +553,7 @@ export class MemoryService {
     const { brain, agents, search, mac } = this.#options;
     mac.close();
     await Promise.all([brain.stop(stop), agents.stop(), search.stop()]);
-    await this.#night;
+    await Promise.all([this.#night, this.#look_at_room]);
     await Promise.all([this.#claims_read, this.#claims.settled()]);
   }
   async settled(): Promise<void> {
@@ -645,19 +654,22 @@ export class MemoryService {
     const { backend_key, model_id } = wanted;
     const same_agent = saved?.backend_key === backend_key ? saved : null;
     const kept = same_agent?.account_id ?? null;
-    const named = wanted.account_id === undefined ? kept : wanted.account_id;
+    const named = wanted.account_id ?? kept;
     if (same_agent?.model_id === model_id && kept === named) return same_agent;
     const options = await this.#options.agents.options();
     const agent = options.find((item) => item.backend_key === backend_key);
     if (agent === undefined)
       throw new PlannerError('invalid', 'This agent is not on the home machine');
-    const account = agent.accounts?.find(({ account_id }) => account_id === named);
-    if (named !== null && !account && named !== kept)
-      throw new PlannerError('invalid', `${agent.label} does not have this account`);
-    const { models } = account ?? agent;
+    if (named === null && agent.accounts?.length !== 1)
+      throw new PlannerError('invalid', `Choose an account for ${agent.label}.`);
+    const account = agent.accounts?.find(
+      ({ account_id }) => named === null || account_id === named,
+    );
+    if (!account) throw new PlannerError('invalid', `${agent.label} does not have this account`);
+    const { models } = account;
     if (model_id !== null && !models.some((model) => model.model_id === model_id))
       throw new PlannerError('invalid', `${agent.label} does not have this model now`);
-    return { backend_key: agent.backend_key, account_id: account?.account_id ?? null, model_id };
+    return { backend_key: agent.backend_key, account_id: account.account_id, model_id };
   }
 
   #queue(work: () => Promise<void>): Promise<void> {
@@ -694,6 +706,7 @@ export class MemoryService {
       this.#options.announce();
     }
     const choices = this.#choices;
+    if (choices?.enabled) this.#look_for_room(choices);
     if (
       (this.importing && !this.import_read_only) ||
       this.#closed ||
@@ -706,9 +719,24 @@ export class MemoryService {
     if (activity === 'off' || this.#models_are_missing) return this.#apply();
     if (this.importing) return;
     const next = this.#state?.next_night;
-    if (activity !== 'on' || !next) return;
+    if (activity !== 'on' || !next || this.#waits_for_room) return;
     if (night_is_due(next, this.#local_time(choices), !this.#options.agents_work()))
       this.#plan_night();
+  }
+  /** `Memory` starts all waiting work again when `agents_in_use` changes. */
+  #look_for_room(choices: MemoryChoices): void {
+    const { agents, announce } = this.#options;
+    this.#look_at_room ??= agents
+      .waits_for_room(model_choices(choices), this.#working.signal)
+      .then((waits) => {
+        const { agents_in_use } = this;
+        if (waits === this.#waits_for_room && agents_in_use === this.#agents_seen) return;
+        this.#waits_for_room = waits;
+        this.#agents_seen = agents_in_use;
+        if (!this.#closed) announce();
+      })
+      .catch((error: unknown) => console.error('The memory could not look at its accounts', error))
+      .finally(() => (this.#look_at_room = null));
   }
   #may_download(): boolean {
     const kind = this.#start_problem?.kind;
@@ -808,21 +836,26 @@ export class MemoryService {
   async #run_night(): Promise<void> {
     const started = this.#options.now();
     const changes = this.#agent_changes;
+    const { agents, brain } = this.#options;
+    const used_up_before = agents.times_used_up;
     const { date } = this.#local_time(this.#choices!);
-    const night = await this.#options.brain.night();
+    const night = await brain.night();
     if (night === null) return;
+    // GBrain can end a night well although a part of it got no answer.
+    const was_used_up = agents.times_used_up !== used_up_before;
+    const completed = night.completed && !was_used_up;
     this.#update_state({
       last_night: {
         started_at: started.toISOString(),
         ended_at: this.#options.now().toISOString(),
-        completed: night.completed,
+        completed,
       },
-      next_night: days_after(date, this.#choices!.days_between_nights),
+      next_night: days_after(date, was_used_up ? 1 : this.#choices!.days_between_nights),
       health_problem: !night.healthy,
     });
     this.#read_claims();
     // The agents before can be why it failed.
-    if (!night.completed && changes !== this.#agent_changes) this.#plan_night();
+    if (!completed && changes !== this.#agent_changes) this.#plan_night();
   }
   #read_claims(): void {
     const wanted = () => this.#choices?.enabled && this.#choices.suggests_claims;

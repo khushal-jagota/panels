@@ -2,7 +2,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { read_records } from '../../core/record_stream.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';
 import { maker_environment, type Maker, type MakerOptions } from '../makers_cloud/contracts.ts';
@@ -58,7 +58,7 @@ export function create_maker(options: MakerOptions): Maker {
     const began = new Promise<boolean>((resolve) => {
       begin = resolve;
     });
-    createInterface({ input: child.stdout }).on('line', (line) => {
+    read_records(child.stdout).on('data', (line) => {
       let event: unknown;
       try {
         event = JSON.parse(line);
