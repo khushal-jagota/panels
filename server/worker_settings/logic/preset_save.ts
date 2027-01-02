@@ -7,6 +7,7 @@ import type { ManagedWorkerLaunchDefaults } from '../contracts.ts';
 export function launch_defaults(profile: WorkerProfile): ManagedWorkerLaunchDefaults {
   return {
     employee_backend: profile.default_backend,
+    employee_account_id: profile.default_account_id ?? null,
     employee_launch_model: profile.default_model,
     employee_launch_reasoning_effort: profile.default_reasoning_effort,
   };
@@ -16,11 +17,15 @@ function with_defaults(
   definition: WorkerTypeDefinition,
   defaults: ManagedWorkerLaunchDefaults,
 ): WorkerTypeDefinition {
+  const { default_account_id: _account, ...profile } = definition.worker_profile;
   return {
     ...definition,
     worker_profile: {
-      ...definition.worker_profile,
+      ...profile,
       default_backend: defaults.employee_backend,
+      ...(defaults.employee_account_id == null
+        ? {}
+        : { default_account_id: defaults.employee_account_id }),
       default_model: defaults.employee_launch_model,
       default_reasoning_effort: defaults.employee_launch_reasoning_effort,
     },

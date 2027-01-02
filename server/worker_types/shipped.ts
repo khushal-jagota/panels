@@ -29,7 +29,17 @@ export function seed_shipped_worker_types(tx: TransactionSql): void {
     const converted = convert_existing_skill(definition, source);
     tx.run(
       'INSERT INTO worker_types (worker_type, position, definition_json, updated_at) VALUES (?, ?, ?, 0)',
-      [converted.worker_type, position, definition_to_json(converted)],
+      [
+        converted.worker_type,
+        position,
+        definition_to_json({
+          ...converted,
+          worker_profile: {
+            ...converted.worker_profile,
+            default_account_id: converted.worker_profile.default_backend,
+          },
+        }),
+      ],
     );
   });
 }

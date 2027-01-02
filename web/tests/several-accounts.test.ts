@@ -50,7 +50,7 @@ describe("one row for each account", () => {
     const { picker } = resolveComposerRunControls(input({ backends: [{ ...several, accounts }] }));
     expect(picker.backends.map(row => row.email)).toEqual(["og@example.org", undefined, undefined]);
     expect(picker.backends.map(row => [row.name, row.detail, row.program])).toEqual([
-      ["Personal", "81% left", "claude"], ["new@example.org", "12% left", "claude"], ["Studio", "Not signed in", "claude"]]);
+      ["Claude Personal", "81% left", "claude"], ["Claude new@example.org", "12% left", "claude"], ["Claude Studio", "Not signed in", "claude"]]);
     const [personal, work, studio] = picker.backends;
     expect(pickerRowText(personal!, "81% left")).toEqual({ detail: undefined, description: "81% left" });
     expect(pickerRowText(work!, null).detail).toBe("12% left");

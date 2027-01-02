@@ -928,14 +928,14 @@ export const USER_COMMANDS: readonly UserCommand[] = [
   {
     path: 'worker-type configure',
     description: 'Change the agent program, model and reasoning effort of a Worker type.',
-    inputs: [TYPE(), ...CHOICE()],
+    inputs: [TYPE(), ...CHOICE(), ACCOUNT()],
     request: async (inv, v) => {
       const { send } = await http();
       return {
         method: 'PUT',
         path: `/api/workers/${q(v.worker_type)}/launch-defaults`,
         body: {
-          ...model_choice(v),
+          ...(await chosen_with_account(inv, v)),
           edited_from: (await send(inv, 'GET', `/api/workers/${q(v.worker_type)}`)).settings
             .launch_defaults,
         },
