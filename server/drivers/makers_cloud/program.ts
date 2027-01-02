@@ -76,13 +76,12 @@ const wait = (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal 
 const checkout = join(process.cwd(), WORKTREE_DIRECTORY);
 const { repository } = create_code({ checkout, run });
 const record = open_record(folder);
+const maker = create_maker({ executable, folder, run, model, effort, repository });
 const worker = create_worker({
-  maker: create_maker({
-    ...{ executable, folder, run, model, effort },
-    repository,
-  }),
+  maker,
   record,
   requests: create_requests({
+    transfer_prefix: maker.transfer_prefix,
     record,
     run,
     artifacts: process.env.REGULAR_STAFF_TICKET_ARTIFACTS_DIR!,

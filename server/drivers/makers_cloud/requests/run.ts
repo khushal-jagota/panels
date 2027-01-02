@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path';
 import { is_record } from '../../../core/records.ts';
 import type { IpcResponse } from '../../../executor/wire.generated.ts';
 import { NEW_TURN, type SavedRequest, type TaskRecord } from '../record/index.ts';
+import { transfers } from './transfer.ts';
 import { create_code } from './code.ts';
 import { check_paths, put_file, read_text_file, RESULT_BYTES } from './files.ts';
 import { split_command, type Outcome, type Request } from './read.ts';
@@ -27,6 +28,7 @@ export type RunProgram = (
   },
 ) => Promise<Ran>;
 export interface RequestsOptions {
+  readonly transfer_prefix?: string;
   readonly record: TaskRecord;
   readonly run: RunProgram;
   /** The end of a write that the machine code kept, or that its answer is saved here. */
@@ -102,22 +104,32 @@ const failed = (error: unknown): string =>
 export function create_requests(options: RequestsOptions) {
   const { record, run, artifacts } = options;
   const code = create_code(options);
+  const files = transfers(options);
   const words_of = ({ stdout, stderr }: Ran) => `${stdout}\n${stderr}`.trim();
 
   async function own(
     name: string,
     { words, options: given }: Checked,
+    id: string,
     text: string,
     before_change: () => Promise<void>,
   ): Promise<Outcome> {
     switch (name) {
+      case 'file upload':
+        return files.upload(words[0]!, id, before_change);
+      case 'file received':
+        return files.received(words[0]!, before_change);
+      case 'file receive':
+        return files.receive(words[0]!, words[1]!, before_change);
       case 'file get': {
         const link = words[0]!;
         if (!link.startsWith('/files/')) return 'Refused: a link starts with /files/.';
         const got = await run('staff', ['file', 'get', link, '--json']);
-        if (got.code) return words_of(got);
+        if (got.code !== 0) return words_of(got);
         const { path } = JSON.parse(got.stdout) as { path: string };
-        return isAbsolute(path) ? read_text_file(path) : words_of(got);
+        if (!isAbsolute(path)) return words_of(got);
+        const inline = given.has('--download') ? null : await read_text_file(path);
+        return inline ?? files.download(path, id, before_change);
       }
       case 'file put':
       case 'file add': {
@@ -157,6 +169,11 @@ export function create_requests(options: RequestsOptions) {
     const problem = await check_paths(read.texts, artifacts);
     if (problem) return `Refused: ${problem}`;
     const args = [...name.split(' '), ...given];
+    if (name === 'send-message') {
+      for (const [index, arg] of args.entries())
+        if (arg === '--file')
+          args[index + 1] = join(artifacts, args[index + 1]!.slice('artifacts/'.length));
+    }
     if (name === 'ticket propose') {
       if ((chosen.get('--stage') ?? stage) !== stage)
         return `Refused: this message is about the Stage ${stage}.`;
@@ -280,7 +297,7 @@ export function create_requests(options: RequestsOptions) {
       await forget(write_id);
       return result;
     } else if (Object.hasOwn(OWN_COMMANDS, checked.name))
-      outcome = await own(checked.name, checked, text, before_change).catch(failed);
+      outcome = await own(checked.name, checked, write_id, text, before_change).catch(failed);
     else {
       const ran = await run('staff', [...checked.name.split(' '), ...checked.given], { signal });
       if (ran.code !== 0) signal.throwIfAborted();

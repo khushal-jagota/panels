@@ -1,4 +1,6 @@
 /** The commands that a cloud Worker can ask for. What is not here does not run. */
+import { NAME } from './files.ts';
+
 export interface Command {
   /** Options of the command. True: a value follows. */
   readonly options?: Readonly<Record<string, boolean>>;
@@ -49,11 +51,11 @@ export const STAFF_COMMANDS: Readonly<Record<string, Command>> = {
   'send-message': {
     options: {
       ...{ '--owner': false, '--chief': false, '--ticket': true, '--manager': true },
-      ...{ '--urgent': false, '--mode': true },
+      ...{ '--urgent': false, '--file': true, '--mode': true },
     },
     text: 'needed',
     write: true,
-    help: 'send-message --owner | --chief | --ticket ID | --manager ID, with the message as text',
+    help: 'send-message --owner | --chief | --ticket ID | --manager ID [--file artifacts/NAME ...], with the message as text',
   },
   'ticket create': {
     options: { '--machine-id': true },
@@ -65,9 +67,16 @@ export const STAFF_COMMANDS: Readonly<Record<string, Command>> = {
 };
 /** Commands of this program. They are not part of `staff`. */
 export const OWN_COMMANDS: Readonly<Record<string, Command>> = {
-  'file get': {
+  'file upload': {
     words: [1, 1],
-    help: 'file get /files/... (a text file comes in the next message)',
+    help: 'file upload NAME (get instructions to send any local file to artifacts/NAME)',
+  },
+  'file received': { words: [1, 1], help: 'file received ID (remove the branch after a download)' },
+  'file receive': { words: [2, 2], help: 'file receive ID COMMIT (finish an upload)' },
+  'file get': {
+    options: { '--download': false },
+    words: [1, 1],
+    help: 'file get /files/... [--download] (small text appears inline unless you ask for a download)',
   },
   'file put': {
     words: [1, 1],
@@ -125,6 +134,11 @@ export function check_command(line: readonly string[], text: string | null): Che
     if (has_value === undefined) return `${name} has no option ${word} here.`;
     const value = has_value ? given[(at += 1)] : '';
     if (value === undefined || value.startsWith('-')) return `${word} needs a value.`;
+    if (
+      word === '--file' &&
+      (!value.startsWith('artifacts/') || !NAME.test(value.slice('artifacts/'.length)))
+    )
+      return 'Use --file artifacts/NAME.';
     options.set(word, value);
   }
   const [least, most] = command.words ?? [0, 0];

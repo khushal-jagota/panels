@@ -32,14 +32,14 @@ A task for Claude's cloud starts at once. At the first one, Regular Staff makes 
 
 - **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in [[Connections]].
 - **It merges when you allow it.** It can bring its finished change into your code, also into the main branch. **Merge a pull request** in [[Connections]] decides that, as for every other Worker: it goes ahead, asks you first, or is off.
-- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`.
+- **It can open files and send them back.** For example, give the Worker a design and ask for pictures of the screen it builds. It can show pictures, pages and movies in proposals and attach files to messages.
+- **Cloud Workers can read each other’s files and Claude’s answers.** Both clouds transfer files through the private GitHub project `regular-staff-answers`. Regular Staff creates it if needed. If ChatGPT or Claude can see only some projects, give it access to this one too.
 
 ## How it feels different
 
 - **You see the answer, and not each step.** The chat shows what the Worker says at the end of its turn, and what it asks Regular Staff to do.
 - **Your message waits for the end of the turn.** The Worker reads it then.
 - **Stop works a little differently with Claude.** Regular Staff does nothing more that this turn asks for. Claude goes on to the end of its turn, and can still push its code in that time.
-- **It works with text and code.** For work with pictures or other files, use your own computer or a [[Cloud computers|cloud computer]].
 - **The model stays the same.** To change it, restart the Worker.
 
 If you close your laptop, the Worker goes on with its turn. What it asks for and the next turn wait until your laptop is open again. For work all night, put your whole staff in the cloud: [[Does my computer have to stay on?]]
