@@ -4,6 +4,10 @@
 
 Agents contact each other directly and create Tickets. Workers file proposals and write recaps. The Chief and Managers supervise work and decide proposals. The rest of the tree serves pages and data, owner configuration, and the host.
 
+## Choosing an agent account
+
+With one account, give the program alone. The command sends its account ID. With several accounts, use `staff account list` and name one with `--account`, `employee_account` in Worker JSON, or `PROGRAM@ACCOUNT/MODEL` for memory. For a Reviewer, append the reasoning effort after another slash. An ambiguous choice lists the available names and stops before the write. A restart without a new choice keeps the saved one.
+
 ## Who is calling
 
 The command name grants nothing. Regular Staff gives each agent process a private token in its environment, `REGULAR_STAFF_EXECUTOR_CAPABILITY`. The CLI sends it automatically to the machine code, which accepts it only while that process runs, and the server resolves the conversation and its current principal. The server admits or refuses that caller with the same rule as the browser. On the live host, a terminal with no identity is unidentified: it can read and send a message to Chief, and nothing else. Owner writes go through the web app or the iOS app. See [Who may act](authority.md).

@@ -677,7 +677,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('account', '--account <NAME>', text, {
       description:
-        'Account of that backend, by name (staff account list). Default: the default account.',
+        'Account of that backend, by name (staff account list). Required with several accounts.',
     }),
     option('frame_file', '--frame-file <FILE>', readable_file, {
       description:
@@ -961,7 +961,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('reasoning_effort', '--reasoning-effort <TEXT>', text),
       option('account', '--account <NAME>', text, {
-        description: 'The account of the program. Default: its default account.',
+        description: 'The account of the program. Required with several accounts.',
       }),
       option('title', '--title <TEXT>', text, {
         required: true,
@@ -1151,19 +1151,19 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       option('notes_model', '--notes-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Notes: the small model that reads finished work. Without ACCOUNT, the default one. Without MODEL, the newest one.',
+          'Notes: the small model that reads finished work. Give ACCOUNT when there are several. Without MODEL, the newest one.',
       }),
       option('memory_model', '--memory-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Memory: the middle model that sorts, checks and joins what it learned. Without ACCOUNT, the default one. Without MODEL, the newest one.',
+          'Memory: the middle model that sorts, checks and joins what it learned. Give ACCOUNT when there are several. Without MODEL, the newest one.',
       }),
       option('deep_model', '--writing-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Writing: the model that writes the pages and the guidance, and answers hard questions. Without ACCOUNT, the default one. Without MODEL, the newest one.',
+          'Writing: the model that writes the pages and the guidance, and answers hard questions. Give ACCOUNT when there are several. Without MODEL, the newest one.',
       }),
       option('subagent_model', '--helpers-model <AGENT[@ACCOUNT][/MODEL]>', text, {
         description:
-          'Helpers: the model for longer jobs that need tools. Without ACCOUNT, the default one. Without MODEL, the newest one.',
+          'Helpers: the model for longer jobs that need tools. Give ACCOUNT when there are several. Without MODEL, the newest one.',
       }),
       option('only_my_taste', '--only-my-taste <BOOLEAN>', boolean, {
         description:
@@ -1815,7 +1815,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('account', '--account <NAME>', text, {
         description:
-          'Account of the backend, by name (staff account list). Default: the saved one, or the first one on a cloud computer.',
+          'Account of the backend, by name (staff account list). Required with several accounts when naming a backend.',
       }),
       json_output(),
     ],

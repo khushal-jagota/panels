@@ -10,9 +10,12 @@ import { import_old_chats, save_voice_note } from './saving.ts';
 async function model_of(inv: Invocation, text: string) {
   const [agent, ...model] = text.split('/');
   const [backend_key, ...name] = agent!.split('@');
-  const account_id = name.length
-    ? await account_id_for(inv, backend_key!, name.join('@'), await home_machine_id(inv))
-    : null;
+  const account_id = await account_id_for(
+    inv,
+    backend_key!,
+    name.length ? name.join('@') : null,
+    name.length ? await home_machine_id(inv) : null,
+  );
   return { backend_key, account_id, model_id: model.join('/') || null };
 }
 /** In the form that the options take. */
@@ -25,7 +28,7 @@ function model_text(choice: ModelChoice, agents: readonly MemoryAgentOption[]): 
     ...(model_id === null ? ['the newest model'] : []),
     ...(!account_id && usual ? [`the default account, now ${usual.name}`] : []),
   ];
-  const text = `${backend_key}${account_id ? `@${named?.name ?? account_id}` : ''}${model_id ? `/${model_id}` : ''}`;
+  const text = `${backend_key}${account_id && (accounts.length > 1 || !named) ? `@${named?.name ?? account_id}` : ''}${model_id ? `/${model_id}` : ''}`;
   return notes.length ? `${text} (${notes.join(', ')})` : text;
 }
 async function save_search_key(inv: Invocation): Promise<MemoryPage | null> {
