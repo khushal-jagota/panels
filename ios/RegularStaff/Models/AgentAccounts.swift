@@ -1,12 +1,5 @@
 import Foundation
 
-/// The home names the agents that offer "Add account". This launch argument shows it for each other
-/// agent that can keep several logins apart. Tests and pictures use it.
-enum AddAccountSwitch {
-    static let argument = "--show-add-account"
-    static let isOn = ProcessInfo.processInfo.arguments.contains(argument)
-}
-
 /// A person's accounts of each agent program. An older home has no such list, and then no screen
 /// names an account.
 struct AgentAccounts: Decodable, Sendable {
