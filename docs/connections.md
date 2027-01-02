@@ -297,7 +297,7 @@ Choose a joined Mac in Connections, or on the page of self-improving staff. It i
 
 [Memory](memory.md#imessage-and-apple-contacts) learns from the same connection when the person turns that on. The person can remove the app’s permissions in Privacy & Security. If the home could read messages before and macOS now refuses, the card **iMessage stopped** stands above Review, and **Allow** opens the same setup. It goes when the reading is allowed again. Nobody who allowed only names or sending gets it. The home looks at least each 15 minutes.
 
-People has a separate read approval on the iMessage connection. Its reader starts at the current position on the Mac and reads older conversations by address. It opens files on demand. A missing Mac stops the read. The caller keeps its last position. People sends text through Connections with the permissions of the caller. An accepted text without confirmed delivery stays uncertain. The adapter never retries a send.
+People has a separate read approval on the iMessage connection. Its reader starts at the current position on the Mac and reads older conversations by address. People skips reactions, removed reactions and group changes, even when they fill a page. Stickers and files count as messages without text. Agent tools still show the original rows. People opens files on demand. A missing Mac stops the read. The caller keeps its last position. People sends text through Connections with the permissions of the caller. An accepted text without confirmed delivery stays uncertain. The adapter never retries a send.
 
 Agents use the same permission choices and Review card as WhatsApp. Each call reads a page from the Mac. The home keeps no separate history. What an agent reads can stay in its conversation.
 

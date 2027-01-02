@@ -2519,6 +2519,8 @@ test('People reads iMessage with its approval and sends with the caller permissi
   await expect(service.readSince(null)).rejects.toThrow('not approved');
   f.database.write((tx) => operations.permissions.approve_built_in(tx, account, people, 'reading'));
   mac.db.exec(`ALTER TABLE message ADD COLUMN is_delivered;
+    ALTER TABLE message ADD COLUMN associated_message_type;
+    ALTER TABLE message ADD COLUMN item_type;
     ALTER TABLE message ADD COLUMN thread_originator_guid;
     ALTER TABLE message ADD COLUMN destination_caller_id;
     ALTER TABLE attachment ADD COLUMN guid;
@@ -2605,6 +2607,42 @@ test('People reads iMessage with its approval and sends with the caller permissi
     ],
   });
   expect((await service.older(['2025550101', '123@s.whatsapp.net'], null)).messages).toEqual([]);
+  const position = await service.readSince(null);
+  const add = (id: string, text: string | null, reaction = 0, item = 0) => {
+    const { lastInsertRowid: row } = mac.db
+      .prepare(
+        `INSERT INTO message
+      (guid,text,date,is_from_me,handle_id,associated_message_type,item_type)
+      VALUES (?,?,700000000000000000,0,1,?,?)`,
+      )
+      .run(id, text, reaction, item);
+    mac.db.prepare('INSERT INTO chat_message_join VALUES (2,?,700000000000000000)').run(row);
+    return row;
+  };
+  for (let i = 0; i < 50; i++) add('heart-' + i, 'Loved a message', 2000);
+  add('removed', 'Removed a heart', 3000);
+  add('joined', null, 0, 1);
+  add('renamed', 'New name', 0, 2);
+  const lastEvent = add('left', null, 0, 3);
+  const skipped = await service.readSince(position.mark);
+  expect(skipped).toEqual({ messages: [], mark: String(lastEvent) });
+  const sticker = add('sticker', null, 1000);
+  const file = add('file', null);
+  mac.db.prepare('INSERT INTO message_attachment_join VALUES (?,1),(?,2)').run(sticker, file);
+  add('words', 'Loved a message');
+  const visible = await service.readSince(skipped.mark);
+  expect(visible.messages).toMatchObject([
+    { id: 'sticker', text: '', files: [{ id: 'file-1' }] },
+    { id: 'file', text: '', files: [{ id: 'file-2' }] },
+    { id: 'words', text: 'Loved a message' },
+  ]);
+  const history = await service.older(['+442079460018'], null);
+  expect(history.messages).toHaveLength(50);
+  expect(history.messages.slice(0, 4).map((m) => m.id)).toEqual(['words', 'file', 'sticker', '53']);
+  const agentChat = await mac.macs.ask('mac', { action: 'read_chat', chat: 'any;+;2' });
+  expect(agentChat.body.result?.messages).toContainEqual(
+    expect.objectContaining({ message: 'removed' }),
+  );
 });
 
 async function check_imessage(
