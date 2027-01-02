@@ -32,7 +32,9 @@
 
   function fold(): void {
     if (!content || !line || !moreButton) return;
-    for (const element of content.querySelectorAll(`[${FOLDED}]`)) element.removeAttribute(FOLDED);
+    if (folded.length > 0) {
+      for (const element of content.querySelectorAll(`[${FOLDED}]`)) element.removeAttribute(FOLDED);
+    }
     const units = actions(content);
     if (units.length === 0) { if (folded.length) folded = []; menuOpen = false; return; }
     const place = content.querySelector<HTMLElement>("[data-top-line-place]");
@@ -83,7 +85,7 @@
     let sight: IntersectionObserver | null = null;
     let frame = 0;
     const readText = () => {
-      const text = title?.innerText.replace(/\s+/g, " ").trim() ?? "";
+      const text = title?.textContent?.replace(/\s+/g, " ").trim() ?? "";
       if (stageTopLineName.text !== text) stageTopLineName.text = text;
     };
     const follow = () => {
