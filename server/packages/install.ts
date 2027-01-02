@@ -1,7 +1,8 @@
+import { job_accounts } from '../connections/connected.ts';
 import { PlannerError, OWNER } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
-import { accounts, choose, setup, store_setup, type Hired } from '../watches/hired.ts';
+import { choose, setup, store_setup, type Hired } from '../watches/hired.ts';
 import { save, show, switch_script, refresh_hired } from '../watches/data.ts';
 import type { PackageText } from './contracts.ts';
 
@@ -13,7 +14,7 @@ export function install_setup(
   now: number,
 ) {
   if (!copy.connections?.length && !copy.scripts?.length) return;
-  const all = accounts(tx);
+  const all = job_accounts(tx);
   const choices = is_record(options.accounts) ? options.accounts : {};
   const jobs = (copy.connections ?? []).map((job) => {
     const account = choose(job, Object.hasOwn(choices, job.name) ? choices[job.name] : null, all);
@@ -46,7 +47,7 @@ export function install_setup(
 export function read_setup(sql: ReadSql, manager: string) {
   const value = setup(sql, manager);
   if (!value) return null;
-  const all = accounts(sql);
+  const all = job_accounts(sql);
   const scripts = sql
     .all<{ id: string }>(
       "SELECT id FROM watch_scripts WHERE actor_kind='manager' AND actor_id=? AND hired IS NOT NULL ORDER BY rowid",
@@ -58,13 +59,10 @@ export function read_setup(sql: ReadSql, manager: string) {
     });
   return {
     ...value,
-    jobs: value.jobs.map((job) => ({
-      ...job,
-      selected:
-        all.find(
-          (a) => a.account_id === (job.account ?? (job.declined ? null : choose(job, null, all))),
-        ) ?? null,
-    })),
+    jobs: value.jobs.map((job) => {
+      const id = job.account ?? (job.declined ? null : choose(job, null, all));
+      return { ...job, selected: all.find((a) => a.account_id === id) ?? null };
+    }),
     scripts,
   };
 }
@@ -91,7 +89,7 @@ export function change_setup(
     if (!job) throw new PlannerError('not_found', 'Choose a connection.');
     if (body.decline === true) job.declined = true;
     else {
-      job.account = choose(job, body.account, accounts(tx));
+      job.account = choose(job, body.account, job_accounts(tx));
       job.declined = false;
     }
   }

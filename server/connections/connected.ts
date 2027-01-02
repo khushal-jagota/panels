@@ -15,3 +15,16 @@ export function connected_accounts(sql: ReadSql, service: string): ConnectedAcco
     .filter((row) => row.service === service)
     .map(({ account_id, name, state }) => ({ account_id, name, state }));
 }
+
+/** Account choices for a job across several services. */
+export function job_accounts(sql: ReadSql) {
+  return sql.all<{
+    account_id: string;
+    service: string;
+    state: AccountState;
+    name: string | null;
+    service_name: string;
+  }>(
+    'SELECT account_id,service,state,name,service_name FROM connection_accounts ORDER BY created_at,account_id',
+  );
+}

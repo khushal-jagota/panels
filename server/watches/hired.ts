@@ -1,3 +1,4 @@
+import { job_accounts } from '../connections/connected.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { PackageConnection, PackageScript } from '../packages/contracts.ts';
@@ -37,18 +38,7 @@ export function store_setup(tx: TransactionSql, manager: string, value: Setup) {
     manager,
   ]);
 }
-export function accounts(sql: ReadSql) {
-  return sql.all<{
-    account_id: string;
-    service: string;
-    state: 'active' | 'signed_out';
-    name: string | null;
-    service_name: string;
-  }>(
-    'SELECT account_id,service,state,name,service_name FROM connection_accounts ORDER BY created_at,account_id',
-  );
-}
-export function choose(job: PackageConnection, id: unknown, all: ReturnType<typeof accounts>) {
+export function choose(job: PackageConnection, id: unknown, all: ReturnType<typeof job_accounts>) {
   const matches = all.filter((a) => a.state === 'active' && job.services.includes(a.service));
   if (id == null) return matches.length === 1 ? matches[0]!.account_id : null;
   if (typeof id !== 'string' || !matches.some((a) => a.account_id === id))
@@ -57,7 +47,7 @@ export function choose(job: PackageConnection, id: unknown, all: ReturnType<type
 }
 export function resolve_jobs(sql: ReadSql, row: WatchRow, info: Hired) {
   const jobs = setup(sql, row.actor_id)?.jobs ?? [];
-  const all = accounts(sql);
+  const all = job_accounts(sql);
   const bindings: Hired['bindings'] = Object.create(null);
   let missing: string | null = null;
   for (const { connection } of info.reads) {

@@ -1,5 +1,6 @@
 import { PlannerError } from '../core/contracts.ts';
-import { read_setup, change_setup } from './install.ts';
+import { read_answer } from '../database_readers/index.ts';
+import { change_setup } from './install.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
@@ -16,9 +17,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   const { database } = services;
   type Listed = { Params: { package_id: string } };
   type OfManager = { Params: { item_id: string } };
-  app.get<OfManager>('/managers/:item_id/setup', (request) =>
-    database.read((sql) => read_setup(sql, request.params.item_id)),
-  );
+  app.get<OfManager>('/managers/:item_id/setup', async (request, reply) => {
+    const body = await read_answer(services, 'manager_setup', request.params.item_id, 'long');
+    return reply.type('application/json; charset=utf-8').send(body);
+  });
   app.post<OfManager>('/managers/:item_id/setup', (request, reply) => {
     if (services.identity(request).principal.kind !== 'owner')
       throw new PlannerError('agent_forbidden', 'Only the User can change this setup.');
