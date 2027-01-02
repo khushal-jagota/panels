@@ -10,6 +10,7 @@ import {
   expect,
   openPage,
   proposeAsWorker,
+  reviewTakesPresses,
   settleAnimations,
   startReviewNew,
   test,
@@ -132,6 +133,7 @@ for (const queue of ['empty', 'items'] as const) {
         expect(await inSidebar()).toBe(false);
 
         // The sidebar button opens the summary even when Back would restore a card.
+        await reviewTakesPresses(page);
         await page.keyboard.press('ControlOrMeta+o');
         await expect(scroll).toHaveCount(0);
         await review.click();
