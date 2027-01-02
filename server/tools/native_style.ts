@@ -91,7 +91,7 @@ function passes_permissions(path: string, text: string, imported: boolean): bool
 }
 
 /** Each of these folders of `server/` has one door, its `index.ts`. */
-const modules_with_one_door = ['things'];
+const modules_with_one_door = ['things', 'notebook'];
 /** Other parts can read the view `thing_state` in their own questions. */
 const thing_tables = /\bthing_(?:acts|answers|lines|line_things|outside_ids|merges)\b/;
 const thing_table_owners =
