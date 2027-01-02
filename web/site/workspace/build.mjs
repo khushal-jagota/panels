@@ -10,9 +10,22 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 export async function workspace(files) {
   const result = await build({
     root,
+    base: "./",
     configFile: false,
     logLevel: "error",
-    resolve: { alias: usageAliases },
+    resolve: {
+      alias: [
+        ...Object.entries(usageAliases).map(([find, replacement]) => ({ find, replacement })),
+        // Desk supplies BoardRoute's external pane, including all destinations the sample can open.
+        {
+          find: /^\.\.\/(?:routes\/(?:Ticket|Review|Settings|FilePreview|WhatHasChanged)Route|components\/(?:ManagerWorkspace|ChiefConversation))\.svelte$/,
+          replacement: root + "external.js",
+        },
+        // None of the sample records has an embedded chart.
+        { find: /^.*\/PageChart\.svelte$/, replacement: root + "external.js" },
+        { find: "../lib/conversation/preview.svelte", replacement: root + "activity.js" },
+      ],
+    },
     plugins: [svelte()],
     build: {
       write: false,
@@ -32,9 +45,7 @@ export async function workspace(files) {
       },
     },
   });
-  const font = readFileSync(new URL("../../../assets/fonts/InterVariable.woff2", import.meta.url)).toString(
-    "base64",
-  );
+  const font = files.get("docs/inter.woff2").toString("base64");
   const tokens = read("../../../assets/tokens.css").replace(/@font-face\s*\{[^}]*\}/g, (face) =>
     face.includes("/InterVariable.woff2")
       ? face.replace("/assets/fonts/InterVariable.woff2", "data:font/woff2;base64," + font)

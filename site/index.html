@@ -1036,6 +1036,6 @@ async function loadWorkspace() {
   new ResizeObserver(fitDemo).observe(scene);
   fitDemo();
 }
-loadWorkspace();
+addEventListener("load", loadWorkspace, { once: true });
 </script>
 </body></html>

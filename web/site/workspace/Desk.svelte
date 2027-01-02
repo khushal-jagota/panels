@@ -89,6 +89,7 @@
       holder: user,
     })),
   );
+  setContext("sample-tasks", tasks);
   provideNavigationApplication(sampleTransport(team, tasks, labels));
   let page = $state("home"),
     manager = $state(team[0]),
@@ -270,7 +271,7 @@
             <ManagerHeader>
               {#snippet title()}{manager.title}{/snippet}
               {#snippet avatar()}<FeltAvatar owner={owner(manager)} size={44} role="still" />{/snippet}
-              {#snippet line()}<PageLine facts={[manager.id === "chief" ? "The Boss" : "No project"]}>
+              {#snippet line()}<PageLine facts={manager.id === "chief" ? ["The Boss"] : []}>
                   {#snippet controls()}<Button variant="ghost" onclick={selectReview}>
                       Review
                     </Button>{/snippet}

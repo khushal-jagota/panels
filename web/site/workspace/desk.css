@@ -414,3 +414,7 @@
 .sample button:not(.button):hover {
   background-color: var(--wash-selected);
 }
+
+[data-ceiling-rail] .picker-rail-row-copy {
+  font-family: var(--font-ui);
+}
