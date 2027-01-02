@@ -95,6 +95,6 @@
   .flag { position:absolute; top:4px; right:5px; display:flex; } .flag :global(svg) { width:13px; height:13px; stroke:#fff; stroke-width:2; }
   .one .flag { position:static; margin-left:auto; order:4; }
   .join { position:absolute; right:4px; bottom:4px; padding:2px 8px; border-radius:5px; background:rgb(255 255 255 / 92%); color:#121212; font-size:12px; font-weight:550; line-height:16px; text-decoration:none; opacity:0; transition:opacity var(--motion-fast) var(--motion-ease); }
-  .ev:hover .join { opacity:1; } .join:hover { background:#fff; }
+  .ev:hover .join { opacity:1; } .one:hover:has(.join) .ev-time { opacity:0; } .join:hover { background:#fff; }
   .one .join { top:50%; bottom:auto; translate:0 -50%; }
 </style>
