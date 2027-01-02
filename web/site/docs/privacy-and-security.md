@@ -31,9 +31,10 @@ Very little. Regular Staff and the Mac app send us no usage reports.
 
 - **When you open the list of packages,** your Regular Staff asks our list for them. The list is hosted at Cloudflare, which processes your network address.
 - **When you publish a package,** we get its text. We also save the network address that sent it, to limit how many packages one sender can publish. We delete it within about a day, and the restore history of our database can hold it for up to 30 days more.
+- **When you get iPhone notifications,** and your Regular Staff has no Apple key of its own, they go through our push service at Cloudflare and then through Apple. We cannot read their words. We see which phone gets one, when, its size and if it is urgent, and the numbers on the Lock Screen card. We keep no notifications.
 - **When you use the iPhone beta,** Apple gives us crash reports and usage statistics. If you send feedback, we get what you put in it.
 
-Our [privacy page](/privacy) covers the iPhone app, the packages and the website.
+Our [privacy page](/privacy) covers the iPhone app, its notifications, the packages and the website.
 
 ## Who can open it
 
