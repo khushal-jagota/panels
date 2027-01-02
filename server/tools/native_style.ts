@@ -92,6 +92,10 @@ function passes_permissions(path: string, text: string, imported: boolean): bool
 
 /** Each of these folders of `server/` has one door, its `index.ts`. */
 const modules_with_one_door = ['things', 'notebook'];
+/** Other parts can read the view `thing_state` in their own questions. */
+const thing_tables = /\bthing_(?:acts|answers|lines|line_things|outside_ids|merges)\b/;
+const thing_table_owners =
+  /^server\/(?:things\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 function goes_around_a_door(path: string, text: string): boolean {
   const [, name, file] = /['"`](?:\.{1,2}\/)+(\w+)\/([\w/.-]+\.ts)['"`]/.exec(text) ?? [];
   return (
@@ -174,6 +178,8 @@ export function native_style_findings(diff: string): Finding[] {
       );
     if ((imported || /^\s*[^'"`+]*\bimport\(/.test(text)) && goes_around_a_door(path, text))
       add('Import this module through its index.ts. That file is its one door.');
+    if (thing_tables.test(text) && !thing_table_owners.test(path))
+      add('Only server/things/ reads and writes its tables. Call it through things/index.ts.');
     if (fake_python_error_name.test(text))
       add('Use native error classes instead of Python error-name assignments or branches.');
     if (imported && /['"]koffi(?:\/[^'"]*)?['"]/.test(text) && path !== flock_owner)

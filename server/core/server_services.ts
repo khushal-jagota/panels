@@ -31,7 +31,8 @@ import { start_facts_rebuild } from '../conversation/record/data/rebuild_facts.t
 import { WriteAdmission } from '../environments/write_admission.ts';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
 import { BackendPickerResources } from '../conversation/snapshot/resource_versions.ts';
-import { createAreasRuntime } from '../areas.ts';
+import type { Things } from '../things/index.ts';
+import { create_things, createAreasRuntime } from '../areas.ts';
 import { createApp } from '../app.ts';
 import { ChatPreviews } from '../files/chat_previews.ts';
 import { buildClock } from './clock.ts';
@@ -239,6 +240,7 @@ export class ServerServices {
   );
   database: ReturnType<typeof createDatabase> | undefined;
   readers: DatabaseReaders | undefined;
+  things: Things | undefined;
   #readers_ready: Promise<void> | undefined;
   dispatcher: ReturnType<typeof acquireLock> = null;
   private readonly home_address = new Deferred<string | null>();
@@ -373,6 +375,7 @@ export class ServerServices {
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);
+    this.things = create_things(database, clock);
     saved_keys.move_old_values();
     move_voice_key(saved_keys, config);
     this.agent_sign_ins.own(
@@ -559,6 +562,7 @@ export class ServerServices {
       clock: context.clock,
       changes: context.changes,
       signalAuthority: context.publication,
+      things: this.things,
       conversationSystem: context.conversationSystem,
       connections: this.connections.value,
       small_agent: options.createSmallAgent?.(context),
@@ -746,6 +750,7 @@ export class ServerServices {
       saved_keys: context.saved_keys,
       agent_sign_ins,
       readers: this.readers,
+      things: this.things,
       changes,
       previews: areas.previews,
       chatPreviews: new ChatPreviews(this.lifetime.one_shot_children),

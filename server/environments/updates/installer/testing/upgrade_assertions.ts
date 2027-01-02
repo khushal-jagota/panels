@@ -2565,6 +2565,17 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270319_things() {
+    // The tables are new and start empty. The tables of Tickets and of other parts stay as they are.
+    return {
+      read: (sql) => ({
+        acts: sql.all('SELECT * FROM thing_acts'),
+        lines: sql.all('SELECT * FROM thing_lines'),
+        leads_to: sql.all('SELECT * FROM thing_state'),
+      }),
+      expected: { acts: [], lines: [], leads_to: [] },
+    };
+  },
   ts_20270306_chief_changes(tx) {
     // A script that the User turned off stays off by the User.
     if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='watch_scripts'"))
