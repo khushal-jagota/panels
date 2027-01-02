@@ -110,8 +110,10 @@ extension APIClient {
     func agentAccounts() async throws -> AgentAccounts { try await get(AgentAccountResources.list.key) }
     func accountUse(_ id: String) async throws -> AccountUse { try await get("/api/agent-accounts/\(id)/use") }
 
-    func addAccount(_ program: String, name: String) async throws {
-        try await accountWrite("", body: ["program": program, "name": name])
+    func addAccount(_ program: String, name: String, presentName: String?) async throws {
+        var body = ["program": program, "name": name]
+        body["present_name"] = presentName
+        try await accountWrite("", body: body)
     }
     func renameAccount(_ id: String, name: String) async throws {
         try await accountWrite("/\(id)", method: "PATCH", body: ["name": name])

@@ -170,7 +170,7 @@ export interface Actor {
   delete(ticket: string, confirmation?: string): Promise<Response>;
   /** `run_on` is another agent, model or account for the Ticket. */
   restart_worker(ticket: string, run_on?: Body): Promise<Response>;
-  add_account(program: string, name: string): Promise<Response>;
+  add_account(program: string, name: string, present_name?: string): Promise<Response>;
   make_default_account(account_id: string): Promise<Response>;
   remove_account(account_id: string): Promise<Response>;
   /** `staff ticket rerun`. */
@@ -762,7 +762,8 @@ export async function open_world(): Promise<World> {
         ),
       restart_worker: (ticket, run_on = {}) =>
         as('POST', `/tickets/${ticket}/restart-worker`, run_on),
-      add_account: (program, name) => as('POST', '/agent-accounts', { program, name }),
+      add_account: (program, name, present_name) =>
+        as('POST', '/agent-accounts', { program, name, present_name }),
       make_default_account: (id) => as('PATCH', `/agent-accounts/${id}`, { is_default: true }),
       remove_account: (id) => as('POST', `/agent-accounts/${id}/remove`, {}),
       rerun: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, { rerun_command: true }),

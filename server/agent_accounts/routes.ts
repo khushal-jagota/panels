@@ -54,9 +54,24 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     require_user(request);
     const program = text(request.body, 'program');
     const name = text(request.body, 'name');
-    return database.write((tx) =>
-      account_json(add_account(tx, { program, name, now: clock.nowUnix() })),
-    );
+    const present = request.body.present_name;
+    return database.write((tx) => {
+      const accounts = list_accounts(tx, program);
+      if (accounts.length === 1) {
+        if (typeof present !== 'string' || !present.trim())
+          throw new PlannerError(
+            'validation',
+            'Name the existing account too. In the command, use --present-name <NAME>.',
+          );
+        change_account(tx, accounts[0]!.account_id, { name: present });
+      } else if (present != null) {
+        throw new PlannerError(
+          'validation',
+          'The accounts changed. Check the list before adding another account.',
+        );
+      }
+      return account_json(add_account(tx, { program, name, now: clock.nowUnix() }));
+    });
   });
   app.patch<OneAccount>('/agent-accounts/:account_id', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;

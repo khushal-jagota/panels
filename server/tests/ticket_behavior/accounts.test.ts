@@ -8,10 +8,10 @@ import { open_world } from './driver.ts';
 test('a Ticket runs on its account, and a start or turn that the account ends says why', async () => {
   const world = await open_world();
   const { owner } = world;
-  const add = async (name: string): Promise<string> =>
-    (await owner.add_account('codex', name)).body.account_id;
-  const work = await add('Work');
-  const team = await add('Team 2');
+  expect((await owner.add_account('codex', 'Work')).status).toBe(400);
+  expect((await owner.add_account('codex', 'Work', 'work')).status).toBe(400);
+  const work = (await owner.add_account('codex', 'Work', 'Personal')).body.account_id;
+  const team = (await owner.add_account('codex', 'Team 2')).body.account_id;
   const create = (account?: string) =>
     world.create({
       supervisor: 'chief',

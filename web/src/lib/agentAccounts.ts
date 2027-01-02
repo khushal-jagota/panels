@@ -40,8 +40,8 @@ const PATH = "/api/agent-accounts";
 const one = (accountId: string) => `${PATH}/${encodeURIComponent(accountId)}`;
 
 export const readAccountUse = (accountId: string) => fetchJson<AccountUse>(`${one(accountId)}/use`);
-export const addAccount = (program: string, name: string) =>
-  mutateJson<AgentAccount>(PATH, { method: "POST", body: { program, name } });
+export const addAccount = (program: string, name: string, present_name?: string) =>
+  mutateJson<AgentAccount>(PATH, { method: "POST", body: { program, name, present_name } });
 export const renameAccount = (accountId: string, name: string) =>
   mutateJson<AgentAccount>(one(accountId), { method: "PATCH", body: { name } });
 export const makeDefaultAccount = (accountId: string) =>
