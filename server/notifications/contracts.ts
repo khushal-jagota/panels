@@ -143,6 +143,7 @@ export interface NotificationMessage {
   reply: NotificationReply | null;
 }
 export interface NotificationIntent {
+  button?: { label: string; url: string };
   title: string;
   body: string;
   route: string;

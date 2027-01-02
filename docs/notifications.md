@@ -2,11 +2,29 @@
 
 A notification is a phone or desktop push for a kind of attention the owner selected, sent at the moment that attention newly becomes true. Notifications exist so the owner can see when something needs attention while Regular Staff is closed.
 
+## Reminders
+
+The clock calls `enqueue_reminder(tx, recipient_id, name, notification, now)` in its own write.
+The name identifies one reminder across recipients. The home sends only to devices of the first
+person, who holds the current device registrations. The clock supplies Unix seconds, a title,
+a body and an app route. An optional button has a label and its own HTTPS or app address.
+A press on the notification opens the app route even when the browser has no buttons.
+
+With `wait_until_shown`, the home keeps the words until one device reports display.
+A push provider accepting a message does not count. After the five-minute Web Push lifetime,
+the next pass tries again. A desktop stream also gets outstanding reminders on reconnect.
+The iPhone gets the words once and sends no display receipt.
+
+Each send of a new reminder gets a unique tag. Replacement and `withdraw_reminder(tx, name)`
+retire the previous tag, so late receipts cannot clear a replacement. Desktop streams get the
+active tags. An open browser checks visible reminders on the existing change signal and closes
+withdrawn ones. With no open tab, closure can wait until the next visit.
+
 ## What it is made of
 
 - **Subjects.** Tickets, the Chief, Managers, and Regular Staff itself (for the stall alarm). Preferences are per subject class: all Managers share one switch per kind,  A Chief preference never changes the matching Ticket preference.
 - **Attention flags.** Each subject can have an unread message, an open question, or a failure. Tickets also track Paired stages and approvals. An available Paired stage keeps its alert unless the Chief or a Manager holds its proposal for review. That handoff also stops queued Paired alerts. Only proposals that await the owner's decision trigger approval alerts.
-- **Edges.** A flag flipping from false to true is an edge. An [urgent message](#urgent-messages) is an edge also while an older message is unread. Apart from the Regular Staff alarms below and a [refused iPhone reply](#native-ios-push), an edge is the only thing that can notify.
+- **Edges.** A flag flipping from false to true is an edge. An [urgent message](#urgent-messages) is an edge also while an older message is unread. Apart from [reminders](#reminders), the Regular Staff alarms below and a [refused iPhone reply](#native-ios-push), an edge is the only thing that can notify.
 - **The policy.** One decision door that turns an edge into a push or drops it, according to the owner's preferences.
 - **Devices.** Browsers use Web Push. The service worker checks links against the same destinations that the sender uses. Backup failures, update failures and stalls without a single Ticket keep their warning text and open Regular Staff home. The iPhone app uses APNs. The [desktop app](#desktop-app) uses a live stream.
 - **Regular Staff alarms.** Regular Staff itself is a subject with two switches, Stalled work and Backup failed. The stall watchdog unit sends the first when work stops moving or the server's stall checker stops. A backup sends the second when its copy of the database fails SQLite's integrity check, in the nightly backup or the update snapshot. Both run outside the server, so they have no edge and do not pass the policy, but each reads its switch. Each also messages the Chief, when the server is up. See [Executor](executor.md) for the watchdog and [Backups](backups.md).
@@ -33,7 +51,7 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 
 The writer records the flag and the edge in the same transaction as the change that caused them. A Ticket's flags follow the change list of the Ticket core: after each change through `apply()`, the attention observer works out the flags of every Ticket that the change named, with one rule. The start-up reconciliation uses the same rule. When a conversation publishes a new [status](conversations.md), the same transaction updates the flags of its Ticket, Manager or Chief.
 
-A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. The pass wakes only after a commit that changed a flag, a Review skip, or a phone's Live Activity report, because only those can make a push due. A rolled-back write wakes nothing. A timer runs the pass every minute for retries. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Regular Staff checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
+A background pass later turns edges into deliveries, so several commits stay distinct even when one pass sends them. The pass wakes only after a commit that changed a flag, a Review skip, a reminder, or a phone's Live Activity report, because only those can make a push due. A rolled-back write wakes nothing. A timer runs the pass every minute for retries. Each device gets its own delivery, retried with backoff. Deleting a Ticket or Manager deletes its notification rows in the same transaction, so the pass never scans for orphans. Start removes any left from before that rule. An expired subscription disables that device. Before each send, Regular Staff checks that the attention is still current and fresh. Stale deliveries expire without clearing the attention that they describe.
 
 [Ticket rules](tickets.md) govern task alerts and queued delivery. Done and backlogged Tickets have no tasks. A blocker suspends assignment and approval. Open requests still qualify. A settled Manager suspends the approval and request alerts of its Tickets. What still waits returns to Review and its count without an alert when the Manager is reopened or the Ticket moves, also if it was filed while the Manager was settled. A later proposal or request alerts as usual. Message and failure alerts still report events.
 
@@ -78,7 +96,7 @@ _Last verified: 2026-12-25._
 
 ## Desktop app
 
-The desktop app holds one live stream, `GET /api/notifications/desktop`, while it runs. The owner and Chief can open it. After the delivery pass decides an edge, every open stream gets the same title, preview, link and tag that the other paths get, if the attention is still current and fresh. The app's native side shows it through macOS, and a click opens the link in the app. Nothing is stored or retried for the desktop: a notification decided while no app is connected reaches the other devices only. See [The desktop app](desktop.md).
+The desktop app holds one live stream, `GET /api/notifications/desktop`, while it runs. The owner and Chief can open it. After the delivery pass decides an edge, every open stream gets the same title, preview, link and tag that the other paths get, if the attention is still current and fresh. The app's native side shows it through macOS, and a click opens the link in the app. For attention edges, nothing is stored or retried for the desktop. A notification decided while no app is connected reaches the other devices only. See [The desktop app](desktop.md).
 
 ## Native iOS push
 

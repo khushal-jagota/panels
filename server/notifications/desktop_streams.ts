@@ -1,9 +1,22 @@
 import type { Database } from '../core/database/contracts.ts';
 import type { NotificationIntent } from './contracts.ts';
 
-export type DesktopNotification = Pick<NotificationIntent, 'title' | 'body' | 'route' | 'tag'>;
+export type DesktopNotification = Pick<
+  NotificationIntent,
+  'title' | 'body' | 'route' | 'tag' | 'button'
+>;
 
 export class DesktopNotificationStreams {
+  #sync = new Set<() => void>();
+  watch_reminders(sync: () => void): () => void {
+    this.#sync.add(sync);
+    return () => {
+      this.#sync.delete(sync);
+    };
+  }
+  sync_reminders(): void {
+    for (const sync of this.#sync) sync();
+  }
   #listeners = new Set<(notification: DesktopNotification) => void>();
 
   get listening(): boolean {
@@ -23,6 +36,7 @@ export class DesktopNotificationStreams {
       body: intent.body,
       route: intent.route,
       tag: intent.tag,
+      ...(intent.button ? { button: intent.button } : {}),
     };
     for (const listener of [...this.#listeners]) listener(notification);
   }

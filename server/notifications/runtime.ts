@@ -1,3 +1,4 @@
+import { deliver_reminders } from './reminder_delivery.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
@@ -72,7 +73,7 @@ export class NotificationLoop {
           : [];
       const identity =
         deliveries.length > 0 ? database.read((sql) => data.read_web_push_identity(sql)) : null;
-      let sent = 0;
+      let sent = await deliver_reminders(this.options, () => this.stop_requested);
       for (const delivery of deliveries) {
         if (this.stop_requested) return sent;
         const send_now = clock.nowUnix();

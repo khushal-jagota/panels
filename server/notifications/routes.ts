@@ -10,6 +10,7 @@ import {
 } from './contracts.ts';
 import type { APNsDevice, LiveActivityReport } from './contracts.ts';
 import { iphone_push_way, type PhoneWayConfig } from './phone_sender.ts';
+import { missed_reminders, reminder_shown, reminder_status, reminder_tags } from './reminders.ts';
 import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
 import * as live_activity_data from './live_activity_data.ts';
@@ -72,6 +73,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get('/notifications/settings', async () =>
     services.database.read((sql) => settings(sql, services.config)),
   );
+  app.get<{ Params: { tag: string } }>(
+    '/notifications/desktop/reminders/:tag',
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      const row = services.database.read((sql) => reminder_status(sql, request.params.tag));
+      return { active: !!row, shown: !!row?.shown };
+    },
+  );
+  app.put<{ Params: { tag: string } }>(
+    '/notifications/desktop/reminders/:tag/shown',
+    async (request) => ({
+      active: services.database.write((tx) => reminder_shown(tx, request.params.tag)),
+    }),
+  );
   // The desktop app's live stream. Each event is one notification the policy allowed.
   const desktop_streams = new Set<Readable>();
   app.addHook('preClose', async () => {
@@ -99,12 +114,21 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       stream.push(null);
       return true;
     };
-    const stop_listening = desktop_notification_streams(services.database).listen(
-      (notification) => {
-        if (!stream.destroyed && !finished())
-          stream.push(`data: ${JSON.stringify(notification)}\n\n`);
-      },
-    );
+    const streams = desktop_notification_streams(services.database);
+    const send = (value: unknown) => {
+      if (!stream.destroyed && !finished()) stream.push(`data: ${JSON.stringify(value)}\n\n`);
+    };
+    let previous: string | undefined;
+    function sync() {
+      const tags = services.database.read(reminder_tags);
+      const key = JSON.stringify(tags);
+      if (previous !== key) send({ reminder_tags: tags });
+      previous = key;
+    }
+    sync();
+    const stop_sync = streams.watch_reminders(sync);
+    const stop_listening = streams.listen(send);
+    for (const reminder of services.database.read(missed_reminders)) send(reminder);
     const timer = setInterval(() => {
       if (!stream.destroyed && !finished()) stream.push(': keep-alive\n\n');
     }, LIVE_HEARTBEAT_MS);
@@ -112,6 +136,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     desktop_streams.add(stream);
     stream.once('close', () => {
       clearInterval(timer);
+      stop_sync();
       stop_listening();
       desktop_streams.delete(stream);
     });
