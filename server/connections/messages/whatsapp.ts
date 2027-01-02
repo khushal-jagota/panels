@@ -404,7 +404,7 @@ export async function connect_whatsapp(
       }
       return Buffer.concat(chunks);
     },
-    async send(chat, text, recipient, { quote, file }) {
+    async send(chat, text, recipient, { quote, file, messageId }) {
       const syncSent = (value: WAMessage) => {
         const item = entry(value);
         if (item) events.save({ messages: [item] });
@@ -423,7 +423,7 @@ export async function connect_whatsapp(
               mimetype: 'application/octet-stream',
               caption: text,
             };
-      const id = generateMessageIDV2(state.creds.me?.id);
+      const id = messageId ?? generateMessageIDV2(state.creds.me?.id);
       let local: WAMessage | undefined;
       let accepted = false;
       return await new Promise<'sent' | 'unknown'>((resolve) => {
@@ -456,5 +456,31 @@ export async function connect_whatsapp(
           .catch(() => finish('unknown'));
       });
     },
+  };
+}
+
+// Older encrypted entries still carry the original envelope.
+export async function envelopeReader() {
+  const { proto, normalizeMessageContent, jidNormalizedUser } = await import('baileys');
+  return (item: Entry) => {
+    if (!item.raw) return {};
+    try {
+      const row = proto.WebMessageInfo.decode(Buffer.from(item.raw, 'base64'));
+      const content = normalizeMessageContent(row.message);
+      const media =
+        content?.documentMessage ??
+        content?.imageMessage ??
+        content?.audioMessage ??
+        content?.videoMessage;
+      const participant = jidNormalizedUser(row.key?.participant || row.participant || undefined);
+      return {
+        participant: numberOf(participant) ? '+' + numberOf(participant) : participant || undefined,
+        answers: (media ?? content?.extendedTextMessage)?.contextInfo?.stanzaId ?? undefined,
+        type: media?.mimetype ?? undefined,
+        size: media?.fileLength == null ? undefined : Number(media.fileLength),
+      };
+    } catch {
+      return {};
+    }
   };
 }

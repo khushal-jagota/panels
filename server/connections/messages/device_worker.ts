@@ -1,3 +1,4 @@
+import { peopleRead } from './people.ts';
 import { parentPort, workerData } from 'node:worker_threads';
 import { OlderMessages } from './older.ts';
 import { History } from './history.ts';
@@ -59,6 +60,8 @@ async function act(request: Request) {
       if (content.file) content.file.bytes = Buffer.from(content.file.bytes);
       return device.send(...request.args);
     }
+    case 'people':
+      return peopleRead(history, request.query);
     case 'search':
       return history.read(...request.args);
     case 'download':

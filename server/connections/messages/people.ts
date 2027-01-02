@@ -1,0 +1,88 @@
+import type { History } from './history.ts';
+import { envelopeReader } from './whatsapp.ts';
+import type { Message } from '../../people/messages/contracts.ts';
+
+export type PeopleQuery =
+  | { kind: 'since'; mark: string | null }
+  | { kind: 'older'; addresses: readonly string[]; page: string | null }
+  | { kind: 'sent'; chat: string; id: string };
+export type PeoplePage = { messages: Message[]; next: string | null } | boolean;
+export type ReadQuery = PeopleQuery & { account: string; own: string };
+
+function position(source: string, cursor: string) {
+  const [link, value] = cursor.split(':');
+  if (!value || cursor !== link + ':' + value) throw Error('Invalid WhatsApp position.');
+  // A new link has a new history even if the account name is unchanged.
+  if (link !== source) return 0;
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < 0 || String(n) !== value)
+    throw Error('Invalid WhatsApp position.');
+  return n;
+}
+export async function peopleRead(history: History, query: ReadQuery): Promise<PeoplePage> {
+  if (query.kind === 'sent') return history.get(query.chat, query.id)?.fromMe === true;
+  const cursor = (n: number) => history.source + ':' + n;
+  if (query.kind === 'since' && query.mark === null)
+    return { messages: [], next: cursor(history.position()) };
+  const older = query.kind === 'older';
+  const after = older ? 0 : position(history.source, query.mark!);
+  const before =
+    older && query.page !== null ? position(history.source, query.page) : Number.MAX_SAFE_INTEGER;
+  const messages: Message[] = [];
+  if (older && !query.addresses.length) return { messages, next: null };
+  const peers = new Map<string, ReturnType<History['contact']>>();
+  const details = await envelopeReader();
+  let last = after;
+  const own = { address: query.own };
+  for (const { item, position: index } of history.arrivals(after, before, older)) {
+    if (!peers.has(item.chat)) peers.set(item.chat, history.contact(item.chat));
+    const peer = peers.get(item.chat);
+    const group = peer?.group || item.chat.endsWith('@g.us');
+    const remote = { address: peer?.recipient ?? item.chat, name: peer?.name };
+    if (
+      older &&
+      (!group || item.fromMe) &&
+      !query.addresses.includes(remote.address) &&
+      !query.addresses.includes(own.address)
+    )
+      continue;
+    const info = details(item);
+    const from = item.fromMe
+      ? own
+      : group
+        ? { address: info.participant ?? '', name: item.sender }
+        : { ...remote, name: remote.name ?? item.sender };
+    const to = group || item.fromMe ? remote : own;
+    if (
+      older &&
+      ![from.address, to.address].some((address) => address && query.addresses.includes(address))
+    )
+      continue;
+    if (messages.length === 50) return { messages, next: cursor(last) };
+    last = index;
+    messages.push({
+      service: 'whatsapp',
+      account: query.account,
+      id: item.message,
+      conversation: item.chat,
+      at: item.at * 1000,
+      direction: item.fromMe ? 'out' : 'in',
+      from,
+      to: [to],
+      text: item.original,
+      group: group ? peer?.name : undefined,
+      answers: info.answers,
+      files: item.attachment
+        ? [
+            {
+              id: JSON.stringify([item.chat, item.message]),
+              name: item.attachment,
+              type: info.type ?? '',
+              size: info.size ?? -1,
+            },
+          ]
+        : [],
+    });
+  }
+  return { messages, next: older ? null : cursor(last) };
+}

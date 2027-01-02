@@ -97,6 +97,7 @@ const BUILT_IN_SCRIPTS: Readonly<
     own_switch: true,
     reads: {
       gmail: { direct: gmail_reads },
+      whatsapp_personal: { tools: ['search_messages', 'open_media'] },
     },
   },
   memory: { own_switch: true, reads: MEMORY },

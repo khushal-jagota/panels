@@ -1,3 +1,4 @@
+import { whatsapp } from '../people/messages/whatsapp/index.ts';
 import { invented_mac } from '../connections/testing/messages_mac.ts';
 import { check_helper_on_a_new_mac } from '../connections/testing/new_mac.ts';
 import type { Macs } from '../executor/imessage/channel.ts';
@@ -2286,6 +2287,94 @@ async function check_personal_replies(
   });
   expect((await draft(contact.chat)).json().result.sent).toBe(true);
   expect(send.mock.calls.slice(-3).map((call) => call[0])).toEqual(['group', 'own', 'contact']);
+  const people = whatsapp(operations, account, {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  });
+  await expect(people.readSince(null)).rejects.toThrow(/not approved/);
+  f.database.write((tx) =>
+    operations.permissions.approve_built_in(
+      tx,
+      account,
+      { built_in: 'people', name: 'People' },
+      'reading',
+    ),
+  );
+  const start = await people.readSince(null);
+  expect(start.messages).toEqual([]);
+  const old = await people.older([group.chat], null);
+  expect(old.messages).toMatchObject([
+    { from: { name: 'Alex', address: '' }, group: 'Team', at: 2000 },
+  ]);
+  const { proto } = await import('baileys');
+  const raw = Buffer.from(
+    proto.WebMessageInfo.encode({
+      key: { participant: '12025550111@s.whatsapp.net' },
+      message: {
+        documentMessage: {
+          mimetype: 'text/plain',
+          fileLength: 6,
+          contextInfo: { stanzaId: 'group-message' },
+        },
+      },
+    }).finish(),
+  ).toString('base64');
+  const late = {
+    ...question,
+    chat: group.chat,
+    message: 'late',
+    at: 0,
+    attachment: 'example.txt',
+    raw,
+  };
+  phone.events().save({ messages: [late] });
+  const received = await people.readSince(start.mark);
+  expect(received.messages).toMatchObject([
+    {
+      account,
+      id: 'late',
+      answers: 'group-message',
+      from: { address: peer.recipient },
+      files: [{ type: 'text/plain', size: 6 }],
+    },
+  ]);
+  expect(await people.openFile('late', received.messages[0]!.files[0]!.id)).toEqual(
+    Buffer.from('sample'),
+  );
+  phone.events().clear(group.chat, 'late');
+  phone.events().save({
+    messages: Array.from({ length: 51 }, (_, i) => ({ ...question, message: 'batch' + i })),
+  });
+  const newer = await people.readSince(received.mark);
+  expect(newer.messages).toHaveLength(50);
+  expect((await people.readSince(newer.mark)).messages).toMatchObject([{ id: 'batch50' }]);
+  const page = await people.older([peer.recipient], null);
+  expect(page.messages).toHaveLength(50);
+  expect((await people.older([peer.recipient], page.next)).messages[0]?.id).toBe('batch0');
+  const outgoing = {
+    attempt: 'one',
+    to: [{ address: peer.recipient }],
+    conversation: peer.chat,
+    text: 'Afternoon.',
+    answers: 'first',
+  };
+  expect(await people.isItThere(outgoing)).toBe('cannot tell');
+  const sent = await people.write(outgoing);
+  if (sent.state !== 'sent') throw Error(JSON.stringify(sent));
+  expect(send.mock.calls.at(-1)).toMatchObject([
+    peer.chat,
+    outgoing.text,
+    peer.recipient,
+    { messageId: sent.id, quote: question },
+  ]);
+  phone.events().save({ messages: [{ ...question, fromMe: true, message: sent.id }] });
+  expect(await people.isItThere(outgoing)).toBe('yes');
+  send.mockResolvedValueOnce('unknown');
+  expect(await people.write({ ...outgoing, attempt: 'two' })).toEqual({ state: 'cannot tell' });
+  expect(await people.isItThere({ ...outgoing, attempt: 'two' })).toBe('cannot tell');
+  expect(await people.write({ ...outgoing, conversation: group.chat })).toMatchObject({
+    state: 'refused',
+  });
   await call('PATCH', '/accounts/' + account + '/permissions', {
     choices: { write_answer: 'off' },
   });
@@ -2296,7 +2385,7 @@ async function check_personal_replies(
   await answer(lost);
   await operations.cards.settled();
   expect(operations.accounts.show(account).state).toBe('signed_out');
-  expect(send).toHaveBeenCalledTimes(6);
+  expect(send).toHaveBeenCalledTimes(8);
   phone.number = '+12025550155';
   const second = await link();
   expect(second).not.toBe(account);
@@ -2327,6 +2416,7 @@ function invented_phone() {
       },
       save: () => 'fictional',
       send,
+      download: async () => Buffer.from('sample'),
       older,
       search: async (...args) => history.read(...args),
       close: async (unlink) => {
