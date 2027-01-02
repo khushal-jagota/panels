@@ -318,3 +318,9 @@ Running Claude Code and Codex sessions report account tools and plugin servers (
 - If a key is missing or is not in the file, the sheet asks the person for it. The answer holds the address only if that address is plain.
 - An account keeps the mark of each row that it belongs to (`server/connections/found_marks.ts`). The mark is the fingerprint of the address and the key. For a key in a variable, it also names the computer. The same key from a second program or computer does not make a second account, and the row says "Connected" after a reload. An account that the person makes in the sheet of a row gets the mark of that row too, with a key, a sealed address or a sign-in.
 - If two rows have the same name, each one also shows the name from the file of the person, for example "tools.example.com, garden".
+
+## Named tools of the home calendar
+
+The home calendar can send fields that the connector omits from a named tool. Connections checks the account and tool as usual. After it opens the permit, the home selects the calendar version of that tool. Connections fixes the method and path, then uses the connector for the same login and service. An agent request and a card of an agent always use the original tool and its original input fields. No field of a request selects this path.
+
+Google needs this for the original start of a moved occurrence, event IDs, version checks, guest replies and rights, out of office and clearing fields. A version refusal keeps status 412.

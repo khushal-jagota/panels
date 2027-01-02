@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createConnectorRuntime } from '@oomol-lab/open-connector';
 import { expect } from 'vitest';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
+import { act } from '../act.ts';
 import { ConnectorClient } from '../connector/client.ts';
 import {
   address_call,
@@ -93,8 +94,10 @@ export async function check_tool_addresses(children: OwnedChildProcesses): Promi
     dns.lookup = (async () => [{ address: '93.184.216.34', family: 4 }]) as never;
     syncBuiltinESMExports();
     cleanups.push(watch_addresses());
+    let version: string | null = null;
     const invented_network = (async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
+      version = request.headers.get('if-match');
       sent.push({
         line: `${request.method} ${request.url}`,
         body: await request.text(),
@@ -124,6 +127,59 @@ export async function check_tool_addresses(children: OwnedChildProcesses): Promi
       ).then((answer) => answer.text());
       return { refused: call.refused, lines: sent.map(({ line }) => line) };
     };
+
+    // A package update must neither strip a home edit nor give those fields to an agent.
+    const client = new ConnectorClient({
+      async call(_, call) {
+        const answer = await runtime.fetch(
+          new Request('http://localhost' + call.path, {
+            ...call,
+            headers: { ...call.headers, authorization: 'Bearer ' + ADMIN },
+          }),
+        );
+        return {
+          status: answer.status,
+          body: await answer.text(),
+          refusal: null,
+          unanswered: false,
+        };
+      },
+      async rest() {},
+      async stop() {},
+    });
+    const account = {
+      service: 'googlecalendar',
+      service_name: 'Google Calendar',
+      connector_service: 'googlecalendar',
+      mcp_address: null,
+    };
+    const edit = {
+      calendarId: 'team@example.org',
+      eventId: 'event1',
+      ifMatch: '"seen"',
+      event: {
+        summary: 'Walk',
+        guestsCanInviteOthers: false,
+        attendeesOmitted: true,
+        attendees: [{ email: 'one@example.org', responseStatus: 'accepted', comment: 'Yes' }],
+        conferenceData: null,
+      },
+    };
+    const patch = (home: boolean) =>
+      act(client, account, 'login-googlecalendar', 'patch_event', edit, async () => false, home);
+    expect((await patch(true)).result).toEqual({ state: 'done', result: { id: 'me' } });
+    expect(sent[0]!.line).toBe(
+      'PATCH https://www.googleapis.com/calendar/v3/calendars/team%40example.org/events/event1?sendUpdates=all&conferenceDataVersion=1',
+    );
+    expect(JSON.parse(sent[0]!.body)).toEqual(edit.event);
+    expect(version).toBe('"seen"');
+    sent.length = 0;
+    await patch(false);
+    for (const request of sent) {
+      expect(JSON.parse(request.body)).not.toHaveProperty('attendeesOmitted');
+      expect(JSON.parse(request.body)).not.toHaveProperty('guestsCanInviteOthers');
+      expect(version).toBeNull();
+    }
 
     const file = (path: string) => ({ ...REPOSITORY, path, message: 'x', sha: 'a' });
     const label = (name: string) => ({ ...REPOSITORY, name });

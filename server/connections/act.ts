@@ -1,3 +1,5 @@
+import { is_record } from '../core/records.ts';
+import { calendar_request } from './connector/calendar.ts';
 import type { AccountRow } from './accounts/data.ts';
 import { DIRECT_NEEDS_OTHER_WAY } from './connector/client.ts';
 import type { ConnectorClient, ConnectorOutcome } from './connector/client.ts';
@@ -25,18 +27,28 @@ export async function act(
   tool: string | null,
   input: Readonly<Record<string, unknown>>,
   only_reads: () => Promise<boolean>,
+  home_calendar = false,
 ): Promise<Acted> {
   try {
-    const outcome =
-      tool === null
-        ? await client.direct(account.connector_service, login, input)
-        : await client.run(
-            account.connector_service,
-            tool,
-            login,
-            input,
-            account.mcp_address !== null,
-          );
+    const service = account.connector_service;
+    const calendar =
+      home_calendar && tool && account.mcp_address === null
+        ? calendar_request(service, tool, input)
+        : null;
+    let outcome: ConnectorOutcome;
+    if (calendar) {
+      outcome = await client.direct(service, login, calendar);
+      // The connector wraps the reply of its proxy in the HTTP status and headers.
+      if (outcome.ok) {
+        if (!is_record(outcome.data) || !('data' in outcome.data))
+          return { result: failed(NO_ANSWER, NO_ANSWER_MESSAGE), outcome };
+        outcome = { ok: true, data: outcome.data.data };
+      }
+    } else
+      outcome =
+        tool === null
+          ? await client.direct(service, login, input)
+          : await client.run(service, tool, login, input, account.mcp_address !== null);
     const is_unclear = !outcome.ok && outcome.unclear && !(await only_reads());
     return { result: action_result(account, outcome, is_unclear), outcome };
   } catch (error) {
