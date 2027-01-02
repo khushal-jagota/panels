@@ -8,7 +8,7 @@ import { canonical_server_origin } from './payload.ts';
 import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
 import * as live_activity_data from './live_activity_data.ts';
-import { plan_live_activity, read_review_cards } from './live_activity.ts';
+import { read_review_cards } from './live_activity.ts';
 import { next_refused_reply_push, record_refused_reply_push } from './refused_replies.ts';
 import { task_alert_is_current } from './attention.ts';
 import { desktop_notification_streams } from './desktop_streams.ts';
@@ -126,21 +126,16 @@ export class NotificationLoop {
   private async push_live_activities(apns_adapter: APNsAdapter): Promise<number> {
     const { database, clock } = this.options;
     // A phone without a way keeps its state, so its card continues when the way comes back.
-    const snapshot = database.read((sql) => {
-      const devices = live_activity_data
-        .live_activity_devices(sql)
-        .filter((device) => apns_adapter.reaches(device));
-      if (!devices.length) return null;
-      const cards = read_review_cards(sql);
-      return cards === null ? null : { devices, cards };
-    });
-    if (!snapshot) return 0;
-    const { devices, cards } = snapshot;
+    const devices = database
+      .read((sql) => live_activity_data.live_activity_devices(sql))
+      .filter((device) => apns_adapter.reaches(device));
+    if (!devices.length) return 0;
+    const cards = database.read((sql) => read_review_cards(sql));
+    if (cards === null) return 0;
     let sent = 0;
     for (const device of devices) {
       if (this.stop_requested) return sent;
       const now = clock.nowUnix();
-      if (plan_live_activity(device, cards, now) === null) continue;
       const reservation = database.write((sql) => {
         const current_cards = read_review_cards(sql);
         return current_cards === null
