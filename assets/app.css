@@ -4107,8 +4107,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :root { --page-top: var(--stage-line-fade); }
   /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
    * reach the top; anything else in the panel (a destination, a loading or failed page) starts under it. */
-  :is(.ticket-reading, .manager-reading) { margin-top: var(--stage-card-height); }
-  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-root], [data-memory-setup])) { padding-top: var(--stage-card-height); }
+  :is(.ticket-reading, .manager-reading, .thing-main) { margin-top: var(--stage-card-height); }
+  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, .thing-main, [data-review-root], [data-memory-setup])) { padding-top: var(--stage-card-height); }
   /* A Review card is a whole page under a clear line: it draws its own (ReviewTopLine). The setup of the memory is one too. */
   .board-workspace-right:has([data-review-root], [data-memory-setup]) > .stage-top-line { background: none; pointer-events: none; }
   .board-workspace-right:has([data-review-root], [data-memory-setup]) > .stage-top-line::after { display: none; }
